@@ -1,0 +1,19 @@
+[package]
+name = "visualci-cli"
+description = "VisualCI's command-line client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "visualci"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+visualci-core.workspace = true

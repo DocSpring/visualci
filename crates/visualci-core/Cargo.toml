@@ -1,0 +1,17 @@
+[package]
+name = "visualci-core"
+description = "VisualCI's fingerprints, image diffs and page alignment"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+hex.workspace = true
+image.workspace = true
+lopdf.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+similar.workspace = true
+thiserror.workspace = true

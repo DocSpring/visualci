@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# VisualCI's Rust builds, tests and lints run on docspring-dev, the home server, not on a laptop or a small agent VM.
+# Each command copies the checkout there first
+# (/opt/code/visualci/checkouts/<name>, with its own target/), then runs cargo pinned to CPUs 0-23 under nice, which
+# leaves 8 cores for the CI jobs that also run there.
+#
+#   scripts/on-dev fmt | check [args] | clippy [args] | test [args] | build [args]
+#   scripts/on-dev sync     only copy the checkout there
+#   scripts/on-dev lock     update Cargo.lock there and copy it back
+#   scripts/on-dev fix      clippy --fix and cargo fmt there, and copy the .rs files back
+#   scripts/on-dev run <command...>   any command in the checkout's copy there
+#   scripts/on-dev clean    delete this checkout's copy and target/ there
+#
+# The checkout is the one the current directory is in (the main one or a worktree); its name there is its directory's.
+set -euo pipefail
+host=docspring-dev.hs
+remote_root=/opt/code/visualci/checkouts
+dir=$(git rev-parse --show-toplevel)
+name=$(basename "$dir")
+remote=$remote_root/$name
+
+die() { echo "scripts/on-dev: $*" >&2; exit 1; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+[ $# -gt 0 ] || usage
+cmd=$1; shift
+
+sync() {
+  ssh "$host" "mkdir -p '$remote'"
+  rsync -a --no-owner --no-group --delete-after --filter=':- .gitignore' --exclude=.git "$dir/" "$host:$remote/"
+}
+
+# One remote command, quoted for the remote shell, with the toolchain on PATH and the CPUs pinned.
+run() {
+  local quoted
+  printf -v quoted '%q ' "$@"
+  local status
+  set +e
+  ssh "$host" "cd '$remote' && export PATH=\$HOME/.cargo/bin:\$PATH && nice -n 10 taskset -c 0-23 $quoted" 2>&1 |
+    grep --line-buffered -v setlocale
+  status=${PIPESTATUS[0]}
+  set -e
+  return "$status"
+}
+
+case $cmd in
+  sync) sync ;;
+  fmt) sync; run cargo fmt --all --check ;;
+  check) sync; run cargo check -q --locked -j 24 --workspace --all-targets "$@" ;;
+  clippy) sync; run cargo clippy -q --locked -j 24 --workspace --all-targets "$@" -- -D warnings ;;
+  build) sync; run cargo build -q --locked -j 24 "$@" ;;
+  test)
+    sync
+    run cargo test -q --locked -j 24 --workspace "$@"
+    ;;
+  run) sync; run "$@" ;;
+  fix)
+    sync
+    run cargo clippy -q --locked -j 24 --workspace --all-targets --fix --allow-dirty --allow-no-vcs "$@" || true
+    run cargo fmt --all
+    rsync -a --no-owner --no-group --include='*/' --include='*.rs' --exclude='*' --exclude=target "$host:$remote/" "$dir/"
+    ;;
+  lock) sync; run cargo generate-lockfile; rsync -a "$host:$remote/Cargo.lock" "$dir/Cargo.lock" ;;
+  clean) ssh "$host" "rm -rf '$remote'" ;;
+  *) die "unknown command $cmd" ;;
+esac
