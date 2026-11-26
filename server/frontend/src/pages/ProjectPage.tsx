@@ -298,13 +298,6 @@ function Settings({ org, project, settings }: { org: string; project: string; se
             <span className="muted">Only applies with a threshold above 0.</span>
           </span>
         </label>
-        <label className="check">
-          <input type="checkbox" checked={draft.ai_summaries} onChange={(e) => set('ai_summaries', e.target.checked)} />
-          <span>
-            <strong>AI summaries</strong>
-            <span className="muted">A one-line description of each changed snapshot. Charged in credits, only when something changed.</span>
-          </span>
-        </label>
       </fieldset>
 
       <div className="form-actions sticky-actions">

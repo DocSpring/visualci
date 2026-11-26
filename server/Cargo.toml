@@ -49,6 +49,9 @@ rand = "0.9"
 base64 = "0.22"
 hmac = "0.12"
 time = "0.3"
+# The MCP server for coding agents (src/mcp.rs). MIT.
+rmcp = { version = "3.10", features = ["server", "transport-streamable-http-server", "macros"] }
+schemars = "1"
 
 [[bin]]
 name = "visualci-server"

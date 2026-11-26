@@ -243,20 +243,19 @@ export function Landing() {
         <section className="lp-section" id="pricing">
           <div className="lp-wrap lp-split">
             <div className="lp-stack">
-              <h2>A summary of what changed</h2>
+              <h2>Your coding agent can review it</h2>
               <p>
-                When a snapshot changes, a model reads the base and head pages, the diff and the text diff, and writes
-                one line for the reviewer. Summaries help you review faster. They never approve anything.
+                VisualCI has an MCP server. A coding agent that broke a page can list the build’s changed snapshots,
+                look at the base, head and diff images for each changed page, read the text diff, and fix the code,
+                all from the same session. You review what it couldn’t fix.
               </p>
-              <blockquote className="lp-quote">
-                Invoice long: the totals table now starts on page 3, and page 2 has 9 fewer rows.
-                <small>Example summary</small>
-              </blockquote>
+              <pre className="lp-quote mono">claude mcp add --transport http visualci https://visualci.com/mcp \
+  --header "Authorization: Bearer $VISUALCI_TOKEN"</pre>
             </div>
             <div className="lp-stack">
               <h2>Pay when something changed</h2>
               <p>
-                VisualCI uses prepaid credits. Renders, diffs and AI summaries use them. Fingerprint matches, unchanged
+                VisualCI uses prepaid credits. Renders and diffs use them. Fingerprint matches, unchanged
                 snapshots and API calls are free, so a run where nothing changed costs nothing.
               </p>
               <p>Buy credit packs from your organization’s billing page.</p>

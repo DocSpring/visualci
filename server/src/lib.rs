@@ -6,6 +6,7 @@ pub mod dtos;
 pub mod github;
 pub mod initializers;
 pub mod mailers;
+pub mod mcp;
 pub mod models;
 pub mod settings;
 pub mod summaries;

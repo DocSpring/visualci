@@ -72,7 +72,7 @@ server
   5. per snapshot: render cache hit?  no → enqueue render (render node, gVisor)
   6. per page/image: same key as a baseline or variant?  yes → unchanged (no diff)
   7. diff cache hit?  no → enqueue diff
-  8. ignore rules, then build summary → GitHub check, PR comment, AI summary (only when changed)
+  8. ignore rules, then build summary → GitHub check
 client
   9. --wait: poll or stream until done; exit code by mode (see CI behaviour)
 ```
@@ -154,13 +154,15 @@ compiled into the CLI and the Ruby gem's native extension or WASM), so a hash hi
 - Garbage collection: blobs referenced by no baseline, variant or build younger than the retention period go to trash
   (kept 30 days, then deleted).
 
-### AI summaries
+### Coding agents (MCP)
 
-- Only for builds with changes, and only for changed snapshots. Input: base, head and overlay images (cropped to the
-  changed regions), the page text diff and the snapshot name. Output: a one-line summary per snapshot and a build
-  summary ("Invoice long: the totals table now starts on page 3; page 2 has 9 fewer rows").
-- A Claude model through the API, priced as credits. Choose the model and check pricing when it's built.
-- Summaries help a reviewer and never approve anything themselves (that's a later, opt-in auto-approval rule).
+The server has an MCP endpoint (`/mcp`, Streamable HTTP, project-token auth) for coding agents, which do most of the
+fixing: `list_builds`, `get_build` (the changed snapshots), `get_snapshot` (per page: the operation, changed pixels
+and regions, the text diff, lines that moved page, and the base, head and diff images as image content) and `review`.
+An agent that broke a page looks at the images itself, in the session that broke it.
+
+AI summaries written on the server are off (Nathan, 26 Nov 2026): a model call for every changed build costs money
+for little gain when agents read the diffs themselves. The code stays dormant behind an empty `ANTHROPIC_API_KEY`.
 
 ## Clients and CI behaviour
 
@@ -172,7 +174,7 @@ compiled into the CLI and the Ruby gem's native extension or WASM), so a hash hi
   `after(:suite)` hook. Shards via `CIRCLE_NODE_INDEX` / `CIRCLE_NODE_TOTAL` and `CIRCLE_WORKFLOW_ID` as the build
   nonce.
 - **JS SDK / Playwright fixture** later, with DOM snapshot capture.
-- **MCP server**: list builds, read the diffs and text diffs of a snapshot, get summaries, approve (scoped token).
+- **MCP server** (`/mcp`): list builds, see changed snapshots, look at changed pages (images, regions, text diffs), approve or reject.
 - CI modes (per project, overridable per run):
   - `review` (default): the CI step passes; the GitHub check blocks the merge until approved.
   - `strict`: the CI step fails on any unapproved change (for ironpress parity runs, where a change is a bug).

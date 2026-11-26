@@ -55,6 +55,14 @@ impl Hooks for App {
         Ok(ctx)
     }
 
+    async fn after_routes(router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
+        // The MCP server is outside Loco's routes: rmcp's service, behind a project-token check.
+        let mcp = axum::Router::new()
+            .nest_service("/mcp", crate::mcp::service(ctx))
+            .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::mcp::auth));
+        Ok(router.merge(mcp))
+    }
+
     async fn initializers(_ctx: &AppContext) -> Result<Vec<Box<dyn Initializer>>> {
         Ok(vec![])
     }

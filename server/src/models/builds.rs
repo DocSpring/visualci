@@ -475,7 +475,7 @@ impl Model {
     pub async fn review(
         self,
         db: &DatabaseConnection,
-        user_id: i64,
+        user_id: Option<i64>,
         action: &str,
         snapshot_ids: Option<Vec<i64>>,
     ) -> ModelResult<Self> {
@@ -500,7 +500,7 @@ impl Model {
         }
         reviews::ActiveModel {
             build_id: Set(self.id),
-            user_id: Set(Some(user_id)),
+            user_id: Set(user_id),
             action: Set(action.to_string()),
             snapshot_ids: Set(targets.iter().map(|s| s.id).collect()),
             ..Default::default()

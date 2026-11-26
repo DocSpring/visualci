@@ -400,3 +400,84 @@ impl ActiveModel {
         Ok(self.update(db).await?)
     }
 }
+
+/// One page of a snapshot's comparison, for reviewers (the web app and the MCP server).
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct PageDetail {
+    pub position: i32,
+    pub op: String,
+    pub state: String,
+    pub head_index: Option<i32>,
+    pub base_index: Option<i32>,
+    pub head_image: Option<String>,
+    pub base_image: Option<String>,
+    pub overlay_image: Option<String>,
+    pub head_url: Option<String>,
+    pub base_url: Option<String>,
+    pub overlay_url: Option<String>,
+    pub diff: Option<visualci_core::diff::DiffResult>,
+    pub text_diff: Vec<visualci_core::text::LineChange>,
+}
+
+impl Model {
+    /// Every page of the comparison with presigned image URLs, text diffs, and the lines that moved to another page.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn review_detail(
+        &self,
+        db: &DatabaseConnection,
+        store: &BlobStore,
+    ) -> Result<(Vec<PageDetail>, Vec<visualci_core::text::MovedLine>)> {
+        let rows = snapshot_pages::Entity::find()
+            .filter(snapshot_pages::Column::SnapshotId.eq(self.id))
+            .order_by_asc(snapshot_pages::Column::Position)
+            .all(db)
+            .await?;
+        let mut pages = Vec::new();
+        let (mut base_texts, mut head_texts) = (Vec::new(), Vec::new());
+        for row in &rows {
+            if let (Some(i), Some(t)) = (row.base_index, &row.base_text) {
+                base_texts.push((i, t.clone()));
+            }
+            if let (Some(i), Some(t)) = (row.head_index, &row.head_text) {
+                head_texts.push((i, t.clone()));
+            }
+            let diff = match row.diff_id {
+                Some(id) => diffs::Model::find_by_id(db, id).await.ok(),
+                None => None,
+            };
+            let text_diff = if row.state == "unchanged" {
+                Vec::new()
+            } else {
+                visualci_core::text::page_diff(
+                    row.base_text.as_deref().unwrap_or(""),
+                    row.head_text.as_deref().unwrap_or(""),
+                    3,
+                )
+            };
+            let overlay = diff.as_ref().and_then(|d| d.overlay_blob.clone());
+            pages.push(PageDetail {
+                position: row.position,
+                op: row.op.clone(),
+                state: row.state.clone(),
+                head_index: row.head_index,
+                base_index: row.base_index,
+                head_url: row.head_image.as_ref().map(|s| store.download_url(s)),
+                base_url: row.base_image.as_ref().map(|s| store.download_url(s)),
+                overlay_url: overlay.as_ref().map(|s| store.download_url(s)),
+                head_image: row.head_image.clone(),
+                base_image: row.base_image.clone(),
+                overlay_image: overlay,
+                diff: diff.as_ref().and_then(diffs::Model::result),
+                text_diff,
+            });
+        }
+        let ordered = |mut v: Vec<(i32, String)>| {
+            v.sort_by_key(|(i, _)| *i);
+            v.into_iter().map(|(_, t)| t).collect::<Vec<_>>()
+        };
+        let moved = visualci_core::text::moved_lines(&ordered(base_texts), &ordered(head_texts));
+        Ok((pages, moved))
+    }
+}

@@ -414,51 +414,7 @@ async fn show_snapshot(
     if snapshot.build_id != build.id {
         return not_found();
     }
-    let rows = snapshot_pages::Entity::find()
-        .filter(snapshot_pages::Column::SnapshotId.eq(snapshot.id))
-        .order_by_asc(snapshot_pages::Column::Position)
-        .all(&ctx.db)
-        .await?;
-    let mut pages = Vec::new();
-    let (mut base_texts, mut head_texts) = (Vec::new(), Vec::new());
-    for row in &rows {
-        if let (Some(i), Some(t)) = (row.base_index, &row.base_text) {
-            base_texts.push((i, t.clone()));
-        }
-        if let (Some(i), Some(t)) = (row.head_index, &row.head_text) {
-            head_texts.push((i, t.clone()));
-        }
-        let diff = match row.diff_id {
-            Some(id) => diffs::Model::find_by_id(&ctx.db, id).await.ok(),
-            None => None,
-        };
-        let text_diff = if row.state == "unchanged" {
-            Vec::new()
-        } else {
-            visualci_core::text::page_diff(
-                row.base_text.as_deref().unwrap_or(""),
-                row.head_text.as_deref().unwrap_or(""),
-                3,
-            )
-        };
-        pages.push(serde_json::json!({
-            "position": row.position,
-            "op": row.op,
-            "state": row.state,
-            "head_index": row.head_index,
-            "base_index": row.base_index,
-            "head_url": row.head_image.as_ref().map(|s| store.download_url(s)),
-            "base_url": row.base_image.as_ref().map(|s| store.download_url(s)),
-            "overlay_url": diff.as_ref().and_then(|d| d.overlay_blob.as_ref()).map(|s| store.download_url(s)),
-            "diff": diff.as_ref().and_then(diffs::Model::result),
-            "text_diff": text_diff,
-        }));
-    }
-    let ordered = |mut v: Vec<(i32, String)>| {
-        v.sort_by_key(|(i, _)| *i);
-        v.into_iter().map(|(_, t)| t).collect::<Vec<_>>()
-    };
-    let moved = visualci_core::text::moved_lines(&ordered(base_texts), &ordered(head_texts));
+    let (pages, moved) = snapshot.review_detail(&ctx.db, &store).await?;
     format::json(serde_json::json!({
         "snapshot": {
             "id": snapshot.pid, "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind,
@@ -492,7 +448,7 @@ async fn review(
         }
         None => None,
     };
-    let build = build.review(&ctx.db, user.id, &p.action, ids).await.map_err(model_error)?;
+    let build = build.review(&ctx.db, Some(user.id), &p.action, ids).await.map_err(model_error)?;
     GithubCheckWorker::perform_later(&ctx, GithubCheckWorkerArgs { build_id: build.id }).await?;
     format::json(BuildSummary::from(&build))
 }
