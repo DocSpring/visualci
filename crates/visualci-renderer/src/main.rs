@@ -115,7 +115,36 @@ async fn main() -> Result<()> {
     let api =
         Api { http: reqwest::Client::builder().timeout(Duration::from_secs(120)).build()?, config: config.clone() };
     eprintln!("visualci-renderer {} polling {}", config.version, config.api_url);
+
+    // On SIGTERM (a rollout) or SIGINT, finish the render in hand, report it, and exit; an idle renderer exits at
+    // once. The pod's termination grace period must cover RENDER_TIMEOUT.
+    let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+    let stopping = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let (stop, stopping) = (stop.clone(), stopping.clone());
+        tokio::spawn(async move {
+            use tokio::signal::unix::{SignalKind, signal};
+            let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else {
+                return;
+            };
+            tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
+            eprintln!("stopping: finishing the current render, if any");
+            stopping.store(true, std::sync::atomic::Ordering::SeqCst);
+            stop.notify_waiters();
+        });
+    }
+    let idle = |d: Duration| {
+        let stop = stop.clone();
+        async move {
+            tokio::select! { _ = tokio::time::sleep(d) => {}, _ = stop.notified() => {} }
+        }
+    };
+
     loop {
+        if stopping.load(std::sync::atomic::Ordering::SeqCst) {
+            eprintln!("stopped");
+            return Ok(());
+        }
         if let Some(path) = &config.heartbeat_file {
             let _ = tokio::fs::write(path, chrono_now()).await;
         }
@@ -146,11 +175,11 @@ async fn main() -> Result<()> {
                 if config.once {
                     return Ok(());
                 }
-                tokio::time::sleep(IDLE_POLL).await;
+                idle(IDLE_POLL).await;
             }
             Err(e) => {
                 eprintln!("claim failed: {e:#}");
-                tokio::time::sleep(ERROR_BACKOFF).await;
+                idle(ERROR_BACKOFF).await;
             }
         }
     }

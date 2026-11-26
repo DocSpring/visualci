@@ -100,16 +100,32 @@ jobs:
           tags: ghcr.io/docspring/visualci-server:${{ github.sha }}
           cache-from: type=gha,scope=server
           cache-to: type=gha,mode=max,scope=server
-      - id: renderer
+      # The renderer is rebuilt only when its inputs change, so its digest (and the running renderers) stay put
+      # through deploys that only touch the server. Rebuilding an unchanged renderer would give a new digest and roll
+      # the renderers mid-build for nothing.
+      - id: renderer_inputs
+        run: |
+          hash=$(git ls-files -s docker/renderer.Dockerfile docker/renderer.version crates/visualci-core crates/visualci-renderer Cargo.toml Cargo.lock rust-toolchain.toml | sha256sum | cut -c1-24)
+          echo "tag=ghcr.io/docspring/visualci-renderer:inputs-$hash" >>"$GITHUB_OUTPUT"
+          if digest=$(docker buildx imagetools inspect "ghcr.io/docspring/visualci-renderer:inputs-$hash" --format '{{json .Manifest}}' 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])'); then
+            echo "existing=$digest" >>"$GITHUB_OUTPUT"
+            echo "::notice::Renderer inputs unchanged: reusing $digest"
+          fi
+      - id: renderer_build
+        if: steps.renderer_inputs.outputs.existing == ''
         uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/renderer.Dockerfile
           push: true
           build-args: RENDERER_VERSION=${{ steps.version.outputs.renderer }}
-          tags: ghcr.io/docspring/visualci-renderer:${{ github.sha }}
+          tags: |
+            ${{ steps.renderer_inputs.outputs.tag }}
+            ghcr.io/docspring/visualci-renderer:${{ github.sha }}
           cache-from: type=gha,scope=renderer
           cache-to: type=gha,mode=max,scope=renderer
+      - id: renderer
+        run: echo "digest=${{ steps.renderer_inputs.outputs.existing || steps.renderer_build.outputs.digest }}" >>"$GITHUB_OUTPUT"
 
   deploy:
     needs: [images]
