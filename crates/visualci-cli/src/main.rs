@@ -93,8 +93,8 @@ enum Command {
     /// Add files (PDFs, images, text) or directories of them to a build. Snapshot names come from file paths.
     Upload {
         paths: Vec<PathBuf>,
-        /// A JSON file listing snapshots: `[{"name", "path", "platform"?, "threshold"?, "engine"?}]`. Used by client
-        /// libraries, which choose names themselves.
+        /// A file listing snapshots, as a JSON array or JSON Lines: `{"name", "path", "platform"?, "threshold"?,
+        /// "engine"?}`. Used by client libraries and test helpers, which choose names themselves.
         #[arg(long)]
         manifest: Option<PathBuf>,
         /// The build (default $VISUALCI_BUILD_ID).
@@ -299,9 +299,30 @@ struct ManifestEntry {
 
 fn read_manifest(path: &Path) -> Result<Vec<Snapshot>> {
     let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    let entries: Vec<ManifestEntry> =
-        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
-    Ok(entries
+    // A JSON array, or JSON Lines (one entry per line, which test helpers append to from parallel processes). A later
+    // entry with the same name and platform replaces an earlier one.
+    let entries: Vec<ManifestEntry> = if text.trim_start().starts_with('[') {
+        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?
+    } else {
+        text.lines()
+            .filter(|l| !l.trim().is_empty())
+            .enumerate()
+            .map(|(i, l)| serde_json::from_str(l).with_context(|| format!("{}:{}", path.display(), i + 1)))
+            .collect::<Result<_>>()?
+    };
+    let mut index = std::collections::HashMap::new();
+    let mut deduped: Vec<ManifestEntry> = Vec::new();
+    for e in entries {
+        let key = (e.name.clone(), e.platform.clone());
+        match index.get(&key) {
+            Some(&i) => deduped[i] = e,
+            None => {
+                index.insert(key, deduped.len());
+                deduped.push(e);
+            }
+        }
+    }
+    Ok(deduped
         .into_iter()
         .map(|e| Snapshot {
             name: e.name,
