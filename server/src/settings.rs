@@ -44,8 +44,8 @@ pub struct StorageSettings {
 #[derive(Clone, Debug, Deserialize)]
 pub struct GithubSettings {
     pub app_id: String,
-    /// The app's private key (PEM).
-    pub private_key: String,
+    /// The app's private key (PEM), base64-encoded so it fits on one line of config.
+    pub private_key_base64: String,
     pub client_id: String,
     pub client_secret: String,
     #[serde(default)]

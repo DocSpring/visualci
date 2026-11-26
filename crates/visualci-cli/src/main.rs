@@ -90,6 +90,10 @@ enum Command {
     /// Add files (PDFs, images, text) or directories of them to a build. Snapshot names come from file paths.
     Upload {
         paths: Vec<PathBuf>,
+        /// A JSON file listing snapshots: `[{"name", "path", "platform"?, "threshold"?, "engine"?}]`. Used by client
+        /// libraries, which choose names themselves.
+        #[arg(long)]
+        manifest: Option<PathBuf>,
         /// The build (default $VISUALCI_BUILD_ID).
         #[arg(long)]
         build: Option<String>,
@@ -212,9 +216,12 @@ fn run() -> Result<()> {
             let build = client.build(&build_id(build)?)?;
             println!("{}", serde_json::to_string_pretty(&build)?);
         }
-        Command::Upload { paths, build, snapshot, connection } => {
+        Command::Upload { paths, manifest, build, snapshot, connection } => {
             let client = Client::from_env(connection.api_url, connection.token)?;
-            let snapshots = snapshots_for(&paths, &snapshot)?;
+            let mut snapshots = snapshots_for(&paths, &snapshot)?;
+            if let Some(manifest) = manifest {
+                snapshots.extend(read_manifest(&manifest)?);
+            }
             let (registered, uploaded) = client.add_snapshots(&build_id(build)?, &snapshots)?;
             eprintln!("{registered} snapshots, {uploaded} uploaded");
         }
@@ -272,6 +279,32 @@ fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Result<Vec<Sna
             path,
             threshold: options.threshold,
             engine: options.engine.clone(),
+        })
+        .collect())
+}
+
+#[derive(serde::Deserialize)]
+struct ManifestEntry {
+    name: String,
+    path: PathBuf,
+    #[serde(default)]
+    platform: String,
+    threshold: Option<f64>,
+    engine: Option<String>,
+}
+
+fn read_manifest(path: &Path) -> Result<Vec<Snapshot>> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let entries: Vec<ManifestEntry> =
+        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    Ok(entries
+        .into_iter()
+        .map(|e| Snapshot {
+            name: e.name,
+            platform: e.platform,
+            path: e.path,
+            threshold: e.threshold,
+            engine: e.engine,
         })
         .collect())
 }

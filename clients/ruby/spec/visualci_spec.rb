@@ -1,0 +1,64 @@
+# frozen_string_literal: true
+
+require 'minitest/autorun'
+require 'tmpdir'
+require_relative '../lib/visualci'
+
+# Runs against a fake CLI that records its arguments.
+class VisualCITest < Minitest::Test
+  def setup
+    @dir = Dir.mktmpdir
+    @log = File.join(@dir, 'calls.log')
+    @cli = File.join(@dir, 'visualci')
+    File.write(@cli, <<~SH)
+      #!/bin/sh
+      echo "$@" >> #{@log}
+      case "$1 $2" in
+        "build create") echo build-123 ;;
+        "upload --manifest") cp "$3" #{@dir}/manifest.json ;;
+      esac
+    SH
+    File.chmod(0o755, @cli)
+    ENV['VISUALCI_TOKEN'] = 'vci_test'
+    ENV.delete('VISUALCI_BUILD_ID')
+    ENV['VISUALCI_SHARD'] = '2'
+    VisualCI.cli = @cli
+    VisualCI.reset!
+  end
+
+  def teardown
+    ENV.delete('VISUALCI_TOKEN')
+    ENV.delete('VISUALCI_SHARD')
+  end
+
+  def test_queues_and_flushes_with_a_local_build
+    pdf = File.join(@dir, 'invoice.pdf')
+    File.write(pdf, '%PDF-1.4')
+    assert VisualCI.snapshot('invoice_typical', pdf, engine: 'mutool')
+    assert_equal 'build-123', VisualCI.flush
+    calls = File.readlines(@log, chomp: true)
+    assert_equal 'build create --mode local --subset', calls[0]
+    assert_match(/\Aupload --manifest .* --build build-123\z/, calls[1])
+    assert_equal 'build finalize --build build-123 --shard 2', calls[2]
+    manifest = JSON.parse(File.read(File.join(@dir, 'manifest.json')))
+    assert_equal 'invoice_typical', manifest[0]['name']
+    assert_equal 'mutool', manifest[0]['engine']
+  end
+
+  def test_uses_the_ci_build
+    ENV['VISUALCI_BUILD_ID'] = 'ci-build'
+    pdf = File.join(@dir, 'a.pdf')
+    File.write(pdf, '%PDF-1.4')
+    VisualCI.snapshot('a', pdf)
+    assert_equal 'ci-build', VisualCI.flush
+    refute_includes File.read(@log), 'build create'
+  ensure
+    ENV.delete('VISUALCI_BUILD_ID')
+  end
+
+  def test_disabled_without_a_token
+    ENV.delete('VISUALCI_TOKEN')
+    refute VisualCI.snapshot('a', __FILE__)
+    assert_nil VisualCI.flush
+  end
+end

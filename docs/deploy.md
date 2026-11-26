@@ -1,0 +1,69 @@
+# Deploying VisualCI
+
+VisualCI runs on the products cluster (Hetzner k3s, managed in `talira-ai/infra`), in its own namespace `visualci`,
+following the cluster's per-product rules (infra's AGENTS.md): default-deny NetworkPolicies, its own CloudNativePG
+cluster with its own R2 backups, its own R2 bucket and token, secrets from 1Password through external-secrets.
+
+CI (`.github/workflows/ci.yml`) builds `ghcr.io/docspring/visualci-server` and `ghcr.io/docspring/visualci-renderer`
+on every push to main and, when the repository variable `DEPLOY_ENABLED` is `true`, commits both digests to
+`talira-ai/infra` `k3s/resources/visualci/kustomization.yaml` with the `INFRA_DEPLOY_KEY` secret (a write deploy key
+on talira-ai/infra). The kustomization needs these lines for `scripts/ci/set_digests.py`:
+
+```yaml
+# visualci commit: 0000000000000000000000000000000000000000
+images:
+  - name: ghcr.io/docspring/visualci-server
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  - name: ghcr.io/docspring/visualci-renderer
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+```
+
+The ghcr packages are private: the namespace needs a pull secret (or make the packages public: the code will be open
+source).
+
+## Workloads
+
+| Workload | Image and command | Node | Resources | Probes |
+|---|---|---|---|---|
+| web | server, `start` (port 5150) | products-1 | 250m / 512Mi | readiness and liveness `GET /_health` |
+| worker | server, `start --worker` | products-1 | 500m / 1Gi (diffs decode two page images at once) | none over HTTP; `/status` covers it (below) |
+| renderer | renderer (no args) | render-1 only: toleration `talira.ai/untrusted=true:NoSchedule`, `runtimeClassName: gvisor`, `automountServiceAccountToken: false` | 1 CPU / 1.5Gi each, 2 replicas on the cx23 (scale with the node) | liveness: `test $(( $(date +%s) - $(stat -c %Y /tmp/heartbeat) )) -lt 60` (touched after every poll) |
+| migrate | server, `db migrate`, a pre-sync Job (or `DB_AUTO_MIGRATE=true` on web while there's one replica) | products-1 | | |
+| postgres | CloudNativePG, 1 instance, Postgres 17, 10Gi local-path, WAL + base backups to the `visualci-backups` R2 bucket | products-1 | 250m / 1Gi | |
+
+web and worker tolerate `talira.ai/products=true:NoSchedule` and select `talira.ai/role=products`.
+
+## Environment
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL`, `QUEUE_URL` | the CNPG app login (same value) |
+| `JWT_SECRET` | random, generated in the cluster |
+| `HOST`, `PUBLIC_URL` | `https://visualci.com` |
+| `RENDERER_TOKEN` | random, generated in the cluster; the same value in the renderer's `VISUALCI_RENDERER_TOKEN` |
+| `S3_ENDPOINT` | `https://<account>.r2.cloudflarestorage.com` (DocSpring Products account) |
+| `S3_BUCKET` | `visualci` |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | an R2 token scoped to that bucket |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | the VisualCI GitHub App (optional: without them there's no GitHub sign-in or checks) |
+| `ANTHROPIC_API_KEY` (`ANTHROPIC_MODEL`) | optional: AI summaries |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | optional: credit purchases |
+
+`RENDERER_VERSION` is baked into both images from `docker/renderer.version`; don't set it.
+
+The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI_RENDERER_TOKEN`.
+
+## Network
+
+- Ingress: the `products-cluster` Cloudflare tunnel (DocSpring Products account) → Contour → web:5150, for
+  `visualci.com` and `www.visualci.com` (redirect to the apex).
+- web egress: Postgres, R2 (HTTPS), api.github.com and github.com, api.anthropic.com, api.stripe.com.
+- worker egress: Postgres, R2, api.github.com, api.anthropic.com.
+- renderer egress: web:5150 and R2 only. No Tailscale, no cluster DNS beyond web, no metadata service.
+
+## Monitoring
+
+- Gatus on `https://visualci.com/status`: `[STATUS] == 200`, `[BODY].oldest_render_seconds < 900`,
+  `[BODY].oldest_processing_seconds < 1800`. A stuck renderer shows as an old queued render; a stuck worker as a build
+  stuck processing. Alerts go where the cluster's go, with an agent listening.
+- The CNPG backup heartbeat, as Talira's.
+- Renderer liveness restarts a renderer that stopped polling.

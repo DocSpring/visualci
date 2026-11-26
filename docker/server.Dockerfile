@@ -21,8 +21,10 @@ WORKDIR /app
 COPY --from=build /src/target/release/visualci-server /usr/local/bin/visualci-server
 COPY server/config ./config
 COPY --from=frontend /src/server/frontend/dist ./frontend/dist
+ARG RENDERER_VERSION
+RUN test -n "$RENDERER_VERSION"
 USER visualci
-ENV LOCO_ENV=production
+ENV LOCO_ENV=production RENDERER_VERSION=${RENDERER_VERSION}
 EXPOSE 5150
 ENTRYPOINT ["/usr/local/bin/visualci-server"]
 CMD ["start"]

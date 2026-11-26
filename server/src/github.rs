@@ -30,7 +30,9 @@ struct AppClaims {
 pub async fn installation_token(settings: &GithubSettings, installation_id: i64) -> Result<String> {
     let now = chrono::Utc::now().timestamp();
     let claims = AppClaims { iat: now - 60, exp: now + 540, iss: settings.app_id.clone() };
-    let key = jsonwebtoken::EncodingKey::from_rsa_pem(settings.private_key.as_bytes()).map_err(err)?;
+    let pem = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, settings.private_key_base64.trim())
+        .map_err(|e| err(format!("GitHub App private key isn't base64: {e}")))?;
+    let key = jsonwebtoken::EncodingKey::from_rsa_pem(&pem).map_err(err)?;
     let jwt =
         jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256), &claims, &key).map_err(err)?;
     #[derive(Deserialize)]

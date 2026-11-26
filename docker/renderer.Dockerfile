@@ -61,6 +61,9 @@ RUN printf '%s\n' '#!/bin/sh' \
  && chown -R renderer /opt/pdfbox
 
 COPY --from=build /src/target/release/visualci-renderer /usr/local/bin/visualci-renderer
+# Bump docker/renderer.version whenever anything above changes pixels: it's part of every render cache key.
+ARG RENDERER_VERSION
+RUN test -n "$RENDERER_VERSION"
 USER renderer
-ENV PDFBOX_CMD=pdfbox VISUALCI_HEARTBEAT_FILE=/tmp/heartbeat
+ENV PDFBOX_CMD=pdfbox VISUALCI_HEARTBEAT_FILE=/tmp/heartbeat VISUALCI_RENDERER_VERSION=${RENDERER_VERSION}
 ENTRYPOINT ["/usr/local/bin/visualci-renderer"]

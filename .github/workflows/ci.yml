@@ -1,0 +1,157 @@
+# VisualCI's CI: lint, test (Rust with Postgres and MinIO, the Ruby client, the frontend build), then on main build and
+# push the server and renderer images and deploy them by committing their digests to talira-ai/infra
+# (k3s/resources/visualci/kustomization.yaml), which ArgoCD applies. That commit is the deploy; reverting it is the
+# rollback.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+  test:
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: loco
+          POSTGRES_PASSWORD: loco
+          POSTGRES_DB: visualci_server_test
+        ports: ["55433:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --workspace
+
+  clients:
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - run: ruby -Ilib spec/visualci_spec.rb
+        working-directory: clients/ruby
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: server/frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: pnpm install --frozen-lockfile && pnpm build
+        working-directory: server/frontend
+
+  images:
+    needs: [lint, test, clients]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      server: ${{ steps.server.outputs.digest }}
+      renderer: ${{ steps.renderer.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: echo "renderer=$(cat docker/renderer.version)" >>"$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: server
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/server.Dockerfile
+          push: true
+          build-args: |
+            BUILD_SHA=${{ github.sha }}
+            RENDERER_VERSION=${{ steps.version.outputs.renderer }}
+          tags: ghcr.io/docspring/visualci-server:${{ github.sha }}
+          cache-from: type=gha,scope=server
+          cache-to: type=gha,mode=max,scope=server
+      - id: renderer
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/renderer.Dockerfile
+          push: true
+          build-args: RENDERER_VERSION=${{ steps.version.outputs.renderer }}
+          tags: ghcr.io/docspring/visualci-renderer:${{ github.sha }}
+          cache-from: type=gha,scope=renderer
+          cache-to: type=gha,mode=max,scope=renderer
+
+  deploy:
+    needs: [images]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 5
+    env:
+      SERVER_DIGEST: ${{ needs.images.outputs.server }}
+      RENDERER_DIGEST: ${{ needs.images.outputs.renderer }}
+      KUSTOMIZATION: infra/k3s/resources/visualci/kustomization.yaml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # A write deploy key on talira-ai/infra, used for this push only; it also signs the commit.
+      - name: talira-ai/infra
+        env:
+          INFRA_DEPLOY_KEY: ${{ secrets.INFRA_DEPLOY_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$INFRA_DEPLOY_KEY" >~/.ssh/infra
+          chmod 600 ~/.ssh/infra
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/infra -o IdentitiesOnly=yes"
+          git clone -q --depth 50 git@github.com:talira-ai/infra.git infra
+          git -C infra config user.name 'VisualCI CI'
+          git -C infra config user.email 'ci@visualci.com'
+          git -C infra config gpg.format ssh
+          git -C infra config user.signingkey "$HOME/.ssh/infra"
+          git -C infra config commit.gpgsign true
+      # Production only moves forward: the commit production runs must be an ancestor of this one.
+      - name: Commit the digests
+        run: |
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/infra -o IdentitiesOnly=yes"
+          deployed=$(sed -n 's/^# visualci commit: \([0-9a-f]\{40\}\)$/\1/p' "$KUSTOMIZATION")
+          if [ -n "$deployed" ] && ! git merge-base --is-ancestor "$deployed" "$GITHUB_SHA"; then
+            echo "::notice::Not deployed: production runs $deployed, which this commit doesn't come after"; exit 0
+          fi
+          for _ in 1 2 3 4 5; do
+            python3 scripts/ci/set_digests.py "$KUSTOMIZATION" "$GITHUB_SHA" "$SERVER_DIGEST" "$RENDERER_DIGEST"
+            git -C infra commit -qam "visualci: deploy ${GITHUB_SHA::12}" -m "$(git log -1 --format=%s "$GITHUB_SHA" | cut -c1-120)"
+            if git -C infra push -q origin HEAD:main; then exit 0; fi
+            git -C infra fetch -q origin main && git -C infra reset -q --hard origin/main
+          done
+          exit 1

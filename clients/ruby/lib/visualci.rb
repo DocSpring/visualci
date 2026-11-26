@@ -1,0 +1,107 @@
+# frozen_string_literal: true
+
+require 'json'
+require 'open3'
+require 'tempfile'
+require 'fileutils'
+require_relative 'visualci/version'
+
+# VisualCI client: queue snapshots during a test run, upload them in one go at the end.
+#
+#   VisualCI.snapshot('invoice_typical', 'spec/artifacts/invoice_typical.pdf', engine: 'pdfbox')
+#
+# At exit (or when VisualCI.flush is called) the queued snapshots are uploaded with `visualci upload --manifest`
+# and this process's shard is finalized. Enabled when VISUALCI_TOKEN is set. The build comes from
+# VISUALCI_BUILD_ID (a CI step creates it with `visualci build create --shards N` and exports it); without one, a
+# local build is created on first use, so laptops compare against the baseline too.
+module VisualCI
+  class Error < StandardError; end
+
+  Snapshot = Struct.new(:name, :path, :platform, :threshold, :engine, keyword_init: true)
+
+  class << self
+    attr_writer :cli
+
+    def cli
+      @cli ||= ENV.fetch('VISUALCI_CLI', 'visualci')
+    end
+
+    def enabled?
+      !ENV['VISUALCI_TOKEN'].to_s.empty? && ENV['VISUALCI_DISABLED'].to_s.empty?
+    end
+
+    # Queue a file (a PDF, PNG, JPEG, WebP or text file). The file is copied, so tests may delete theirs.
+    def snapshot(name, path, platform: '', threshold: nil, engine: nil)
+      return false unless enabled?
+      raise Error, "#{path} does not exist" unless File.exist?(path)
+
+      mutex.synchronize do
+        copy = File.join(staging_dir, "#{queue.size}-#{File.basename(path)}")
+        FileUtils.cp(path, copy)
+        queue << Snapshot.new(name: name.to_s, path: copy, platform: platform.to_s, threshold: threshold, engine: engine)
+      end
+      true
+    end
+
+    # Upload the queued snapshots and finalize this shard. Returns the build id, or nil when nothing was queued.
+    def flush
+      snapshots = mutex.synchronize { queue.dup.tap { queue.clear } }
+      return nil if snapshots.empty?
+
+      build = build_id
+      manifest = Tempfile.new(['visualci-manifest', '.json'])
+      manifest.write(JSON.generate(snapshots.map { |s| s.to_h.compact }))
+      manifest.close
+      run!(cli, 'upload', '--manifest', manifest.path, '--build', build)
+      finalize_args = [cli, 'build', 'finalize', '--build', build]
+      finalize_args += ['--shard', shard_index.to_s] if shard_index
+      run!(*finalize_args)
+      build
+    ensure
+      manifest&.unlink
+    end
+
+    def build_id
+      @build_id ||= ENV['VISUALCI_BUILD_ID'].to_s.empty? ? create_local_build : ENV.fetch('VISUALCI_BUILD_ID')
+    end
+
+    def reset!
+      @queue = []
+      @build_id = nil
+    end
+
+    private
+
+    def mutex
+      @mutex ||= Mutex.new
+    end
+
+    def queue
+      @queue ||= []
+    end
+
+    def staging_dir
+      @staging_dir ||= Dir.mktmpdir('visualci')
+    end
+
+    def shard_index
+      index = ENV['VISUALCI_SHARD'] || ENV.fetch('CIRCLE_NODE_INDEX', nil)
+      index&.to_i
+    end
+
+    def create_local_build
+      out = run!(cli, 'build', 'create', '--mode', 'local', '--subset')
+      out.strip.lines.last.to_s.strip
+    end
+
+    def run!(*cmd)
+      out, err, status = Open3.capture3(*cmd)
+      raise Error, "#{cmd.first(3).join(' ')} failed: #{err.strip}" unless status.success?
+
+      warn(err) unless err.strip.empty?
+      out
+    end
+  end
+end
+
+at_exit { VisualCI.flush if VisualCI.enabled? }
