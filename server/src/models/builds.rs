@@ -160,7 +160,8 @@ impl Model {
     pub async fn register_snapshots(
         &self,
         db: &DatabaseConnection,
-        renderer_key: &str,
+        project: &projects::Model,
+        renderer_version: &str,
         params: &[SnapshotParams],
     ) -> ModelResult<Vec<snapshots::Registration>> {
         if self.state != "receiving" {
@@ -172,7 +173,7 @@ impl Model {
         let mut out = Vec::with_capacity(params.len());
         for p in params {
             p.validate().map_err(ModelError::Message)?;
-            out.push(snapshots::Model::register(db, self, renderer_key, p).await?);
+            out.push(snapshots::Model::register(db, self, project, renderer_version, p).await?);
         }
         Ok(out)
     }
@@ -275,7 +276,7 @@ impl Model {
     ///
     /// # Errors
     /// On a database or storage error.
-    pub async fn process(self, db: &DatabaseConnection, store: &BlobStore, renderer_key: &str) -> Result<bool> {
+    pub async fn process(self, db: &DatabaseConnection, store: &BlobStore, renderer_version: &str) -> Result<bool> {
         if self.state != "processing" {
             return Ok(self.state == "completed");
         }
@@ -304,8 +305,9 @@ impl Model {
                         continue;
                     }
                     let blob = snapshot.source_blob.clone().unwrap_or_default();
+                    let renderer_key = project.renderer_key(snapshot.engine.as_deref(), renderer_version);
                     let render =
-                        renders::Model::find_or_queue(db, &snapshot.source_fingerprint, renderer_key, &blob).await?;
+                        renders::Model::find_or_queue(db, &snapshot.source_fingerprint, &renderer_key, &blob).await?;
                     let mut active = snapshot.clone().into_active_model();
                     active.render_id = Set(Some(render.id));
                     *snapshot = active.update(db).await?;
@@ -458,7 +460,7 @@ impl Model {
     pub async fn review(
         self,
         db: &DatabaseConnection,
-        user_id: i32,
+        user_id: i64,
         action: &str,
         snapshot_ids: Option<Vec<i64>>,
     ) -> ModelResult<Self> {

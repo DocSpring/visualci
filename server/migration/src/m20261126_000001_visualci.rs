@@ -24,7 +24,7 @@ CREATE TABLE organizations (
 CREATE TABLE memberships (
   id BIGSERIAL PRIMARY KEY,
   organization_id BIGINT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'admin', 'member')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -132,6 +132,7 @@ CREATE TABLE snapshots (
   source_fingerprint TEXT NOT NULL,
   source_blob TEXT REFERENCES blobs(sha256),
   render_id BIGINT REFERENCES renders(id),
+  engine TEXT CHECK (engine IN ('pdfbox', 'mutool')),
   threshold DOUBLE PRECISION,
   ignore_anti_aliasing BOOLEAN,
   meta JSONB NOT NULL DEFAULT '{}',
@@ -187,7 +188,7 @@ CREATE TABLE variants (
   platform TEXT NOT NULL DEFAULT '',
   page_index INTEGER NOT NULL DEFAULT 0,
   image TEXT NOT NULL,
-  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (project_id, name, platform, page_index, image)
@@ -199,7 +200,7 @@ CREATE TABLE ignored_changes (
   name TEXT NOT NULL,
   platform TEXT NOT NULL DEFAULT '',
   fingerprint TEXT NOT NULL,
-  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (project_id, name, platform, fingerprint)
@@ -208,7 +209,7 @@ CREATE TABLE ignored_changes (
 CREATE TABLE reviews (
   id BIGSERIAL PRIMARY KEY,
   build_id BIGINT NOT NULL REFERENCES builds(id) ON DELETE CASCADE,
-  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   action TEXT NOT NULL CHECK (action IN ('approve', 'reject', 'variant', 'ignore')),
   snapshot_ids BIGINT[] NOT NULL DEFAULT '{}',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

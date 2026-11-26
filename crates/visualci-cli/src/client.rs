@@ -1,0 +1,256 @@
+//! The CI API client: builds, snapshots, uploads.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+pub const DEFAULT_API_URL: &str = "https://visualci.com";
+const BATCH: usize = 500;
+
+pub struct Client {
+    api_url: String,
+    token: String,
+    http: reqwest::blocking::Client,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Build {
+    pub id: String,
+    pub number: i32,
+    pub project: String,
+    pub state: String,
+    pub review_state: String,
+    pub conclusion: Option<String>,
+    pub ci_mode: String,
+    pub passed: Option<bool>,
+    pub stats: serde_json::Value,
+    pub summary: Option<String>,
+    pub error: Option<String>,
+    pub url: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    pub name: String,
+    pub platform: String,
+    pub path: PathBuf,
+    pub threshold: Option<f64>,
+    pub engine: Option<String>,
+}
+
+impl Client {
+    pub fn from_env(api_url: Option<String>, token: Option<String>) -> Result<Self> {
+        let token = token
+            .or_else(|| std::env::var("VISUALCI_TOKEN").ok())
+            .context("set VISUALCI_TOKEN (a project token, vci_...) or pass --token")?;
+        let api_url = api_url
+            .or_else(|| std::env::var("VISUALCI_API_URL").ok())
+            .unwrap_or_else(|| DEFAULT_API_URL.to_string())
+            .trim_end_matches('/')
+            .to_string();
+        let http = reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(300))
+            .user_agent(concat!("visualci-cli/", env!("CARGO_PKG_VERSION")))
+            .build()?;
+        Ok(Self { api_url, token, http })
+    }
+
+    fn post(&self, path: &str, body: &serde_json::Value) -> Result<serde_json::Value> {
+        let response = self.http.post(format!("{}{path}", self.api_url)).bearer_auth(&self.token).json(body).send()?;
+        read(response, path)
+    }
+
+    fn get(&self, path: &str) -> Result<serde_json::Value> {
+        let response = self.http.get(format!("{}{path}", self.api_url)).bearer_auth(&self.token).send()?;
+        read(response, path)
+    }
+
+    pub fn create_build(&self, params: &serde_json::Value) -> Result<Build> {
+        Ok(serde_json::from_value(self.post("/api/v1/builds", params)?)?)
+    }
+
+    pub fn build(&self, id: &str) -> Result<Build> {
+        Ok(serde_json::from_value(self.get(&format!("/api/v1/builds/{id}"))?)?)
+    }
+
+    pub fn finalize(&self, id: &str, shard: Option<i32>) -> Result<Build> {
+        Ok(serde_json::from_value(self.post(&format!("/api/v1/builds/{id}/finalize"), &json!({ "shard": shard }))?)?)
+    }
+
+    pub fn snapshots(&self, id: &str, state: &str) -> Result<serde_json::Value> {
+        self.get(&format!("/api/v1/builds/{id}/snapshots?state={state}"))
+    }
+
+    /// Register snapshots and upload the files the server doesn't have. Returns (registered, uploaded).
+    pub fn add_snapshots(&self, build_id: &str, snapshots: &[Snapshot]) -> Result<(usize, usize)> {
+        let mut uploaded = 0;
+        for chunk in snapshots.chunks(BATCH) {
+            let mut files = Vec::with_capacity(chunk.len());
+            let mut params = Vec::with_capacity(chunk.len());
+            for s in chunk {
+                let bytes = std::fs::read(&s.path).with_context(|| format!("reading {}", s.path.display()))?;
+                let (kind, fingerprint, content_type) = classify(&s.path, &bytes)?;
+                params.push(json!({
+                    "name": s.name,
+                    "platform": s.platform,
+                    "kind": kind,
+                    "fingerprint": fingerprint,
+                    "sha256": visualci_core::sha256_hex(&bytes),
+                    "size": bytes.len(),
+                    "content_type": content_type,
+                    "threshold": s.threshold,
+                    "engine": s.engine,
+                }));
+                files.push(bytes);
+            }
+            let response =
+                self.post(&format!("/api/v1/builds/{build_id}/snapshots"), &json!({ "snapshots": params }))?;
+            let results = response["snapshots"].as_array().cloned().unwrap_or_default();
+            let uploads: Vec<(String, String, Vec<u8>)> = results
+                .iter()
+                .zip(files)
+                .filter_map(|(r, bytes)| {
+                    let url = r["upload_url"].as_str()?.to_string();
+                    let content_type = r["content_type"].as_str().unwrap_or("application/octet-stream").to_string();
+                    Some((url, content_type, bytes))
+                })
+                .collect();
+            uploaded += uploads.len();
+            std::thread::scope(|scope| -> Result<()> {
+                let handles: Vec<_> = uploads
+                    .chunks(uploads.len().div_ceil(8).max(1))
+                    .map(|part| {
+                        scope.spawn(move || -> Result<()> {
+                            for (url, content_type, bytes) in part {
+                                self.http
+                                    .put(url)
+                                    .header("content-type", content_type.as_str())
+                                    .body(bytes.clone())
+                                    .send()?
+                                    .error_for_status()
+                                    .context("uploading a snapshot")?;
+                            }
+                            Ok(())
+                        })
+                    })
+                    .collect();
+                for h in handles {
+                    h.join().map_err(|_| anyhow::anyhow!("upload thread panicked"))??;
+                }
+                Ok(())
+            })?;
+        }
+        Ok((snapshots.len(), uploaded))
+    }
+
+    /// Poll until the build passes or fails under its CI mode, or until the timeout.
+    pub fn wait(&self, id: &str, timeout: Duration) -> Result<Build> {
+        let start = Instant::now();
+        loop {
+            let build = self.build(id)?;
+            if build.passed.is_some() || start.elapsed() > timeout {
+                return Ok(build);
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    }
+}
+
+fn read(response: reqwest::blocking::Response, path: &str) -> Result<serde_json::Value> {
+    let status = response.status();
+    let text = response.text()?;
+    if !status.is_success() {
+        let message = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|v| v["description"].as_str().or(v["error"].as_str()).map(str::to_string))
+            .unwrap_or(text);
+        bail!("{path}: HTTP {status}: {message}");
+    }
+    Ok(serde_json::from_str(&text)?)
+}
+
+/// Kind, fingerprint and content type of a file.
+pub fn classify(path: &Path, bytes: &[u8]) -> Result<(&'static str, String, &'static str)> {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if bytes.starts_with(b"%PDF") {
+        return Ok(("document", visualci_core::pdf::fingerprint_bytes(bytes).document, "application/pdf"));
+    }
+    let image_type = match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        _ => None,
+    };
+    if let Some(content_type) = image_type {
+        let fp = visualci_core::image_hash::fingerprint_bytes(bytes)
+            .with_context(|| format!("decoding {}", path.display()))?;
+        return Ok(("image", fp, content_type));
+    }
+    Ok(("text", visualci_core::sha256_hex(bytes), "text/plain"))
+}
+
+/// Commit, branch, pull request number and ancestor commits, from CI variables or git.
+pub fn git_context() -> serde_json::Value {
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let git = |args: &[&str]| -> Option<String> {
+        let out = Command::new("git").args(args).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
+    };
+    let commit = env("VISUALCI_COMMIT")
+        .or_else(|| env("CIRCLE_SHA1"))
+        .or_else(|| env("GITHUB_SHA"))
+        .or_else(|| git(&["rev-parse", "HEAD"]))
+        .unwrap_or_else(|| "unknown".to_string());
+    let branch = env("VISUALCI_BRANCH")
+        .or_else(|| env("CIRCLE_BRANCH"))
+        .or_else(|| env("GITHUB_HEAD_REF"))
+        .or_else(|| env("GITHUB_REF_NAME"))
+        .or_else(|| git(&["rev-parse", "--abbrev-ref", "HEAD"]))
+        .unwrap_or_else(|| "unknown".to_string());
+    let pr_number = env("VISUALCI_PR")
+        .or_else(|| env("CIRCLE_PULL_REQUEST").and_then(|u| u.rsplit('/').next().map(str::to_string)))
+        .and_then(|n| n.parse::<i32>().ok());
+    let parents: Vec<String> = git(&["rev-list", "--max-count=100", &format!("{commit}^")])
+        .map(|out| out.lines().map(str::to_string).collect())
+        .unwrap_or_default();
+    json!({ "commit": commit, "branch": branch, "pr_number": pr_number, "parent_commits": parents })
+}
+
+/// Files under the given paths, with snapshot names from their paths (relative to a directory argument, without the
+/// extension).
+pub fn collect(paths: &[PathBuf], prefix: &str) -> Result<Vec<(String, PathBuf)>> {
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, PathBuf)>, prefix: &str) -> Result<()> {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        entries.sort();
+        for p in entries {
+            if p.is_dir() {
+                walk(&p, root, out, prefix)?;
+            } else if is_snapshot_file(&p) {
+                let rel = p.strip_prefix(root).unwrap_or(&p).with_extension("");
+                out.push((format!("{prefix}{}", rel.display()), p));
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    for path in paths {
+        if path.is_dir() {
+            walk(path, path, &mut out, prefix)?;
+        } else {
+            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            out.push((format!("{prefix}{stem}"), path.clone()));
+        }
+    }
+    Ok(out)
+}
+
+fn is_snapshot_file(p: &Path) -> bool {
+    matches!(
+        p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
+        Some("pdf" | "png" | "jpg" | "jpeg" | "webp" | "txt" | "json" | "html")
+    )
+}

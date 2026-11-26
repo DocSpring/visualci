@@ -65,8 +65,8 @@ impl Model {
 
     /// The render cache key for this project's documents: the engine, its settings and the renderer image's version.
     /// Changing any of them means new renders.
-    pub fn renderer_key(&self, renderer_version: &str) -> String {
-        format!("{}/{}dpi/{}", self.renderer, self.dpi, renderer_version)
+    pub fn renderer_key(&self, engine: Option<&str>, renderer_version: &str) -> String {
+        format!("{}/{}dpi/{}", engine.unwrap_or(&self.renderer), self.dpi, renderer_version)
     }
 
     /// Diff options for a snapshot, from its own overrides or the project's defaults.

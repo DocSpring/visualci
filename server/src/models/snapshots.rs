@@ -32,6 +32,8 @@ pub struct SnapshotParams {
     pub content_type: String,
     pub threshold: Option<f64>,
     pub ignore_anti_aliasing: Option<bool>,
+    /// Documents: the render engine (`pdfbox` or `mutool`), overriding the project's.
+    pub engine: Option<String>,
     #[serde(default)]
     pub meta: serde_json::Value,
 }
@@ -52,6 +54,11 @@ impl SnapshotParams {
         }
         if !hex64(&self.sha256) || !hex64(&self.fingerprint) {
             return Err(format!("{}: sha256 and fingerprint must be hex SHA-256 digests", self.name));
+        }
+        if let Some(e) = &self.engine
+            && !["pdfbox", "mutool"].contains(&e.as_str())
+        {
+            return Err(format!("{}: engine must be pdfbox or mutool", self.name));
         }
         if let Some(t) = self.threshold
             && !(0.0..=1.0).contains(&t)
@@ -95,11 +102,13 @@ impl Model {
     pub async fn register(
         db: &DatabaseConnection,
         build: &builds::Model,
-        renderer_key: &str,
+        project: &projects::Model,
+        renderer_version: &str,
         params: &SnapshotParams,
     ) -> ModelResult<Registration> {
+        let renderer_key = project.renderer_key(params.engine.as_deref(), renderer_version);
         let render = if params.kind == "document" {
-            renders::Model::find_usable(db, &params.fingerprint, renderer_key).await?
+            renders::Model::find_usable(db, &params.fingerprint, &renderer_key).await?
         } else {
             None
         };
@@ -115,6 +124,7 @@ impl Model {
             source_fingerprint: Set(params.fingerprint.clone()),
             source_blob: Set(Some(params.sha256.clone())),
             render_id: Set(render.as_ref().map(|r| r.id)),
+            engine: Set(params.engine.clone()),
             threshold: Set(params.threshold),
             ignore_anti_aliasing: Set(params.ignore_anti_aliasing),
             meta: Set(if params.meta.is_null() { serde_json::json!({}) } else { params.meta.clone() }),
@@ -127,6 +137,7 @@ impl Model {
                     snapshots::Column::SourceFingerprint,
                     snapshots::Column::SourceBlob,
                     snapshots::Column::RenderId,
+                    snapshots::Column::Engine,
                     snapshots::Column::Threshold,
                     snapshots::Column::IgnoreAntiAliasing,
                     snapshots::Column::Meta,

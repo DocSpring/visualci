@@ -138,9 +138,10 @@ async fn add_snapshots(
     let settings = Settings::from_context(&ctx)?;
     let store = BlobStore::from_context(&ctx)?;
     let build = own_build(&ctx, &project, pid).await?;
-    let renderer_key = project.renderer_key(&settings.renderer_version);
-    let registrations =
-        build.register_snapshots(&ctx.db, &renderer_key, &params.snapshots).await.map_err(model_error)?;
+    let registrations = build
+        .register_snapshots(&ctx.db, &project, &settings.renderer_version, &params.snapshots)
+        .await
+        .map_err(model_error)?;
     let snapshots = registrations
         .into_iter()
         .zip(&params.snapshots)

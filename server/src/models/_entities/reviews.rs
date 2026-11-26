@@ -9,7 +9,7 @@ pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i64,
     pub build_id: i64,
-    pub user_id: Option<i32>,
+    pub user_id: Option<i64>,
     #[sea_orm(column_type = "Text")]
     pub action: String,
     pub snapshot_ids: Vec<i64>,

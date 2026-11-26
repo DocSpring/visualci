@@ -1,12 +1,18 @@
 //! `visualci`: VisualCI's command-line client.
 
+mod client;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
+use serde_json::json;
 use visualci_core::diff::{DiffOptions, diff};
 use visualci_core::pdf::{self, Method};
+
+use crate::client::{Client, Snapshot};
 
 #[derive(Parser)]
 #[command(name = "visualci", version, about = "Visual regression testing for documents, browsers and apps")]
@@ -15,11 +21,53 @@ struct Cli {
     command: Command,
 }
 
+#[derive(Args, Clone)]
+struct Connection {
+    /// The server (default $VISUALCI_API_URL, else https://visualci.com).
+    #[arg(long, global = true)]
+    api_url: Option<String>,
+    /// A project token (default $VISUALCI_TOKEN).
+    #[arg(long, global = true)]
+    token: Option<String>,
+}
+
+#[derive(Args, Clone)]
+struct BuildOptions {
+    /// `ci` (default) or `local`. Local builds can be viewed but not approved.
+    #[arg(long, default_value = "ci")]
+    mode: String,
+    /// Several suites in one project each get their own build name.
+    #[arg(long, default_value = "default")]
+    name: String,
+    /// Number of parallel shards that will finalize this build.
+    #[arg(long, default_value_t = 1)]
+    shards: i32,
+    /// The build has only some of the project's snapshots: missing ones aren't "removed".
+    #[arg(long)]
+    subset: bool,
+}
+
+#[derive(Args, Clone)]
+struct SnapshotOptions {
+    /// Added before every snapshot name.
+    #[arg(long, default_value = "")]
+    prefix: String,
+    /// Platform tag, part of the baseline key (e.g. `ios-26.1/iphone-16`).
+    #[arg(long, default_value = "")]
+    platform: String,
+    /// Diff threshold for these snapshots: 0 exact, else a perceptual colour threshold (0..1).
+    #[arg(long)]
+    threshold: Option<f64>,
+    /// Render engine for PDFs: `pdfbox` or `mutool` (default: the project's).
+    #[arg(long)]
+    engine: Option<String>,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Print the fingerprint of each PDF or image as JSON.
     Fingerprint { files: Vec<PathBuf> },
-    /// Compare two images and print the result as JSON.
+    /// Compare two images locally and print the result as JSON.
     Diff {
         base: PathBuf,
         head: PathBuf,
@@ -33,17 +81,94 @@ enum Command {
         #[arg(long)]
         overlay: Option<PathBuf>,
     },
-    /// Check that PDF fingerprints are stable: compare the PDFs with the same name in two directories (two runs of
-    /// the same tests). Exits non-zero when any fingerprint differs.
+    /// Check that PDF fingerprints are stable: compare same-named PDFs in two directories (two runs of the same
+    /// tests). Exits 1 when any fingerprint differs.
     CompareRuns { first: PathBuf, second: PathBuf },
+    /// Builds on the server.
+    #[command(subcommand)]
+    Build(BuildCommand),
+    /// Add files (PDFs, images, text) or directories of them to a build. Snapshot names come from file paths.
+    Upload {
+        paths: Vec<PathBuf>,
+        /// The build (default $VISUALCI_BUILD_ID).
+        #[arg(long)]
+        build: Option<String>,
+        #[command(flatten)]
+        snapshot: SnapshotOptions,
+        #[command(flatten)]
+        connection: Connection,
+    },
+    /// Add one file to a build under the given name.
+    Snapshot {
+        name: String,
+        file: PathBuf,
+        #[arg(long)]
+        build: Option<String>,
+        #[command(flatten)]
+        snapshot: SnapshotOptions,
+        #[command(flatten)]
+        connection: Connection,
+    },
+    /// One-shot local check: create a local build, upload, wait, and print what changed. Renders happen on the
+    /// server, so a laptop gets the same pixels as CI.
+    Check {
+        paths: Vec<PathBuf>,
+        #[command(flatten)]
+        snapshot: SnapshotOptions,
+        #[arg(long, default_value = "default")]
+        name: String,
+        #[arg(long, default_value_t = 600)]
+        timeout: u64,
+        #[command(flatten)]
+        connection: Connection,
+    },
 }
 
-fn main() -> Result<()> {
+#[derive(Subcommand)]
+enum BuildCommand {
+    /// Create a build and print its id (export it as VISUALCI_BUILD_ID).
+    Create {
+        #[command(flatten)]
+        options: BuildOptions,
+        #[command(flatten)]
+        connection: Connection,
+    },
+    /// Finalize a shard (or the whole build). With --wait, wait for the result and exit 0 when CI should pass.
+    Finalize {
+        #[arg(long)]
+        build: Option<String>,
+        #[arg(long)]
+        shard: Option<i32>,
+        #[arg(long)]
+        wait: bool,
+        /// Seconds to wait.
+        #[arg(long, default_value_t = 900)]
+        timeout: u64,
+        #[command(flatten)]
+        connection: Connection,
+    },
+    /// Print a build's status as JSON.
+    Status {
+        #[arg(long)]
+        build: Option<String>,
+        #[command(flatten)]
+        connection: Connection,
+    },
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("visualci: {e:#}");
+        std::process::exit(2);
+    }
+}
+
+fn run() -> Result<()> {
     match Cli::parse().command {
         Command::Fingerprint { files } => {
             for file in files {
                 let value = fingerprint(&file)?;
-                println!("{}", serde_json::to_string(&serde_json::json!({ "file": file, "fingerprint": value }))?);
+                println!("{}", serde_json::to_string(&json!({ "file": file, "fingerprint": value }))?);
             }
         }
         Command::Diff { base, head, threshold, ignore_anti_aliasing, overlay } => {
@@ -60,7 +185,120 @@ fn main() -> Result<()> {
                 std::process::exit(1);
             }
         }
+        Command::Build(BuildCommand::Create { options, connection }) => {
+            let client = Client::from_env(connection.api_url, connection.token)?;
+            let build = create_build(&client, &options)?;
+            eprintln!("Build #{} for {}: {}", build.number, build.project, build.url);
+            println!("{}", build.id);
+        }
+        Command::Build(BuildCommand::Finalize { build, shard, wait, timeout, connection }) => {
+            let client = Client::from_env(connection.api_url, connection.token)?;
+            let id = build_id(build)?;
+            let mut build = client.finalize(&id, shard)?;
+            if wait {
+                build = client.wait(&id, Duration::from_secs(timeout))?;
+            }
+            print_build(&client, &build)?;
+            if wait {
+                std::process::exit(match build.passed {
+                    Some(true) => 0,
+                    Some(false) => 1,
+                    None => 3,
+                });
+            }
+        }
+        Command::Build(BuildCommand::Status { build, connection }) => {
+            let client = Client::from_env(connection.api_url, connection.token)?;
+            let build = client.build(&build_id(build)?)?;
+            println!("{}", serde_json::to_string_pretty(&build)?);
+        }
+        Command::Upload { paths, build, snapshot, connection } => {
+            let client = Client::from_env(connection.api_url, connection.token)?;
+            let snapshots = snapshots_for(&paths, &snapshot)?;
+            let (registered, uploaded) = client.add_snapshots(&build_id(build)?, &snapshots)?;
+            eprintln!("{registered} snapshots, {uploaded} uploaded");
+        }
+        Command::Snapshot { name, file, build, snapshot, connection } => {
+            let client = Client::from_env(connection.api_url, connection.token)?;
+            let s = Snapshot {
+                name: format!("{}{name}", snapshot.prefix),
+                platform: snapshot.platform,
+                path: file,
+                threshold: snapshot.threshold,
+                engine: snapshot.engine,
+            };
+            let (_, uploaded) = client.add_snapshots(&build_id(build)?, &[s])?;
+            eprintln!("1 snapshot, {uploaded} uploaded");
+        }
+        Command::Check { paths, snapshot, name, timeout, connection } => {
+            let client = Client::from_env(connection.api_url, connection.token)?;
+            let options = BuildOptions { mode: "local".to_string(), name, shards: 1, subset: true };
+            let build = create_build(&client, &options)?;
+            let snapshots = snapshots_for(&paths, &snapshot)?;
+            let (registered, uploaded) = client.add_snapshots(&build.id, &snapshots)?;
+            eprintln!("{registered} snapshots, {uploaded} uploaded; waiting for build #{}", build.number);
+            client.finalize(&build.id, None)?;
+            let build = client.wait(&build.id, Duration::from_secs(timeout))?;
+            print_build(&client, &build)?;
+            std::process::exit(match build.conclusion.as_deref() {
+                Some("unchanged") => 0,
+                Some(_) => 1,
+                None => 3,
+            });
+        }
     }
+    Ok(())
+}
+
+fn create_build(client: &Client, options: &BuildOptions) -> Result<client::Build> {
+    let mut params = client::git_context();
+    params["mode"] = json!(options.mode);
+    params["name"] = json!(options.name);
+    params["shard_total"] = json!(options.shards);
+    params["subset"] = json!(options.subset);
+    client.create_build(&params)
+}
+
+fn build_id(arg: Option<String>) -> Result<String> {
+    arg.or_else(|| std::env::var("VISUALCI_BUILD_ID").ok()).context("pass --build or set VISUALCI_BUILD_ID")
+}
+
+fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Result<Vec<Snapshot>> {
+    Ok(client::collect(paths, &options.prefix)?
+        .into_iter()
+        .map(|(name, path)| Snapshot {
+            name,
+            platform: options.platform.clone(),
+            path,
+            threshold: options.threshold,
+            engine: options.engine.clone(),
+        })
+        .collect())
+}
+
+fn print_build(client: &Client, build: &client::Build) -> Result<()> {
+    eprintln!(
+        "Build #{} ({}): {} {}{}",
+        build.number,
+        build.project,
+        build.state,
+        build.conclusion.as_deref().unwrap_or(""),
+        if build.review_state == "pending" { ", waiting for review" } else { "" }
+    );
+    if let Some(summary) = &build.summary {
+        eprintln!("{summary}");
+    }
+    if build.conclusion.as_deref() == Some("changes") || build.conclusion.as_deref() == Some("failed") {
+        let list = client.snapshots(&build.id, "changes")?;
+        for s in list["snapshots"].as_array().into_iter().flatten() {
+            eprintln!("  {:8} {}", s["state"].as_str().unwrap_or(""), s["name"].as_str().unwrap_or(""));
+        }
+        let failed = client.snapshots(&build.id, "failed")?;
+        for s in failed["snapshots"].as_array().into_iter().flatten() {
+            eprintln!("  failed   {}: {}", s["name"].as_str().unwrap_or(""), s["error"].as_str().unwrap_or(""));
+        }
+    }
+    eprintln!("{}", build.url);
     Ok(())
 }
 
@@ -69,7 +307,7 @@ fn fingerprint(file: &Path) -> Result<serde_json::Value> {
     if bytes.starts_with(b"%PDF") {
         Ok(serde_json::to_value(pdf::fingerprint_bytes(&bytes))?)
     } else {
-        Ok(serde_json::json!({ "image": visualci_core::image_hash::fingerprint_bytes(&bytes)? }))
+        Ok(json!({ "image": visualci_core::image_hash::fingerprint_bytes(&bytes)? }))
     }
 }
 
@@ -78,7 +316,7 @@ fn pdfs_in(dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
     for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
         let path = entry?.path();
         if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
-            out.insert(path.file_name().unwrap().to_string_lossy().into_owned(), path);
+            out.insert(path.file_name().unwrap_or_default().to_string_lossy().into_owned(), path);
         }
     }
     Ok(out)

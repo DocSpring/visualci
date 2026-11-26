@@ -18,7 +18,7 @@ pub struct Model {
     pub page_index: i32,
     #[sea_orm(column_type = "Text", unique_key = "variants_project_id_name_platform_page_index_image_key")]
     pub image: String,
-    pub created_by: Option<i32>,
+    pub created_by: Option<i64>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

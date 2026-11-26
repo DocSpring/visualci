@@ -20,8 +20,10 @@ impl Model {
     /// On a database error.
     pub async fn generate(db: &DatabaseConnection, project_id: i64, name: &str) -> ModelResult<(Self, String)> {
         const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-        let mut rng = rand::rng();
-        let secret: String = (0..40).map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char).collect();
+        let secret: String = {
+            let mut rng = rand::rng();
+            (0..40).map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char).collect()
+        };
         let token = format!("{PREFIX}{secret}");
         let row = ActiveModel {
             project_id: Set(project_id),

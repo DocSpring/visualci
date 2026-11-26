@@ -23,6 +23,8 @@ pub struct Model {
     #[sea_orm(column_type = "Text", nullable)]
     pub source_blob: Option<String>,
     pub render_id: Option<i64>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub engine: Option<String>,
     #[sea_orm(column_type = "Double", nullable)]
     pub threshold: Option<f64>,
     pub ignore_anti_aliasing: Option<bool>,

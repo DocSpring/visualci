@@ -21,7 +21,7 @@ impl Model {
         db: &DatabaseConnection,
         slug: &str,
         name: &str,
-        user_id: i32,
+        user_id: i64,
         credits: i64,
     ) -> ModelResult<Self> {
         let txn = db.begin().await?;
@@ -91,7 +91,7 @@ impl Model {
     ///
     /// # Errors
     /// On a database error.
-    pub async fn role_of(&self, db: &impl ConnectionTrait, user_id: i32) -> ModelResult<Option<String>> {
+    pub async fn role_of(&self, db: &impl ConnectionTrait, user_id: i64) -> ModelResult<Option<String>> {
         Ok(memberships::Entity::find()
             .filter(memberships::Column::OrganizationId.eq(self.id))
             .filter(memberships::Column::UserId.eq(user_id))
@@ -104,7 +104,7 @@ impl Model {
     ///
     /// # Errors
     /// On a database error.
-    pub async fn for_user(db: &impl ConnectionTrait, user_id: i32) -> ModelResult<Vec<Self>> {
+    pub async fn for_user(db: &impl ConnectionTrait, user_id: i64) -> ModelResult<Vec<Self>> {
         let ids: Vec<i64> = memberships::Entity::find()
             .filter(memberships::Column::UserId.eq(user_id))
             .all(db)

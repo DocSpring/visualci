@@ -35,9 +35,8 @@ impl BackgroundWorker<ProcessBuildWorkerArgs> for ProcessBuildWorker {
         let store = BlobStore::from_context(&self.ctx)?;
         let build = builds::Model::find_by_id(db, args.build_id).await?;
         let project = projects::Model::find_by_id(db, build.project_id).await?;
-        let renderer_key = project.renderer_key(&settings.renderer_version);
         let build_id = build.id;
-        match build.process(db, &store, &renderer_key).await {
+        match build.process(db, &store, &settings.renderer_version).await {
             Ok(true) => {
                 GithubCheckWorker::perform_later(&self.ctx, GithubCheckWorkerArgs { build_id }).await?;
                 let build = builds::Model::find_by_id(db, build_id).await?;

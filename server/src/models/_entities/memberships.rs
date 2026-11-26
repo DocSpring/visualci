@@ -11,7 +11,7 @@ pub struct Model {
     #[sea_orm(unique_key = "memberships_organization_id_user_id_key")]
     pub organization_id: i64,
     #[sea_orm(unique_key = "memberships_organization_id_user_id_key")]
-    pub user_id: i32,
+    pub user_id: i64,
     #[sea_orm(column_type = "Text")]
     pub role: String,
     pub created_at: DateTimeWithTimeZone,

@@ -1,0 +1,200 @@
+//! Sign-in for the web app: GitHub OAuth (and, in development, a dev login). The session is a JWT in an HTTP-only
+//! cookie, read by the `CurrentUser` extractor.
+
+use axum::http::{header, request::Parts};
+use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
+use loco_rs::{auth::jwt, environment::Environment, prelude::*};
+use serde::Deserialize;
+
+use crate::{github, models::_entities::users, settings::Settings};
+
+pub const SESSION_COOKIE: &str = "vci_session";
+const STATE_COOKIE: &str = "vci_oauth_state";
+const SESSION_SECONDS: u64 = 30 * 24 * 3600;
+
+/// The signed-in user.
+pub struct CurrentUser(pub users::Model);
+
+impl axum::extract::FromRequestParts<AppContext> for CurrentUser {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, ctx: &AppContext) -> Result<Self> {
+        let jar = CookieJar::from_headers(&parts.headers);
+        let token = jar
+            .get(SESSION_COOKIE)
+            .map(|c| c.value().to_string())
+            .ok_or_else(|| Error::Unauthorized("sign in first".into()))?;
+        let secret = &ctx.config.get_jwt_config()?.secret;
+        let claims = jwt::JWT::new(secret)
+            .validate(&token)
+            .map_err(|_| Error::Unauthorized("your session expired; sign in again".into()))?
+            .claims;
+        let user = users::Entity::find()
+            .filter(
+                users::Column::Pid
+                    .eq(Uuid::parse_str(&claims.pid).map_err(|_| Error::Unauthorized("bad session".into()))?),
+            )
+            .one(&ctx.db)
+            .await?
+            .ok_or_else(|| Error::Unauthorized("unknown user".into()))?;
+        Ok(Self(user))
+    }
+}
+
+fn session_cookie(ctx: &AppContext, user: &users::Model) -> Result<Cookie<'static>> {
+    let secret = &ctx.config.get_jwt_config()?.secret;
+    let token = jwt::JWT::new(secret)
+        .generate_token(SESSION_SECONDS, user.pid.to_string(), serde_json::Map::new())
+        .map_err(|e| Error::string(&e.to_string()))?;
+    Ok(Cookie::build((SESSION_COOKIE, token))
+        .path("/")
+        .http_only(true)
+        .secure(ctx.environment == Environment::Production)
+        .same_site(SameSite::Lax)
+        .max_age(time_seconds(SESSION_SECONDS))
+        .build())
+}
+
+fn time_seconds(s: u64) -> time::Duration {
+    time::Duration::seconds(s as i64)
+}
+
+fn redirect_with(jar: CookieJar, to: &str) -> Result<Response> {
+    Ok((jar, [(header::LOCATION, to.to_string())], axum::http::StatusCode::SEE_OTHER).into_response())
+}
+
+#[debug_handler]
+async fn github_start(State(ctx): State<AppContext>, jar: CookieJar) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    let Some(gh) = settings.github.as_ref() else {
+        return bad_request("GitHub sign-in isn't configured");
+    };
+    let state = Uuid::new_v4().to_string();
+    let redirect_uri = format!("{}/auth/github/callback", settings.public_url);
+    let jar = jar.add(
+        Cookie::build((STATE_COOKIE, state.clone()))
+            .path("/")
+            .http_only(true)
+            .secure(ctx.environment == Environment::Production)
+            .same_site(SameSite::Lax)
+            .max_age(time_seconds(600))
+            .build(),
+    );
+    redirect_with(jar, &github::authorize_url(gh, &redirect_uri, &state))
+}
+
+#[derive(Deserialize)]
+struct CallbackParams {
+    code: String,
+    state: String,
+}
+
+#[debug_handler]
+async fn github_callback(
+    State(ctx): State<AppContext>,
+    jar: CookieJar,
+    Query(params): Query<CallbackParams>,
+) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    let Some(gh) = settings.github.as_ref() else {
+        return bad_request("GitHub sign-in isn't configured");
+    };
+    if jar.get(STATE_COOKIE).map(|c| c.value()) != Some(params.state.as_str()) {
+        return bad_request("sign-in expired; try again");
+    }
+    let gh_user = github::user_from_code(gh, &params.code).await?;
+    let user = upsert_github_user(&ctx, &gh_user).await?;
+    let jar = jar.remove(Cookie::from(STATE_COOKIE)).add(session_cookie(&ctx, &user)?);
+    redirect_with(jar, "/")
+}
+
+async fn upsert_github_user(ctx: &AppContext, gh: &github::GithubUser) -> Result<users::Model> {
+    if let Some(user) = users::Entity::find().filter(users::Column::GithubId.eq(gh.id)).one(&ctx.db).await? {
+        let mut active = user.into_active_model();
+        active.github_login = Set(Some(gh.login.clone()));
+        active.avatar_url = Set(gh.avatar_url.clone());
+        return Ok(active.update(&ctx.db).await?);
+    }
+    let email = gh.email.clone().unwrap_or_else(|| format!("{}@users.noreply.github.com", gh.id));
+    if let Some(user) = users::Entity::find().filter(users::Column::Email.eq(&email)).one(&ctx.db).await? {
+        let mut active = user.into_active_model();
+        active.github_id = Set(Some(gh.id));
+        active.github_login = Set(Some(gh.login.clone()));
+        active.avatar_url = Set(gh.avatar_url.clone());
+        return Ok(active.update(&ctx.db).await?);
+    }
+    Ok(users::ActiveModel {
+        pid: Set(Uuid::new_v4()),
+        email: Set(email),
+        password: Set(String::new()),
+        api_key: Set(format!("lo-{}", Uuid::new_v4())),
+        name: Set(gh.name.clone().unwrap_or_else(|| gh.login.clone())),
+        github_id: Set(Some(gh.id)),
+        github_login: Set(Some(gh.login.clone())),
+        avatar_url: Set(gh.avatar_url.clone()),
+        email_verified_at: Set(Some(chrono::Utc::now().into())),
+        ..Default::default()
+    }
+    .insert(&ctx.db)
+    .await?)
+}
+
+#[derive(Deserialize)]
+struct DevLoginParams {
+    email: String,
+}
+
+/// Development and tests only (`settings.dev_login`): sign in as anyone.
+#[debug_handler]
+async fn dev_login(
+    State(ctx): State<AppContext>,
+    jar: CookieJar,
+    Json(params): Json<DevLoginParams>,
+) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    if !settings.dev_login || ctx.environment == Environment::Production {
+        return not_found();
+    }
+    let user = match users::Entity::find().filter(users::Column::Email.eq(&params.email)).one(&ctx.db).await? {
+        Some(user) => user,
+        None => {
+            users::ActiveModel {
+                pid: Set(Uuid::new_v4()),
+                email: Set(params.email.clone()),
+                password: Set(String::new()),
+                api_key: Set(format!("lo-{}", Uuid::new_v4())),
+                name: Set(params.email.split('@').next().unwrap_or("dev").to_string()),
+                ..Default::default()
+            }
+            .insert(&ctx.db)
+            .await?
+        }
+    };
+    let jar = jar.add(session_cookie(&ctx, &user)?);
+    Ok((jar, Json(serde_json::json!({ "ok": true }))).into_response())
+}
+
+#[debug_handler]
+async fn logout(State(_ctx): State<AppContext>, jar: CookieJar) -> Result<Response> {
+    let jar = jar.remove(Cookie::build(SESSION_COOKIE).path("/").build());
+    Ok((jar, Json(serde_json::json!({ "ok": true }))).into_response())
+}
+
+#[debug_handler]
+async fn providers(State(ctx): State<AppContext>) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    format::json(serde_json::json!({
+        "github": settings.github.is_some(),
+        "dev_login": settings.dev_login && ctx.environment != Environment::Production,
+    }))
+}
+
+pub fn routes() -> Routes {
+    Routes::new()
+        .prefix("/auth")
+        .add("/providers", get(providers))
+        .add("/github", get(github_start))
+        .add("/github/callback", get(github_callback))
+        .add("/dev-login", post(dev_login))
+        .add("/logout", post(logout))
+}

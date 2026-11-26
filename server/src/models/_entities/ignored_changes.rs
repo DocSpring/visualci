@@ -16,7 +16,7 @@ pub struct Model {
     pub platform: String,
     #[sea_orm(column_type = "Text", unique_key = "ignored_changes_project_id_name_platform_fingerprint_key")]
     pub fingerprint: String,
-    pub created_by: Option<i32>,
+    pub created_by: Option<i64>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }
