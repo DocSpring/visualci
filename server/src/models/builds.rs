@@ -39,6 +39,9 @@ pub struct CreateParams {
     /// The build only has some of the project's snapshots: missing ones aren't "removed".
     #[serde(default)]
     pub subset: bool,
+    /// Parallel shards that each create the build pass the same nonce (e.g. the CI workflow id) and all get the
+    /// same build back.
+    pub nonce: Option<String>,
 }
 
 fn default_mode() -> String {
@@ -117,7 +120,7 @@ impl Model {
             return Err(ModelError::Message("shard_total must be 1 to 1000".into()));
         }
         let txn = db.begin().await?;
-        // Serialise numbering per project.
+        // Serialise numbering (and nonce lookups) per project.
         txn.execute_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "SELECT id FROM projects WHERE id = $1 FOR UPDATE",
@@ -132,12 +135,24 @@ impl Model {
             ))
             .await?
             .ok_or(ModelError::EntityNotFound)?;
+        if let Some(nonce) = &params.nonce {
+            let existing = Entity::find()
+                .filter(builds::Column::ProjectId.eq(project.id))
+                .filter(builds::Column::Nonce.eq(nonce))
+                .one(&txn)
+                .await?;
+            if let Some(existing) = existing {
+                txn.commit().await?;
+                return Ok(existing);
+            }
+        }
         let number: i32 = row.try_get("", "next")?;
         let build = ActiveModel {
             pid: Set(Uuid::new_v4()),
             project_id: Set(project.id),
             number: Set(number),
             name: Set(params.name.clone()),
+            nonce: Set(params.nonce.clone()),
             commit_sha: Set(params.commit.clone()),
             branch: Set(params.branch.clone()),
             pr_number: Set(params.pr_number),

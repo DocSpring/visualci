@@ -16,6 +16,8 @@ pub struct Model {
     pub number: i32,
     #[sea_orm(column_type = "Text")]
     pub name: String,
+    #[sea_orm(column_type = "Text", nullable, unique_key = "builds_project_id_nonce_key")]
+    pub nonce: Option<String>,
     #[sea_orm(column_type = "Text")]
     pub commit_sha: String,
     #[sea_orm(column_type = "Text")]

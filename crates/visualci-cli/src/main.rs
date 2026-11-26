@@ -45,6 +45,9 @@ struct BuildOptions {
     /// The build has only some of the project's snapshots: missing ones aren't "removed".
     #[arg(long)]
     subset: bool,
+    /// Shards that each run `build create` with the same nonce (e.g. `$CIRCLE_WORKFLOW_ID-rspec`) share one build.
+    #[arg(long)]
+    nonce: Option<String>,
 }
 
 #[derive(Args, Clone)]
@@ -239,7 +242,7 @@ fn run() -> Result<()> {
         }
         Command::Check { paths, snapshot, name, timeout, connection } => {
             let client = Client::from_env(connection.api_url, connection.token)?;
-            let options = BuildOptions { mode: "local".to_string(), name, shards: 1, subset: true };
+            let options = BuildOptions { mode: "local".to_string(), name, shards: 1, subset: true, nonce: None };
             let build = create_build(&client, &options)?;
             let snapshots = snapshots_for(&paths, &snapshot)?;
             let (registered, uploaded) = client.add_snapshots(&build.id, &snapshots)?;
@@ -263,6 +266,7 @@ fn create_build(client: &Client, options: &BuildOptions) -> Result<client::Build
     params["name"] = json!(options.name);
     params["shard_total"] = json!(options.shards);
     params["subset"] = json!(options.subset);
+    params["nonce"] = json!(options.nonce);
     client.create_build(&params)
 }
 

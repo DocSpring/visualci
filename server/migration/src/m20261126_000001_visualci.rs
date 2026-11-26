@@ -80,6 +80,7 @@ CREATE TABLE builds (
   project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   number INTEGER NOT NULL,
   name TEXT NOT NULL DEFAULT 'default',
+  nonce TEXT,
   commit_sha TEXT NOT NULL,
   branch TEXT NOT NULL,
   pr_number INTEGER,
@@ -101,7 +102,8 @@ CREATE TABLE builds (
   completed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (project_id, number)
+  UNIQUE (project_id, number),
+  UNIQUE (project_id, nonce)
 );
 CREATE INDEX builds_project_commit ON builds (project_id, commit_sha);
 CREATE INDEX builds_project_branch ON builds (project_id, branch, id DESC);
