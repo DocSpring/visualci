@@ -1,0 +1,25 @@
+#!/bin/sh
+# Install the visualci CLI from a GitHub release: scripts/install-cli [version] [dir]
+# The repository is private for now, so set GH_TOKEN (read access) or have `gh` signed in.
+set -eu
+version=${1:-latest}
+dir=${2:-/usr/local/bin}
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) target=x86_64-unknown-linux-musl ;;
+  Linux-aarch64 | Linux-arm64) target=aarch64-unknown-linux-musl ;;
+  Darwin-arm64) target=aarch64-apple-darwin ;;
+  Darwin-x86_64) target=x86_64-apple-darwin ;;
+  *) echo "unsupported platform $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+esac
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+if [ "$version" = latest ]; then
+  gh release download -R DocSpring/visualci -p "*-$target.tar.gz*" -D "$tmp"
+else
+  gh release download "$version" -R DocSpring/visualci -p "*-$target.tar.gz*" -D "$tmp"
+fi
+cd "$tmp"
+sha256sum -c ./*.sha256 2>/dev/null || shasum -a 256 -c ./*.sha256
+tar xzf ./*.tar.gz
+install -m 755 ./visualci-*/visualci "$dir/visualci"
+"$dir/visualci" --version
