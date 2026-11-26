@@ -145,7 +145,9 @@ jobs:
         run: |
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/infra -o IdentitiesOnly=yes"
           deployed=$(sed -n 's/^# visualci commit: \([0-9a-f]\{40\}\)$/\1/p' "$KUSTOMIZATION")
-          if [ -n "$deployed" ] && ! git merge-base --is-ancestor "$deployed" "$GITHUB_SHA"; then
+          # The placeholder commit (all zeros) means nothing is deployed yet.
+          if [ -n "$deployed" ] && [ "$deployed" != 0000000000000000000000000000000000000000 ] &&
+             ! git merge-base --is-ancestor "$deployed" "$GITHUB_SHA"; then
             echo "::notice::Not deployed: production runs $deployed, which this commit doesn't come after"; exit 0
           fi
           for _ in 1 2 3 4 5; do

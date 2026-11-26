@@ -1,0 +1,174 @@
+import type { ReactNode } from 'react'
+import { Link, Outlet, useParams } from '@tanstack/react-router'
+import { MonitorIcon, MoonIcon, SignOutIcon, SunIcon } from '@phosphor-icons/react'
+import { useLogout, useMe, useSnapshot } from '../api/hooks'
+import { useTheme, type ThemePref } from '../lib/theme'
+import { Avatar, ErrorBox, Spinner } from './ui'
+import { Logo } from './Logo'
+import { SignIn } from './SignIn'
+
+const nextTheme: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' }
+
+export function ThemeToggle() {
+  const [pref, setPref] = useTheme()
+  const Icon = pref === 'light' ? SunIcon : pref === 'dark' ? MoonIcon : MonitorIcon
+  return (
+    <button
+      type="button"
+      className="icon-btn"
+      onClick={() => setPref(nextTheme[pref])}
+      title={`Theme: ${pref}. Switch to ${nextTheme[pref]}`}
+      aria-label={`Theme: ${pref}. Switch to ${nextTheme[pref]}`}
+    >
+      <Icon size={17} />
+    </button>
+  )
+}
+
+function UserMenu() {
+  const me = useMe().data
+  const logout = useLogout()
+  if (!me) return null
+  return (
+    <details className="menu">
+      <summary aria-label="Account">
+        <Avatar name={me.user.name || me.user.email} url={me.user.avatar_url} />
+      </summary>
+      <div className="menu-panel">
+        <div className="menu-who">
+          <strong>{me.user.name}</strong>
+          <span className="muted">{me.user.github_login ? `@${me.user.github_login}` : me.user.email}</span>
+        </div>
+        {me.organizations.length > 0 && (
+          <div className="menu-section">
+            {me.organizations.map((o) => (
+              <Link key={o.slug} to="/$org" params={{ org: o.slug }} className="menu-item">
+                {o.name}
+              </Link>
+            ))}
+            <Link to="/" className="menu-item muted">
+              All organizations
+            </Link>
+          </div>
+        )}
+        <button type="button" className="menu-item" onClick={() => logout.mutate()}>
+          <SignOutIcon size={15} aria-hidden /> Sign out
+        </button>
+      </div>
+    </details>
+  )
+}
+
+function SnapshotCrumb({ org, project, number, id }: { org: string; project: string; number: number; id: string }) {
+  const snap = useSnapshot(org, project, number, id).data
+  return <span className="crumb-current mono">{snap?.snapshot.name ?? 'Snapshot'}</span>
+}
+
+function Crumbs() {
+  const p = useParams({ strict: false }) as { org?: string; project?: string; number?: number; id?: string }
+  const items: ReactNode[] = []
+  if (p.org) {
+    items.push(
+      <Link key="org" to="/$org" params={{ org: p.org }} activeOptions={{ exact: true }}>
+        {p.org}
+      </Link>,
+    )
+  }
+  if (p.org && p.project && p.project !== undefined) {
+    items.push(
+      <Link key="project" to="/$org/$project" params={{ org: p.org, project: p.project }} activeOptions={{ exact: true }}>
+        {p.project}
+      </Link>,
+    )
+  }
+  if (p.org && p.project && p.number !== undefined) {
+    items.push(
+      <Link
+        key="build"
+        to="/$org/$project/builds/$number"
+        params={{ org: p.org, project: p.project, number: p.number }}
+        activeOptions={{ exact: true }}
+      >
+        #{p.number}
+      </Link>,
+    )
+  }
+  if (p.org && p.project && p.number !== undefined && p.id) {
+    items.push(<SnapshotCrumb key="snap" org={p.org} project={p.project} number={p.number} id={p.id} />)
+  }
+  if (items.length === 0) return null
+  return (
+    <nav className="crumbs" aria-label="Breadcrumb">
+      {items.map((item, i) => (
+        <span key={i} className="crumb">
+          <span className="crumb-sep" aria-hidden>
+            /
+          </span>
+          {item}
+        </span>
+      ))}
+    </nav>
+  )
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <div className="app">
+      <header className="topbar">
+        <Logo />
+        <Crumbs />
+        <div className="topbar-end">
+          <ThemeToggle />
+          <UserMenu />
+        </div>
+      </header>
+      <main className="app-main">{children}</main>
+    </div>
+  )
+}
+
+export function AppGate() {
+  const me = useMe()
+  if (me.isPending) {
+    return (
+      <div className="splash">
+        <Spinner />
+      </div>
+    )
+  }
+  if (me.isError) {
+    return (
+      <div className="gate">
+        <ErrorBox error={me.error} title="Couldn’t reach the server" />
+      </div>
+    )
+  }
+  if (!me.data) {
+    return (
+      <div className="gate">
+        <Logo />
+        <h1>Sign in to continue</h1>
+        <p className="muted">You need to be signed in to see this page.</p>
+        <SignIn compact />
+      </div>
+    )
+  }
+  return (
+    <AppShell>
+      <Outlet />
+    </AppShell>
+  )
+}
+
+export function NotFound() {
+  return (
+    <div className="gate">
+      <Logo />
+      <h1>Page not found</h1>
+      <p className="muted">There’s nothing at this address, or you don’t have access to it.</p>
+      <Link to="/" className="btn btn-secondary">
+        Go to your organizations
+      </Link>
+    </div>
+  )
+}

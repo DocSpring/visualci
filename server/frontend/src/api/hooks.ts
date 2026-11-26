@@ -1,0 +1,183 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiError, del, get, patch, post } from './client'
+import type {
+  BuildData,
+  BuildSummary,
+  Me,
+  Org,
+  PacksData,
+  ProjectData,
+  ProjectSettings,
+  Providers,
+  SnapshotData,
+} from './types'
+
+const enc = encodeURIComponent
+const orgPath = (org: string) => `/api/ui/orgs/${enc(org)}`
+const projectPath = (org: string, project: string) => `${orgPath(org)}/projects/${enc(project)}`
+const buildPath = (org: string, project: string, n: number) => `${projectPath(org, project)}/builds/${n}`
+
+export const keys = {
+  me: ['me'] as const,
+  providers: ['providers'] as const,
+  org: (org: string) => ['org', org] as const,
+  project: (org: string, project: string) => ['project', org, project] as const,
+  build: (org: string, project: string, n: number) => ['build', org, project, n] as const,
+  snapshot: (org: string, project: string, n: number, id: string) => ['snapshot', org, project, n, id] as const,
+  packs: ['packs'] as const,
+}
+
+/** The signed-in user, or null when signed out (401). */
+export function useMe() {
+  return useQuery({
+    queryKey: keys.me,
+    queryFn: async () => {
+      try {
+        return await get<Me>('/api/ui/me')
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) return null
+        throw e
+      }
+    },
+    staleTime: 60_000,
+  })
+}
+
+export function useProviders() {
+  return useQuery({ queryKey: keys.providers, queryFn: () => get<Providers>('/auth/providers'), staleTime: Infinity })
+}
+
+export function useOrg(org: string) {
+  return useQuery({ queryKey: keys.org(org), queryFn: () => get<Org>(orgPath(org)) })
+}
+
+const live = (state: string | undefined) => state === 'receiving' || state === 'processing'
+
+export function useProject(org: string, project: string) {
+  return useQuery({
+    queryKey: keys.project(org, project),
+    queryFn: () => get<ProjectData>(projectPath(org, project)),
+    refetchInterval: (q) => (q.state.data?.builds.some((b) => live(b.state)) ? 4000 : false),
+  })
+}
+
+// Presigned image URLs last an hour: refetch well before that.
+const IMAGE_URL_TTL = 45 * 60_000
+
+export function useBuild(org: string, project: string, n: number) {
+  return useQuery({
+    queryKey: keys.build(org, project, n),
+    queryFn: () => get<BuildData>(buildPath(org, project, n)),
+    staleTime: 30_000,
+    refetchInterval: (q) => (live(q.state.data?.build.state) ? 3000 : IMAGE_URL_TTL),
+  })
+}
+
+export function useSnapshot(org: string, project: string, n: number, id: string) {
+  return useQuery({
+    queryKey: keys.snapshot(org, project, n, id),
+    queryFn: () => get<SnapshotData>(`${buildPath(org, project, n)}/snapshots/${enc(id)}`),
+    staleTime: 5 * 60_000,
+    refetchInterval: IMAGE_URL_TTL,
+  })
+}
+
+export function usePacks() {
+  return useQuery({ queryKey: keys.packs, queryFn: () => get<PacksData>('/api/ui/billing/packs'), staleTime: 300_000 })
+}
+
+export function useDevLogin() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (email: string) => post('/auth/dev-login', { email }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.me }),
+  })
+}
+
+export function useLogout() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => post('/auth/logout'),
+    onSuccess: () => {
+      qc.clear()
+      qc.setQueryData(keys.me, null)
+    },
+  })
+}
+
+export function useCreateOrg() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { slug: string; name: string }) => post<{ slug: string }>('/api/ui/orgs', v),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.me }),
+  })
+}
+
+export function useCreateProject(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { slug: string; name: string }) => post<{ slug: string }>(`${orgPath(org)}/projects`, v),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
+  })
+}
+
+export function useUpdateProject(org: string, project: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: Partial<Omit<ProjectSettings, 'slug'>>) => patch<ProjectSettings>(projectPath(org, project), v),
+    onSuccess: (settings) => {
+      qc.setQueryData<ProjectData>(keys.project(org, project), (d) => (d ? { ...d, project: settings } : d))
+      qc.invalidateQueries({ queryKey: keys.org(org) })
+    },
+  })
+}
+
+export function useCreateToken(org: string, project: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (name: string) => post<{ token: string }>(`${projectPath(org, project)}/tokens`, { name }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.project(org, project) }),
+  })
+}
+
+export function useDeleteToken(org: string, project: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => del(`${projectPath(org, project)}/tokens/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.project(org, project) }),
+  })
+}
+
+/** Every review action answers with the build's new summary; refresh what shows it. */
+function useBuildAction<V>(org: string, project: string, n: number, fn: (v: V) => Promise<BuildSummary>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: keys.build(org, project, n) }),
+        qc.invalidateQueries({ queryKey: ['snapshot', org, project, n] }),
+        qc.invalidateQueries({ queryKey: keys.project(org, project) }),
+        qc.invalidateQueries({ queryKey: keys.org(org) }),
+      ]),
+  })
+}
+
+export function useReview(org: string, project: string, n: number) {
+  return useBuildAction(org, project, n, (v: { action: 'approve' | 'reject'; snapshot_ids?: string[] }) =>
+    post<BuildSummary>(`${buildPath(org, project, n)}/review`, v),
+  )
+}
+
+export function usePageAction(org: string, project: string, n: number) {
+  return useBuildAction(org, project, n, (v: { snapshotId: string; position: number; action: 'variant' | 'ignore' }) =>
+    post<BuildSummary>(`${buildPath(org, project, n)}/snapshots/${enc(v.snapshotId)}/pages/${v.position}/${v.action}`),
+  )
+}
+
+export function useCheckout(org: string) {
+  return useMutation({
+    mutationFn: (pack: string) => post<{ url: string }>(`${orgPath(org)}/billing/checkout`, { pack }),
+    onSuccess: ({ url }) => window.location.assign(url),
+  })
+}

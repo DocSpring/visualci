@@ -1,0 +1,73 @@
+import { Outlet, createRootRouteWithContext, createRoute, createRouter } from '@tanstack/react-router'
+import type { QueryClient } from '@tanstack/react-query'
+import { AppGate, NotFound } from './components/AppShell'
+import { Home } from './pages/Home'
+import { OrgPage } from './pages/OrgPage'
+import { BillingPage } from './pages/BillingPage'
+import { ProjectPage, type ProjectTab } from './pages/ProjectPage'
+import { BuildPage } from './pages/BuildPage'
+import { SnapshotPage } from './pages/SnapshotPage'
+
+const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  component: Outlet,
+  notFoundComponent: NotFound,
+})
+
+const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: Home })
+
+// Every signed-in screen below `/` sits in this pathless layout: the top bar, and a sign-in prompt for deep links
+// opened while signed out.
+const appRoute = createRoute({ getParentRoute: () => rootRoute, id: '_app', component: AppGate })
+
+const orgRoute = createRoute({ getParentRoute: () => appRoute, path: '$org', component: OrgPage })
+
+const billingRoute = createRoute({ getParentRoute: () => appRoute, path: '$org/billing', component: BillingPage })
+
+const projectRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '$org/$project',
+  component: ProjectPage,
+  validateSearch: (search: Record<string, unknown>): { tab?: ProjectTab } =>
+    search.tab === 'settings' || search.tab === 'tokens' ? { tab: search.tab } : {},
+})
+
+const buildRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '$org/$project/builds/$number',
+  params: {
+    parse: (p) => ({ ...p, number: Number(p.number) }),
+    stringify: (p) => ({ ...p, number: String(p.number) }),
+  },
+  component: BuildPage,
+})
+
+const snapshotRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '$org/$project/builds/$number/snapshots/$id',
+  params: {
+    parse: (p) => ({ ...p, number: Number(p.number) }),
+    stringify: (p) => ({ ...p, number: String(p.number) }),
+  },
+  component: SnapshotPage,
+})
+
+const routeTree = rootRoute.addChildren([
+  homeRoute,
+  appRoute.addChildren([orgRoute, billingRoute, projectRoute, buildRoute, snapshotRoute]),
+])
+
+export function makeRouter(queryClient: QueryClient) {
+  return createRouter({
+    routeTree,
+    context: { queryClient },
+    scrollRestoration: true,
+    defaultPreload: 'intent',
+    defaultPreloadStaleTime: 0,
+  })
+}
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: ReturnType<typeof makeRouter>
+  }
+}

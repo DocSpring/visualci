@@ -1,84 +1,53 @@
-import type { ApiError } from "../bindings/ApiError";
-import { clearToken, getToken } from "../auth/token";
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
-export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+/** A non-2xx answer. `message` is the server's `description` when it sent one. */
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: string | null
 
-export class ApiClientError extends Error {
-  readonly status: number;
-  readonly body: ApiError | null;
-
-  constructor(status: number, body: ApiError | null) {
-    super(body?.message ?? `Request failed with status ${status}`);
-    this.name = "ApiClientError";
-    this.status = status;
-    this.body = body;
+  constructor(status: number, message: string, code: string | null) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
   }
 }
 
-async function parseErrorBody(res: Response): Promise<ApiError | null> {
+async function errorFrom(res: Response): Promise<ApiError> {
+  let message = `Request failed (${res.status})`
+  let code: string | null = null
   try {
-    const data: unknown = await res.json();
-    if (
-      typeof data === "object" &&
-      data !== null &&
-      "code" in data &&
-      "message" in data
-    ) {
-      return data as ApiError;
+    const body: unknown = await res.json()
+    if (body && typeof body === 'object') {
+      const b = body as Record<string, unknown>
+      if (typeof b.error === 'string') code = b.error
+      const text = b.description ?? b.message ?? b.error
+      if (typeof text === 'string' && text) message = text
     }
-    return null;
   } catch {
-    return null;
+    // Not JSON: keep the status line.
   }
+  return new ApiError(res.status, message, code)
 }
 
-export async function request<T>(
-  method: HttpMethod,
-  path: string,
-  body?: unknown,
-): Promise<T> {
-  const headers: Record<string, string> = {};
-  if (body !== undefined) {
-    headers["Content-Type"] = "application/json";
-  }
-  const token = getToken();
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
-
+export async function request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
-    headers,
-    credentials: "same-origin",
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-
-  if (res.ok) {
-    return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
-  }
-
-  const errorBody = await parseErrorBody(res);
-
-  if (res.status === 401) {
-    clearToken();
-    window.location.href = "/login";
-  }
-
-  throw new ApiClientError(res.status, errorBody);
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!res.ok) throw await errorFrom(res)
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
-export function get<T>(path: string): Promise<T> {
-  return request<T>("GET", path);
-}
+export const get = <T>(path: string) => request<T>('GET', path)
+export const post = <T>(path: string, body: unknown = {}) => request<T>('POST', path, body)
+export const patch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body)
+export const del = <T = unknown>(path: string) => request<T>('DELETE', path)
 
-export function post<T>(path: string, body: unknown): Promise<T> {
-  return request<T>("POST", path, body);
-}
-
-export function put<T>(path: string, body: unknown): Promise<T> {
-  return request<T>("PUT", path, body);
-}
-
-export function del(path: string): Promise<void> {
-  return request<void>("DELETE", path);
+export function errorMessage(e: unknown): string {
+  if (e instanceof Error) return e.message
+  return 'Something went wrong'
 }

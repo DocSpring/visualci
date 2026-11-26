@@ -1,0 +1,336 @@
+import { useMemo } from 'react'
+import { Link, getRouteApi } from '@tanstack/react-router'
+import {
+  ArrowBendDownRightIcon,
+  CheckIcon,
+  FileTextIcon,
+  GitBranchIcon,
+  GitCommitIcon,
+  GitPullRequestIcon,
+  ImageIcon,
+  TextAaIcon,
+  XIcon,
+} from '@phosphor-icons/react'
+import { useBuild, useProject, useReview } from '../api/hooks'
+import type { BuildDetail, SnapshotRow, SnapshotState } from '../api/types'
+import { errorMessage } from '../api/client'
+import { QueryState } from '../components/QueryState'
+import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
+import { BuildResult, Button, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
+import { fullDate, n, plural, shortSha, timeAgo } from '../lib/format'
+
+const route = getRouteApi('/_app/$org/$project/builds/$number')
+
+const groups: { state: SnapshotState; title: string; tone: Tone }[] = [
+  { state: 'changed', title: 'Changed', tone: 'changed' },
+  { state: 'added', title: 'Added', tone: 'added' },
+  { state: 'removed', title: 'Removed', tone: 'removed' },
+  { state: 'failed', title: 'Failed', tone: 'removed' },
+  { state: 'pending', title: 'Processing', tone: 'info' },
+  { state: 'ignored', title: 'Ignored', tone: 'neutral' },
+]
+
+export const reviewable = (b: { mode: string }, s: { state: SnapshotState }) =>
+  b.mode === 'ci' && (s.state === 'changed' || s.state === 'added' || s.state === 'removed')
+
+export function BuildPage() {
+  const { org, project, number } = route.useParams()
+  const q = useBuild(org, project, number)
+  const projectQ = useProject(org, project)
+  const review = useReview(org, project, number)
+  const onExpired = useExpiredRefetch(q.refetch)
+
+  const byState = useMemo(() => {
+    const m = new Map<SnapshotState, SnapshotRow[]>()
+    for (const s of q.data?.snapshots ?? []) {
+      const list = m.get(s.state) ?? []
+      list.push(s)
+      m.set(s.state, list)
+    }
+    for (const list of m.values()) list.sort((a, b) => a.name.localeCompare(b.name))
+    return m
+  }, [q.data])
+
+  if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
+  const { build } = q.data
+  const repo = projectQ.data?.project.github_repo ?? null
+  const canReviewBuild = build.mode === 'ci' && build.review_state === 'pending'
+  const unchanged = byState.get('unchanged') ?? []
+  const pendingReview = q.data.snapshots.filter((s) => reviewable(build, s) && s.review == null).length
+
+  return (
+    <div className="page page-wide">
+      <div className="page-head build-head">
+        <div className="build-title">
+          <h1>
+            Build <span className="mono">#{build.number}</span>
+            {build.name !== 'default' && <span className="mono muted build-name"> {build.name}</span>}
+          </h1>
+          <BuildResult build={build} />
+        </div>
+        {canReviewBuild && (
+          <div className="build-actions">
+            <Button
+              variant="danger"
+              loading={review.isPending && review.variables?.action === 'reject' && !review.variables.snapshot_ids}
+              onClick={() => review.mutate({ action: 'reject' })}
+            >
+              <XIcon size={15} weight="bold" /> Reject
+            </Button>
+            <Button
+              variant="approve"
+              loading={review.isPending && review.variables?.action === 'approve' && !review.variables.snapshot_ids}
+              onClick={() => review.mutate({ action: 'approve' })}
+            >
+              <CheckIcon size={15} weight="bold" /> Approve all
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <BuildMeta org={org} project={project} build={build} repo={repo} />
+      {review.isError && <p className="field-error">{errorMessage(review.error)}</p>}
+
+      {build.mode === 'local' && (
+        <p className="notice" data-tone="accent">
+          A local build, run from a laptop. You can look at its diffs, but only CI builds of pushed commits can be
+          approved.
+        </p>
+      )}
+      {build.error && (
+        <p className="notice" data-tone="removed">
+          <strong>Build error:</strong> {build.error}
+        </p>
+      )}
+      {build.summary && (
+        <section className="ai-summary">
+          <h2>Summary</h2>
+          <p>{build.summary}</p>
+        </section>
+      )}
+
+      <nav className="stat-strip" aria-label="Snapshots by state">
+        {groups.map((g) => {
+          const count = byState.get(g.state)?.length ?? 0
+          if (!count) return null
+          return (
+            <a key={g.state} href={`#group-${g.state}`} className="stat-cell" data-tone={g.tone}>
+              <b className="mono">{n(count)}</b>
+              <span>{g.title.toLowerCase()}</span>
+            </a>
+          )
+        })}
+        {unchanged.length > 0 && (
+          <a href="#group-unchanged" className="stat-cell" data-tone="neutral">
+            <b className="mono">{n(unchanged.length)}</b>
+            <span>unchanged</span>
+          </a>
+        )}
+        <span className="stat-cell stat-total">
+          <b className="mono">{n(build.stats.total)}</b>
+          <span>total</span>
+        </span>
+      </nav>
+
+      {canReviewBuild && pendingReview > 0 && (
+        <p className="muted review-hint">
+          {plural(pendingReview, 'snapshot')} to review. Approving makes them the baseline for later builds on{' '}
+          <span className="mono">{build.branch}</span>.
+        </p>
+      )}
+
+      {groups.map((g) => {
+        const list = byState.get(g.state)
+        if (!list?.length) return null
+        return (
+          <section key={g.state} id={`group-${g.state}`} className="snap-group">
+            <h2 className="group-title">
+              {g.title} <span className="muted mono">{list.length}</span>
+            </h2>
+            <ul className="snap-list">
+              {list.map((s) => (
+                <SnapshotItem
+                  key={s.id}
+                  org={org}
+                  project={project}
+                  build={build}
+                  s={s}
+                  onExpired={onExpired}
+                  review={review}
+                />
+              ))}
+            </ul>
+          </section>
+        )
+      })}
+
+      {unchanged.length > 0 && (
+        <details id="group-unchanged" className="snap-group unchanged-group" open={unchanged.length === build.stats.total}>
+          <summary className="group-title">
+            Unchanged <span className="muted mono">{unchanged.length}</span>
+          </summary>
+          <ul className="thumb-grid">
+            {unchanged.map((s) => (
+              <li key={s.id}>
+                <Link
+                  to="/$org/$project/builds/$number/snapshots/$id"
+                  params={{ org, project, number, id: s.id }}
+                  className="thumb-tile"
+                >
+                  <span className="thumb">
+                    {s.thumbnail_url && (
+                      <PresignedImg src={s.thumbnail_url} alt="" loading="lazy" onExpired={onExpired} />
+                    )}
+                  </span>
+                  <span className="mono thumb-name" title={s.name}>
+                    {s.name}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {build.stats.total === 0 && (
+        <p className="muted">This build has no snapshots{build.state === 'receiving' ? ' yet' : ''}.</p>
+      )}
+    </div>
+  )
+}
+
+function BuildMeta({ org, project, build, repo }: { org: string; project: string; build: BuildDetail; repo: string | null }) {
+  return (
+    <div className="build-meta">
+      <span className="meta-item">
+        <GitBranchIcon size={15} aria-hidden />
+        <span className="mono">{build.branch || 'unknown branch'}</span>
+      </span>
+      {build.pr_number != null && (
+        <span className="meta-item">
+          <GitPullRequestIcon size={15} aria-hidden />
+          {repo ? (
+            <a href={`https://github.com/${repo}/pull/${build.pr_number}`} target="_blank" rel="noreferrer" className="mono">
+              #{build.pr_number}
+            </a>
+          ) : (
+            <span className="mono">#{build.pr_number}</span>
+          )}
+        </span>
+      )}
+      <span className="meta-item">
+        <GitCommitIcon size={15} aria-hidden />
+        {repo ? (
+          <a href={`https://github.com/${repo}/commit/${build.commit_sha}`} target="_blank" rel="noreferrer" className="mono">
+            {shortSha(build.commit_sha)}
+          </a>
+        ) : (
+          <span className="mono" title={build.commit_sha}>
+            {shortSha(build.commit_sha)}
+          </span>
+        )}
+      </span>
+      <span className="meta-item">
+        <ArrowBendDownRightIcon size={15} aria-hidden />
+        {build.base_build_number != null ? (
+          <span>
+            compared with{' '}
+            <Link
+              to="/$org/$project/builds/$number"
+              params={{ org, project, number: build.base_build_number }}
+              className="mono"
+            >
+              #{build.base_build_number}
+            </Link>
+          </span>
+        ) : (
+          <span className="muted">no base build: everything is new</span>
+        )}
+      </span>
+      {build.mode === 'local' && <Pill tone="accent">local</Pill>}
+      <span className="meta-item muted" title={fullDate(build.created_at)}>
+        {timeAgo(build.created_at)}
+      </span>
+      <span className="meta-item muted">{build.ci_mode} mode</span>
+    </div>
+  )
+}
+
+const kindIcon = { document: FileTextIcon, image: ImageIcon, text: TextAaIcon }
+
+function SnapshotItem({
+  org,
+  project,
+  build,
+  s,
+  onExpired,
+  review,
+}: {
+  org: string
+  project: string
+  build: BuildDetail
+  s: SnapshotRow
+  onExpired: () => void
+  review: ReturnType<typeof useReview>
+}) {
+  const KindIcon = kindIcon[s.kind] ?? FileTextIcon
+  const busy = review.isPending && review.variables?.snapshot_ids?.[0] === s.id
+  return (
+    <li className="snap-item" data-review={s.review ?? undefined}>
+      <Link
+        to="/$org/$project/builds/$number/snapshots/$id"
+        params={{ org, project, number: build.number, id: s.id }}
+        className="snap-link"
+      >
+        <span className="thumb thumb-lg">
+          {s.thumbnail_url && <PresignedImg src={s.thumbnail_url} alt="" loading="lazy" onExpired={onExpired} />}
+        </span>
+        <span className="snap-body">
+          <span className="snap-name mono">{s.name}</span>
+          <span className="snap-sub muted">
+            <KindIcon size={13} aria-hidden /> {s.kind}
+            {s.platform && <span className="mono"> {s.platform}</span>}
+            {s.kind === 'document' && (
+              <span>
+                {' '}
+                {s.state === 'changed' ? `${s.changed_pages} of ${plural(s.pages, 'page')} changed` : plural(s.pages, 'page')}
+              </span>
+            )}
+          </span>
+          {s.summary && <span className="snap-summary">{s.summary}</span>}
+          {s.error && <span className="snap-error">{s.error}</span>}
+        </span>
+      </Link>
+      <span className="snap-side">
+        <StatePill state={s.state} />
+        <ReviewPill review={s.review} />
+        {reviewable(build, s) && (
+          <span className="snap-review">
+            <button
+              type="button"
+              className="icon-btn icon-btn-approve"
+              aria-pressed={s.review === 'approved'}
+              title="Approve this snapshot"
+              aria-label={`Approve ${s.name}`}
+              disabled={busy}
+              onClick={() => review.mutate({ action: 'approve', snapshot_ids: [s.id] })}
+            >
+              <CheckIcon size={16} weight="bold" />
+            </button>
+            <button
+              type="button"
+              className="icon-btn icon-btn-reject"
+              aria-pressed={s.review === 'rejected'}
+              title="Reject this snapshot"
+              aria-label={`Reject ${s.name}`}
+              disabled={busy}
+              onClick={() => review.mutate({ action: 'reject', snapshot_ids: [s.id] })}
+            >
+              <XIcon size={16} weight="bold" />
+            </button>
+          </span>
+        )}
+      </span>
+    </li>
+  )
+}

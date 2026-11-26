@@ -1,0 +1,140 @@
+import { useState } from 'react'
+import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
+import { PlusIcon } from '@phosphor-icons/react'
+import { useCreateProject, useOrg } from '../api/hooks'
+import { CreateForm } from '../components/CreateForm'
+import { QueryState } from '../components/QueryState'
+import { BuildResult, Button, Empty, StatCounts } from '../components/ui'
+import { n, timeAgo } from '../lib/format'
+
+const route = getRouteApi('/_app/$org')
+
+export function OrgPage() {
+  const { org } = route.useParams()
+  const q = useOrg(org)
+  const create = useCreateProject(org)
+  const navigate = useNavigate()
+  const [creating, setCreating] = useState(false)
+
+  if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
+  const o = q.data
+  const canCreate = o.role === 'owner' || o.role === 'admin'
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>{o.name}</h1>
+          <p className="muted">
+            <span className="mono">{o.slug}</span> · your role: {o.role}
+          </p>
+        </div>
+        <Link to="/$org/billing" params={{ org }} className="balance-chip" title="Billing and credit history">
+          <span className="muted">Credits</span>
+          <span className="mono balance-chip-num">{n(o.credits_balance)}</span>
+        </Link>
+      </div>
+
+      <section>
+        <div className="section-head">
+          <h2>Projects</h2>
+          {canCreate && !creating && (
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <PlusIcon size={14} weight="bold" /> New project
+            </Button>
+          )}
+        </div>
+
+        {creating && (
+          <div className="panel">
+            <CreateForm
+              idPrefix="project"
+              submitLabel="Create project"
+              namePlaceholder="PDF acceptance"
+              slugPrefix={`visualci.com/${org}/`}
+              pending={create.isPending}
+              error={create.error}
+              onCancel={() => setCreating(false)}
+              onSubmit={(v) =>
+                create.mutate(v, {
+                  onSuccess: ({ slug }) =>
+                    navigate({ to: '/$org/$project', params: { org, project: slug }, search: { tab: 'tokens' } }),
+                })
+              }
+            />
+          </div>
+        )}
+
+        {o.projects.length === 0 && !creating ? (
+          <Empty title="No projects yet">
+            <p className="muted">
+              A project is one test suite: its snapshots, baselines and settings. Create one, then send it PDFs or
+              screenshots from CI with a project token.
+            </p>
+            {canCreate && (
+              <Button variant="primary" onClick={() => setCreating(true)}>
+                Create a project
+              </Button>
+            )}
+          </Empty>
+        ) : (
+          <div className="table-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Project</th>
+                  <th>Last build</th>
+                  <th>Result</th>
+                  <th className="hide-sm">Snapshots</th>
+                  <th className="num">When</th>
+                </tr>
+              </thead>
+              <tbody>
+                {o.projects.map((p) => {
+                  const b = p.last_build
+                  return (
+                    <tr key={p.slug} className="clickable">
+                      <td>
+                        <Link to="/$org/$project" params={{ org, project: p.slug }} className="cell-link">
+                          <strong>{p.name}</strong>
+                          {p.name !== p.slug && <span className="mono muted"> {p.slug}</span>}
+                        </Link>
+                      </td>
+                      {b ? (
+                        <>
+                          <td>
+                            <Link
+                              to="/$org/$project/builds/$number"
+                              params={{ org, project: p.slug, number: b.number }}
+                              className="mono"
+                            >
+                              #{b.number}
+                            </Link>{' '}
+                            <span className="mono muted">{b.branch}</span>
+                          </td>
+                          <td>
+                            <BuildResult build={b} />
+                          </td>
+                          <td className="hide-sm">
+                            <StatCounts stats={b.stats} limit={2} />
+                          </td>
+                          <td className="num muted" title={b.created_at}>
+                            {timeAgo(b.created_at)}
+                          </td>
+                        </>
+                      ) : (
+                        <td colSpan={4} className="muted">
+                          No builds yet
+                        </td>
+                      )}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}

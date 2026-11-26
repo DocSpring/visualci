@@ -1,0 +1,721 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
+import {
+  ArrowLeftIcon,
+  CaretDownIcon,
+  CaretLeftIcon,
+  CaretRightIcon,
+  CheckIcon,
+  KeyboardIcon,
+  XIcon,
+} from '@phosphor-icons/react'
+import { useBuild, usePageAction, useReview, useSnapshot } from '../api/hooks'
+import type { BuildDetail, MovedLine, PageRow, SnapshotData, SnapshotRow, SnapshotState, TextLine } from '../api/types'
+import { errorMessage } from '../api/client'
+import { QueryState } from '../components/QueryState'
+import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
+import { Button, Kbd, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
+import { n, percent, plural } from '../lib/format'
+import { usePersistentState } from '../lib/theme'
+import { reviewable } from './BuildPage'
+
+const route = getRouteApi('/_app/$org/$project/builds/$number/snapshots/$id')
+
+const MODES = ['side', 'diff', 'slider'] as const
+type Mode = (typeof MODES)[number]
+const modeLabel: Record<Mode, string> = { side: 'Side by side', diff: 'Diff', slider: 'Slider' }
+
+const stateRank: Record<SnapshotState, number> = {
+  changed: 0,
+  added: 1,
+  removed: 2,
+  failed: 3,
+  pending: 4,
+  ignored: 5,
+  unchanged: 6,
+}
+
+/** The same order as the build page: by state group, then by name. */
+function orderSnapshots(list: SnapshotRow[]) {
+  return [...list].sort((a, b) => stateRank[a.state] - stateRank[b.state] || a.name.localeCompare(b.name))
+}
+
+const isTyping = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
+
+export function SnapshotPage() {
+  const { org, project, number, id } = route.useParams()
+  const navigate = useNavigate()
+  const q = useSnapshot(org, project, number, id)
+  const buildQ = useBuild(org, project, number)
+  const review = useReview(org, project, number)
+  const pageAction = usePageAction(org, project, number)
+  const onExpired = useExpiredRefetch(q.refetch)
+
+  const [mode, setMode] = usePersistentState<Mode>('vci-view-mode', 'side', MODES)
+  const [regions, setRegions] = useState(true)
+  const [active, setActive] = useState(0)
+  const [help, setHelp] = useState(false)
+  const pageRefs = useRef<(HTMLElement | null)[]>([])
+
+  const build = buildQ.data?.build
+  const ordered = useMemo(() => orderSnapshots(buildQ.data?.snapshots ?? []), [buildQ.data])
+  const current = ordered.find((s) => s.id === id)
+  // Step through the snapshots that need attention; within unchanged ones, through those.
+  const siblings = useMemo(
+    () => ordered.filter((s) => (current?.state === 'unchanged') === (s.state === 'unchanged')),
+    [ordered, current],
+  )
+  const at = siblings.findIndex((s) => s.id === id)
+  const prev = at > 0 ? siblings[at - 1] : undefined
+  const next = at >= 0 && at < siblings.length - 1 ? siblings[at + 1] : undefined
+  const nextToReview =
+    build && siblings.slice(at + 1).find((s) => reviewable(build, s) && s.review == null)
+
+  const pages = q.data?.pages ?? []
+  const canReview = !!(build && q.data && reviewable(build, q.data.snapshot))
+
+  const goTo = useCallback((i: number) => {
+    const el = pageRefs.current[i]
+    if (!el) return
+    setActive(i)
+    el.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }, [])
+
+  const doReview = useCallback(
+    (action: 'approve' | 'reject') => {
+      review.mutate(
+        { action, snapshot_ids: [id] },
+        {
+          onSuccess: () => {
+            if (action === 'approve' && nextToReview) {
+              navigate({
+                to: '/$org/$project/builds/$number/snapshots/$id',
+                params: { org, project, number, id: nextToReview.id },
+              })
+            }
+          },
+        },
+      )
+    },
+    [review, id, nextToReview, navigate, org, project, number],
+  )
+
+  // Reset the page cursor when moving to another snapshot.
+  useEffect(() => {
+    setActive(0)
+    window.scrollTo({ top: 0 })
+  }, [id])
+
+  // Track the page in view so j/k continue from where the reader scrolled to.
+  useEffect(() => {
+    const els = pageRefs.current.slice(0, pages.length).filter((e): e is HTMLElement => !!e)
+    if (!els.length) return
+    const io = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter((e) => e.isIntersecting)
+        if (!visible.length) return
+        const top = visible.reduce((a, b) => (a.boundingClientRect.top < b.boundingClientRect.top ? a : b))
+        const i = Number((top.target as HTMLElement).dataset.index)
+        if (!Number.isNaN(i)) setActive(i)
+      },
+      { rootMargin: '-120px 0px -60% 0px' },
+    )
+    els.forEach((e) => io.observe(e))
+    return () => io.disconnect()
+  }, [pages.length, id])
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return
+      switch (e.key) {
+        case 'j':
+          goTo(Math.min(active + 1, pages.length - 1))
+          break
+        case 'k':
+          goTo(Math.max(active - 1, 0))
+          break
+        case '1':
+        case '2':
+        case '3':
+          setMode(MODES[Number(e.key) - 1])
+          break
+        case 'h':
+          setRegions((r) => !r)
+          break
+        case 'a':
+          if (canReview && !review.isPending) doReview('approve')
+          break
+        case 'r':
+          if (canReview && !review.isPending) doReview('reject')
+          break
+        case ']':
+          if (next) navigate({ to: '/$org/$project/builds/$number/snapshots/$id', params: { org, project, number, id: next.id } })
+          break
+        case '[':
+          if (prev) navigate({ to: '/$org/$project/builds/$number/snapshots/$id', params: { org, project, number, id: prev.id } })
+          break
+        case '?':
+          setHelp((h) => !h)
+          break
+        case 'Escape':
+          setHelp(false)
+          break
+        default:
+          return
+      }
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active, pages.length, goTo, setMode, canReview, review.isPending, doReview, next, prev, navigate, org, project, number])
+
+  if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
+  const { snapshot, moved_lines } = q.data
+  const changedPages = pages.filter((p) => p.op !== 'unchanged').length
+
+  return (
+    <div className="review">
+      <div className="review-bar">
+        <div className="review-bar-id">
+          <Link
+            to="/$org/$project/builds/$number"
+            params={{ org, project, number }}
+            className="icon-btn"
+            aria-label={`Back to build #${number}`}
+            title={`Back to build #${number}`}
+          >
+            <ArrowLeftIcon size={16} />
+          </Link>
+          <div className="review-title">
+            <h1 className="mono">{snapshot.name}</h1>
+            <div className="review-sub">
+              <StatePill state={snapshot.state} />
+              <ReviewPill review={snapshot.review} />
+              {snapshot.platform && <span className="mono muted">{snapshot.platform}</span>}
+              {pages.length > 0 && (
+                <span className="muted">
+                  {changedPages > 0 ? `${changedPages} of ${plural(pages.length, 'page')} differ` : plural(pages.length, 'page')}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="seg" role="radiogroup" aria-label="View mode">
+          {MODES.map((m, i) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={mode === m}
+              className="seg-btn"
+              onClick={() => setMode(m)}
+              title={`${modeLabel[m]} (${i + 1})`}
+            >
+              {modeLabel[m]}
+              <Kbd>{i + 1}</Kbd>
+            </button>
+          ))}
+        </div>
+
+        <div className="review-bar-end">
+          <label className="check check-inline" title="Highlight changed regions (h)">
+            <input type="checkbox" checked={regions} onChange={(e) => setRegions(e.target.checked)} />
+            <span>Regions</span>
+          </label>
+          <span className="pager">
+            <SiblingLink org={org} project={project} number={number} s={prev} dir="prev" />
+            <span className="mono muted pager-pos">
+              {at >= 0 ? `${at + 1}/${siblings.length}` : ''}
+            </span>
+            <SiblingLink org={org} project={project} number={number} s={next} dir="next" />
+          </span>
+          <button type="button" className="icon-btn hide-sm" onClick={() => setHelp((h) => !h)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
+            <KeyboardIcon size={17} />
+          </button>
+          {canReview && (
+            <>
+              <Button
+                variant="danger"
+                size="sm"
+                aria-pressed={snapshot.review === 'rejected'}
+                loading={review.isPending && review.variables?.action === 'reject'}
+                onClick={() => doReview('reject')}
+                title="Reject (r)"
+              >
+                <XIcon size={14} weight="bold" /> Reject
+              </Button>
+              <Button
+                variant="approve"
+                size="sm"
+                aria-pressed={snapshot.review === 'approved'}
+                loading={review.isPending && review.variables?.action === 'approve'}
+                onClick={() => doReview('approve')}
+                title="Approve (a)"
+              >
+                <CheckIcon size={14} weight="bold" /> {snapshot.review === 'approved' ? 'Approved' : 'Approve'}
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {help && <ShortcutHelp onClose={() => setHelp(false)} canReview={canReview} />}
+
+      {(review.isError || pageAction.isError) && (
+        <p className="notice review-notice" data-tone="removed">
+          {errorMessage(review.error ?? pageAction.error)}
+        </p>
+      )}
+      {build?.mode === 'local' && (
+        <p className="notice review-notice" data-tone="accent">
+          A local build: changes can be inspected but not approved.
+        </p>
+      )}
+
+      <div className="review-body">
+        <aside className="page-rail" aria-label="Pages">
+          <ol>
+            {pages.map((p, i) => (
+              <li key={p.position}>
+                <button
+                  type="button"
+                  className="rail-item"
+                  data-op={p.op}
+                  data-active={i === active || undefined}
+                  onClick={() => goTo(i)}
+                >
+                  <span className="mono">{pageLabel(p)}</span>
+                  <span className="rail-op">{opLabel(p)}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+          {pages.length > 1 && (
+            <p className="rail-hint muted">
+              <Kbd>j</Kbd> <Kbd>k</Kbd> to move
+            </p>
+          )}
+        </aside>
+
+        <div className="pages">
+          {snapshot.summary && (
+            <section className="ai-summary">
+              <h2>Summary</h2>
+              <p>{snapshot.summary}</p>
+            </section>
+          )}
+          {snapshot.error && (
+            <p className="notice" data-tone="removed">
+              <strong>Couldn’t process this snapshot:</strong> {snapshot.error}
+            </p>
+          )}
+          {moved_lines.length > 0 && <MovedLines lines={moved_lines} />}
+          {pages.length === 0 && !snapshot.error && (
+            <div className="empty">
+              <h3>No pages yet</h3>
+              <p className="muted">This snapshot hasn’t been rendered. The page refreshes when it has.</p>
+            </div>
+          )}
+          {pages.map((p, i) => (
+            <PageView
+              key={`${id}-${p.position}`}
+              ref={(el) => {
+                pageRefs.current[i] = el
+              }}
+              index={i}
+              page={p}
+              mode={mode}
+              regions={regions}
+              active={i === active}
+              collapsedByDefault={p.op === 'unchanged' && changedPages > 0}
+              snapshot={q.data!}
+              build={build}
+              onExpired={onExpired}
+              action={pageAction}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function SiblingLink({
+  org,
+  project,
+  number,
+  s,
+  dir,
+}: {
+  org: string
+  project: string
+  number: number
+  s: SnapshotRow | undefined
+  dir: 'prev' | 'next'
+}) {
+  const Icon = dir === 'prev' ? CaretLeftIcon : CaretRightIcon
+  const label = dir === 'prev' ? 'Previous snapshot ([)' : 'Next snapshot (])'
+  if (!s) {
+    return (
+      <span className="icon-btn" aria-disabled="true" aria-label={label}>
+        <Icon size={16} />
+      </span>
+    )
+  }
+  return (
+    <Link
+      to="/$org/$project/builds/$number/snapshots/$id"
+      params={{ org, project, number, id: s.id }}
+      className="icon-btn"
+      title={`${label}: ${s.name}`}
+      aria-label={`${label}: ${s.name}`}
+    >
+      <Icon size={16} />
+    </Link>
+  )
+}
+
+function ShortcutHelp({ onClose, canReview }: { onClose: () => void; canReview: boolean }) {
+  const rows: [ReactNode, string][] = [
+    [<><Kbd>j</Kbd> <Kbd>k</Kbd></>, 'Next and previous page'],
+    [<><Kbd>1</Kbd> <Kbd>2</Kbd> <Kbd>3</Kbd></>, 'Side by side, diff, slider'],
+    [<Kbd>h</Kbd>, 'Show or hide changed regions'],
+    [<><Kbd>[</Kbd> <Kbd>]</Kbd></>, 'Previous and next snapshot'],
+  ]
+  if (canReview) {
+    rows.push([<Kbd>a</Kbd>, 'Approve, then open the next snapshot to review'])
+    rows.push([<Kbd>r</Kbd>, 'Reject'])
+  }
+  return (
+    <div className="shortcut-help" role="dialog" aria-label="Keyboard shortcuts">
+      <div className="shortcut-head">
+        <strong>Keyboard shortcuts</strong>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <XIcon size={14} />
+        </button>
+      </div>
+      <dl>
+        {rows.map(([k, label], i) => (
+          <div key={i}>
+            <dt>{k}</dt>
+            <dd>{label}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
+}
+
+function MovedLines({ lines }: { lines: MovedLine[] }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? lines : lines.slice(0, 8)
+  return (
+    <section className="moved">
+      <h2>
+        Moved to another page <span className="muted mono">{lines.length}</span>
+      </h2>
+      <ul>
+        {shown.map((l, i) => (
+          <li key={i}>
+            <span className="moved-text">{l.text}</span>
+            <span className="mono moved-pages">
+              page {l.from_page + 1} → page {l.to_page + 1}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {lines.length > shown.length && (
+        <Button size="sm" variant="ghost" onClick={() => setAll(true)}>
+          Show all {lines.length}
+        </Button>
+      )}
+    </section>
+  )
+}
+
+function pageLabel(p: PageRow) {
+  if (p.op === 'inserted') return `p${(p.head_index ?? 0) + 1}`
+  if (p.op === 'removed') return `p${(p.base_index ?? 0) + 1}`
+  const h = (p.head_index ?? 0) + 1
+  const b = (p.base_index ?? 0) + 1
+  return h === b ? `p${h}` : `p${b}→${h}`
+}
+
+function opLabel(p: PageRow) {
+  if (p.op === 'changed') {
+    if (p.state === 'variant') return 'variant'
+    if (p.state === 'ignored') return 'ignored'
+    if (p.state === 'within_threshold') return 'in threshold'
+    return 'changed'
+  }
+  return p.op
+}
+
+const opTone: Record<PageRow['op'], Tone> = { changed: 'changed', inserted: 'added', removed: 'removed', unchanged: 'neutral' }
+
+function pageTitle(p: PageRow) {
+  const b = p.base_index != null ? p.base_index + 1 : null
+  const h = p.head_index != null ? p.head_index + 1 : null
+  if (p.op === 'inserted') return `Page ${h}`
+  if (p.op === 'removed') return `Page ${b}`
+  return b === h ? `Page ${h}` : `Page ${b} → ${h}`
+}
+
+type PageViewProps = {
+  index: number
+  page: PageRow
+  mode: Mode
+  regions: boolean
+  active: boolean
+  collapsedByDefault: boolean
+  snapshot: SnapshotData
+  build: BuildDetail | undefined
+  onExpired: () => void
+  action: ReturnType<typeof usePageAction>
+  ref: (el: HTMLElement | null) => void
+}
+
+function PageView({ index, page: p, mode, regions, active, collapsedByDefault, snapshot, build, onExpired, action, ref }: PageViewProps) {
+  const [open, setOpen] = useState(!collapsedByDefault)
+  const d = p.diff
+  const actionable = p.op === 'changed' && p.state === 'changed' && build?.mode === 'ci'
+  const busy = (a: 'variant' | 'ignore') =>
+    action.isPending && action.variables?.position === p.position && action.variables.action === a
+
+  return (
+    <article ref={ref} data-index={index} className="page-row" data-op={p.op} data-active={active || undefined}>
+      <header className="page-row-head">
+        <button type="button" className="page-row-title" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          <CaretDownIcon size={14} className="caret" data-open={open || undefined} aria-hidden />
+          <strong>{pageTitle(p)}</strong>
+        </button>
+        <Pill tone={opTone[p.op]}>{p.op === 'changed' ? opLabel(p) : p.op}</Pill>
+        {d && (
+          <span className="diff-stats mono muted">
+            {d.size_changed ? (
+              <span>size changed</span>
+            ) : (
+              <>
+                <span>
+                  {n(d.changed_pixels)} px ({percent(d.changed_fraction)})
+                </span>
+                {d.regions.length > 0 && <span>{plural(d.regions.length, 'region')}</span>}
+                {d.anti_aliased_pixels > 0 && <span>{n(d.anti_aliased_pixels)} anti-aliased</span>}
+              </>
+            )}
+          </span>
+        )}
+        {actionable && (
+          <span className="page-actions">
+            <Button
+              size="sm"
+              variant="ghost"
+              loading={busy('variant')}
+              title="Keep the baseline, and also accept this image as a match from now on"
+              onClick={() => action.mutate({ snapshotId: snapshot.snapshot.id, position: p.position, action: 'variant' })}
+            >
+              Accept as variant
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              loading={busy('ignore')}
+              title="Ignore this exact change (same diff fingerprint) in later builds"
+              onClick={() => action.mutate({ snapshotId: snapshot.snapshot.id, position: p.position, action: 'ignore' })}
+            >
+              Ignore this change
+            </Button>
+          </span>
+        )}
+      </header>
+
+      {open && (
+        <>
+          <PageImages page={p} mode={mode} regions={regions} onExpired={onExpired} name={snapshot.snapshot.name} />
+          {p.text_diff.length > 0 && <TextDiff lines={p.text_diff} />}
+        </>
+      )}
+    </article>
+  )
+}
+
+function Regions({ page, show }: { page: PageRow; show: boolean }) {
+  const d = page.diff
+  if (!show || !d || d.size_changed || !d.regions.length || !d.width || !d.height) return null
+  return (
+    <span className="regions" aria-hidden>
+      {d.regions.map((r, i) => (
+        <span
+          key={i}
+          className="region"
+          style={{
+            left: `${(r.x / d.width) * 100}%`,
+            top: `${(r.y / d.height) * 100}%`,
+            width: `${(r.width / d.width) * 100}%`,
+            height: `${(r.height / d.height) * 100}%`,
+          }}
+        />
+      ))}
+    </span>
+  )
+}
+
+function Frame({ label, children, tone }: { label: string; children: ReactNode; tone?: Tone }) {
+  return (
+    <figure className="frame">
+      <figcaption>
+        <span className="frame-label" data-tone={tone}>
+          {label}
+        </span>
+      </figcaption>
+      {children}
+    </figure>
+  )
+}
+
+function Missing({ text }: { text: string }) {
+  return <div className="missing">{text}</div>
+}
+
+function PageImages({
+  page: p,
+  mode,
+  regions,
+  onExpired,
+  name,
+}: {
+  page: PageRow
+  mode: Mode
+  regions: boolean
+  onExpired: () => void
+  name: string
+}) {
+  const base = p.base_url ? (
+    <span className="shot">
+      <PresignedImg src={p.base_url} alt={`${name}, base ${pageTitle(p)}`} loading="lazy" onExpired={onExpired} />
+      <Regions page={p} show={regions} />
+    </span>
+  ) : (
+    <Missing text="No page here in the base build: this page was inserted." />
+  )
+  const head = p.head_url ? (
+    <span className="shot">
+      <PresignedImg src={p.head_url} alt={`${name}, head ${pageTitle(p)}`} loading="lazy" onExpired={onExpired} />
+      <Regions page={p} show={regions} />
+    </span>
+  ) : (
+    <Missing text="No page here in this build: this page was removed." />
+  )
+
+  if (p.op === 'unchanged') {
+    return (
+      <div className="frames frames-one">
+        <Frame label="Unchanged">{head}</Frame>
+      </div>
+    )
+  }
+
+  const bothSides = !!(p.base_url && p.head_url)
+
+  if (mode === 'diff' && bothSides) {
+    return (
+      <div className="frames frames-one">
+        <Frame label="Diff" tone="changed">
+          {p.overlay_url ? (
+            <span className="shot">
+              <PresignedImg src={p.overlay_url} alt={`${name}, diff of ${pageTitle(p)}`} loading="lazy" onExpired={onExpired} />
+              <Regions page={p} show={regions} />
+            </span>
+          ) : (
+            <Missing text={p.diff?.size_changed ? 'The page size changed, so there is no pixel diff. Use side by side.' : 'No diff image for this page.'} />
+          )}
+        </Frame>
+      </div>
+    )
+  }
+
+  if (mode === 'slider' && bothSides && !p.diff?.size_changed) {
+    return <Slider page={p} regions={regions} onExpired={onExpired} name={name} />
+  }
+
+  return (
+    <div className="frames">
+      <Frame label="Base" tone={p.op === 'removed' ? 'removed' : undefined}>
+        {base}
+      </Frame>
+      <Frame label={p.op === 'inserted' ? 'Head, inserted' : 'Head'} tone={p.op === 'inserted' ? 'added' : 'accent'}>
+        {head}
+      </Frame>
+    </div>
+  )
+}
+
+function Slider({ page: p, regions, onExpired, name }: { page: PageRow; regions: boolean; onExpired: () => void; name: string }) {
+  const [pos, setPos] = useState(50)
+  const [fade, setFade] = useState(false)
+  return (
+    <div className="frames frames-one">
+      <Frame label={fade ? 'Base fading to head' : 'Base | head'} tone="accent">
+        <span className="shot slider-stage">
+          <PresignedImg src={p.base_url!} alt={`${name}, base ${pageTitle(p)}`} onExpired={onExpired} />
+          <PresignedImg
+            src={p.head_url!}
+            alt=""
+            className="slider-top"
+            style={fade ? { opacity: pos / 100 } : { clipPath: `inset(0 0 0 ${pos}%)` }}
+            onExpired={onExpired}
+          />
+          {!fade && <span className="slider-line" style={{ left: `${pos}%` }} aria-hidden />}
+          <Regions page={p} show={regions} />
+        </span>
+        <div className="slider-controls">
+          <span className="muted mono">base</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={pos}
+            onChange={(e) => setPos(Number(e.target.value))}
+            aria-label={fade ? 'Head opacity' : 'Divider position'}
+          />
+          <span className="muted mono">head</span>
+          <div className="seg seg-sm" role="radiogroup" aria-label="Slider style">
+            <button type="button" role="radio" aria-checked={!fade} className="seg-btn" onClick={() => setFade(false)}>
+              Swipe
+            </button>
+            <button type="button" role="radio" aria-checked={fade} className="seg-btn" onClick={() => setFade(true)}>
+              Fade
+            </button>
+          </div>
+        </div>
+      </Frame>
+    </div>
+  )
+}
+
+function TextDiff({ lines }: { lines: TextLine[] }) {
+  const added = lines.filter((l) => l.tag === '+').length
+  const removed = lines.filter((l) => l.tag === '-').length
+  return (
+    <details className="text-diff" open={lines.length <= 60}>
+      <summary>
+        Text changes
+        {added > 0 && <span className="td-add mono">+{added}</span>}
+        {removed > 0 && <span className="td-del mono">−{removed}</span>}
+      </summary>
+      <pre>
+        {lines.map((l, i) => (
+          <span key={i} className="td-line" data-tag={l.tag === '+' ? 'add' : l.tag === '-' ? 'del' : 'ctx'}>
+            <span className="td-gutter" aria-hidden>
+              {l.tag === ' ' ? ' ' : l.tag === '-' ? '−' : '+'}
+            </span>
+            <span className="td-text">{l.text || ' '}</span>
+            {'\n'}
+          </span>
+        ))}
+      </pre>
+    </details>
+  )
+}

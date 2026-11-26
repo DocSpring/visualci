@@ -1,9 +1,9 @@
 //! Lining up the pages of two versions of a document, so an inserted page is one insertion and not every later page
 //! marked as changed.
 //!
-//! Pages with the same fingerprint are matched first (longest common subsequence). The unmatched pages between two
-//! matches are then paired in order by text similarity when page text is available, or by position when it isn't;
-//! pages left over are insertions or removals.
+//! Pages with the same fingerprint are matched first (longest common subsequence). Between two matches, as many
+//! unmatched pages on each side are paired by position; otherwise they're paired in order by text similarity when page
+//! text is available, or by position when it isn't, and pages left over are insertions or removals.
 
 use serde::{Deserialize, Serialize};
 
@@ -75,6 +75,12 @@ fn pair_gap(
 ) {
     let b: Vec<usize> = base.collect();
     let h: Vec<usize> = head.collect();
+    // As many pages changed as were there: they're the same pages, changed. Text decides only when pages were added
+    // or removed (a watermark or a translated page can make the text of the same page look unrelated).
+    if b.len() == h.len() {
+        ops.extend(b.iter().zip(&h).map(|(&base, &head)| PageOp::Changed { base, head }));
+        return;
+    }
     let sim = |i: usize, j: usize| -> f64 {
         match (base_text, head_text) {
             (Some(bt), Some(ht)) => match (bt.get(b[i]), ht.get(h[j])) {
@@ -163,5 +169,13 @@ mod tests {
                 PageOp::Changed { base: 1, head: 2 },
             ]
         );
+    }
+
+    #[test]
+    fn equal_gaps_pair_by_position_whatever_the_text() {
+        let base_text = s(&["intro", "Item 1"]);
+        let head_text = s(&["intro", "Item 1 WATERMARK WATERMARK WATERMARK WATERMARK WATERMARK WATERMARK WATERMARK"]);
+        let ops = align_pages(&s(&["a", "b"]), &s(&["x", "y"]), Some(&base_text), Some(&head_text));
+        assert_eq!(ops, vec![PageOp::Changed { base: 0, head: 0 }, PageOp::Changed { base: 1, head: 1 }]);
     }
 }
