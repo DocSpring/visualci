@@ -150,7 +150,7 @@ compiled into the CLI and the Ruby gem's native extension or WASM), so a hash hi
 - Partial approval per snapshot. "Accept as variant" adds the image to the name's variants without replacing the
   baseline. "Ignore this change" stores the diff fingerprint.
 - GitHub App: check run per project (`pending` while there are unreviewed changes, `success` once approved,
-  `failure` if rejected). A PR comment with counts, thumbnails and a link, plus the AI summary.
+  `failure` if rejected). A PR comment with counts, thumbnails and a link.
 - Garbage collection: blobs referenced by no baseline, variant or build younger than the retention period go to trash
   (kept 30 days, then deleted).
 
@@ -217,7 +217,7 @@ review, and scoped agent tokens for MCP.
 
 - Prepaid credits that renew automatically (CircleCI-style), Stripe Checkout and Billing, and a
   double-entry ledger (reuse the design from DocSpring's billing).
-- Charged: renders (per page or snapshot, by renderer: Chromium costs more than a rasterizer), diffs, AI summaries
+- Charged: renders (per page or snapshot, by renderer: Chromium costs more than a rasterizer), diffs
   and storage over the included amount. Free: hash hits, unchanged snapshots and the API calls themselves. So the
   pitch is "you pay when something changed", which the hash-first design makes affordable.
 - A free monthly allowance for small and open-source projects. Prices to be set once real render costs on the
