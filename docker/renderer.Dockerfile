@@ -40,9 +40,10 @@ RUN set -eu; mkdir -p /opt/pdfbox/libs; cd /opt/pdfbox; \
     curl -fsSL -o libs/jai-imageio-jpeg2000.jar "https://repo1.maven.org/maven2/com/github/jai-imageio/jai-imageio-jpeg2000/${JAI_IMAGEIO_VERSION}/jai-imageio-jpeg2000-${JAI_IMAGEIO_VERSION}.jar"; \
     echo "${JAI_IMAGEIO_JPEG2000_SHA256}  libs/jai-imageio-jpeg2000.jar" | sha256sum -c -
 
-# The same JVM flags as DocSpring's document worker: one core per run, C1 only, headless.
+# The same JVM flags as DocSpring's document worker (one core per run, C1 only, headless), plus a heap of 70% of the
+# container's memory: the JVM's default quarter (256 MB of a 1 GiB limit) runs out on PDFs with large images.
 RUN printf '%s\n' '#!/bin/sh' \
-      'exec java -XX:ActiveProcessorCount=1 -XX:TieredStopAtLevel=1 -XX:CICompilerCount=1 -XX:-BackgroundCompilation \
+      'exec java -XX:MaxRAMPercentage=70 -XX:ActiveProcessorCount=1 -XX:TieredStopAtLevel=1 -XX:CICompilerCount=1 -XX:-BackgroundCompilation \
         -Djava.awt.headless=true -Dsun.java2d.cmm=sun.java2d.cmm.kcms.KcmsServiceProvider \
         -Dpdfbox.fontcache=/opt/pdfbox \
         -cp "/opt/pdfbox/pdfbox-app.jar:/opt/pdfbox/libs/*" org.apache.pdfbox.tools.PDFBox "$@"' \
