@@ -324,12 +324,26 @@ impl ServerHandler for VisualCi {
 }
 
 /// The MCP endpoint as an axum service: stateless, so any web process can answer any request.
+/// It answers only for our own hosts (DNS rebinding protection): the public URL's host, and localhost for development.
 pub fn service(ctx: &AppContext) -> StreamableHttpService<VisualCi, LocalSessionManager> {
+    let mut hosts = vec!["localhost".to_string(), "127.0.0.1".to_string()];
+    if let Some(host) = Settings::from_context(ctx)
+        .ok()
+        .and_then(|s| url::Url::parse(&s.public_url).ok())
+        .and_then(|u| u.host_str().map(str::to_string))
+    {
+        hosts.push(host);
+    }
+    hosts.sort();
+    hosts.dedup();
     let ctx = ctx.clone();
     StreamableHttpService::new(
         move || Ok(VisualCi::new(ctx.clone())),
         Arc::new(LocalSessionManager::default()),
-        StreamableHttpServerConfig::default().with_legacy_session_mode(false).with_json_response(true),
+        StreamableHttpServerConfig::default()
+            .with_legacy_session_mode(false)
+            .with_json_response(true)
+            .with_allowed_hosts(hosts),
     )
 }
 
