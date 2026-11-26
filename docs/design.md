@@ -1,0 +1,262 @@
+
+# VisualCI: design (draft, 26 Nov 2026)
+
+Visual regression testing for **documents first** (PDFs and their pages), plus browser and mobile screenshots. DocSpring
+is the first customer. It's also a multi-tenant SaaS on visualci.com with credit billing, and an open-source
+self-hostable version.
+
+## Background
+
+- Existing visual testing services (Percy, Chromatic, Argos, Lost Pixel, Applitools) are built around browser
+  screenshots taken on the client. None of them take a PDF, render it in one consistent environment, or understand
+  pages. Teams that generate documents (invoices, statements, reports, labels, contracts) check them by hand or with
+  home-made scripts.
+- DocSpring is the first user. Today it rasterizes PDFs with PDFBox at 140 dpi and compares the pages with committed
+  PNG baselines, kept twice (`ci` and `local`) because Macs and Linux rasterize differently. Failed images are
+  scattered across parallel CircleCI jobs and fetched back with brittle scripts. Its suites: 83 PDF acceptance
+  tests (179 page images), a page design library (17 designs, typical and long data), ironpress's parity suite
+  against Chrome (about 1,725 cases), plus browser and iOS simulator screenshots.
+- The original idea (2024) covered: upload screenshots or PDFs, a `pending/ok/fail` CI status API, variants for
+  flaky images, SHA256 dedup with a hash check before upload, AI summaries of diffs, pausing CI instead of failing,
+  per-key thresholds, test-name context, renderer version tags, credit pricing, an open-source self-hostable version
+  plus a hosted SaaS, and trash and garbage collection.
+- Argos (MIT) was evaluated in November 2026: its review model (SHA256-addressed uploads, diffs skipped for
+  identical files, per-branch baselines, a pending GitHub check until approval, ignore rules for flaky diffs) is
+  good and is borrowed here. It has no PDF input, server-side rendering, PDF fingerprint or page-aware diffs.
+- Later, the same engine can check design-system conformance ("does this screen match its sibling views"), which no
+  incumbent does.
+
+## Principles
+
+1. **Render in one place.** Sources (PDFs, DOM snapshots) are rendered by the service in pinned images, so a Mac
+   and CI get identical pixels and there's one set of baselines. Client-rendered images (iOS simulator, native apps)
+   are accepted, with a platform tag.
+2. **Hash first, at every level.** Source fingerprint → render cache → image key → diff cache. A run where nothing
+   changed costs a few small API calls and no uploads, renders or diffs. This is also the cost model behind the
+   pricing.
+3. **Strict by default for documents.** With a pinned renderer, any pixel difference in a PDF is real. Tolerance
+   for anti-aliasing is opt-in (per project, test or snapshot) and mainly for browsers.
+4. **Pages are first-class.** Page counts, inserted or removed pages lined up, and a text diff per page.
+5. **Never fail CI on a reviewable change.** The CI job passes; a GitHub check stays `pending` until a person
+   approves (Argos's model).
+6. **Agents are first-class users.** CLI and MCP, with machine-readable diffs and summaries.
+
+## Concepts
+
+| Concept | Meaning |
+|---|---|
+| Organization | Tenant, billing account (credits). Members, GitHub installation |
+| Project | One test suite's namespace, such as `docspring/pdf-acceptance`, `docspring/browser` or `ironpress/parity`. Settings: default thresholds, base branch, review rules |
+| Build | One CI run (or local run) of a project: commit, branch, PR, parent commits, `mode` (`ci` or `local`), shards. States: `receiving → processing → (passed \| changes \| failed)` |
+| Snapshot | A named item in a build. `name` is stable across runs (`invoice_typical`, `signup_form/dark/1280`). Kind: `document` (pages beneath it), `image`, `text` |
+| Source | What the client sent: `pdf`, `dom_snapshot` or `image`, identified by its **source fingerprint** |
+| Renderer | A pinned rendering environment: `id = engine + version + image digest + settings` (for example `pdfbox-3.0.5@sha256:…/dpi=140`). Part of every render cache key |
+| Render | `(source fingerprint, renderer id) → [page image keys + page text keys]`. Cached globally |
+| Blob | Content-addressed bytes in R2, keyed by `sha256`, deduplicated across all tenants |
+| Baseline | The approved snapshot for a name on a lineage (see Baselines) |
+| Variant | An extra accepted image for a name (a flaky render). Matching any variant counts as a match |
+| Diff | `(base image key, head image key, diff settings) → score, changed-pixel count, mask, bounding boxes, fingerprint`. Cached, so the same pair is never diffed twice |
+| Ignore rule | A diff fingerprint accepted as noise for one snapshot name (Argos's model), with an optional "after N occurrences" |
+| Review | Approve or reject a build, or individual snapshots. Approval moves the baseline |
+
+## The pipeline
+
+```
+client (CLI / Ruby gem / JS SDK)
+  1. POST /builds  {project, commit, branch, pr, parents, mode}
+  2. POST /builds/:id/snapshots  [{name, source: {kind, fingerprint, size}, threshold?, meta}]   (batched)
+       ← per snapshot: "known" | "upload": presigned R2 URL
+  3. PUT only the sources the server lacks (PDF bytes, DOM snapshot bundle, PNG)
+  4. POST /builds/:id/finalize  (or once per shard; the build closes when all shards finish)
+server
+  5. per snapshot: render cache hit?  no → enqueue render (render node, gVisor)
+  6. per page/image: same key as a baseline or variant?  yes → unchanged (no diff)
+  7. diff cache hit?  no → enqueue diff
+  8. ignore rules, then build summary → GitHub check, PR comment, AI summary (only when changed)
+client
+  9. --wait: poll or stream until done; exit code by mode (see CI behaviour)
+```
+
+Fingerprints for step 2 are computed on the client with the same open-source library the server uses (Rust,
+compiled into the CLI and the Ruby gem's native extension or WASM), so a hash hit never uploads a byte.
+
+### Source fingerprints
+
+- **PDF, byte-stable producers** (ironpress, which has no dates, IDs or Producer): `sha256(bytes)` is enough. It's
+  also tried first for every PDF.
+- **PDF, "what's drawn" fingerprint** (PDFBox merges, Chrome, older PDFs; it replaces the regex
+  `DeterministicPDFHash`, which misses compressed and XMP metadata):
+  1. Parse (lopdf or qpdf), decompress every stream, ignore object numbers and xref layout.
+  2. Drop the `/Info` dictionary, the catalog's `/Metadata` (XMP), the trailer's `/ID` and `/Producer`/`/CreationDate`
+     anywhere.
+  3. Normalize font subset tags (`ABCDEF+Helvetica` → `+Helvetica`), since some producers randomize them.
+  4. Per page, hash in order: MediaBox, CropBox and Rotate, the decompressed content stream bytes, and every resource
+     the page uses, recursively, by the hash of its decompressed stream and normalized dictionary (fonts, XObjects,
+     images, patterns, ExtGState). Annotations that are visible are hashed through their appearance streams.
+  5. Document fingerprint = hash(page fingerprints) + algorithm version.
+  - **Page fingerprints are the alignment key**: an inserted page shows up as one insertion in a sequence diff (LCS)
+    of page fingerprints, not as N changed pages.
+  - Validate it on DocSpring's corpus: the same input rendered twice must give the same fingerprint for every test,
+    including `combining_pdfs_spec`. A fingerprint that changes when it shouldn't costs one render; it's never wrong,
+    because identical renders still dedup by image key.
+- **DOM snapshot**: the client serializes the page (fork or reuse Percy's MIT `@percy/dom`: inlines form state,
+  canvas → image, shadow DOM, iframes). The bundle is HTML plus a resource manifest `{url → sha256}`. Fingerprint =
+  hash(normalized HTML, sorted manifest, viewport, device scale factor, color scheme, user agent class). Resources
+  are uploaded content-addressed, so only the new ones go up.
+- **Image** (client-rendered): `sha256` of the decoded RGBA pixels plus dimensions, not the file bytes, so PNG
+  encoder differences don't matter. Tagged with `platform` (`ios-26.1/iphone-16`), which is part of the snapshot's
+  baseline key.
+
+### Renderers
+
+- `pdf-raster`: PDFBox (DocSpring's current choice, 140 dpi) and mutool, and later pdfium, each pinned in an image
+  with fonts. A project picks its engine and dpi, so DocSpring can keep PDFBox at 140 dpi and its 179 `ci` baselines
+  carry over unchanged. Each page's text comes out alongside (PDFBox or mutool text extraction) and is stored as a text
+  blob.
+- `chromium`: headless Chromium, pinned, run with **no network**. Every resource comes from the snapshot bundle, so
+  hostile snapshots can't reach anything, and pages can't vary by network timing. Waits for fonts, then captures full
+  page or viewport.
+- All renderers run on `render-1` (tainted `talira.ai/untrusted`, RuntimeClass `gvisor`), with no service-account
+  token and egress only to the API and R2. They pull jobs from the queue through the API, not straight from Postgres.
+
+### Diffing
+
+- A Rust diff worker with two metrics per pair:
+  - **exact**: number of changed pixels and the fraction changed. That's today's Imatcher-style threshold, where a
+    single checkbox is about 0.00002 and DocSpring's threshold is 0.000001. The default for documents is 0 changed
+    pixels.
+  - **perceptual**: YIQ colour distance with anti-aliasing detection (pixelmatch/odiff style), for browsers.
+- Output: changed-pixel count, bounding boxes of changed regions, a mask PNG, an overlay PNG and a **diff
+  fingerprint** (a hash of the quantized mask) for ignore rules.
+- Different page sizes are a "size changed" result shown side by side, not an error.
+- Later: layout-shift detection (content moved down by N px), which fits page-break regressions.
+
+### Documents and pages
+
+- A document snapshot holds N page images, N page texts, the page fingerprints, and the page count.
+- Comparing documents: LCS on page fingerprints, falling back to page text similarity. That gives
+  `unchanged / changed / inserted / removed` per page, and the UI lines them up.
+- Text diff per page, plus a document-level "moved" view: lines whose text moved to another page ("Item 45: page 2
+  → page 3"). That's the clearest signal for page-break bugs.
+- Page-count assertions are free: a changed page count is always a change.
+
+## Baselines and review
+
+- The baseline for a name is the latest **approved** snapshot on the build's lineage. Look up the build's parent
+  commits (sent by the client, as Argos does) for the nearest commit with an approved or auto-approved build of the
+  project. On the base branch, a build that only has unchanged and approved snapshots auto-approves.
+- A PR build compares against the merge-base build. Approving it makes its snapshots the baseline for later builds
+  on that branch, and for the base branch once merged (or once the base branch's own build runs).
+- Partial approval per snapshot. "Accept as variant" adds the image to the name's variants without replacing the
+  baseline. "Ignore this change" stores the diff fingerprint.
+- GitHub App: check run per project (`pending` while there are unreviewed changes, `success` once approved,
+  `failure` if rejected). A PR comment with counts, thumbnails and a link, plus the AI summary.
+- Garbage collection: blobs referenced by no baseline, variant or build younger than the retention period go to trash
+  (kept 30 days, then deleted).
+
+### AI summaries
+
+- Only for builds with changes, and only for changed snapshots. Input: base, head and overlay images (cropped to the
+  changed regions), the page text diff and the snapshot name. Output: a one-line summary per snapshot and a build
+  summary ("Invoice long: the totals table now starts on page 3; page 2 has 9 fewer rows").
+- A Claude model through the API, priced as credits. Choose the model and check pricing when it's built.
+- Summaries help a reviewer and never approve anything themselves (that's a later, opt-in auto-approval rule).
+
+## Clients and CI behaviour
+
+- **CLI** `visualci` (Rust, single static binary, Mac and Linux): `visualci upload <dir|files>`,
+  `visualci pdf <file.pdf> --name invoice_typical`, `visualci check` (local), `visualci build status`, and
+  `visualci approve` for agents with permission.
+- **Ruby gem** `visualci` for RSpec: `expect_pdf_to_match_visual(name, pdf_path)` and
+  `expect_screenshot_to_match_visual(name, png_or_page)`. It batches snapshots per process and finalizes in an
+  `after(:suite)` hook. Shards via `CIRCLE_NODE_INDEX` / `CIRCLE_NODE_TOTAL` and `CIRCLE_WORKFLOW_ID` as the build
+  nonce.
+- **JS SDK / Playwright fixture** later, with DOM snapshot capture.
+- **MCP server**: list builds, read the diffs and text diffs of a snapshot, get summaries, approve (scoped token).
+- CI modes (per project, overridable per run):
+  - `review` (default): the CI step passes; the GitHub check blocks the merge until approved.
+  - `strict`: the CI step fails on any unapproved change (for ironpress parity runs, where a change is a bug).
+  - `wait`: the CI step polls until a person approves or rejects , with a timeout.
+- **Local runs (Macs)**: `mode=local`. The Mac sends PDFs or DOM snapshots and the server renders them on Linux,
+  so results match CI. They're compared with the baseline of the merge base on the base branch (or the branch's own
+  latest approved build). The result comes back in seconds when it's all hash hits. Local builds are viewable and
+  diffable but **can't be approved** into a lineage; only CI builds of pushed commits can. This replaces
+  `UPDATE_TEST_EXPECTATIONS=1` and the committed `local` images.
+
+## API sketch (REST, JSON, OpenAPI)
+
+```
+POST   /v1/builds                         → {build_id, upload_mode}
+POST   /v1/builds/:id/snapshots           [{name, kind, source:{type, fingerprint, bytes}, pages?, platform?, threshold?, meta}]
+                                          → [{name, status: known|upload, upload:{url, fields}}]
+POST   /v1/builds/:id/shards/:n/finalize
+POST   /v1/builds/:id/finalize
+GET    /v1/builds/:id                     → state, counts, check status
+GET    /v1/builds/:id/snapshots?status=changed
+GET    /v1/snapshots/:id/diff             → per page: base, head, overlay, score, text diff
+POST   /v1/builds/:id/review              {action: approve|reject, snapshots?: [...]}
+POST   /v1/snapshots/:id/variants | /ignore
+```
+
+Auth: a project token for CI (write snapshots, read results), GitHub Actions OIDC later, a user session or PAT for
+review, and scoped agent tokens for MCP.
+
+## Multi-tenancy and security
+
+- Blobs, renders and diffs are deduplicated globally by SHA256, as Argos does.
+- Customer documents are untrusted input: they're parsed and rendered only on the render node, under gVisor, with
+  no network. The fingerprint parser runs in the same sandbox on the server (client-side hashing is for the client's
+  own files).
+- Its own namespace, default-deny NetworkPolicies, its own CNPG cluster and R2 bucket (the cluster's per-product rules).
+- Retention per plan, deletion of an organization's data on request, an audit log of approvals.
+- DocSpring's fixtures stay synthetic or blank templates someone has checked (spec/pdf_integration/AGENTS.md rules).
+
+## Billing
+
+- Prepaid credits that renew automatically (CircleCI-style), Stripe Checkout and Billing, and a
+  double-entry ledger (reuse the design from DocSpring's billing).
+- Charged: renders (per page or snapshot, by renderer: Chromium costs more than a rasterizer), diffs, AI summaries
+  and storage over the included amount. Free: hash hits, unchanged snapshots and the API calls themselves. So the
+  pitch is "you pay when something changed", which the hash-first design makes affordable.
+- A free monthly allowance for small and open-source projects. Prices to be set once real render costs on the
+  cluster are measured.
+
+## Stack and hosting
+
+- Backend: **Loco (Rust) + Postgres** (its own CNPG cluster: one instance, WAL and base backups to its own R2
+  bucket) + **Loco's pg queue**, matching Talira, so the deploy setup, monitoring and playbooks carry over.
+- Frontend: React + TanStack (Router, Query), from the original note, served by the backend or as static assets.
+- Workers: the Rust diff worker on products-1, and the renderer images (PDFBox/mutool, Chromium) on render-1 with
+  gVisor.
+- Storage: R2 bucket `visualci` in the DocSpring Products account, presigned uploads straight from CI.
+- Ingress: the `products-cluster` tunnel (DocSpring Products account) → Contour → visualci, hostnames
+  `visualci.com` (marketing and app) and `api.visualci.com`.
+- Deploys: GitOps (ArgoCD) from the cluster's infra repo, images on ghcr.
+- Monitoring: health checks on the web and API, a worker heartbeat that checks work is being done (the oldest queued
+  job's age, the last completed render), and alerts on queue depth. An agent listens for the alerts and fixes them.
+- Open source: the server and clients in one public repo. Licence to decide: FSL-1.1-Apache-2.0 (Sentry and Convex
+  use it: anyone can self-host, but nobody can sell a competing hosted service; it becomes Apache-2.0 after 2 years),
+  with the clients and the fingerprint library under MIT.
+
+## Rollout for DocSpring
+
+1. **Fingerprint library + CLI + PDF renderer, local only**: prove that Mac and Linux get identical images, and that
+   the fingerprint is stable over two runs of every PDF acceptance test (including combining_pdfs).
+2. **Server MVP**: builds, snapshots, render cache, exact diff, baselines on main, the web review UI, the GitHub
+   check. Import the 179 `ci` expected images as main's baseline (PDFBox at 140 dpi, so they match).
+3. **DocSpring PDF acceptance tests on it**: the Ruby gem replaces `compare_pages!`. Run both side by side for a week,
+   then delete the committed PNGs, the `local` copies, the Redis comparison cache and the CircleCI artifact
+   download scripts.
+4. **Page design library spec and ironpress parity** (`strict` mode). Page alignment and text diffs land here.
+5. **Browser screenshots**: DOM snapshots for the visual forms and signature request specs. Client images for the
+   iOS simulator.
+6. **Public launch**: landing page, docs, billing, the free allowance, a Talira listing, and an MCP server.
+
+## Open questions
+
+1. Licence: FSL-1.1-Apache-2.0 for the server, MIT for the clients?
+2. Keep PDFBox at 140 dpi as DocSpring's renderer (the baselines carry over), or move to a higher dpi or pdfium while
+   re-baselining anyway?
+3. Should `wait` mode (CI blocks until approval) be in the MVP, or come after `review` and `strict`?
+4. Repo location: a new `visualci` repo under the DocSpring GitHub org, or a separate org for the products?
+
