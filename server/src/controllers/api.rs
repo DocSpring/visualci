@@ -1,0 +1,249 @@
+//! The CI API (`/api/v1`), used by the CLI and the client libraries. Authenticated with a project token:
+//! `Authorization: Bearer vci_...`.
+
+use axum::http::request::Parts;
+use loco_rs::prelude::*;
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    blobstore::BlobStore,
+    models::{builds, project_tokens, projects, snapshots},
+    settings::Settings,
+    workers::process_build::{ProcessBuildWorker, ProcessBuildWorkerArgs},
+};
+
+/// The project behind the request's token.
+pub struct ProjectAuth(pub projects::Model);
+
+impl axum::extract::FromRequestParts<AppContext> for ProjectAuth {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, ctx: &AppContext) -> Result<Self> {
+        let token = parts
+            .headers
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .ok_or_else(|| Error::Unauthorized("missing project token".into()))?;
+        let project = project_tokens::Model::authenticate(&ctx.db, token.trim())
+            .await
+            .map_err(|_| Error::Unauthorized("invalid project token".into()))?;
+        Ok(Self(project))
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct BuildResponse {
+    pub id: Uuid,
+    pub number: i32,
+    pub project: String,
+    pub state: String,
+    pub review_state: String,
+    pub conclusion: Option<String>,
+    pub ci_mode: String,
+    /// Whether CI should pass, under the project's CI mode. `null` while running (or waiting for review in `wait`
+    /// mode).
+    pub passed: Option<bool>,
+    pub stats: builds::Stats,
+    pub summary: Option<String>,
+    pub error: Option<String>,
+    pub url: String,
+}
+
+impl BuildResponse {
+    pub fn new(build: &builds::Model, project: &projects::Model, org_slug: &str, settings: &Settings) -> Self {
+        Self {
+            id: build.pid,
+            number: build.number,
+            project: format!("{org_slug}/{}", project.slug),
+            state: build.state.clone(),
+            review_state: build.review_state.clone(),
+            conclusion: build.conclusion.clone(),
+            ci_mode: project.ci_mode.clone(),
+            passed: build.passed(&project.ci_mode),
+            stats: build.stats(),
+            summary: build.summary.clone(),
+            error: build.error.clone(),
+            url: format!("{}/{org_slug}/{}/builds/{}", settings.public_url, project.slug, build.number),
+        }
+    }
+}
+
+async fn org_slug(ctx: &AppContext, project: &projects::Model) -> Result<String> {
+    use crate::models::_entities::organizations;
+    Ok(organizations::Entity::find_by_id(project.organization_id)
+        .one(&ctx.db)
+        .await?
+        .map(|o| o.slug)
+        .unwrap_or_default())
+}
+
+async fn own_build(ctx: &AppContext, project: &projects::Model, pid: Uuid) -> Result<builds::Model> {
+    let build = builds::Model::find_by_pid(&ctx.db, pid).await.map_err(|_| Error::NotFound)?;
+    if build.project_id != project.id {
+        return Err(Error::NotFound);
+    }
+    Ok(build)
+}
+
+fn model_error(e: ModelError) -> Error {
+    match e {
+        ModelError::Message(m) => Error::BadRequest(m),
+        ModelError::EntityNotFound => Error::NotFound,
+        other => Error::Model(other),
+    }
+}
+
+#[debug_handler]
+async fn create_build(
+    ProjectAuth(project): ProjectAuth,
+    State(ctx): State<AppContext>,
+    Json(params): Json<builds::CreateParams>,
+) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    let build = builds::Model::create(&ctx.db, &project, &params).await.map_err(model_error)?;
+    let slug = org_slug(&ctx, &project).await?;
+    format::json(BuildResponse::new(&build, &project, &slug, &settings))
+}
+
+#[derive(Debug, Deserialize)]
+struct SnapshotsParams {
+    snapshots: Vec<snapshots::SnapshotParams>,
+}
+
+#[derive(Debug, Serialize)]
+struct SnapshotUpload {
+    name: String,
+    platform: String,
+    /// PUT the file here, with this content type. `null` when the server already has it.
+    upload_url: Option<String>,
+    content_type: String,
+}
+
+#[derive(Debug, Serialize)]
+struct SnapshotsResponse {
+    snapshots: Vec<SnapshotUpload>,
+}
+
+#[debug_handler]
+async fn add_snapshots(
+    ProjectAuth(project): ProjectAuth,
+    State(ctx): State<AppContext>,
+    Path(pid): Path<Uuid>,
+    Json(params): Json<SnapshotsParams>,
+) -> Result<Response> {
+    if params.snapshots.len() > 1000 {
+        return bad_request("send at most 1000 snapshots per request");
+    }
+    let settings = Settings::from_context(&ctx)?;
+    let store = BlobStore::from_context(&ctx)?;
+    let build = own_build(&ctx, &project, pid).await?;
+    let renderer_key = project.renderer_key(&settings.renderer_version);
+    let registrations =
+        build.register_snapshots(&ctx.db, &renderer_key, &params.snapshots).await.map_err(model_error)?;
+    let snapshots = registrations
+        .into_iter()
+        .zip(&params.snapshots)
+        .map(|(r, p)| SnapshotUpload {
+            name: r.snapshot.name.clone(),
+            platform: r.snapshot.platform.clone(),
+            upload_url: r.needs_upload.then(|| store.upload_url(&p.sha256)),
+            content_type: p.content_type.clone(),
+        })
+        .collect();
+    format::json(SnapshotsResponse { snapshots })
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct FinalizeParams {
+    shard: Option<i32>,
+}
+
+#[debug_handler]
+async fn finalize(
+    ProjectAuth(project): ProjectAuth,
+    State(ctx): State<AppContext>,
+    Path(pid): Path<Uuid>,
+    body: axum::body::Bytes,
+) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    let build = own_build(&ctx, &project, pid).await?;
+    let params: FinalizeParams = if body.iter().all(u8::is_ascii_whitespace) {
+        FinalizeParams::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|e| Error::BadRequest(format!("invalid JSON: {e}")))?
+    };
+    let shard = params.shard;
+    let was_receiving = build.state == "receiving";
+    let build = build.finalize_shard(&ctx.db, shard).await.map_err(model_error)?;
+    if was_receiving && build.state == "processing" {
+        ProcessBuildWorker::perform_later(&ctx, ProcessBuildWorkerArgs { build_id: build.id }).await?;
+    }
+    let slug = org_slug(&ctx, &project).await?;
+    format::json(BuildResponse::new(&build, &project, &slug, &settings))
+}
+
+#[debug_handler]
+async fn show_build(
+    ProjectAuth(project): ProjectAuth,
+    State(ctx): State<AppContext>,
+    Path(pid): Path<Uuid>,
+) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    let build = own_build(&ctx, &project, pid).await?;
+    let slug = org_slug(&ctx, &project).await?;
+    format::json(BuildResponse::new(&build, &project, &slug, &settings))
+}
+
+#[derive(Debug, Serialize)]
+struct SnapshotSummary {
+    id: Uuid,
+    name: String,
+    platform: String,
+    kind: String,
+    state: String,
+    review: Option<String>,
+    summary: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SnapshotFilter {
+    state: Option<String>,
+}
+
+#[debug_handler]
+async fn list_snapshots(
+    ProjectAuth(project): ProjectAuth,
+    State(ctx): State<AppContext>,
+    Path(pid): Path<Uuid>,
+    Query(filter): Query<SnapshotFilter>,
+) -> Result<Response> {
+    let build = own_build(&ctx, &project, pid).await?;
+    let list: Vec<SnapshotSummary> = snapshots::Model::for_build(&ctx.db, build.id)
+        .await?
+        .into_iter()
+        .filter(|s| filter.state.as_deref().is_none_or(|st| st == s.state || (st == "changes" && s.is_change())))
+        .map(|s| SnapshotSummary {
+            id: s.pid,
+            name: s.name,
+            platform: s.platform,
+            kind: s.kind,
+            state: s.state,
+            review: s.review,
+            summary: s.summary,
+            error: s.error,
+        })
+        .collect();
+    format::json(serde_json::json!({ "snapshots": list }))
+}
+
+pub fn routes() -> Routes {
+    Routes::new()
+        .prefix("/api/v1")
+        .add("/builds", post(create_build))
+        .add("/builds/{pid}", get(show_build))
+        .add("/builds/{pid}/snapshots", post(add_snapshots))
+        .add("/builds/{pid}/snapshots", get(list_snapshots))
+        .add("/builds/{pid}/finalize", post(finalize))
+}

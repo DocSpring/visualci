@@ -1,0 +1,150 @@
+//! Renders: a source (a PDF) turned into page images by one renderer. Cached by `(source fingerprint, renderer)`, so
+//! a document that hasn't changed is never rendered twice, whichever build, branch or laptop sends it.
+
+use loco_rs::prelude::*;
+use sea_orm::{DbBackend, Statement, sea_query::OnConflict};
+use serde::{Deserialize, Serialize};
+
+pub use super::_entities::renders::{self, ActiveModel, Entity, Model};
+
+impl ActiveModelBehavior for ActiveModel {}
+
+/// A claim older than this is treated as abandoned (the renderer died) and the render is handed out again.
+const CLAIM_TIMEOUT_SECONDS: i64 = 600;
+const MAX_ATTEMPTS: i32 = 3;
+
+/// One rendered page, as stored in `renders.pages`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderPage {
+    /// SHA-256 of the page's PNG (a blob).
+    pub image: String,
+    /// Pixel fingerprint of the PNG.
+    pub image_fingerprint: String,
+    /// The page's PDF fingerprint (what it draws): the alignment key.
+    pub fingerprint: String,
+    pub width: u32,
+    pub height: u32,
+    /// The page's extracted text.
+    #[serde(default)]
+    pub text: String,
+}
+
+impl Model {
+    /// # Errors
+    /// `EntityNotFound` when there's no such render.
+    pub async fn find_by_id(db: &impl ConnectionTrait, id: i64) -> ModelResult<Self> {
+        Entity::find_by_id(id).one(db).await?.ok_or(ModelError::EntityNotFound)
+    }
+
+    /// A usable render for this source, if one exists (done, or queued or rendering).
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn find_usable(
+        db: &impl ConnectionTrait,
+        fingerprint: &str,
+        renderer: &str,
+    ) -> ModelResult<Option<Self>> {
+        Ok(Entity::find()
+            .filter(renders::Column::SourceFingerprint.eq(fingerprint))
+            .filter(renders::Column::Renderer.eq(renderer))
+            .filter(renders::Column::State.ne("failed"))
+            .one(db)
+            .await?)
+    }
+
+    /// The render for this source, queued if it doesn't exist yet (or failed before).
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn find_or_queue(
+        db: &DatabaseConnection,
+        fingerprint: &str,
+        renderer: &str,
+        source_blob: &str,
+    ) -> ModelResult<Self> {
+        Entity::insert(ActiveModel {
+            source_fingerprint: Set(fingerprint.to_string()),
+            renderer: Set(renderer.to_string()),
+            source_blob: Set(source_blob.to_string()),
+            ..Default::default()
+        })
+        .on_conflict(
+            OnConflict::columns([renders::Column::SourceFingerprint, renders::Column::Renderer])
+                .do_nothing()
+                .to_owned(),
+        )
+        .exec_without_returning(db)
+        .await?;
+        let render = Entity::find()
+            .filter(renders::Column::SourceFingerprint.eq(fingerprint))
+            .filter(renders::Column::Renderer.eq(renderer))
+            .one(db)
+            .await?
+            .ok_or(ModelError::EntityNotFound)?;
+        if render.state == "failed" && render.attempts < MAX_ATTEMPTS {
+            let mut active = render.into_active_model();
+            active.state = Set("queued".to_string());
+            active.source_blob = Set(source_blob.to_string());
+            return Ok(active.update(db).await?);
+        }
+        Ok(render)
+    }
+
+    /// Hand the oldest waiting render for `renderer_version` to a renderer, or `None` when there's nothing to do.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn claim(db: &DatabaseConnection, renderer_version: &str) -> ModelResult<Option<Self>> {
+        let sql = format!(
+            "UPDATE renders SET state = 'rendering', claimed_at = now(), attempts = attempts + 1, updated_at = now() \
+             WHERE id = (SELECT id FROM renders \
+               WHERE renderer LIKE '%/' || $1 \
+                 AND (state = 'queued' OR (state = 'rendering' AND claimed_at < now() - interval '{CLAIM_TIMEOUT_SECONDS} seconds')) \
+                 AND attempts < {MAX_ATTEMPTS} \
+               ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) \
+             RETURNING *"
+        );
+        Ok(Entity::find()
+            .from_raw_sql(Statement::from_sql_and_values(DbBackend::Postgres, sql, [renderer_version.into()]))
+            .one(db)
+            .await?)
+    }
+
+    pub fn pages(&self) -> Vec<RenderPage> {
+        serde_json::from_value(self.pages.clone()).unwrap_or_default()
+    }
+
+    /// The engine and DPI from the renderer key (`pdfbox/140dpi/<version>`).
+    pub fn engine_and_dpi(&self) -> (String, u32) {
+        let mut parts = self.renderer.split('/');
+        let engine = parts.next().unwrap_or("pdfbox").to_string();
+        let dpi = parts.next().and_then(|d| d.trim_end_matches("dpi").parse().ok()).unwrap_or(140);
+        (engine, dpi)
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.state == "done" || self.state == "failed"
+    }
+}
+
+impl ActiveModel {
+    /// # Errors
+    /// On a database error.
+    pub async fn complete(mut self, db: &DatabaseConnection, pages: &[RenderPage]) -> ModelResult<Model> {
+        self.state = Set("done".to_string());
+        self.pages = Set(serde_json::to_value(pages).unwrap_or_default());
+        self.error = Set(None);
+        Ok(self.update(db).await?)
+    }
+
+    /// Record a failure. The render is retried by the next build that needs it, up to `MAX_ATTEMPTS`.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn fail(mut self, db: &DatabaseConnection, error: &str) -> ModelResult<Model> {
+        self.state = Set("failed".to_string());
+        self.error = Set(Some(error.chars().take(4000).collect()));
+        Ok(self.update(db).await?)
+    }
+}

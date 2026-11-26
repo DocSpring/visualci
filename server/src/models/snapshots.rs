@@ -1,0 +1,391 @@
+//! Snapshots: one named item in a build (a document, an image or a text), and how it compares with its baseline.
+
+use loco_rs::prelude::*;
+use sea_orm::{DbBackend, Statement, sea_query::OnConflict};
+use serde::Deserialize;
+use visualci_core::align::{PageOp, align_pages};
+
+pub use super::_entities::snapshots::{self, ActiveModel, Entity, Model};
+use super::{
+    _entities::{ignored_changes, snapshot_pages, variants},
+    blobs, builds, diffs, projects,
+    renders::{self, RenderPage},
+};
+use crate::blobstore::BlobStore;
+
+impl ActiveModelBehavior for ActiveModel {}
+
+pub const KINDS: &[&str] = &["document", "image", "text"];
+
+/// A snapshot as a client registers it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct SnapshotParams {
+    pub name: String,
+    #[serde(default)]
+    pub platform: String,
+    pub kind: String,
+    /// Documents: the PDF fingerprint. Images: the pixel fingerprint. Text: the SHA-256 of the text.
+    pub fingerprint: String,
+    /// SHA-256 of the file's bytes.
+    pub sha256: String,
+    pub size: i64,
+    pub content_type: String,
+    pub threshold: Option<f64>,
+    pub ignore_anti_aliasing: Option<bool>,
+    #[serde(default)]
+    pub meta: serde_json::Value,
+}
+
+impl SnapshotParams {
+    /// # Errors
+    /// A message for the client when a field is invalid.
+    pub fn validate(&self) -> std::result::Result<(), String> {
+        let hex64 = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+        if self.name.trim().is_empty() || self.name.len() > 500 {
+            return Err(format!("snapshot name must be 1 to 500 characters: {:?}", self.name));
+        }
+        if self.platform.len() > 200 {
+            return Err(format!("{}: platform is too long", self.name));
+        }
+        if !KINDS.contains(&self.kind.as_str()) {
+            return Err(format!("{}: kind must be one of {KINDS:?}", self.name));
+        }
+        if !hex64(&self.sha256) || !hex64(&self.fingerprint) {
+            return Err(format!("{}: sha256 and fingerprint must be hex SHA-256 digests", self.name));
+        }
+        if let Some(t) = self.threshold
+            && !(0.0..=1.0).contains(&t)
+        {
+            return Err(format!("{}: threshold must be between 0 and 1", self.name));
+        }
+        Ok(())
+    }
+}
+
+/// What a client must do for a registered snapshot.
+pub struct Registration {
+    pub snapshot: Model,
+    /// Upload the file: its blob isn't stored yet and no render of it exists.
+    pub needs_upload: bool,
+}
+
+impl Model {
+    /// # Errors
+    /// On a database error.
+    pub async fn for_build(db: &impl ConnectionTrait, build_id: i64) -> ModelResult<Vec<Self>> {
+        Ok(Entity::find()
+            .filter(snapshots::Column::BuildId.eq(build_id))
+            .order_by_asc(snapshots::Column::Name)
+            .order_by_asc(snapshots::Column::Platform)
+            .all(db)
+            .await?)
+    }
+
+    /// # Errors
+    /// `EntityNotFound` when there's no such snapshot.
+    pub async fn find_by_pid(db: &impl ConnectionTrait, pid: Uuid) -> ModelResult<Self> {
+        Entity::find().filter(snapshots::Column::Pid.eq(pid)).one(db).await?.ok_or(ModelError::EntityNotFound)
+    }
+
+    /// Record a snapshot in a build (replacing one with the same name and platform) and say whether its file must be
+    /// uploaded.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn register(
+        db: &DatabaseConnection,
+        build: &builds::Model,
+        renderer_key: &str,
+        params: &SnapshotParams,
+    ) -> ModelResult<Registration> {
+        let render = if params.kind == "document" {
+            renders::Model::find_usable(db, &params.fingerprint, renderer_key).await?
+        } else {
+            None
+        };
+        let blob = blobs::Model::register(db, &params.sha256, params.size, &params.content_type).await?;
+        let needs_upload = render.is_none() && !blob.is_uploaded();
+
+        Entity::insert(ActiveModel {
+            pid: Set(Uuid::new_v4()),
+            build_id: Set(build.id),
+            name: Set(params.name.clone()),
+            platform: Set(params.platform.clone()),
+            kind: Set(params.kind.clone()),
+            source_fingerprint: Set(params.fingerprint.clone()),
+            source_blob: Set(Some(params.sha256.clone())),
+            render_id: Set(render.as_ref().map(|r| r.id)),
+            threshold: Set(params.threshold),
+            ignore_anti_aliasing: Set(params.ignore_anti_aliasing),
+            meta: Set(if params.meta.is_null() { serde_json::json!({}) } else { params.meta.clone() }),
+            ..Default::default()
+        })
+        .on_conflict(
+            OnConflict::columns([snapshots::Column::BuildId, snapshots::Column::Name, snapshots::Column::Platform])
+                .update_columns([
+                    snapshots::Column::Kind,
+                    snapshots::Column::SourceFingerprint,
+                    snapshots::Column::SourceBlob,
+                    snapshots::Column::RenderId,
+                    snapshots::Column::Threshold,
+                    snapshots::Column::IgnoreAntiAliasing,
+                    snapshots::Column::Meta,
+                ])
+                .to_owned(),
+        )
+        .exec_without_returning(db)
+        .await?;
+        let snapshot = Entity::find()
+            .filter(snapshots::Column::BuildId.eq(build.id))
+            .filter(snapshots::Column::Name.eq(&params.name))
+            .filter(snapshots::Column::Platform.eq(&params.platform))
+            .one(db)
+            .await?
+            .ok_or(ModelError::EntityNotFound)?;
+        Ok(Registration { snapshot, needs_upload })
+    }
+
+    /// The snapshot's pages: a document's rendered pages, or an image or a text as a single page.
+    ///
+    /// # Errors
+    /// When a render or blob is missing.
+    pub async fn pages(&self, db: &DatabaseConnection, store: &BlobStore) -> Result<Vec<RenderPage>> {
+        match self.kind.as_str() {
+            "document" => {
+                let render_id = self.render_id.ok_or_else(|| Error::string("document without a render"))?;
+                Ok(renders::Model::find_by_id(db, render_id).await?.pages())
+            }
+            "image" => {
+                let sha = self.source_blob.clone().ok_or_else(|| Error::string("image without a blob"))?;
+                let blob = blobs::Model::find(db, &sha).await?.ok_or_else(|| Error::string("image blob missing"))?;
+                let (fingerprint, width, height) = blob.image_info(db, store).await?;
+                Ok(vec![RenderPage {
+                    image: sha,
+                    image_fingerprint: fingerprint.clone(),
+                    fingerprint,
+                    width,
+                    height,
+                    text: String::new(),
+                }])
+            }
+            _ => {
+                let sha = self.source_blob.clone().ok_or_else(|| Error::string("text without a blob"))?;
+                let text = String::from_utf8_lossy(&store.get(&sha).await?).into_owned();
+                Ok(vec![RenderPage {
+                    image: String::new(),
+                    image_fingerprint: String::new(),
+                    fingerprint: self.source_fingerprint.clone(),
+                    width: 0,
+                    height: 0,
+                    text,
+                }])
+            }
+        }
+    }
+
+    /// Compare with the baseline snapshot (or record it as added), storing a row per page. Sets the snapshot's state.
+    ///
+    /// # Errors
+    /// When a page can't be loaded or diffed.
+    pub async fn compare(
+        self,
+        db: &DatabaseConnection,
+        store: &BlobStore,
+        project: &projects::Model,
+        base: Option<&Self>,
+    ) -> Result<Self> {
+        snapshot_pages::Entity::delete_many().filter(snapshot_pages::Column::SnapshotId.eq(self.id)).exec(db).await?;
+        let head_pages = self.pages(db, store).await?;
+        let mut rows = Vec::new();
+
+        let Some(base) = base else {
+            for (i, page) in head_pages.iter().enumerate() {
+                rows.push(page_row(self.id, i, "inserted", "changed", Some((i, page)), None, None));
+            }
+            snapshot_pages::Entity::insert_many(rows).exec_without_returning(db).await?;
+            return set_state(db, self, "added", None).await;
+        };
+
+        let base_pages = base.pages(db, store).await?;
+        let fp = |pages: &[RenderPage]| pages.iter().map(|p| p.fingerprint.clone()).collect::<Vec<_>>();
+        let text = |pages: &[RenderPage]| pages.iter().map(|p| p.text.clone()).collect::<Vec<_>>();
+        let (base_text, head_text) = (text(&base_pages), text(&head_pages));
+        let has_text = base_text.iter().chain(&head_text).any(|t| !t.is_empty());
+        let ops = align_pages(
+            &fp(&base_pages),
+            &fp(&head_pages),
+            has_text.then_some(base_text.as_slice()),
+            has_text.then_some(head_text.as_slice()),
+        );
+
+        let options = project.diff_options(self.threshold, self.ignore_anti_aliasing);
+        let (mut changed, mut ignored) = (false, false);
+        for (position, op) in ops.iter().enumerate() {
+            let row = match *op {
+                PageOp::Unchanged { base: b, head: h } => page_row(
+                    self.id,
+                    position,
+                    "unchanged",
+                    "unchanged",
+                    Some((h, &head_pages[h])),
+                    Some((b, &base_pages[b])),
+                    None,
+                ),
+                PageOp::Inserted { head: h } => {
+                    changed = true;
+                    page_row(self.id, position, "inserted", "changed", Some((h, &head_pages[h])), None, None)
+                }
+                PageOp::Removed { base: b } => {
+                    changed = true;
+                    page_row(self.id, position, "removed", "changed", None, Some((b, &base_pages[b])), None)
+                }
+                PageOp::Changed { base: b, head: h } => {
+                    let (bp, hp) = (&base_pages[b], &head_pages[h]);
+                    let (state, diff_id) = self.page_state(db, store, project, h, bp, hp, options).await?;
+                    match state {
+                        "changed" => changed = true,
+                        "ignored" => ignored = true,
+                        _ => {}
+                    }
+                    page_row(self.id, position, "changed", state, Some((h, hp)), Some((b, bp)), diff_id)
+                }
+            };
+            rows.push(row);
+        }
+        if !rows.is_empty() {
+            snapshot_pages::Entity::insert_many(rows).exec_without_returning(db).await?;
+        }
+        let state = if changed {
+            "changed"
+        } else if ignored {
+            "ignored"
+        } else {
+            "unchanged"
+        };
+        set_state(db, self, state, Some(base.id)).await
+    }
+
+    /// The state of a page whose fingerprint changed: identical pixels, an accepted variant, an image approved
+    /// before, within the threshold, an ignored change, or a change.
+    #[allow(clippy::too_many_arguments)]
+    async fn page_state(
+        &self,
+        db: &DatabaseConnection,
+        store: &BlobStore,
+        project: &projects::Model,
+        head_index: usize,
+        base: &RenderPage,
+        head: &RenderPage,
+        options: visualci_core::diff::DiffOptions,
+    ) -> Result<(&'static str, Option<i64>)> {
+        if self.kind == "text" {
+            return Ok((if base.text == head.text { "unchanged" } else { "changed" }, None));
+        }
+        if base.image == head.image
+            || (!head.image_fingerprint.is_empty() && base.image_fingerprint == head.image_fingerprint)
+        {
+            return Ok(("unchanged", None));
+        }
+        let is_variant = variants::Entity::find()
+            .filter(variants::Column::ProjectId.eq(project.id))
+            .filter(variants::Column::Name.eq(&self.name))
+            .filter(variants::Column::Platform.eq(&self.platform))
+            .filter(variants::Column::PageIndex.eq(head_index as i32))
+            .filter(variants::Column::Image.eq(&head.image))
+            .one(db)
+            .await?
+            .is_some();
+        if is_variant || approved_before(db, project.id, &self.name, &self.platform, &head.image).await? {
+            return Ok(("variant", None));
+        }
+        let diff = diffs::Model::find_or_compute(db, store, &base.image, &head.image, options).await?;
+        if !diff.is_change() {
+            return Ok(("within_threshold", Some(diff.id)));
+        }
+        if let Some(fingerprint) = &diff.fingerprint {
+            let is_ignored = ignored_changes::Entity::find()
+                .filter(ignored_changes::Column::ProjectId.eq(project.id))
+                .filter(ignored_changes::Column::Name.eq(&self.name))
+                .filter(ignored_changes::Column::Platform.eq(&self.platform))
+                .filter(ignored_changes::Column::Fingerprint.eq(fingerprint))
+                .one(db)
+                .await?
+                .is_some();
+            if is_ignored {
+                return Ok(("ignored", Some(diff.id)));
+            }
+        }
+        Ok(("changed", Some(diff.id)))
+    }
+
+    /// Whether this snapshot's state needs a person to look at it.
+    pub fn is_change(&self) -> bool {
+        matches!(self.state.as_str(), "changed" | "added" | "removed")
+    }
+}
+
+/// Whether this exact image was approved for this snapshot in an earlier build of the project. Covers squash merges:
+/// the base branch's next build sees the image the pull request's reviewer already approved.
+async fn approved_before(
+    db: &DatabaseConnection,
+    project_id: i64,
+    name: &str,
+    platform: &str,
+    image: &str,
+) -> Result<bool> {
+    let row = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT 1 AS found FROM snapshot_pages p \
+             JOIN snapshots s ON s.id = p.snapshot_id JOIN builds b ON b.id = s.build_id \
+             WHERE b.project_id = $1 AND s.name = $2 AND s.platform = $3 AND p.head_image = $4 \
+               AND (b.review_state = 'approved' OR s.review = 'approved') LIMIT 1",
+            [project_id.into(), name.into(), platform.into(), image.into()],
+        ))
+        .await?;
+    Ok(row.is_some())
+}
+
+async fn set_state(db: &DatabaseConnection, snapshot: Model, state: &str, base_id: Option<i64>) -> Result<Model> {
+    let mut active = snapshot.into_active_model();
+    active.state = Set(state.to_string());
+    active.base_snapshot_id = Set(base_id);
+    active.error = Set(None);
+    Ok(active.update(db).await?)
+}
+
+fn page_row(
+    snapshot_id: i64,
+    position: usize,
+    op: &str,
+    state: &str,
+    head: Option<(usize, &RenderPage)>,
+    base: Option<(usize, &RenderPage)>,
+    diff_id: Option<i64>,
+) -> snapshot_pages::ActiveModel {
+    let image = |p: &RenderPage| (!p.image.is_empty()).then(|| p.image.clone());
+    snapshot_pages::ActiveModel {
+        snapshot_id: Set(snapshot_id),
+        position: Set(position as i32),
+        op: Set(op.to_string()),
+        state: Set(state.to_string()),
+        head_index: Set(head.map(|(i, _)| i as i32)),
+        base_index: Set(base.map(|(i, _)| i as i32)),
+        head_image: Set(head.and_then(|(_, p)| image(p))),
+        base_image: Set(base.and_then(|(_, p)| image(p))),
+        head_text: Set(head.map(|(_, p)| p.text.clone())),
+        base_text: Set(base.map(|(_, p)| p.text.clone())),
+        diff_id: Set(diff_id),
+        ..Default::default()
+    }
+}
+
+impl ActiveModel {
+    /// # Errors
+    /// On a database error.
+    pub async fn mark_failed(mut self, db: &DatabaseConnection, error: &str) -> ModelResult<Model> {
+        self.state = Set("failed".to_string());
+        self.error = Set(Some(error.to_string()));
+        Ok(self.update(db).await?)
+    }
+}

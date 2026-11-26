@@ -1,0 +1,523 @@
+//! Builds: one CI (or local) run of a project. A build receives snapshots, waits for their renders, compares them
+//! with the baseline build and concludes `unchanged`, `changes` or `failed`.
+
+use std::collections::HashMap;
+
+use loco_rs::prelude::*;
+use sea_orm::{DbBackend, Statement};
+use serde::{Deserialize, Serialize};
+
+pub use super::_entities::builds::{self, ActiveModel, Entity, Model};
+use super::{
+    _entities::reviews,
+    blobs, organizations, projects, renders,
+    snapshots::{self, SnapshotParams},
+};
+use crate::blobstore::BlobStore;
+
+impl ActiveModelBehavior for ActiveModel {}
+
+/// Credits charged per rendered page, per computed diff and per AI summary.
+pub const CREDITS_PER_RENDERED_PAGE: i64 = 1;
+pub const CREDITS_PER_DIFF: i64 = 1;
+pub const CREDITS_PER_SUMMARY: i64 = 5;
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct CreateParams {
+    pub commit: String,
+    pub branch: String,
+    pub pr_number: Option<i32>,
+    /// Ancestor commits, nearest first, for finding the baseline.
+    #[serde(default)]
+    pub parent_commits: Vec<String>,
+    #[serde(default = "default_mode")]
+    pub mode: String,
+    #[serde(default = "default_name")]
+    pub name: String,
+    #[serde(default = "default_shards")]
+    pub shard_total: i32,
+    /// The build only has some of the project's snapshots: missing ones aren't "removed".
+    #[serde(default)]
+    pub subset: bool,
+}
+
+fn default_mode() -> String {
+    "ci".to_string()
+}
+fn default_name() -> String {
+    "default".to_string()
+}
+const fn default_shards() -> i32 {
+    1
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Stats {
+    pub total: usize,
+    pub unchanged: usize,
+    pub changed: usize,
+    pub added: usize,
+    pub removed: usize,
+    pub ignored: usize,
+    pub failed: usize,
+    pub pending: usize,
+}
+
+impl Model {
+    /// # Errors
+    /// `EntityNotFound` when there's no such build.
+    pub async fn find_by_pid(db: &impl ConnectionTrait, pid: Uuid) -> ModelResult<Self> {
+        Entity::find().filter(builds::Column::Pid.eq(pid)).one(db).await?.ok_or(ModelError::EntityNotFound)
+    }
+
+    /// # Errors
+    /// `EntityNotFound` when there's no such build.
+    pub async fn find_by_id(db: &impl ConnectionTrait, id: i64) -> ModelResult<Self> {
+        Entity::find_by_id(id).one(db).await?.ok_or(ModelError::EntityNotFound)
+    }
+
+    /// # Errors
+    /// `EntityNotFound` when there's no such build.
+    pub async fn find_by_number(db: &impl ConnectionTrait, project_id: i64, number: i32) -> ModelResult<Self> {
+        Entity::find()
+            .filter(builds::Column::ProjectId.eq(project_id))
+            .filter(builds::Column::Number.eq(number))
+            .one(db)
+            .await?
+            .ok_or(ModelError::EntityNotFound)
+    }
+
+    /// The project's builds, newest first.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn recent(db: &impl ConnectionTrait, project_id: i64, limit: u64) -> ModelResult<Vec<Self>> {
+        Ok(Entity::find()
+            .filter(builds::Column::ProjectId.eq(project_id))
+            .order_by_desc(builds::Column::Id)
+            .limit(limit)
+            .all(db)
+            .await?)
+    }
+
+    /// # Errors
+    /// `Message` for invalid parameters.
+    pub async fn create(
+        db: &DatabaseConnection,
+        project: &projects::Model,
+        params: &CreateParams,
+    ) -> ModelResult<Self> {
+        if !["ci", "local"].contains(&params.mode.as_str()) {
+            return Err(ModelError::Message("mode must be ci or local".into()));
+        }
+        if params.commit.is_empty() || params.branch.is_empty() {
+            return Err(ModelError::Message("commit and branch are required".into()));
+        }
+        if !(1..=1000).contains(&params.shard_total) {
+            return Err(ModelError::Message("shard_total must be 1 to 1000".into()));
+        }
+        let txn = db.begin().await?;
+        // Serialise numbering per project.
+        txn.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT id FROM projects WHERE id = $1 FOR UPDATE",
+            [project.id.into()],
+        ))
+        .await?;
+        let row = txn
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT COALESCE(MAX(number), 0) + 1 AS next FROM builds WHERE project_id = $1",
+                [project.id.into()],
+            ))
+            .await?
+            .ok_or(ModelError::EntityNotFound)?;
+        let number: i32 = row.try_get("", "next")?;
+        let build = ActiveModel {
+            pid: Set(Uuid::new_v4()),
+            project_id: Set(project.id),
+            number: Set(number),
+            name: Set(params.name.clone()),
+            commit_sha: Set(params.commit.clone()),
+            branch: Set(params.branch.clone()),
+            pr_number: Set(params.pr_number),
+            parent_commits: Set(params.parent_commits.iter().take(200).cloned().collect()),
+            mode: Set(params.mode.clone()),
+            subset: Set(params.subset),
+            shard_total: Set(params.shard_total),
+            ..Default::default()
+        }
+        .insert(&txn)
+        .await?;
+        txn.commit().await?;
+        Ok(build)
+    }
+
+    /// Register snapshots. Returns each snapshot with whether its file must be uploaded.
+    ///
+    /// # Errors
+    /// `Message` when the build no longer accepts snapshots or a snapshot is invalid.
+    pub async fn register_snapshots(
+        &self,
+        db: &DatabaseConnection,
+        renderer_key: &str,
+        params: &[SnapshotParams],
+    ) -> ModelResult<Vec<snapshots::Registration>> {
+        if self.state != "receiving" {
+            return Err(ModelError::Message(format!(
+                "build {} is {}, not receiving snapshots",
+                self.number, self.state
+            )));
+        }
+        let mut out = Vec::with_capacity(params.len());
+        for p in params {
+            p.validate().map_err(ModelError::Message)?;
+            out.push(snapshots::Model::register(db, self, renderer_key, p).await?);
+        }
+        Ok(out)
+    }
+
+    /// Mark a shard finished. Returns the build, now `processing` when every shard has finished.
+    ///
+    /// # Errors
+    /// `Message` for a shard outside the build.
+    pub async fn finalize_shard(self, db: &DatabaseConnection, shard: Option<i32>) -> ModelResult<Self> {
+        if self.state != "receiving" {
+            return Ok(self);
+        }
+        let shard = shard.unwrap_or(0);
+        if shard < 0 || shard >= self.shard_total {
+            return Err(ModelError::Message(format!("shard {shard} is outside 0..{}", self.shard_total)));
+        }
+        let row = db
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE builds SET shards_finalized = array_append(shards_finalized, $1), updated_at = now() \
+                 WHERE id = $2 AND NOT ($1 = ANY(shards_finalized)) RETURNING cardinality(shards_finalized) AS done",
+                [shard.into(), self.id.into()],
+            ))
+            .await?;
+        let done: i32 = match row {
+            Some(r) => r.try_get("", "done")?,
+            None => self.shards_finalized.len() as i32,
+        };
+        let build = Self::find_by_id(db, self.id).await?;
+        if done >= self.shard_total && build.state == "receiving" {
+            let mut active = build.into_active_model();
+            active.state = Set("processing".to_string());
+            active.finalized_at = Set(Some(chrono::Utc::now().into()));
+            return Ok(active.update(db).await?);
+        }
+        Ok(build)
+    }
+
+    /// The approved build this one compares against: the nearest ancestor commit's, else the default branch's
+    /// latest.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn find_base(&self, db: &impl ConnectionTrait, project: &projects::Model) -> ModelResult<Option<Self>> {
+        let approved = || {
+            Entity::find()
+                .filter(builds::Column::ProjectId.eq(self.project_id))
+                .filter(builds::Column::Name.eq(&self.name))
+                .filter(builds::Column::Mode.eq("ci"))
+                .filter(builds::Column::State.eq("completed"))
+                .filter(builds::Column::ReviewState.is_in(["approved", "auto_approved"]))
+                .filter(builds::Column::Id.ne(self.id))
+        };
+        let mut commits = vec![self.commit_sha.clone()];
+        commits.extend(self.parent_commits.iter().cloned());
+        let candidates = approved()
+            .filter(builds::Column::CommitSha.is_in(commits.clone()))
+            .order_by_desc(builds::Column::Id)
+            .all(db)
+            .await?;
+        if let Some(best) = commits.iter().find_map(|c| candidates.iter().find(|b| &b.commit_sha == c)) {
+            return Ok(Some(best.clone()));
+        }
+        Ok(approved()
+            .filter(builds::Column::Branch.eq(&project.default_branch))
+            .filter(builds::Column::Id.lt(self.id))
+            .order_by_desc(builds::Column::Id)
+            .one(db)
+            .await?)
+    }
+
+    pub fn stats(&self) -> Stats {
+        serde_json::from_value(self.stats.clone()).unwrap_or_default()
+    }
+
+    /// Whether CI should treat the build as passing under the project's CI mode. `None` while it's still running or
+    /// (in `wait` mode) waiting for review.
+    pub fn passed(&self, ci_mode: &str) -> Option<bool> {
+        if self.state == "failed" {
+            return Some(false);
+        }
+        if self.state != "completed" {
+            return None;
+        }
+        match self.conclusion.as_deref() {
+            Some("failed") => Some(false),
+            Some("unchanged") | None => Some(true),
+            _ => match (ci_mode, self.review_state.as_str()) {
+                (_, "approved" | "auto_approved") => Some(true),
+                (_, "rejected") => Some(false),
+                ("strict", _) => Some(false),
+                ("wait", _) => None,
+                _ => Some(true),
+            },
+        }
+    }
+
+    /// Process a finalized build as far as it can go: confirm uploads, queue renders, and once every render is done,
+    /// compare and conclude. Returns whether the build concluded (false while renders are outstanding).
+    ///
+    /// # Errors
+    /// On a database or storage error.
+    pub async fn process(self, db: &DatabaseConnection, store: &BlobStore, renderer_key: &str) -> Result<bool> {
+        if self.state != "processing" {
+            return Ok(self.state == "completed");
+        }
+        let project = projects::Model::find_by_id(db, self.project_id).await?;
+        let mut snapshots = snapshots::Model::for_build(db, self.id).await?;
+
+        // Confirm the uploads the build needs: sources of snapshots that have no render.
+        let needed: Vec<String> = snapshots
+            .iter()
+            .filter(|s| s.render_id.is_none() && s.state != "removed")
+            .filter_map(|s| s.source_blob.clone())
+            .collect();
+        let missing = blobs::Model::confirm_uploads(db, store, &needed).await?;
+
+        let mut waiting = false;
+        for snapshot in &mut snapshots {
+            if snapshot.state == "failed" || snapshot.state == "removed" {
+                continue;
+            }
+            let blob_missing = snapshot.source_blob.as_ref().is_some_and(|b| missing.contains(b));
+            if snapshot.kind == "document" {
+                if snapshot.render_id.is_none() {
+                    if blob_missing {
+                        *snapshot =
+                            snapshot.clone().into_active_model().mark_failed(db, "the PDF was never uploaded").await?;
+                        continue;
+                    }
+                    let blob = snapshot.source_blob.clone().unwrap_or_default();
+                    let render =
+                        renders::Model::find_or_queue(db, &snapshot.source_fingerprint, renderer_key, &blob).await?;
+                    let mut active = snapshot.clone().into_active_model();
+                    active.render_id = Set(Some(render.id));
+                    *snapshot = active.update(db).await?;
+                }
+                let render = renders::Model::find_by_id(db, snapshot.render_id.unwrap_or_default()).await?;
+                match render.state.as_str() {
+                    "done" => {}
+                    "failed" => {
+                        let error = format!("rendering failed: {}", render.error.unwrap_or_default());
+                        *snapshot = snapshot.clone().into_active_model().mark_failed(db, &error).await?;
+                    }
+                    _ => waiting = true,
+                }
+            } else if blob_missing {
+                *snapshot = snapshot.clone().into_active_model().mark_failed(db, "the file was never uploaded").await?;
+            }
+        }
+        if waiting {
+            return Ok(false);
+        }
+
+        let base = self.find_base(db, &project).await?;
+        let base_snapshots: HashMap<(String, String), snapshots::Model> = match &base {
+            Some(b) => snapshots::Model::for_build(db, b.id)
+                .await?
+                .into_iter()
+                .filter(|s| s.state != "removed" && s.state != "failed")
+                .map(|s| ((s.name.clone(), s.platform.clone()), s))
+                .collect(),
+            None => HashMap::new(),
+        };
+
+        let mut seen = std::collections::HashSet::new();
+        for snapshot in snapshots {
+            seen.insert((snapshot.name.clone(), snapshot.platform.clone()));
+            if snapshot.state == "failed" {
+                continue;
+            }
+            let key = (snapshot.name.clone(), snapshot.platform.clone());
+            let compared = snapshot.clone().compare(db, store, &project, base_snapshots.get(&key)).await;
+            if let Err(e) = compared {
+                tracing::warn!(build = self.id, snapshot = snapshot.id, error = %e, "comparing snapshot failed");
+                snapshot.into_active_model().mark_failed(db, &format!("comparison failed: {e}")).await?;
+            }
+        }
+        if !self.subset {
+            for ((name, platform), base_snapshot) in &base_snapshots {
+                if seen.contains(&(name.clone(), platform.clone())) {
+                    continue;
+                }
+                snapshots::ActiveModel {
+                    pid: Set(Uuid::new_v4()),
+                    build_id: Set(self.id),
+                    name: Set(name.clone()),
+                    platform: Set(platform.clone()),
+                    kind: Set(base_snapshot.kind.clone()),
+                    source_fingerprint: Set(base_snapshot.source_fingerprint.clone()),
+                    source_blob: Set(base_snapshot.source_blob.clone()),
+                    render_id: Set(base_snapshot.render_id),
+                    state: Set("removed".to_string()),
+                    base_snapshot_id: Set(Some(base_snapshot.id)),
+                    ..Default::default()
+                }
+                .insert(db)
+                .await?;
+            }
+        }
+
+        let has_base = base.is_some();
+        let base_id = base.map(|b| b.id);
+        let build = self.conclude(db, base_id, has_base).await?;
+        build.charge(db).await?;
+        Ok(true)
+    }
+
+    /// Count snapshot states, set the conclusion and review state, and mark the build completed.
+    async fn conclude(self, db: &DatabaseConnection, base_build_id: Option<i64>, has_base: bool) -> Result<Self> {
+        let snapshots = snapshots::Model::for_build(db, self.id).await?;
+        let stats = stats_of(&snapshots);
+        let conclusion = if stats.failed > 0 {
+            "failed"
+        } else if stats.changed + stats.added + stats.removed > 0 {
+            "changes"
+        } else {
+            "unchanged"
+        };
+        let review_state = match (self.mode.as_str(), conclusion, has_base) {
+            ("local", _, _) | (_, "failed", _) => "none",
+            (_, "unchanged", _) | (_, _, false) => "auto_approved",
+            _ => "pending",
+        };
+        let mut active = self.into_active_model();
+        active.state = Set("completed".to_string());
+        active.conclusion = Set(Some(conclusion.to_string()));
+        active.review_state = Set(review_state.to_string());
+        active.base_build_id = Set(base_build_id);
+        active.stats = Set(serde_json::to_value(&stats).unwrap_or_default());
+        active.completed_at = Set(Some(chrono::Utc::now().into()));
+        Ok(active.update(db).await?)
+    }
+
+    /// Recount after a review action changed snapshot states (an ignored change, an accepted variant).
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn recount(self, db: &DatabaseConnection) -> Result<Self> {
+        let snapshots = snapshots::Model::for_build(db, self.id).await?;
+        let stats = stats_of(&snapshots);
+        let mut active = self.clone().into_active_model();
+        active.stats = Set(serde_json::to_value(&stats).unwrap_or_default());
+        if self.conclusion.as_deref() == Some("changes") && stats.changed + stats.added + stats.removed == 0 {
+            active.conclusion = Set(Some("unchanged".to_string()));
+            if self.review_state == "pending" {
+                active.review_state = Set("auto_approved".to_string());
+            }
+        }
+        Ok(active.update(db).await?)
+    }
+
+    /// Charge the organization for the renders and diffs this build caused.
+    async fn charge(&self, db: &DatabaseConnection) -> Result<()> {
+        let project = projects::Model::find_by_id(db, self.project_id).await?;
+        let row = db
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT \
+                   (SELECT COALESCE(SUM(jsonb_array_length(r.pages)), 0) FROM renders r \
+                     WHERE r.id IN (SELECT render_id FROM snapshots WHERE build_id = $1) AND r.created_at >= $2)::BIGINT AS pages, \
+                   (SELECT COUNT(DISTINCT d.id) FROM diffs d JOIN snapshot_pages p ON p.diff_id = d.id \
+                     JOIN snapshots s ON s.id = p.snapshot_id WHERE s.build_id = $1 AND d.created_at >= $2)::BIGINT AS diffs",
+                [self.id.into(), self.created_at.into()],
+            ))
+            .await?;
+        let (pages, diffs): (i64, i64) = match row {
+            Some(r) => (r.try_get("", "pages")?, r.try_get("", "diffs")?),
+            None => (0, 0),
+        };
+        let amount = pages * CREDITS_PER_RENDERED_PAGE + diffs * CREDITS_PER_DIFF;
+        if amount > 0 {
+            let reference = format!("build {}/{} ({pages} pages rendered, {diffs} diffs)", project.slug, self.number);
+            organizations::Model::add_credits(db, project.organization_id, -amount, "render", Some(&reference)).await?;
+        }
+        Ok(())
+    }
+
+    /// Approve or reject the build, or some of its snapshots (by id). Approving every change approves the build.
+    ///
+    /// # Errors
+    /// `Message` when the build can't be reviewed.
+    pub async fn review(
+        self,
+        db: &DatabaseConnection,
+        user_id: i32,
+        action: &str,
+        snapshot_ids: Option<Vec<i64>>,
+    ) -> ModelResult<Self> {
+        if self.mode != "ci" || self.state != "completed" {
+            return Err(ModelError::Message("only completed CI builds can be reviewed".into()));
+        }
+        let verdict = match action {
+            "approve" => "approved",
+            "reject" => "rejected",
+            _ => return Err(ModelError::Message("action must be approve or reject".into())),
+        };
+        let snapshots = snapshots::Model::for_build(db, self.id).await?;
+        let targets: Vec<&snapshots::Model> = snapshots
+            .iter()
+            .filter(|s| s.is_change())
+            .filter(|s| snapshot_ids.as_ref().is_none_or(|ids| ids.contains(&s.id)))
+            .collect();
+        for s in &targets {
+            let mut active = (*s).clone().into_active_model();
+            active.review = Set(Some(verdict.to_string()));
+            active.update(db).await?;
+        }
+        reviews::ActiveModel {
+            build_id: Set(self.id),
+            user_id: Set(Some(user_id)),
+            action: Set(action.to_string()),
+            snapshot_ids: Set(targets.iter().map(|s| s.id).collect()),
+            ..Default::default()
+        }
+        .insert(db)
+        .await?;
+
+        let snapshots = snapshots::Model::for_build(db, self.id).await?;
+        let changes: Vec<&snapshots::Model> = snapshots.iter().filter(|s| s.is_change()).collect();
+        let review_state = if changes.iter().any(|s| s.review.as_deref() == Some("rejected")) {
+            "rejected"
+        } else if changes.iter().all(|s| s.review.as_deref() == Some("approved")) {
+            "approved"
+        } else {
+            "pending"
+        };
+        let mut active = self.into_active_model();
+        active.review_state = Set(review_state.to_string());
+        Ok(active.update(db).await?)
+    }
+}
+
+fn stats_of(snapshots: &[snapshots::Model]) -> Stats {
+    let mut stats = Stats { total: snapshots.len(), ..Stats::default() };
+    for s in snapshots {
+        match s.state.as_str() {
+            "unchanged" => stats.unchanged += 1,
+            "changed" => stats.changed += 1,
+            "added" => stats.added += 1,
+            "removed" => stats.removed += 1,
+            "ignored" => stats.ignored += 1,
+            "failed" => stats.failed += 1,
+            _ => stats.pending += 1,
+        }
+    }
+    stats
+}

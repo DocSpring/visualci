@@ -2,3 +2,5 @@
 **/node_modules
 /tmp
 .env
+server/frontend/dist
+server/.github/

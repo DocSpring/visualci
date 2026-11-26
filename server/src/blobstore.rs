@@ -1,0 +1,120 @@
+//! Content-addressed blob storage on S3 (R2 in production, MinIO in development). Blobs live at `blobs/<sha256>`.
+//! Clients and renderers upload and download through presigned URLs, so bytes never pass through the app; the server
+//! itself reads blobs (images to diff) the same way.
+
+use std::time::Duration;
+
+use loco_rs::prelude::*;
+use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
+
+use crate::settings::StorageSettings;
+
+const URL_TTL: Duration = Duration::from_secs(3600);
+
+#[derive(Clone)]
+pub struct BlobStore {
+    bucket: Bucket,
+    public_bucket: Bucket,
+    credentials: Credentials,
+    http: reqwest::Client,
+}
+
+pub fn key(sha256: &str) -> String {
+    format!("blobs/{sha256}")
+}
+
+impl BlobStore {
+    /// # Errors
+    /// When an endpoint isn't a URL.
+    pub fn new(settings: &StorageSettings) -> Result<Self> {
+        let bucket = |endpoint: &str| -> Result<Bucket> {
+            let url = endpoint.parse().map_err(|e| Error::string(&format!("storage endpoint {endpoint}: {e}")))?;
+            Bucket::new(url, UrlStyle::Path, settings.bucket.clone(), settings.region.clone())
+                .map_err(|e| Error::string(&format!("storage bucket: {e}")))
+        };
+        Ok(Self {
+            bucket: bucket(&settings.endpoint)?,
+            public_bucket: bucket(settings.public_endpoint.as_deref().unwrap_or(&settings.endpoint))?,
+            credentials: Credentials::new(settings.access_key_id.clone(), settings.secret_access_key.clone()),
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(120))
+                .build()
+                .map_err(|e| Error::string(&e.to_string()))?,
+        })
+    }
+
+    /// A URL a client can PUT the blob's bytes to. The client sends `Content-Type: content_type`.
+    pub fn upload_url(&self, sha256: &str) -> String {
+        self.public_bucket.put_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL).to_string()
+    }
+
+    /// A URL a browser or renderer can GET the blob from.
+    pub fn download_url(&self, sha256: &str) -> String {
+        self.public_bucket.get_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL).to_string()
+    }
+
+    /// Whether the blob is in the bucket.
+    ///
+    /// # Errors
+    /// When the store can't be reached.
+    pub async fn exists(&self, sha256: &str) -> Result<bool> {
+        let url = self.bucket.head_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL);
+        let response = self.http.head(url).send().await.map_err(|e| Error::string(&e.to_string()))?;
+        Ok(response.status().is_success())
+    }
+
+    /// # Errors
+    /// When the blob is missing or the store can't be reached.
+    pub async fn get(&self, sha256: &str) -> Result<Vec<u8>> {
+        let url = self.bucket.get_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL);
+        let response = self.http.get(url).send().await.map_err(|e| Error::string(&e.to_string()))?;
+        if !response.status().is_success() {
+            return Err(Error::string(&format!("blob {sha256}: HTTP {}", response.status())));
+        }
+        Ok(response.bytes().await.map_err(|e| Error::string(&e.to_string()))?.to_vec())
+    }
+
+    /// Store bytes under their SHA-256 and return it.
+    ///
+    /// # Errors
+    /// When the store can't be reached.
+    pub async fn put(&self, bytes: Vec<u8>, content_type: &str) -> Result<String> {
+        let sha256 = visualci_core::sha256_hex(&bytes);
+        let url = self.bucket.put_object(Some(&self.credentials), &key(&sha256)).sign(URL_TTL);
+        let response = self
+            .http
+            .put(url)
+            .header("content-type", content_type)
+            .body(bytes)
+            .send()
+            .await
+            .map_err(|e| Error::string(&e.to_string()))?;
+        if !response.status().is_success() {
+            return Err(Error::string(&format!("storing blob {sha256}: HTTP {}", response.status())));
+        }
+        Ok(sha256)
+    }
+
+    /// Create the bucket if it doesn't exist (development and tests; production buckets are made by Terraform).
+    ///
+    /// # Errors
+    /// When the store can't be reached.
+    pub async fn ensure_bucket(&self) -> Result<()> {
+        let url = self.bucket.create_bucket(&self.credentials).sign(URL_TTL);
+        let response = self.http.put(url).send().await.map_err(|e| Error::string(&e.to_string()))?;
+        let status = response.status();
+        if status.is_success() || status.as_u16() == 409 {
+            Ok(())
+        } else {
+            Err(Error::string(&format!("creating bucket: HTTP {status}")))
+        }
+    }
+
+    /// The shared store, set up in `App::after_context`.
+    ///
+    /// # Errors
+    /// When the app wasn't booted through `App`.
+    pub fn from_context(ctx: &AppContext) -> Result<Self> {
+        ctx.shared_store.get::<Self>().ok_or_else(|| Error::string("BlobStore isn't in the shared store"))
+    }
+}
