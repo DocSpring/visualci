@@ -240,8 +240,8 @@ review, and scoped agent tokens for MCP.
 
 ## Rollout for DocSpring
 
-1. **Fingerprint library + CLI + PDF renderer, local only**: prove that Mac and Linux get identical images, and that
-   the fingerprint is stable over two runs of every PDF acceptance test (including combining_pdfs).
+1. **Fingerprint library + CLI + PDF renderer**: check that the fingerprint is stable over two runs of every PDF
+   acceptance test (including combining_pdfs).
 2. **Server MVP**: builds, snapshots, render cache, exact diff, baselines on main, the web review UI, the GitHub
    check. Import the 179 `ci` expected images as main's baseline (PDFBox at 140 dpi, so they match).
 3. **DocSpring PDF acceptance tests on it**: the Ruby gem replaces `compare_pages!`. Run both side by side for a week,
