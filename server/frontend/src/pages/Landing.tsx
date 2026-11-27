@@ -79,7 +79,7 @@ export function Landing() {
             <h1>Visual regression tests for PDFs</h1>
             <p className="lp-lede">
               Upload the PDFs your tests produce. VisualCI renders every page in one place and shows what changed, page
-              by page.
+              by page. Browser and mobile screenshots work too.
             </p>
             <SignIn />
           </div>
@@ -89,21 +89,21 @@ export function Landing() {
         <section className="lp-section">
           <div className="lp-wrap lp-split">
             <div className="lp-stack">
-              <h2>Send PDFs, not screenshots</h2>
+              <h2>Whatever your tests produce</h2>
               <p>
-                A Mac and a Linux CI machine rasterize the same PDF differently, so teams keep two sets of baselines
-                and still get noise. VisualCI takes the PDF itself and renders it on the server with a pinned renderer
-                and fonts.
+                Send PDFs, browser screenshots, mobile app screenshots or plain images. The CLI fingerprints each file
+                first, so anything VisualCI has already seen is never uploaded again.
               </p>
               <p>
-                A run from your laptop and a run in CI get the same pixels and compare against the same baseline.
-                Invoices, statements, reports, contracts and labels all work the same way.
+                PDFs get one extra step. A Mac and a Linux CI machine rasterize the same PDF differently, so VisualCI
+                renders PDFs itself, with one pinned renderer and its fonts. A run on your laptop and a run in CI get the
+                same pixels and the same baseline.
               </p>
             </div>
             <dl className="lp-specs">
               <div>
                 <dt>Input</dt>
-                <dd>PDF files, PNG screenshots and plain text</dd>
+                <dd>PDFs, PNG, JPEG and WebP screenshots and images, plain text</dd>
               </div>
               <div>
                 <dt>Renderers</dt>
@@ -136,10 +136,10 @@ export function Landing() {
             </div>
             <figure className="lp-shot">
               <div className="lp-shot-img">
-                <img className="lp-shot-light" src={reviewLight} alt="The review screen: base and head pages side by side, with a text diff below" loading="lazy" />
-                <img className="lp-shot-dark" src={reviewDark} alt="The review screen in dark mode" loading="lazy" />
+                <img className="lp-shot-light" src={reviewLight} alt="The diff of a changed invoice: the missing QR code and the resized title in red" loading="lazy" />
+                <img className="lp-shot-dark" src={reviewDark} alt="The diff of a changed invoice, in dark mode" loading="lazy" />
               </div>
-              <figcaption>Reviewing a changed document: base and head lined up page by page, with the text that changed.</figcaption>
+              <figcaption>A new build of an invoice: the payment QR code is missing and the title got bigger. Changed pixels show in red.</figcaption>
             </figure>
             <div className="lp-features">
               <div className="lp-feature">
@@ -180,11 +180,11 @@ export function Landing() {
         <section className="lp-section lp-band">
           <div className="lp-wrap">
             <div className="lp-stack">
-              <h2>Unchanged documents cost nothing</h2>
+              <h2>Unchanged files cost nothing</h2>
               <p>
-                The CLI fingerprints each PDF before uploading it. The fingerprint ignores creation dates, document IDs
-                and producer strings, so a regenerated PDF that draws the same thing still matches. If VisualCI has
-                seen it, nothing is uploaded, rendered or diffed.
+                The CLI fingerprints every file before uploading it: images by their pixels, PDFs by what they draw. A
+                PDF's fingerprint ignores creation dates, document IDs and producer strings, so a regenerated PDF that
+                draws the same thing still matches. If VisualCI has seen it, nothing is uploaded, rendered or diffed.
               </p>
             </div>
             <div className="lp-figures">
@@ -249,8 +249,6 @@ export function Landing() {
                 look at the base, head and diff images for each changed page, read the text diff, and fix the code,
                 all from the same session. You review what it couldn’t fix.
               </p>
-              <pre className="lp-quote mono">claude mcp add --transport http visualci https://visualci.com/mcp \
-  --header "Authorization: Bearer $VISUALCI_TOKEN"</pre>
             </div>
             <div className="lp-stack">
               <h2>Pay when something changed</h2>
@@ -260,6 +258,9 @@ export function Landing() {
               </p>
               <p>Buy credit packs from your organization’s billing page.</p>
             </div>
+            <pre className="lp-quote lp-code lp-split-row mono">
+              {'claude mcp add --transport http visualci https://visualci.com/mcp --header "Authorization: Bearer $VISUALCI_TOKEN"'}
+            </pre>
           </div>
         </section>
 
@@ -274,7 +275,7 @@ export function Landing() {
               </p>
             </div>
             <div className="lp-stack">
-              <h3>Start with your own PDFs</h3>
+              <h3>Start with your own tests</h3>
               <SignIn />
             </div>
           </div>

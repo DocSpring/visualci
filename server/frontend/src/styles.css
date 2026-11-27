@@ -2522,8 +2522,43 @@ a.stat-cell:hover {
 
 .lp-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   align-content: start;
+  min-width: 0;
+}
+
+/* Two sections side by side: headings a step smaller than full-width ones, and not capped, so they fit a column. */
+.lp-split h2 {
+  font-size: 2rem;
+  max-width: none;
+}
+
+/* A row under both columns of a split section. */
+.lp-split-row {
+  grid-column: 1 / -1;
+}
+
+/* A command in running copy: one line on desktop (scrolling within its box if the window is narrow), wrapped on
+   phones. Two classes, so .lp-quote (defined later) doesn't win on font size. */
+.lp-quote.lp-code {
+  font-size: 0.95rem;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+@media (max-width: 720px) {
+  .lp-quote.lp-code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* The panel's background is the page's selection colour, so selected text there needs the solid accent. */
+.lp-code::selection,
+.lp-code ::selection {
+  background: var(--color-accent);
+  color: var(--color-paper);
 }
 
 .lp-specs {
