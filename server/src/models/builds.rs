@@ -368,11 +368,36 @@ impl Model {
                 snapshot.into_active_model().mark_failed(db, &format!("comparison failed: {e}")).await?;
             }
         }
-        if !self.subset {
-            for ((name, platform), base_snapshot) in &base_snapshots {
-                if seen.contains(&(name.clone(), platform.clone())) {
-                    continue;
+        for ((name, platform), base_snapshot) in &base_snapshots {
+            if seen.contains(&(name.clone(), platform.clone())) {
+                continue;
+            }
+            if self.subset {
+                // A subset build (CI skipped the jobs whose inputs didn't change) carries the base's snapshot forward
+                // unchanged, so the next build's base still has every snapshot.
+                let carried = snapshots::ActiveModel {
+                    pid: Set(Uuid::new_v4()),
+                    build_id: Set(self.id),
+                    name: Set(name.clone()),
+                    platform: Set(platform.clone()),
+                    kind: Set(base_snapshot.kind.clone()),
+                    source_fingerprint: Set(base_snapshot.source_fingerprint.clone()),
+                    source_blob: Set(base_snapshot.source_blob.clone()),
+                    render_id: Set(base_snapshot.render_id),
+                    engine: Set(base_snapshot.engine.clone()),
+                    threshold: Set(base_snapshot.threshold),
+                    ignore_anti_aliasing: Set(base_snapshot.ignore_anti_aliasing),
+                    meta: Set(base_snapshot.meta.clone()),
+                    state: Set("pending".to_string()),
+                    ..Default::default()
                 }
+                .insert(db)
+                .await?;
+                if let Err(e) = carried.clone().compare(db, store, &project, Some(base_snapshot)).await {
+                    tracing::warn!(build = self.id, snapshot = carried.id, error = %e, "carrying a snapshot forward failed");
+                    carried.into_active_model().mark_failed(db, &format!("comparison failed: {e}")).await?;
+                }
+            } else {
                 snapshots::ActiveModel {
                     pid: Set(Uuid::new_v4()),
                     build_id: Set(self.id),
