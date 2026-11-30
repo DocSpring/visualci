@@ -10,7 +10,7 @@ import {
   XIcon,
 } from '@phosphor-icons/react'
 import { useBuild, usePageAction, useReview, useSnapshot } from '../api/hooks'
-import type { BuildDetail, MovedLine, PageRow, SnapshotData, SnapshotRow, SnapshotState, TextLine } from '../api/types'
+import type { AppliedIgnoreRule, BuildDetail, MovedLine, PageRow, SnapshotData, SnapshotRow, SnapshotState, TextLine } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
@@ -309,6 +309,9 @@ export function SnapshotPage() {
               pageRefs.current[i] = el
             }}
           />
+          {snapshot.ignore_rules && snapshot.ignore_rules.length > 0 && (
+            <AppliedRules rules={snapshot.ignore_rules} />
+          )}
         </div>
       ) : (
       <div className="review-body">
@@ -759,6 +762,38 @@ function TextDiff({ lines }: { lines: TextLine[] }) {
           </span>
         ))}
       </pre>
+    </details>
+  )
+}
+
+const ruleSource = { file: 'visualci.yml', test: 'the test', project: 'project settings' } as const
+
+/** The ignore rules applied to both sides of a text comparison, and where each came from. */
+function AppliedRules({ rules }: { rules: AppliedIgnoreRule[] }) {
+  return (
+    <details className="applied-rules">
+      <summary>
+        {rules.length === 1 ? '1 ignore rule' : `${rules.length} ignore rules`} applied
+      </summary>
+      <ul>
+        {rules.map((r, i) => (
+          <li key={i}>
+            <span className="muted">
+              From {ruleSource[r.source]}
+              {r.snapshots && (
+                <>
+                  {' '}
+                  for <code>{r.snapshots}</code>
+                </>
+              )}
+              :
+            </span>{' '}
+            {[...r.json_paths, ...r.text_patterns].map((v) => (
+              <code key={v}>{v}</code>
+            ))}
+          </li>
+        ))}
+      </ul>
     </details>
   )
 }

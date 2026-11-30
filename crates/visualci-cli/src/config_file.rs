@@ -1,0 +1,136 @@
+//! Finding and reading `visualci.yml`.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use visualci_core::config::{Config, FILE_NAMES};
+
+/// A config file and what it says.
+pub struct Found {
+    pub path: PathBuf,
+    pub config: Config,
+}
+
+impl Found {
+    /// The directory the file's relative paths start from.
+    pub fn dir(&self) -> &Path {
+        self.path.parent().unwrap_or(Path::new("."))
+    }
+}
+
+/// The nearest config file from `start` up, stopping at the repository's root (the directory with `.git`).
+pub fn find(start: &Path) -> Option<PathBuf> {
+    let mut dir = Some(start);
+    while let Some(d) = dir {
+        if let Some(p) = FILE_NAMES.iter().map(|n| d.join(n)).find(|p| p.is_file()) {
+            return Some(p);
+        }
+        if d.join(".git").exists() {
+            return None;
+        }
+        dir = d.parent();
+    }
+    None
+}
+
+/// Read and validate a config file.
+///
+/// # Errors
+/// When it can't be read, isn't valid YAML, or breaks a rule; the message names the file.
+pub fn load(path: &Path) -> Result<Config> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    parse(&text).with_context(|| path.display().to_string())
+}
+
+/// Parse and validate a config file's text.
+///
+/// # Errors
+/// When it isn't valid YAML or breaks a rule.
+pub fn parse(text: &str) -> Result<Config> {
+    if text.trim().is_empty() {
+        return Ok(Config::default());
+    }
+    let config: Config = serde_norway::from_str(text)?;
+    config.validate().map_err(anyhow::Error::msg)?;
+    Ok(config)
+}
+
+/// The config file for this run: `$VISUALCI_CONFIG`, else the nearest one from the working directory up.
+///
+/// # Errors
+/// When the file exists but is invalid, or `$VISUALCI_CONFIG` names a file that doesn't exist.
+pub fn discover() -> Result<Option<Found>> {
+    let path = match std::env::var_os("VISUALCI_CONFIG").filter(|v| !v.is_empty()) {
+        Some(p) => Some(PathBuf::from(p)),
+        None => find(&std::env::current_dir()?),
+    };
+    path.map(|path| Ok(Found { config: load(&path)?, path })).transpose()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_yaml() {
+        let c = parse(
+            r#"
+project: docspring/pdf-acceptance
+ignore:
+  - snapshots: "api/invoices/**"
+    json_paths: ["$.generated_at", "$.items[*].id"]
+  - snapshots: "emails/*.html"
+    text_patterns: ['Sent \d{4}-\d{2}-\d{2}']
+threshold:
+  "screenshots/**": 0.1
+  "pdfs/**": 0
+pdf: { engine: pdfbox, dpi: 140 }
+ci_mode: review
+uploads:
+  - path: spec/artifacts
+  - from: auto
+    path: src
+"#,
+        )
+        .unwrap();
+        assert_eq!(c.ignore.as_ref().unwrap()[1].text_patterns, vec![r"Sent \d{4}-\d{2}-\d{2}"]);
+        assert_eq!(c.threshold_for("pdfs/a"), Some(0.0));
+        assert_eq!(c.uploads[1].from.as_deref(), Some("auto"));
+        assert_eq!(parse("  \n").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn reports_errors() {
+        let e = parse("ignore:\n  - json_paths: [\"$.a\"]\n").unwrap_err().to_string();
+        assert!(e.contains("snapshots"), "{e}");
+        let e = parse("thresold: 0.1\n").unwrap_err().to_string();
+        assert!(e.contains("unknown field"), "{e}");
+        let e = parse("threshold: 3\n").unwrap_err().to_string();
+        assert!(e.contains("between 0 and 1"), "{e}");
+    }
+
+    /// visualci.com/visualci.schema.json is this file; regenerate it with
+    /// `visualci config schema > server/frontend/public/visualci.schema.json`.
+    #[test]
+    fn the_published_schema_is_current() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server/frontend/public/visualci.schema.json");
+        let published: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(published, Config::json_schema(), "regenerate visualci.schema.json with `visualci config schema`");
+    }
+
+    #[test]
+    fn finds_the_nearest_file_inside_the_repository() {
+        let root = std::env::temp_dir().join(format!("visualci-config-{}", std::process::id()));
+        let nested = root.join("repo/a/b");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::create_dir_all(root.join("repo/.git")).unwrap();
+        // Above the repository: never used.
+        std::fs::write(root.join("visualci.yml"), "").unwrap();
+        assert_eq!(find(&nested), None);
+        std::fs::write(root.join("repo/.visualci.yml"), "").unwrap();
+        assert_eq!(find(&nested), Some(root.join("repo/.visualci.yml")));
+        std::fs::write(root.join("repo/a/visualci.yml"), "").unwrap();
+        assert_eq!(find(&nested), Some(root.join("repo/a/visualci.yml")));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

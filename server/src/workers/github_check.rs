@@ -33,7 +33,9 @@ pub fn check_state(build: &builds::Model, project: &projects::Model) -> (String,
         ("completed", _, "approved" | "auto_approved") => done("success", format!("{changes} changes approved")),
         ("completed", _, "rejected") => done("failure", format!("{changes} changes rejected")),
         ("completed", _, _) if build.mode == "local" => done("neutral", format!("{changes} changes (local run)")),
-        ("completed", _, _) if project.ci_mode == "strict" => done("failure", format!("{changes} changes to review")),
+        ("completed", _, _) if build.settings(project).ci_mode() == "strict" => {
+            done("failure", format!("{changes} changes to review"))
+        }
         ("completed", _, _) => ("in_progress".to_string(), None, format!("{changes} changes waiting for review")),
         _ => ("in_progress".to_string(), None, "Processing".to_string()),
     }

@@ -15,14 +15,15 @@ The tools cover everything the web app and the CI API do, except choosing a plan
 - Builds: `list_builds`, `get_build`, `get_snapshot` (base, head and diff images of each changed page, the changed regions and the page's text diff; for text, JSON and HTML snapshots the changes by JSON path and a unified diff), `snapshot_history`
 - Reviews: `review` (approve or reject a build or some of its snapshots), `review_page` (accept one page as a variant, or ignore one change)
 - Running a comparison: `create_build`, `upload_snapshots` (PDFs, PNG/JPEG/WebP images, or text, JSON and HTML with an optional `format`, base64), `finalize_build`
-- Organizations and projects: `whoami`, `list_organizations`, `get_organization` (projects, plan, credits used this month and pack credits), `create_organization`, `create_project`, `get_project`, `update_project` (including `ignore_rules` for text snapshots), `create_project_token`, `delete_project_token`
+- Organizations and projects: `whoami`, `list_organizations`, `get_organization` (projects, plan, credits used this month and pack credits), `create_organization`, `create_project`, `get_project`, `update_project` (including `ignore_rules` for text snapshots, each scoped to a snapshot glob), `create_project_token`, `delete_project_token`
 
 ## Snapshot tests: text, JSON and HTML
 
 A changed snapshot doesn't fail CI: the GitHub check waits until the change is approved on VisualCI (by a coding agent over MCP, or in the web app), like a changed screenshot.
 
 - Formats: `json` (keys sorted, stable formatting), `html` (attributes sorted, whitespace collapsed, one node per line) and `text`. Taken from the `format` field, else the content type (`application/json`, `text/html`), else the file's extension (`.json`, `.html`). Only real changes count: reordered keys or attributes are unchanged.
-- Ignore rules per project (Settings tab, or `update_project` with `ignore_rules`): `json_paths` such as `$.generated_at`, `$.items[*].id` or `$..request_id`, and `text_patterns` (regular expressions). Matches are replaced with `[ignored]` before comparing.
+- Settings in the repository: `visualci.yml` (schema at https://visualci.com/visualci.schema.json), sent with every build by `visualci build create`; its fields override the project's settings for that build. `visualci config check` validates it.
+- Ignore rules (in `visualci.yml` under `ignore`, or the project's Settings tab, or `update_project` with `ignore_rules`): each rule has `snapshots` (a required glob over snapshot names, `**` for all), `json_paths` such as `$.generated_at`, `$.items[*].id` or `$..request_id`, and `text_patterns` (regular expressions). Matches are replaced with `[ignored]` on both sides before comparing. A test can add rules for one snapshot (`ignore` in the upload manifest, or `ignore:` in the Ruby helpers).
 - Existing snapshot files: `visualci upload --from auto <dir>` splits Jest and Vitest `__snapshots__/*.snap` files (one snapshot per test), insta `.snap` files, syrupy `.ambr` files (one per test) and rspec-snapshot `.snap` files. `--from jest|vitest|insta|syrupy|rspec` forces one framework.
 - Ruby: `expect_json_to_match_snapshot(name, hash)`, `expect_html_to_match_snapshot`, `expect_text_to_match_snapshot` from `visualci/rspec`.
 - Credits: 1 per snapshot checked, 5 per text diff (a text, JSON or HTML snapshot that changed).

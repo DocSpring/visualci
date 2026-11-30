@@ -99,11 +99,14 @@ export type ProjectSettings = {
   threshold: number
   ignore_anti_aliasing: boolean
   ai_summaries: boolean
-  ignore_rules: IgnoreRules
+  ignore_rules: ScopedIgnoreRule[]
 }
 
 /** Values in text snapshots that change on every run, replaced with `[ignored]` before comparing. */
 export type IgnoreRules = { json_paths: string[]; text_patterns: string[] }
+
+/** Ignore rules for the snapshots whose names match a glob (`api/**`; `**` for every snapshot). */
+export type ScopedIgnoreRule = IgnoreRules & { snapshots: string }
 
 export type Token = { id: number; name: string; prefix: string; last_used_at: string | null; created_at: string }
 
@@ -132,7 +135,16 @@ export type SnapshotRow = {
   thumbnail_url: string | null
 }
 
-export type BuildDetail = BuildSummary & { base_build_number: number | null; ci_mode: CiMode; error: string | null }
+export type BuildDetail = BuildSummary & {
+  base_build_number: number | null
+  ci_mode: CiMode
+  error: string | null
+  /** The visualci.yml the build was sent, as JSON; null when it had none. */
+  config: Record<string, unknown> | null
+}
+
+/** An ignore rule applied to a text snapshot: from the build's visualci.yml, the test, or the project's settings. */
+export type AppliedIgnoreRule = IgnoreRules & { source: 'file' | 'test' | 'project'; snapshots: string | null }
 
 export type BuildData = { build: BuildDetail; snapshots: SnapshotRow[] }
 
@@ -194,6 +206,8 @@ export type SnapshotData = {
     summary: string | null
     error: string | null
     meta: Record<string, unknown>
+    /** Text snapshots: the ignore rules applied to both sides, and where each came from. */
+    ignore_rules?: AppliedIgnoreRule[] | null
   }
   pages: PageRow[]
   moved_lines: MovedLine[]

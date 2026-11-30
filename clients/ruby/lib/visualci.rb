@@ -17,7 +17,7 @@ require_relative 'visualci/version'
 module VisualCI
   class Error < StandardError; end
 
-  Snapshot = Struct.new(:name, :path, :platform, :threshold, :engine, :format, keyword_init: true)
+  Snapshot = Struct.new(:name, :path, :platform, :threshold, :engine, :format, :ignore, keyword_init: true)
   FORMATS = %w[text json html].freeze
 
   class << self
@@ -47,17 +47,23 @@ module VisualCI
     # Queue a value as a text snapshot: a String as it is, anything else as JSON (a Hash or Array from an API
     # response, a serialized component tree). `format:` is `text`, `json` or `html`; JSON is compared with its keys
     # sorted and HTML with its attributes sorted, so only real changes count.
-    def text_snapshot(name, value, format: nil, platform: '')
+    #
+    # `ignore:` lists values that change on every run, for this snapshot only: JSON paths (strings starting with `$`,
+    # such as `$.generated_at` or `$.items[*].id`) and regular expressions (Regexp objects or other strings). It also
+    # takes a Hash with `json_paths:` and `text_patterns:`. Matches are replaced with `[ignored]` before comparing.
+    def text_snapshot(name, value, format: nil, platform: '', ignore: nil)
       return false unless enabled?
 
       format = (format || (value.is_a?(String) ? 'text' : 'json')).to_s
       raise Error, "format must be one of #{FORMATS.join(', ')}" unless FORMATS.include?(format)
 
+      ignore = ignore_rules(ignore)
+
       content = value.is_a?(String) ? value : JSON.pretty_generate(value)
       mutex.synchronize do
         copy = File.join(staging_dir, "#{queue.size}-text.#{format == 'text' ? 'txt' : format}")
         File.write(copy, content)
-        queue << Snapshot.new(name: name.to_s, path: copy, platform: platform.to_s, format: format)
+        queue << Snapshot.new(name: name.to_s, path: copy, platform: platform.to_s, format: format, ignore: ignore)
       end
       true
     end
@@ -78,6 +84,24 @@ module VisualCI
       build
     ensure
       manifest&.unlink
+    end
+
+    # `{json_paths:, text_patterns:}` from an Array or Hash of rules, or nil for none.
+    def ignore_rules(rules)
+      return nil if rules.nil? || (rules.respond_to?(:empty?) && rules.empty?)
+
+      if rules.is_a?(Hash)
+        rules = rules.transform_keys(&:to_s)
+        unknown = rules.keys - %w[json_paths text_patterns]
+        raise Error, "ignore: unknown keys #{unknown.join(', ')}" unless unknown.empty?
+
+        paths = Array(rules['json_paths']).map(&:to_s)
+        patterns = Array(rules['text_patterns']).map { |p| p.is_a?(Regexp) ? p.source : p.to_s }
+      else
+        paths, patterns = Array(rules).partition { |r| r.is_a?(String) && r.start_with?('$') }
+        patterns = patterns.map { |p| p.is_a?(Regexp) ? p.source : p.to_s }
+      end
+      { 'json_paths' => paths, 'text_patterns' => patterns }
     end
 
     def build_id

@@ -73,8 +73,8 @@ impl Format {
     }
 }
 
-/// A project's rules for values that change on every run.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Rules for values that change on every run.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct IgnoreRules {
     /// JSON paths whose values are ignored: `$.generated_at`, `$.items[*].id`, `$..request_id`, `$["odd key"]`.
     #[serde(default)]

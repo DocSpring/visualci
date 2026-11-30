@@ -51,10 +51,12 @@ RSpec.configure { |c| c.include VisualCI::RSpec }
 # in a spec
 expect_image_to_match_visual('signup_form/dark/1280', screenshot_path, threshold: 0.1)
 expect_pdf_to_match_visual('invoice_typical', pdf_path)
-expect_json_to_match_snapshot('api/users/show', JSON.parse(response.body))
+expect_json_to_match_snapshot('api/users/show', JSON.parse(response.body), ignore: ['$.updated_at'])
 expect_html_to_match_snapshot('emails/welcome', mail.html_part.body.to_s)
 expect_text_to_match_snapshot('reports/monthly', report.to_s)
 ```
+
+`ignore:` on the text, JSON and HTML helpers lists values that change on every run, for that snapshot only: JSON paths (strings starting with `$`) and regular expressions. Rules for many snapshots belong in [`visualci.yml`](/docs/reference/config/).
 
 The helpers don't fail the example. Changes are reviewed on VisualCI, where the GitHub check waits; a project in `strict` mode fails the CI step instead, with `visualci build finalize --wait`.
 

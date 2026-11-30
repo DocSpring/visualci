@@ -16,20 +16,23 @@ module VisualCI
       VisualCI.snapshot(name, image_path, threshold: threshold, platform: platform)
     end
 
-    # Snapshot tests reviewed on VisualCI: a changed snapshot doesn't fail the example.
-    def expect_text_to_match_snapshot(name, text, platform: '')
-      VisualCI.text_snapshot(name, text.to_s, format: 'text', platform: platform)
+    # Snapshot tests reviewed on VisualCI: a changed snapshot doesn't fail the example. `ignore:` takes values that
+    # change on every run, for this snapshot only (see VisualCI.text_snapshot).
+    def expect_text_to_match_snapshot(name, text, platform: '', ignore: nil)
+      VisualCI.text_snapshot(name, text.to_s, format: 'text', platform: platform, ignore: ignore)
     end
 
     # A Hash, an Array or a JSON string. Key order and formatting don't matter.
-    def expect_json_to_match_snapshot(name, value, platform: '')
+    #
+    #   expect_json_to_match_snapshot('invoice', data, ignore: ['$.generated_at', '$.items[*].id'])
+    def expect_json_to_match_snapshot(name, value, platform: '', ignore: nil)
       value = JSON.parse(value) if value.is_a?(String)
-      VisualCI.text_snapshot(name, value, format: 'json', platform: platform)
+      VisualCI.text_snapshot(name, value, format: 'json', platform: platform, ignore: ignore)
     end
 
     # Attribute order and whitespace between tags don't matter.
-    def expect_html_to_match_snapshot(name, html, platform: '')
-      VisualCI.text_snapshot(name, html.to_s, format: 'html', platform: platform)
+    def expect_html_to_match_snapshot(name, html, platform: '', ignore: nil)
+      VisualCI.text_snapshot(name, html.to_s, format: 'html', platform: platform, ignore: ignore)
     end
   end
 end

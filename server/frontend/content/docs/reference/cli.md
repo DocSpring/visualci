@@ -19,11 +19,11 @@ Creates a build and prints its id. Export it as `VISUALCI_BUILD_ID`.
 | `--subset` | The build has only some of the project's snapshots: missing ones are carried forward, not removed. |
 | `--mode ci\|local` | Default `ci`. Local builds can be viewed but not approved. |
 
-It reads the commit, branch and pull request from the environment; see [Other CI providers](/docs/ci/other/#environment-variables).
+It reads the commit, branch and pull request from the environment; see [Other CI providers](/docs/ci/other/#environment-variables). It sends the repository's [`visualci.yml`](/docs/reference/config/) with the build, and stops with the file's error when the file is invalid.
 
 ## visualci upload
 
-Adds files or directories of them to a build: PDFs, PNG, JPEG and WebP images, and `.txt`, `.json` and `.html` text. Snapshot names come from the file paths, relative to a directory argument, without the extension. Files VisualCI already has aren't uploaded again.
+Adds files or directories of them to a build: PDFs, PNG, JPEG and WebP images, and `.txt`, `.json` and `.html` text. Snapshot names come from the file paths, relative to a directory argument, without the extension. Files VisualCI already has aren't uploaded again. With no paths and no `--manifest`, it sends the `uploads` listed in [`visualci.yml`](/docs/reference/config/).
 
 | Option | Meaning |
 | --- | --- |
@@ -34,11 +34,15 @@ Adds files or directories of them to a build: PDFs, PNG, JPEG and WebP images, a
 | `--threshold <0..1>` | 0 is exact; above 0, the colour difference below which two pixels count as the same. |
 | `--engine pdfbox\|mutool` | The renderer for these PDFs. Default: the project's. |
 | `--format text\|json\|html` | How text files are compared. Default: from each file's extension, else plain text. |
-| `--manifest <file>` | A JSON array or JSON Lines of `{"name", "path", "platform"?, "threshold"?, "engine"?, "format"?}`, for test helpers that choose names themselves. |
+| `--manifest <file>` | A JSON array or JSON Lines of `{"name", "path", "platform"?, "threshold"?, "engine"?, "format"?, "ignore"?}`, for test helpers that choose names themselves. `ignore` is `{"json_paths": [...], "text_patterns": [...]}` for that snapshot only. |
 
 ## visualci snapshot
 
 `visualci snapshot <name> <file>` adds one file under the given name. It takes the same options as `upload`, except `--manifest`.
+
+## visualci config
+
+`visualci config check [file]` checks `visualci.yml` (the nearest one from the working directory up, `$VISUALCI_CONFIG`, or the file given) and prints what it sets. It exits 1 when the file is invalid. `visualci config schema` prints the file's JSON Schema. See [visualci.yml](/docs/reference/config/).
 
 ## visualci build finalize
 

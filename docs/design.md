@@ -57,6 +57,7 @@ self-hostable version.
 | Variant | An extra accepted image for a name (a flaky render). Matching any variant counts as a match |
 | Diff | `(base image key, head image key, diff settings) → score, changed-pixel count, mask, bounding boxes, fingerprint`. Cached, so the same pair is never diffed twice |
 | Ignore rule | A diff fingerprint accepted as noise for one snapshot name (Argos's model), with an optional "after N occurrences". For text snapshots, a project's JSON paths and regular expressions whose matches are ignored |
+| Config | `visualci.yml` in the repository, validated by the CLI and the server and stored on the build (`builds.config`). Each build uses its own commit's file; fields it sets (ignore rules, thresholds by glob, PDF engine and DPI, CI mode) override the project's settings for that build (`models::build_settings`) |
 | Review | Approve or reject a build, or individual snapshots. Approval moves the baseline |
 
 ## The pipeline
@@ -153,8 +154,11 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   lowercases names, sorts attributes, collapses whitespace in text and puts one node per line (`pre`, `textarea`,
   `script` and `style` content kept); JSON that doesn't parse is compared as plain text, with a note. A change only
   in key order, attribute order or whitespace is unchanged, so it costs no diff.
-- Ignore rules per project (`projects.ignore_rules`): JSON paths (`$.a.b`, `[n]`, `[*]`, `.*`, `$..key`) and regular
-  expressions. Matches become `[ignored]` before comparing. They're checked when saved.
+- Ignore rules: JSON paths (`$.a.b`, `[n]`, `[*]`, `.*`, `$..key`) and regular expressions, always scoped to a
+  snapshot glob (`visualci_core::config::ScopedIgnoreRule`; there are no global rules). They come from the build's
+  `visualci.yml` when it has `ignore`, else the project's (`projects.ignore_rules`), plus rules set in the test for
+  one snapshot (`snapshots.ignore_rules`). The head's rules apply to both sides, so a new rule hides a value without
+  re-approving the baseline. Matches become `[ignored]` before comparing. They're checked when saved.
 - The page row keeps the normalized texts, so the review shows what was compared: a unified diff with line numbers
   (3 lines of context, folded in the web app, `?context=all` for every line) and, for JSON, the changes by path
   (`items[3].price: 10 → 12`), arrays aligned by element so an insertion is one change.

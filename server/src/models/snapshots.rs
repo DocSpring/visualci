@@ -5,13 +5,15 @@ use sea_orm::{DbBackend, Statement, sea_query::OnConflict};
 use serde::Deserialize;
 use visualci_core::{
     align::{PageOp, align_pages},
-    snapshot_text::{self, Format},
+    snapshot_text::{self, Format, IgnoreRules},
 };
 
 pub use super::_entities::snapshots::{self, ActiveModel, Entity, Model};
 use super::{
     _entities::{ignored_changes, snapshot_pages, variants},
-    blobs, builds, diffs, projects,
+    blobs,
+    build_settings::BuildSettings,
+    builds, diffs, projects,
     renders::{self, RenderPage},
 };
 use crate::blobstore::BlobStore;
@@ -42,6 +44,9 @@ pub struct SnapshotParams {
     pub format: Option<String>,
     #[serde(default)]
     pub meta: serde_json::Value,
+    /// Ignore rules set in the test, for this snapshot only: `{json_paths, text_patterns}`.
+    #[serde(default)]
+    pub ignore: Option<IgnoreRules>,
 }
 
 impl SnapshotParams {
@@ -75,6 +80,9 @@ impl SnapshotParams {
             && Format::parse(f).is_none()
         {
             return Err(format!("{}: format must be one of {:?}", self.name, Format::ALL));
+        }
+        if let Some(rules) = &self.ignore {
+            super::build_settings::validate_own_rules(rules).map_err(|e| format!("{}: ignore: {e}", self.name))?;
         }
         Ok(())
     }
@@ -119,11 +127,11 @@ impl Model {
     pub async fn register(
         db: &DatabaseConnection,
         build: &builds::Model,
-        project: &projects::Model,
+        settings: &BuildSettings<'_>,
         renderer_version: &str,
         params: &SnapshotParams,
     ) -> ModelResult<Registration> {
-        let renderer_key = project.renderer_key(params.engine.as_deref(), renderer_version);
+        let renderer_key = settings.renderer_key(params.engine.as_deref(), renderer_version);
         let render = if params.kind == "document" {
             renders::Model::find_usable(db, &params.fingerprint, &renderer_key).await?
         } else {
@@ -146,6 +154,7 @@ impl Model {
             threshold: Set(params.threshold),
             ignore_anti_aliasing: Set(params.ignore_anti_aliasing),
             meta: Set(if params.meta.is_null() { serde_json::json!({}) } else { params.meta.clone() }),
+            ignore_rules: Set(serde_json::to_value(params.ignore.clone().unwrap_or_default()).unwrap_or_default()),
             ..Default::default()
         })
         .on_conflict(
@@ -160,6 +169,7 @@ impl Model {
                     snapshots::Column::Threshold,
                     snapshots::Column::IgnoreAntiAliasing,
                     snapshots::Column::Meta,
+                    snapshots::Column::IgnoreRules,
                 ])
                 .to_owned(),
         )
@@ -221,12 +231,14 @@ impl Model {
         self,
         db: &DatabaseConnection,
         store: &BlobStore,
-        project: &projects::Model,
+        settings: &BuildSettings<'_>,
         base: Option<&Self>,
     ) -> Result<Self> {
+        let project = settings.project;
         snapshot_pages::Entity::delete_many().filter(snapshot_pages::Column::SnapshotId.eq(self.id)).exec(db).await?;
-        // Text is compared in the head's format, base and head alike, after the project's ignore rules.
-        let rules = project.compiled_ignore_rules();
+        // Text is compared in the head's format, base and head alike, after the head's ignore rules (its build's file
+        // or the project's, and the test's own).
+        let rules = settings.compiled_rules(&self);
         let format = self.text_format();
         let normalize = |mut pages: Vec<RenderPage>| {
             if let Some(format) = format {
@@ -263,7 +275,7 @@ impl Model {
             has_text.then_some(head_text.as_slice()),
         );
 
-        let options = project.diff_options(self.threshold, self.ignore_anti_aliasing);
+        let options = settings.diff_options(&self);
         let (mut changed, mut ignored) = (false, false);
         for (position, op) in ops.iter().enumerate() {
             let row = match *op {
@@ -367,6 +379,11 @@ impl Model {
     /// text.
     pub fn text_format(&self) -> Option<Format> {
         (self.kind == "text").then(|| self.format.as_deref().and_then(Format::parse).unwrap_or(Format::Text))
+    }
+
+    /// Ignore rules set in the test for this snapshot.
+    pub fn own_ignore_rules(&self) -> IgnoreRules {
+        serde_json::from_value(self.ignore_rules.clone()).unwrap_or_default()
     }
 
     /// Whether this snapshot's state needs a person to look at it.

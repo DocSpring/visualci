@@ -6,6 +6,7 @@
 
 pub mod adapters;
 pub mod align;
+pub mod config;
 pub mod diff;
 pub mod image_hash;
 pub mod pdf;

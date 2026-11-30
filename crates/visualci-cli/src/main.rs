@@ -2,6 +2,7 @@
 
 mod ci;
 mod client;
+mod config_file;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -102,13 +103,17 @@ enum Command {
     /// Builds on the server.
     #[command(subcommand)]
     Build(BuildCommand),
+    /// The repository's visualci.yml.
+    #[command(subcommand)]
+    Config(ConfigCommand),
     /// Add files (PDFs, images, text, JSON, HTML) or directories of them to a build. Snapshot names come from file
     /// paths. With `--from`, test frameworks' snapshot files (Jest, Vitest, insta, syrupy, rspec-snapshot) are split
-    /// into one snapshot per test.
+    /// into one snapshot per test. With no paths and no manifest, sends the `uploads` listed in visualci.yml.
     Upload {
         paths: Vec<PathBuf>,
         /// A file listing snapshots, as a JSON array or JSON Lines: `{"name", "path", "platform"?, "threshold"?,
-        /// "engine"?, "format"?}`. Used by client libraries and test helpers, which choose names themselves.
+        /// "engine"?, "format"?, "ignore"?}`. Used by client libraries and test helpers, which choose names
+        /// themselves. `ignore` (`{"json_paths": [...], "text_patterns": [...]}`) applies to that snapshot only.
         #[arg(long)]
         manifest: Option<PathBuf>,
         /// The build (default $VISUALCI_BUILD_ID).
@@ -143,6 +148,15 @@ enum Command {
         #[command(flatten)]
         connection: Connection,
     },
+}
+
+#[derive(Subcommand)]
+enum ConfigCommand {
+    /// Check visualci.yml (the nearest one from here up, or the file given) and print what it sets. Exits 1 when it's
+    /// invalid.
+    Check { file: Option<PathBuf> },
+    /// Print the JSON Schema for visualci.yml.
+    Schema,
 }
 
 #[derive(Subcommand)]
@@ -228,6 +242,26 @@ fn run() -> Result<()> {
                 });
             }
         }
+        Command::Config(ConfigCommand::Check { file }) => {
+            let path = match file.or_else(|| std::env::var_os("VISUALCI_CONFIG").map(PathBuf::from)) {
+                Some(f) => f,
+                None => config_file::find(&std::env::current_dir()?)
+                    .with_context(|| format!("no {} found here or above", visualci_core::config::FILE_NAMES[0]))?,
+            };
+            match config_file::load(&path) {
+                Ok(config) => {
+                    eprintln!("{} is valid", path.display());
+                    println!("{}", serde_json::to_string_pretty(&config)?);
+                }
+                Err(e) => {
+                    eprintln!("visualci: {e:#}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Command::Config(ConfigCommand::Schema) => {
+            println!("{}", serde_json::to_string_pretty(&visualci_core::config::Config::json_schema())?);
+        }
         Command::Build(BuildCommand::Status { build, connection }) => {
             let client = Client::from_env(connection.api_url, connection.token)?;
             let build = client.build(&build_id(build)?)?;
@@ -235,7 +269,11 @@ fn run() -> Result<()> {
         }
         Command::Upload { paths, manifest, build, snapshot, connection } => {
             let client = Client::from_env(connection.api_url, connection.token)?;
-            let mut snapshots = snapshots_for(&paths, &snapshot)?;
+            let mut snapshots = if paths.is_empty() && manifest.is_none() {
+                configured_uploads(&snapshot)?
+            } else {
+                snapshots_for(&paths, &snapshot)?
+            };
             if let Some(manifest) = manifest {
                 snapshots.extend(read_manifest(&manifest)?);
             }
@@ -252,6 +290,7 @@ fn run() -> Result<()> {
                 engine: snapshot.engine,
                 format: snapshot.format,
                 content: None,
+                ignore: None,
             };
             let (_, uploaded) = client.add_snapshots(&build_id(build)?, &[s])?;
             eprintln!("1 snapshot, {uploaded} uploaded");
@@ -283,7 +322,39 @@ fn create_build(client: &Client, options: &BuildOptions) -> Result<client::Build
     params["shard_total"] = json!(options.shards);
     params["subset"] = json!(options.subset);
     params["nonce"] = json!(options.nonce);
-    client.create_build(&params)
+    // An invalid visualci.yml stops the build here, with the file's error, rather than running with other settings.
+    let found = config_file::discover()?;
+    if let Some(found) = &found {
+        params["config"] = serde_json::to_value(&found.config)?;
+    }
+    let build = client.create_build(&params)?;
+    if let Some(p) = found.as_ref().and_then(|f| f.config.project.as_deref())
+        && p != build.project
+    {
+        eprintln!("visualci: warning: visualci.yml names project {p}, but the token is for {}", build.project);
+    }
+    Ok(build)
+}
+
+/// The snapshots the `uploads` in visualci.yml list, with paths relative to the file.
+fn configured_uploads(options: &SnapshotOptions) -> Result<Vec<Snapshot>> {
+    let found = config_file::discover()?
+        .context("pass files or directories to upload, or list them under `uploads` in visualci.yml")?;
+    if found.config.uploads.is_empty() {
+        bail!("{} has no `uploads`; pass files or directories to upload", found.path.display());
+    }
+    let mut out = Vec::new();
+    for upload in &found.config.uploads {
+        let path = found.dir().join(&upload.path);
+        let options = SnapshotOptions {
+            prefix: format!("{}{}", options.prefix, upload.prefix.as_deref().unwrap_or("")),
+            from: upload.from.clone().or_else(|| options.from.clone()),
+            format: upload.format.clone().or_else(|| options.format.clone()),
+            ..options.clone()
+        };
+        out.extend(snapshots_for(&[path], &options).with_context(|| format!("uploads: {}", upload.path))?);
+    }
+    Ok(out)
 }
 
 fn build_id(arg: Option<String>) -> Result<String> {
@@ -318,6 +389,7 @@ fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Result<Vec<Sna
                 engine: None,
                 format: Some(options.format.clone().unwrap_or_else(|| f.format.as_str().to_string())),
                 content: Some(f.content),
+                ignore: None,
             })
             .collect());
     }
@@ -331,6 +403,7 @@ fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Result<Vec<Sna
             engine: options.engine.clone(),
             format: options.format.clone(),
             content: None,
+            ignore: None,
         })
         .collect())
 }
@@ -345,6 +418,9 @@ struct ManifestEntry {
     engine: Option<String>,
     /// Text: `text`, `json` or `html`.
     format: Option<String>,
+    /// Text: `{"json_paths": [...], "text_patterns": [...]}` to ignore in this snapshot only.
+    #[serde(default)]
+    ignore: Option<serde_json::Value>,
 }
 
 fn read_manifest(path: &Path) -> Result<Vec<Snapshot>> {
@@ -382,6 +458,7 @@ fn read_manifest(path: &Path) -> Result<Vec<Snapshot>> {
             engine: e.engine,
             format: e.format,
             content: None,
+            ignore: e.ignore,
         })
         .collect())
 }
