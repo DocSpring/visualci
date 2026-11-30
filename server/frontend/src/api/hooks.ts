@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, del, get, patch, post } from './client'
 import type {
+  Token,
   BuildData,
   BuildSummary,
   Me,
@@ -25,6 +26,7 @@ export const keys = {
   build: (org: string, project: string, n: number) => ['build', org, project, n] as const,
   snapshot: (org: string, project: string, n: number, id: string) => ['snapshot', org, project, n, id] as const,
   packs: ['packs'] as const,
+  userTokens: ['user-tokens'] as const,
 }
 
 /** The signed-in user, or null when signed out (401). */
@@ -179,5 +181,26 @@ export function useCheckout(org: string) {
   return useMutation({
     mutationFn: (pack: string) => post<{ url: string }>(`${orgPath(org)}/billing/checkout`, { pack }),
     onSuccess: ({ url }) => window.location.assign(url),
+  })
+}
+
+/** The signed-in user's personal access tokens (`vcu_...`), for the MCP server and scripts. */
+export function useUserTokens() {
+  return useQuery({ queryKey: keys.userTokens, queryFn: () => get<{ tokens: Token[] }>('/api/ui/me/tokens') })
+}
+
+export function useCreateUserToken() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (name: string) => post<{ token: string }>('/api/ui/me/tokens', { name }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.userTokens }),
+  })
+}
+
+export function useDeleteUserToken() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => del(`/api/ui/me/tokens/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.userTokens }),
   })
 }

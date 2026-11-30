@@ -1,6 +1,10 @@
-//! The MCP server at `/mcp` (Streamable HTTP, stateless), for coding agents: list a project's builds, see which
-//! snapshots changed, look at each changed page (base, head and diff images, the diff's numbers and regions, the text
-//! diff), and approve or reject. Authenticated with a project token, like the CI API: `Authorization: Bearer vci_...`.
+//! The MCP server at `/mcp` (Streamable HTTP, stateless), for coding agents. It can do everything the web app and
+//! the CI API can, except buy credits (a person adds a card and decides what to spend): organizations, projects and
+//! their settings, project tokens, builds (create, upload, finalize), the comparison of each snapshot page by page
+//! (base, head and diff images, regions, text diffs), snapshot history, and reviews, down to single pages.
+//!
+//! Authenticated with `Authorization: Bearer ...`: a personal access token (`vcu_...`, everything its user can do in
+//! every organization they belong to) or a project token (`vci_...`, that one project).
 
 use std::sync::Arc;
 
@@ -13,7 +17,7 @@ use axum::{
 use base64::Engine;
 use loco_rs::{
     bgworker::BackgroundWorker,
-    prelude::{AppContext, ColumnTrait, EntityTrait, QueryFilter},
+    prelude::{AppContext, ColumnTrait, EntityTrait, QueryFilter, QueryOrder},
 };
 use rmcp::{
     ErrorData, ServerHandler,
@@ -32,18 +36,38 @@ use serde_json::json;
 use crate::{
     blobstore::BlobStore,
     controllers::api::BuildResponse,
-    models::{_entities::organizations, builds, project_tokens, projects, snapshots},
+    models::{
+        _entities::{credit_transactions, organizations as org_entity, users},
+        builds, feedback, organizations, project_tokens, projects, snapshots, user_tokens,
+    },
     settings::Settings,
+    workers::{
+        github_check::{GithubCheckWorker, GithubCheckWorkerArgs},
+        process_build::{ProcessBuildWorker, ProcessBuildWorkerArgs},
+    },
 };
 
 const INSTRUCTIONS: &str = "VisualCI compares the PDFs, screenshots and images a test suite produces with approved \
-baselines, page by page. Use it after a CI run or a local `visualci check` to see what changed visually: \
-`list_builds`, then `get_build` for the changed snapshots, then `get_snapshot` to look at a changed snapshot's pages \
-(base, head and diff images, the changed regions, and the page's text diff). Fix the code when a change is a \
-regression. Approve with `review` only when the person you work for asked for the change.";
+baselines, page by page. After a CI run: `list_builds`, then `get_build` for the changed snapshots, then \
+`get_snapshot` to look at a changed snapshot's pages (base, head and diff images, the changed regions, and the page's \
+text diff). Fix the code when a change is a regression. Approve with `review` (or `review_page` for one page) only \
+when the person you work for asked for the change. You can also run a comparison yourself (`create_build`, \
+`upload_snapshots`, `finalize_build`), manage organizations, projects, settings and tokens, and read credit balances. \
+Buying credits is left to a person. Projects are named `org/project`; with a project token you can leave `project` out. \
+When something about VisualCI got in your way (a confusing error, a missing feature, a bug you worked around), send it \
+with support_send, action feedback.";
 
 /// At most this many pages' images go into one `get_snapshot` answer, unless pages are named.
 const DEFAULT_IMAGE_PAGES: usize = 3;
+/// At most this many bytes of files in one `upload_snapshots` call (after base64 decoding).
+const MAX_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
+
+/// Who a request is from: a person (personal access token) or a project (project token).
+#[derive(Clone, Debug)]
+pub enum Principal {
+    User(users::Model),
+    Project(projects::Model),
+}
 
 #[derive(Clone)]
 pub struct VisualCi {
@@ -52,7 +76,63 @@ pub struct VisualCi {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct NoArgs {}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct OrgArgs {
+    /// The organization's slug.
+    pub org: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CreateOrgArgs {
+    /// Lowercase letters, digits and dashes; used in URLs.
+    pub slug: String,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CreateProjectArgs {
+    pub org: String,
+    /// Lowercase letters, digits and dashes; used in URLs.
+    pub slug: String,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ProjectArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpdateProjectArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    #[serde(flatten)]
+    pub change: projects::SettingsChange,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CreateTokenArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    /// What the token is for, e.g. `CircleCI`.
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DeleteTokenArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    /// The token's id, from `get_project`.
+    pub token_id: i64,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct ListBuildsArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
     /// Only builds of this branch.
     pub branch: Option<String>,
     /// How many, newest first (default 20, at most 100).
@@ -61,12 +141,19 @@ pub struct ListBuildsArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct BuildArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
     /// The build number (as in the build's URL) or its id.
     pub build: String,
+    /// Also list unchanged snapshots (by default they're only counted).
+    #[serde(default)]
+    pub include_unchanged: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct SnapshotArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
     /// The build number or id.
     pub build: String,
     /// The snapshot's name, as `get_build` lists it.
@@ -76,17 +163,166 @@ pub struct SnapshotArgs {
     pub platform: String,
     /// Positions of the pages to include images for (from a previous answer). Default: the first three changed pages.
     pub pages: Option<Vec<i32>>,
-    /// Which images to include: `all` (base, head, diff; the default), `diff`, `head`, or `none`.
+    /// Which images to include: `all` (base, head, diff; the default), `diff`, `head`, `base`, or `none`.
     pub images: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct HistoryArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub platform: String,
+    /// Only builds of this branch.
+    pub branch: Option<String>,
+    /// How many builds to look back (default 20, at most 200).
+    pub limit: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct ReviewArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
     pub build: String,
     /// `approve` or `reject`.
     pub action: String,
     /// Snapshot names to review; all changed snapshots when left out.
     pub snapshots: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ReviewPageArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    pub build: String,
+    pub name: String,
+    #[serde(default)]
+    pub platform: String,
+    /// The page's position, from `get_snapshot`.
+    pub position: i32,
+    /// `variant` (both the old and the new page are fine: keep both as baselines) or `ignore` (ignore this exact
+    /// change in later builds too).
+    pub action: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CreateBuildArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    /// The commit SHA the files come from.
+    pub commit: String,
+    pub branch: String,
+    pub pr_number: Option<i32>,
+    /// Ancestor commits, nearest first, for finding the baseline.
+    #[serde(default)]
+    pub parent_commits: Vec<String>,
+    /// `ci` (the default) or `local` (a check from a laptop that never becomes a baseline).
+    pub mode: Option<String>,
+    /// Builds with different names (e.g. `pdfs`, `browser`) keep separate baselines. Default `default`.
+    pub name: Option<String>,
+    /// The build has only some of the project's snapshots; missing ones are carried forward, not removed.
+    #[serde(default)]
+    pub subset: bool,
+    /// Calls with the same nonce get the same build back (for parallel shards).
+    pub nonce: Option<String>,
+    /// How many shards will finalize the build (default 1).
+    pub shard_total: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UploadFile {
+    /// The snapshot's name, unique in the build (e.g. the test's name).
+    pub name: String,
+    /// For screenshots: the browser or device, so each platform keeps its own baseline.
+    #[serde(default)]
+    pub platform: String,
+    /// The file's bytes, base64. PDFs, PNG, JPEG or WebP images, or plain text.
+    pub content_base64: String,
+    /// The file's name or extension (e.g. `invoice.pdf`, `.png`), to tell images from text.
+    pub filename: Option<String>,
+    /// The share of pixels that may differ (0 to 1), overriding the project's threshold.
+    pub threshold: Option<f64>,
+    /// Documents: `pdfbox` or `mutool`, overriding the project's renderer.
+    pub engine: Option<String>,
+    /// Anything to keep with the snapshot (test file, URL, viewport).
+    pub meta: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UploadArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    pub build: String,
+    pub files: Vec<UploadFile>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FinalizeArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    pub build: String,
+    /// The shard that finished, when the build has several.
+    pub shard: Option<i32>,
+}
+
+// Standard Support level 1 (standardsupport.dev): the schema names every field and its choices, with no field
+// descriptions (so these structs have plain comments, not doc comments, which would become descriptions).
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SendAction {
+    Feedback,
+}
+
+#[derive(Debug, serde::Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FeedbackKind {
+    Bug,
+    Crash,
+    WrongResult,
+    Confusing,
+    MissingFeature,
+    Docs,
+    Question,
+    Other,
+}
+
+#[derive(Debug, serde::Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Impact {
+    Blocked,
+    WorkedAround,
+    Friction,
+}
+
+#[derive(Debug, serde::Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    User,
+    Agent,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SupportSendArgs {
+    pub action: SendAction,
+    pub title: Option<String>,
+    pub kind: Option<FeedbackKind>,
+    pub description: Option<String>,
+    pub impact: Option<Impact>,
+    pub task: Option<String>,
+    pub request_ids: Option<Vec<String>>,
+    pub tool: Option<String>,
+    pub error: Option<String>,
+    pub suggestion: Option<String>,
+    pub source: Option<Source>,
+    pub session: Option<String>,
+    pub agent: Option<serde_json::Value>,
+    pub idempotency_key: Option<String>,
+}
+
+/// An enum's snake_case name, as the spec spells the choices.
+fn choice<T: serde::Serialize>(v: Option<&T>) -> Option<String> {
+    v.and_then(|v| serde_json::to_value(v).ok()).and_then(|v| v.as_str().map(str::to_string))
 }
 
 fn tool_error(message: impl Into<String>) -> CallToolResult {
@@ -97,14 +333,117 @@ fn internal(e: impl std::fmt::Display) -> ErrorData {
     ErrorData::internal_error(e.to_string(), None)
 }
 
-/// The project the request's token belongs to (`auth` put it in the HTTP request's extensions).
-fn project_of(rc: &RequestContext<RoleServer>) -> Option<projects::Model> {
-    rc.extensions.get::<axum::http::request::Parts>().and_then(|p| p.extensions.get::<projects::Model>().cloned())
+fn valid_slug(s: &str) -> bool {
+    crate::models::organizations::valid_slug(s)
+}
+
+/// Who sent the request (`auth` put it in the HTTP request's extensions).
+fn principal_of(rc: &RequestContext<RoleServer>) -> Option<Principal> {
+    rc.extensions.get::<axum::http::request::Parts>().and_then(|p| p.extensions.get::<Principal>().cloned())
+}
+
+/// Kind, fingerprint and content type of an uploaded file, as the CLI works them out.
+fn classify(filename: Option<&str>, bytes: &[u8]) -> Result<(&'static str, String, &'static str), String> {
+    if bytes.starts_with(b"%PDF") {
+        return Ok(("document", visualci_core::pdf::fingerprint_bytes(bytes).document, "application/pdf"));
+    }
+    let ext = filename.and_then(|f| f.rsplit('.').next()).unwrap_or("").to_ascii_lowercase();
+    let image_type = match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        _ if bytes.starts_with(b"\x89PNG") => Some("image/png"),
+        _ if bytes.starts_with(b"\xff\xd8\xff") => Some("image/jpeg"),
+        _ => None,
+    };
+    if let Some(content_type) = image_type {
+        let fp = visualci_core::image_hash::fingerprint_bytes(bytes).map_err(|e| format!("decoding the image: {e}"))?;
+        return Ok(("image", fp, content_type));
+    }
+    Ok(("text", visualci_core::sha256_hex(bytes), "text/plain"))
 }
 
 impl VisualCi {
     pub fn new(ctx: AppContext) -> Self {
         Self { ctx, tool_router: Self::tool_router() }
+    }
+
+    fn settings(&self) -> Result<Settings, ErrorData> {
+        Settings::from_context(&self.ctx).map_err(internal)
+    }
+
+    async fn org_slug(&self, project: &projects::Model) -> Result<String, ErrorData> {
+        Ok(org_entity::Entity::find_by_id(project.organization_id)
+            .one(&self.ctx.db)
+            .await
+            .map_err(internal)?
+            .map(|o| o.slug)
+            .unwrap_or_default())
+    }
+
+    /// An organization the caller may see, with the caller's role (`project` for a project token's own organization).
+    async fn org(
+        &self,
+        rc: &RequestContext<RoleServer>,
+        slug: &str,
+    ) -> Result<Result<(organizations::Model, String), String>, ErrorData> {
+        let Some(principal) = principal_of(rc) else { return Ok(Err("missing token".into())) };
+        let not_found = || Err(format!("no organization {slug} that this token can see"));
+        let Ok(org) = organizations::Model::find_by_slug(&self.ctx.db, slug).await else { return Ok(not_found()) };
+        match principal {
+            Principal::User(u) => match org.role_of(&self.ctx.db, u.id).await.map_err(internal)? {
+                Some(role) => Ok(Ok((org, role))),
+                None => Ok(not_found()),
+            },
+            Principal::Project(p) if p.organization_id == org.id => Ok(Ok((org, "project".into()))),
+            Principal::Project(_) => Ok(not_found()),
+        }
+    }
+
+    /// The project a tool works on: `org/project`, or the project token's own project.
+    async fn project(
+        &self,
+        rc: &RequestContext<RoleServer>,
+        arg: Option<&str>,
+    ) -> Result<Result<projects::Model, String>, ErrorData> {
+        let Some(principal) = principal_of(rc) else { return Ok(Err("missing token".into())) };
+        match principal {
+            Principal::Project(p) => {
+                if let Some(arg) = arg {
+                    let own = format!("{}/{}", self.org_slug(&p).await?, p.slug);
+                    if arg != own && arg != p.slug {
+                        return Ok(Err(format!("this project token is for {own}, not {arg}")));
+                    }
+                }
+                Ok(Ok(p))
+            }
+            Principal::User(u) => {
+                let Some(arg) = arg else {
+                    return Ok(Err("name the project as `org/project` (list_organizations lists them)".into()));
+                };
+                let Some((org_slug, project_slug)) = arg.split_once('/') else {
+                    return Ok(Err(format!("name the project as `org/project`, not {arg:?}")));
+                };
+                let not_found = || Err(format!("no project {arg} that you can see"));
+                let Ok(org) = organizations::Model::find_by_slug(&self.ctx.db, org_slug).await else {
+                    return Ok(not_found());
+                };
+                if org.role_of(&self.ctx.db, u.id).await.map_err(internal)?.is_none() {
+                    return Ok(not_found());
+                }
+                match projects::Model::find_by_slugs(&self.ctx.db, org_slug, project_slug).await {
+                    Ok(p) => Ok(Ok(p)),
+                    Err(_) => Ok(not_found()),
+                }
+            }
+        }
+    }
+
+    fn user_id(rc: &RequestContext<RoleServer>) -> Option<i64> {
+        match principal_of(rc) {
+            Some(Principal::User(u)) => Some(u.id),
+            _ => None,
+        }
     }
 
     async fn find_build(&self, project: &projects::Model, build: &str) -> Option<builds::Model> {
@@ -116,19 +455,26 @@ impl VisualCi {
         builds::Model::find_by_pid(db, pid).await.ok().filter(|b| b.project_id == project.id)
     }
 
+    async fn find_snapshot(&self, build: &builds::Model, name: &str, platform: &str) -> Option<snapshots::Model> {
+        snapshots::Entity::find()
+            .filter(snapshots::snapshots::Column::BuildId.eq(build.id))
+            .filter(snapshots::snapshots::Column::Name.eq(name))
+            .filter(snapshots::snapshots::Column::Platform.eq(platform))
+            .one(&self.ctx.db)
+            .await
+            .ok()
+            .flatten()
+    }
+
     async fn build_json(
         &self,
         project: &projects::Model,
         build: &builds::Model,
     ) -> Result<serde_json::Value, ErrorData> {
-        let settings = Settings::from_context(&self.ctx).map_err(internal)?;
-        let org = organizations::Entity::find_by_id(project.organization_id)
-            .one(&self.ctx.db)
-            .await
-            .map_err(internal)?
-            .map(|o| o.slug)
-            .unwrap_or_default();
+        let settings = self.settings()?;
+        let org = self.org_slug(project).await?;
         let mut v = serde_json::to_value(BuildResponse::new(build, project, &org, &settings)).map_err(internal)?;
+        v["name"] = json!(build.name);
         v["branch"] = json!(build.branch);
         v["commit"] = json!(build.commit_sha);
         v["pr_number"] = json!(build.pr_number);
@@ -136,12 +482,298 @@ impl VisualCi {
         v["created_at"] = json!(build.created_at.to_rfc3339());
         Ok(v)
     }
+
+    async fn check_later(&self, build: &builds::Model) -> Result<(), ErrorData> {
+        GithubCheckWorker::perform_later(&self.ctx, GithubCheckWorkerArgs { build_id: build.id })
+            .await
+            .map_err(internal)?;
+        Ok(())
+    }
+}
+
+/// `let Some(x) = ... else return tool_error` for the `Result<Result<T, String>, ErrorData>` helpers.
+macro_rules! need {
+    ($e:expr) => {
+        match $e.await? {
+            Ok(v) => v,
+            Err(message) => return Ok(tool_error(message)),
+        }
+    };
 }
 
 #[tool_router]
 impl VisualCi {
     #[tool(
-        description = "List the project's builds, newest first: number, branch, commit, state, conclusion (unchanged, changes or failed), review state and counts.",
+        description = "Who this token belongs to (a person or a project) and the organizations and projects it can reach.",
+        annotations(title = "Who am I", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn whoami(
+        &self,
+        Parameters(_): Parameters<NoArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        match principal_of(&rc) {
+            Some(Principal::User(u)) => {
+                let mut orgs = Vec::new();
+                for org in organizations::Model::for_user(&self.ctx.db, u.id).await.map_err(internal)? {
+                    let role = org.role_of(&self.ctx.db, u.id).await.map_err(internal)?;
+                    let projects: Vec<String> = projects::Model::for_organization(&self.ctx.db, org.id)
+                        .await
+                        .map_err(internal)?
+                        .into_iter()
+                        .map(|p| format!("{}/{}", org.slug, p.slug))
+                        .collect();
+                    orgs.push(json!({ "slug": org.slug, "name": org.name, "role": role, "projects": projects }));
+                }
+                Ok(CallToolResult::structured(json!({
+                    "kind": "user", "name": u.name, "email": u.email, "github_login": u.github_login, "organizations": orgs,
+                })))
+            }
+            Some(Principal::Project(p)) => {
+                let org = self.org_slug(&p).await?;
+                Ok(CallToolResult::structured(json!({ "kind": "project", "project": format!("{org}/{}", p.slug) })))
+            }
+            None => Ok(tool_error("missing token")),
+        }
+    }
+
+    #[tool(
+        description = "The organizations this token can reach, with each one's projects, the caller's role and its credit balance.",
+        annotations(title = "List organizations", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_organizations(
+        &self,
+        Parameters(_): Parameters<NoArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let orgs = match principal_of(&rc) {
+            Some(Principal::User(u)) => organizations::Model::for_user(&self.ctx.db, u.id).await.map_err(internal)?,
+            Some(Principal::Project(p)) => organizations::Entity::find_by_id(p.organization_id)
+                .one(&self.ctx.db)
+                .await
+                .map_err(internal)?
+                .into_iter()
+                .collect(),
+            None => return Ok(tool_error("missing token")),
+        };
+        let mut list = Vec::new();
+        for org in orgs {
+            let projects: Vec<String> = projects::Model::for_organization(&self.ctx.db, org.id)
+                .await
+                .map_err(internal)?
+                .into_iter()
+                .map(|p| p.slug)
+                .collect();
+            let role = match Self::user_id(&rc) {
+                Some(id) => org.role_of(&self.ctx.db, id).await.map_err(internal)?,
+                None => Some("project".into()),
+            };
+            list.push(json!({ "slug": org.slug, "name": org.name, "role": role, "credits_balance": org.credits_balance, "projects": projects }));
+        }
+        Ok(CallToolResult::structured(json!({ "organizations": list })))
+    }
+
+    #[tool(
+        description = "An organization: its projects (with each one's latest build), its credit balance and its last 50 credit transactions. Buying credits is left to a person in the web app.",
+        annotations(title = "Get organization", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_organization(
+        &self,
+        Parameters(args): Parameters<OrgArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (org, role) = need!(self.org(&rc, &args.org));
+        let mut list = Vec::new();
+        for p in projects::Model::for_organization(&self.ctx.db, org.id).await.map_err(internal)? {
+            let last = builds::Model::recent(&self.ctx.db, p.id, 1).await.map_err(internal)?;
+            let last = match last.first() {
+                Some(b) => Some(self.build_json(&p, b).await?),
+                None => None,
+            };
+            list.push(json!({ "project": format!("{}/{}", org.slug, p.slug), "name": p.name, "last_build": last }));
+        }
+        let transactions: Vec<serde_json::Value> = credit_transactions::Entity::find()
+            .filter(credit_transactions::Column::OrganizationId.eq(org.id))
+            .order_by_desc(credit_transactions::Column::Id)
+            .all(&self.ctx.db)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .take(50)
+            .map(|t| json!({ "amount": t.amount, "balance_after": t.balance_after, "kind": t.kind, "reference": t.reference, "created_at": t.created_at.to_rfc3339() }))
+            .collect();
+        let url = format!("{}/{}/billing", self.settings()?.public_url, org.slug);
+        Ok(CallToolResult::structured(json!({
+            "slug": org.slug, "name": org.name, "role": role, "credits_balance": org.credits_balance,
+            "billing_url": url, "projects": list, "transactions": transactions,
+        })))
+    }
+
+    #[tool(
+        description = "Create an organization owned by you (personal access tokens only). It starts with the sign-up credits.",
+        annotations(
+            title = "Create organization",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_organization(
+        &self,
+        Parameters(args): Parameters<CreateOrgArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let Some(user_id) = Self::user_id(&rc) else {
+            return Ok(tool_error("creating an organization needs a personal access token"));
+        };
+        if !valid_slug(&args.slug) {
+            return Ok(tool_error(
+                "slugs use lowercase letters, digits and dashes, and can't be a reserved word such as account or api",
+            ));
+        }
+        let credits = self.settings()?.signup_credits;
+        match organizations::Model::create_with_owner(&self.ctx.db, &args.slug, args.name.trim(), user_id, credits)
+            .await
+        {
+            Ok(org) => Ok(CallToolResult::structured(
+                json!({ "slug": org.slug, "name": org.name, "credits_balance": org.credits_balance }),
+            )),
+            Err(loco_rs::model::ModelError::EntityAlreadyExists) => {
+                Ok(tool_error(format!("the slug {} is taken", args.slug)))
+            }
+            Err(e) => Ok(tool_error(e.to_string())),
+        }
+    }
+
+    #[tool(
+        description = "Create a project in an organization (owners and admins). Then `create_project_token` for CI, and `update_project` to link its GitHub repository.",
+        annotations(
+            title = "Create project",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_project(
+        &self,
+        Parameters(args): Parameters<CreateProjectArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (org, role) = need!(self.org(&rc, &args.org));
+        if !(role == "owner" || role == "admin") {
+            return Ok(tool_error(
+                "only an organization's owners and admins can create projects (with a personal access token)",
+            ));
+        }
+        if !crate::models::projects::valid_slug(&args.slug) {
+            return Ok(tool_error("project slugs use lowercase letters, digits and dashes, and can't be billing"));
+        }
+        match projects::Model::create(&self.ctx.db, org.id, &args.slug, args.name.trim()).await {
+            Ok(p) => Ok(CallToolResult::structured(
+                json!({ "project": format!("{}/{}", org.slug, p.slug), "settings": projects::Settings::from(&p) }),
+            )),
+            Err(e) => Ok(tool_error(e.to_string())),
+        }
+    }
+
+    #[tool(
+        description = "A project's settings (renderer, dpi, threshold, CI mode, default branch, GitHub link) and its tokens (names and prefixes; a token itself is shown only when it's created).",
+        annotations(title = "Get project", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_project(
+        &self,
+        Parameters(args): Parameters<ProjectArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let org = self.org_slug(&project).await?;
+        let tokens: Vec<serde_json::Value> = project_tokens::Model::for_project(&self.ctx.db, project.id)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .map(|t| json!({ "id": t.id, "name": t.name, "prefix": t.token_prefix, "last_used_at": t.last_used_at.map(|d| d.to_rfc3339()), "created_at": t.created_at.to_rfc3339() }))
+            .collect();
+        Ok(CallToolResult::structured(json!({
+            "project": format!("{org}/{}", project.slug),
+            "url": format!("{}/{org}/{}", self.settings()?.public_url, project.slug),
+            "settings": projects::Settings::from(&project),
+            "tokens": tokens,
+        })))
+    }
+
+    #[tool(
+        description = "Change a project's settings. Fields left out stay as they are.",
+        annotations(
+            title = "Update project",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn update_project(
+        &self,
+        Parameters(args): Parameters<UpdateProjectArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        match project.change_settings(&self.ctx.db, args.change).await {
+            Ok(p) => Ok(CallToolResult::structured(json!({ "settings": projects::Settings::from(&p) }))),
+            Err(e) => Ok(tool_error(e.to_string())),
+        }
+    }
+
+    #[tool(
+        description = "Create a project token (`vci_...`) for CI or the CLI. The token is in this answer only: store it where it's needed (e.g. as VISUALCI_TOKEN).",
+        annotations(
+            title = "Create project token",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_project_token(
+        &self,
+        Parameters(args): Parameters<CreateTokenArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let name = args.name.trim();
+        if name.is_empty() {
+            return Ok(tool_error("give the token a name"));
+        }
+        let (row, token) = project_tokens::Model::generate(&self.ctx.db, project.id, name).await.map_err(internal)?;
+        Ok(CallToolResult::structured(json!({ "id": row.id, "name": row.name, "token": token })))
+    }
+
+    #[tool(
+        description = "Delete a project token. Anything still using it (a CI variable) stops working.",
+        annotations(
+            title = "Delete project token",
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn delete_project_token(
+        &self,
+        Parameters(args): Parameters<DeleteTokenArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let deleted = project_tokens::Entity::delete_many()
+            .filter(project_tokens::project_tokens::Column::Id.eq(args.token_id))
+            .filter(project_tokens::project_tokens::Column::ProjectId.eq(project.id))
+            .exec(&self.ctx.db)
+            .await
+            .map_err(internal)?;
+        if deleted.rows_affected == 0 {
+            return Ok(tool_error(format!("no token {} in this project", args.token_id)));
+        }
+        Ok(CallToolResult::structured(json!({ "deleted": args.token_id })))
+    }
+
+    #[tool(
+        description = "List a project's builds, newest first: number, name, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, counts and URL.",
         annotations(title = "List builds", read_only_hint = true, open_world_hint = false)
     )]
     async fn list_builds(
@@ -149,10 +781,10 @@ impl VisualCi {
         Parameters(args): Parameters<ListBuildsArgs>,
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        let Some(project) = project_of(&rc) else { return Ok(tool_error("missing project token")) };
+        let project = need!(self.project(&rc, args.project.as_deref()));
         let limit = args.limit.unwrap_or(20).clamp(1, 100);
         let mut list = Vec::new();
-        for b in builds::Model::recent(&self.ctx.db, project.id, 500).await.map_err(internal)? {
+        for b in builds::Model::recent(&self.ctx.db, project.id, 1000).await.map_err(internal)? {
             if args.branch.as_ref().is_some_and(|br| *br != b.branch) {
                 continue;
             }
@@ -165,7 +797,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A build's status and its snapshots that need attention (changed, added, removed, failed), with how many pages changed in each. Unchanged snapshots are only counted.",
+        description = "A build's status and its snapshots that need attention (changed, added, removed, failed), with how many pages changed in each. Unchanged snapshots are only counted unless include_unchanged is set.",
         annotations(title = "Get build", read_only_hint = true, open_world_hint = false)
     )]
     async fn get_build(
@@ -173,26 +805,35 @@ impl VisualCi {
         Parameters(args): Parameters<BuildArgs>,
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        let Some(project) = project_of(&rc) else { return Ok(tool_error("missing project token")) };
+        let project = need!(self.project(&rc, args.project.as_deref()));
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
         let store = BlobStore::from_context(&self.ctx).map_err(internal)?;
         let mut items = Vec::new();
         for s in snapshots::Model::for_build(&self.ctx.db, build.id).await.map_err(internal)? {
-            if !(s.is_change() || s.state == "failed") {
+            let attention = s.is_change() || s.state == "failed";
+            if !attention && !args.include_unchanged {
                 continue;
             }
-            let (pages, moved) = s.review_detail(&self.ctx.db, &store).await.map_err(internal)?;
+            let (pages, moved) = if attention {
+                let (p, m) = s.review_detail(&self.ctx.db, &store).await.map_err(internal)?;
+                (Some(p), m.len())
+            } else {
+                (None, 0)
+            };
             items.push(json!({
                 "name": s.name, "platform": s.platform, "kind": s.kind, "state": s.state, "review": s.review,
                 "error": s.error,
-                "pages": pages.len(),
-                "changed_pages": pages.iter().filter(|p| p.state == "changed").count(),
-                "moved_lines": moved.len(),
+                "pages": pages.as_ref().map(Vec::len),
+                "changed_pages": pages.as_ref().map(|p| p.iter().filter(|p| p.state == "changed").count()),
+                "moved_lines": moved,
             }));
         }
         let mut out = self.build_json(&project, &build).await?;
+        if let Some(base) = build.base_build_id {
+            out["base_build"] = json!(builds::Model::find_by_id(&self.ctx.db, base).await.ok().map(|b| b.number));
+        }
         out["snapshots"] = json!(items);
         Ok(CallToolResult::structured(out))
     }
@@ -206,18 +847,11 @@ impl VisualCi {
         Parameters(args): Parameters<SnapshotArgs>,
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        let Some(project) = project_of(&rc) else { return Ok(tool_error("missing project token")) };
+        let project = need!(self.project(&rc, args.project.as_deref()));
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
-        let snapshot = snapshots::Entity::find()
-            .filter(snapshots::snapshots::Column::BuildId.eq(build.id))
-            .filter(snapshots::snapshots::Column::Name.eq(&args.name))
-            .filter(snapshots::snapshots::Column::Platform.eq(&args.platform))
-            .one(&self.ctx.db)
-            .await
-            .map_err(internal)?;
-        let Some(snapshot) = snapshot else {
+        let Some(snapshot) = self.find_snapshot(&build, &args.name, &args.platform).await else {
             return Ok(tool_error(format!("no snapshot {:?} in build {}", args.name, build.number)));
         };
         let store = BlobStore::from_context(&self.ctx).map_err(internal)?;
@@ -245,9 +879,11 @@ impl VisualCi {
                 })
             })
             .collect();
+        let org = self.org_slug(&project).await?;
         let header = json!({
             "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind, "state": snapshot.state,
-            "review": snapshot.review, "error": snapshot.error, "build": build.number,
+            "review": snapshot.review, "error": snapshot.error, "build": build.number, "meta": snapshot.meta,
+            "url": format!("{}/{org}/{}/builds/{}/snapshots/{}", self.settings()?.public_url, project.slug, build.number, snapshot.pid),
             "pages": summary,
             "moved_lines": moved.iter().map(|m| json!({ "text": m.text, "from_page": m.from_page + 1, "to_page": m.to_page + 1 })).collect::<Vec<_>>(),
         });
@@ -260,6 +896,7 @@ impl VisualCi {
                 let images: Vec<(&str, &Option<String>)> = match which {
                     "diff" => vec![("diff", &p.overlay_image)],
                     "head" => vec![("head", &p.head_image)],
+                    "base" => vec![("base", &p.base_image)],
                     _ => vec![("base", &p.base_image), ("head", &p.head_image), ("diff", &p.overlay_image)],
                 };
                 for (kind, sha) in images {
@@ -274,7 +911,46 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Approve or reject a build's changes, or some snapshots' changes. Approved snapshots become the baseline. Approve only changes the person you work for asked for.",
+        description = "One snapshot across recent builds, newest first: in each build its state (unchanged, changed, added, removed, failed) and review. Use it to find when a page started changing.",
+        annotations(title = "Snapshot history", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn snapshot_history(
+        &self,
+        Parameters(args): Parameters<HistoryArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let limit = args.limit.unwrap_or(20).clamp(1, 200);
+        let recent: Vec<builds::Model> = builds::Model::recent(&self.ctx.db, project.id, 2000)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .filter(|b| args.branch.as_ref().is_none_or(|br| *br == b.branch))
+            .take(usize::try_from(limit).unwrap_or(20))
+            .collect();
+        let ids: Vec<i64> = recent.iter().map(|b| b.id).collect();
+        let found = snapshots::Entity::find()
+            .filter(snapshots::snapshots::Column::BuildId.is_in(ids))
+            .filter(snapshots::snapshots::Column::Name.eq(&args.name))
+            .filter(snapshots::snapshots::Column::Platform.eq(&args.platform))
+            .all(&self.ctx.db)
+            .await
+            .map_err(internal)?;
+        let history: Vec<serde_json::Value> = recent
+            .iter()
+            .map(|b| {
+                let s = found.iter().find(|s| s.build_id == b.id);
+                json!({
+                    "build": b.number, "branch": b.branch, "commit": b.commit_sha, "created_at": b.created_at.to_rfc3339(),
+                    "state": s.map(|s| s.state.clone()), "review": s.and_then(|s| s.review.clone()),
+                })
+            })
+            .collect();
+        Ok(CallToolResult::structured(json!({ "name": args.name, "platform": args.platform, "history": history })))
+    }
+
+    #[tool(
+        description = "Approve or reject a build's changes, or some snapshots' changes. Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for.",
         annotations(title = "Review build", read_only_hint = false, destructive_hint = false, open_world_hint = false)
     )]
     async fn review(
@@ -282,7 +958,7 @@ impl VisualCi {
         Parameters(args): Parameters<ReviewArgs>,
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        let Some(project) = project_of(&rc) else { return Ok(tool_error("missing project token")) };
+        let project = need!(self.project(&rc, args.project.as_deref()));
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
@@ -298,17 +974,230 @@ impl VisualCi {
             ),
             None => None,
         };
-        // Reviews by a project token are recorded without a user.
-        match build.review(&self.ctx.db, None, &args.action, ids).await {
+        // A review with a project token is recorded without a user.
+        match build.review(&self.ctx.db, Self::user_id(&rc), &args.action, ids).await {
             Ok(build) => {
-                crate::workers::github_check::GithubCheckWorker::perform_later(
-                    &self.ctx,
-                    crate::workers::github_check::GithubCheckWorkerArgs { build_id: build.id },
-                )
-                .await
-                .map_err(internal)?;
+                self.check_later(&build).await?;
                 Ok(CallToolResult::structured(self.build_json(&project, &build).await?))
             }
+            Err(e) => Ok(tool_error(e.to_string())),
+        }
+    }
+
+    #[tool(
+        description = "Review one changed page: `variant` keeps the new page as another accepted baseline next to the old one (both are fine, e.g. a page that legitimately renders two ways); `ignore` ignores this exact change, in this build and later ones.",
+        annotations(title = "Review page", read_only_hint = false, destructive_hint = false, open_world_hint = false)
+    )]
+    async fn review_page(
+        &self,
+        Parameters(args): Parameters<ReviewPageArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let Some(build) = self.find_build(&project, &args.build).await else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let Some(snapshot) = self.find_snapshot(&build, &args.name, &args.platform).await else {
+            return Ok(tool_error(format!("no snapshot {:?} in build {}", args.name, build.number)));
+        };
+        match snapshot.page_action(&self.ctx.db, build, &project, args.position, &args.action, Self::user_id(&rc)).await
+        {
+            Ok(build) => {
+                self.check_later(&build).await?;
+                Ok(CallToolResult::structured(self.build_json(&project, &build).await?))
+            }
+            Err(e) => Ok(tool_error(e.to_string())),
+        }
+    }
+
+    #[tool(
+        description = "Start a build, as CI does: then `upload_snapshots` and `finalize_build`. VisualCI compares it with the baseline from the branch's ancestors (or the default branch).",
+        annotations(title = "Create build", read_only_hint = false, destructive_hint = false, open_world_hint = false)
+    )]
+    async fn create_build(
+        &self,
+        Parameters(args): Parameters<CreateBuildArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let params = builds::CreateParams {
+            commit: args.commit,
+            branch: args.branch,
+            pr_number: args.pr_number,
+            parent_commits: args.parent_commits,
+            mode: args.mode.unwrap_or_else(|| "ci".into()),
+            name: args.name.unwrap_or_else(|| "default".into()),
+            shard_total: args.shard_total.unwrap_or(1),
+            subset: args.subset,
+            nonce: args.nonce,
+        };
+        match builds::Model::create(&self.ctx.db, &project, &params).await {
+            Ok(build) => Ok(CallToolResult::structured(self.build_json(&project, &build).await?)),
+            Err(e) => Ok(tool_error(e.to_string())),
+        }
+    }
+
+    #[tool(
+        description = "Add files to a build that's still receiving: PDFs, PNG/JPEG/WebP images or text, base64. Files VisualCI has seen before aren't stored again. Up to 64 MB per call; call it as often as needed.",
+        annotations(
+            title = "Upload snapshots",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn upload_snapshots(
+        &self,
+        Parameters(args): Parameters<UploadArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let Some(build) = self.find_build(&project, &args.build).await else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        if args.files.is_empty() || args.files.len() > 1000 {
+            return Ok(tool_error("send 1 to 1000 files per call"));
+        }
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let mut decoded = Vec::with_capacity(args.files.len());
+        let mut total = 0usize;
+        for f in &args.files {
+            let bytes = match b64.decode(f.content_base64.trim()) {
+                Ok(b) => b,
+                Err(e) => return Ok(tool_error(format!("{}: content_base64 isn't base64: {e}", f.name))),
+            };
+            total += bytes.len();
+            if total > MAX_UPLOAD_BYTES {
+                return Ok(tool_error("more than 64 MB of files in one call: split them over several calls"));
+            }
+            let (kind, fingerprint, content_type) = match classify(f.filename.as_deref(), &bytes) {
+                Ok(c) => c,
+                Err(e) => return Ok(tool_error(format!("{}: {e}", f.name))),
+            };
+            decoded.push((bytes, kind, fingerprint, content_type));
+        }
+        let params: Vec<snapshots::SnapshotParams> = args
+            .files
+            .iter()
+            .zip(&decoded)
+            .map(|(f, (bytes, kind, fingerprint, content_type))| snapshots::SnapshotParams {
+                name: f.name.clone(),
+                platform: f.platform.clone(),
+                kind: (*kind).to_string(),
+                fingerprint: fingerprint.clone(),
+                sha256: visualci_core::sha256_hex(bytes),
+                size: i64::try_from(bytes.len()).unwrap_or(i64::MAX),
+                content_type: (*content_type).to_string(),
+                threshold: f.threshold,
+                ignore_anti_aliasing: None,
+                engine: f.engine.clone(),
+                meta: f.meta.clone().unwrap_or(serde_json::Value::Null),
+            })
+            .collect();
+        for p in &params {
+            if let Err(e) = p.validate() {
+                return Ok(tool_error(e));
+            }
+        }
+        let settings = self.settings()?;
+        let registrations =
+            match build.register_snapshots(&self.ctx.db, &project, &settings.renderer_version, &params).await {
+                Ok(r) => r,
+                Err(e) => return Ok(tool_error(e.to_string())),
+            };
+        let store = BlobStore::from_context(&self.ctx).map_err(internal)?;
+        let mut out = Vec::new();
+        for (r, (bytes, _, _, content_type)) in registrations.into_iter().zip(decoded) {
+            let stored = r.needs_upload;
+            if stored {
+                store.put(bytes, content_type).await.map_err(internal)?;
+            }
+            out.push(json!({ "name": r.snapshot.name, "platform": r.snapshot.platform, "stored": stored }));
+        }
+        Ok(CallToolResult::structured(json!({ "build": build.number, "snapshots": out })))
+    }
+
+    #[tool(
+        description = "Finish a build (or one shard of it): VisualCI renders and compares what was uploaded. Then poll `get_build` until its state is completed.",
+        annotations(
+            title = "Finalize build",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn finalize_build(
+        &self,
+        Parameters(args): Parameters<FinalizeArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let Some(build) = self.find_build(&project, &args.build).await else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let was_receiving = build.state == "receiving";
+        let build = match build.finalize_shard(&self.ctx.db, args.shard).await {
+            Ok(b) => b,
+            Err(e) => return Ok(tool_error(e.to_string())),
+        };
+        if was_receiving && build.state == "processing" {
+            ProcessBuildWorker::perform_later(&self.ctx, ProcessBuildWorkerArgs { build_id: build.id })
+                .await
+                .map_err(internal)?;
+        }
+        Ok(CallToolResult::structured(self.build_json(&project, &build).await?))
+    }
+
+    #[tool(
+        description = "Send something to the VisualCI team. Only about VisualCI itself. Never include secrets, credentials or the user's data. feedback: something got in your way and the work still got done (title, kind, description). Nobody replies. Send it without asking, once per problem, then tell the user what you sent. If a call fails, carry on and don't retry.",
+        annotations(
+            title = "Send to the VisualCI team",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn support_send(
+        &self,
+        Parameters(args): Parameters<SupportSendArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let SendAction::Feedback = args.action;
+        let Some(principal) = principal_of(&rc) else { return Ok(tool_error("missing token")) };
+        let (user_id, project_id, account) = match &principal {
+            Principal::User(u) => (Some(u.id), None, format!("user:{}", u.id)),
+            Principal::Project(p) => (None, Some(p.id), format!("project:{}", p.id)),
+        };
+        let client = rc
+            .extensions
+            .get::<axum::http::request::Parts>()
+            .and_then(|p| p.headers.get(axum::http::header::USER_AGENT))
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.chars().take(200).collect());
+        let sender = feedback::Sender { user_id, project_id, account, channel: "mcp", client };
+        let report = feedback::Report {
+            title: args.title,
+            kind: choice(args.kind.as_ref()),
+            description: args.description,
+            impact: choice(args.impact.as_ref()),
+            task: args.task,
+            request_ids: args.request_ids,
+            tool: args.tool,
+            error: args.error,
+            suggestion: args.suggestion,
+            category: None,
+            source: choice(args.source.as_ref()),
+            session: args.session,
+            agent: args.agent,
+            idempotency_key: args.idempotency_key,
+        };
+        match feedback::record(&self.ctx.db, sender, report).await {
+            Ok((row, duplicate)) => {
+                let out = feedback::result(&row, duplicate);
+                Ok(CallToolResult::structured(out))
+            }
+            Err(feedback::FeedbackError::Model(e)) => Err(internal(e)),
             Err(e) => Ok(tool_error(e.to_string())),
         }
     }
@@ -317,7 +1206,12 @@ impl VisualCi {
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for VisualCi {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        let mut capabilities = ServerCapabilities::builder().enable_tools().build();
+        // Standard Support (standardsupport.dev): level 1, feedback only.
+        let mut support = serde_json::Map::new();
+        support.insert("level".into(), json!(1));
+        capabilities.extensions = Some([("dev.standardsupport/support".to_string(), support)].into_iter().collect());
+        ServerConfig::new(capabilities)
             .with_server_info(Implementation::new("visualci", env!("CARGO_PKG_VERSION")))
             .with_instructions(INSTRUCTIONS)
     }
@@ -347,7 +1241,8 @@ pub fn service(ctx: &AppContext) -> StreamableHttpService<VisualCi, LocalSession
     )
 }
 
-/// Every MCP request needs a project token; the project goes into the request's extensions for the tools.
+/// Every MCP request needs a personal access token or a project token; who sent it goes into the request's extensions
+/// for the tools.
 pub async fn auth(State(ctx): State<AppContext>, mut request: Request, next: Next) -> Response {
     let token = request
         .headers()
@@ -357,15 +1252,21 @@ pub async fn auth(State(ctx): State<AppContext>, mut request: Request, next: Nex
         .map(str::trim)
         .unwrap_or_default()
         .to_string();
-    match project_tokens::Model::authenticate(&ctx.db, &token).await {
-        Ok(project) => {
-            request.extensions_mut().insert(project);
+    let principal = if token.starts_with(user_tokens::PREFIX) {
+        user_tokens::Model::authenticate(&ctx.db, &token).await.ok().map(Principal::User)
+    } else {
+        project_tokens::Model::authenticate(&ctx.db, &token).await.ok().map(Principal::Project)
+    };
+    match principal {
+        Some(principal) => {
+            request.extensions_mut().insert(principal);
             next.run(request).await
         }
-        Err(_) => (
+        None => (
             StatusCode::UNAUTHORIZED,
             [(axum::http::header::WWW_AUTHENTICATE, "Bearer")],
-            "a VisualCI project token is required: Authorization: Bearer vci_...",
+            "a VisualCI token is required: Authorization: Bearer vcu_... (a personal access token, from your account \
+             page) or vci_... (a project token)",
         )
             .into_response(),
     }

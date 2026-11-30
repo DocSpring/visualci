@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, Outlet, useParams } from '@tanstack/react-router'
-import { MonitorIcon, MoonIcon, SignOutIcon, SunIcon } from '@phosphor-icons/react'
+import { KeyIcon, MonitorIcon, MoonIcon, SignOutIcon, SunIcon } from '@phosphor-icons/react'
 import { useLogout, useMe, useSnapshot } from '../api/hooks'
 import { useTheme, type ThemePref } from '../lib/theme'
 import { Avatar, ErrorBox, Spinner } from './ui'
@@ -51,6 +51,9 @@ function UserMenu() {
             </Link>
           </div>
         )}
+        <Link to="/account" className="menu-item">
+          <KeyIcon size={15} aria-hidden /> Account and tokens
+        </Link>
         <button type="button" className="menu-item" onClick={() => logout.mutate()}>
           <SignOutIcon size={15} aria-hidden /> Sign out
         </button>

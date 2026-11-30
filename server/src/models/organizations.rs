@@ -119,3 +119,16 @@ impl Model {
             .await?)
     }
 }
+
+/// Paths at the top of the site that an organization's slug (its URL, `visualci.com/<slug>`) mustn't take.
+pub const RESERVED_SLUGS: &[&str] =
+    &["account", "api", "assets", "auth", "billing", "cli", "docs", "mcp", "new", "settings", "status", "webhooks"];
+
+/// Lowercase letters, digits and dashes, at most 60, and not a reserved path.
+#[must_use]
+pub fn valid_slug(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 60
+        && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !RESERVED_SLUGS.contains(&s)
+}

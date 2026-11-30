@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     blobstore::BlobStore,
-    models::{builds, project_tokens, projects, snapshots},
+    models::{builds, feedback, project_tokens, projects, snapshots, user_tokens},
     settings::Settings,
     workers::process_build::{ProcessBuildWorker, ProcessBuildWorkerArgs},
 };
@@ -239,9 +239,50 @@ async fn list_snapshots(
     format::json(serde_json::json!({ "snapshots": list }))
 }
 
+/// Feedback about VisualCI itself (Standard Support level 1, standardsupport.dev): one-way, nobody replies. Takes a
+/// personal access token or a project token.
+#[debug_handler]
+async fn support_feedback(
+    State(ctx): State<AppContext>,
+    headers: axum::http::HeaderMap,
+    Json(report): Json<feedback::Report>,
+) -> Result<Response> {
+    let token = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+        .unwrap_or_default();
+    let (user_id, project_id, account) = if token.starts_with(user_tokens::PREFIX) {
+        let user = user_tokens::Model::authenticate(&ctx.db, token)
+            .await
+            .map_err(|_| Error::Unauthorized("invalid token".into()))?;
+        (Some(user.id), None, format!("user:{}", user.id))
+    } else {
+        let project = project_tokens::Model::authenticate(&ctx.db, token)
+            .await
+            .map_err(|_| Error::Unauthorized("a personal access token or a project token is required".into()))?;
+        (None, Some(project.id), format!("project:{}", project.id))
+    };
+    let client = headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.chars().take(200).collect());
+    let sender = feedback::Sender { user_id, project_id, account, channel: "api", client };
+    match feedback::record(&ctx.db, sender, report).await {
+        Ok((row, duplicate)) => format::json(feedback::result(&row, duplicate)),
+        Err(feedback::FeedbackError::Invalid(m)) => bad_request(m),
+        Err(feedback::FeedbackError::RateLimited(m)) => {
+            Ok((axum::http::StatusCode::TOO_MANY_REQUESTS, Json(serde_json::json!({ "error": m }))).into_response())
+        }
+        Err(feedback::FeedbackError::Model(e)) => Err(Error::Model(e)),
+    }
+}
+
 pub fn routes() -> Routes {
     Routes::new()
         .prefix("/api/v1")
+        .add("/support/feedback", post(support_feedback))
         .add("/builds", post(create_build))
         .add("/builds/{pid}", get(show_build))
         .add("/builds/{pid}/snapshots", post(add_snapshots))

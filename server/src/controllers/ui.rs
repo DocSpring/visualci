@@ -7,8 +7,8 @@ use super::session::CurrentUser;
 use crate::{
     blobstore::BlobStore,
     models::{
-        _entities::{credit_transactions, ignored_changes, organizations as org_entity, snapshot_pages, variants},
-        builds, diffs, organizations, project_tokens, projects, snapshots,
+        _entities::{credit_transactions, organizations as org_entity, snapshot_pages},
+        builds, organizations, project_tokens, projects, snapshots, user_tokens,
     },
     settings::Settings,
     workers::github_check::{GithubCheckWorker, GithubCheckWorkerArgs},
@@ -42,7 +42,7 @@ async fn member_project(
 }
 
 fn valid_slug(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 60 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    crate::models::organizations::valid_slug(s)
 }
 
 #[derive(Serialize)]
@@ -79,7 +79,9 @@ async fn create_org(
     Json(p): Json<CreateOrg>,
 ) -> Result<Response> {
     if !valid_slug(&p.slug) {
-        return bad_request("slugs use lowercase letters, digits and dashes");
+        return bad_request(
+            "slugs use lowercase letters, digits and dashes, and can't be a reserved word such as account or api",
+        );
     }
     let settings = Settings::from_context(&ctx)?;
     let org =
@@ -175,44 +177,11 @@ async fn create_project(
     if role == "member" {
         return unauthorized("only owners and admins can create projects");
     }
-    if !valid_slug(&p.slug) {
-        return bad_request("slugs use lowercase letters, digits and dashes");
+    if !crate::models::projects::valid_slug(&p.slug) {
+        return bad_request("project slugs use lowercase letters, digits and dashes, and can't be billing");
     }
     let project = projects::Model::create(&ctx.db, org.id, &p.slug, p.name.trim()).await.map_err(model_error)?;
     format::json(serde_json::json!({ "slug": project.slug }))
-}
-
-#[derive(Serialize)]
-struct ProjectSettings {
-    slug: String,
-    name: String,
-    github_repo: Option<String>,
-    github_installation_id: Option<i64>,
-    default_branch: String,
-    ci_mode: String,
-    renderer: String,
-    dpi: i32,
-    threshold: f64,
-    ignore_anti_aliasing: bool,
-    ai_summaries: bool,
-}
-
-impl From<&projects::Model> for ProjectSettings {
-    fn from(p: &projects::Model) -> Self {
-        Self {
-            slug: p.slug.clone(),
-            name: p.name.clone(),
-            github_repo: p.github_repo.clone(),
-            github_installation_id: p.github_installation_id,
-            default_branch: p.default_branch.clone(),
-            ci_mode: p.ci_mode.clone(),
-            renderer: p.renderer.clone(),
-            dpi: p.dpi,
-            threshold: p.threshold,
-            ignore_anti_aliasing: p.ignore_anti_aliasing,
-            ai_summaries: p.ai_summaries,
-        }
-    }
 }
 
 #[debug_handler]
@@ -229,21 +198,9 @@ async fn show_project(
         .into_iter()
         .map(|t| serde_json::json!({ "id": t.id, "name": t.name, "prefix": t.token_prefix, "last_used_at": t.last_used_at.map(|d| d.to_rfc3339()), "created_at": t.created_at.to_rfc3339() }))
         .collect();
-    format::json(serde_json::json!({ "project": ProjectSettings::from(&project), "builds": builds, "tokens": tokens }))
-}
-
-#[derive(Deserialize)]
-struct UpdateProject {
-    name: Option<String>,
-    github_repo: Option<String>,
-    github_installation_id: Option<i64>,
-    default_branch: Option<String>,
-    ci_mode: Option<String>,
-    renderer: Option<String>,
-    dpi: Option<i32>,
-    threshold: Option<f64>,
-    ignore_anti_aliasing: Option<bool>,
-    ai_summaries: Option<bool>,
+    format::json(
+        serde_json::json!({ "project": projects::Settings::from(&project), "builds": builds, "tokens": tokens }),
+    )
 }
 
 #[debug_handler]
@@ -251,58 +208,11 @@ async fn update_project(
     CurrentUser(user): CurrentUser,
     State(ctx): State<AppContext>,
     Path((org, project)): Path<(String, String)>,
-    Json(p): Json<UpdateProject>,
+    Json(p): Json<projects::SettingsChange>,
 ) -> Result<Response> {
     let (_, project) = member_project(&ctx, user.id, &org, &project).await?;
-    if let Some(m) = &p.ci_mode
-        && !["review", "strict", "wait"].contains(&m.as_str())
-    {
-        return bad_request("ci_mode must be review, strict or wait");
-    }
-    if let Some(r) = &p.renderer
-        && !["pdfbox", "mutool"].contains(&r.as_str())
-    {
-        return bad_request("renderer must be pdfbox or mutool");
-    }
-    if p.dpi.is_some_and(|d| !(36..=600).contains(&d)) {
-        return bad_request("dpi must be 36 to 600");
-    }
-    if p.threshold.is_some_and(|t| !(0.0..=1.0).contains(&t)) {
-        return bad_request("threshold must be between 0 and 1");
-    }
-    let mut a = project.into_active_model();
-    if let Some(v) = p.name {
-        a.name = Set(v);
-    }
-    if let Some(v) = p.github_repo {
-        a.github_repo = Set((!v.is_empty()).then_some(v));
-    }
-    if let Some(v) = p.github_installation_id {
-        a.github_installation_id = Set(Some(v));
-    }
-    if let Some(v) = p.default_branch {
-        a.default_branch = Set(v);
-    }
-    if let Some(v) = p.ci_mode {
-        a.ci_mode = Set(v);
-    }
-    if let Some(v) = p.renderer {
-        a.renderer = Set(v);
-    }
-    if let Some(v) = p.dpi {
-        a.dpi = Set(v);
-    }
-    if let Some(v) = p.threshold {
-        a.threshold = Set(v);
-    }
-    if let Some(v) = p.ignore_anti_aliasing {
-        a.ignore_anti_aliasing = Set(v);
-    }
-    if let Some(v) = p.ai_summaries {
-        a.ai_summaries = Set(v);
-    }
-    let project = a.update(&ctx.db).await?;
-    format::json(ProjectSettings::from(&project))
+    let project = project.change_settings(&ctx.db, p).await.map_err(model_error)?;
+    format::json(projects::Settings::from(&project))
 }
 
 #[derive(Deserialize)]
@@ -466,75 +376,48 @@ async fn page_action(
     if snapshot.build_id != build.id {
         return not_found();
     }
-    let page = snapshot_pages::Entity::find()
-        .filter(snapshot_pages::Column::SnapshotId.eq(snapshot.id))
-        .filter(snapshot_pages::Column::Position.eq(position))
-        .one(&ctx.db)
-        .await?
-        .ok_or(Error::NotFound)?;
-    if page.state != "changed" || page.op != "changed" {
-        return bad_request("only a changed page can be accepted as a variant or ignored");
-    }
-    let new_state = match action.as_str() {
-        "variant" => {
-            let image = page.head_image.clone().ok_or_else(|| Error::BadRequest("the page has no image".into()))?;
-            variants::ActiveModel {
-                project_id: Set(project.id),
-                name: Set(snapshot.name.clone()),
-                platform: Set(snapshot.platform.clone()),
-                page_index: Set(page.head_index.unwrap_or(0)),
-                image: Set(image),
-                created_by: Set(Some(user.id)),
-                ..Default::default()
-            }
-            .insert(&ctx.db)
-            .await?;
-            "variant"
-        }
-        "ignore" => {
-            let diff = match page.diff_id {
-                Some(id) => diffs::Model::find_by_id(&ctx.db, id).await?,
-                None => return bad_request("the page has no diff to ignore"),
-            };
-            let fingerprint =
-                diff.fingerprint.ok_or_else(|| Error::BadRequest("the diff has no fingerprint".into()))?;
-            ignored_changes::ActiveModel {
-                project_id: Set(project.id),
-                name: Set(snapshot.name.clone()),
-                platform: Set(snapshot.platform.clone()),
-                fingerprint: Set(fingerprint),
-                created_by: Set(Some(user.id)),
-                ..Default::default()
-            }
-            .insert(&ctx.db)
-            .await?;
-            "ignored"
-        }
-        _ => return bad_request("action must be variant or ignore"),
-    };
-    let mut active = page.into_active_model();
-    active.state = Set(new_state.to_string());
-    active.update(&ctx.db).await?;
-
-    // The snapshot is no longer changed when none of its pages are.
-    let remaining = snapshot_pages::Entity::find()
-        .filter(snapshot_pages::Column::SnapshotId.eq(snapshot.id))
-        .filter(snapshot_pages::Column::State.eq("changed"))
-        .count(&ctx.db)
-        .await?;
-    if remaining == 0 && snapshot.state == "changed" {
-        let ignored = snapshot_pages::Entity::find()
-            .filter(snapshot_pages::Column::SnapshotId.eq(snapshot.id))
-            .filter(snapshot_pages::Column::State.eq("ignored"))
-            .count(&ctx.db)
-            .await?;
-        let mut a = snapshot.into_active_model();
-        a.state = Set(if ignored > 0 { "ignored" } else { "unchanged" }.to_string());
-        a.update(&ctx.db).await?;
-    }
-    let build = build.recount(&ctx.db).await?;
+    let build = snapshot.page_action(&ctx.db, build, &project, position, &action, Some(user.id)).await?;
     GithubCheckWorker::perform_later(&ctx, GithubCheckWorkerArgs { build_id: build.id }).await?;
     format::json(BuildSummary::from(&build))
+}
+
+/// The signed-in user's personal access tokens (`vcu_...`), for the MCP server and scripts.
+#[debug_handler]
+async fn list_user_tokens(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Result<Response> {
+    let tokens: Vec<serde_json::Value> = user_tokens::Model::for_user(&ctx.db, user.id)
+        .await?
+        .into_iter()
+        .map(|t| serde_json::json!({ "id": t.id, "name": t.name, "prefix": t.token_prefix, "last_used_at": t.last_used_at.map(|d| d.to_rfc3339()), "created_at": t.created_at.to_rfc3339() }))
+        .collect();
+    format::json(serde_json::json!({ "tokens": tokens }))
+}
+
+#[debug_handler]
+async fn create_user_token(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Json(p): Json<CreateToken>,
+) -> Result<Response> {
+    let name = p.name.trim();
+    if name.is_empty() {
+        return bad_request("give the token a name");
+    }
+    let (_, token) = user_tokens::Model::generate(&ctx.db, user.id, name).await?;
+    format::json(serde_json::json!({ "token": token }))
+}
+
+#[debug_handler]
+async fn delete_user_token(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(id): Path<i64>,
+) -> Result<Response> {
+    user_tokens::Entity::delete_many()
+        .filter(user_tokens::user_tokens::Column::Id.eq(id))
+        .filter(user_tokens::user_tokens::Column::UserId.eq(user.id))
+        .exec(&ctx.db)
+        .await?;
+    format::json(serde_json::json!({ "ok": true }))
 }
 
 #[debug_handler]
@@ -547,6 +430,9 @@ pub fn routes() -> Routes {
     Routes::new()
         .prefix("/api/ui")
         .add("/me", get(me))
+        .add("/me/tokens", get(list_user_tokens))
+        .add("/me/tokens", post(create_user_token))
+        .add("/me/tokens/{id}", delete(delete_user_token))
         .add("/orgs", post(create_org))
         .add("/org-exists/{slug}", get(org_exists))
         .add("/orgs/{org}", get(show_org))

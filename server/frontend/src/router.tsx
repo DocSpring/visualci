@@ -7,6 +7,7 @@ import { BillingPage } from './pages/BillingPage'
 import { ProjectPage, type ProjectTab } from './pages/ProjectPage'
 import { BuildPage } from './pages/BuildPage'
 import { SnapshotPage } from './pages/SnapshotPage'
+import { AccountPage } from './pages/AccountPage'
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: Outlet,
@@ -18,6 +19,9 @@ const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', comp
 // Every signed-in screen below `/` sits in this pathless layout: the top bar, and a sign-in prompt for deep links
 // opened while signed out.
 const appRoute = createRoute({ getParentRoute: () => rootRoute, id: '_app', component: AppGate })
+
+// `account` is a reserved organization slug, so this static route never hides an organization.
+const accountRoute = createRoute({ getParentRoute: () => appRoute, path: 'account', component: AccountPage })
 
 const orgRoute = createRoute({ getParentRoute: () => appRoute, path: '$org', component: OrgPage })
 
@@ -53,7 +57,7 @@ const snapshotRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
-  appRoute.addChildren([orgRoute, billingRoute, projectRoute, buildRoute, snapshotRoute]),
+  appRoute.addChildren([accountRoute, orgRoute, billingRoute, projectRoute, buildRoute, snapshotRoute]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {

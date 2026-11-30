@@ -481,3 +481,88 @@ impl Model {
         Ok((pages, moved))
     }
 }
+
+impl Model {
+    /// Accept a changed page as a variant (an alternative baseline image for that page: both versions are fine), or
+    /// ignore its change (this exact diff, by fingerprint, in every later build). The snapshot stops being changed when
+    /// none of its pages are. Returns the build, recounted.
+    ///
+    /// # Errors
+    /// `ModelError::Message` when the page isn't a changed page or the action is unknown.
+    pub async fn page_action(
+        self,
+        db: &DatabaseConnection,
+        build: builds::Model,
+        project: &projects::Model,
+        position: i32,
+        action: &str,
+        user_id: Option<i64>,
+    ) -> Result<builds::Model> {
+        let page = snapshot_pages::Entity::find()
+            .filter(snapshot_pages::Column::SnapshotId.eq(self.id))
+            .filter(snapshot_pages::Column::Position.eq(position))
+            .one(db)
+            .await?
+            .ok_or(Error::NotFound)?;
+        if page.state != "changed" || page.op != "changed" {
+            return Err(Error::BadRequest("only a changed page can be accepted as a variant or ignored".into()));
+        }
+        let new_state = match action {
+            "variant" => {
+                let image = page.head_image.clone().ok_or_else(|| Error::BadRequest("the page has no image".into()))?;
+                variants::ActiveModel {
+                    project_id: Set(project.id),
+                    name: Set(self.name.clone()),
+                    platform: Set(self.platform.clone()),
+                    page_index: Set(page.head_index.unwrap_or(0)),
+                    image: Set(image),
+                    created_by: Set(user_id),
+                    ..Default::default()
+                }
+                .insert(db)
+                .await?;
+                "variant"
+            }
+            "ignore" => {
+                let diff = match page.diff_id {
+                    Some(id) => diffs::Model::find_by_id(db, id).await?,
+                    None => return Err(Error::BadRequest("the page has no diff to ignore".into())),
+                };
+                let fingerprint =
+                    diff.fingerprint.ok_or_else(|| Error::BadRequest("the diff has no fingerprint".into()))?;
+                ignored_changes::ActiveModel {
+                    project_id: Set(project.id),
+                    name: Set(self.name.clone()),
+                    platform: Set(self.platform.clone()),
+                    fingerprint: Set(fingerprint),
+                    created_by: Set(user_id),
+                    ..Default::default()
+                }
+                .insert(db)
+                .await?;
+                "ignored"
+            }
+            _ => return Err(Error::BadRequest("action must be variant or ignore".into())),
+        };
+        let mut active = page.into_active_model();
+        active.state = Set(new_state.to_string());
+        active.update(db).await?;
+
+        let remaining = snapshot_pages::Entity::find()
+            .filter(snapshot_pages::Column::SnapshotId.eq(self.id))
+            .filter(snapshot_pages::Column::State.eq("changed"))
+            .count(db)
+            .await?;
+        if remaining == 0 && self.state == "changed" {
+            let ignored = snapshot_pages::Entity::find()
+                .filter(snapshot_pages::Column::SnapshotId.eq(self.id))
+                .filter(snapshot_pages::Column::State.eq("ignored"))
+                .count(db)
+                .await?;
+            let mut a = self.into_active_model();
+            a.state = Set(if ignored > 0 { "ignored" } else { "unchanged" }.to_string());
+            a.update(db).await?;
+        }
+        build.recount(db).await
+    }
+}

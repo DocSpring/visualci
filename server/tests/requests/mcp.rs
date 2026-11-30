@@ -1,0 +1,252 @@
+//! The MCP server: personal access tokens reach everything their user can, project tokens only their project.
+
+use loco_rs::testing::prelude::*;
+use serial_test::serial;
+use visualci_server::{
+    app::App,
+    models::{_entities::users, organizations, project_tokens, projects, user_tokens},
+};
+
+struct Fixture {
+    org: String,
+    user_token: String,
+    project_token: String,
+    other_project_token: String,
+}
+
+async fn fixture(ctx: &loco_rs::prelude::AppContext) -> Fixture {
+    use loco_rs::prelude::*;
+    let user = users::ActiveModel {
+        pid: Set(Uuid::new_v4()),
+        email: Set(format!("{}@example.com", Uuid::new_v4())),
+        password: Set(String::new()),
+        api_key: Set(format!("lo-{}", Uuid::new_v4())),
+        name: Set("owner".to_string()),
+        ..Default::default()
+    }
+    .insert(&ctx.db)
+    .await
+    .unwrap();
+    let slug = format!("org-{}", &Uuid::new_v4().to_string()[..8]);
+    let org = organizations::Model::create_with_owner(&ctx.db, &slug, "Org", user.id, 100).await.unwrap();
+    let project = projects::Model::create(&ctx.db, org.id, "pdfs", "PDFs").await.unwrap();
+    let other = projects::Model::create(&ctx.db, org.id, "shots", "Screenshots").await.unwrap();
+    Fixture {
+        org: slug,
+        user_token: user_tokens::Model::generate(&ctx.db, user.id, "agent").await.unwrap().1,
+        project_token: project_tokens::Model::generate(&ctx.db, project.id, "ci").await.unwrap().1,
+        other_project_token: project_tokens::Model::generate(&ctx.db, other.id, "ci").await.unwrap().1,
+    }
+}
+
+/// Calls a tool and returns (is_error, structured content or the first text block).
+async fn call(
+    request: &axum_test::TestServer,
+    token: &str,
+    tool: &str,
+    args: serde_json::Value,
+) -> (bool, serde_json::Value) {
+    let response = request
+        .post("/mcp")
+        .add_header("authorization", format!("Bearer {token}"))
+        .add_header("accept", "application/json, text/event-stream")
+        .json(&serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": tool, "arguments": args },
+        }))
+        .await;
+    assert_eq!(response.status_code(), 200, "{tool}: {}", response.text());
+    let body: serde_json::Value = response.json();
+    let result = &body["result"];
+    assert!(result.is_object(), "{tool}: {body}");
+    let is_error = result["isError"].as_bool().unwrap_or(false);
+    let value = if result["structuredContent"].is_null() {
+        serde_json::json!(result["content"][0]["text"])
+    } else {
+        result["structuredContent"].clone()
+    };
+    (is_error, value)
+}
+
+#[tokio::test]
+#[serial]
+async fn rejects_requests_without_a_valid_token() {
+    request::<App, _, _>(|request, _ctx| async move {
+        let response = request
+            .post("/mcp")
+            .add_header("authorization", "Bearer vcu_wrong")
+            .add_header("accept", "application/json, text/event-stream")
+            .json(&serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+            .await;
+        assert_eq!(response.status_code(), 401);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn a_personal_token_manages_organizations_projects_and_tokens() {
+    request::<App, _, _>(|request, ctx| async move {
+        let f = fixture(&ctx).await;
+        let t = &f.user_token;
+
+        let (err, me) = call(&request, t, "whoami", serde_json::json!({})).await;
+        assert!(!err);
+        assert_eq!(me["kind"], "user");
+        assert_eq!(me["organizations"][0]["projects"].as_array().unwrap().len(), 2);
+
+        let (err, org) = call(&request, t, "get_organization", serde_json::json!({ "org": f.org })).await;
+        assert!(!err, "{org}");
+        assert_eq!(org["credits_balance"], 100);
+
+        let new_org = format!("{}-b", f.org);
+        let (err, _) = call(&request, t, "create_organization", serde_json::json!({ "slug": new_org, "name": "B" })).await;
+        assert!(!err);
+        let (err, p) =
+            call(&request, t, "create_project", serde_json::json!({ "org": new_org, "slug": "docs", "name": "Docs" })).await;
+        assert!(!err, "{p}");
+        let project = format!("{new_org}/docs");
+
+        let (err, s) = call(
+            &request,
+            t,
+            "update_project",
+            serde_json::json!({ "project": project, "github_repo": "acme/docs", "github_installation_id": 42, "dpi": 150 }),
+        )
+        .await;
+        assert!(!err, "{s}");
+        assert_eq!(s["settings"]["github_repo"], "acme/docs");
+        assert_eq!(s["settings"]["dpi"], 150);
+        let (err, s) = call(&request, t, "update_project", serde_json::json!({ "project": project, "dpi": 9000 })).await;
+        assert!(err, "{s}");
+
+        let (err, token) =
+            call(&request, t, "create_project_token", serde_json::json!({ "project": project, "name": "CircleCI" })).await;
+        assert!(!err);
+        assert!(token["token"].as_str().unwrap().starts_with("vci_"));
+        let (_, got) = call(&request, t, "get_project", serde_json::json!({ "project": project })).await;
+        assert_eq!(got["tokens"].as_array().unwrap().len(), 1);
+        let (err, _) = call(
+            &request,
+            t,
+            "delete_project_token",
+            serde_json::json!({ "project": project, "token_id": token["id"] }),
+        )
+        .await;
+        assert!(!err);
+
+        // Someone else's organization stays invisible.
+        let (err, _) = call(&request, t, "get_organization", serde_json::json!({ "org": "nobody-else" })).await;
+        assert!(err);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn a_project_token_reaches_only_its_project() {
+    request::<App, _, _>(|request, ctx| async move {
+        let f = fixture(&ctx).await;
+        let (err, builds) = call(&request, &f.project_token, "list_builds", serde_json::json!({})).await;
+        assert!(!err, "{builds}");
+        let other = format!("{}/shots", f.org);
+        let (err, msg) = call(&request, &f.project_token, "list_builds", serde_json::json!({ "project": other })).await;
+        assert!(err, "{msg}");
+        let (err, _) =
+            call(&request, &f.project_token, "create_organization", serde_json::json!({ "slug": "x-y", "name": "X" }))
+                .await;
+        assert!(err);
+        let (err, _) = call(&request, &f.other_project_token, "get_project", serde_json::json!({})).await;
+        assert!(!err);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn runs_a_build_from_uploaded_files() {
+    request::<App, _, _>(|request, ctx| async move {
+        use base64::Engine;
+        let f = fixture(&ctx).await;
+        let t = &f.project_token;
+        let (err, build) =
+            call(&request, t, "create_build", serde_json::json!({ "commit": "abc", "branch": "main" })).await;
+        assert!(!err, "{build}");
+        assert_eq!(build["state"], "receiving");
+        let content = base64::engine::general_purpose::STANDARD.encode("hello\nworld\n");
+        let (err, up) = call(
+            &request,
+            t,
+            "upload_snapshots",
+            serde_json::json!({ "build": "1", "files": [{ "name": "greeting", "content_base64": content, "filename": "greeting.txt" }] }),
+        )
+        .await;
+        assert!(!err, "{up}");
+        assert_eq!(up["snapshots"][0]["name"], "greeting");
+        let (err, bad) = call(
+            &request,
+            t,
+            "upload_snapshots",
+            serde_json::json!({ "build": "1", "files": [{ "name": "x", "content_base64": "%%%" }] }),
+        )
+        .await;
+        assert!(err, "{bad}");
+        let (err, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "1" })).await;
+        assert!(!err, "{done}");
+        assert_ne!(done["state"], "receiving");
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn takes_feedback_and_says_what_a_bad_report_is_missing() {
+    request::<App, _, _>(|request, ctx| async move {
+        use sea_orm::EntityTrait;
+        let f = fixture(&ctx).await;
+        let report = serde_json::json!({
+            "action": "feedback", "title": "Diff regions cover the whole page", "kind": "confusing",
+            "description": "A tiled watermark outlines every region. Token vci_abcdefghijklmnopqrstuvwxyz0123 leaked here.",
+            "impact": "friction", "idempotency_key": "k1",
+        });
+        let (err, first) = call(&request, &f.user_token, "support_send", report.clone()).await;
+        assert!(!err, "{first}");
+        assert!(first["feedback"]["id"].as_str().unwrap().starts_with("fb_"));
+        assert_eq!(first["duplicate"], false);
+        assert!(first["follow_up"].as_str().unwrap().starts_with("Nobody replies"));
+        let (_, again) = call(&request, &f.user_token, "support_send", report).await;
+        assert_eq!(again["duplicate"], true);
+        assert_eq!(again["feedback"]["id"], first["feedback"]["id"]);
+
+        let stored = visualci_server::models::feedback::Entity::find().one(&ctx.db).await.unwrap().unwrap();
+        assert!(stored.description.contains("[redacted]"), "{}", stored.description);
+        assert!(!stored.description.contains("vci_abc"));
+        assert_eq!(stored.channel, "mcp");
+
+        let (err, msg) = call(
+            &request,
+            &f.project_token,
+            "support_send",
+            serde_json::json!({ "action": "feedback", "title": "Something", "description": "x" }),
+        )
+        .await;
+        assert!(err);
+        let msg = msg.as_str().unwrap();
+        assert!(msg.contains("needs title (3 to 200 characters), kind"), "{msg}");
+        assert!(msg.contains("kind is missing"), "{msg}");
+
+        let response = request
+            .post("/api/v1/support/feedback")
+            .add_header("authorization", format!("Bearer {}", f.project_token))
+            .json(&serde_json::json!({ "title": "CLI install", "kind": "docs", "description": "The README is out of date." }))
+            .await;
+        assert_eq!(response.status_code(), 200, "{}", response.text());
+        let response = request
+            .post("/api/v1/support/feedback")
+            .add_header("authorization", format!("Bearer {}", f.project_token))
+            .json(&serde_json::json!({ "title": "x" }))
+            .await;
+        assert_eq!(response.status_code(), 400);
+    })
+    .await;
+}
