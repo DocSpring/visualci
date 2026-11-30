@@ -77,10 +77,11 @@ export function Landing() {
       <main>
         <section className="lp-wrap lp-hero" id="start">
           <div className="lp-hero-copy">
-            <h1>Visual regression tests for PDFs</h1>
+            <h1>Review every change your tests produce</h1>
             <p className="lp-lede">
-              Upload the PDFs your tests produce. VisualCI renders every page in one place and shows what changed, page
-              by page. Browser and mobile screenshots work too, and so do JSON, HTML and text snapshot tests.
+              Most visual testing tools stop at the browser. VisualCI also checks the PDFs your app generates and the
+              JSON, HTML and text snapshots your tests write. Every change lands in one review, page by page and line by
+              line, and the pull request waits until someone approves it.
             </p>
             <SignIn />
           </div>
@@ -181,17 +182,24 @@ export function Landing() {
         <section className="lp-section" id="snapshots">
           <div className="lp-wrap lp-split">
             <div className="lp-stack">
-              <h2>Snapshot tests get the same review</h2>
+              <h2>Stop failing builds on snapshot changes</h2>
               <p>
-                A changed Jest snapshot usually means a red build and a quick <span className="mono">-u</span> to make
-                it green, often without reading the diff. Send snapshots to VisualCI instead: the build passes, the
-                pull request waits, and someone approves the change after reading it.
+                A snapshot test fails whenever its output changes, whether the change is a bug or exactly what you
+                meant. So the fix is usually reflexive: run <span className="mono">jest -u</span>, commit a few hundred
+                lines of updated snapshots, and let the reviewer scroll past them. The build is green again, and nobody
+                read what changed.
               </p>
               <p>
-                JSON is compared with its keys sorted and HTML with its attributes sorted and whitespace collapsed, so
-                only real changes show. Timestamps and generated IDs are ignored by JSON path or regular expression,
-                per project. The CLI reads the snapshot files Jest, Vitest, insta, syrupy and rspec-snapshot already
-                write, one snapshot per test.
+                VisualCI handles snapshot changes the way it handles screenshots. CI stays green and the pull
+                request’s check waits. The reviewer sees a short list of what changed, such as{' '}
+                <span className="mono">$.total 4800 → 4850</span>, approves it, and the new output becomes the
+                baseline.
+              </p>
+              <p>
+                JSON is compared with its keys sorted, and HTML with its attributes sorted and whitespace collapsed, so
+                reformatting never shows up as a change. Timestamps and generated IDs are ignored per project, by JSON
+                path or regular expression. The CLI reads the files Jest, Vitest, insta, syrupy and rspec-snapshot
+                already write.
               </p>
               <pre className="lp-quote lp-code mono">{'visualci upload --from auto src tests'}</pre>
             </div>
