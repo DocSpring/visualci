@@ -62,6 +62,7 @@ export function Landing() {
           <Logo plain />
           <nav className="lp-links" aria-label="Sections">
             <a href="#pages">Page diffs</a>
+            <a href="#snapshots">Snapshot tests</a>
             <a href="#review">Review</a>
             <a href="#pricing">Pricing</a>
             <a href="#self-host">Self-hosting</a>
@@ -79,7 +80,7 @@ export function Landing() {
             <h1>Visual regression tests for PDFs</h1>
             <p className="lp-lede">
               Upload the PDFs your tests produce. VisualCI renders every page in one place and shows what changed, page
-              by page. Browser and mobile screenshots work too.
+              by page. Browser and mobile screenshots work too, and so do JSON, HTML and text snapshot tests.
             </p>
             <SignIn />
           </div>
@@ -103,7 +104,7 @@ export function Landing() {
             <dl className="lp-specs">
               <div>
                 <dt>Input</dt>
-                <dd>PDFs, PNG, JPEG and WebP screenshots and images, plain text</dd>
+                <dd>PDFs, PNG, JPEG and WebP screenshots and images, JSON, HTML and plain text</dd>
               </div>
               <div>
                 <dt>Renderers</dt>
@@ -174,6 +175,63 @@ export function Landing() {
                 </p>
               </div>
             </div>
+          </div>
+        </section>
+
+        <section className="lp-section" id="snapshots">
+          <div className="lp-wrap lp-split">
+            <div className="lp-stack">
+              <h2>Snapshot tests get the same review</h2>
+              <p>
+                A changed Jest snapshot usually means a red build and a quick <span className="mono">-u</span> to make
+                it green, often without reading the diff. Send snapshots to VisualCI instead: the build passes, the
+                pull request waits, and someone approves the change after reading it.
+              </p>
+              <p>
+                JSON is compared with its keys sorted and HTML with its attributes sorted and whitespace collapsed, so
+                only real changes show. Timestamps and generated IDs are ignored by JSON path or regular expression,
+                per project. The CLI reads the snapshot files Jest, Vitest, insta, syrupy and rspec-snapshot already
+                write, one snapshot per test.
+              </p>
+              <pre className="lp-quote lp-code mono">{'visualci upload --from auto src tests'}</pre>
+            </div>
+            <section className="json-changes lp-json" aria-label="Example of a changed JSON snapshot">
+              <h3>
+                invoice_api.json <span className="muted mono">3 changes</span>
+              </h3>
+              <ul>
+                <li data-op="changed">
+                  <code className="jc-path">$.line_items[2].price</code>
+                  <span className="jc-values mono">
+                    <span className="td-del">1200</span>
+                    <span className="muted" aria-label="changed to">
+                      {' → '}
+                    </span>
+                    <span className="td-add">1250</span>
+                  </span>
+                </li>
+                <li data-op="changed">
+                  <code className="jc-path">$.total</code>
+                  <span className="jc-values mono">
+                    <span className="td-del">4800</span>
+                    <span className="muted" aria-label="changed to">
+                      {' → '}
+                    </span>
+                    <span className="td-add">4850</span>
+                  </span>
+                </li>
+                <li data-op="added">
+                  <code className="jc-path">$.tax_breakdown</code>
+                  <span className="jc-values mono">
+                    <span className="muted">added </span>
+                    <span className="td-add">{'{…}'}</span>
+                  </span>
+                </li>
+              </ul>
+              <p className="muted lp-json-note">
+                <span className="mono">$.generated_at</span> changed too, and is ignored by the project’s rules.
+              </p>
+            </section>
           </div>
         </section>
 
@@ -289,9 +347,10 @@ export function Landing() {
       <footer className="lp-footer">
         <div className="lp-wrap lp-footer-inner">
           <Logo plain />
-          <span>Visual regression testing for documents, browsers and apps.</span>
+          <span>Visual regression and snapshot testing for documents, browsers, apps and data.</span>
           <nav aria-label="Footer">
             <a href="#pages">Page diffs</a>
+            <a href="#snapshots">Snapshot tests</a>
             <a href="#pricing">Pricing</a>
             <a href="#self-host">Self-hosting</a>
           </nav>

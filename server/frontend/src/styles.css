@@ -3317,3 +3317,8 @@ a.stat-cell:hover {
 .pack-reload { display: grid; gap: 8px; margin-top: 8px; }
 .pack-reload-input { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pack-reload-input .input { width: 5.5em; }
+
+/* Landing: the JSON snapshot example */
+.lp-json { align-self: start; margin: 0; }
+.lp-json h3 { display: flex; gap: 8px; align-items: baseline; margin: 0 0 8px; font-size: 0.95rem; }
+.lp-json-note { margin: 10px 0 0; font-size: 0.85rem; }
