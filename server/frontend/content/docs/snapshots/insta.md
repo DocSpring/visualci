@@ -41,12 +41,20 @@ When a snapshot changed, CI still passes and the pull request's check waits. You
 
 ## Ignore volatile values
 
-Timestamps, generated IDs and other values that change on every run would show up as changes. Ignore them per project, on the project's **Settings** tab or with `update_project` over MCP:
+Timestamps, generated IDs and other values that change on every run would show up as changes. Ignore them in [`visualci.yml`](/docs/reference/config/) at the root of your repository. Each rule names the snapshots it applies to with a glob:
+
+```yaml
+ignore:
+  - snapshots: "src/api/**"
+    json_paths: ["$.generated_at", "$.items[*].id"]
+  - snapshots: "**"
+    text_patterns: ['\d{4}-\d{2}-\d{2}T[\d:.]+Z']
+```
 
 - `json_paths` for JSON snapshots: `$.generated_at`, `$.items[*].id`, `$..request_id`;
-- `text_patterns`, regular expressions for every text snapshot, such as `\d{4}-\d{2}-\d{2}`.
+- `text_patterns`, regular expressions for every text format.
 
-Matching values are replaced with `[ignored]` before comparing.
+Matching values are replaced with `[ignored]` on both sides before comparing, so a new rule takes effect without approving the baseline again. Projects without the file use the rules on the project's **Settings** tab.
 
 ## Before you push
 

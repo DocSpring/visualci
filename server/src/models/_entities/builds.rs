@@ -43,6 +43,8 @@ pub struct Model {
     #[sea_orm(column_type = "Text", nullable)]
     pub error: Option<String>,
     pub github_check_run_id: Option<i64>,
+    #[sea_orm(column_type = "JsonBinary", nullable)]
+    pub config: Option<Json>,
     pub finalized_at: Option<DateTimeWithTimeZone>,
     pub completed_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,

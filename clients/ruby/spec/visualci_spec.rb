@@ -45,6 +45,18 @@ class VisualCITest < Minitest::Test
     assert_equal 'mutool', manifest[0]['engine']
   end
 
+  def test_text_snapshots_take_their_own_ignore_rules
+    assert VisualCI.text_snapshot('invoice', { 'a' => 1 }, ignore: ['$.generated_at', /\d{4}-\d{2}/, 'Sent .*'])
+    assert VisualCI.text_snapshot('page', '<p>hi</p>', format: :html, ignore: { text_patterns: ['id="\d+"'] })
+    assert VisualCI.text_snapshot('log', "line\n")
+    assert_raises(VisualCI::Error) { VisualCI.text_snapshot('x', 'y', ignore: { paths: ['$.a'] }) }
+    VisualCI.flush
+    manifest = JSON.parse(File.read(File.join(@dir, 'manifest.json')))
+    assert_equal({ 'json_paths' => ['$.generated_at'], 'text_patterns' => ['\d{4}-\d{2}', 'Sent .*'] }, manifest[0]['ignore'])
+    assert_equal({ 'json_paths' => [], 'text_patterns' => ['id="\d+"'] }, manifest[1]['ignore'])
+    refute manifest[2].key?('ignore')
+  end
+
   def test_queues_text_and_json_snapshots_with_their_format
     assert VisualCI.text_snapshot('api/users', { 'b' => 1, 'a' => [1, 2] })
     assert VisualCI.text_snapshot('page', '<p>hi</p>', format: :html)

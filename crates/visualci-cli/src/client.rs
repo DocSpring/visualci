@@ -47,6 +47,8 @@ pub struct Snapshot {
     /// Text: `text`, `json` or `html`, overriding the file's extension.
     pub format: Option<String>,
     pub content: Option<Vec<u8>>,
+    /// Text: values to ignore in this snapshot only, `{json_paths, text_patterns}`.
+    pub ignore: Option<serde_json::Value>,
 }
 
 impl Client {
@@ -125,6 +127,7 @@ impl Client {
                     "threshold": s.threshold,
                     "engine": s.engine,
                     "format": s.format,
+                    "ignore": s.ignore,
                 }));
                 files.push(bytes);
             }

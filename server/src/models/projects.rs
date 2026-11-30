@@ -1,7 +1,7 @@
 use loco_rs::prelude::*;
 
 pub use super::_entities::projects::{self, ActiveModel, Entity, Model};
-use visualci_core::snapshot_text::{CompiledRules, IgnoreRules};
+use visualci_core::config::{self, ScopedIgnoreRule};
 
 use super::organizations;
 
@@ -65,24 +65,10 @@ impl Model {
         .await?)
     }
 
-    /// The render cache key for this project's documents: the engine, its settings and the renderer image's version.
-    /// Changing any of them means new renders.
-    pub fn renderer_key(&self, engine: Option<&str>, renderer_version: &str) -> String {
-        format!("{}/{}dpi/{}", engine.unwrap_or(&self.renderer), self.dpi, renderer_version)
-    }
-
-    /// The project's ignore rules for text snapshots (JSON paths and regular expressions).
-    pub fn ignore_rules(&self) -> IgnoreRules {
+    /// The project's default ignore rules for text snapshots, each scoped to a snapshot glob. A build's
+    /// `visualci.yml` replaces them when it has `ignore`.
+    pub fn ignore_rules(&self) -> Vec<ScopedIgnoreRule> {
         serde_json::from_value(self.ignore_rules.clone()).unwrap_or_default()
-    }
-
-    /// The ignore rules, parsed. Rules are checked when they're saved, so this only falls back to none for rules
-    /// saved by something else.
-    pub fn compiled_ignore_rules(&self) -> CompiledRules {
-        self.ignore_rules().compile().unwrap_or_else(|e| {
-            tracing::warn!(project = self.id, error = %e, "invalid ignore rules");
-            CompiledRules::default()
-        })
     }
 
     /// Diff options for a snapshot, from its own overrides or the project's defaults.
@@ -112,7 +98,7 @@ pub struct Settings {
     pub threshold: f64,
     pub ignore_anti_aliasing: bool,
     pub ai_summaries: bool,
-    pub ignore_rules: IgnoreRules,
+    pub ignore_rules: Vec<ScopedIgnoreRule>,
 }
 
 impl From<&Model> for Settings {
@@ -158,19 +144,10 @@ pub struct SettingsChange {
     pub ignore_anti_aliasing: Option<bool>,
     /// AI summaries of changes (switched off on visualci.com).
     pub ai_summaries: Option<bool>,
-    /// Values in text snapshots that change on every run, ignored when comparing. Replaces the project's rules.
-    pub ignore_rules: Option<IgnoreRulesChange>,
-}
-
-/// Ignore rules for text snapshots: the matching values are replaced with `[ignored]` before comparing.
-#[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
-pub struct IgnoreRulesChange {
-    /// JSON paths whose values are ignored in JSON snapshots: `$.generated_at`, `$.items[*].id`, `$..request_id`.
-    #[serde(default)]
-    pub json_paths: Vec<String>,
-    /// Regular expressions (Rust syntax); matching text is ignored in every text snapshot, e.g. `\d{4}-\d{2}-\d{2}`.
-    #[serde(default)]
-    pub text_patterns: Vec<String>,
+    /// Values in text snapshots that change on every run, ignored when comparing. Replaces the project's rules. Each
+    /// rule names the snapshots it applies to with a glob (`api/invoices/**`; `**` for every snapshot). A build's
+    /// `visualci.yml` replaces these rules when it has `ignore`.
+    pub ignore_rules: Option<Vec<ScopedIgnoreRule>>,
 }
 
 impl Model {
@@ -196,11 +173,19 @@ impl Model {
             return Err(ModelError::Message("threshold must be between 0 and 1".into()));
         }
         let ignore_rules = match p.ignore_rules {
-            Some(r) => {
-                let clean =
-                    |v: Vec<String>| v.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-                let rules = IgnoreRules { json_paths: clean(r.json_paths), text_patterns: clean(r.text_patterns) };
-                rules.compile().map_err(ModelError::Message)?;
+            Some(rules) => {
+                let clean = |v: Vec<String>| -> Vec<String> {
+                    v.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+                };
+                let rules: Vec<ScopedIgnoreRule> = rules
+                    .into_iter()
+                    .map(|r| ScopedIgnoreRule {
+                        snapshots: r.snapshots.trim().to_string(),
+                        json_paths: clean(r.json_paths),
+                        text_patterns: clean(r.text_patterns),
+                    })
+                    .collect();
+                config::validate_ignore_rules(&rules).map_err(ModelError::Message)?;
                 Some(rules)
             }
             None => None,
@@ -241,6 +226,12 @@ impl Model {
         }
         Ok(a.update(db).await?)
     }
+}
+
+/// The render cache key for documents: the engine, its settings and the renderer image's version. Changing any of
+/// them means new renders.
+pub fn renderer_key(engine: &str, dpi: i32, renderer_version: &str) -> String {
+    format!("{engine}/{dpi}dpi/{renderer_version}")
 }
 
 /// Lowercase letters, digits and dashes, at most 60, and not `billing` (the organization's billing page is

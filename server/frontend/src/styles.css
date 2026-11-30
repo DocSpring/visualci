@@ -1410,6 +1410,22 @@ textarea.input {
   font-size: var(--text-xs);
 }
 
+.ignore-rule {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.ignore-rule-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-3);
+}
+
 .field-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2423,6 +2439,45 @@ a.stat-cell:hover {
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--color-ink);
+}
+
+/* The visualci.yml a build was sent: a link-like toggle in the build's meta row, full width when open. */
+.build-config > summary {
+  cursor: pointer;
+  color: var(--color-ink-2);
+}
+
+.build-config[open] {
+  flex-basis: 100%;
+}
+
+.build-config[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
+.applied-rules {
+  margin-top: var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.applied-rules > summary {
+  cursor: pointer;
+  color: var(--color-ink-2);
+}
+
+.applied-rules ul {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.applied-rules code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  margin-right: var(--space-2);
+  overflow-wrap: anywhere;
 }
 
 .td-add {

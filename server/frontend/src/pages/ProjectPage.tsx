@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, getRouteApi } from '@tanstack/react-router'
 import { GitBranchIcon, GitPullRequestIcon, TrashIcon } from '@phosphor-icons/react'
 import { useCreateToken, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
-import type { BuildSummary, CiMode, ProjectData, ProjectSettings } from '../api/types'
+import type { BuildSummary, CiMode, ProjectData, ProjectSettings, ScopedIgnoreRule } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { BuildResult, Button, CodeBlock, CopyButton, Empty, Field, Pill, StatCounts } from '../components/ui'
@@ -153,11 +153,10 @@ const ciModes: { value: CiMode; title: string; body: string }[] = [
   { value: 'wait', title: 'Wait', body: 'CI waits until someone approves or rejects, then passes or fails.' },
 ]
 
-/** Ignore rules are edited as text, one rule per line. */
-type Draft = Omit<ProjectSettings, 'slug' | 'github_installation_id' | 'ignore_rules'> & {
-  json_paths: string
-  text_patterns: string
-}
+/** An ignore rule as edited: its paths and patterns as text, one per line. */
+type RuleDraft = { snapshots: string; json_paths: string; text_patterns: string }
+
+type Draft = Omit<ProjectSettings, 'slug' | 'github_installation_id' | 'ignore_rules'> & { rules: RuleDraft[] }
 
 const lines = (text: string) =>
   text
@@ -175,9 +174,17 @@ const toDraft = (s: ProjectSettings): Draft => ({
   threshold: s.threshold,
   ignore_anti_aliasing: s.ignore_anti_aliasing,
   ai_summaries: s.ai_summaries,
-  json_paths: s.ignore_rules.json_paths.join('\n'),
-  text_patterns: s.ignore_rules.text_patterns.join('\n'),
+  rules: s.ignore_rules.map((r) => ({
+    snapshots: r.snapshots,
+    json_paths: r.json_paths.join('\n'),
+    text_patterns: r.text_patterns.join('\n'),
+  })),
 })
+
+const toRules = (rules: RuleDraft[]): ScopedIgnoreRule[] =>
+  rules
+    .map((r) => ({ snapshots: r.snapshots.trim(), json_paths: lines(r.json_paths), text_patterns: lines(r.text_patterns) }))
+    .filter((r) => r.snapshots || r.json_paths.length || r.text_patterns.length)
 
 function Settings({ org, project, settings }: { org: string; project: string; settings: ProjectSettings }) {
   const update = useUpdateProject(org, project)
@@ -186,20 +193,23 @@ function Settings({ org, project, settings }: { org: string; project: string; se
   useEffect(() => setDraft(toDraft(settings)), [settings])
 
   const original = toDraft(settings)
-  const { json_paths, text_patterns, ...fields } = Object.fromEntries(
+  const { rules: _rules, ...fields } = Object.fromEntries(
     (Object.keys(draft) as (keyof Draft)[]).filter((k) => draft[k] !== original[k]).map((k) => [k, draft[k]]),
   ) as Partial<Draft>
-  const rulesChanged =
-    lines(draft.json_paths).join('\n') !== lines(original.json_paths).join('\n') ||
-    lines(draft.text_patterns).join('\n') !== lines(original.text_patterns).join('\n')
+  const rulesChanged = JSON.stringify(toRules(draft.rules)) !== JSON.stringify(toRules(original.rules))
   const changes: Partial<Omit<ProjectSettings, 'slug'>> = rulesChanged
-    ? { ...fields, ignore_rules: { json_paths: lines(draft.json_paths), text_patterns: lines(draft.text_patterns) } }
+    ? { ...fields, ignore_rules: toRules(draft.rules) }
     : fields
-  const dirty = Object.keys(fields).length > 0 || rulesChanged || json_paths !== undefined || text_patterns !== undefined
+  const dirty = Object.keys(fields).length > 0 || rulesChanged
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
     setSaved(false)
     setDraft((d) => ({ ...d, [k]: v }))
   }
+  const setRule = (i: number, k: keyof RuleDraft, v: string) =>
+    set(
+      'rules',
+      draft.rules.map((r, j) => (j === i ? { ...r, [k]: v } : r)),
+    )
 
   return (
     <form
@@ -322,38 +332,83 @@ function Settings({ org, project, settings }: { org: string; project: string; se
         <legend>Text snapshots</legend>
         <p className="muted settings-note">
           Values that change on every run (timestamps, generated IDs) are replaced with <code>[ignored]</code> before
-          text, JSON and HTML snapshots are compared. One rule per line.
+          text, JSON and HTML snapshots are compared. Each rule applies to the snapshots its glob matches. A build whose{' '}
+          <code>visualci.yml</code> has <code>ignore</code> uses the file&rsquo;s rules instead.
         </p>
-        <Field
-          label="Ignored JSON paths"
-          htmlFor="s-json-paths"
-          hint="In JSON snapshots: $.generated_at, $.items[*].id, or $..request_id for that key at any depth."
-        >
-          <textarea
-            id="s-json-paths"
-            className="input mono"
-            rows={4}
-            spellCheck={false}
-            placeholder={'$.generated_at\n$.items[*].id'}
-            value={draft.json_paths}
-            onChange={(e) => set('json_paths', e.target.value)}
-          />
-        </Field>
-        <Field
-          label="Ignored text patterns"
-          htmlFor="s-text-patterns"
-          hint="Regular expressions, matched in every text snapshot after normalizing. For example \d{4}-\d{2}-\d{2} for dates."
-        >
-          <textarea
-            id="s-text-patterns"
-            className="input mono"
-            rows={4}
-            spellCheck={false}
-            placeholder={'\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z'}
-            value={draft.text_patterns}
-            onChange={(e) => set('text_patterns', e.target.value)}
-          />
-        </Field>
+        {draft.rules.map((rule, i) => (
+          <div className="ignore-rule" key={i}>
+            <div className="ignore-rule-head">
+              <Field
+                label="Snapshots"
+                htmlFor={`s-rule-${i}-snapshots`}
+                hint="A glob over snapshot names: api/invoices/**, emails/*.html, or ** for every snapshot."
+              >
+                <input
+                  id={`s-rule-${i}-snapshots`}
+                  className="input mono"
+                  spellCheck={false}
+                  placeholder="api/**"
+                  required
+                  value={rule.snapshots}
+                  onChange={(e) => setRule(i, 'snapshots', e.target.value)}
+                />
+              </Field>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Remove rule ${i + 1}`}
+                onClick={() =>
+                  set(
+                    'rules',
+                    draft.rules.filter((_, j) => j !== i),
+                  )
+                }
+              >
+                Remove
+              </Button>
+            </div>
+            <div className="field-pair">
+              <Field
+                label="JSON paths"
+                htmlFor={`s-rule-${i}-json`}
+                hint="One per line: $.generated_at, $.items[*].id, $..request_id."
+              >
+                <textarea
+                  id={`s-rule-${i}-json`}
+                  className="input mono"
+                  rows={3}
+                  spellCheck={false}
+                  placeholder={'$.generated_at\n$.items[*].id'}
+                  value={rule.json_paths}
+                  onChange={(e) => setRule(i, 'json_paths', e.target.value)}
+                />
+              </Field>
+              <Field
+                label="Text patterns"
+                htmlFor={`s-rule-${i}-text`}
+                hint="Regular expressions, one per line, e.g. \d{4}-\d{2}-\d{2}."
+              >
+                <textarea
+                  id={`s-rule-${i}-text`}
+                  className="input mono"
+                  rows={3}
+                  spellCheck={false}
+                  placeholder={'\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z'}
+                  value={rule.text_patterns}
+                  onChange={(e) => setRule(i, 'text_patterns', e.target.value)}
+                />
+              </Field>
+            </div>
+          </div>
+        ))}
+        <div>
+          <Button
+            size="sm"
+            onClick={() => set('rules', [...draft.rules, { snapshots: '', json_paths: '', text_patterns: '' }])}
+          >
+            Add rule
+          </Button>
+        </div>
       </fieldset>
 
       <div className="form-actions sticky-actions">

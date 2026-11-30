@@ -226,6 +226,9 @@ pub struct CreateBuildArgs {
     pub subset: bool,
     /// Calls with the same nonce get the same build back (for parallel shards).
     pub nonce: Option<String>,
+    /// The repository's visualci.yml as JSON (the CLI sends it). Its fields override the project's settings for this
+    /// build; ignore rules must each name their snapshots.
+    pub config: Option<serde_json::Value>,
     /// How many shards will finalize the build (default 1).
     pub shard_total: Option<i32>,
 }
@@ -252,6 +255,9 @@ pub struct UploadFile {
     pub engine: Option<String>,
     /// Anything to keep with the snapshot (test file, URL, viewport).
     pub meta: Option<serde_json::Value>,
+    /// Text: values to ignore in this snapshot only, `{json_paths, text_patterns}`, on top of the visualci.yml's or
+    /// project's rules.
+    pub ignore: Option<visualci_core::snapshot_text::IgnoreRules>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -710,7 +716,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Change a project's settings. Fields left out stay as they are. `ignore_rules` replaces the project's rules for values in text snapshots that change on every run: JSON paths (`$.generated_at`, `$.items[*].id`, `$..request_id`) and regular expressions.",
+        description = "Change a project's settings. Fields left out stay as they are. These are defaults: a build's visualci.yml overrides them field by field. `ignore_rules` replaces the project's rules for values in text snapshots that change on every run, as a list of `{snapshots, json_paths, text_patterns}`: `snapshots` is a required glob over snapshot names (`api/invoices/**`, `**` for all), `json_paths` like `$.generated_at`, `$.items[*].id`, `$..request_id`, and `text_patterns` regular expressions.",
         annotations(
             title = "Update project",
             read_only_hint = false,
@@ -805,7 +811,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A build's status and its snapshots that need attention (changed, added, removed, failed), with how many pages changed in each. Unchanged snapshots are only counted unless include_unchanged is set.",
+        description = "A build's status and its snapshots that need attention (changed, added, removed, failed), with how many pages changed in each. Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied).",
         annotations(title = "Get build", read_only_hint = true, open_world_hint = false)
     )]
     async fn get_build(
@@ -854,6 +860,9 @@ impl VisualCi {
         if let Some(base) = build.base_build_id {
             out["base_build"] = json!(builds::Model::find_by_id(&self.ctx.db, base).await.ok().map(|b| b.number));
         }
+        // The visualci.yml the build was sent (null without one), and the CI mode it ran under.
+        out["config"] = json!(build.config);
+        out["ci_mode"] = json!(build.settings(&project).ci_mode());
         out["snapshots"] = json!(items);
         Ok(CallToolResult::structured(out))
     }
@@ -894,6 +903,8 @@ impl VisualCi {
                 "base_lines": text.base_lines, "head_lines": text.head_lines,
                 "json_changes": (text.format == "json").then(|| text.json_changes.iter().map(visualci_core::snapshot_text::PathChange::line).collect::<Vec<_>>()),
                 "json_changes_truncated": text.json_changes_truncated,
+                // The ignore rules applied to both sides, each with where it came from (file, test or project).
+                "ignore_rules": build.settings(&project).applied_rules(&snapshot),
             });
             let mut content = vec![Content::text(serde_json::to_string_pretty(&header).map_err(internal)?)];
             let added = snapshot.state == "added";
@@ -1085,6 +1096,7 @@ impl VisualCi {
             shard_total: args.shard_total.unwrap_or(1),
             subset: args.subset,
             nonce: args.nonce,
+            config: args.config,
         };
         match builds::Model::create(&self.ctx.db, &project, &params).await {
             Ok(build) => Ok(CallToolResult::structured(self.build_json(&project, &build).await?)),
@@ -1148,6 +1160,7 @@ impl VisualCi {
                 engine: f.engine.clone(),
                 format: f.format.clone(),
                 meta: f.meta.clone().unwrap_or(serde_json::Value::Null),
+                ignore: f.ignore.clone(),
             })
             .collect();
         for p in &params {

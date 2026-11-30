@@ -10,7 +10,7 @@ export const docsSections: DocsSection[] = [
     slugs: ['snapshots/jest', 'snapshots/vitest', 'snapshots/insta', 'snapshots/syrupy', 'snapshots/rspec-snapshot'],
   },
   { title: 'Visual tests', slugs: ['screenshots', 'pdfs'] },
-  { title: 'Reference', slugs: ['reference/cli', 'reference/api', 'reference/credits', 'support'] },
+  { title: 'Reference', slugs: ['reference/cli', 'reference/config', 'reference/api', 'reference/credits', 'support'] },
 ]
 
 /** A page's URL: /docs/ for the index, /docs/<slug>/ for the rest. */

@@ -16,7 +16,7 @@ import type { BuildDetail, SnapshotRow, SnapshotState } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
-import { BuildResult, Button, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
+import { BuildResult, Button, CodeBlock, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
 import { fullDate, n, plural, shortSha, timeAgo } from '../lib/format'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
@@ -255,7 +255,15 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
       <span className="meta-item muted" title={fullDate(build.created_at)}>
         {timeAgo(build.created_at)}
       </span>
-      <span className="meta-item muted">{build.ci_mode} mode</span>
+      <span className="meta-item muted">
+        {build.ci_mode} mode{build.config && ', from visualci.yml'}
+      </span>
+      {build.config && (
+        <details className="build-config">
+          <summary>visualci.yml</summary>
+          <CodeBlock code={JSON.stringify(build.config, null, 2)} label="visualci.yml, as sent with this build" />
+        </details>
+      )}
     </div>
   )
 }

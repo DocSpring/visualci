@@ -32,6 +32,8 @@ pub struct Model {
     pub ignore_anti_aliasing: Option<bool>,
     #[sea_orm(column_type = "JsonBinary")]
     pub meta: Json,
+    #[sea_orm(column_type = "JsonBinary")]
+    pub ignore_rules: Json,
     #[sea_orm(column_type = "Text")]
     pub state: String,
     pub base_snapshot_id: Option<i64>,

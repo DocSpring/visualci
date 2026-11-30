@@ -47,6 +47,9 @@ pub struct CreateParams {
     /// Parallel shards that each create the build pass the same nonce (e.g. the CI workflow id) and all get the
     /// same build back.
     pub nonce: Option<String>,
+    /// The repository's `visualci.yml`, as JSON. Its fields override the project's settings for this build.
+    #[serde(default)]
+    pub config: Option<serde_json::Value>,
 }
 
 fn default_mode() -> String {
@@ -124,6 +127,10 @@ impl Model {
         if !(1..=1000).contains(&params.shard_total) {
             return Err(ModelError::Message("shard_total must be 1 to 1000".into()));
         }
+        let config = match &params.config {
+            Some(v) if !v.is_null() => Some(super::build_settings::validate_config(v).map_err(ModelError::Message)?),
+            _ => None,
+        };
         let txn = db.begin().await?;
         // Serialise numbering (and nonce lookups) per project.
         txn.execute_raw(Statement::from_sql_and_values(
@@ -165,6 +172,7 @@ impl Model {
             mode: Set(params.mode.clone()),
             subset: Set(params.subset),
             shard_total: Set(params.shard_total),
+            config: Set(config),
             ..Default::default()
         }
         .insert(&txn)
@@ -190,10 +198,11 @@ impl Model {
                 self.number, self.state
             )));
         }
+        let settings = self.settings(project);
         let mut out = Vec::with_capacity(params.len());
         for p in params {
             p.validate().map_err(ModelError::Message)?;
-            out.push(snapshots::Model::register(db, self, project, renderer_version, p).await?);
+            out.push(snapshots::Model::register(db, self, &settings, renderer_version, p).await?);
         }
         Ok(out)
     }
@@ -265,6 +274,11 @@ impl Model {
             .await?)
     }
 
+    /// The settings this build runs with: its `visualci.yml`, then the project's.
+    pub fn settings<'a>(&self, project: &'a projects::Model) -> super::build_settings::BuildSettings<'a> {
+        super::build_settings::BuildSettings::new(project, self)
+    }
+
     pub fn stats(&self) -> Stats {
         serde_json::from_value(self.stats.clone()).unwrap_or_default()
     }
@@ -301,6 +315,7 @@ impl Model {
             return Ok(self.state == "completed");
         }
         let project = projects::Model::find_by_id(db, self.project_id).await?;
+        let settings = self.settings(&project);
         let mut snapshots = snapshots::Model::for_build(db, self.id).await?;
 
         // Confirm the uploads the build needs: sources of snapshots that have no render.
@@ -325,7 +340,7 @@ impl Model {
                         continue;
                     }
                     let blob = snapshot.source_blob.clone().unwrap_or_default();
-                    let renderer_key = project.renderer_key(snapshot.engine.as_deref(), renderer_version);
+                    let renderer_key = settings.renderer_key(snapshot.engine.as_deref(), renderer_version);
                     let render =
                         renders::Model::find_or_queue(db, &snapshot.source_fingerprint, &renderer_key, &blob).await?;
                     let mut active = snapshot.clone().into_active_model();
@@ -367,7 +382,7 @@ impl Model {
                 continue;
             }
             let key = (snapshot.name.clone(), snapshot.platform.clone());
-            let compared = snapshot.clone().compare(db, store, &project, base_snapshots.get(&key)).await;
+            let compared = snapshot.clone().compare(db, store, &settings, base_snapshots.get(&key)).await;
             if let Err(e) = compared {
                 tracing::warn!(build = self.id, snapshot = snapshot.id, error = %e, "comparing snapshot failed");
                 snapshot.into_active_model().mark_failed(db, &format!("comparison failed: {e}")).await?;
@@ -386,10 +401,12 @@ impl Model {
                     name: Set(name.clone()),
                     platform: Set(platform.clone()),
                     kind: Set(base_snapshot.kind.clone()),
+                    format: Set(base_snapshot.format.clone()),
                     source_fingerprint: Set(base_snapshot.source_fingerprint.clone()),
                     source_blob: Set(base_snapshot.source_blob.clone()),
                     render_id: Set(base_snapshot.render_id),
                     engine: Set(base_snapshot.engine.clone()),
+                    ignore_rules: Set(base_snapshot.ignore_rules.clone()),
                     threshold: Set(base_snapshot.threshold),
                     ignore_anti_aliasing: Set(base_snapshot.ignore_anti_aliasing),
                     meta: Set(base_snapshot.meta.clone()),
@@ -399,7 +416,7 @@ impl Model {
                 }
                 .insert(db)
                 .await?;
-                if let Err(e) = carried.clone().compare(db, store, &project, Some(base_snapshot)).await {
+                if let Err(e) = carried.clone().compare(db, store, &settings, Some(base_snapshot)).await {
                     tracing::warn!(build = self.id, snapshot = carried.id, error = %e, "carrying a snapshot forward failed");
                     carried.into_active_model().mark_failed(db, &format!("comparison failed: {e}")).await?;
                 }

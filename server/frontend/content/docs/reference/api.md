@@ -25,7 +25,7 @@ All requests go to `https://api.visualci.com/api/v1` with `Authorization: Bearer
 }
 ```
 
-`commit` and `branch` are required. `parent_commits` are ancestor commits, nearest first, for finding the baseline. Builds created with the same `nonce` are the same build. The response is a build (below).
+`commit` and `branch` are required. `parent_commits` are ancestor commits, nearest first, for finding the baseline. Builds created with the same `nonce` are the same build. `config` is the repository's [`visualci.yml`](/docs/reference/config/) as JSON: its fields override the project's settings for this build, and a build with an invalid one is refused. The response is a build (below).
 
 ## Add snapshots
 
@@ -49,7 +49,7 @@ All requests go to `https://api.visualci.com/api/v1` with `Authorization: Bearer
 
 - `kind` is `document` (a PDF), `image` or `text`.
 - `fingerprint` is the PDF fingerprint for documents, the pixel fingerprint for images, and the SHA-256 of the text for text. `visualci fingerprint <file>` prints the first two.
-- Optional: `threshold`, `ignore_anti_aliasing`, `engine` (`pdfbox` or `mutool`), `format` (`text`, `json` or `html`; without it the content type decides).
+- Optional: `threshold`, `ignore_anti_aliasing`, `engine` (`pdfbox` or `mutool`), `format` (`text`, `json` or `html`; without it the content type decides), `ignore` (`{"json_paths": [...], "text_patterns": [...]}`, set in the test, for this snapshot only).
 
 The response lists each snapshot with an `upload_url`. PUT the file's bytes there with its `content_type`. `upload_url` is `null` when VisualCI already has the file.
 
@@ -80,7 +80,7 @@ The response lists each snapshot with an `upload_url`. PUT the file's bytes ther
 
 ## Project settings
 
-Each project's settings are on its **Settings** tab, and `get_project` and `update_project` read and change them over MCP:
+Each project's settings are on its **Settings** tab, and `get_project` and `update_project` read and change them over MCP. They're defaults: a build's [`visualci.yml`](/docs/reference/config/) overrides them field by field.
 
 | Setting | Meaning |
 | --- | --- |
@@ -90,5 +90,5 @@ Each project's settings are on its **Settings** tab, and `get_project` and `upda
 | `dpi` | Render resolution for PDFs, 36 to 600. |
 | `threshold` | 0 is exact; above 0, the colour difference below which two pixels count as the same. |
 | `ignore_anti_aliasing` | Skip pixels that look like anti-aliasing. |
-| `ignore_rules` | Values in text snapshots that change on every run: `json_paths` (`$.generated_at`, `$.items[*].id`, `$..request_id`) and `text_patterns` (regular expressions). Matches are replaced with `[ignored]` before comparing. |
+| `ignore_rules` | Values in text snapshots that change on every run: a list of `{snapshots, json_paths, text_patterns}`. `snapshots` is a required glob over snapshot names (`api/invoices/**`, or `**` for every snapshot), `json_paths` are like `$.generated_at`, `$.items[*].id` or `$..request_id`, and `text_patterns` are regular expressions. Matches are replaced with `[ignored]` before comparing. |
 | `github_repo`, `github_installation_id` | The GitHub repository that gets VisualCI's check, and the VisualCI GitHub App's installation. |

@@ -325,7 +325,9 @@ async fn show_build(
     }
     let mut summary = serde_json::to_value(BuildSummary::from(&build)).unwrap_or_default();
     summary["base_build_number"] = serde_json::json!(base_number);
-    summary["ci_mode"] = serde_json::json!(project.ci_mode);
+    let settings = build.settings(&project);
+    summary["ci_mode"] = serde_json::json!(settings.ci_mode());
+    summary["config"] = serde_json::json!(build.config);
     summary["error"] = serde_json::json!(build.error);
     format::json(serde_json::json!({ "build": summary, "snapshots": rows }))
 }
@@ -362,6 +364,7 @@ async fn show_snapshot(
             "format": snapshot.text_format().map(|f| f.as_str()),
             "state": snapshot.state, "review": snapshot.review, "summary": snapshot.summary, "error": snapshot.error,
             "meta": snapshot.meta,
+            "ignore_rules": (snapshot.kind == "text").then(|| build.settings(&project).applied_rules(&snapshot)),
         },
         "pages": detail.pages,
         "moved_lines": detail.moved,
