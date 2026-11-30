@@ -36,7 +36,12 @@ The threshold is the colour difference (0 to 1) below which two pixels count as 
 
 ## Ruby and RSpec
 
-The `visualci` gem queues snapshots during an RSpec run and uploads them with the CLI when the run ends. It isn't published on RubyGems yet.
+The `visualci` gem queues snapshots during an RSpec run and uploads them with the CLI when the run ends. Until it's on RubyGems, install it from the repository:
+
+```ruby
+# Gemfile
+gem 'visualci', github: 'DocSpring/visualci', glob: 'clients/ruby/*.gemspec', group: :test
+```
 
 ```ruby
 # spec_helper.rb
