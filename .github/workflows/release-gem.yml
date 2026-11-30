@@ -29,6 +29,9 @@ jobs:
         run: |
           version=$(ruby -r ./lib/visualci/version -e 'print VisualCI::VERSION')
           test "ruby-v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, gem $version"; exit 1; }
-      - uses: rubygems/configure-rubygems-credentials@v1.0.0
+      - uses: rubygems/configure-rubygems-credentials@v2.2.0
+        with:
+          # The RubyGems.org account that owns the gem (needed for the first push through a pending trusted publisher).
+          owner: "48431"
       - run: gem build visualci.gemspec
       - run: gem push visualci-*.gem
