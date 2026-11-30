@@ -31,11 +31,7 @@ impl Task for OrgAddMember {
             .await
             .map_err(|_| Error::string(&format!("no organization {slug}")))?;
         let user = users::Entity::find()
-            .filter(
-                Condition::any()
-                    .add(users::Column::Email.eq(who))
-                    .add(users::Column::GithubLogin.eq(who)),
-            )
+            .filter(Condition::any().add(users::Column::Email.eq(who)).add(users::Column::GithubLogin.eq(who)))
             .one(&ctx.db)
             .await?
             .ok_or_else(|| Error::string(&format!("no user with the email or GitHub login {who}")))?;
