@@ -8,13 +8,20 @@ import react from '@vitejs/plugin-react'
 //
 // `loadEnv` is Vite's own reader; the empty prefix takes shell variables too.
 // It is used here for the dev server only: nothing is exposed to the client.
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, isSsrBuild }) => {
   const env = loadEnv(mode, '..', '')
   const backend = `http://127.0.0.1:${env.PORT || '5150'}`
 
   return {
     plugins: [react()],
-    build: { outDir: 'dist' },
+    // Two pages: the app (index.html) and the landing page (landing.html), which scripts/prerender.mjs fills with
+    // its server-rendered HTML. The SSR build (`vite build --ssr`) names its own entry.
+    build: isSsrBuild
+      ? {}
+      : {
+          outDir: 'dist',
+          rollupOptions: { input: { main: 'index.html', landing: 'landing.html' } },
+        },
     server: {
       port: Number(env.VITE_PORT || 5173),
       proxy: { '/api': backend, '/auth': backend, '/status': backend },

@@ -10,11 +10,24 @@ export function Mark({ size = 20 }: { size?: number }) {
   )
 }
 
-export function Logo() {
-  return (
-    <Link to="/" className="logo" aria-label="VisualCI home">
+/** `plain`: an ordinary link, for the prerendered landing page, which has no router. */
+export function Logo({ plain = false }: { plain?: boolean }) {
+  const inner = (
+    <>
       <Mark />
       <span>VisualCI</span>
+    </>
+  )
+  if (plain) {
+    return (
+      <a href="/" className="logo" aria-label="VisualCI home">
+        {inner}
+      </a>
+    )
+  }
+  return (
+    <Link to="/" className="logo" aria-label="VisualCI home">
+      {inner}
     </Link>
   )
 }

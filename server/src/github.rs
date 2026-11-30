@@ -116,6 +116,10 @@ pub struct GithubUser {
     pub name: Option<String>,
     pub email: Option<String>,
     pub avatar_url: Option<String>,
+    /// Every verified address on the account, primary first (from `/user/emails`), so a sign-in finds the account
+    /// that was created for any of them.
+    #[serde(skip)]
+    pub verified_emails: Vec<String>,
 }
 
 /// Exchange an OAuth code for the signed-in user.
@@ -154,24 +158,27 @@ pub async fn user_from_code(settings: &GithubSettings, code: &str) -> Result<Git
         .json()
         .await
         .map_err(err)?;
-    if user.email.is_none() {
-        #[derive(Deserialize)]
-        struct Email {
-            email: String,
-            primary: bool,
-            verified: bool,
-        }
-        let emails: Vec<Email> = http()
-            .get(format!("{API}/user/emails"))
-            .bearer_auth(&access_token)
-            .header("accept", "application/vnd.github+json")
-            .send()
-            .await
-            .map_err(err)?
-            .json()
-            .await
-            .unwrap_or_default();
-        user.email = emails.into_iter().find(|e| e.primary && e.verified).map(|e| e.email);
+    #[derive(Deserialize)]
+    struct Email {
+        email: String,
+        primary: bool,
+        verified: bool,
     }
+    let mut emails: Vec<Email> = http()
+        .get(format!("{API}/user/emails"))
+        .bearer_auth(&access_token)
+        .header("accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(err)?
+        .json()
+        .await
+        .unwrap_or_default();
+    emails.retain(|e| e.verified);
+    emails.sort_by_key(|e| !e.primary);
+    if user.email.is_none() {
+        user.email = emails.iter().find(|e| e.primary).map(|e| e.email.clone());
+    }
+    user.verified_emails = emails.into_iter().map(|e| e.email.to_lowercase()).collect();
     Ok(user)
 }

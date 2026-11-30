@@ -76,6 +76,7 @@ impl Hooks for App {
             .add_route(controllers::ui::routes())
             .add_route(controllers::billing::routes())
             .add_route(controllers::status::routes())
+            .add_route(controllers::landing::routes())
     }
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
         queue.register(ProcessBuildWorker::build(ctx)).await?;
@@ -87,6 +88,7 @@ impl Hooks for App {
     #[allow(unused_variables)]
     fn register_tasks(tasks: &mut Tasks) {
         // tasks-inject (do not remove)
+        tasks.register(tasks::org_add_member::OrgAddMember);
         tasks.register(tasks::project_create::ProjectCreate);
         tasks.register(tasks::user_create::UserCreate);
         tasks.register(tasks::user_delete::UserDelete);

@@ -32,7 +32,7 @@ export function BillingPage() {
         <div>
           <h1>Billing</h1>
           <p className="muted">
-            Credits pay for renders, diffs and AI summaries. Unchanged snapshots and hash hits are free.
+            Credits pay for rendered pages and diffs. Unchanged snapshots and files VisualCI has seen before are free.
           </p>
         </div>
       </div>

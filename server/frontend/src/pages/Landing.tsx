@@ -59,7 +59,7 @@ export function Landing() {
     <div className="landing">
       <header className="lp-nav">
         <div className="lp-wrap lp-nav-inner">
-          <Logo />
+          <Logo plain />
           <nav className="lp-links" aria-label="Sections">
             <a href="#pages">Page diffs</a>
             <a href="#review">Review</a>
@@ -284,7 +284,7 @@ export function Landing() {
 
       <footer className="lp-footer">
         <div className="lp-wrap lp-footer-inner">
-          <Logo />
+          <Logo plain />
           <span>Visual regression testing for documents, browsers and apps.</span>
           <nav aria-label="Footer">
             <a href="#pages">Page diffs</a>

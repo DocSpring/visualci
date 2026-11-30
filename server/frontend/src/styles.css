@@ -1533,8 +1533,10 @@ select.input {
   font-size: 0.7em;
 }
 
-.build-actions {
+/* `.page-head > .build-actions`: `.page-head > div` (a grid) would otherwise stack the buttons. */
+.page-head > .build-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 

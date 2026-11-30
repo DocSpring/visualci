@@ -115,8 +115,19 @@ async fn upsert_github_user(ctx: &AppContext, gh: &github::GithubUser) -> Result
         active.avatar_url = Set(gh.avatar_url.clone());
         return Ok(active.update(&ctx.db).await?);
     }
+    // An account created for any of the GitHub account's verified addresses (by an invitation, a task or an email
+    // sign-in) is this person's, not just one for the primary address.
     let email = gh.email.clone().unwrap_or_else(|| format!("{}@users.noreply.github.com", gh.id));
-    if let Some(user) = users::Entity::find().filter(users::Column::Email.eq(&email)).one(&ctx.db).await? {
+    let mut candidates = gh.verified_emails.clone();
+    candidates.push(email.clone());
+    let mut existing = None;
+    for address in &candidates {
+        existing = users::Entity::find().filter(users::Column::Email.eq(address)).one(&ctx.db).await?;
+        if existing.is_some() {
+            break;
+        }
+    }
+    if let Some(user) = existing {
         let mut active = user.into_active_model();
         active.github_id = Set(Some(gh.id));
         active.github_login = Set(Some(gh.login.clone()));
