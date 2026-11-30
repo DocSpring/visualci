@@ -60,7 +60,7 @@ impl Hooks for App {
         let mcp = axum::Router::new()
             .nest_service("/mcp", crate::mcp::service(ctx))
             .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::mcp::auth));
-        Ok(router.merge(mcp))
+        Ok(router.merge(mcp).layer(axum::middleware::from_fn(missing_files_are_not_found)))
     }
 
     async fn initializers(_ctx: &AppContext) -> Result<Vec<Box<dyn Initializer>>> {
@@ -101,4 +101,32 @@ impl Hooks for App {
         db::seed::<users::ActiveModel>(&ctx.db, &base.join("users.yaml").display().to_string()).await?;
         Ok(())
     }
+}
+
+/// The static middleware answers any path it has no file for with the app's `index.html`, so client-side routes like
+/// `/docspring/billing` load. For a path that names a file (`/favicon.ico`, `/logo.png`) that's wrong: crawlers take the
+/// HTML for the file, and Cloudflare caches it by extension for hours. Those get a 404 instead.
+async fn missing_files_are_not_found(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::{http::header, response::IntoResponse};
+    let names_a_file = request
+        .uri()
+        .path()
+        .rsplit('/')
+        .next()
+        .and_then(|last| last.rsplit_once('.'))
+        .is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty() && ext != "html");
+    let response = next.run(request).await;
+    let is_html = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("text/html"));
+    if names_a_file && is_html && response.status().is_success() {
+        return (axum::http::StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")], "Not found\n")
+            .into_response();
+    }
+    response
 }
