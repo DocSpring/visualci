@@ -1,0 +1,34 @@
+# Publish the visualci Ruby gem (clients/ruby) to RubyGems with trusted publishing: RubyGems trusts this workflow in
+# this repository through GitHub's OIDC token, so no API key or one-time code is stored anywhere. Runs for a ruby-v*
+# tag (e.g. ruby-v0.1.0, matching VisualCI::VERSION) or by hand.
+name: Release Ruby gem
+
+on:
+  push:
+    tags: ["ruby-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: clients/ruby
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - name: The tag matches the gem's version
+        if: startsWith(github.ref, 'refs/tags/ruby-v')
+        run: |
+          version=$(ruby -r ./lib/visualci/version -e 'print VisualCI::VERSION')
+          test "ruby-v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, gem $version"; exit 1; }
+      - uses: rubygems/configure-rubygems-credentials@v1.0.0
+      - run: gem build visualci.gemspec
+      - run: gem push visualci-*.gem
