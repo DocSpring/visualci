@@ -17,10 +17,15 @@ use crate::blobstore::BlobStore;
 
 impl ActiveModelBehavior for ActiveModel {}
 
-/// Credits charged per rendered page, per computed diff and per AI summary.
-pub const CREDITS_PER_RENDERED_PAGE: i64 = 1;
-pub const CREDITS_PER_DIFF: i64 = 1;
-pub const CREDITS_PER_SUMMARY: i64 = 5;
+/// Credits, by what each thing costs to run. A snapshot check (the fingerprint lookup for every snapshot a build sends,
+/// changed or not) is the unit: it's what grows with the size of a test suite, so a large suite with settled baselines
+/// still uses a plan's worth. A text diff (JSON, HTML, plain text) is cheap; an image diff (a page or a screenshot)
+/// costs more; drawing a PDF page costs the most.
+pub const CREDITS_PER_SNAPSHOT_CHECK: i64 = 1;
+pub const CREDITS_PER_TEXT_DIFF: i64 = 5;
+pub const CREDITS_PER_IMAGE_DIFF: i64 = 10;
+pub const CREDITS_PER_RENDERED_PAGE: i64 = 20;
+pub const CREDITS_PER_SUMMARY: i64 = 100;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct CreateParams {
@@ -389,6 +394,7 @@ impl Model {
                     ignore_anti_aliasing: Set(base_snapshot.ignore_anti_aliasing),
                     meta: Set(base_snapshot.meta.clone()),
                     state: Set("pending".to_string()),
+                    carried_forward: Set(true),
                     ..Default::default()
                 }
                 .insert(db)
@@ -467,28 +473,34 @@ impl Model {
         Ok(active.update(db).await?)
     }
 
-    /// Charge the organization for the renders and diffs this build caused.
+    /// Charge the organization for this build: every snapshot it sent (carried-forward snapshots weren't sent), the
+    /// text and image diffs it computed, and the PDF pages it drew.
     async fn charge(&self, db: &DatabaseConnection) -> Result<()> {
         let project = projects::Model::find_by_id(db, self.project_id).await?;
         let row = db
             .query_one_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "SELECT \
+                   (SELECT COUNT(*) FROM snapshots WHERE build_id = $1 AND NOT carried_forward AND state <> 'removed')::BIGINT AS checks, \
+                   (SELECT COUNT(*) FROM snapshots WHERE build_id = $1 AND NOT carried_forward AND kind = 'text' AND state = 'changed')::BIGINT AS text_diffs, \
                    (SELECT COALESCE(SUM(jsonb_array_length(r.pages)), 0) FROM renders r \
                      WHERE r.id IN (SELECT render_id FROM snapshots WHERE build_id = $1) AND r.created_at >= $2)::BIGINT AS pages, \
                    (SELECT COUNT(DISTINCT d.id) FROM diffs d JOIN snapshot_pages p ON p.diff_id = d.id \
-                     JOIN snapshots s ON s.id = p.snapshot_id WHERE s.build_id = $1 AND d.created_at >= $2)::BIGINT AS diffs",
+                     JOIN snapshots s ON s.id = p.snapshot_id WHERE s.build_id = $1 AND d.created_at >= $2)::BIGINT AS image_diffs",
                 [self.id.into(), self.created_at.into()],
             ))
             .await?;
-        let (pages, diffs): (i64, i64) = match row {
-            Some(r) => (r.try_get("", "pages")?, r.try_get("", "diffs")?),
-            None => (0, 0),
+        let get = |name: &str| -> i64 { row.as_ref().and_then(|r| r.try_get("", name).ok()).unwrap_or(0) };
+        let usage = Usage {
+            snapshot_checks: get("checks"),
+            text_diffs: get("text_diffs"),
+            image_diffs: get("image_diffs"),
+            rendered_pages: get("pages"),
         };
-        let amount = pages * CREDITS_PER_RENDERED_PAGE + diffs * CREDITS_PER_DIFF;
+        let amount = usage.credits();
         if amount > 0 {
-            let reference = format!("build {}/{} ({pages} pages rendered, {diffs} diffs)", project.slug, self.number);
-            organizations::Model::add_credits(db, project.organization_id, -amount, "render", Some(&reference)).await?;
+            let reference = format!("build {}/{}: {}", project.slug, self.number, usage.describe());
+            organizations::Model::add_credits(db, project.organization_id, -amount, "build", Some(&reference)).await?;
         }
         Ok(())
     }
@@ -562,4 +574,81 @@ fn stats_of(snapshots: &[snapshots::Model]) -> Stats {
         }
     }
     stats
+}
+
+impl Model {
+    /// A build that's ready to process, on an organization whose Free allowance is used up this month, fails with a
+    /// message saying so (the pull request's check shows it) instead of rendering. Returns the build, changed or not.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn stop_if_allowance_used(self, db: &DatabaseConnection) -> Result<Self> {
+        if self.state != "processing" {
+            return Ok(self);
+        }
+        let project = projects::Model::find_by_id(db, self.project_id).await?;
+        let org = organizations::Model::find_by_id(db, project.organization_id).await?;
+        if !org.allowance_used_up(db).await? {
+            return Ok(self);
+        }
+        let plan = org.plan();
+        let mut active = self.into_active_model();
+        active.state = Set("failed".to_string());
+        active.error = Set(Some(format!(
+            "{} has used the {} plan's {} credits for this month, so this build wasn't compared. Upgrade to Team on \
+             the billing page, or wait for the allowance to renew on the 1st.",
+            org.name, plan.name, plan.included_credits
+        )));
+        Ok(active.update(db).await?)
+    }
+}
+
+/// What one build used, before it's priced in credits.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Usage {
+    pub snapshot_checks: i64,
+    pub text_diffs: i64,
+    pub image_diffs: i64,
+    pub rendered_pages: i64,
+}
+
+impl Usage {
+    #[must_use]
+    pub fn credits(&self) -> i64 {
+        self.snapshot_checks * CREDITS_PER_SNAPSHOT_CHECK
+            + self.text_diffs * CREDITS_PER_TEXT_DIFF
+            + self.image_diffs * CREDITS_PER_IMAGE_DIFF
+            + self.rendered_pages * CREDITS_PER_RENDERED_PAGE
+    }
+
+    /// "120 snapshots checked, 2 image diffs, 3 pages drawn", leaving out what's zero.
+    #[must_use]
+    pub fn describe(&self) -> String {
+        let plural = |n: i64, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+        let parts: Vec<String> = [
+            (self.snapshot_checks, "snapshot checked", "snapshots checked"),
+            (self.text_diffs, "text diff", "text diffs"),
+            (self.image_diffs, "image diff", "image diffs"),
+            (self.rendered_pages, "page drawn", "pages drawn"),
+        ]
+        .into_iter()
+        .filter(|(n, _, _)| *n > 0)
+        .map(|(n, one, many)| plural(n, one, many))
+        .collect();
+        parts.join(", ")
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::Usage;
+
+    #[test]
+    fn prices_each_kind_of_work() {
+        let u = Usage { snapshot_checks: 100, text_diffs: 2, image_diffs: 3, rendered_pages: 4 };
+        assert_eq!(u.credits(), 100 + 2 * 5 + 3 * 10 + 4 * 20);
+        assert_eq!(u.describe(), "100 snapshots checked, 2 text diffs, 3 image diffs, 4 pages drawn");
+        let one = Usage { snapshot_checks: 1, ..Usage::default() };
+        assert_eq!(one.describe(), "1 snapshot checked");
+    }
 }

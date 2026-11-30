@@ -10,7 +10,7 @@ Gem::Specification.new do |s|
                   'with the visualci CLI. Rendering, diffing and review happen on the VisualCI server.'
   s.authors = ['DocSpring']
   s.homepage = 'https://visualci.com'
-  s.license = 'MIT'
+  s.license = 'Apache-2.0'
   s.required_ruby_version = '>= 3.1'
   s.files = Dir['lib/**/*.rb'] + ['README.md']
   s.metadata = { 'source_code_uri' => 'https://github.com/DocSpring/visualci', 'rubygems_mfa_required' => 'true' }

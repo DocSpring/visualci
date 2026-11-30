@@ -13,17 +13,11 @@ impl Model {
         Entity::find().filter(organizations::Column::Slug.eq(slug)).one(db).await?.ok_or(ModelError::EntityNotFound)
     }
 
-    /// Create an organization owned by `user_id`, with its starting credits.
+    /// Create an organization owned by `user_id`, on the Free plan.
     ///
     /// # Errors
     /// `EntityAlreadyExists` when the slug is taken.
-    pub async fn create_with_owner(
-        db: &DatabaseConnection,
-        slug: &str,
-        name: &str,
-        user_id: i64,
-        credits: i64,
-    ) -> ModelResult<Self> {
+    pub async fn create_with_owner(db: &DatabaseConnection, slug: &str, name: &str, user_id: i64) -> ModelResult<Self> {
         let txn = db.begin().await?;
         if Entity::find().filter(organizations::Column::Slug.eq(slug)).one(&txn).await?.is_some() {
             return Err(ModelError::EntityAlreadyExists {});
@@ -45,9 +39,6 @@ impl Model {
         .insert(&txn)
         .await?;
         txn.commit().await?;
-        if credits != 0 {
-            Self::add_credits(db, org.id, credits, "grant", Some("signup")).await?;
-        }
         Self::find_by_slug(db, slug).await
     }
 
@@ -131,4 +122,113 @@ pub fn valid_slug(s: &str) -> bool {
         && s.len() <= 60
         && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         && !RESERVED_SLUGS.contains(&s)
+}
+
+/// A plan. Builds use credits (`builds::Usage`): 1 per snapshot checked, 5 per text diff, 10 per image diff and 20 per
+/// PDF page drawn. Free is generous for a small project; a large suite outgrows it from its snapshot checks alone,
+/// even once its baselines have settled.
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub struct Plan {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// US cents per month.
+    pub price_cents: i64,
+    /// Credits included each calendar month (UTC).
+    pub included_credits: i64,
+    /// What credits past the allowance cost, in US cents per 100,000; `None` stops builds instead.
+    pub overage_cents_per_100k: Option<i64>,
+}
+
+pub const FREE: Plan =
+    Plan { id: "free", name: "Free", price_cents: 0, included_credits: 25_000, overage_cents_per_100k: None };
+pub const TEAM: Plan = Plan {
+    id: "team",
+    name: "Team",
+    price_cents: 2_900,
+    included_credits: 1_000_000,
+    overage_cents_per_100k: Some(200),
+};
+pub const PLANS: &[Plan] = &[FREE, TEAM];
+
+/// What each thing costs in credits, for the billing page and the MCP server.
+#[must_use]
+pub fn credit_rates() -> serde_json::Value {
+    use super::builds::{
+        CREDITS_PER_IMAGE_DIFF, CREDITS_PER_RENDERED_PAGE, CREDITS_PER_SNAPSHOT_CHECK, CREDITS_PER_TEXT_DIFF,
+    };
+    serde_json::json!({
+        "snapshot_check": CREDITS_PER_SNAPSHOT_CHECK,
+        "text_diff": CREDITS_PER_TEXT_DIFF,
+        "image_diff": CREDITS_PER_IMAGE_DIFF,
+        "rendered_page": CREDITS_PER_RENDERED_PAGE,
+    })
+}
+
+/// The start of the current calendar month, UTC: when allowances renew.
+#[must_use]
+pub fn month_start() -> chrono::DateTime<chrono::Utc> {
+    use chrono::{Datelike, TimeZone};
+    let now = chrono::Utc::now();
+    chrono::Utc.with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0).single().unwrap_or(now)
+}
+
+impl Model {
+    #[must_use]
+    pub fn plan(&self) -> Plan {
+        if self.plan == TEAM.id { TEAM } else { FREE }
+    }
+
+    /// Credits used since the start of this month.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn credits_this_month(&self, db: &impl ConnectionTrait) -> ModelResult<i64> {
+        let row = db
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT COALESCE(-SUM(amount), 0)::BIGINT AS used FROM credit_transactions \
+                 WHERE organization_id = $1 AND kind IN ('build', 'render') AND created_at >= $2",
+                [self.id.into(), month_start().into()],
+            ))
+            .await?;
+        Ok(match row {
+            Some(r) => r.try_get("", "used")?,
+            None => 0,
+        })
+    }
+
+    /// The plan, this month's credits and what things cost, as the web app and the MCP server show them.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn usage(&self, db: &impl ConnectionTrait) -> ModelResult<serde_json::Value> {
+        let plan = self.plan();
+        let used = self.credits_this_month(db).await?;
+        let renews_at = month_start().checked_add_months(chrono::Months::new(1)).map(|d| d.to_rfc3339());
+        Ok(serde_json::json!({
+            "plan": plan,
+            "credits_this_month": used,
+            "included_credits": plan.included_credits,
+            "rates": credit_rates(),
+            "renews_at": renews_at,
+            "over_allowance": plan.overage_cents_per_100k.is_none() && used >= plan.included_credits,
+        }))
+    }
+
+    /// On the Free plan, whether this month's credits are used up: new builds stop until the month renews.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn allowance_used_up(&self, db: &impl ConnectionTrait) -> ModelResult<bool> {
+        let plan = self.plan();
+        Ok(plan.overage_cents_per_100k.is_none() && self.credits_this_month(db).await? >= plan.included_credits)
+    }
+}
+
+impl Model {
+    /// # Errors
+    /// `EntityNotFound` when there's no such organization.
+    pub async fn find_by_id(db: &impl ConnectionTrait, id: i64) -> ModelResult<Self> {
+        Entity::find_by_id(id).one(db).await?.ok_or(ModelError::EntityNotFound)
+    }
 }

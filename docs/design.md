@@ -236,9 +236,9 @@ review, and scoped agent tokens for MCP.
 - Deploys: GitOps (ArgoCD) from the cluster's infra repo, images on ghcr.
 - Monitoring: health checks on the web and API, a worker heartbeat that checks work is being done (the oldest queued
   job's age, the last completed render), and alerts on queue depth. An agent listens for the alerts and fixes them.
-- Open source: the server and clients in one public repo. Licence to decide: FSL-1.1-Apache-2.0 (Sentry and Convex
-  use it: anyone can self-host, but nobody can sell a competing hosted service; it becomes Apache-2.0 after 2 years),
-  with the clients and the fingerprint library under MIT.
+- Open source: the server and clients in one public repo, all under Apache-2.0 (Nathan, 30 Nov 2026). FSL was the
+  plan, but software like this can be rebuilt in days now, so a licence that forbids competing hosted services
+  protects nothing. The hosted version at visualci.com is what's paid for.
 
 ## Rollout for DocSpring
 
@@ -256,9 +256,8 @@ review, and scoped agent tokens for MCP.
 
 ## Open questions
 
-1. Licence: FSL-1.1-Apache-2.0 for the server, MIT for the clients?
-2. Keep PDFBox at 140 dpi as DocSpring's renderer (the baselines carry over), or move to a higher dpi or pdfium while
+1. Keep PDFBox at 140 dpi as DocSpring's renderer (the baselines carry over), or move to a higher dpi or pdfium while
    re-baselining anyway?
-3. Should `wait` mode (CI blocks until approval) be in the MVP, or come after `review` and `strict`?
+2. Should `wait` mode (CI blocks until approval) be in the MVP, or come after `review` and `strict`?
 4. Repo location: a new `visualci` repo under the DocSpring GitHub org, or a separate org for the products?
 

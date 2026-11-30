@@ -4,10 +4,7 @@
 
 use loco_rs::prelude::*;
 
-use crate::{
-    models::{_entities::users, organizations, project_tokens, projects},
-    settings::Settings,
-};
+use crate::models::{_entities::users, organizations, project_tokens, projects};
 
 pub struct ProjectCreate;
 
@@ -24,7 +21,6 @@ impl Task for ProjectCreate {
         let org_slug = vars.cli_arg("org").map_err(|_| Error::string("org is required"))?;
         let project_slug = vars.cli_arg("project").map_err(|_| Error::string("project is required"))?;
         let email = vars.cli_arg("email").map_err(|_| Error::string("email is required"))?;
-        let settings = Settings::from_context(ctx)?;
 
         let user = match users::Entity::find().filter(users::Column::Email.eq(email)).one(&ctx.db).await? {
             Some(user) => user,
@@ -43,10 +39,7 @@ impl Task for ProjectCreate {
         };
         let org = match organizations::Model::find_by_slug(&ctx.db, org_slug).await {
             Ok(org) => org,
-            Err(_) => {
-                organizations::Model::create_with_owner(&ctx.db, org_slug, org_slug, user.id, settings.signup_credits)
-                    .await?
-            }
+            Err(_) => organizations::Model::create_with_owner(&ctx.db, org_slug, org_slug, user.id).await?,
         };
         let project = match projects::Model::find_by_slugs(&ctx.db, org_slug, project_slug).await {
             Ok(project) => project,

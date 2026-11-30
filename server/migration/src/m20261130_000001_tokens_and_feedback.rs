@@ -2,6 +2,8 @@
 //! the web app. Only their SHA-256 is kept, like project tokens.
 //!
 //! Feedback (Standard Support level 1, standardsupport.dev): one-way reports from agents about VisualCI itself.
+//!
+//! Plans: Free or Team, replacing prepaid credit packs.
 use sea_orm_migration::prelude::*;
 
 pub struct Migration;
@@ -55,6 +57,19 @@ CREATE TABLE feedback (
   UNIQUE (account, idempotency_key)
 );
 CREATE INDEX feedback_account_created ON feedback (account, created_at);
+
+-- Plans instead of prepaid credit packs: Free (an allowance each month) or Team (a monthly subscription).
+ALTER TABLE organizations
+  ADD COLUMN plan TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'team')),
+  ADD COLUMN stripe_subscription_id TEXT;
+CREATE INDEX credit_transactions_org_created ON credit_transactions (organization_id, created_at);
+-- A build's whole charge (snapshot checks, diffs and pages drawn) is one `build` entry.
+ALTER TABLE credit_transactions DROP CONSTRAINT credit_transactions_kind_check,
+  ADD CONSTRAINT credit_transactions_kind_check
+  CHECK (kind IN ('purchase', 'grant', 'build', 'render', 'diff', 'summary', 'refund', 'adjustment'));
+
+-- Snapshots a subset build carried forward from its base (CI didn't submit them), so they aren't charged.
+ALTER TABLE snapshots ADD COLUMN carried_forward BOOLEAN NOT NULL DEFAULT false;
 "#;
 
 #[async_trait::async_trait]
@@ -65,7 +80,18 @@ impl MigrationTrait for Migration {
     }
 
     async fn down(&self, m: &SchemaManager) -> Result<(), DbErr> {
-        m.get_connection().execute_unprepared("DROP TABLE feedback; DROP TABLE user_tokens;").await?;
+        m.get_connection()
+            .execute_unprepared(
+                "ALTER TABLE snapshots DROP COLUMN carried_forward; \
+                 UPDATE credit_transactions SET kind = 'render' WHERE kind = 'build'; \
+                 ALTER TABLE credit_transactions DROP CONSTRAINT credit_transactions_kind_check, \
+                   ADD CONSTRAINT credit_transactions_kind_check \
+                   CHECK (kind IN ('purchase', 'grant', 'render', 'diff', 'summary', 'refund', 'adjustment')); \
+                 DROP INDEX credit_transactions_org_created; \
+                 ALTER TABLE organizations DROP COLUMN plan, DROP COLUMN stripe_subscription_id; \
+                 DROP TABLE feedback; DROP TABLE user_tokens;",
+            )
+            .await?;
         Ok(())
     }
 }

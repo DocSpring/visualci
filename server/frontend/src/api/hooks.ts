@@ -6,7 +6,7 @@ import type {
   BuildSummary,
   Me,
   Org,
-  PacksData,
+  PlansData,
   ProjectData,
   ProjectSettings,
   Providers,
@@ -25,7 +25,7 @@ export const keys = {
   project: (org: string, project: string) => ['project', org, project] as const,
   build: (org: string, project: string, n: number) => ['build', org, project, n] as const,
   snapshot: (org: string, project: string, n: number, id: string) => ['snapshot', org, project, n, id] as const,
-  packs: ['packs'] as const,
+  plans: ['plans'] as const,
   userTokens: ['user-tokens'] as const,
 }
 
@@ -84,8 +84,8 @@ export function useSnapshot(org: string, project: string, n: number, id: string)
   })
 }
 
-export function usePacks() {
-  return useQuery({ queryKey: keys.packs, queryFn: () => get<PacksData>('/api/ui/billing/packs'), staleTime: 300_000 })
+export function usePlans() {
+  return useQuery({ queryKey: keys.plans, queryFn: () => get<PlansData>('/api/ui/billing/plans'), staleTime: 300_000 })
 }
 
 export function useDevLogin() {
@@ -177,9 +177,18 @@ export function usePageAction(org: string, project: string, n: number) {
   )
 }
 
+/** Stripe Checkout for a plan: the browser goes to Stripe and comes back to the billing page. */
 export function useCheckout(org: string) {
   return useMutation({
-    mutationFn: (pack: string) => post<{ url: string }>(`${orgPath(org)}/billing/checkout`, { pack }),
+    mutationFn: (plan: string) => post<{ url: string }>(`${orgPath(org)}/billing/checkout`, { plan }),
+    onSuccess: ({ url }) => window.location.assign(url),
+  })
+}
+
+/** Stripe's customer portal: the card, invoices, cancelling. */
+export function useBillingPortal(org: string) {
+  return useMutation({
+    mutationFn: () => post<{ url: string }>(`${orgPath(org)}/billing/portal`, {}),
     onSuccess: ({ url }) => window.location.assign(url),
   })
 }

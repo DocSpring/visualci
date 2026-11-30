@@ -251,12 +251,15 @@ export function Landing() {
               </p>
             </div>
             <div className="lp-stack">
-              <h2>Pay when something changed</h2>
+              <h2>Priced for the size of your suite</h2>
               <p>
-                VisualCI uses prepaid credits. Renders and diffs use them. Fingerprint matches, unchanged
-                snapshots and API calls are free, so a run where nothing changed costs nothing.
+                Builds use credits: 1 for each snapshot checked, 5 for a text diff, 10 for an image diff and 20 for a
+                PDF page drawn. Pages VisualCI has drawn before are never drawn again.
               </p>
-              <p>Buy credit packs from your organization’s billing page.</p>
+              <p>
+                Free: 25,000 credits a month, plenty for a small project. Team: $29 a month for 1,000,000. Other tools bill
+                every screenshot in every build at a fraction of a cent to several cents each.
+              </p>
             </div>
             <pre className="lp-quote lp-code lp-split-row mono">
               {'claude mcp add --transport http visualci https://visualci.com/mcp --header "Authorization: Bearer $VISUALCI_TOKEN"'}
@@ -269,7 +272,7 @@ export function Landing() {
             <div className="lp-stack">
               <h2>Open source, and you can run it yourself</h2>
               <p>
-                The server, the CLI and the fingerprint library are open source, in one repository. Self-hosting needs
+                The server, the CLI and the fingerprint library are open source under Apache-2.0, in one repository. Self-hosting needs
                 Postgres, an S3-compatible bucket, and a machine for the renderers, which run sandboxed with no network
                 access.
               </p>

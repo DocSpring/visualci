@@ -17,7 +17,7 @@ use axum::{
 use base64::Engine;
 use loco_rs::{
     bgworker::BackgroundWorker,
-    prelude::{AppContext, ColumnTrait, EntityTrait, QueryFilter, QueryOrder},
+    prelude::{AppContext, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect},
 };
 use rmcp::{
     ErrorData, ServerHandler,
@@ -38,7 +38,7 @@ use crate::{
     controllers::api::BuildResponse,
     models::{
         _entities::{credit_transactions, organizations as org_entity, users},
-        builds, feedback, organizations, project_tokens, projects, snapshots, user_tokens,
+        blobs, builds, feedback, organizations, project_tokens, projects, snapshots, user_tokens,
     },
     settings::Settings,
     workers::{
@@ -52,8 +52,8 @@ baselines, page by page. After a CI run: `list_builds`, then `get_build` for the
 `get_snapshot` to look at a changed snapshot's pages (base, head and diff images, the changed regions, and the page's \
 text diff). Fix the code when a change is a regression. Approve with `review` (or `review_page` for one page) only \
 when the person you work for asked for the change. You can also run a comparison yourself (`create_build`, \
-`upload_snapshots`, `finalize_build`), manage organizations, projects, settings and tokens, and read credit balances. \
-Buying credits is left to a person. Projects are named `org/project`; with a project token you can leave `project` out. \
+`upload_snapshots`, `finalize_build`), manage organizations, projects, settings and tokens, and read each organization's plan and usage. \
+Choosing a plan and paying are left to a person. Projects are named `org/project`; with a project token you can leave `project` out. \
 When something about VisualCI got in your way (a confusing error, a missing feature, a bug you worked around), send it \
 with support_send, action feedback.";
 
@@ -538,7 +538,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "The organizations this token can reach, with each one's projects, the caller's role and its credit balance.",
+        description = "The organizations this token can reach, with each one's projects, the caller's role, and its plan and credits used this month.",
         annotations(title = "List organizations", read_only_hint = true, open_world_hint = false)
     )]
     async fn list_organizations(
@@ -568,13 +568,16 @@ impl VisualCi {
                 Some(id) => org.role_of(&self.ctx.db, id).await.map_err(internal)?,
                 None => Some("project".into()),
             };
-            list.push(json!({ "slug": org.slug, "name": org.name, "role": role, "credits_balance": org.credits_balance, "projects": projects }));
+            let usage = org.usage(&self.ctx.db).await.map_err(internal)?;
+            list.push(
+                json!({ "slug": org.slug, "name": org.name, "role": role, "usage": usage, "projects": projects }),
+            );
         }
         Ok(CallToolResult::structured(json!({ "organizations": list })))
     }
 
     #[tool(
-        description = "An organization: its projects (with each one's latest build), its credit balance and its last 50 credit transactions. Buying credits is left to a person in the web app.",
+        description = "An organization: its projects (with each one's latest build), its plan, the credits used this month with what each thing costs (a snapshot check, a text diff, an image diff, a PDF page drawn) and its last 50 builds' usage. Choosing a plan and paying are left to a person in the web app.",
         annotations(title = "Get organization", read_only_hint = true, open_world_hint = false)
     )]
     async fn get_organization(
@@ -592,25 +595,27 @@ impl VisualCi {
             };
             list.push(json!({ "project": format!("{}/{}", org.slug, p.slug), "name": p.name, "last_build": last }));
         }
-        let transactions: Vec<serde_json::Value> = credit_transactions::Entity::find()
+        let usage = org.usage(&self.ctx.db).await.map_err(internal)?;
+        let history: Vec<serde_json::Value> = credit_transactions::Entity::find()
             .filter(credit_transactions::Column::OrganizationId.eq(org.id))
+            .filter(credit_transactions::Column::Kind.is_in(["build", "render"]))
             .order_by_desc(credit_transactions::Column::Id)
+            .limit(50)
             .all(&self.ctx.db)
             .await
             .map_err(internal)?
             .into_iter()
-            .take(50)
-            .map(|t| json!({ "amount": t.amount, "balance_after": t.balance_after, "kind": t.kind, "reference": t.reference, "created_at": t.created_at.to_rfc3339() }))
+            .map(|t| json!({ "credits": -t.amount, "kind": t.kind, "reference": t.reference, "created_at": t.created_at.to_rfc3339() }))
             .collect();
         let url = format!("{}/{}/billing", self.settings()?.public_url, org.slug);
         Ok(CallToolResult::structured(json!({
-            "slug": org.slug, "name": org.name, "role": role, "credits_balance": org.credits_balance,
-            "billing_url": url, "projects": list, "transactions": transactions,
+            "slug": org.slug, "name": org.name, "role": role, "usage": usage,
+            "billing_url": url, "projects": list, "usage_history": history,
         })))
     }
 
     #[tool(
-        description = "Create an organization owned by you (personal access tokens only). It starts with the sign-up credits.",
+        description = "Create an organization owned by you (personal access tokens only), on the Free plan.",
         annotations(
             title = "Create organization",
             read_only_hint = false,
@@ -631,13 +636,10 @@ impl VisualCi {
                 "slugs use lowercase letters, digits and dashes, and can't be a reserved word such as account or api",
             ));
         }
-        let credits = self.settings()?.signup_credits;
-        match organizations::Model::create_with_owner(&self.ctx.db, &args.slug, args.name.trim(), user_id, credits)
-            .await
-        {
-            Ok(org) => Ok(CallToolResult::structured(
-                json!({ "slug": org.slug, "name": org.name, "credits_balance": org.credits_balance }),
-            )),
+        match organizations::Model::create_with_owner(&self.ctx.db, &args.slug, args.name.trim(), user_id).await {
+            Ok(org) => {
+                Ok(CallToolResult::structured(json!({ "slug": org.slug, "name": org.name, "plan": org.plan().name })))
+            }
             Err(loco_rs::model::ModelError::EntityAlreadyExists) => {
                 Ok(tool_error(format!("the slug {} is taken", args.slug)))
             }
@@ -1110,7 +1112,7 @@ impl VisualCi {
         for (r, (bytes, _, _, content_type)) in registrations.into_iter().zip(decoded) {
             let stored = r.needs_upload;
             if stored {
-                store.put(bytes, content_type).await.map_err(internal)?;
+                blobs::Model::store(&self.ctx.db, &store, bytes, content_type).await.map_err(internal)?;
             }
             out.push(json!({ "name": r.snapshot.name, "platform": r.snapshot.platform, "stored": stored }));
         }
@@ -1140,10 +1142,14 @@ impl VisualCi {
             Ok(b) => b,
             Err(e) => return Ok(tool_error(e.to_string())),
         };
+        let build =
+            if was_receiving { build.stop_if_allowance_used(&self.ctx.db).await.map_err(internal)? } else { build };
         if was_receiving && build.state == "processing" {
             ProcessBuildWorker::perform_later(&self.ctx, ProcessBuildWorkerArgs { build_id: build.id })
                 .await
                 .map_err(internal)?;
+        } else if was_receiving && build.state == "failed" {
+            self.check_later(&build).await?;
         }
         Ok(CallToolResult::structured(self.build_json(&project, &build).await?))
     }

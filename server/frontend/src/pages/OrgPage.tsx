@@ -29,9 +29,12 @@ export function OrgPage() {
             <span className="mono">{o.slug}</span> · your role: {o.role}
           </p>
         </div>
-        <Link to="/$org/billing" params={{ org }} className="balance-chip" title="Billing and credit history">
-          <span className="muted">Credits</span>
-          <span className="mono balance-chip-num">{n(o.credits_balance)}</span>
+        <Link to="/$org/billing" params={{ org }} className="balance-chip" title="Plan, usage and billing">
+          <span className="muted">{o.usage.plan.name}</span>
+          <span className="mono balance-chip-num">
+            {n(o.usage.credits_this_month)} / {n(o.usage.included_credits)}
+          </span>
+          <span className="muted">credits this month</span>
         </Link>
       </div>
 
@@ -93,9 +96,9 @@ export function OrgPage() {
                 {o.projects.map((p) => {
                   const b = p.last_build
                   return (
-                    <tr key={p.slug} className="clickable">
+                    <tr key={p.slug} className="row-clickable">
                       <td>
-                        <Link to="/$org/$project" params={{ org, project: p.slug }} className="cell-link">
+                        <Link to="/$org/$project" params={{ org, project: p.slug }} className="cell-link row-cover">
                           <strong>{p.name}</strong>
                           {p.name !== p.slug && <span className="mono muted"> {p.slug}</span>}
                         </Link>

@@ -1,5 +1,9 @@
-//! Credits: prepaid packs bought through Stripe Checkout. One credit is one rendered page or one diff; AI summaries
-//! cost a few. Hash hits, unchanged snapshots and API calls are free.
+//! Plans: Free (an allowance of renders each month, then builds stop until the month renews) and Team (a monthly
+//! subscription through Stripe Checkout, with a larger allowance). A render is a PDF page VisualCI draws or a diff it
+//! computes; pages and files it has seen before, unchanged snapshots and API calls are free.
+//!
+//! Renders past Team's allowance are recorded but not yet billed: that needs Stripe usage reporting and a spending
+//! cap, which come with the first customer who gets near 100,000 renders a month.
 
 use hmac::{Hmac, Mac};
 use loco_rs::prelude::*;
@@ -8,29 +12,48 @@ use sha2::Sha256;
 
 use super::session::CurrentUser;
 use crate::{
-    models::{_entities::credit_transactions, organizations},
-    settings::Settings,
+    models::organizations::{self, PLANS, TEAM},
+    settings::{Settings, StripeSettings},
 };
 
-/// (id, credits, price in US cents). Placeholder prices until render costs on the cluster are measured.
-pub const PACKS: &[(&str, i64, i64)] =
-    &[("small", 10_000, 1_000), ("medium", 100_000, 8_000), ("large", 1_000_000, 60_000)];
-
 #[debug_handler]
-async fn packs(CurrentUser(_user): CurrentUser, State(ctx): State<AppContext>) -> Result<Response> {
+async fn plans(State(ctx): State<AppContext>) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
-    let list: Vec<serde_json::Value> = PACKS
-        .iter()
-        .map(|(id, credits, cents)| serde_json::json!({ "id": id, "credits": credits, "price_cents": cents }))
-        .collect();
-    format::json(serde_json::json!({ "packs": list, "stripe_enabled": settings.stripe.is_some() }))
+    format::json(serde_json::json!({ "plans": PLANS, "stripe_enabled": settings.stripe.is_some() }))
+}
+
+/// The organization, if the user is one of its owners or admins (they choose the plan and pay).
+async fn billing_org(ctx: &AppContext, user_id: i64, slug: &str) -> Result<organizations::Model> {
+    let org = organizations::Model::find_by_slug(&ctx.db, slug).await.map_err(|_| Error::NotFound)?;
+    match org.role_of(&ctx.db, user_id).await?.as_deref() {
+        Some("owner" | "admin") => Ok(org),
+        Some(_) => Err(Error::Unauthorized("only owners and admins can change the plan".into())),
+        None => Err(Error::NotFound),
+    }
+}
+
+async fn stripe_post(stripe: &StripeSettings, path: &str, form: &[(&str, String)]) -> Result<serde_json::Value> {
+    let response = reqwest::Client::new()
+        .post(format!("https://api.stripe.com/v1/{path}"))
+        .basic_auth(&stripe.secret_key, Some(""))
+        .form(form)
+        .send()
+        .await
+        .map_err(|e| Error::string(&format!("Stripe: {e}")))?;
+    let status = response.status();
+    let body: serde_json::Value = response.json().await.map_err(|e| Error::string(&format!("Stripe: {e}")))?;
+    if !status.is_success() {
+        return Err(Error::string(&format!("Stripe: HTTP {status}: {}", body["error"]["message"])));
+    }
+    Ok(body)
 }
 
 #[derive(Deserialize)]
 struct CheckoutParams {
-    pack: String,
+    plan: String,
 }
 
+/// Stripe Checkout for the Team subscription, priced inline (no Stripe product to set up first).
 #[debug_handler]
 async fn checkout(
     CurrentUser(user): CurrentUser,
@@ -40,46 +63,80 @@ async fn checkout(
 ) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
     let Some(stripe) = settings.stripe.as_ref() else {
-        return bad_request("billing isn't configured");
+        return bad_request("payments aren't set up yet");
     };
-    let org = organizations::Model::find_by_slug(&ctx.db, &org).await.map_err(|_| Error::NotFound)?;
-    if org.role_of(&ctx.db, user.id).await?.is_none() {
-        return not_found();
+    if p.plan != TEAM.id {
+        return bad_request("the only plan to subscribe to is team");
     }
-    let Some((id, credits, cents)) = PACKS.iter().find(|(id, _, _)| *id == p.pack) else {
-        return bad_request("unknown pack");
-    };
+    let org = billing_org(&ctx, user.id, &org).await?;
+    if org.plan == TEAM.id {
+        return bad_request("this organization is already on Team");
+    }
     let base = format!("{}/{}/billing", settings.public_url, org.slug);
-    let form = [
-        ("mode", "payment".to_string()),
-        ("success_url", format!("{base}?purchase=success")),
-        ("cancel_url", format!("{base}?purchase=cancelled")),
+    let mut form = vec![
+        ("mode", "subscription".to_string()),
+        ("success_url", format!("{base}?checkout=success")),
+        ("cancel_url", format!("{base}?checkout=cancelled")),
         ("client_reference_id", org.id.to_string()),
-        ("customer_email", user.email.clone()),
         ("line_items[0][quantity]", "1".to_string()),
         ("line_items[0][price_data][currency]", "usd".to_string()),
-        ("line_items[0][price_data][unit_amount]", cents.to_string()),
-        ("line_items[0][price_data][product_data][name]", format!("VisualCI credits ({credits})")),
+        ("line_items[0][price_data][unit_amount]", TEAM.price_cents.to_string()),
+        ("line_items[0][price_data][recurring][interval]", "month".to_string()),
+        ("line_items[0][price_data][product_data][name]", "VisualCI Team".to_string()),
         ("metadata[organization_id]", org.id.to_string()),
-        ("metadata[credits]", credits.to_string()),
-        ("metadata[pack]", (*id).to_string()),
+        ("subscription_data[metadata][organization_id]", org.id.to_string()),
     ];
-    let response = reqwest::Client::new()
-        .post("https://api.stripe.com/v1/checkout/sessions")
-        .basic_auth(&stripe.secret_key, Some(""))
-        .form(&form)
-        .send()
-        .await
-        .map_err(|e| Error::string(&format!("Stripe: {e}")))?;
-    let status = response.status();
-    let body: serde_json::Value = response.json().await.map_err(|e| Error::string(&format!("Stripe: {e}")))?;
-    if !status.is_success() {
-        return Err(Error::string(&format!("Stripe: HTTP {status}: {}", body["error"]["message"])));
+    match &org.stripe_customer_id {
+        Some(customer) => form.push(("customer", customer.clone())),
+        None => form.push(("customer_email", user.email.clone())),
     }
+    let body = stripe_post(stripe, "checkout/sessions", &form).await?;
     format::json(serde_json::json!({ "url": body["url"] }))
 }
 
-/// Stripe's webhook: adds credits when a Checkout session is paid. Idempotent per session.
+/// Stripe's customer portal: change the card, see invoices, cancel.
+#[debug_handler]
+async fn portal(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(org): Path<String>,
+) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    let Some(stripe) = settings.stripe.as_ref() else {
+        return bad_request("payments aren't set up yet");
+    };
+    let org = billing_org(&ctx, user.id, &org).await?;
+    let Some(customer) = org.stripe_customer_id.clone() else {
+        return bad_request("this organization has no subscription");
+    };
+    let form = [("customer", customer), ("return_url", format!("{}/{}/billing", settings.public_url, org.slug))];
+    let body = stripe_post(stripe, "billing_portal/sessions", &form).await?;
+    format::json(serde_json::json!({ "url": body["url"] }))
+}
+
+async fn set_plan(
+    ctx: &AppContext,
+    org_id: i64,
+    plan: &str,
+    customer: Option<String>,
+    subscription: Option<String>,
+) -> Result<()> {
+    let Some(org) = organizations::Entity::find_by_id(org_id).one(&ctx.db).await? else {
+        return Ok(());
+    };
+    let mut a = org.into_active_model();
+    a.plan = Set(plan.to_string());
+    if customer.is_some() {
+        a.stripe_customer_id = Set(customer);
+    }
+    a.stripe_subscription_id = Set(subscription);
+    a.update(&ctx.db).await?;
+    tracing::info!(org_id, plan, "plan changed");
+    Ok(())
+}
+
+/// Stripe's webhook: a paid Checkout session moves the organization to Team; a subscription that ends moves it back
+/// to Free. Repeated events change nothing more.
 #[debug_handler]
 async fn webhook(
     State(ctx): State<AppContext>,
@@ -95,27 +152,26 @@ async fn webhook(
         return unauthorized("bad signature");
     }
     let event: serde_json::Value = serde_json::from_slice(&body).map_err(|e| Error::BadRequest(e.to_string()))?;
-    if event["type"] != "checkout.session.completed" {
-        return format::json(serde_json::json!({ "ignored": true }));
-    }
-    let session = &event["data"]["object"];
-    if session["payment_status"] != "paid" {
-        return format::json(serde_json::json!({ "ignored": "unpaid" }));
-    }
-    let session_id = session["id"].as_str().unwrap_or_default().to_string();
-    let org_id: i64 = session["metadata"]["organization_id"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0);
-    let credits: i64 = session["metadata"]["credits"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0);
-    if session_id.is_empty() || org_id == 0 || credits <= 0 {
-        return bad_request("session without VisualCI metadata");
-    }
-    let reference = format!("stripe {session_id}");
-    let seen = credit_transactions::Entity::find()
-        .filter(credit_transactions::Column::Reference.eq(&reference))
-        .one(&ctx.db)
-        .await?
-        .is_some();
-    if !seen {
-        organizations::Model::add_credits(&ctx.db, org_id, credits, "purchase", Some(&reference)).await?;
+    let object = &event["data"]["object"];
+    let org_id = |o: &serde_json::Value| -> i64 {
+        o["metadata"]["organization_id"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0)
+    };
+    let text = |v: &serde_json::Value| v.as_str().map(str::to_string);
+    match event["type"].as_str().unwrap_or_default() {
+        "checkout.session.completed" if object["mode"] == "subscription" => {
+            let id = org_id(object);
+            if id == 0 {
+                return bad_request("session without VisualCI metadata");
+            }
+            set_plan(&ctx, id, TEAM.id, text(&object["customer"]), text(&object["subscription"])).await?;
+        }
+        "customer.subscription.deleted" => {
+            let id = org_id(object);
+            if id != 0 {
+                set_plan(&ctx, id, organizations::FREE.id, None, None).await?;
+            }
+        }
+        _ => return format::json(serde_json::json!({ "ignored": true })),
     }
     format::json(serde_json::json!({ "ok": true }))
 }
@@ -146,8 +202,9 @@ fn verify_signature(secret: &str, header: &str, payload: &[u8], now: i64) -> boo
 
 pub fn routes() -> Routes {
     Routes::new()
-        .add("/api/ui/billing/packs", get(packs))
+        .add("/api/ui/billing/plans", get(plans))
         .add("/api/ui/orgs/{org}/billing/checkout", post(checkout))
+        .add("/api/ui/orgs/{org}/billing/portal", post(portal))
         .add("/webhooks/stripe", post(webhook))
 }
 

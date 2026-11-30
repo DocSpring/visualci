@@ -2,7 +2,7 @@
 name = "visualci_server"
 version.workspace = true
 edition = "2024"
-license = "FSL-1.1-ALv2"
+license.workspace = true
 publish = false
 default-run = "visualci-server"
 

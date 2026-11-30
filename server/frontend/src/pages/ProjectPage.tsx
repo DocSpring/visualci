@@ -76,7 +76,7 @@ function setupSnippet(token?: string) {
 
 function BuildRef({ org, project, b }: { org: string; project: string; b: BuildSummary }) {
   return (
-    <Link to="/$org/$project/builds/$number" params={{ org, project, number: b.number }} className="cell-link build-ref">
+    <Link to="/$org/$project/builds/$number" params={{ org, project, number: b.number }} className="cell-link build-ref row-cover">
       <span className="mono build-num">#{b.number}</span>
       {b.name !== 'default' && <span className="mono muted">{b.name}</span>}
     </Link>
@@ -108,7 +108,7 @@ function Builds({ org, project, data }: { org: string; project: string; data: Pr
         </thead>
         <tbody>
           {data.builds.map((b) => (
-            <tr key={b.number}>
+            <tr key={b.number} className="row-clickable">
               <td>
                 <BuildRef org={org} project={project} b={b} />
               </td>

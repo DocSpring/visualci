@@ -10,7 +10,6 @@ use crate::{
         _entities::{credit_transactions, organizations as org_entity, snapshot_pages},
         builds, organizations, project_tokens, projects, snapshots, user_tokens,
     },
-    settings::Settings,
     workers::github_check::{GithubCheckWorker, GithubCheckWorkerArgs},
 };
 
@@ -50,7 +49,7 @@ struct OrgSummary {
     slug: String,
     name: String,
     role: String,
-    credits_balance: i64,
+    usage: serde_json::Value,
 }
 
 #[debug_handler]
@@ -58,7 +57,8 @@ async fn me(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Re
     let mut orgs = Vec::new();
     for org in organizations::Model::for_user(&ctx.db, user.id).await? {
         let role = org.role_of(&ctx.db, user.id).await?.unwrap_or_default();
-        orgs.push(OrgSummary { slug: org.slug, name: org.name, role, credits_balance: org.credits_balance });
+        let usage = org.usage(&ctx.db).await?;
+        orgs.push(OrgSummary { slug: org.slug, name: org.name, role, usage });
     }
     format::json(serde_json::json!({
         "user": { "name": user.name, "email": user.email, "github_login": user.github_login, "avatar_url": user.avatar_url },
@@ -83,11 +83,8 @@ async fn create_org(
             "slugs use lowercase letters, digits and dashes, and can't be a reserved word such as account or api",
         );
     }
-    let settings = Settings::from_context(&ctx)?;
     let org =
-        organizations::Model::create_with_owner(&ctx.db, &p.slug, p.name.trim(), user.id, settings.signup_credits)
-            .await
-            .map_err(model_error)?;
+        organizations::Model::create_with_owner(&ctx.db, &p.slug, p.name.trim(), user.id).await.map_err(model_error)?;
     format::json(serde_json::json!({ "slug": org.slug }))
 }
 
@@ -147,16 +144,19 @@ async fn show_org(
     }
     let transactions: Vec<serde_json::Value> = credit_transactions::Entity::find()
         .filter(credit_transactions::Column::OrganizationId.eq(org.id))
+        .filter(credit_transactions::Column::Kind.is_in(["build", "render"]))
         .order_by_desc(credit_transactions::Column::Id)
         .limit(50)
         .all(&ctx.db)
         .await?
         .into_iter()
-        .map(|t| serde_json::json!({ "amount": t.amount, "balance_after": t.balance_after, "kind": t.kind, "reference": t.reference, "created_at": t.created_at.to_rfc3339() }))
+        .map(|t| serde_json::json!({ "credits": -t.amount, "kind": t.kind, "reference": t.reference, "created_at": t.created_at.to_rfc3339() }))
         .collect();
+    let usage = org.usage(&ctx.db).await?;
     format::json(serde_json::json!({
-        "slug": org.slug, "name": org.name, "role": role, "credits_balance": org.credits_balance,
-        "projects": list, "transactions": transactions,
+        "slug": org.slug, "name": org.name, "role": role, "usage": usage,
+        "subscribed": org.stripe_subscription_id.is_some(),
+        "projects": list, "history": transactions,
     }))
 }
 

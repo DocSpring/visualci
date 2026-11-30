@@ -28,7 +28,7 @@ async fn fixture(ctx: &loco_rs::prelude::AppContext) -> Fixture {
     .await
     .unwrap();
     let slug = format!("org-{}", &Uuid::new_v4().to_string()[..8]);
-    let org = organizations::Model::create_with_owner(&ctx.db, &slug, "Org", user.id, 100).await.unwrap();
+    let org = organizations::Model::create_with_owner(&ctx.db, &slug, "Org", user.id).await.unwrap();
     let project = projects::Model::create(&ctx.db, org.id, "pdfs", "PDFs").await.unwrap();
     let other = projects::Model::create(&ctx.db, org.id, "shots", "Screenshots").await.unwrap();
     Fixture {
@@ -97,7 +97,9 @@ async fn a_personal_token_manages_organizations_projects_and_tokens() {
 
         let (err, org) = call(&request, t, "get_organization", serde_json::json!({ "org": f.org })).await;
         assert!(!err, "{org}");
-        assert_eq!(org["credits_balance"], 100);
+        assert_eq!(org["usage"]["plan"]["id"], "free");
+        assert_eq!(org["usage"]["included_credits"], 25000);
+        assert_eq!(org["usage"]["credits_this_month"], 0);
 
         let new_org = format!("{}-b", f.org);
         let (err, _) = call(&request, t, "create_organization", serde_json::json!({ "slug": new_org, "name": "B" })).await;
@@ -173,7 +175,17 @@ async fn runs_a_build_from_uploaded_files() {
             call(&request, t, "create_build", serde_json::json!({ "commit": "abc", "branch": "main" })).await;
         assert!(!err, "{build}");
         assert_eq!(build["state"], "receiving");
-        let content = base64::engine::general_purpose::STANDARD.encode("hello\nworld\n");
+        // Stored already, so the test needs no blob store (CI has none): registration finds it and stores nothing.
+        let text = "hello\nworld\n";
+        {
+            use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
+            let sha = visualci_core::sha256_hex(text.as_bytes());
+            let blob = visualci_server::models::blobs::Model::register(&ctx.db, &sha, 12, "text/plain").await.unwrap();
+            let mut active = blob.into_active_model();
+            active.uploaded_at = Set(Some(chrono::Utc::now().into()));
+            active.update(&ctx.db).await.unwrap();
+        }
+        let content = base64::engine::general_purpose::STANDARD.encode(text);
         let (err, up) = call(
             &request,
             t,
@@ -183,6 +195,7 @@ async fn runs_a_build_from_uploaded_files() {
         .await;
         assert!(!err, "{up}");
         assert_eq!(up["snapshots"][0]["name"], "greeting");
+        assert_eq!(up["snapshots"][0]["stored"], false);
         let (err, bad) = call(
             &request,
             t,
@@ -194,6 +207,14 @@ async fn runs_a_build_from_uploaded_files() {
         let (err, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "1" })).await;
         assert!(!err, "{done}");
         assert_ne!(done["state"], "receiving");
+
+        // One text snapshot was sent and nothing was drawn or diffed: one snapshot check, one credit.
+        let (_, build) = call(&request, t, "get_build", serde_json::json!({ "build": "1" })).await;
+        if build["state"] == "completed" {
+            let (_, org) = call(&request, t, "get_organization", serde_json::json!({ "org": f.org })).await;
+            assert_eq!(org["usage"]["credits_this_month"], 1, "{org}");
+            assert_eq!(org["usage_history"][0]["credits"], 1, "{org}");
+        }
     })
     .await;
 }
@@ -247,6 +268,37 @@ async fn takes_feedback_and_says_what_a_bad_report_is_missing() {
             .json(&serde_json::json!({ "title": "x" }))
             .await;
         assert_eq!(response.status_code(), 400);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn a_free_organization_over_its_allowance_gets_a_failed_build_that_says_why() {
+    request::<App, _, _>(|request, ctx| async move {
+        use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, Set};
+        let f = fixture(&ctx).await;
+        let org = organizations::Model::find_by_slug(&ctx.db, &f.org).await.unwrap();
+        organizations::Model::add_credits(&ctx.db, org.id, -25_000, "build", Some("earlier builds")).await.unwrap();
+        let t = &f.project_token;
+        call(&request, t, "create_build", serde_json::json!({ "commit": "abc", "branch": "main" })).await;
+        let (err, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "1" })).await;
+        assert!(!err, "{done}");
+        assert_eq!(done["state"], "failed");
+        assert!(done["error"].as_str().unwrap().contains("25000 credits for this month"), "{done}");
+
+        // On Team the same usage is fine.
+        let mut team =
+            organizations::Entity::find_by_id(org.id).one(&ctx.db).await.unwrap().unwrap().into_active_model();
+        team.plan = Set("team".to_string());
+        team.update(&ctx.db).await.unwrap();
+        call(&request, t, "create_build", serde_json::json!({ "commit": "def", "branch": "main" })).await;
+        let (_, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "2" })).await;
+        assert_ne!(done["state"], "failed", "{done}");
+
+        let plans: serde_json::Value = request.get("/api/ui/billing/plans").await.json();
+        assert_eq!(plans["plans"][0]["included_credits"], 25000);
+        assert_eq!(plans["plans"][1]["price_cents"], 2900);
     })
     .await;
 }

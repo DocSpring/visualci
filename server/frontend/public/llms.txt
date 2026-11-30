@@ -10,12 +10,12 @@
   - or a project token (`vci_...`, on a project's Tokens tab): that one project.
 - Claude Code: `claude mcp add --transport http visualci https://visualci.com/mcp --header "Authorization: Bearer vcu_..."`
 
-The tools cover everything the web app and the CI API do, except buying credits (a person does that in the web app):
+The tools cover everything the web app and the CI API do, except choosing a plan and paying (a person does that in the web app):
 
 - Builds: `list_builds`, `get_build`, `get_snapshot` (base, head and diff images of each changed page, the changed regions and the page's text diff), `snapshot_history`
 - Reviews: `review` (approve or reject a build or some of its snapshots), `review_page` (accept one page as a variant, or ignore one change)
 - Running a comparison: `create_build`, `upload_snapshots` (PDFs, PNG/JPEG/WebP images or text, base64), `finalize_build`
-- Organizations and projects: `whoami`, `list_organizations`, `get_organization` (projects, credit balance and history), `create_organization`, `create_project`, `get_project`, `update_project`, `create_project_token`, `delete_project_token`
+- Organizations and projects: `whoami`, `list_organizations`, `get_organization` (projects, plan and renders used this month), `create_organization`, `create_project`, `get_project`, `update_project`, `create_project_token`, `delete_project_token`
 
 ## Support for agents (Standard Support, level 1)
 

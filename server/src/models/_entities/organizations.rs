@@ -17,6 +17,10 @@ pub struct Model {
     pub credits_balance: i64,
     #[sea_orm(column_type = "Text", nullable)]
     pub stripe_customer_id: Option<String>,
+    #[sea_orm(column_type = "Text")]
+    pub plan: String,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub stripe_subscription_id: Option<String>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

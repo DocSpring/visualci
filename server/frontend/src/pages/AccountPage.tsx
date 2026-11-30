@@ -40,7 +40,7 @@ export function AccountPage() {
           <p className="muted">
             A personal token lets a coding agent or a script do anything you can do here, in every organization you
             belong to: look at builds and diffs, approve or reject changes, run comparisons, and manage projects,
-            settings and project tokens. Buying credits stays with you.
+            settings and project tokens. Choosing a plan and paying stay with you.
           </p>
           <form
             className="input-row"

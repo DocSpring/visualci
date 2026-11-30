@@ -4,7 +4,6 @@ import { CaretRightIcon, PlusIcon } from '@phosphor-icons/react'
 import { useCreateOrg, useMe } from '../api/hooks'
 import { CreateForm } from '../components/CreateForm'
 import { Button } from '../components/ui'
-import { n } from '../lib/format'
 
 export function OrgsPage() {
   const me = useMe().data!
@@ -41,7 +40,7 @@ export function OrgsPage() {
                   <span className="mono muted">{o.slug}</span>
                 </span>
                 <span className="muted">{o.role}</span>
-                <span className="mono">{n(o.credits_balance)} credits</span>
+                <span className="muted">{o.usage.plan.name}</span>
                 <CaretRightIcon size={16} className="row-caret" aria-hidden />
               </Link>
             </li>

@@ -127,7 +127,6 @@ settings:
   renderer_token: "<%= get_env(name="RENDERER_TOKEN") %>"
   # Baked into both images from docker/renderer.version, so the server and the renderers always agree.
   renderer_version: "<%= get_env(name="RENDERER_VERSION") %>"
-  signup_credits: <%= get_env(name="SIGNUP_CREDITS", default="10000") %>
   dev_login: false
   storage:
     endpoint: <%= get_env(name="S3_ENDPOINT") %>

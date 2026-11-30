@@ -9,7 +9,10 @@ use crate::{
     blobstore::BlobStore,
     models::{builds, feedback, project_tokens, projects, snapshots, user_tokens},
     settings::Settings,
-    workers::process_build::{ProcessBuildWorker, ProcessBuildWorkerArgs},
+    workers::{
+        github_check::{GithubCheckWorker, GithubCheckWorkerArgs},
+        process_build::{ProcessBuildWorker, ProcessBuildWorkerArgs},
+    },
 };
 
 /// The project behind the request's token.
@@ -177,8 +180,11 @@ async fn finalize(
     let shard = params.shard;
     let was_receiving = build.state == "receiving";
     let build = build.finalize_shard(&ctx.db, shard).await.map_err(model_error)?;
+    let build = if was_receiving { build.stop_if_allowance_used(&ctx.db).await? } else { build };
     if was_receiving && build.state == "processing" {
         ProcessBuildWorker::perform_later(&ctx, ProcessBuildWorkerArgs { build_id: build.id }).await?;
+    } else if was_receiving && build.state == "failed" {
+        GithubCheckWorker::perform_later(&ctx, GithubCheckWorkerArgs { build_id: build.id }).await?;
     }
     let slug = org_slug(&ctx, &project).await?;
     format::json(BuildResponse::new(&build, &project, &slug, &settings))

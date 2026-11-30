@@ -4,7 +4,28 @@ export type Providers = { github: boolean; dev_login: boolean }
 
 export type Role = 'owner' | 'admin' | 'member' | string
 
-export type OrgSummary = { slug: string; name: string; role: Role; credits_balance: number }
+export type Plan = {
+  id: 'free' | 'team'
+  name: string
+  price_cents: number
+  included_credits: number
+  overage_cents_per_100k: number | null
+}
+
+/** Credits for each kind of work a build does. */
+export type CreditRates = { snapshot_check: number; text_diff: number; image_diff: number; rendered_page: number }
+
+/** An organization's plan and this month's credits. */
+export type Usage = {
+  plan: Plan
+  credits_this_month: number
+  included_credits: number
+  rates: CreditRates
+  renews_at: string | null
+  over_allowance: boolean
+}
+
+export type OrgSummary = { slug: string; name: string; role: Role; usage: Usage }
 
 export type Me = {
   user: { name: string; email: string; github_login: string | null; avatar_url: string | null }
@@ -41,17 +62,17 @@ export type BuildSummary = {
   created_at: string
 }
 
-export type Transaction = {
-  amount: number
-  balance_after: number
+export type UsageEntry = {
+  credits: number
   kind: string
-  reference: string
+  reference: string | null
   created_at: string
 }
 
 export type Org = OrgSummary & {
+  subscribed: boolean
   projects: { slug: string; name: string; last_build: BuildSummary | null }[]
-  transactions: Transaction[]
+  history: UsageEntry[]
 }
 
 export type CiMode = 'review' | 'strict' | 'wait'
@@ -146,5 +167,4 @@ export type SnapshotData = {
   moved_lines: MovedLine[]
 }
 
-export type Pack = { id: string; credits: number; price_cents: number }
-export type PacksData = { packs: Pack[]; stripe_enabled: boolean }
+export type PlansData = { plans: Plan[]; stripe_enabled: boolean }

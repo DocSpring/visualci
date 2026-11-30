@@ -21,7 +21,7 @@ async fn project_token(ctx: &loco_rs::prelude::AppContext) -> String {
     .await
     .unwrap();
     let slug = format!("org-{}", &Uuid::new_v4().to_string()[..8]);
-    let org = organizations::Model::create_with_owner(&ctx.db, &slug, "Org", user.id, 100).await.unwrap();
+    let org = organizations::Model::create_with_owner(&ctx.db, &slug, "Org", user.id).await.unwrap();
     let project = projects::Model::create(&ctx.db, org.id, "pdfs", "PDFs").await.unwrap();
     project_tokens::Model::generate(&ctx.db, project.id, "test").await.unwrap().1
 }

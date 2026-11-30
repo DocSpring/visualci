@@ -19,9 +19,6 @@ pub struct Settings {
     pub anthropic: Option<AnthropicSettings>,
     #[serde(default)]
     pub stripe: Option<StripeSettings>,
-    /// Credits a new organization starts with.
-    #[serde(default = "default_signup_credits")]
-    pub signup_credits: i64,
     /// Lets `/auth/dev-login` sign anyone in. Development and tests only.
     #[serde(default)]
     pub dev_login: bool,
@@ -70,10 +67,6 @@ fn default_renderer_version() -> String {
 
 fn default_region() -> String {
     "auto".to_string()
-}
-
-const fn default_signup_credits() -> i64 {
-    10_000
 }
 
 impl Settings {
