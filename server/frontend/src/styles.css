@@ -29,6 +29,7 @@
   --space-10: 40px;
   --space-12: 48px;
   --space-16: 64px;
+  --space-20: 80px;
   --space-24: 96px;
 
   --radius-sm: 4px;
@@ -54,11 +55,14 @@
   --color-ink: oklch(22% 0.016 262);
   --color-ink-2: oklch(36% 0.016 262);
   --color-muted: oklch(50% 0.014 262);
+  --color-faint: oklch(64% 0.012 262);
   --color-faint: oklch(66% 0.01 262);
 
   --color-accent: oklch(51% 0.2 264);
   --color-accent-hover: oklch(45% 0.2 264);
   --color-accent-ink: oklch(98.5% 0.01 264);
+  --color-button: oklch(51% 0.2 264);
+  --color-button-hover: oklch(45% 0.2 264);
   --color-accent-soft: oklch(94.5% 0.03 264);
   --color-accent-text: oklch(46% 0.2 264);
   --color-focus: oklch(56% 0.21 264);
@@ -87,6 +91,8 @@
   --color-code-ink: oklch(92% 0.008 262);
   --color-code-muted: oklch(68% 0.014 262);
   --color-code-prompt: oklch(74% 0.14 264);
+  --color-code-ok: oklch(80% 0.13 155);
+  --color-code-note: oklch(60% 0.03 262);
 
   --color-page: oklch(100% 0 0);
   --shadow-sm: 0 1px 2px oklch(30% 0.02 262 / 0.06);
@@ -106,10 +112,14 @@
     --color-ink: oklch(95% 0.006 262);
     --color-ink-2: oklch(84% 0.01 262);
     --color-muted: oklch(68% 0.014 262);
+  --color-faint: oklch(52% 0.012 262);
+    --color-faint: oklch(52% 0.012 262);
     --color-faint: oklch(52% 0.014 262);
     --color-accent: oklch(64% 0.17 264);
     --color-accent-hover: oklch(70% 0.16 264);
-    --color-accent-ink: oklch(15% 0.02 264);
+    --color-accent-ink: oklch(98.5% 0.01 264);
+    --color-button: oklch(55% 0.19 264);
+    --color-button-hover: oklch(50% 0.19 264);
     --color-accent-soft: oklch(28% 0.07 264);
     --color-accent-text: oklch(76% 0.13 264);
     --color-focus: oklch(70% 0.17 264);
@@ -149,7 +159,9 @@
   --color-faint: oklch(52% 0.014 262);
   --color-accent: oklch(64% 0.17 264);
   --color-accent-hover: oklch(70% 0.16 264);
-  --color-accent-ink: oklch(15% 0.02 264);
+  --color-accent-ink: oklch(98.5% 0.01 264);
+  --color-button: oklch(55% 0.19 264);
+  --color-button-hover: oklch(50% 0.19 264);
   --color-accent-soft: oklch(28% 0.07 264);
   --color-accent-text: oklch(76% 0.13 264);
   --color-focus: oklch(70% 0.17 264);
@@ -348,15 +360,16 @@ pre,
   font-size: var(--text-md);
 }
 
+/* Buttons use their own blue: dark enough in both themes for white text, while links keep the lighter accent. */
 .btn-primary {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
+  background: var(--color-button);
+  border-color: var(--color-button);
   color: var(--color-accent-ink);
 }
 
 .btn-primary:hover {
-  background: var(--color-accent-hover);
-  border-color: var(--color-accent-hover);
+  background: var(--color-button-hover);
+  border-color: var(--color-button-hover);
 }
 
 .btn-ghost {
@@ -2761,7 +2774,7 @@ a.stat-cell:hover {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
   gap: var(--space-12);
-  align-items: center;
+  align-items: start;
   padding-top: var(--space-16);
   padding-bottom: var(--space-16);
 }
@@ -2780,6 +2793,10 @@ a.stat-cell:hover {
   max-width: 13ch;
 }
 
+.landing p {
+  text-wrap: pretty;
+}
+
 .lp-lede {
   font-size: var(--text-lg);
   line-height: 1.55;
@@ -2790,6 +2807,8 @@ a.stat-cell:hover {
 .lp-terminal pre {
   font-size: var(--text-sm);
   line-height: 1.75;
+  padding-top: var(--space-6);
+  padding-bottom: var(--space-6);
 }
 
 .t-prompt {
@@ -2809,17 +2828,125 @@ a.stat-cell:hover {
   color: oklch(82% 0.13 80);
 }
 
+.t-ok {
+  color: var(--color-code-ok);
+}
+
+.t-note {
+  color: var(--color-code-note);
+  font-style: italic;
+}
+
+/* The agent section's install command sits under its copy, set apart from the paragraphs above. */
+.lp-install {
+  margin-top: var(--space-3);
+}
+
+/* "Works with" strip under the hero, between two rules (the next section draws the lower one): the caption on the left, then CI providers' marks in the
+   muted ink with their names smaller underneath. */
+.lp-ci {
+  padding-top: var(--space-6);
+  padding-bottom: var(--space-6);
+  border-top: 1px solid var(--color-rule);
+}
+
+.lp-ci-inner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-10);
+}
+
+.lp-ci-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  white-space: nowrap;
+  color: var(--color-muted);
+}
+
+/* One row, never wrapped: names drop out on narrower screens, then the last logos. */
+.lp-ci-logos {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-ci-logos li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.lp-ci-logos svg {
+  height: 28px;
+  width: auto;
+  max-width: 42px;
+  flex: none;
+}
+
+.lp-ci-logos span {
+  font-size: var(--text-xs);
+  color: var(--color-faint);
+}
+
+@media (max-width: 1100px) {
+  .lp-ci-inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .lp-ci-title {
+    max-width: none;
+    text-align: center;
+  }
+
+  .lp-ci-logos span {
+    display: none;
+  }
+
+  .lp-ci-logos svg {
+    height: 24px;
+    max-width: 36px;
+  }
+}
+
+@media (max-width: 1240px) {
+  .lp-ci-logos li:nth-child(n + 11) {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .lp-ci-logos li:nth-child(n + 9) {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .lp-ci-logos li:nth-child(n + 8) {
+    display: none;
+  }
+}
+
 .lp-section {
   padding-top: var(--space-24);
   padding-bottom: var(--space-24);
   border-top: 1px solid var(--color-rule);
 }
 
+/* Every section heading on the landing page is the same size, in one column or two. */
 .lp-section h2 {
-  font-size: var(--text-3xl);
+  font-size: 2rem;
   letter-spacing: -0.03em;
   line-height: 1.1;
-  max-width: 20ch;
 }
 
 .lp-section p {
@@ -2830,7 +2957,7 @@ a.stat-cell:hover {
 .lp-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-16);
+  gap: var(--space-20);
   align-items: start;
 }
 
@@ -2840,12 +2967,6 @@ a.stat-cell:hover {
   gap: var(--space-5);
   align-content: start;
   min-width: 0;
-}
-
-/* Two sections side by side: headings a step smaller than full-width ones, and not capped, so they fit a column. */
-.lp-split h2 {
-  font-size: 2rem;
-  max-width: none;
 }
 
 /* A row under both columns of a split section. */
@@ -2975,57 +3096,6 @@ a.stat-cell:hover {
   width: 100%;
 }
 
-.lp-band {
-  background: var(--color-band);
-  color: var(--color-band-ink);
-  border-top: 0;
-}
-
-.lp-band h2 {
-  color: var(--color-band-ink);
-}
-
-.lp-band p {
-  color: var(--color-band-muted);
-}
-
-.lp-figures {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin-top: var(--space-12);
-  border-top: 1px solid var(--color-band-rule);
-}
-
-.lp-figure {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-6) var(--space-6) 0 0;
-}
-
-.lp-figure + .lp-figure {
-  padding-left: var(--space-6);
-  border-left: 1px solid var(--color-band-rule);
-}
-
-.lp-figure b {
-  font-family: var(--font-mono);
-  font-weight: 500;
-  font-size: var(--text-3xl);
-  letter-spacing: -0.04em;
-  color: var(--color-band-ink);
-  line-height: 1.1;
-}
-
-.lp-figure span {
-  color: var(--color-band-muted);
-  font-size: var(--text-sm);
-}
-
-.lp-figure-note {
-  margin-top: var(--space-5);
-  font-size: var(--text-sm);
-}
-
 .lp-modes {
   margin: 0;
   display: grid;
@@ -3077,8 +3147,8 @@ a.stat-cell:hover {
 
 .lp-final {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: var(--space-12);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-20);
   align-items: start;
 }
 
@@ -3129,15 +3199,6 @@ a.stat-cell:hover {
   .lp-final {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-10);
-  }
-
-  .lp-figures {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .lp-figure:nth-child(3) {
-    padding-left: 0;
-    border-left: 0;
   }
 
   .billing-grid {
