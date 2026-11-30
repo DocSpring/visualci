@@ -13,13 +13,13 @@ To get a GitHub check on pull requests, link the project to its repository on th
 
 ## 2. Install the CLI
 
-On Linux x86_64:
+On Linux (x86_64 or arm64) or macOS:
 
 ```sh
 curl -fsSL https://visualci.com/install.sh | sh
 ```
 
-It installs to `/usr/local/bin`, or to `$VISUALCI_INSTALL_DIR`, and checks the download's SHA-256. Linux x86_64 is the only download so far, which covers most CI runners. On a Mac or anywhere else with Rust, build it from source:
+It installs to `/usr/local/bin`, or to `$VISUALCI_INSTALL_DIR`, and checks the download's SHA-256. On Linux x86_64 it downloads from visualci.com, so CI runners don't need to reach GitHub. On Linux arm64 and macOS it downloads the latest [GitHub release](https://github.com/DocSpring/visualci/releases). Anywhere else with Rust, build it from source:
 
 ```sh
 cargo install --git https://github.com/DocSpring/visualci visualci-cli

@@ -1,16 +1,14 @@
 ---
 title: GitLab CI
-description: Send VisualCI builds from GitLab CI, passing the commit and branch from GitLab's variables.
+description: Send VisualCI builds from GitLab CI. The CLI reads the commit, branch and merge request from GitLab's variables.
 ---
 
-The CLI doesn't read GitLab's variables yet, so pass them in. GitLab checks out a commit without a branch, so without `VISUALCI_BRANCH` the build would record its branch as `HEAD`.
+The CLI reads the commit from `CI_COMMIT_SHA`, the branch from `CI_COMMIT_REF_NAME` and the merge request from `CI_MERGE_REQUEST_IID`. In a merged results pipeline it reports the source branch's commit and name (`CI_MERGE_REQUEST_SOURCE_BRANCH_SHA` and `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`), not the merge commit.
 
 ```yaml
 visual:
   image: node:lts
   variables:
-    VISUALCI_COMMIT: $CI_COMMIT_SHA
-    VISUALCI_BRANCH: $CI_COMMIT_REF_NAME
     GIT_DEPTH: 0 # VisualCI finds the baseline through the commit's ancestors
   script:
     - curl -fsSL https://visualci.com/install.sh | VISUALCI_INSTALL_DIR=/usr/local/bin sh

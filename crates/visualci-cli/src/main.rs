@@ -1,5 +1,6 @@
 //! `visualci`: VisualCI's command-line client.
 
+mod ci;
 mod client;
 
 use std::collections::BTreeMap;

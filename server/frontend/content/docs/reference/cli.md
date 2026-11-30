@@ -3,7 +3,7 @@ title: CLI reference
 description: Every visualci command and option, and the environment variables the CLI reads.
 ---
 
-Install it on Linux x86_64 with `curl -fsSL https://visualci.com/install.sh | sh`, or anywhere with Rust with `cargo install --git https://github.com/DocSpring/visualci visualci-cli`. `visualci --help` and `visualci <command> --help` print the same options.
+Install it on Linux or macOS with `curl -fsSL https://visualci.com/install.sh | sh`, or anywhere with Rust with `cargo install --git https://github.com/DocSpring/visualci visualci-cli`. `visualci --help` and `visualci <command> --help` print the same options.
 
 Every command that talks to the server takes `--token` (default `$VISUALCI_TOKEN`, a project token) and `--api-url` (default `$VISUALCI_API_URL`, else `https://visualci.com`). Errors exit with status 2.
 

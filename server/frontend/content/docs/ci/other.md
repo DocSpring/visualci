@@ -1,6 +1,6 @@
 ---
 title: Other CI providers
-description: Use VisualCI from any CI system, Jenkins, Bitbucket Pipelines, Semaphore, TeamCity and the rest, with the CLI's environment variables.
+description: Use VisualCI from any CI system. The CLI reads Jenkins, Bitbucket Pipelines, Semaphore and Travis CI's variables, and takes environment variables everywhere else.
 ---
 
 The CLI runs anywhere it can reach `https://visualci.com`. It needs a project token and three facts about the run: the commit, the branch and, for pull requests, the number.
@@ -11,20 +11,36 @@ The CLI runs anywhere it can reach `https://visualci.com`. It needs a project to
 | --- | --- |
 | `VISUALCI_TOKEN` | A project token (`vci_...`). Required. |
 | `VISUALCI_BUILD_ID` | The build that `upload` and `finalize` add to. Set it from `visualci build create`. |
-| `VISUALCI_COMMIT` | The commit the files come from. Default: `CIRCLE_SHA1`, `GITHUB_SHA`, then `git rev-parse HEAD`. |
-| `VISUALCI_BRANCH` | The branch. Default: `CIRCLE_BRANCH`, `GITHUB_HEAD_REF`, `GITHUB_REF_NAME`, then `git rev-parse --abbrev-ref HEAD`. |
-| `VISUALCI_PR` | The pull request number. Default: the number at the end of `CIRCLE_PULL_REQUEST`. |
+| `VISUALCI_COMMIT` | The commit the files come from. Default: your CI provider's variable (below), then `git rev-parse HEAD`. |
+| `VISUALCI_BRANCH` | The branch. Default: your CI provider's variable, then `git rev-parse --abbrev-ref HEAD`. |
+| `VISUALCI_PR` | The pull request number. Default: your CI provider's variable. Set it to `false` for no pull request. |
 | `VISUALCI_API_URL` | The server, for self-hosting. Default: `https://visualci.com`. |
 
-Most CI systems check out a commit without a branch, so `git rev-parse --abbrev-ref HEAD` prints `HEAD`. Set `VISUALCI_BRANCH` from your provider's branch variable:
+## CI providers the CLI reads
 
-| Provider | Branch | Commit |
-| --- | --- | --- |
-| Jenkins (multibranch) | `BRANCH_NAME` | `GIT_COMMIT` |
-| Bitbucket Pipelines | `BITBUCKET_BRANCH` | `BITBUCKET_COMMIT` |
-| Semaphore | `SEMAPHORE_GIT_BRANCH` | `SEMAPHORE_GIT_SHA` |
-| TeamCity | `%teamcity.build.branch%` | `%build.vcs.number%` |
-| Travis CI | `TRAVIS_BRANCH` | `TRAVIS_COMMIT` |
+The CLI works out which provider it's running on and reads that provider's variables. On a pull request it reports the branch's own commit and name, where the provider gives them, rather than a merge commit and the target branch.
+
+| Provider | Commit | Branch | Pull request |
+| --- | --- | --- | --- |
+| [CircleCI](/docs/ci/circleci/) | `CIRCLE_SHA1` | `CIRCLE_BRANCH` | `CIRCLE_PULL_REQUEST` |
+| [GitHub Actions](/docs/ci/github-actions/) | the event's head commit, or `GITHUB_SHA` | `GITHUB_HEAD_REF`, or `GITHUB_REF_NAME` | the event's number |
+| [Buildkite](/docs/ci/buildkite/) | `BUILDKITE_COMMIT` | `BUILDKITE_BRANCH` | `BUILDKITE_PULL_REQUEST` |
+| [GitLab CI](/docs/ci/gitlab/) | `CI_MERGE_REQUEST_SOURCE_BRANCH_SHA`, or `CI_COMMIT_SHA` | `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`, or `CI_COMMIT_REF_NAME` | `CI_MERGE_REQUEST_IID` |
+| Jenkins | `GIT_COMMIT` | `CHANGE_BRANCH`, `BRANCH_NAME`, or `GIT_BRANCH` | `CHANGE_ID` |
+| Bitbucket Pipelines | `BITBUCKET_COMMIT` | `BITBUCKET_BRANCH` | `BITBUCKET_PR_ID` |
+| Semaphore | `SEMAPHORE_GIT_PR_SHA`, or `SEMAPHORE_GIT_SHA` | `SEMAPHORE_GIT_PR_BRANCH`, or `SEMAPHORE_GIT_BRANCH` | `SEMAPHORE_GIT_PR_NUMBER` |
+| Travis CI | `TRAVIS_PULL_REQUEST_SHA`, or `TRAVIS_COMMIT` | `TRAVIS_PULL_REQUEST_BRANCH`, or `TRAVIS_BRANCH` | `TRAVIS_PULL_REQUEST` |
+
+On Jenkins, `GIT_COMMIT` and `GIT_BRANCH` come from the Git plugin, and `CHANGE_*` and `BRANCH_NAME` from multibranch pipelines.
+
+## Other providers
+
+Elsewhere, set the variables yourself. Most CI systems check out a commit without a branch, so `git rev-parse --abbrev-ref HEAD` prints `HEAD` and the build would record that as its branch. On TeamCity, for example:
+
+```sh
+export VISUALCI_COMMIT="%build.vcs.number%"
+export VISUALCI_BRANCH="%teamcity.build.branch%"
+```
 
 ## The commit's history
 

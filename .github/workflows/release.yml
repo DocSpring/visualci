@@ -31,7 +31,9 @@ jobs:
       - run: cargo build --release --locked -p visualci-cli --target ${{ matrix.target }}
       - name: Package
         run: |
-          dir=visualci-${{ github.ref_name }}-${{ matrix.target }}
+          # No version in the name, so https://github.com/DocSpring/visualci/releases/latest/download/visualci-<target>.tar.gz
+          # always names the latest one (install.sh downloads that).
+          dir=visualci-${{ matrix.target }}
           mkdir "$dir" && cp target/${{ matrix.target }}/release/visualci "$dir/" && cp LICENSE* "$dir/" 2>/dev/null || true
           tar czf "$dir.tar.gz" "$dir"
           shasum -a 256 "$dir.tar.gz" > "$dir.tar.gz.sha256"

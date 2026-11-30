@@ -282,20 +282,11 @@ pub fn git_context() -> serde_json::Value {
         let out = Command::new("git").args(args).output().ok()?;
         out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
     };
-    let commit = env("VISUALCI_COMMIT")
-        .or_else(|| env("CIRCLE_SHA1"))
-        .or_else(|| env("GITHUB_SHA"))
-        .or_else(|| git(&["rev-parse", "HEAD"]))
-        .unwrap_or_else(|| "unknown".to_string());
-    let branch = env("VISUALCI_BRANCH")
-        .or_else(|| env("CIRCLE_BRANCH"))
-        .or_else(|| env("GITHUB_HEAD_REF"))
-        .or_else(|| env("GITHUB_REF_NAME"))
-        .or_else(|| git(&["rev-parse", "--abbrev-ref", "HEAD"]))
-        .unwrap_or_else(|| "unknown".to_string());
-    let pr_number = env("VISUALCI_PR")
-        .or_else(|| env("CIRCLE_PULL_REQUEST").and_then(|u| u.rsplit('/').next().map(str::to_string)))
-        .and_then(|n| n.parse::<i32>().ok());
+    let ci = crate::ci::detect(&env, &|path| std::fs::read_to_string(path).ok());
+    let commit = ci.commit.or_else(|| git(&["rev-parse", "HEAD"])).unwrap_or_else(|| "unknown".to_string());
+    let branch =
+        ci.branch.or_else(|| git(&["rev-parse", "--abbrev-ref", "HEAD"])).unwrap_or_else(|| "unknown".to_string());
+    let pr_number = ci.pr_number;
     let parents: Vec<String> = git(&["rev-list", "--max-count=100", &format!("{commit}^")])
         .map(|out| out.lines().map(str::to_string).collect())
         .unwrap_or_default();

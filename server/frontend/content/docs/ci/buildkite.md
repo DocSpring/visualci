@@ -1,17 +1,14 @@
 ---
 title: Buildkite
-description: Send VisualCI builds from Buildkite, passing the commit, branch and pull request from Buildkite's variables.
+description: Send VisualCI builds from Buildkite. The CLI reads the commit, branch and pull request from Buildkite's variables.
 ---
 
-The CLI doesn't read Buildkite's variables yet, so pass them in. Buildkite checks out a commit without a branch, so without `VISUALCI_BRANCH` the build would record its branch as `HEAD`.
+The CLI reads the commit from `BUILDKITE_COMMIT`, the branch from `BUILDKITE_BRANCH` and the pull request from `BUILDKITE_PULL_REQUEST`.
 
 ```yaml
 steps:
   - label: ":test_tube: Tests"
     command: |
-      export VISUALCI_COMMIT="$$BUILDKITE_COMMIT"
-      export VISUALCI_BRANCH="$$BUILDKITE_BRANCH"
-      export VISUALCI_PR="$$BUILDKITE_PULL_REQUEST" # "false" outside pull requests, which is ignored
       curl -fsSL https://visualci.com/install.sh | VISUALCI_INSTALL_DIR="$$HOME/bin" sh
       export PATH="$$HOME/bin:$$PATH"
       export VISUALCI_BUILD_ID=$$(visualci build create)

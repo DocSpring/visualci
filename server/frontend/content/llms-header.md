@@ -37,7 +37,7 @@ VisualCI implements [Standard Support](https://standardsupport.dev) level 1: one
 
 ## CI
 
-- Install the CLI (Linux x86_64): `curl -fsSL https://visualci.com/install.sh | sh`
+- Install the CLI (Linux or macOS): `curl -fsSL https://visualci.com/install.sh | sh`
 - In CI, with `VISUALCI_TOKEN` set to a project token:
   `export VISUALCI_BUILD_ID=$(visualci build create)`, then `visualci upload <files or directory>` (and `visualci upload --from auto <dir>` for Jest, Vitest, insta, syrupy or rspec-snapshot files), then `visualci build finalize`.
 - Parallel jobs share one build with `visualci build create --nonce <workflow id>`; `--subset` carries forward the snapshots of jobs that were skipped.

@@ -11,9 +11,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
-      # On pull requests, report the branch's own commit, not GitHub's merge commit.
-      VISUALCI_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-      VISUALCI_PR: ${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,7 +32,9 @@ jobs:
 
 ## Commit, branch and pull request
 
-The CLI reads `GITHUB_SHA`, then `GITHUB_HEAD_REF` (on pull requests) or `GITHUB_REF_NAME` for the branch. On a `pull_request` event, `GITHUB_SHA` is a merge commit GitHub made, and the check would land on that commit instead of the branch's. Setting `VISUALCI_COMMIT` to the head commit, as above, avoids that. `VISUALCI_PR` sets the pull request number.
+On a `pull_request` event, `GITHUB_SHA` is a merge commit GitHub made. The CLI reads the branch's own commit and the pull request number from the event payload (`GITHUB_EVENT_PATH`) instead, so the check lands on the branch's commit. On other events it reads `GITHUB_SHA`. The branch comes from `GITHUB_HEAD_REF` on pull requests and `GITHUB_REF_NAME` otherwise.
+
+The checkout step above checks out that same commit, so the history the CLI sends starts from it.
 
 `fetch-depth: 0` gives the CLI the commit's history, which it sends so VisualCI can find the nearest approved ancestor.
 
