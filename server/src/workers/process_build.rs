@@ -38,6 +38,7 @@ impl BackgroundWorker<ProcessBuildWorkerArgs> for ProcessBuildWorker {
         let build_id = build.id;
         match build.process(db, &store, &settings.renderer_version).await {
             Ok(true) => {
+                crate::billing::reload_quietly(&self.ctx, project.organization_id).await;
                 GithubCheckWorker::perform_later(&self.ctx, GithubCheckWorkerArgs { build_id }).await?;
                 let build = builds::Model::find_by_id(db, build_id).await?;
                 if build.conclusion.as_deref() == Some("changes")

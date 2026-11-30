@@ -21,6 +21,8 @@ pub struct Model {
     pub plan: String,
     #[sea_orm(column_type = "Text", nullable)]
     pub stripe_subscription_id: Option<String>,
+    pub auto_reload_packs: i32,
+    pub reload_started_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

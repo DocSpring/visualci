@@ -279,13 +279,13 @@ async fn a_free_organization_over_its_allowance_gets_a_failed_build_that_says_wh
         use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, Set};
         let f = fixture(&ctx).await;
         let org = organizations::Model::find_by_slug(&ctx.db, &f.org).await.unwrap();
-        organizations::Model::add_credits(&ctx.db, org.id, -25_000, "build", Some("earlier builds")).await.unwrap();
+        organizations::Model::spend(&ctx.db, org.id, 25_000, "build", Some("earlier builds")).await.unwrap();
         let t = &f.project_token;
         call(&request, t, "create_build", serde_json::json!({ "commit": "abc", "branch": "main" })).await;
         let (err, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "1" })).await;
         assert!(!err, "{done}");
         assert_eq!(done["state"], "failed");
-        assert!(done["error"].as_str().unwrap().contains("25000 credits for this month"), "{done}");
+        assert!(done["error"].as_str().unwrap().contains("this month's 25,000 credits on the Free plan"), "{done}");
 
         // On Team the same usage is fine.
         let mut team =
@@ -299,6 +299,52 @@ async fn a_free_organization_over_its_allowance_gets_a_failed_build_that_says_wh
         let plans: serde_json::Value = request.get("/api/ui/billing/plans").await.json();
         assert_eq!(plans["plans"][0]["included_credits"], 25000);
         assert_eq!(plans["plans"][1]["price_cents"], 2900);
+        assert_eq!(plans["credit_pack"]["price_cents"], 1500);
+        assert_eq!(plans["credit_pack"]["credits"], 500_000);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn team_uses_its_allowance_first_then_pack_credits_and_stops_when_both_run_out() {
+    request::<App, _, _>(|request, ctx| async move {
+        use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
+        let f = fixture(&ctx).await;
+        let org = organizations::Model::find_by_slug(&ctx.db, &f.org).await.unwrap();
+        let mut team = org.clone().into_active_model();
+        team.plan = Set("team".to_string());
+        team.update(&ctx.db).await.unwrap();
+        let reload = |ctx: &loco_rs::app::AppContext| {
+            let ctx = ctx.clone();
+            async move { organizations::Model::find_by_id(&ctx.db, org.id).await.unwrap() }
+        };
+
+        // Within the allowance, pack credits aren't touched.
+        assert!(organizations::Model::add_purchased_credits(&ctx.db, org.id, 500_000, "packs: cs_1").await.unwrap());
+        assert!(!organizations::Model::add_purchased_credits(&ctx.db, org.id, 500_000, "packs: cs_1").await.unwrap());
+        organizations::Model::spend(&ctx.db, org.id, 900_000, "build", None).await.unwrap();
+        assert_eq!(reload(&ctx).await.credits_balance, 500_000);
+
+        // Past it, the rest comes from packs.
+        organizations::Model::spend(&ctx.db, org.id, 300_000, "build", None).await.unwrap();
+        let o = reload(&ctx).await;
+        assert_eq!(o.credits_balance, 300_000);
+        assert_eq!(o.credits_left(&ctx.db).await.unwrap(), 300_000);
+        assert!(!o.out_of_credits(&ctx.db).await.unwrap());
+
+        // With both used up (and no Stripe here to reload), finalizing fails the build and says what to do.
+        organizations::Model::spend(&ctx.db, org.id, 300_000, "build", None).await.unwrap();
+        let o = reload(&ctx).await;
+        assert!(o.out_of_credits(&ctx.db).await.unwrap());
+        let usage = o.usage(&ctx.db).await.unwrap();
+        assert_eq!(usage["out_of_credits"], true);
+        assert_eq!(usage["pack_credits"], 0);
+        let t = &f.project_token;
+        call(&request, t, "create_build", serde_json::json!({ "commit": "abc", "branch": "main" })).await;
+        let (_, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "1" })).await;
+        assert_eq!(done["state"], "failed", "{done}");
+        assert!(done["error"].as_str().unwrap().contains("Buy a credit pack"), "{done}");
     })
     .await;
 }

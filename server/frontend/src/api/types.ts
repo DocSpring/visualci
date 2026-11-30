@@ -9,8 +9,11 @@ export type Plan = {
   name: string
   price_cents: number
   included_credits: number
-  overage_cents_per_100k: number | null
+  credit_packs: boolean
 }
+
+/** A prepaid pack of credits, used after the month's allowance. */
+export type CreditPack = { credits: number; price_cents: number; reload_below: number }
 
 /** Credits for each kind of work a build does. */
 export type CreditRates = { snapshot_check: number; text_diff: number; image_diff: number; rendered_page: number }
@@ -20,9 +23,13 @@ export type Usage = {
   plan: Plan
   credits_this_month: number
   included_credits: number
+  pack_credits: number
+  credit_pack: CreditPack
+  auto_reload_packs: number
+  reloads_this_month: number
   rates: CreditRates
   renews_at: string | null
-  over_allowance: boolean
+  out_of_credits: boolean
 }
 
 export type OrgSummary = { slug: string; name: string; role: Role; usage: Usage }
@@ -167,4 +174,9 @@ export type SnapshotData = {
   moved_lines: MovedLine[]
 }
 
-export type PlansData = { plans: Plan[]; stripe_enabled: boolean }
+export type PlansData = {
+  plans: Plan[]
+  credit_pack: CreditPack
+  max_auto_reload_packs: number
+  stripe_enabled: boolean
+}

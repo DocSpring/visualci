@@ -1143,7 +1143,7 @@ impl VisualCi {
             Err(e) => return Ok(tool_error(e.to_string())),
         };
         let build =
-            if was_receiving { build.stop_if_allowance_used(&self.ctx.db).await.map_err(internal)? } else { build };
+            if was_receiving { build.stop_if_out_of_credits(&self.ctx).await.map_err(internal)? } else { build };
         if was_receiving && build.state == "processing" {
             ProcessBuildWorker::perform_later(&self.ctx, ProcessBuildWorkerArgs { build_id: build.id })
                 .await

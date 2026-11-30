@@ -1,9 +1,7 @@
-//! Plans: Free (an allowance of renders each month, then builds stop until the month renews) and Team (a monthly
-//! subscription through Stripe Checkout, with a larger allowance). A render is a PDF page VisualCI draws or a diff it
-//! computes; pages and files it has seen before, unchanged snapshots and API calls are free.
-//!
-//! Renders past Team's allowance are recorded but not yet billed: that needs Stripe usage reporting and a spending
-//! cap, which come with the first customer who gets near 100,000 renders a month.
+//! Plans and credit packs. Free has an allowance each month, then builds stop until the month renews. Team is a
+//! monthly subscription through Stripe Checkout with a larger allowance; past it, builds use prepaid credit packs,
+//! bought here or reloaded automatically with the subscription's card (`crate::billing`), up to a monthly limit an
+//! owner or admin sets. Choosing a plan, buying packs and the limit stay with people: the MCP server has none of them.
 
 use hmac::{Hmac, Mac};
 use loco_rs::prelude::*;
@@ -12,14 +10,20 @@ use sha2::Sha256;
 
 use super::session::CurrentUser;
 use crate::{
-    models::organizations::{self, PLANS, TEAM},
-    settings::{Settings, StripeSettings},
+    billing::stripe_post,
+    models::organizations::{self, CREDIT_PACK, MAX_AUTO_RELOAD_PACKS, PLANS, TEAM},
+    settings::Settings,
 };
 
 #[debug_handler]
 async fn plans(State(ctx): State<AppContext>) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
-    format::json(serde_json::json!({ "plans": PLANS, "stripe_enabled": settings.stripe.is_some() }))
+    format::json(serde_json::json!({
+        "plans": PLANS,
+        "credit_pack": CREDIT_PACK,
+        "max_auto_reload_packs": MAX_AUTO_RELOAD_PACKS,
+        "stripe_enabled": settings.stripe.is_some(),
+    }))
 }
 
 /// The organization, if the user is one of its owners or admins (they choose the plan and pay).
@@ -30,22 +34,6 @@ async fn billing_org(ctx: &AppContext, user_id: i64, slug: &str) -> Result<organ
         Some(_) => Err(Error::Unauthorized("only owners and admins can change the plan".into())),
         None => Err(Error::NotFound),
     }
-}
-
-async fn stripe_post(stripe: &StripeSettings, path: &str, form: &[(&str, String)]) -> Result<serde_json::Value> {
-    let response = reqwest::Client::new()
-        .post(format!("https://api.stripe.com/v1/{path}"))
-        .basic_auth(&stripe.secret_key, Some(""))
-        .form(form)
-        .send()
-        .await
-        .map_err(|e| Error::string(&format!("Stripe: {e}")))?;
-    let status = response.status();
-    let body: serde_json::Value = response.json().await.map_err(|e| Error::string(&format!("Stripe: {e}")))?;
-    if !status.is_success() {
-        return Err(Error::string(&format!("Stripe: HTTP {status}: {}", body["error"]["message"])));
-    }
-    Ok(body)
 }
 
 #[derive(Deserialize)]
@@ -92,6 +80,80 @@ async fn checkout(
     }
     let body = stripe_post(stripe, "checkout/sessions", &form).await?;
     format::json(serde_json::json!({ "url": body["url"] }))
+}
+
+#[derive(Deserialize)]
+struct PackParams {
+    #[serde(default = "one")]
+    packs: i64,
+}
+
+const fn one() -> i64 {
+    1
+}
+
+/// Stripe Checkout for credit packs (one-off payment), on Team.
+#[debug_handler]
+async fn buy_packs(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(org): Path<String>,
+    Json(p): Json<PackParams>,
+) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    let Some(stripe) = settings.stripe.as_ref() else {
+        return bad_request("payments aren't set up yet");
+    };
+    if !(1..=20).contains(&p.packs) {
+        return bad_request("buy between 1 and 20 packs at a time");
+    }
+    let org = billing_org(&ctx, user.id, &org).await?;
+    let Some(customer) = org.stripe_customer_id.clone().filter(|_| org.plan().credit_packs) else {
+        return bad_request("credit packs come with the Team plan");
+    };
+    let base = format!("{}/{}/billing", settings.public_url, org.slug);
+    let form = vec![
+        ("mode", "payment".to_string()),
+        ("customer", customer),
+        ("success_url", format!("{base}?packs=success")),
+        ("cancel_url", format!("{base}?packs=cancelled")),
+        ("client_reference_id", org.id.to_string()),
+        ("line_items[0][quantity]", p.packs.to_string()),
+        ("line_items[0][price_data][currency]", "usd".to_string()),
+        ("line_items[0][price_data][unit_amount]", CREDIT_PACK.price_cents.to_string()),
+        (
+            "line_items[0][price_data][product_data][name]",
+            format!("VisualCI credit pack: {} credits", CREDIT_PACK.credits),
+        ),
+        ("metadata[organization_id]", org.id.to_string()),
+        ("metadata[kind]", "credit_pack".to_string()),
+        ("metadata[packs]", p.packs.to_string()),
+    ];
+    let body = stripe_post(stripe, "checkout/sessions", &form).await?;
+    format::json(serde_json::json!({ "url": body["url"] }))
+}
+
+#[derive(Deserialize)]
+struct AutoReloadParams {
+    packs: i32,
+}
+
+/// How many packs automatic reloads may buy in a month (0 turns them off).
+#[debug_handler]
+async fn set_auto_reload(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(org): Path<String>,
+    Json(p): Json<AutoReloadParams>,
+) -> Result<Response> {
+    if !(0..=MAX_AUTO_RELOAD_PACKS).contains(&p.packs) {
+        return bad_request(format!("automatic reloads can buy 0 to {MAX_AUTO_RELOAD_PACKS} packs a month"));
+    }
+    let org = billing_org(&ctx, user.id, &org).await?;
+    let mut a = org.into_active_model();
+    a.auto_reload_packs = Set(p.packs);
+    let org = a.update(&ctx.db).await?;
+    format::json(serde_json::json!({ "usage": org.usage(&ctx.db).await? }))
 }
 
 /// Stripe's customer portal: change the card, see invoices, cancel.
@@ -165,6 +227,18 @@ async fn webhook(
             }
             set_plan(&ctx, id, TEAM.id, text(&object["customer"]), text(&object["subscription"])).await?;
         }
+        "checkout.session.completed" if object["mode"] == "payment" && object["metadata"]["kind"] == "credit_pack" => {
+            let id = org_id(object);
+            let packs: i64 = object["metadata"]["packs"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0);
+            if id == 0 || packs == 0 {
+                return bad_request("session without VisualCI metadata");
+            }
+            if object["payment_status"] != "paid" {
+                return format::json(serde_json::json!({ "ignored": "not paid" }));
+            }
+            let reference = format!("packs: {}", object["id"].as_str().unwrap_or_default());
+            organizations::Model::add_purchased_credits(&ctx.db, id, packs * CREDIT_PACK.credits, &reference).await?;
+        }
         "customer.subscription.deleted" => {
             let id = org_id(object);
             if id != 0 {
@@ -205,6 +279,8 @@ pub fn routes() -> Routes {
         .add("/api/ui/billing/plans", get(plans))
         .add("/api/ui/orgs/{org}/billing/checkout", post(checkout))
         .add("/api/ui/orgs/{org}/billing/portal", post(portal))
+        .add("/api/ui/orgs/{org}/billing/packs", post(buy_packs))
+        .add("/api/ui/orgs/{org}/billing/auto-reload", put(set_auto_reload))
         .add("/webhooks/stripe", post(webhook))
 }
 

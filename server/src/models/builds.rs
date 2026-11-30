@@ -500,7 +500,7 @@ impl Model {
         let amount = usage.credits();
         if amount > 0 {
             let reference = format!("build {}/{}: {}", project.slug, self.number, usage.describe());
-            organizations::Model::add_credits(db, project.organization_id, -amount, "build", Some(&reference)).await?;
+            organizations::Model::spend(db, project.organization_id, amount, "build", Some(&reference)).await?;
         }
         Ok(())
     }
@@ -577,30 +577,56 @@ fn stats_of(snapshots: &[snapshots::Model]) -> Stats {
 }
 
 impl Model {
-    /// A build that's ready to process, on an organization whose Free allowance is used up this month, fails with a
-    /// message saying so (the pull request's check shows it) instead of rendering. Returns the build, changed or not.
+    /// Fail a build that's just been finalized when its organization is out of credits, after trying an automatic
+    /// reload on Team.
     ///
     /// # Errors
     /// On a database error.
-    pub async fn stop_if_allowance_used(self, db: &DatabaseConnection) -> Result<Self> {
+    pub async fn stop_if_out_of_credits(self, ctx: &AppContext) -> Result<Self> {
+        let db = &ctx.db;
         if self.state != "processing" {
             return Ok(self);
         }
         let project = projects::Model::find_by_id(db, self.project_id).await?;
-        let org = organizations::Model::find_by_id(db, project.organization_id).await?;
-        if !org.allowance_used_up(db).await? {
+        let mut org = organizations::Model::find_by_id(db, project.organization_id).await?;
+        if !org.out_of_credits(db).await? {
+            return Ok(self);
+        }
+        crate::billing::reload_quietly(ctx, org.id).await;
+        org = organizations::Model::find_by_id(db, org.id).await?;
+        if !org.out_of_credits(db).await? {
             return Ok(self);
         }
         let plan = org.plan();
+        let what_now = if plan.credit_packs {
+            "Buy a credit pack on the billing page, or raise the limit on automatic reloads."
+        } else {
+            "Upgrade to Team on the billing page, or wait for the allowance to renew on the 1st."
+        };
         let mut active = self.into_active_model();
         active.state = Set("failed".to_string());
         active.error = Set(Some(format!(
-            "{} has used the {} plan's {} credits for this month, so this build wasn't compared. Upgrade to Team on \
-             the billing page, or wait for the allowance to renew on the 1st.",
-            org.name, plan.name, plan.included_credits
+            "{} has used this month's {} credits on the {} plan and has no pack credits left, so this build wasn't \
+             compared. {what_now}",
+            org.name,
+            thousands(plan.included_credits),
+            plan.name
         )));
         Ok(active.update(db).await?)
     }
+}
+
+/// 1000000 → "1,000,000".
+fn thousands(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
 }
 
 /// What one build used, before it's priced in credits.

@@ -42,7 +42,8 @@ impl Model {
         Self::find_by_slug(db, slug).await
     }
 
-    /// Add (or, with a negative amount, spend) credits, recording the transaction. Returns the new balance.
+    /// Add (or, with a negative amount, take away) pack credits, recording the transaction. Returns the new balance.
+    /// Builds and summaries use `spend`, which takes from the month's allowance first.
     ///
     /// # Errors
     /// On a database error.
@@ -135,19 +136,28 @@ pub struct Plan {
     pub price_cents: i64,
     /// Credits included each calendar month (UTC).
     pub included_credits: i64,
-    /// What credits past the allowance cost, in US cents per 100,000; `None` stops builds instead.
-    pub overage_cents_per_100k: Option<i64>,
+    /// Whether the organization can buy credit packs for builds past the allowance. Without them, builds stop
+    /// until the month renews.
+    pub credit_packs: bool,
 }
 
-pub const FREE: Plan =
-    Plan { id: "free", name: "Free", price_cents: 0, included_credits: 25_000, overage_cents_per_100k: None };
-pub const TEAM: Plan = Plan {
-    id: "team",
-    name: "Team",
-    price_cents: 2_900,
-    included_credits: 1_000_000,
-    overage_cents_per_100k: Some(200),
-};
+pub const FREE: Plan = Plan { id: "free", name: "Free", price_cents: 0, included_credits: 25_000, credit_packs: false };
+pub const TEAM: Plan =
+    Plan { id: "team", name: "Team", price_cents: 2_900, included_credits: 1_000_000, credit_packs: true };
+
+/// A prepaid credit pack, used after the month's allowance. Pack credits don't expire.
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub struct CreditPack {
+    pub credits: i64,
+    pub price_cents: i64,
+    /// An automatic reload buys a pack when the credits left (allowance and packs) fall below this.
+    pub reload_below: i64,
+}
+
+pub const CREDIT_PACK: CreditPack = CreditPack { credits: 500_000, price_cents: 1_500, reload_below: 100_000 };
+/// Most automatic reloads an organization can allow in a month.
+pub const MAX_AUTO_RELOAD_PACKS: i32 = 50;
+
 pub const PLANS: &[Plan] = &[FREE, TEAM];
 
 /// What each thing costs in credits, for the billing page and the MCP server.
@@ -183,21 +193,38 @@ impl Model {
     /// # Errors
     /// On a database error.
     pub async fn credits_this_month(&self, db: &impl ConnectionTrait) -> ModelResult<i64> {
+        used_this_month(db, self.id).await
+    }
+
+    /// Credits left: what's left of this month's allowance, plus pack credits.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn credits_left(&self, db: &impl ConnectionTrait) -> ModelResult<i64> {
+        let used = self.credits_this_month(db).await?;
+        Ok((self.plan().included_credits - used).max(0) + self.credits_balance.max(0))
+    }
+
+    /// Automatic reloads (pack purchases) this month.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn reloads_this_month(&self, db: &impl ConnectionTrait) -> ModelResult<i64> {
         let row = db
             .query_one_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "SELECT COALESCE(-SUM(amount), 0)::BIGINT AS used FROM credit_transactions \
-                 WHERE organization_id = $1 AND kind IN ('build', 'render') AND created_at >= $2",
+                "SELECT COUNT(*)::BIGINT AS n FROM credit_transactions \
+                 WHERE organization_id = $1 AND kind = 'purchase' AND reference LIKE 'auto-reload%' AND created_at >= $2",
                 [self.id.into(), month_start().into()],
             ))
             .await?;
         Ok(match row {
-            Some(r) => r.try_get("", "used")?,
+            Some(r) => r.try_get("", "n")?,
             None => 0,
         })
     }
 
-    /// The plan, this month's credits and what things cost, as the web app and the MCP server show them.
+    /// The plan, this month's credits, pack credits and what things cost, as the web app and the MCP server show them.
     ///
     /// # Errors
     /// On a database error.
@@ -209,20 +236,114 @@ impl Model {
             "plan": plan,
             "credits_this_month": used,
             "included_credits": plan.included_credits,
+            "pack_credits": self.credits_balance.max(0),
+            "credit_pack": CREDIT_PACK,
+            "auto_reload_packs": self.auto_reload_packs,
+            "reloads_this_month": self.reloads_this_month(db).await?,
             "rates": credit_rates(),
             "renews_at": renews_at,
-            "over_allowance": plan.overage_cents_per_100k.is_none() && used >= plan.included_credits,
+            "out_of_credits": used >= plan.included_credits && self.credits_balance <= 0,
         }))
     }
 
-    /// On the Free plan, whether this month's credits are used up: new builds stop until the month renews.
+    /// Whether this month's allowance and every pack credit are used up: new builds stop until the month renews or
+    /// someone buys a pack.
     ///
     /// # Errors
     /// On a database error.
-    pub async fn allowance_used_up(&self, db: &impl ConnectionTrait) -> ModelResult<bool> {
-        let plan = self.plan();
-        Ok(plan.overage_cents_per_100k.is_none() && self.credits_this_month(db).await? >= plan.included_credits)
+    pub async fn out_of_credits(&self, db: &impl ConnectionTrait) -> ModelResult<bool> {
+        Ok(self.credits_balance <= 0 && self.credits_this_month(db).await? >= self.plan().included_credits)
     }
+
+    /// Spend credits: from this month's allowance first, then from pack credits (which can go below zero by one
+    /// build's worth). Records one transaction for the whole amount.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn spend(
+        db: &DatabaseConnection,
+        organization_id: i64,
+        credits: i64,
+        kind: &str,
+        reference: Option<&str>,
+    ) -> ModelResult<()> {
+        let txn = db.begin().await?;
+        let row = txn
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT plan FROM organizations WHERE id = $1 FOR UPDATE",
+                [organization_id.into()],
+            ))
+            .await?
+            .ok_or(ModelError::EntityNotFound)?;
+        let plan: String = row.try_get("", "plan")?;
+        let included = if plan == TEAM.id { TEAM.included_credits } else { FREE.included_credits };
+        let allowance_left = (included - used_this_month(&txn, organization_id).await?).max(0);
+        let from_packs = (credits - allowance_left).clamp(0, credits.max(0));
+        let row = txn
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE organizations SET credits_balance = credits_balance - $1, updated_at = now() \
+                 WHERE id = $2 RETURNING credits_balance",
+                [from_packs.into(), organization_id.into()],
+            ))
+            .await?
+            .ok_or(ModelError::EntityNotFound)?;
+        let balance: i64 = row.try_get("", "credits_balance")?;
+        credit_transactions::ActiveModel {
+            organization_id: Set(organization_id),
+            amount: Set(-credits),
+            balance_after: Set(balance),
+            kind: Set(kind.to_string()),
+            reference: Set(reference.map(str::to_string)),
+            ..Default::default()
+        }
+        .insert(&txn)
+        .await?;
+        txn.commit().await?;
+        Ok(())
+    }
+
+    /// Add a paid pack's credits once: a repeated webhook or retry with the same reference adds nothing. Returns
+    /// whether it added them.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn add_purchased_credits(
+        db: &DatabaseConnection,
+        organization_id: i64,
+        credits: i64,
+        reference: &str,
+    ) -> ModelResult<bool> {
+        let seen = credit_transactions::Entity::find()
+            .filter(credit_transactions::Column::OrganizationId.eq(organization_id))
+            .filter(credit_transactions::Column::Kind.eq("purchase"))
+            .filter(credit_transactions::Column::Reference.eq(reference))
+            .one(db)
+            .await?
+            .is_some();
+        if seen {
+            return Ok(false);
+        }
+        Self::add_credits(db, organization_id, credits, "purchase", Some(reference)).await?;
+        Ok(true)
+    }
+}
+
+/// Credits used since the start of this month: builds, renders and AI summaries.
+async fn used_this_month(db: &impl ConnectionTrait, organization_id: i64) -> ModelResult<i64> {
+    let row = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT COALESCE(-SUM(amount), 0)::BIGINT AS used FROM credit_transactions \
+             WHERE organization_id = $1 AND kind IN ('build', 'render', 'summary') AND created_at >= $2",
+            [organization_id.into(), month_start().into()],
+        ))
+        .await?;
+    Ok(match row {
+        Some(r) => r.try_get("", "used")?,
+        None => 0,
+    })
 }
 
 impl Model {

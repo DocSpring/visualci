@@ -4,6 +4,7 @@ pub use sea_orm_migration::prelude::*;
 mod m20220101_000001_users;
 mod m20261126_000001_visualci;
 mod m20261130_000001_tokens_and_feedback;
+mod m20261130_000002_credit_packs;
 
 pub struct Migrator;
 
@@ -14,6 +15,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20220101_000001_users::Migration),
             Box::new(m20261126_000001_visualci::Migration),
             Box::new(m20261130_000001_tokens_and_feedback::Migration),
+            Box::new(m20261130_000002_credit_packs::Migration),
             // inject-above (do not remove this comment)
         ]
     }

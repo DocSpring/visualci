@@ -103,10 +103,10 @@ impl BackgroundWorker<SummarizeBuildWorkerArgs> for SummarizeBuildWorker {
             active.update(db).await?;
         }
         let reference = format!("summary for build {}/{}", project.slug, build.number);
-        organizations::Model::add_credits(
+        organizations::Model::spend(
             db,
             project.organization_id,
-            -builds::CREDITS_PER_SUMMARY,
+            builds::CREDITS_PER_SUMMARY,
             "summary",
             Some(&reference),
         )

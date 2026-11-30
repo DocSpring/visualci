@@ -257,7 +257,8 @@ export function Landing() {
                 PDF page drawn. Pages VisualCI has drawn before are never drawn again.
               </p>
               <p>
-                Free: 25,000 credits a month, plenty for a small project. Team: $29 a month for 1,000,000. Other tools bill
+                Free: 25,000 credits a month, plenty for a small project. Team: $29 a month for 1,000,000, then $15 packs of
+                500,000, paid up front. Other tools bill
                 every screenshot in every build at a fraction of a cent to several cents each.
               </p>
             </div>

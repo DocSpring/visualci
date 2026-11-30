@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError, del, get, patch, post } from './client'
+import { ApiError, del, get, patch, post, request } from './client'
 import type {
   Token,
   BuildData,
@@ -182,6 +182,23 @@ export function useCheckout(org: string) {
   return useMutation({
     mutationFn: (plan: string) => post<{ url: string }>(`${orgPath(org)}/billing/checkout`, { plan }),
     onSuccess: ({ url }) => window.location.assign(url),
+  })
+}
+
+/** Stripe Checkout for credit packs (Team only). */
+export function useBuyPacks(org: string) {
+  return useMutation({
+    mutationFn: (packs: number) => post<{ url: string }>(`${orgPath(org)}/billing/packs`, { packs }),
+    onSuccess: ({ url }) => window.location.assign(url),
+  })
+}
+
+/** How many packs automatic reloads may buy in a month (0 turns them off). */
+export function useSetAutoReload(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (packs: number) => request('PUT', `${orgPath(org)}/billing/auto-reload`, { packs }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
   })
 }
 

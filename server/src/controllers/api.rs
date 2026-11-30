@@ -180,7 +180,7 @@ async fn finalize(
     let shard = params.shard;
     let was_receiving = build.state == "receiving";
     let build = build.finalize_shard(&ctx.db, shard).await.map_err(model_error)?;
-    let build = if was_receiving { build.stop_if_allowance_used(&ctx.db).await? } else { build };
+    let build = if was_receiving { build.stop_if_out_of_credits(&ctx).await? } else { build };
     if was_receiving && build.state == "processing" {
         ProcessBuildWorker::perform_later(&ctx, ProcessBuildWorkerArgs { build_id: build.id }).await?;
     } else if was_receiving && build.state == "failed" {
