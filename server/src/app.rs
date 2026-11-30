@@ -60,7 +60,8 @@ impl Hooks for App {
         let mcp = axum::Router::new()
             .nest_service("/mcp", crate::mcp::service(ctx))
             .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::mcp::auth));
-        Ok(router.merge(mcp).layer(axum::middleware::from_fn(missing_files_are_not_found)))
+        let docs_home = axum::Router::new().route("/docs/", axum::routing::get(controllers::docs::docs_home));
+        Ok(router.merge(mcp).merge(docs_home).layer(axum::middleware::from_fn(missing_files_are_not_found)))
     }
 
     async fn initializers(_ctx: &AppContext) -> Result<Vec<Box<dyn Initializer>>> {
@@ -76,6 +77,7 @@ impl Hooks for App {
             .add_route(controllers::ui::routes())
             .add_route(controllers::billing::routes())
             .add_route(controllers::status::routes())
+            .add_route(controllers::docs::routes())
             .add_route(controllers::landing::routes())
     }
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {

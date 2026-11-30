@@ -151,7 +151,8 @@ pub struct SettingsChange {
     pub renderer: Option<String>,
     /// Render resolution for documents, 36 to 600.
     pub dpi: Option<i32>,
-    /// The share of a page's pixels that may differ before it counts as changed, 0 to 1 (0 is exact).
+    /// The diff threshold, 0 to 1: 0 compares exactly; above 0 it's pixelmatch's colour threshold (how different a
+    /// pixel's colour must be to count), and anti-aliased pixels are ignored.
     pub threshold: Option<f64>,
     /// Ignore anti-aliasing differences in images.
     pub ignore_anti_aliasing: Option<bool>,

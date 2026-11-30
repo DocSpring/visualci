@@ -92,7 +92,7 @@ function AgentSession() {
   )
 }
 
-function SignInButton() {
+export function SignInButton({ fallback = '#start' }: { fallback?: string }) {
   const providers = useProviders().data
   if (providers?.github) {
     return (
@@ -102,7 +102,7 @@ function SignInButton() {
     )
   }
   return (
-    <a className="btn btn-primary" href="#start">
+    <a className="btn btn-primary" href={fallback}>
       Sign in
     </a>
   )
@@ -115,11 +115,12 @@ export function Landing() {
         <div className="lp-wrap lp-nav-inner">
           <Logo plain />
           <nav className="lp-links" aria-label="Sections">
+            <a href="/docs/">Docs</a>
             <a href="#agents">Agents</a>
             <a href="#snapshots">Snapshot tests</a>
             <a href="#pages">Page diffs</a>
             <a href="#pricing">Pricing</a>
-            <a href="#self-host">Self-hosting</a>
+            <a href="https://github.com/DocSpring/visualci">GitHub</a>
           </nav>
           <div className="lp-nav-end">
             <ThemeToggle />
@@ -373,6 +374,7 @@ export function Landing() {
           <Logo plain />
           <span>Visual regression and snapshot testing for documents, browsers, apps and data.</span>
           <nav aria-label="Footer">
+            <a href="/docs/">Docs</a>
             <a href="#agents">Agents</a>
             <a href="#snapshots">Snapshot tests</a>
             <a href="#pages">Page diffs</a>

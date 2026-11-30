@@ -1,0 +1,20 @@
+// The docs sidebar, in order. Each slug is a Markdown file in content/docs (`index` is content/docs/index.md, served at
+// /docs/). llms.txt lists the pages in the same order. scripts/prerender.mjs fails the build when a slug has no file.
+export type DocsSection = { title: string; slugs: string[] }
+
+export const docsSections: DocsSection[] = [
+  { title: 'Getting started', slugs: ['index', 'quick-start', 'agents'] },
+  { title: 'CI providers', slugs: ['ci/github-actions', 'ci/circleci', 'ci/buildkite', 'ci/gitlab', 'ci/other'] },
+  {
+    title: 'Snapshot tests',
+    slugs: ['snapshots/jest', 'snapshots/vitest', 'snapshots/insta', 'snapshots/syrupy', 'snapshots/rspec-snapshot'],
+  },
+  { title: 'Visual tests', slugs: ['screenshots', 'pdfs'] },
+  { title: 'Reference', slugs: ['reference/cli', 'reference/api', 'reference/credits', 'support'] },
+]
+
+/** A page's URL: /docs/ for the index, /docs/<slug>/ for the rest. */
+export const docsPath = (slug: string) => (slug === 'index' ? '/docs/' : `/docs/${slug}/`)
+
+/** A page's Markdown copy: /docs/index.md for the index, /docs/<slug>.md for the rest. */
+export const docsMarkdownPath = (slug: string) => `/docs/${slug}.md`

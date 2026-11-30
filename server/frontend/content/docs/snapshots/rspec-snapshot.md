@@ -1,0 +1,60 @@
+---
+title: rspec-snapshot (Ruby)
+description: Send rspec-snapshot files to VisualCI, so a changed snapshot waits for review instead of failing RSpec.
+---
+
+rspec-snapshot writes one `.snap` file per snapshot to a `__snapshots__` directory next to each spec file. VisualCI reads each file as one snapshot.
+
+## 1. Stop committing snapshot files
+
+The baselines live on VisualCI, so the snapshot files don't belong in git. Add them to `.gitignore`:
+
+```gitignore
+__snapshots__/
+```
+
+Then remove the committed copies (`git rm -r --cached` on those paths). In a new project, the first build has nothing to compare against and becomes the baseline. In a project that already has builds, the snapshots show as added the first time, for your agent to approve once.
+
+## 2. Write snapshots instead of failing
+
+Run RSpec with `UPDATE_SNAPSHOTS=true`, locally and in CI:
+
+```sh
+UPDATE_SNAPSHOTS=true bundle exec rspec
+```
+
+rspec-snapshot writes a snapshot that doesn't exist yet, and `UPDATE_SNAPSHOTS` makes it overwrite existing ones instead of failing, so the run only fails on real test failures. VisualCI does the comparing.
+
+The [Ruby helpers](/docs/screenshots/#ruby-and-rspec) are another way: `expect_json_to_match_snapshot`, `expect_html_to_match_snapshot` and `expect_text_to_match_snapshot` send values to VisualCI directly, with no snapshot files.
+
+## 3. Upload after the tests
+
+In the CI job, after the tests (see [Quick start](/docs/quick-start/) for creating the build):
+
+```sh
+visualci upload --from rspec spec
+visualci build finalize
+```
+
+Snapshot names are the file's path without `__snapshots__/` and the extension. `--from auto` detects each file's framework, for repositories with several.
+
+When a snapshot changed, CI still passes and the pull request's check waits. Your coding agent reads the change with `get_snapshot`, which shows text snapshots as a unified diff and JSON as changes by path (`items[3].price: 10 → 12`), then approves it or fixes the code. See [Coding agents](/docs/agents/).
+
+## Ignore volatile values
+
+Timestamps, generated IDs and other values that change on every run would show up as changes. Ignore them per project, on the project's **Settings** tab or with `update_project` over MCP:
+
+- `json_paths` for JSON snapshots: `$.generated_at`, `$.items[*].id`, `$..request_id`;
+- `text_patterns`, regular expressions for every text snapshot, such as `\d{4}-\d{2}-\d{2}`.
+
+Matching values are replaced with `[ignored]` before comparing.
+
+## Before you push
+
+`visualci check` runs the same comparison from your laptop:
+
+```sh
+UPDATE_SNAPSHOTS=true bundle exec rspec && visualci check --from rspec spec
+```
+
+It creates a local build, waits for the result and prints what changed, with a link to the diff. Local builds can be viewed but not approved yet: the change is approved on the CI build of the pushed commit.

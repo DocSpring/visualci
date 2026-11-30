@@ -1,6 +1,6 @@
 # VisualCI
 
-> Visual regression testing for PDFs, browser screenshots and mobile screenshots, and review for every other snapshot test (JSON, HTML, plain text, serialized component trees). VisualCI renders every PDF page in one pinned environment, skips anything it has seen before, diffs the rest, and waits for approval in the pull request instead of failing the build.
+> Visual and snapshot testing for AI agents: PDFs, browser and mobile screenshots, and every other snapshot test (JSON, HTML, plain text, serialized component trees). VisualCI renders every PDF page in one pinned environment, skips anything it has seen before and diffs the rest. A change doesn't fail the build: the pull request's GitHub check waits while a coding agent reads the diff over MCP, then approves it, or fixes the code and pushes again.
 
 ## For coding agents: the MCP server
 
@@ -19,7 +19,7 @@ The tools cover everything the web app and the CI API do, except choosing a plan
 
 ## Snapshot tests: text, JSON and HTML
 
-A changed snapshot doesn't fail CI: the GitHub check waits until someone approves it on VisualCI, like a changed screenshot.
+A changed snapshot doesn't fail CI: the GitHub check waits until the change is approved on VisualCI (by a coding agent over MCP, or in the web app), like a changed screenshot.
 
 - Formats: `json` (keys sorted, stable formatting), `html` (attributes sorted, whitespace collapsed, one node per line) and `text`. Taken from the `format` field, else the content type (`application/json`, `text/html`), else the file's extension (`.json`, `.html`). Only real changes count: reordered keys or attributes are unchanged.
 - Ignore rules per project (Settings tab, or `update_project` with `ignore_rules`): `json_paths` such as `$.generated_at`, `$.items[*].id` or `$..request_id`, and `text_patterns` (regular expressions). Matches are replaced with `[ignored]` before comparing.

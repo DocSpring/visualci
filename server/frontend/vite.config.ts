@@ -14,14 +14,17 @@ export default defineConfig(({ mode, isSsrBuild }) => {
 
   return {
     plugins: [react()],
-    // Two pages: the app (index.html) and the landing page (landing.html), which scripts/prerender.mjs fills with
-    // its server-rendered HTML. The SSR build (`vite build --ssr`) names its own entry.
-    build: isSsrBuild
-      ? {}
-      : {
-          outDir: 'dist',
-          rollupOptions: { input: { main: 'index.html', landing: 'landing.html' } },
-        },
+    // Three pages: the app (index.html), the landing page (landing.html) and the docs template (docs.html), which
+    // scripts/prerender.mjs fills with server-rendered HTML. The SSR build (`vite build --ssr`) has one entry for each
+    // prerendered page.
+    build: {
+      ...(isSsrBuild ? {} : { outDir: 'dist' }),
+      rollupOptions: {
+        input: isSsrBuild
+          ? ({ 'landing-server': 'src/landing-server.tsx', 'docs-server': 'src/docs-server.tsx' } as Record<string, string>)
+          : ({ main: 'index.html', landing: 'landing.html', docs: 'docs.html' } as Record<string, string>),
+      },
+    },
     server: {
       port: Number(env.VITE_PORT || 5173),
       // Hostnames besides localhost the dev server answers to, e.g. VITE_ALLOWED_HOSTS=docspring-dev.hs for a shared

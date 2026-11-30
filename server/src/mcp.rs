@@ -246,7 +246,7 @@ pub struct UploadFile {
     /// Text: `text`, `json` or `html`, overriding the file name. JSON is compared with keys sorted, HTML with
     /// attributes sorted and whitespace collapsed.
     pub format: Option<String>,
-    /// The share of pixels that may differ (0 to 1), overriding the project's threshold.
+    /// The diff threshold (0 to 1), overriding the project's: 0 is exact, above 0 a perceptual colour threshold.
     pub threshold: Option<f64>,
     /// Documents: `pdfbox` or `mutool`, overriding the project's renderer.
     pub engine: Option<String>,

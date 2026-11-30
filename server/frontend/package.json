@@ -6,7 +6,7 @@
   "packageManager": "pnpm@10.12.4",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && vite build --ssr src/landing-server.tsx --outDir dist-ssr && node scripts/prerender.mjs",
+    "build": "tsc -b && vite build && vite build --ssr --outDir dist-ssr && node scripts/prerender.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -15,6 +15,7 @@
     "@phosphor-icons/react": "^2.1.10",
     "@tanstack/react-query": "^5",
     "@tanstack/react-router": "^1.170.0",
+    "marked": "^18.4.0",
     "react": "^19",
     "react-dom": "^19",
     "simple-icons": "^16.39.0"
