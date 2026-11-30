@@ -45,6 +45,18 @@ class VisualCITest < Minitest::Test
     assert_equal 'mutool', manifest[0]['engine']
   end
 
+  def test_queues_text_and_json_snapshots_with_their_format
+    assert VisualCI.text_snapshot('api/users', { 'b' => 1, 'a' => [1, 2] })
+    assert VisualCI.text_snapshot('page', '<p>hi</p>', format: :html)
+    assert VisualCI.text_snapshot('log', "line\n")
+    assert_raises(VisualCI::Error) { VisualCI.text_snapshot('x', 'y', format: 'yaml') }
+    VisualCI.flush
+    manifest = JSON.parse(File.read(File.join(@dir, 'manifest.json')))
+    assert_equal %w[json html text], manifest.map { |m| m['format'] }
+    assert_equal({ 'b' => 1, 'a' => [1, 2] }, JSON.parse(File.read(manifest[0]['path'])))
+    assert manifest[1]['path'].end_with?('.html')
+  end
+
   def test_uses_the_ci_build
     ENV['VISUALCI_BUILD_ID'] = 'ci-build'
     pdf = File.join(@dir, 'a.pdf')

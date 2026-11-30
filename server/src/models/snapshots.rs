@@ -3,7 +3,10 @@
 use loco_rs::prelude::*;
 use sea_orm::{DbBackend, Statement, sea_query::OnConflict};
 use serde::Deserialize;
-use visualci_core::align::{PageOp, align_pages};
+use visualci_core::{
+    align::{PageOp, align_pages},
+    snapshot_text::{self, Format},
+};
 
 pub use super::_entities::snapshots::{self, ActiveModel, Entity, Model};
 use super::{
@@ -34,6 +37,9 @@ pub struct SnapshotParams {
     pub ignore_anti_aliasing: Option<bool>,
     /// Documents: the render engine (`pdfbox` or `mutool`), overriding the project's.
     pub engine: Option<String>,
+    /// Text: `text`, `json` or `html`. Without it, the content type decides (`application/json`, `text/html`).
+    #[serde(default)]
+    pub format: Option<String>,
     #[serde(default)]
     pub meta: serde_json::Value,
 }
@@ -65,7 +71,18 @@ impl SnapshotParams {
         {
             return Err(format!("{}: threshold must be between 0 and 1", self.name));
         }
+        if let Some(f) = &self.format
+            && Format::parse(f).is_none()
+        {
+            return Err(format!("{}: format must be one of {:?}", self.name, Format::ALL));
+        }
         Ok(())
+    }
+
+    /// A text snapshot's format: the explicit one, else from the content type, else from the name's extension.
+    pub fn text_format(&self) -> Option<Format> {
+        (self.kind == "text")
+            .then(|| Format::detect(self.format.as_deref(), Some(&self.content_type), Some(&self.name)))
     }
 }
 
@@ -121,6 +138,7 @@ impl Model {
             name: Set(params.name.clone()),
             platform: Set(params.platform.clone()),
             kind: Set(params.kind.clone()),
+            format: Set(params.text_format().map(|f| f.as_str().to_string())),
             source_fingerprint: Set(params.fingerprint.clone()),
             source_blob: Set(Some(params.sha256.clone())),
             render_id: Set(render.as_ref().map(|r| r.id)),
@@ -134,6 +152,7 @@ impl Model {
             OnConflict::columns([snapshots::Column::BuildId, snapshots::Column::Name, snapshots::Column::Platform])
                 .update_columns([
                     snapshots::Column::Kind,
+                    snapshots::Column::Format,
                     snapshots::Column::SourceFingerprint,
                     snapshots::Column::SourceBlob,
                     snapshots::Column::RenderId,
@@ -206,7 +225,18 @@ impl Model {
         base: Option<&Self>,
     ) -> Result<Self> {
         snapshot_pages::Entity::delete_many().filter(snapshot_pages::Column::SnapshotId.eq(self.id)).exec(db).await?;
-        let head_pages = self.pages(db, store).await?;
+        // Text is compared in the head's format, base and head alike, after the project's ignore rules.
+        let rules = project.compiled_ignore_rules();
+        let format = self.text_format();
+        let normalize = |mut pages: Vec<RenderPage>| {
+            if let Some(format) = format {
+                for p in &mut pages {
+                    p.text = snapshot_text::normalize(format, &p.text, &rules).text;
+                }
+            }
+            pages
+        };
+        let head_pages = normalize(self.pages(db, store).await?);
         let mut rows = Vec::new();
 
         let Some(base) = base else {
@@ -217,7 +247,11 @@ impl Model {
             return set_state(db, self, "added", None).await;
         };
 
-        let base_pages = base.pages(db, store).await?;
+        let base_pages = if base.kind == self.kind {
+            normalize(base.pages(db, store).await?)
+        } else {
+            base.pages(db, store).await?
+        };
         let fp = |pages: &[RenderPage]| pages.iter().map(|p| p.fingerprint.clone()).collect::<Vec<_>>();
         let text = |pages: &[RenderPage]| pages.iter().map(|p| p.text.clone()).collect::<Vec<_>>();
         let (base_text, head_text) = (text(&base_pages), text(&head_pages));
@@ -329,6 +363,12 @@ impl Model {
         Ok(("changed", Some(diff.id)))
     }
 
+    /// A text snapshot's format (`None` for documents and images). Snapshots stored before formats existed are plain
+    /// text.
+    pub fn text_format(&self) -> Option<Format> {
+        (self.kind == "text").then(|| self.format.as_deref().and_then(Format::parse).unwrap_or(Format::Text))
+    }
+
     /// Whether this snapshot's state needs a person to look at it.
     pub fn is_change(&self) -> bool {
         matches!(self.state.as_str(), "changed" | "added" | "removed")
@@ -419,8 +459,38 @@ pub struct PageDetail {
     pub text_diff: Vec<visualci_core::text::LineChange>,
 }
 
+/// What a reviewer sees of a text snapshot beyond its line diff.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct TextDetail {
+    /// `text`, `json` or `html`: how it was normalized and compared.
+    pub format: String,
+    pub base_lines: usize,
+    pub head_lines: usize,
+    /// JSON: the changes by path (`items[3].price: 10 → 12`), at most `JSON_CHANGE_LIMIT`.
+    pub json_changes: Vec<snapshot_text::PathChange>,
+    pub json_changes_truncated: bool,
+    /// Why it was compared differently from its format (JSON that didn't parse).
+    pub note: Option<String>,
+    /// The unified diff (`@@` hunks), for agents. Left out of the web app's JSON, which has the lines.
+    #[serde(skip)]
+    pub unified: String,
+}
+
+pub const JSON_CHANGE_LIMIT: usize = 200;
+
+/// Everything a reviewer sees of a snapshot.
+pub struct ReviewDetail {
+    pub pages: Vec<PageDetail>,
+    pub moved: Vec<visualci_core::text::MovedLine>,
+    pub text: Option<TextDetail>,
+}
+
+/// Unchanged lines shown around each change, unless the reviewer asks for the whole text.
+pub const DEFAULT_CONTEXT: usize = 3;
+
 impl Model {
-    /// Every page of the comparison with presigned image URLs, text diffs, and the lines that moved to another page.
+    /// Every page of the comparison with presigned image URLs, text diffs (with `context` unchanged lines around each
+    /// change), the lines that moved to another page, and for text snapshots their format and JSON changes by path.
     ///
     /// # Errors
     /// On a database error.
@@ -428,7 +498,8 @@ impl Model {
         &self,
         db: &DatabaseConnection,
         store: &BlobStore,
-    ) -> Result<(Vec<PageDetail>, Vec<visualci_core::text::MovedLine>)> {
+        context: usize,
+    ) -> Result<ReviewDetail> {
         let rows = snapshot_pages::Entity::find()
             .filter(snapshot_pages::Column::SnapshotId.eq(self.id))
             .order_by_asc(snapshot_pages::Column::Position)
@@ -453,7 +524,7 @@ impl Model {
                 visualci_core::text::page_diff(
                     row.base_text.as_deref().unwrap_or(""),
                     row.head_text.as_deref().unwrap_or(""),
-                    3,
+                    context,
                 )
             };
             let overlay = diff.as_ref().and_then(|d| d.overlay_blob.clone());
@@ -477,8 +548,52 @@ impl Model {
             v.sort_by_key(|(i, _)| *i);
             v.into_iter().map(|(_, t)| t).collect::<Vec<_>>()
         };
-        let moved = visualci_core::text::moved_lines(&ordered(base_texts), &ordered(head_texts));
-        Ok((pages, moved))
+        let text = self.text_format().map(|format| {
+            let row = rows.first();
+            let base = row.and_then(|r| r.base_text.as_deref()).unwrap_or("");
+            let head = row.and_then(|r| r.head_text.as_deref()).unwrap_or("");
+            text_detail(format, base, head, row.is_some_and(|r| r.base_text.is_some()))
+        });
+        let moved = if text.is_some() {
+            Vec::new()
+        } else {
+            visualci_core::text::moved_lines(&ordered(base_texts), &ordered(head_texts))
+        };
+        Ok(ReviewDetail { pages, moved, text })
+    }
+}
+
+/// The format a text was compared in, its JSON changes by path, and its unified diff. The stored texts are already
+/// normalized, so JSON that doesn't parse here was compared as plain text.
+fn text_detail(format: Format, base: &str, head: &str, has_base: bool) -> TextDetail {
+    let parse = |t: &str| serde_json::from_str::<serde_json::Value>(t);
+    let (format, json_changes, truncated, note) = match format {
+        Format::Json => match (parse(head), has_base.then(|| parse(base))) {
+            (Ok(h), Some(Ok(b))) => {
+                let (changes, more) = snapshot_text::json_changes(&b, &h, JSON_CHANGE_LIMIT);
+                (Format::Json, changes, more, None)
+            }
+            (Ok(_), None) => (Format::Json, Vec::new(), false, None),
+            (Ok(_), Some(Err(_))) => (
+                Format::Json,
+                Vec::new(),
+                false,
+                Some("the base wasn't valid JSON, so there are no changes by path".into()),
+            ),
+            (Err(e), _) => {
+                (Format::Text, Vec::new(), false, Some(format!("not valid JSON ({e}), compared as plain text")))
+            }
+        },
+        other => (other, Vec::new(), false, None),
+    };
+    TextDetail {
+        format: format.as_str().to_string(),
+        base_lines: base.lines().count(),
+        head_lines: head.lines().count(),
+        json_changes,
+        json_changes_truncated: truncated,
+        note,
+        unified: snapshot_text::unified(base, head, DEFAULT_CONTEXT),
     }
 }
 
@@ -564,5 +679,31 @@ impl Model {
             a.update(db).await?;
         }
         build.recount(db).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_detail_lists_changes_by_path() {
+        let d = text_detail(Format::Json, "{\"price\": 10, \"x\": 1}", "{\"price\": 12, \"x\": 1}", true);
+        assert_eq!(d.format, "json");
+        assert_eq!(
+            d.json_changes.iter().map(snapshot_text::PathChange::line).collect::<Vec<_>>(),
+            vec!["price: 10 → 12"]
+        );
+        assert!(d.unified.contains("@@"));
+        assert!(d.note.is_none());
+    }
+
+    #[test]
+    fn invalid_json_is_shown_as_text_with_a_note() {
+        let d = text_detail(Format::Json, "", "{oops", false);
+        assert_eq!(d.format, "text");
+        assert!(d.note.unwrap().contains("not valid JSON"));
+        let added = text_detail(Format::Json, "", "{}", false);
+        assert!(added.json_changes.is_empty() && added.note.is_none());
     }
 }

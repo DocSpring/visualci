@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use visualci_core::adapters::{self, Framework};
+use visualci_core::snapshot_text::Format;
 
 pub const DEFAULT_API_URL: &str = "https://visualci.com";
 const BATCH: usize = 500;
@@ -37,9 +39,14 @@ pub struct Build {
 pub struct Snapshot {
     pub name: String,
     pub platform: String,
+    /// The file. A snapshot split out of a test framework's snapshot file has its `content` instead, and this is
+    /// the file it came from.
     pub path: PathBuf,
     pub threshold: Option<f64>,
     pub engine: Option<String>,
+    /// Text: `text`, `json` or `html`, overriding the file's extension.
+    pub format: Option<String>,
+    pub content: Option<Vec<u8>>,
 }
 
 impl Client {
@@ -92,8 +99,21 @@ impl Client {
             let mut files = Vec::with_capacity(chunk.len());
             let mut params = Vec::with_capacity(chunk.len());
             for s in chunk {
-                let bytes = std::fs::read(&s.path).with_context(|| format!("reading {}", s.path.display()))?;
-                let (kind, fingerprint, content_type) = classify(&s.path, &bytes)?;
+                let bytes = match &s.content {
+                    Some(c) => c.clone(),
+                    None => std::fs::read(&s.path).with_context(|| format!("reading {}", s.path.display()))?,
+                };
+                let (kind, fingerprint, mut content_type) = if s.content.is_some() {
+                    ("text", visualci_core::sha256_hex(&bytes), "text/plain")
+                } else {
+                    classify(&s.path, &bytes)?
+                };
+                if kind == "text" {
+                    let name = s.path.file_name().and_then(|n| n.to_str());
+                    content_type =
+                        Format::detect(s.format.as_deref(), None, if s.content.is_some() { None } else { name })
+                            .content_type();
+                }
                 params.push(json!({
                     "name": s.name,
                     "platform": s.platform,
@@ -104,6 +124,7 @@ impl Client {
                     "content_type": content_type,
                     "threshold": s.threshold,
                     "engine": s.engine,
+                    "format": s.format,
                 }));
                 files.push(bytes);
             }
@@ -190,7 +211,68 @@ pub fn classify(path: &Path, bytes: &[u8]) -> Result<(&'static str, String, &'st
             .with_context(|| format!("decoding {}", path.display()))?;
         return Ok(("image", fp, content_type));
     }
-    Ok(("text", visualci_core::sha256_hex(bytes), "text/plain"))
+    let name = path.file_name().and_then(|n| n.to_str());
+    Ok(("text", visualci_core::sha256_hex(bytes), Format::detect(None, None, name).content_type()))
+}
+
+/// One snapshot split out of a snapshot file: its name, format, content and the file it came from.
+pub struct FrameworkSnapshot {
+    pub name: String,
+    pub format: Format,
+    pub content: Vec<u8>,
+    pub file: PathBuf,
+}
+
+/// Snapshots from test frameworks' snapshot files under the given paths (`.snap`, `.ambr`), one per test. With
+/// `framework`, every file is read as that framework's; otherwise each file's own is detected.
+pub fn collect_framework_snapshots(
+    paths: &[PathBuf],
+    framework: Option<Framework>,
+    prefix: &str,
+) -> Result<Vec<FrameworkSnapshot>> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        entries.sort();
+        for p in entries {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if p.is_dir() {
+                if !matches!(name, "node_modules" | "target" | ".git") {
+                    walk(&p, out)?;
+                }
+            } else if name.ends_with(".snap") || name.ends_with(".ambr") {
+                out.push(p);
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    for root in paths {
+        let files = if root.is_dir() {
+            let mut f = Vec::new();
+            walk(root, &mut f)?;
+            f
+        } else {
+            vec![root.clone()]
+        };
+        for file in files {
+            let content = std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?;
+            let file_name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let Some(fw) = framework.or_else(|| Framework::detect(file_name, &content)) else { continue };
+            let entries = adapters::parse(fw, &content).map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))?;
+            let relative = if root.is_dir() { file.strip_prefix(root).unwrap_or(&file) } else { Path::new(file_name) };
+            let relative = relative.to_string_lossy();
+            for e in entries {
+                let name = format!("{prefix}{}", adapters::snapshot_name(&relative, &e.name));
+                out.push(FrameworkSnapshot {
+                    name,
+                    format: e.format,
+                    content: e.content.into_bytes(),
+                    file: file.clone(),
+                });
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Commit, branch, pull request number and ancestor commits, from CI variables or git.
@@ -251,6 +333,6 @@ pub fn collect(paths: &[PathBuf], prefix: &str) -> Result<Vec<(String, PathBuf)>
 fn is_snapshot_file(p: &Path) -> bool {
     matches!(
         p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
-        Some("pdf" | "png" | "jpg" | "jpeg" | "webp" | "txt" | "json" | "html")
+        Some("pdf" | "png" | "jpg" | "jpeg" | "webp" | "txt" | "json" | "html" | "htm")
     )
 }

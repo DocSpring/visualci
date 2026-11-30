@@ -1,12 +1,15 @@
-//! VisualCI's core: content fingerprints for PDFs and images, image diffs, and page alignment for documents.
+//! VisualCI's core: content fingerprints for PDFs and images, image diffs, page alignment for documents, and
+//! normalized diffs for text snapshots (plain text, JSON, HTML) with parsers for test frameworks' snapshot files.
 //!
 //! The same code runs in the CLI (to skip uploads) and on the server (to skip renders), so a fingerprint computed on a
 //! laptop matches the one the server computes.
 
+pub mod adapters;
 pub mod align;
 pub mod diff;
 pub mod image_hash;
 pub mod pdf;
+pub mod snapshot_text;
 pub mod text;
 
 /// Hex SHA-256 of some bytes.

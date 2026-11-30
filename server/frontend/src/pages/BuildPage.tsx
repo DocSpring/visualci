@@ -177,11 +177,15 @@ export function BuildPage() {
                   params={{ org, project, number, id: s.id }}
                   className="thumb-tile"
                 >
-                  <span className="thumb">
-                    {s.thumbnail_url && (
-                      <PresignedImg src={s.thumbnail_url} alt="" loading="lazy" onExpired={onExpired} />
-                    )}
-                  </span>
+                  {s.kind === 'text' ? (
+                    <TextThumb s={s} />
+                  ) : (
+                    <span className="thumb">
+                      {s.thumbnail_url && (
+                        <PresignedImg src={s.thumbnail_url} alt="" loading="lazy" onExpired={onExpired} />
+                      )}
+                    </span>
+                  )}
                   <span className="mono thumb-name" title={s.name}>
                     {s.name}
                   </span>
@@ -258,6 +262,19 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
 
 const kindIcon = { document: FileTextIcon, image: ImageIcon, text: TextAaIcon }
 
+const formatGlyph = { json: '{ }', html: '</>', text: 'Aa' } as const
+export const formatLabel = { json: 'JSON', html: 'HTML', text: 'text' } as const
+
+/** Text snapshots have no image: a tile with the format in its place. */
+function TextThumb({ s, large }: { s: SnapshotRow; large?: boolean }) {
+  const format = s.format ?? 'text'
+  return (
+    <span className={`thumb thumb-text${large ? ' thumb-lg' : ''}`} data-format={format} aria-hidden>
+      <span className="mono">{formatGlyph[format]}</span>
+    </span>
+  )
+}
+
 function SnapshotItem({
   org,
   project,
@@ -282,13 +299,17 @@ function SnapshotItem({
         params={{ org, project, number: build.number, id: s.id }}
         className="snap-link"
       >
-        <span className="thumb thumb-lg">
-          {s.thumbnail_url && <PresignedImg src={s.thumbnail_url} alt="" loading="lazy" onExpired={onExpired} />}
-        </span>
+        {s.kind === 'text' ? (
+          <TextThumb s={s} large />
+        ) : (
+          <span className="thumb thumb-lg">
+            {s.thumbnail_url && <PresignedImg src={s.thumbnail_url} alt="" loading="lazy" onExpired={onExpired} />}
+          </span>
+        )}
         <span className="snap-body">
           <span className="snap-name mono">{s.name}</span>
           <span className="snap-sub muted">
-            <KindIcon size={13} aria-hidden /> {s.kind}
+            <KindIcon size={13} aria-hidden /> {s.kind === 'text' ? formatLabel[s.format ?? 'text'] : s.kind}
             {s.platform && <span className="mono"> {s.platform}</span>}
             {s.kind === 'document' && (
               <span>
@@ -297,6 +318,13 @@ function SnapshotItem({
               </span>
             )}
           </span>
+          {s.kind === 'text' && s.state === 'changed' && (s.lines_added || s.lines_removed) ? (
+            <span className="snap-lines mono">
+              {s.lines_added ? <span className="td-add">+{s.lines_added}</span> : null}
+              {s.lines_removed ? <span className="td-del">−{s.lines_removed}</span> : null}
+              <span className="muted">lines</span>
+            </span>
+          ) : null}
           {s.summary && <span className="snap-summary">{s.summary}</span>}
           {s.error && <span className="snap-error">{s.error}</span>}
         </span>

@@ -19,6 +19,11 @@ pub struct LineChange {
     /// `"+"`, `"-"` or `" "`.
     pub tag: String,
     pub text: String,
+    /// 1-based line numbers in the base and head texts (a removed line has no head line, an added one no base line).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_line: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_line: Option<usize>,
 }
 
 /// A line diff of one page, with unchanged lines left out except `context` lines around each change.
@@ -33,7 +38,12 @@ pub fn page_diff(base: &str, head: &str, context: usize) -> Vec<LineChange> {
                     ChangeTag::Insert => "+",
                     ChangeTag::Equal => " ",
                 };
-                out.push(LineChange { tag: tag.to_string(), text: change.value().trim_end_matches('\n').to_string() });
+                out.push(LineChange {
+                    tag: tag.to_string(),
+                    text: change.value().trim_end_matches('\n').to_string(),
+                    base_line: change.old_index().map(|i| i + 1),
+                    head_line: change.new_index().map(|i| i + 1),
+                });
             }
         }
     }
@@ -90,7 +100,10 @@ mod tests {
     #[test]
     fn page_diff_shows_changes() {
         let d = page_diff("a\nb\nc\n", "a\nB\nc\n", 1);
-        assert!(d.contains(&LineChange { tag: "-".into(), text: "b".into() }));
-        assert!(d.contains(&LineChange { tag: "+".into(), text: "B".into() }));
+        let tagged: Vec<(&str, &str, Option<usize>, Option<usize>)> =
+            d.iter().map(|l| (l.tag.as_str(), l.text.as_str(), l.base_line, l.head_line)).collect();
+        assert!(tagged.contains(&("-", "b", Some(2), None)));
+        assert!(tagged.contains(&("+", "B", None, Some(2))));
+        assert!(tagged.contains(&(" ", "c", Some(3), Some(3))));
     }
 }

@@ -97,7 +97,11 @@ export type ProjectSettings = {
   threshold: number
   ignore_anti_aliasing: boolean
   ai_summaries: boolean
+  ignore_rules: IgnoreRules
 }
+
+/** Values in text snapshots that change on every run, replaced with `[ignored]` before comparing. */
+export type IgnoreRules = { json_paths: string[]; text_patterns: string[] }
 
 export type Token = { id: number; name: string; prefix: string; last_used_at: string | null; created_at: string }
 
@@ -106,12 +110,17 @@ export type ProjectData = { project: ProjectSettings; builds: BuildSummary[]; to
 export type SnapshotState = 'unchanged' | 'changed' | 'added' | 'removed' | 'ignored' | 'failed' | 'pending'
 export type SnapshotReview = 'approved' | 'rejected' | null
 export type SnapshotKind = 'document' | 'image' | 'text'
+/** How a text snapshot is normalized and compared. */
+export type TextFormat = 'text' | 'json' | 'html'
 
 export type SnapshotRow = {
   id: string
   name: string
   platform: string
   kind: SnapshotKind
+  format: TextFormat | null
+  lines_added: number | null
+  lines_removed: number | null
   state: SnapshotState
   review: SnapshotReview
   summary: string | null
@@ -141,7 +150,20 @@ export type DiffResult = {
 export type PageOp = 'unchanged' | 'changed' | 'inserted' | 'removed'
 export type PageState = 'unchanged' | 'changed' | 'ignored' | 'variant' | 'within_threshold'
 
-export type TextLine = { tag: '+' | '-' | ' '; text: string }
+/** A line of a text diff, with its 1-based line numbers in the base and head (an added line has no base line). */
+export type TextLine = { tag: '+' | '-' | ' '; text: string; base_line?: number; head_line?: number }
+
+/** One JSON difference by path: `items[3].price: 10 → 12`. */
+export type PathChange = { path: string; op: 'changed' | 'added' | 'removed'; before?: string; after?: string }
+
+export type TextDetail = {
+  format: TextFormat
+  base_lines: number
+  head_lines: number
+  json_changes: PathChange[]
+  json_changes_truncated: boolean
+  note: string | null
+}
 
 export type PageRow = {
   position: number
@@ -164,6 +186,7 @@ export type SnapshotData = {
     name: string
     platform: string
     kind: SnapshotKind
+    format: TextFormat | null
     state: SnapshotState
     review: SnapshotReview
     summary: string | null
@@ -172,6 +195,8 @@ export type SnapshotData = {
   }
   pages: PageRow[]
   moved_lines: MovedLine[]
+  /** Text, JSON and HTML snapshots only. */
+  text: TextDetail | null
 }
 
 export type PlansData = {

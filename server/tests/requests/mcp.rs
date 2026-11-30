@@ -122,6 +122,35 @@ async fn a_personal_token_manages_organizations_projects_and_tokens() {
         let (err, s) = call(&request, t, "update_project", serde_json::json!({ "project": project, "dpi": 9000 })).await;
         assert!(err, "{s}");
 
+        // Ignore rules for text snapshots: checked when saved, and blank lines dropped.
+        let (err, s) = call(
+            &request,
+            t,
+            "update_project",
+            serde_json::json!({ "project": project, "ignore_rules": { "json_paths": ["$.generated_at", " "], "text_patterns": ["\\d{4}-\\d{2}-\\d{2}"] } }),
+        )
+        .await;
+        assert!(!err, "{s}");
+        assert_eq!(s["settings"]["ignore_rules"]["json_paths"], serde_json::json!(["$.generated_at"]));
+        assert_eq!(s["settings"]["ignore_rules"]["text_patterns"], serde_json::json!(["\\d{4}-\\d{2}-\\d{2}"]));
+        let (err, s) = call(
+            &request,
+            t,
+            "update_project",
+            serde_json::json!({ "project": project, "ignore_rules": { "json_paths": ["$.items["] } }),
+        )
+        .await;
+        assert!(err, "{s}");
+        assert!(s.as_str().unwrap_or_default().contains("JSON path"), "{s}");
+        let (err, s) = call(
+            &request,
+            t,
+            "update_project",
+            serde_json::json!({ "project": project, "ignore_rules": { "text_patterns": ["("] } }),
+        )
+        .await;
+        assert!(err, "{s}");
+
         let (err, token) =
             call(&request, t, "create_project_token", serde_json::json!({ "project": project, "name": "CircleCI" })).await;
         assert!(!err);

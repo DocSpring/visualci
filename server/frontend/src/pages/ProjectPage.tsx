@@ -153,7 +153,17 @@ const ciModes: { value: CiMode; title: string; body: string }[] = [
   { value: 'wait', title: 'Wait', body: 'CI waits until someone approves or rejects, then passes or fails.' },
 ]
 
-type Draft = Omit<ProjectSettings, 'slug' | 'github_installation_id'>
+/** Ignore rules are edited as text, one rule per line. */
+type Draft = Omit<ProjectSettings, 'slug' | 'github_installation_id' | 'ignore_rules'> & {
+  json_paths: string
+  text_patterns: string
+}
+
+const lines = (text: string) =>
+  text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
 
 const toDraft = (s: ProjectSettings): Draft => ({
   name: s.name,
@@ -165,6 +175,8 @@ const toDraft = (s: ProjectSettings): Draft => ({
   threshold: s.threshold,
   ignore_anti_aliasing: s.ignore_anti_aliasing,
   ai_summaries: s.ai_summaries,
+  json_paths: s.ignore_rules.json_paths.join('\n'),
+  text_patterns: s.ignore_rules.text_patterns.join('\n'),
 })
 
 function Settings({ org, project, settings }: { org: string; project: string; settings: ProjectSettings }) {
@@ -174,10 +186,16 @@ function Settings({ org, project, settings }: { org: string; project: string; se
   useEffect(() => setDraft(toDraft(settings)), [settings])
 
   const original = toDraft(settings)
-  const changes = Object.fromEntries(
+  const { json_paths, text_patterns, ...fields } = Object.fromEntries(
     (Object.keys(draft) as (keyof Draft)[]).filter((k) => draft[k] !== original[k]).map((k) => [k, draft[k]]),
   ) as Partial<Draft>
-  const dirty = Object.keys(changes).length > 0
+  const rulesChanged =
+    lines(draft.json_paths).join('\n') !== lines(original.json_paths).join('\n') ||
+    lines(draft.text_patterns).join('\n') !== lines(original.text_patterns).join('\n')
+  const changes: Partial<Omit<ProjectSettings, 'slug'>> = rulesChanged
+    ? { ...fields, ignore_rules: { json_paths: lines(draft.json_paths), text_patterns: lines(draft.text_patterns) } }
+    : fields
+  const dirty = Object.keys(fields).length > 0 || rulesChanged || json_paths !== undefined || text_patterns !== undefined
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
     setSaved(false)
     setDraft((d) => ({ ...d, [k]: v }))
@@ -298,6 +316,44 @@ function Settings({ org, project, settings }: { org: string; project: string; se
             <span className="muted">Only applies with a threshold above 0.</span>
           </span>
         </label>
+      </fieldset>
+
+      <fieldset className="settings-group">
+        <legend>Text snapshots</legend>
+        <p className="muted settings-note">
+          Values that change on every run (timestamps, generated IDs) are replaced with <code>[ignored]</code> before
+          text, JSON and HTML snapshots are compared. One rule per line.
+        </p>
+        <Field
+          label="Ignored JSON paths"
+          htmlFor="s-json-paths"
+          hint="In JSON snapshots: $.generated_at, $.items[*].id, or $..request_id for that key at any depth."
+        >
+          <textarea
+            id="s-json-paths"
+            className="input mono"
+            rows={4}
+            spellCheck={false}
+            placeholder={'$.generated_at\n$.items[*].id'}
+            value={draft.json_paths}
+            onChange={(e) => set('json_paths', e.target.value)}
+          />
+        </Field>
+        <Field
+          label="Ignored text patterns"
+          htmlFor="s-text-patterns"
+          hint="Regular expressions, matched in every text snapshot after normalizing. For example \d{4}-\d{2}-\d{2} for dates."
+        >
+          <textarea
+            id="s-text-patterns"
+            className="input mono"
+            rows={4}
+            spellCheck={false}
+            placeholder={'\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z'}
+            value={draft.text_patterns}
+            onChange={(e) => set('text_patterns', e.target.value)}
+          />
+        </Field>
       </fieldset>
 
       <div className="form-actions sticky-actions">

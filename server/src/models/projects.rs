@@ -1,6 +1,8 @@
 use loco_rs::prelude::*;
 
 pub use super::_entities::projects::{self, ActiveModel, Entity, Model};
+use visualci_core::snapshot_text::{CompiledRules, IgnoreRules};
+
 use super::organizations;
 
 impl ActiveModelBehavior for ActiveModel {}
@@ -69,6 +71,20 @@ impl Model {
         format!("{}/{}dpi/{}", engine.unwrap_or(&self.renderer), self.dpi, renderer_version)
     }
 
+    /// The project's ignore rules for text snapshots (JSON paths and regular expressions).
+    pub fn ignore_rules(&self) -> IgnoreRules {
+        serde_json::from_value(self.ignore_rules.clone()).unwrap_or_default()
+    }
+
+    /// The ignore rules, parsed. Rules are checked when they're saved, so this only falls back to none for rules
+    /// saved by something else.
+    pub fn compiled_ignore_rules(&self) -> CompiledRules {
+        self.ignore_rules().compile().unwrap_or_else(|e| {
+            tracing::warn!(project = self.id, error = %e, "invalid ignore rules");
+            CompiledRules::default()
+        })
+    }
+
     /// Diff options for a snapshot, from its own overrides or the project's defaults.
     pub fn diff_options(
         &self,
@@ -96,6 +112,7 @@ pub struct Settings {
     pub threshold: f64,
     pub ignore_anti_aliasing: bool,
     pub ai_summaries: bool,
+    pub ignore_rules: IgnoreRules,
 }
 
 impl From<&Model> for Settings {
@@ -112,6 +129,7 @@ impl From<&Model> for Settings {
             threshold: p.threshold,
             ignore_anti_aliasing: p.ignore_anti_aliasing,
             ai_summaries: p.ai_summaries,
+            ignore_rules: p.ignore_rules(),
         }
     }
 }
@@ -139,6 +157,19 @@ pub struct SettingsChange {
     pub ignore_anti_aliasing: Option<bool>,
     /// AI summaries of changes (switched off on visualci.com).
     pub ai_summaries: Option<bool>,
+    /// Values in text snapshots that change on every run, ignored when comparing. Replaces the project's rules.
+    pub ignore_rules: Option<IgnoreRulesChange>,
+}
+
+/// Ignore rules for text snapshots: the matching values are replaced with `[ignored]` before comparing.
+#[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
+pub struct IgnoreRulesChange {
+    /// JSON paths whose values are ignored in JSON snapshots: `$.generated_at`, `$.items[*].id`, `$..request_id`.
+    #[serde(default)]
+    pub json_paths: Vec<String>,
+    /// Regular expressions (Rust syntax); matching text is ignored in every text snapshot, e.g. `\d{4}-\d{2}-\d{2}`.
+    #[serde(default)]
+    pub text_patterns: Vec<String>,
 }
 
 impl Model {
@@ -163,7 +194,20 @@ impl Model {
         if p.threshold.is_some_and(|t| !(0.0..=1.0).contains(&t)) {
             return Err(ModelError::Message("threshold must be between 0 and 1".into()));
         }
+        let ignore_rules = match p.ignore_rules {
+            Some(r) => {
+                let clean =
+                    |v: Vec<String>| v.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+                let rules = IgnoreRules { json_paths: clean(r.json_paths), text_patterns: clean(r.text_patterns) };
+                rules.compile().map_err(ModelError::Message)?;
+                Some(rules)
+            }
+            None => None,
+        };
         let mut a = self.into_active_model();
+        if let Some(rules) = ignore_rules {
+            a.ignore_rules = Set(serde_json::to_value(rules).unwrap_or_default());
+        }
         if let Some(v) = p.name {
             a.name = Set(v);
         }

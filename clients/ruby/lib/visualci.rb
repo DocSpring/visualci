@@ -17,7 +17,8 @@ require_relative 'visualci/version'
 module VisualCI
   class Error < StandardError; end
 
-  Snapshot = Struct.new(:name, :path, :platform, :threshold, :engine, keyword_init: true)
+  Snapshot = Struct.new(:name, :path, :platform, :threshold, :engine, :format, keyword_init: true)
+  FORMATS = %w[text json html].freeze
 
   class << self
     attr_writer :cli
@@ -39,6 +40,24 @@ module VisualCI
         copy = File.join(staging_dir, "#{queue.size}-#{File.basename(path)}")
         FileUtils.cp(path, copy)
         queue << Snapshot.new(name: name.to_s, path: copy, platform: platform.to_s, threshold: threshold, engine: engine)
+      end
+      true
+    end
+
+    # Queue a value as a text snapshot: a String as it is, anything else as JSON (a Hash or Array from an API
+    # response, a serialized component tree). `format:` is `text`, `json` or `html`; JSON is compared with its keys
+    # sorted and HTML with its attributes sorted, so only real changes count.
+    def text_snapshot(name, value, format: nil, platform: '')
+      return false unless enabled?
+
+      format = (format || (value.is_a?(String) ? 'text' : 'json')).to_s
+      raise Error, "format must be one of #{FORMATS.join(', ')}" unless FORMATS.include?(format)
+
+      content = value.is_a?(String) ? value : JSON.pretty_generate(value)
+      mutex.synchronize do
+        copy = File.join(staging_dir, "#{queue.size}-text.#{format == 'text' ? 'txt' : format}")
+        File.write(copy, content)
+        queue << Snapshot.new(name: name.to_s, path: copy, platform: platform.to_s, format: format)
       end
       true
     end

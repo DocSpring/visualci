@@ -253,6 +253,11 @@ struct SnapshotRow {
     name: String,
     platform: String,
     kind: String,
+    /// Text snapshots: `text`, `json` or `html`.
+    format: Option<String>,
+    /// Text snapshots: lines added and removed by the change.
+    lines_added: Option<usize>,
+    lines_removed: Option<usize>,
     state: String,
     review: Option<String>,
     summary: Option<String>,
@@ -290,7 +295,21 @@ async fn show_build(
             .or(pages.first())
             .and_then(|p| p.head_image.clone().or(p.base_image.clone()))
             .map(|sha| store.download_url(&sha));
+        // Text snapshots: lines added and removed, for the build's list.
+        let text_stats = (s.kind == "text").then(|| {
+            changed.first().map_or((0, 0), |p| {
+                let d = visualci_core::text::page_diff(
+                    p.base_text.as_deref().unwrap_or(""),
+                    p.head_text.as_deref().unwrap_or(""),
+                    0,
+                );
+                (d.iter().filter(|l| l.tag == "+").count(), d.iter().filter(|l| l.tag == "-").count())
+            })
+        });
         rows.push(SnapshotRow {
+            format: s.text_format().map(|f| f.as_str().to_string()),
+            lines_added: text_stats.map(|t| t.0),
+            lines_removed: text_stats.map(|t| t.1),
             id: s.pid,
             name: s.name,
             platform: s.platform,
@@ -311,11 +330,18 @@ async fn show_build(
     format::json(serde_json::json!({ "build": summary, "snapshots": rows }))
 }
 
+#[derive(Deserialize)]
+struct SnapshotQuery {
+    /// Unchanged lines around each change in text diffs: a number, or `all` for the whole text.
+    context: Option<String>,
+}
+
 #[debug_handler]
 async fn show_snapshot(
     CurrentUser(user): CurrentUser,
     State(ctx): State<AppContext>,
     Path((org, project, number, pid)): Path<(String, String, i32, Uuid)>,
+    Query(q): Query<SnapshotQuery>,
 ) -> Result<Response> {
     let (_, project) = member_project(&ctx, user.id, &org, &project).await?;
     let store = BlobStore::from_context(&ctx)?;
@@ -324,15 +350,22 @@ async fn show_snapshot(
     if snapshot.build_id != build.id {
         return not_found();
     }
-    let (pages, moved) = snapshot.review_detail(&ctx.db, &store).await?;
+    let context = match q.context.as_deref() {
+        Some("all") => usize::MAX / 2,
+        Some(n) => n.parse().unwrap_or(snapshots::DEFAULT_CONTEXT).min(1000),
+        None => snapshots::DEFAULT_CONTEXT,
+    };
+    let detail = snapshot.review_detail(&ctx.db, &store, context).await?;
     format::json(serde_json::json!({
         "snapshot": {
             "id": snapshot.pid, "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind,
+            "format": snapshot.text_format().map(|f| f.as_str()),
             "state": snapshot.state, "review": snapshot.review, "summary": snapshot.summary, "error": snapshot.error,
             "meta": snapshot.meta,
         },
-        "pages": pages,
-        "moved_lines": moved,
+        "pages": detail.pages,
+        "moved_lines": detail.moved,
+        "text": detail.text,
     }))
 }
 

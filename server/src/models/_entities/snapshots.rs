@@ -18,6 +18,8 @@ pub struct Model {
     pub platform: String,
     #[sea_orm(column_type = "Text")]
     pub kind: String,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub format: Option<String>,
     #[sea_orm(column_type = "Text")]
     pub source_fingerprint: String,
     #[sea_orm(column_type = "Text", nullable)]

@@ -6,11 +6,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 use serde_json::json;
+use visualci_core::adapters::Framework;
 use visualci_core::diff::{DiffOptions, diff};
 use visualci_core::pdf::{self, Method};
+use visualci_core::snapshot_text::Format;
 
 use crate::client::{Client, Snapshot};
 
@@ -64,6 +66,15 @@ struct SnapshotOptions {
     /// Render engine for PDFs: `pdfbox` or `mutool` (default: the project's).
     #[arg(long)]
     engine: Option<String>,
+    /// How text files are compared: `text`, `json` (keys sorted) or `html` (attributes sorted, whitespace
+    /// collapsed). Default: from each file's extension (`.json`, `.html`), else plain text.
+    #[arg(long)]
+    format: Option<String>,
+    /// Read test frameworks' snapshot files and send one snapshot per test: `jest`, `vitest`, `insta`, `syrupy`,
+    /// `rspec` (rspec-snapshot), or `auto` to detect each file's. Directories are searched for `.snap` and `.ambr`
+    /// files; names are the file's path without `__snapshots__/` and the extension, then the test's name.
+    #[arg(long, value_name = "FRAMEWORK")]
+    from: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -90,11 +101,13 @@ enum Command {
     /// Builds on the server.
     #[command(subcommand)]
     Build(BuildCommand),
-    /// Add files (PDFs, images, text) or directories of them to a build. Snapshot names come from file paths.
+    /// Add files (PDFs, images, text, JSON, HTML) or directories of them to a build. Snapshot names come from file
+    /// paths. With `--from`, test frameworks' snapshot files (Jest, Vitest, insta, syrupy, rspec-snapshot) are split
+    /// into one snapshot per test.
     Upload {
         paths: Vec<PathBuf>,
         /// A file listing snapshots, as a JSON array or JSON Lines: `{"name", "path", "platform"?, "threshold"?,
-        /// "engine"?}`. Used by client libraries and test helpers, which choose names themselves.
+        /// "engine"?, "format"?}`. Used by client libraries and test helpers, which choose names themselves.
         #[arg(long)]
         manifest: Option<PathBuf>,
         /// The build (default $VISUALCI_BUILD_ID).
@@ -236,6 +249,8 @@ fn run() -> Result<()> {
                 path: file,
                 threshold: snapshot.threshold,
                 engine: snapshot.engine,
+                format: snapshot.format,
+                content: None,
             };
             let (_, uploaded) = client.add_snapshots(&build_id(build)?, &[s])?;
             eprintln!("1 snapshot, {uploaded} uploaded");
@@ -275,6 +290,36 @@ fn build_id(arg: Option<String>) -> Result<String> {
 }
 
 fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Result<Vec<Snapshot>> {
+    if let Some(f) = &options.format
+        && Format::parse(f).is_none()
+    {
+        bail!("--format must be text, json or html");
+    }
+    if let Some(from) = &options.from {
+        let framework = match from.as_str() {
+            "auto" => None,
+            other => Some(
+                Framework::parse(other)
+                    .with_context(|| format!("--from must be auto or one of {}", Framework::NAMES.join(", ")))?,
+            ),
+        };
+        let found = client::collect_framework_snapshots(paths, framework, &options.prefix)?;
+        if found.is_empty() {
+            bail!("no snapshot files (.snap, .ambr) found");
+        }
+        return Ok(found
+            .into_iter()
+            .map(|f| Snapshot {
+                name: f.name,
+                platform: options.platform.clone(),
+                path: f.file,
+                threshold: None,
+                engine: None,
+                format: Some(options.format.clone().unwrap_or_else(|| f.format.as_str().to_string())),
+                content: Some(f.content),
+            })
+            .collect());
+    }
     Ok(client::collect(paths, &options.prefix)?
         .into_iter()
         .map(|(name, path)| Snapshot {
@@ -283,6 +328,8 @@ fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Result<Vec<Sna
             path,
             threshold: options.threshold,
             engine: options.engine.clone(),
+            format: options.format.clone(),
+            content: None,
         })
         .collect())
 }
@@ -295,6 +342,8 @@ struct ManifestEntry {
     platform: String,
     threshold: Option<f64>,
     engine: Option<String>,
+    /// Text: `text`, `json` or `html`.
+    format: Option<String>,
 }
 
 fn read_manifest(path: &Path) -> Result<Vec<Snapshot>> {
@@ -330,6 +379,8 @@ fn read_manifest(path: &Path) -> Result<Vec<Snapshot>> {
             path: e.path,
             threshold: e.threshold,
             engine: e.engine,
+            format: e.format,
+            content: None,
         })
         .collect())
 }

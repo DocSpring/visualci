@@ -18,6 +18,7 @@ import { Button, Kbd, Pill, ReviewPill, StatePill, type Tone } from '../componen
 import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
 import { reviewable } from './BuildPage'
+import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number/snapshots/$id')
 
@@ -46,7 +47,8 @@ const isTyping = (t: EventTarget | null) =>
 export function SnapshotPage() {
   const { org, project, number, id } = route.useParams()
   const navigate = useNavigate()
-  const q = useSnapshot(org, project, number, id)
+  const [fullText, setFullText] = useState(false)
+  const q = useSnapshot(org, project, number, id, fullText)
   const buildQ = useBuild(org, project, number)
   const review = useReview(org, project, number)
   const pageAction = usePageAction(org, project, number)
@@ -74,6 +76,13 @@ export function SnapshotPage() {
 
   const pages = q.data?.pages ?? []
   const canReview = !!(build && q.data && reviewable(build, q.data.snapshot))
+  // Text snapshots have no pages to step through: j and k move between the diff's changes instead.
+  const isText = q.data?.snapshot.kind === 'text' && !!q.data.text
+  const text = useMemo(
+    () => (isText && q.data ? textHunks(q.data.pages[0]?.text_diff ?? [], q.data.text!.head_lines) : null),
+    [isText, q.data],
+  )
+  const stops = text ? text.hunks.length : pages.length
 
   const goTo = useCallback((i: number) => {
     const el = pageRefs.current[i]
@@ -104,12 +113,13 @@ export function SnapshotPage() {
   // Reset the page cursor when moving to another snapshot.
   useEffect(() => {
     setActive(0)
+    setFullText(false)
     window.scrollTo({ top: 0 })
   }, [id])
 
   // Track the page in view so j/k continue from where the reader scrolled to.
   useEffect(() => {
-    const els = pageRefs.current.slice(0, pages.length).filter((e): e is HTMLElement => !!e)
+    const els = pageRefs.current.slice(0, stops).filter((e): e is HTMLElement => !!e)
     if (!els.length) return
     const io = new IntersectionObserver(
       (entries) => {
@@ -123,14 +133,14 @@ export function SnapshotPage() {
     )
     els.forEach((e) => io.observe(e))
     return () => io.disconnect()
-  }, [pages.length, id])
+  }, [stops, id, fullText])
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return
       switch (e.key) {
         case 'j':
-          goTo(Math.min(active + 1, pages.length - 1))
+          goTo(Math.min(active + 1, stops - 1))
           break
         case 'k':
           goTo(Math.max(active - 1, 0))
@@ -138,9 +148,11 @@ export function SnapshotPage() {
         case '1':
         case '2':
         case '3':
+          if (isText) return
           setMode(MODES[Number(e.key) - 1])
           break
         case 'h':
+          if (isText) return
           setRegions((r) => !r)
           break
         case 'a':
@@ -168,7 +180,7 @@ export function SnapshotPage() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, pages.length, goTo, setMode, canReview, review.isPending, doReview, next, prev, navigate, org, project, number])
+  }, [active, stops, isText, goTo, setMode, canReview, review.isPending, doReview, next, prev, navigate, org, project, number])
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const { snapshot, moved_lines } = q.data
@@ -193,7 +205,7 @@ export function SnapshotPage() {
               <StatePill state={snapshot.state} />
               <ReviewPill review={snapshot.review} />
               {snapshot.platform && <span className="mono muted">{snapshot.platform}</span>}
-              {pages.length > 0 && (
+              {!isText && pages.length > 0 && (
                 <span className="muted">
                   {changedPages > 0 ? `${changedPages} of ${plural(pages.length, 'page')} differ` : plural(pages.length, 'page')}
                 </span>
@@ -202,6 +214,7 @@ export function SnapshotPage() {
           </div>
         </div>
 
+        {!isText && (
         <div className="seg" role="radiogroup" aria-label="View mode">
           {MODES.map((m, i) => (
             <button
@@ -218,12 +231,15 @@ export function SnapshotPage() {
             </button>
           ))}
         </div>
+        )}
 
         <div className="review-bar-end">
-          <label className="check check-inline" title="Highlight changed regions (h)">
-            <input type="checkbox" checked={regions} onChange={(e) => setRegions(e.target.checked)} />
-            <span>Regions</span>
-          </label>
+          {!isText && (
+            <label className="check check-inline" title="Highlight changed regions (h)">
+              <input type="checkbox" checked={regions} onChange={(e) => setRegions(e.target.checked)} />
+              <span>Regions</span>
+            </label>
+          )}
           <span className="pager">
             <SiblingLink org={org} project={project} number={number} s={prev} dir="prev" />
             <span className="mono muted pager-pos">
@@ -261,7 +277,7 @@ export function SnapshotPage() {
         </div>
       </div>
 
-      {help && <ShortcutHelp onClose={() => setHelp(false)} canReview={canReview} />}
+      {help && <ShortcutHelp onClose={() => setHelp(false)} canReview={canReview} isText={isText} />}
 
       {(review.isError || pageAction.isError) && (
         <p className="notice review-notice" data-tone="removed">
@@ -274,6 +290,27 @@ export function SnapshotPage() {
         </p>
       )}
 
+      {text && q.data ? (
+        <div className="review-body review-body-text">
+          {snapshot.error && (
+            <p className="notice" data-tone="removed">
+              <strong>Couldn’t process this snapshot:</strong> {snapshot.error}
+            </p>
+          )}
+          <TextSnapshot
+            data={q.data}
+            hunks={text.hunks}
+            trailing={text.trailing}
+            full={fullText}
+            loadingFull={q.isFetching && q.isPlaceholderData}
+            onToggleFull={() => setFullText((f) => !f)}
+            active={active}
+            hunkRef={(i, el) => {
+              pageRefs.current[i] = el
+            }}
+          />
+        </div>
+      ) : (
       <div className="review-body">
         <aside className="page-rail" aria-label="Pages">
           <ol>
@@ -338,6 +375,7 @@ export function SnapshotPage() {
           ))}
         </div>
       </div>
+      )}
     </div>
   )
 }
@@ -377,13 +415,18 @@ function SiblingLink({
   )
 }
 
-function ShortcutHelp({ onClose, canReview }: { onClose: () => void; canReview: boolean }) {
-  const rows: [ReactNode, string][] = [
-    [<><Kbd>j</Kbd> <Kbd>k</Kbd></>, 'Next and previous page'],
-    [<><Kbd>1</Kbd> <Kbd>2</Kbd> <Kbd>3</Kbd></>, 'Side by side, diff, slider'],
-    [<Kbd>h</Kbd>, 'Show or hide changed regions'],
-    [<><Kbd>[</Kbd> <Kbd>]</Kbd></>, 'Previous and next snapshot'],
-  ]
+function ShortcutHelp({ onClose, canReview, isText }: { onClose: () => void; canReview: boolean; isText: boolean }) {
+  const rows: [ReactNode, string][] = isText
+    ? [
+        [<><Kbd>j</Kbd> <Kbd>k</Kbd></>, 'Next and previous change'],
+        [<><Kbd>[</Kbd> <Kbd>]</Kbd></>, 'Previous and next snapshot'],
+      ]
+    : [
+        [<><Kbd>j</Kbd> <Kbd>k</Kbd></>, 'Next and previous page'],
+        [<><Kbd>1</Kbd> <Kbd>2</Kbd> <Kbd>3</Kbd></>, 'Side by side, diff, slider'],
+        [<Kbd>h</Kbd>, 'Show or hide changed regions'],
+        [<><Kbd>[</Kbd> <Kbd>]</Kbd></>, 'Previous and next snapshot'],
+      ]
   if (canReview) {
     rows.push([<Kbd>a</Kbd>, 'Approve, then open the next snapshot to review'])
     rows.push([<Kbd>r</Kbd>, 'Reject'])

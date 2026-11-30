@@ -237,10 +237,15 @@ pub struct UploadFile {
     /// For screenshots: the browser or device, so each platform keeps its own baseline.
     #[serde(default)]
     pub platform: String,
-    /// The file's bytes, base64. PDFs, PNG, JPEG or WebP images, or plain text.
+    /// The file's bytes, base64. PDFs, PNG, JPEG or WebP images, or text (plain text, JSON, HTML, a serialized
+    /// component tree).
     pub content_base64: String,
-    /// The file's name or extension (e.g. `invoice.pdf`, `.png`), to tell images from text.
+    /// The file's name or extension (e.g. `invoice.pdf`, `.png`, `response.json`), to tell images from text and JSON
+    /// or HTML from plain text.
     pub filename: Option<String>,
+    /// Text: `text`, `json` or `html`, overriding the file name. JSON is compared with keys sorted, HTML with
+    /// attributes sorted and whitespace collapsed.
+    pub format: Option<String>,
     /// The share of pixels that may differ (0 to 1), overriding the project's threshold.
     pub threshold: Option<f64>,
     /// Documents: `pdfbox` or `mutool`, overriding the project's renderer.
@@ -360,7 +365,8 @@ fn classify(filename: Option<&str>, bytes: &[u8]) -> Result<(&'static str, Strin
         let fp = visualci_core::image_hash::fingerprint_bytes(bytes).map_err(|e| format!("decoding the image: {e}"))?;
         return Ok(("image", fp, content_type));
     }
-    Ok(("text", visualci_core::sha256_hex(bytes), "text/plain"))
+    let format = visualci_core::snapshot_text::Format::detect(None, None, filename);
+    Ok(("text", visualci_core::sha256_hex(bytes), format.content_type()))
 }
 
 impl VisualCi {
@@ -704,7 +710,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Change a project's settings. Fields left out stay as they are.",
+        description = "Change a project's settings. Fields left out stay as they are. `ignore_rules` replaces the project's rules for values in text snapshots that change on every run: JSON paths (`$.generated_at`, `$.items[*].id`, `$..request_id`) and regular expressions.",
         annotations(
             title = "Update project",
             read_only_hint = false,
@@ -818,19 +824,31 @@ impl VisualCi {
             if !attention && !args.include_unchanged {
                 continue;
             }
-            let (pages, moved) = if attention {
-                let (p, m) = s.review_detail(&self.ctx.db, &store).await.map_err(internal)?;
-                (Some(p), m.len())
+            let detail = if attention {
+                Some(s.review_detail(&self.ctx.db, &store, snapshots::DEFAULT_CONTEXT).await.map_err(internal)?)
             } else {
-                (None, 0)
+                None
             };
-            items.push(json!({
+            let pages = detail.as_ref().map(|d| &d.pages);
+            let mut item = json!({
                 "name": s.name, "platform": s.platform, "kind": s.kind, "state": s.state, "review": s.review,
                 "error": s.error,
-                "pages": pages.as_ref().map(Vec::len),
-                "changed_pages": pages.as_ref().map(|p| p.iter().filter(|p| p.state == "changed").count()),
-                "moved_lines": moved,
-            }));
+                "pages": pages.map(Vec::len),
+                "changed_pages": pages.map(|p| p.iter().filter(|p| p.state == "changed").count()),
+                "moved_lines": detail.as_ref().map_or(0, |d| d.moved.len()),
+            });
+            if let Some(format) = s.text_format() {
+                item["format"] = json!(format.as_str());
+                if let Some(text) = detail.as_ref().and_then(|d| d.text.as_ref()) {
+                    let lines = pages.and_then(|p| p.first()).map(|p| &p.text_diff);
+                    item["lines_added"] = json!(lines.map_or(0, |l| l.iter().filter(|l| l.tag == "+").count()));
+                    item["lines_removed"] = json!(lines.map_or(0, |l| l.iter().filter(|l| l.tag == "-").count()));
+                    if text.format == "json" {
+                        item["json_changes"] = json!(text.json_changes.len());
+                    }
+                }
+            }
+            items.push(item);
         }
         let mut out = self.build_json(&project, &build).await?;
         if let Some(base) = build.base_build_id {
@@ -841,7 +859,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Look at one snapshot's comparison: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name).",
+        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied).",
         annotations(title = "Get snapshot", read_only_hint = true, open_world_hint = false)
     )]
     async fn get_snapshot(
@@ -857,7 +875,43 @@ impl VisualCi {
             return Ok(tool_error(format!("no snapshot {:?} in build {}", args.name, build.number)));
         };
         let store = BlobStore::from_context(&self.ctx).map_err(internal)?;
-        let (pages, moved) = snapshot.review_detail(&self.ctx.db, &store).await.map_err(internal)?;
+        let detail =
+            snapshot.review_detail(&self.ctx.db, &store, snapshots::DEFAULT_CONTEXT).await.map_err(internal)?;
+        let org = self.org_slug(&project).await?;
+        let url = format!(
+            "{}/{org}/{}/builds/{}/snapshots/{}",
+            self.settings()?.public_url,
+            project.slug,
+            build.number,
+            snapshot.pid
+        );
+        // Text, JSON and HTML: the unified diff and the JSON changes by path, with no images.
+        if let Some(text) = &detail.text {
+            let header = json!({
+                "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind, "format": text.format,
+                "state": snapshot.state, "review": snapshot.review, "error": snapshot.error, "build": build.number,
+                "meta": snapshot.meta, "url": url, "note": text.note,
+                "base_lines": text.base_lines, "head_lines": text.head_lines,
+                "json_changes": (text.format == "json").then(|| text.json_changes.iter().map(visualci_core::snapshot_text::PathChange::line).collect::<Vec<_>>()),
+                "json_changes_truncated": text.json_changes_truncated,
+            });
+            let mut content = vec![Content::text(serde_json::to_string_pretty(&header).map_err(internal)?)];
+            let added = snapshot.state == "added";
+            if !text.unified.is_empty() && !added {
+                content.push(Content::text(text.unified.clone()));
+            } else if added {
+                let head = detail
+                    .pages
+                    .first()
+                    .map(|p| p.text_diff.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n"));
+                content.push(Content::text(format!(
+                    "New snapshot, no baseline. Its content:\n{}",
+                    head.unwrap_or_default()
+                )));
+            }
+            return Ok(CallToolResult::success(content));
+        }
+        let (pages, moved) = (detail.pages, detail.moved);
 
         let wanted: Vec<i32> = match &args.pages {
             Some(p) => p.clone(),
@@ -881,11 +935,10 @@ impl VisualCi {
                 })
             })
             .collect();
-        let org = self.org_slug(&project).await?;
         let header = json!({
             "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind, "state": snapshot.state,
             "review": snapshot.review, "error": snapshot.error, "build": build.number, "meta": snapshot.meta,
-            "url": format!("{}/{org}/{}/builds/{}/snapshots/{}", self.settings()?.public_url, project.slug, build.number, snapshot.pid),
+            "url": url,
             "pages": summary,
             "moved_lines": moved.iter().map(|m| json!({ "text": m.text, "from_page": m.from_page + 1, "to_page": m.to_page + 1 })).collect::<Vec<_>>(),
         });
@@ -1040,7 +1093,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Add files to a build that's still receiving: PDFs, PNG/JPEG/WebP images or text, base64. Files VisualCI has seen before aren't stored again. Up to 64 MB per call; call it as often as needed.",
+        description = "Add files to a build that's still receiving: PDFs, PNG/JPEG/WebP images, or text snapshots (plain text, JSON, HTML, serialized component trees; `format` or the file name's extension decides), base64. Files VisualCI has seen before aren't stored again. Up to 64 MB per call; call it as often as needed.",
         annotations(
             title = "Upload snapshots",
             read_only_hint = false,
@@ -1093,6 +1146,7 @@ impl VisualCi {
                 threshold: f.threshold,
                 ignore_anti_aliasing: None,
                 engine: f.engine.clone(),
+                format: f.format.clone(),
                 meta: f.meta.clone().unwrap_or(serde_json::Value::Null),
             })
             .collect();

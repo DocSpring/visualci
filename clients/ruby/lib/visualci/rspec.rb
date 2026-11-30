@@ -15,5 +15,21 @@ module VisualCI
     def expect_image_to_match_visual(name, image_path, threshold: nil, platform: '')
       VisualCI.snapshot(name, image_path, threshold: threshold, platform: platform)
     end
+
+    # Snapshot tests reviewed on VisualCI: a changed snapshot doesn't fail the example.
+    def expect_text_to_match_snapshot(name, text, platform: '')
+      VisualCI.text_snapshot(name, text.to_s, format: 'text', platform: platform)
+    end
+
+    # A Hash, an Array or a JSON string. Key order and formatting don't matter.
+    def expect_json_to_match_snapshot(name, value, platform: '')
+      value = JSON.parse(value) if value.is_a?(String)
+      VisualCI.text_snapshot(name, value, format: 'json', platform: platform)
+    end
+
+    # Attribute order and whitespace between tags don't matter.
+    def expect_html_to_match_snapshot(name, html, platform: '')
+      VisualCI.text_snapshot(name, html.to_s, format: 'html', platform: platform)
+    end
   end
 end

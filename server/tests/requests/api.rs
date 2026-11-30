@@ -112,9 +112,51 @@ async fn registers_snapshots_and_asks_for_new_files() {
             .await;
         assert_eq!(response.status_code(), 400);
 
+        let bad_format = serde_json::json!({ "snapshots": [{
+            "name": "x", "kind": "text", "fingerprint": "b".repeat(64), "sha256": sha, "size": 1,
+            "content_type": "text/plain", "format": "yaml"
+        }]});
+        let response = request
+            .post(&format!("/api/v1/builds/{id}/snapshots"))
+            .add_header("authorization", auth.clone())
+            .json(&bad_format)
+            .await;
+        assert_eq!(response.status_code(), 400);
+
+        // Text snapshots get a format: the explicit one, else from the content type, else from the name.
+        let text = |name: &str, content_type: &str, format: Option<&str>| {
+            serde_json::json!({
+                "name": name, "kind": "text", "fingerprint": "c".repeat(64), "sha256": "d".repeat(64), "size": 2,
+                "content_type": content_type, "format": format
+            })
+        };
+        let response = request
+            .post(&format!("/api/v1/builds/{id}/snapshots"))
+            .add_header("authorization", auth.clone())
+            .json(&serde_json::json!({ "snapshots": [
+                text("api/response", "application/json", None),
+                text("page.html", "text/plain", None),
+                text("tree", "text/plain", Some("html")),
+                text("log", "text/plain", None),
+            ]}))
+            .await;
+        assert_eq!(response.status_code(), 200, "{}", response.text());
+        {
+            use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+            use visualci_server::models::{_entities::snapshots, builds};
+            let build = builds::Model::find_by_pid(&ctx.db, id.parse().unwrap()).await.unwrap();
+            let rows =
+                snapshots::Entity::find().filter(snapshots::Column::BuildId.eq(build.id)).all(&ctx.db).await.unwrap();
+            let format = |n: &str| rows.iter().find(|r| r.name == n).and_then(|r| r.format.clone());
+            assert_eq!(format("api/response").as_deref(), Some("json"));
+            assert_eq!(format("page.html").as_deref(), Some("html"));
+            assert_eq!(format("tree").as_deref(), Some("html"));
+            assert_eq!(format("log").as_deref(), Some("text"));
+        }
+
         let listed: serde_json::Value =
             request.get(&format!("/api/v1/builds/{id}/snapshots")).add_header("authorization", auth).await.json();
-        assert_eq!(listed["snapshots"].as_array().unwrap().len(), 1);
+        assert_eq!(listed["snapshots"].as_array().unwrap().len(), 5);
     })
     .await;
 }

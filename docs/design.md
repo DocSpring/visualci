@@ -48,7 +48,7 @@ self-hostable version.
 | Organization | Tenant, billing account (credits). Members, GitHub installation |
 | Project | One test suite's namespace, such as `docspring/pdf-acceptance`, `docspring/browser` or `ironpress/parity`. Settings: default thresholds, base branch, review rules |
 | Build | One CI run (or local run) of a project: commit, branch, PR, parent commits, `mode` (`ci` or `local`), shards. States: `receiving → processing → (passed \| changes \| failed)` |
-| Snapshot | A named item in a build. `name` is stable across runs (`invoice_typical`, `signup_form/dark/1280`). Kind: `document` (pages beneath it), `image`, `text` |
+| Snapshot | A named item in a build. `name` is stable across runs (`invoice_typical`, `signup_form/dark/1280`). Kind: `document` (pages beneath it), `image`, `text`. A text snapshot has a format: `text`, `json` or `html` (see Text snapshots) |
 | Source | What the client sent: `pdf`, `dom_snapshot` or `image`, identified by its **source fingerprint** |
 | Renderer | A pinned rendering environment: `id = engine + version + image digest + settings` (for example `pdfbox-3.0.5@sha256:…/dpi=140`). Part of every render cache key |
 | Render | `(source fingerprint, renderer id) → [page image keys + page text keys]`. Cached globally |
@@ -56,7 +56,7 @@ self-hostable version.
 | Baseline | The approved snapshot for a name on a lineage (see Baselines) |
 | Variant | An extra accepted image for a name (a flaky render). Matching any variant counts as a match |
 | Diff | `(base image key, head image key, diff settings) → score, changed-pixel count, mask, bounding boxes, fingerprint`. Cached, so the same pair is never diffed twice |
-| Ignore rule | A diff fingerprint accepted as noise for one snapshot name (Argos's model), with an optional "after N occurrences" |
+| Ignore rule | A diff fingerprint accepted as noise for one snapshot name (Argos's model), with an optional "after N occurrences". For text snapshots, a project's JSON paths and regular expressions whose matches are ignored |
 | Review | Approve or reject a build, or individual snapshots. Approval moves the baseline |
 
 ## The pipeline
@@ -139,6 +139,29 @@ compiled into the CLI and the Ruby gem's native extension or WASM), so a hash hi
 - Text diff per page, plus a document-level "moved" view: lines whose text moved to another page ("Item 45: page 2
   → page 3"). That's the clearest signal for page-break bugs.
 - Page-count assertions are free: a changed page count is always a change.
+
+### Text snapshots
+
+Every other snapshot test (API responses, serialized React or component trees, emails, generated config) is reviewed
+the same way as a screenshot: a change keeps the GitHub check pending instead of failing CI (Nathan, 30 Nov 2026).
+
+- All of them are `kind = 'text'`, with a `format` column: `text`, `json` or `html`. The format comes from the
+  client's `format` field, else the content type, else the file's extension. One kind keeps billing simple: a changed
+  text snapshot is a text diff (`CREDITS_PER_TEXT_DIFF`), whatever its format.
+- They're normalized on the server when compared (`visualci_core::snapshot_text`), base and head both in the head's
+  format: JSON parsed and printed with sorted keys and two-space indentation; HTML through a lenient tokenizer that
+  lowercases names, sorts attributes, collapses whitespace in text and puts one node per line (`pre`, `textarea`,
+  `script` and `style` content kept); JSON that doesn't parse is compared as plain text, with a note. A change only
+  in key order, attribute order or whitespace is unchanged, so it costs no diff.
+- Ignore rules per project (`projects.ignore_rules`): JSON paths (`$.a.b`, `[n]`, `[*]`, `.*`, `$..key`) and regular
+  expressions. Matches become `[ignored]` before comparing. They're checked when saved.
+- The page row keeps the normalized texts, so the review shows what was compared: a unified diff with line numbers
+  (3 lines of context, folded in the web app, `?context=all` for every line) and, for JSON, the changes by path
+  (`items[3].price: 10 → 12`), arrays aligned by element so an insertion is one change.
+- Test frameworks' snapshot files are split on the client (`visualci_core::adapters`, `visualci upload --from`):
+  Jest and Vitest `.snap` (one snapshot per `exports[...]`), insta `.snap` (header dropped), syrupy `.ambr` (one per
+  `# name:`) and rspec-snapshot `.snap` (one per file). Names are the file's path without `__snapshots__/` and the
+  extension, then the test's name.
 
 ## Baselines and review
 

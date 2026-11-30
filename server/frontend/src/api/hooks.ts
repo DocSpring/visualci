@@ -75,10 +75,13 @@ export function useBuild(org: string, project: string, n: number) {
   })
 }
 
-export function useSnapshot(org: string, project: string, n: number, id: string) {
+/** A snapshot's comparison. `full` asks for text diffs with every line, not just the lines around each change. */
+export function useSnapshot(org: string, project: string, n: number, id: string, full = false) {
   return useQuery({
-    queryKey: keys.snapshot(org, project, n, id),
-    queryFn: () => get<SnapshotData>(`${buildPath(org, project, n)}/snapshots/${enc(id)}`),
+    queryKey: full ? [...keys.snapshot(org, project, n, id), 'full'] : keys.snapshot(org, project, n, id),
+    queryFn: () => get<SnapshotData>(`${buildPath(org, project, n)}/snapshots/${enc(id)}${full ? '?context=all' : ''}`),
+    // Switching between folded and full keeps the folded diff on screen until the full one arrives.
+    placeholderData: (previous, query) => (query?.queryKey[4] === id ? previous : undefined),
     staleTime: 5 * 60_000,
     refetchInterval: IMAGE_URL_TTL,
   })
