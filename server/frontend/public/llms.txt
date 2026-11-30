@@ -1,0 +1,33 @@
+# VisualCI
+
+> Visual regression testing for PDFs, browser screenshots and mobile screenshots. VisualCI renders every PDF page in one pinned environment, skips anything it has seen before, diffs the rest page by page, and waits for approval in the pull request.
+
+## For coding agents: the MCP server
+
+- URL: https://visualci.com/mcp (Streamable HTTP)
+- Sign in with `Authorization: Bearer <token>`:
+  - a personal access token (`vcu_...`, created on https://visualci.com/account): everything its user can do in every organization they belong to;
+  - or a project token (`vci_...`, on a project's Tokens tab): that one project.
+- Claude Code: `claude mcp add --transport http visualci https://visualci.com/mcp --header "Authorization: Bearer vcu_..."`
+
+The tools cover everything the web app and the CI API do, except buying credits (a person does that in the web app):
+
+- Builds: `list_builds`, `get_build`, `get_snapshot` (base, head and diff images of each changed page, the changed regions and the page's text diff), `snapshot_history`
+- Reviews: `review` (approve or reject a build or some of its snapshots), `review_page` (accept one page as a variant, or ignore one change)
+- Running a comparison: `create_build`, `upload_snapshots` (PDFs, PNG/JPEG/WebP images or text, base64), `finalize_build`
+- Organizations and projects: `whoami`, `list_organizations`, `get_organization` (projects, credit balance and history), `create_organization`, `create_project`, `get_project`, `update_project`, `create_project_token`, `delete_project_token`
+
+## Support for agents (Standard Support, level 1)
+
+VisualCI implements [Standard Support](https://standardsupport.dev) level 1: one-way feedback from agents about VisualCI itself.
+
+- MCP: `support_send` with action `feedback`, and fields `title`, `kind` (bug, crash, wrong_result, confusing, missing_feature, docs, question, other) and `description`, plus the optional fields in the spec (`impact`, `task`, `request_ids`, `tool`, `error`, `suggestion`, `source`, `session`, `agent`, `idempotency_key`).
+- HTTP: `POST https://visualci.com/api/v1/support/feedback` with the same fields as JSON and the same tokens.
+- Nobody replies to feedback. Send it when something about VisualCI got in your way, once per problem, and tell the user what you sent. Never include secrets or the user's data.
+
+## CI
+
+- Install the CLI (Linux x86_64): `curl -fsSL https://visualci.com/install.sh | sh`
+- In CI, with `VISUALCI_TOKEN` set to a project token:
+  `export VISUALCI_BUILD_ID=$(visualci build create)`, then `visualci upload <files or directory>`, then `visualci build finalize`.
+- Parallel jobs share one build with `visualci build create --nonce <workflow id>`; `--subset` carries forward the snapshots of jobs that were skipped.
