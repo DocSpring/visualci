@@ -47,7 +47,8 @@ async fn discovery_points_mcp_clients_at_the_oauth_server() {
         assert_eq!(resource["resource"], format!("{issuer}/mcp"));
         assert_eq!(resource["authorization_servers"], serde_json::json!([issuer]));
 
-        let response = request.post("/mcp").json(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).await;
+        let response =
+            request.post("/mcp").json(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).await;
         assert_eq!(response.status_code(), 401);
         let www = response.headers()["www-authenticate"].to_str().unwrap().to_string();
         assert!(www.contains("/.well-known/oauth-protected-resource/mcp"), "{www}");
@@ -89,7 +90,8 @@ async fn someone_new_signs_up_and_connects_a_client_in_one_flow() {
 
         // Signing up from there: a new account, its own organization and project, and the marker.
         let email = format!("{}@example.com", uuid::Uuid::new_v4());
-        let login = request.post("/auth/dev-login").json(&serde_json::json!({"email": email, "return_to": return_to})).await;
+        let login =
+            request.post("/auth/dev-login").json(&serde_json::json!({"email": email, "return_to": return_to})).await;
         assert_eq!(login.status_code(), 200, "{}", login.text());
         let jar = cookies(&login);
         assert!(jar.contains("vci_signed_up_for="), "{jar}");
@@ -110,7 +112,11 @@ async fn someone_new_signs_up_and_connects_a_client_in_one_flow() {
             serde_json::from_value(data["hidden"].clone()).expect("hidden fields are pairs");
 
         // A form without the right CSRF token is refused.
-        let bad: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (k.as_str(), v.as_str())).chain([("csrf", "nope"), ("decision", "approve")]).collect();
+        let bad: Vec<(&str, &str)> = fields
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .chain([("csrf", "nope"), ("decision", "approve")])
+            .collect();
         let refused = request.post("/oauth/authorize").add_header("cookie", jar.clone()).form(&bad).await;
         assert_eq!(refused.status_code(), 403);
 
@@ -121,7 +127,10 @@ async fn someone_new_signs_up_and_connects_a_client_in_one_flow() {
         assert_eq!(approved.status_code(), 303, "{}", approved.text());
         let location = approved.headers()["location"].to_str().unwrap().to_string();
         assert!(location.starts_with("cursor://anysphere/cb?code="), "{location}");
-        assert!(cookies(&approved).is_empty() || !cookies(&approved).contains("vci_signed_up_for=c"), "the marker is cleared");
+        assert!(
+            cookies(&approved).is_empty() || !cookies(&approved).contains("vci_signed_up_for=c"),
+            "the marker is cleared"
+        );
         let back: std::collections::HashMap<String, String> =
             url::Url::parse(&location).unwrap().query_pairs().into_owned().collect();
         assert_eq!(back["state"], "st");
@@ -152,6 +161,23 @@ async fn someone_new_signs_up_and_connects_a_client_in_one_flow() {
         let me = &body["result"]["structuredContent"];
         assert_eq!(me["kind"], "user", "{body}");
         assert_eq!(me["organizations"][0]["slug"], orgs[0].slug.as_str());
+
+        // The account lists the app, and disconnecting it stops the token at once.
+        let list: serde_json::Value =
+            request.get("/api/ui/me/connections").add_header("cookie", jar.clone()).await.json();
+        assert_eq!(list["connections"][0]["name"], "Cursor", "{list}");
+        let gone = request
+            .delete(&format!("/api/ui/me/connections?client_id={client_id}"))
+            .add_header("cookie", jar.clone())
+            .await;
+        assert_eq!(gone.status_code(), 200, "{}", gone.text());
+        let after = request
+            .post("/mcp")
+            .add_header("authorization", format!("Bearer {access}"))
+            .add_header("accept", "application/json, text/event-stream")
+            .json(&serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
+            .await;
+        assert_eq!(after.status_code(), 401);
     })
     .await;
 }

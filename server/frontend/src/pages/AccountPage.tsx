@@ -1,17 +1,25 @@
 import { useState } from 'react'
 import { TrashIcon } from '@phosphor-icons/react'
-import { useCreateUserToken, useDeleteUserToken, useMe, useUserTokens } from '../api/hooks'
+import {
+  type Connection,
+  useConnections,
+  useCreateUserToken,
+  useDeleteUserToken,
+  useDisconnect,
+  useMe,
+  useUserTokens,
+} from '../api/hooks'
 import { errorMessage } from '../api/client'
 import type { Token } from '../api/types'
 import { QueryState } from '../components/QueryState'
-import { Button, CodeBlock, CopyButton, Help } from '../components/ui'
+import { Button, CodeBlock, CopyButton, Help, Pill } from '../components/ui'
 import { fullDate, timeAgo } from '../lib/format'
 import { mcpUrl } from '../lib/hosts'
 
 function mcpSnippet(token?: string) {
-  const t = token ?? 'vcu_...'
+  if (!token) return `claude mcp add --transport http visualci ${mcpUrl()}`
   return `claude mcp add --transport http visualci ${mcpUrl()} \\
-  --header "Authorization: Bearer ${t}"`
+  --header "Authorization: Bearer ${token}"`
 }
 
 /** The signed-in user's account: personal access tokens for coding agents (the MCP server) and scripts. */
@@ -87,12 +95,17 @@ export function AccountPage() {
             <h2>Connect a coding agent</h2>
           </div>
           <p className="muted">
-            VisualCI’s MCP server is at <span className="mono">{mcpUrl()}</span>. For Claude Code:
+            <span className="mono">{mcpUrl()}</span>{' '}
+            <Help>Add this URL to any MCP client. It opens VisualCI’s sign-in. Tokens are for CI and scripts.</Help>
           </p>
           <CodeBlock code={mcpSnippet(created ?? undefined)} />
-          <p className="muted">
-            Other agents take the same URL with the header <span className="mono">Authorization: Bearer vcu_…</span>
-          </p>
+        </section>
+
+        <section>
+          <div className="section-head">
+            <h2>Connected apps</h2>
+          </div>
+          <ConnectedApps />
         </section>
 
         <section>
@@ -161,6 +174,65 @@ function TokenTable({ tokens }: { tokens: Token[] }) {
                     onClick={() => setConfirming(t.id)}
                   >
                     <TrashIcon size={14} /> Delete
+                  </Button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function ConnectedApps() {
+  const q = useConnections()
+  const disconnect = useDisconnect()
+  const [confirming, setConfirming] = useState<string | null>(null)
+  if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
+  const apps: Connection[] = q.data.connections
+  if (apps.length === 0) return <p className="muted">No apps connected.</p>
+  return (
+    <div className="table-wrap">
+      <table className="tbl">
+        <thead>
+          <tr>
+            <th>App</th>
+            <th className="hide-sm">Last used</th>
+            <th className="hide-sm">Connected</th>
+            <th className="num">
+              <span className="sr-only">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {apps.map((a) => (
+            <tr key={a.client_id}>
+              <td>
+                {a.name} {a.verified && <Pill tone="added">Verified</Pill>}
+              </td>
+              <td className="hide-sm muted">{timeAgo(a.last_used_at)}</td>
+              <td className="hide-sm muted" title={fullDate(a.connected_at)}>
+                {timeAgo(a.connected_at)}
+              </td>
+              <td className="num">
+                {confirming === a.client_id ? (
+                  <span className="confirm">
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      loading={disconnect.isPending}
+                      onClick={() => disconnect.mutate(a.client_id, { onSuccess: () => setConfirming(null) })}
+                    >
+                      Disconnect
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirming(null)}>
+                      Keep
+                    </Button>
+                  </span>
+                ) : (
+                  <Button size="sm" variant="ghost" onClick={() => setConfirming(a.client_id)}>
+                    Disconnect
                   </Button>
                 )}
               </td>

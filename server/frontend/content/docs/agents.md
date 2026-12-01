@@ -7,19 +7,31 @@ Coding agents write most code now, and they fix most CI failures. VisualCI is bu
 
 ## Connect
 
-The MCP server is at `https://mcp.visualci.com/mcp` (Streamable HTTP). Sign in with `Authorization: Bearer <token>`:
+The MCP server is at `https://mcp.visualci.com/mcp` (Streamable HTTP). Add that URL to your MCP client. The client opens VisualCI's sign-in, and you approve it once. If you don't have an account yet, signing in with GitHub creates one, with your own organization and a project to start with.
+
+Claude Code:
+
+```sh
+claude mcp add --transport http visualci https://mcp.visualci.com/mcp
+```
+
+Then run `/mcp` in Claude Code and choose VisualCI to sign in.
+
+Claude, ChatGPT, Cursor, VS Code and other clients: add a custom MCP server (or connector) with the same URL.
+
+A connected client can do everything you can, in every organization you belong to. Disconnect it from your [account page](https://app.visualci.com/account).
+
+### Tokens, for CI and scripts
+
+Where a sign-in isn't possible, send a token as `Authorization: Bearer <token>`:
 
 - a **personal access token** (`vcu_...`), created on your [account page](https://app.visualci.com/account): everything you can do, in every organization you belong to;
 - or a **project token** (`vci_...`), from a project's **Tokens** tab: that one project. With a project token, tools take no `project` argument.
-
-Claude Code:
 
 ```sh
 claude mcp add --transport http visualci https://mcp.visualci.com/mcp \
   --header "Authorization: Bearer $VISUALCI_TOKEN"
 ```
-
-Other agents take the same URL and header in their MCP settings.
 
 ## The review loop
 
@@ -31,7 +43,7 @@ Other agents take the same URL and header in their MCP settings.
    - **A bug:** it fixes the code and pushes again. The next build is compared with the same baseline.
 5. `snapshot_history` shows one snapshot across recent builds, which helps find when a page started changing.
 
-Every review is recorded on the build. A review made with a project token is recorded without a user.
+Every review is recorded on the build, with the user and the app that made it. A review made with a project token is recorded without a user.
 
 Pages that legitimately render two ways can be accepted as a variant with `review_page` and `variant`. A change that should never count again can be ignored with `review_page` and `ignore`.
 

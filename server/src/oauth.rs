@@ -58,12 +58,10 @@ pub fn prefixes() -> Prefixes {
 /// A mistake in the config, or no HTTP client.
 pub fn install(ctx: &AppContext) -> Result<()> {
     let settings = Settings::from_context(ctx)?;
-    let mut config = oauth_provider_mcp::mcp_config(
-        settings.mcp_url(),
-        &format!("{}/oauth/authorize", settings.app_url()),
-    )
-    .with_service_name("VisualCI")
-    .with_prefixes(prefixes());
+    let mut config =
+        oauth_provider_mcp::mcp_config(settings.mcp_url(), &format!("{}/oauth/authorize", settings.app_url()))
+            .with_service_name("VisualCI")
+            .with_prefixes(prefixes());
     if let Some(site) = settings.hosts.as_ref().map(|h| h.site_url.trim_end_matches('/').to_string()) {
         config = config.with_service_documentation(&format!("{site}/docs/agents/"));
     }
@@ -115,7 +113,12 @@ pub fn routes(ctx: &AppContext) -> Result<axum::Router> {
     Ok(axum::Router::new()
         .merge(oauth_provider_axum::endpoints(provider.clone()))
         .merge(oauth_provider_axum::authorize(provider, pages))
-        .merge(axum::Router::new().route("/api/ui/oauth/authorize", axum::routing::get(page_data)).with_state(ctx.clone())))
+        .merge(
+            axum::Router::new()
+                .route("/api/ui/oauth/authorize", axum::routing::get(page_data))
+                .route("/api/ui/me/connections", axum::routing::get(connections).delete(disconnect))
+                .with_state(ctx.clone()),
+        ))
 }
 
 /// The consent form's CSRF token for a signed-in person: tied to their session's user and the server's secret.
@@ -154,7 +157,9 @@ pub fn signed_up_cookie(client_id: &str, secure: bool) -> Cookie<'static> {
 pub fn connecting_client(return_to: &str) -> Option<String> {
     let (path, query) = return_to.split_once('?')?;
     (path == "/oauth/authorize")
-        .then(|| url::form_urlencoded::parse(query.as_bytes()).find(|(k, _)| k == "client_id").map(|(_, v)| v.into_owned()))
+        .then(|| {
+            url::form_urlencoded::parse(query.as_bytes()).find(|(k, _)| k == "client_id").map(|(_, v)| v.into_owned())
+        })
         .flatten()
 }
 
@@ -204,7 +209,11 @@ impl AuthorizeApp for Pages {
     }
 
     async fn decision(&self, parts: &mut Parts, form: &HashMap<String, String>) -> Decision {
-        let forbidden = || Decision::Respond((StatusCode::FORBIDDEN, "That form is too old. Connect from the app again.").into_response());
+        let forbidden = || {
+            Decision::Respond(
+                (StatusCode::FORBIDDEN, "That form is too old. Connect from the app again.").into_response(),
+            )
+        };
         let Ok(settings) = Settings::from_context(&self.ctx) else { return forbidden() };
         // A form from another site never reaches the decision (the CSRF token is the check; this is a second one).
         if let Some(origin) = parts.headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())
@@ -283,6 +292,51 @@ async fn page_data(State(ctx): State<AppContext>, RawQuery(raw): RawQuery, mut p
         "hidden": req.params,
         "csrf": csrf_token(&ctx, &pid)?,
     }))
+}
+
+/// The apps connected to the signed-in user (a refresh token that still works), for the account page.
+async fn connections(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Result<Response> {
+    use oauth_provider::Storage;
+    let provider = provider(&ctx)?;
+    let list = provider
+        .storage()
+        .connections(&user.pid.to_string(), provider.now())
+        .await
+        .map_err(|e| Error::string(&e.to_string()))?;
+    let apps: Vec<serde_json::Value> = list
+        .into_iter()
+        .map(|c| {
+            json!({
+                "client_id": c.client_id,
+                "name": c.name,
+                "verified": provider.config().known(&c.client_id).is_some(),
+                "connected_at": c.connected_at.to_rfc3339(),
+                "last_used_at": c.last_used_at.map(|t| t.to_rfc3339()),
+            })
+        })
+        .collect();
+    format::json(json!({ "connections": apps }))
+}
+
+#[derive(serde::Deserialize)]
+struct DisconnectParams {
+    client_id: String,
+}
+
+/// Ends every connection of one app to the signed-in user: its tokens stop working at once.
+async fn disconnect(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    axum::extract::Query(p): axum::extract::Query<DisconnectParams>,
+) -> Result<Response> {
+    use oauth_provider::Storage;
+    let provider = provider(&ctx)?;
+    let revoked = provider
+        .storage()
+        .disconnect(&user.pid.to_string(), &p.client_id, provider.now())
+        .await
+        .map_err(|e| Error::string(&e.to_string()))?;
+    format::json(json!({ "revoked": revoked }))
 }
 
 /// An MCP request's OAuth grant: the client that acts for the user, for recording who did what.

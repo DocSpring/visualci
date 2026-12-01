@@ -1545,9 +1545,11 @@ pub async fn auth(State(ctx): State<AppContext>, mut request: Request, next: Nex
     // The challenge names the resource's metadata, which is how an MCP client finds the OAuth server.
     let challenge = provider.challenge(&resource, &refusal);
     let message = match refusal {
-        Refusal::Missing => "Connect with OAuth (your MCP client opens VisualCI's sign-in), or send a personal (vcu_...) \
+        Refusal::Missing => {
+            "Connect with OAuth (your MCP client opens VisualCI's sign-in), or send a personal (vcu_...) \
                              or project (vci_...) token as Authorization: Bearer <token>."
-            .to_string(),
+                .to_string()
+        }
         Refusal::Invalid(why) => format!("{why} Connect again, or send a live token."),
         _ => "The token isn't accepted here.".to_string(),
     };

@@ -68,8 +68,12 @@ fn redirect_with(jar: CookieJar, to: &str) -> Result<Response> {
 /// A path on this site to return to: starts with one `/`, no backslashes, not too long. Anything else is ignored, so
 /// sign-in never sends someone to another site.
 fn safe_return(to: &str) -> Option<String> {
-    (to.starts_with('/') && !to.starts_with("//") && !to.contains('\\') && to.len() <= 4000 && !to.chars().any(char::is_control))
-        .then(|| to.to_string())
+    (to.starts_with('/')
+        && !to.starts_with("//")
+        && !to.contains('\\')
+        && to.len() <= 4000
+        && !to.chars().any(char::is_control))
+    .then(|| to.to_string())
 }
 
 #[derive(Deserialize)]
@@ -222,22 +226,23 @@ async fn dev_login(
     if !settings.dev_login || ctx.environment == Environment::Production {
         return not_found();
     }
-    let (user, created) = match users::Entity::find().filter(users::Column::Email.eq(&params.email)).one(&ctx.db).await? {
-        Some(user) => (user, false),
-        None => {
-            let user = users::ActiveModel {
-                pid: Set(Uuid::new_v4()),
-                email: Set(params.email.clone()),
-                password: Set(String::new()),
-                api_key: Set(format!("lo-{}", Uuid::new_v4())),
-                name: Set(params.email.split('@').next().unwrap_or("dev").to_string()),
-                ..Default::default()
+    let (user, created) =
+        match users::Entity::find().filter(users::Column::Email.eq(&params.email)).one(&ctx.db).await? {
+            Some(user) => (user, false),
+            None => {
+                let user = users::ActiveModel {
+                    pid: Set(Uuid::new_v4()),
+                    email: Set(params.email.clone()),
+                    password: Set(String::new()),
+                    api_key: Set(format!("lo-{}", Uuid::new_v4())),
+                    name: Set(params.email.split('@').next().unwrap_or("dev").to_string()),
+                    ..Default::default()
+                }
+                .insert(&ctx.db)
+                .await?;
+                (user, true)
             }
-            .insert(&ctx.db)
-            .await?;
-            (user, true)
-        }
-    };
+        };
     let return_to = params.return_to.as_deref().and_then(safe_return);
     let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref()).await?;
     Ok((jar, Json(serde_json::json!({ "ok": true }))).into_response())

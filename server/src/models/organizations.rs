@@ -32,7 +32,8 @@ impl Model {
         db: &DatabaseConnection,
         user: &super::_entities::users::Model,
     ) -> ModelResult<(Self, super::projects::Model)> {
-        let base = slug_from(user.github_login.as_deref().unwrap_or_else(|| user.email.split('@').next().unwrap_or("")));
+        let base =
+            slug_from(user.github_login.as_deref().unwrap_or_else(|| user.email.split('@').next().unwrap_or("")));
         for n in 1..=100 {
             let slug = if n == 1 { base.clone() } else { format!("{base}-{n}") };
             match Self::create_with_owner(db, &slug, &user.name, user.id).await {

@@ -238,3 +238,27 @@ export function useDeleteUserToken() {
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.userTokens }),
   })
 }
+
+/** An MCP client connected to the signed-in user with OAuth. */
+export type Connection = {
+  client_id: string
+  name: string
+  verified: boolean
+  connected_at: string
+  last_used_at: string | null
+}
+
+export function useConnections() {
+  return useQuery({
+    queryKey: ['connections'],
+    queryFn: () => get<{ connections: Connection[] }>('/api/ui/me/connections'),
+  })
+}
+
+export function useDisconnect() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (clientId: string) => del(`/api/ui/me/connections?client_id=${encodeURIComponent(clientId)}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['connections'] }),
+  })
+}
