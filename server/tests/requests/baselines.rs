@@ -304,3 +304,45 @@ async fn one_worker_at_a_time_holds_a_builds_lock() {
     })
     .await;
 }
+
+#[tokio::test]
+#[serial]
+async fn pruning_a_suite_drops_imported_builds_and_what_they_carried_forward() {
+    request::<App, _, _>(|_request, ctx| async move {
+        use loco_rs::task::{Task, Vars};
+        let Some(w) = world(&ctx).await else { return };
+        // An import with its own names, then a subset build of CI's names, which carries the import's forward.
+        w.build("A", "main", &[], "ci", &[("old", File::Text("x\n"))]).await;
+        let params: builds::CreateParams = serde_json::from_value(serde_json::json!({
+            "commit": "B", "branch": "main", "parent_commits": ["A"], "subset": true,
+        }))
+        .unwrap();
+        let b = builds::Model::create(w.db, &w.project, &params).await.unwrap();
+        let sha = w.store.put(b"new\n".to_vec(), "text/plain").await.unwrap();
+        let blob = visualci_server::models::blobs::Model::register(w.db, &sha, 4, "text/plain").await.unwrap();
+        let mut active = blob.into_active_model();
+        active.uploaded_at = Set(Some(chrono::Utc::now().into()));
+        active.update(w.db).await.unwrap();
+        let new = serde_json::from_value::<snapshots::SnapshotParams>(serde_json::json!({
+            "name": "new", "kind": "text", "fingerprint": sha, "sha256": sha, "size": 4, "content_type": "text/plain",
+        }))
+        .unwrap();
+        b.register_snapshots(w.db, &w.project, "test", &[new]).await.unwrap();
+        let b = b.finalize_shard(w.db, None).await.unwrap();
+        let id = b.id;
+        assert!(b.process(w.db, &w.store, "test").await.unwrap());
+        let b = builds::Model::find_by_id(w.db, id).await.unwrap();
+        assert_eq!(w.states(&b).await, st(&[("new", "added"), ("old", "unchanged")]));
+
+        let org = organizations::Model::find_by_id(w.db, w.project.organization_id).await.unwrap();
+        let vars = Vars::from_cli_args(vec![
+            ("project".into(), format!("{}/{}", org.slug, w.project.slug)),
+            ("suite".into(), "default".into()),
+            ("before".into(), b.number.to_string()),
+        ]);
+        visualci_server::tasks::project_prune_suite::ProjectPruneSuite.run(&ctx, &vars).await.unwrap();
+        assert!(builds::Model::find_by_number(w.db, w.project.id, 1).await.is_err(), "the import is gone");
+        assert_eq!(w.states(&b).await, st(&[("new", "added")]), "nothing carried forward from it");
+    })
+    .await;
+}
