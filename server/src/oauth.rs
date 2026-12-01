@@ -192,13 +192,12 @@ impl AuthorizeApp for Pages {
         app_shell()
     }
 
-    async fn consent_page(&self, _parts: &mut Parts, page: ConsentPage) -> Response {
+    async fn consent_page(&self, _parts: &mut Parts, _page: ConsentPage) -> Response {
         let mut res = app_shell();
-        if let Some(source) = page.form_action
-            && let Ok(v) = HeaderValue::from_str(&format!("form-action 'self' {source}; frame-ancestors 'none'"))
-        {
-            res.headers_mut().insert(header::CONTENT_SECURITY_POLICY, v);
-        }
+        // No `form-action`: Chrome applies it to every redirect after the form posts, and a client's callback may
+        // redirect again (Executor's loopback relay sends the code on to its server), which it would block. The CSRF
+        // token and the Origin check guard the form.
+        res.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("frame-ancestors 'none'"));
         res
     }
 
