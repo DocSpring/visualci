@@ -89,23 +89,15 @@ access to its VisualCI organization. You can uninstall it in your GitHub setting
 
 ## Service providers
 
-| Provider | What for | Where |
-| --- | --- | --- |
-| Hetzner | Servers that run VisualCI, its database and its renderers | Germany and Finland |
-| Cloudflare | DNS, network security, our website, file storage (R2), and email routing for support@visualci.com | Global network; files stored in Western Europe |
-| GitHub | Sign-in and check runs | United States |
-| Stripe | Payments and invoices for paid plans | United States |
-| Plausible, run by DocSpring on Render | Privacy-friendly page analytics, without cookies | |
-| DocSpring's support inbox | support@visualci.com is forwarded to DocSpring's support team | |
-
-Each provider gets only what its job needs. Our team works from New Zealand through DocSpring NZ Limited, which
+The [subprocessors page](/subprocessors/) lists the companies that process data for us, what each one does and
+where. Each provider gets only what its job needs. Our team works from New Zealand through DocSpring NZ Limited, which
 provides development, operations and support; authorized staff can access your data to run the service and answer
 your requests.
 
 We may also share information with professional advisers when necessary, with authorities when the law requires it,
 or as part of a sale or merger of the business, with the same protections.
 
-If we add a provider that would receive your content, we'll update this page first.
+If we add a provider that would receive your content, we'll update that list first.
 
 ## International transfers
 
@@ -142,8 +134,9 @@ You can also complain to a data protection authority, for example in the EU coun
 
 ## Security
 
-All connections use HTTPS. Uploaded files are rendered by sandboxed renderers with no network access. Tokens are
-stored as hashes. Database backups are stored separately from the servers, in Cloudflare R2, which encrypts them at rest.
+All connections use HTTPS. Uploaded files are rendered in sandboxes that can't reach the internet. Tokens are stored
+as hashes. Database backups are stored separately from the servers, in Cloudflare R2, which encrypts them at rest.
+The [security page](/security/) has the details.
 
 ## Changes
 

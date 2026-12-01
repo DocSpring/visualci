@@ -29,6 +29,8 @@ export function SiteFooter() {
       links: [
         { label: 'GitHub', href: 'https://github.com/DocSpring/visualci' },
         { label: 'Support', href: 'mailto:support@visualci.com' },
+        { label: 'Security', href: siteUrl('/security/') },
+        { label: 'Subprocessors', href: siteUrl('/subprocessors/') },
         { label: 'Privacy', href: siteUrl('/privacy/') },
         { label: 'Terms', href: siteUrl('/terms/') },
       ],
