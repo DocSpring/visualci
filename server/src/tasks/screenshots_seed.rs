@@ -186,7 +186,11 @@ impl Seeder<'_> {
                 name: "dashboard/1440-light",
                 png: screen(720, 450, Screen { button: [22, 163, 74], ..Screen::default() }),
             },
-            Item::Image { name: "dashboard/390-light", png: screen(195, 420, Screen::default()) },
+            // The phone page grew taller: a resized pair.
+            Item::Image {
+                name: "dashboard/390-light",
+                png: screen(195, 520, Screen { footer: true, ..Screen::default() }),
+            },
             Item::Image {
                 name: "settings/1440-light",
                 png: screen(720, 450, Screen { cards: 2, ..Screen::default() }),
