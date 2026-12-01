@@ -40,6 +40,8 @@ async fn renders_record_their_wait_and_duration_and_metrics_report_them() {
         let text = response.text();
         assert!(text.contains("# TYPE visualci_render_page_seconds summary"), "{text}");
         assert!(text.contains("visualci_render_page_seconds{quantile=\"0.5\"}"), "{text}");
+        assert!(text.contains("visualci_render_page_seconds_sum "), "{text}");
+        assert!(text.contains("visualci_render_queue_wait_seconds_sum "), "{text}");
         assert!(text.contains("visualci_render_pages_24h"), "{text}");
         assert!(text.contains("visualci_renders_now{state=\"queued\"}"), "{text}");
     })

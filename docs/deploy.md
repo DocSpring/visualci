@@ -76,6 +76,8 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
 - The CNPG backup heartbeat, as Talira's.
 - Image retention (`retention:prune`, a daily CronJob at 03:30 UTC) pushes its result to the internal Gatus endpoint
   "VisualCI / Image retention", which alerts on a failed run and on a day with none.
+- Render metrics: `/internal/renderer/metrics` (cluster-internal host, renderer token), Prometheus text, scraped by
+  the PodMonitor visualci-renders. Each web pod reports the same database's numbers: aggregate with `max`, not `sum`.
 - What's deployed: `curl -s https://api.visualci.com/status` gives the server's `commit` (it also serves the app),
   and `curl -s https://visualci.com/version.txt` the static site's.
 - Renderer liveness restarts a renderer that stopped polling.
