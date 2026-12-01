@@ -50,7 +50,20 @@ pub fn parse(text: &str) -> Result<Config> {
     if text.trim().is_empty() {
         return Ok(Config::default());
     }
-    let config: Config = serde_norway::from_str(text)?;
+    let config: Config = serde_norway::from_str(text).map_err(|e| {
+        let message = e.to_string();
+        // A field this CLI doesn't know is a typo, or a field from a newer release (gallery came in 0.2.4).
+        if message.contains("unknown field") {
+            anyhow::anyhow!(
+                "{message}\n(a misspelt field, or one this CLI ({}) is too old to know: see \
+                 https://visualci.com/docs/reference/config/ for the fields, and update the CLI by pinning a newer \
+                 VISUALCI_VERSION)",
+                env!("CARGO_PKG_VERSION")
+            )
+        } else {
+            anyhow::Error::from(e)
+        }
+    })?;
     config.validate().map_err(anyhow::Error::msg)?;
     Ok(config)
 }
@@ -97,6 +110,13 @@ uploads:
         assert_eq!(c.threshold_for("pdfs/a"), Some(0.0));
         assert_eq!(c.uploads[1].from.as_deref(), Some("auto"));
         assert_eq!(parse("  \n").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn an_unknown_field_says_the_cli_may_be_too_old() {
+        let e = parse("galery:\n  groups: []\n").unwrap_err().to_string();
+        assert!(e.contains("unknown field `galery`"), "{e}");
+        assert!(e.contains("too old to know") && e.contains(env!("CARGO_PKG_VERSION")), "{e}");
     }
 
     #[test]
