@@ -35,6 +35,8 @@ async fn anyone_reads_the_demo_and_nobody_outside_changes_it() {
         assert_eq!(demo_reset::reset(&ctx).await.unwrap(), n, "a reset starts over, it doesn't add");
         let demo = projects::Model::find_by_slugs(&ctx.db, "visualci", "demo").await.unwrap();
         assert!(demo.public);
+        let owner = visualci_server::models::users::Model::find_by_email(&ctx.db, "demo@visualci.com").await.unwrap();
+        assert!(owner.signup_notified_at.is_some(), "the demo's account isn't a sign-up to tell the team about");
         let pending = builds::Model::recent(&ctx.db, demo.id, 20)
             .await
             .unwrap()

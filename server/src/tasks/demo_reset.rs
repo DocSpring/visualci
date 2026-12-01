@@ -60,6 +60,13 @@ pub async fn reset(ctx: &AppContext) -> Result<usize> {
             .await?
         }
     };
+    // The demo's own account isn't a sign-up: nobody should be emailed about it, and /status's
+    // oldest_unnotified_signup_seconds mustn't wait for it.
+    if owner.signup_notified_at.is_none() {
+        let mut a = owner.clone().into_active_model();
+        a.signup_notified_at = Set(Some(chrono::Utc::now().into()));
+        a.update(db).await?;
+    }
     let org = match organizations::Model::find_by_slug(db, ORG).await {
         Ok(org) => org,
         Err(_) => organizations::Model::create_with_admin(db, ORG, "VisualCI", owner.id).await?,
