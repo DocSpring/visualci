@@ -24,7 +24,11 @@ async fn status(State(ctx): State<AppContext>) -> Result<Response> {
                COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(synced_at)) FROM memberships WHERE synced_at IS NOT NULL), 0)::BIGINT AS oldest_forge_sync_seconds, \
                COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(GREATEST(b.updated_at, COALESCE((SELECT MAX(s.updated_at) \
                  FROM snapshots s WHERE s.build_id = b.id), b.created_at)))) FROM builds b WHERE b.state = 'receiving'), 0)::BIGINT \
-                 AS oldest_receiving_seconds"
+                 AS oldest_receiving_seconds, \
+               COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(created_at)) FROM emails WHERE state = 'pending'), 0)::BIGINT \
+                 AS oldest_unsent_email_seconds, \
+               (SELECT COUNT(*) FROM emails WHERE state = 'failed' AND updated_at > now() - interval '1 day')::BIGINT \
+                 AS emails_failed_today"
                 .to_string(),
         ))
         .await?
@@ -47,6 +51,11 @@ async fn status(State(ctx): State<AppContext>) -> Result<Response> {
         // A build left receiving: builds:expire fails it after an hour without uploads, so past two hours the sweep
         // has stopped.
         "oldest_receiving_seconds": get("oldest_receiving_seconds")?,
+        // Customer emails (low credits, billing, security) waiting to go: each is tried at once and again by the
+        // ten-minute builds:expire sweep, so anything past half an hour means sending is broken. 0 without email.
+        "oldest_unsent_email_seconds": if email { get("oldest_unsent_email_seconds")? } else { 0 },
+        // Emails given up on after five attempts in the last day.
+        "emails_failed_today": get("emails_failed_today")?,
     }))
 }
 

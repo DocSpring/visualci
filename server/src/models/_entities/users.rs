@@ -35,6 +35,10 @@ pub struct Model {
     #[sea_orm(column_type = "Text", nullable)]
     pub signup_via: Option<String>,
     pub signup_notified_at: Option<DateTimeWithTimeZone>,
+    /// Low-credit warnings (80% and 95%) by email.
+    pub email_low_credits: bool,
+    /// Receipt-style emails: packs bought automatically, plan changes.
+    pub email_receipts: bool,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

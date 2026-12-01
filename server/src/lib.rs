@@ -14,6 +14,7 @@ pub mod mailers;
 pub mod mcp;
 pub mod mcp_images;
 pub mod models;
+pub mod notify;
 pub mod oauth;
 pub mod secrets;
 pub mod open_source;

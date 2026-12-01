@@ -10,6 +10,7 @@ import { PullPage } from './pages/PullPage'
 import { SnapshotPage } from './pages/SnapshotPage'
 import { AccountPage } from './pages/AccountPage'
 import { StaffFeedbackPage } from './pages/StaffFeedbackPage'
+import { StaffEmailsPage } from './pages/StaffEmailsPage'
 import { StaffPage } from './pages/StaffPage'
 import { AskPage } from './pages/AskPage'
 import { DevicePage } from './pages/DevicePage'
@@ -40,6 +41,7 @@ const accountRoute = createRoute({ getParentRoute: () => appRoute, path: 'accoun
 
 // `staff` is reserved too. The API answers 404 to anyone who isn't staff.
 const staffFeedbackRoute = createRoute({ getParentRoute: () => appRoute, path: 'staff/feedback', component: StaffFeedbackPage })
+const staffEmailsRoute = createRoute({ getParentRoute: () => appRoute, path: 'staff/emails', component: StaffEmailsPage })
 const staffRoute = createRoute({ getParentRoute: () => appRoute, path: 'staff', component: StaffPage })
 const askRoute = createRoute({ getParentRoute: () => appRoute, path: 'account/ask', component: AskPage })
 // `device` is a reserved slug: `visualci login` sends people here to approve the CLI's code.
@@ -110,7 +112,7 @@ const snapshotRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   authorizeRoute,
-  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, orgRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, pullRoute, snapshotRoute]),
+  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, staffEmailsRoute, orgRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, pullRoute, snapshotRoute]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {

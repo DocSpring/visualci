@@ -8,6 +8,7 @@ mod changeset;
 mod comments;
 mod demo;
 mod device_login;
+mod emails;
 mod forge_webhooks;
 mod gallery;
 mod gitlab_instances;

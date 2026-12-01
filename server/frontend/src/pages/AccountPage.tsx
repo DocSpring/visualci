@@ -8,10 +8,11 @@ import {
   useDeleteUserToken,
   useDisconnect,
   useMe,
+  useUpdateNotifications,
   useUserTokens,
 } from '../api/hooks'
 import { errorMessage } from '../api/client'
-import type { Token } from '../api/types'
+import type { Notifications, Token } from '../api/types'
 import { QueryState } from '../components/QueryState'
 import { Button, CodeBlock, CopyButton, Help, Pill } from '../components/ui'
 import { fullDate, timeAgo } from '../lib/format'
@@ -159,6 +160,8 @@ export function AccountPage() {
             <TokenTable tokens={q.data.tokens} />
           )}
         </section>
+
+        {me && <NotificationSettings notifications={me.notifications} />}
       </div>
     </div>
   )
@@ -282,5 +285,42 @@ function ConnectedApps() {
         </tbody>
       </table>
     </div>
+  )
+}
+
+/** The emails a person can turn off. Security emails, billing problems and running out of credits always go. */
+function NotificationSettings({ notifications }: { notifications: Notifications }) {
+  const update = useUpdateNotifications()
+  const items: { key: keyof Notifications; label: string }[] = [
+    { key: 'low_credits', label: 'Low credits (80% and 95% used)' },
+    { key: 'receipts', label: 'Credit packs bought automatically, and plan changes' },
+  ]
+  return (
+    <section>
+      <div className="section-head">
+        <h2>
+          Notifications{' '}
+          <Help label="About notification emails">
+            For organizations you administer. Security emails, failed payments and running out of credits always go.
+          </Help>
+        </h2>
+      </div>
+      <div className="check-list">
+      {items.map((i) => (
+        <label className="check" key={i.key}>
+          <input
+            type="checkbox"
+            checked={notifications[i.key]}
+            disabled={update.isPending}
+            onChange={(e) => update.mutate({ [i.key]: e.target.checked })}
+          />
+          <span>
+            <strong>{i.label}</strong>
+          </span>
+        </label>
+      ))}
+      </div>
+      {update.isError && <p className="field-error">{errorMessage(update.error)}</p>}
+    </section>
   )
 }

@@ -1,0 +1,197 @@
+---
+source: server/src/notify.rs
+expression: all
+---
+## Credits low (80%)
+Subject: Acme has used 80% of this month's VisualCI credits
+
+Acme has 200,000 of its 1,000,000 credits left this month. They renew on 1 January 2027.
+
+When they run out, VisualCI buys a pack of 500,000 credits for $15 with the default card, up to 4 packs this month.
+
+Open billing: https://app.visualci.com/acme/billing
+
+Questions? Reply to this email.
+
+## Credits low (95%, Free)
+Subject: Acme has used 95% of this month's VisualCI credits
+
+Acme has 1,250 of its 25,000 credits left this month. They renew on 1 January 2027.
+
+When they run out, builds aren't compared until the credits renew. Team includes 1,000,000 credits a month.
+
+Open billing: https://app.visualci.com/acme/billing
+
+Questions? Reply to this email.
+
+## Open source credits low (80%)
+Subject: Acme has used 80% of this month's VisualCI open source credits
+
+Acme has 200,000 of its 1,000,000 open source credits left this month. They renew on 1 January 2027.
+
+When they run out, open source projects use the plan's credits.
+
+Open billing: https://app.visualci.com/acme/billing
+
+Questions? Reply to this email.
+
+## Out of credits (Free)
+Subject: Acme is out of VisualCI credits
+
+Acme has used this month's credits on the Free plan and has no pack credits left. New builds fail with an "out of credits" error instead of being compared, until the credits renew on 1 January 2027.
+
+Team includes 1,000,000 credits a month. Upgrade on the billing page.
+
+Open billing: https://app.visualci.com/acme/billing
+
+Questions? Reply to this email.
+
+## Out of credits (Team)
+Subject: Acme is out of VisualCI credits
+
+Acme has used this month's credits on the Team plan and has no pack credits left. New builds fail with an "out of credits" error instead of being compared, until the credits renew on 1 January 2027.
+
+Buy a credit pack, or turn on automatic packs, on the billing page.
+
+Open billing: https://app.visualci.com/acme/billing
+
+Questions? Reply to this email.
+
+## Pack bought
+Subject: VisualCI bought a credit pack for Acme
+
+Credits were running low, so VisualCI bought a pack of 500,000 credits for $15 with Acme's default card.
+
+That's 1 of the 4 automatic packs allowed this month.
+
+View the invoice: https://invoice.stripe.com/i/acct_test/sample
+
+Questions? Reply to this email.
+
+## Automatic packs paused (declined)
+Subject: A VisualCI credit pack for Acme was declined
+
+The card was declined (your card has insufficient funds), so automatic credit packs are paused.
+
+Update the card on the Payment methods tab, then save the automatic pack limit on the Plan tab to turn them back on.
+
+Payment methods: https://app.visualci.com/acme/billing/payment-methods
+
+Questions? Reply to this email.
+
+## Automatic packs paused (limit)
+Subject: Acme reached its limit of automatic credit packs
+
+VisualCI has bought 4 credit packs this month, the limit you set, so it won't buy more.
+
+When the credits run out, builds stop being compared. Raise the limit or buy a pack on the billing page.
+
+Open billing: https://app.visualci.com/acme/billing
+
+Questions? Reply to this email.
+
+## Plan changed
+Subject: Acme is now on the Team plan
+
+Acme moved from the Free plan to the Team plan. The change applies now.
+
+Open billing: https://app.visualci.com/acme/billing
+
+Questions? Reply to this email.
+
+## Open source status lost
+Subject: widgets no longer uses VisualCI's open source credits
+
+widgets isn't an open source project any more: its licence (BUSL-1.1) isn't OSI-approved.
+
+Its builds use Acme's plan credits from now on. If that's a mistake, fix the repository on GitHub: VisualCI checks again when GitHub says it changed, and once a day.
+
+Project settings: https://app.visualci.com/acme/widgets?tab=settings
+
+Questions? Reply to this email.
+
+## Project made private
+Subject: widgets is private now
+
+The repository for widgets isn't public any more, so VisualCI made the project private too: its builds, diffs and pull requests are no longer public.
+
+If the repository is public again, an admin can make the project public in its settings.
+
+Project settings: https://app.visualci.com/acme/widgets?tab=settings
+
+Questions? Reply to this email.
+
+## Welcome
+Subject: Welcome to VisualCI
+
+Hi Ada, you're signed in to VisualCI.
+
+To set it up, paste this into your coding agent:
+
+Fetch https://visualci.com/install.md and follow it
+
+It connects VisualCI's MCP server and adds a VisualCI step to your CI.
+
+Open VisualCI: https://app.visualci.com/acme
+
+Questions? Reply to this email.
+
+## Invitation
+Subject: Grace Hopper invited you to Acme on VisualCI
+
+Grace Hopper invited you to join Acme on VisualCI as a member. Sign in with this email address, or with GitHub, to join.
+
+Sign in: https://app.visualci.com
+
+Questions? Reply to this email.
+
+## Added to an organization
+Subject: You joined Acme on VisualCI
+
+You're now an admin of Acme on VisualCI.
+
+Open Acme: https://app.visualci.com/acme
+
+Questions? Reply to this email.
+
+## Removed from an organization
+Subject: You were removed from Acme on VisualCI
+
+You're no longer a member of Acme on VisualCI. Its admins can add you again.
+
+Open VisualCI: https://app.visualci.com
+
+Questions? Reply to this email.
+
+## CLI signed in
+Subject: The VisualCI CLI signed in as you
+
+visualci CLI on ada-laptop signed in to your VisualCI account at 1 December 2026, 09:41 UTC.
+
+If that wasn't you, revoke it on your account page.
+
+Account: https://app.visualci.com/account
+
+Questions? Reply to this email.
+
+## Personal token created
+Subject: A new VisualCI token: Claude Code
+
+A personal token named "Claude Code" was created for your VisualCI account.
+
+If you didn't create it, delete it now.
+
+Account: https://app.visualci.com/account
+
+Questions? Reply to this email.
+
+## Project token created
+Subject: A new VisualCI token: GitHub Actions
+
+A project token named "GitHub Actions" was created for acme/web.
+
+If you didn't create it, delete it now.
+
+Project tokens: https://app.visualci.com/acme/web?tab=tokens
+
+Questions? Reply to this email.

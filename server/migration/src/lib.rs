@@ -31,6 +31,7 @@ mod m20261201_000022_comments;
 mod m20261201_000023_gitlab;
 mod m20261201_000024_gitlab_instances;
 mod m20261201_000025_open_source_projects;
+mod m20261201_000026_emails;
 
 pub struct Migrator;
 
@@ -68,6 +69,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261201_000023_gitlab::Migration),
             Box::new(m20261201_000024_gitlab_instances::Migration),
             Box::new(m20261201_000025_open_source_projects::Migration),
+            Box::new(m20261201_000026_emails::Migration),
             // inject-above (do not remove this comment)
         ]
     }

@@ -131,6 +131,8 @@ pub async fn poll(db: &DatabaseConnection, device_code: &str) -> ModelResult<Pol
         let user_id: i64 = row.try_get("", "user_id")?;
         let client: String = row.try_get("", "client_name")?;
         let (_, token) = user_tokens::Model::generate(db, user_id, &client).await?;
+        let kind = crate::notify::Kind::DeviceSignIn { client: client.clone(), at: crate::notify::now_text() };
+        crate::notify::security(db, user_id, &kind, None).await.map_err(|e| ModelError::Any(e.into()))?;
         let user = super::users::Entity::find_by_id(user_id).one(db).await?.ok_or(ModelError::EntityNotFound)?;
         return Ok(Poll::Token { token, user_name: user.name });
     }

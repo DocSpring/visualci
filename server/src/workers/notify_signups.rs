@@ -150,7 +150,7 @@ mod tests {
             "id": 1, "pid": "00000000-0000-0000-0000-000000000001", "email": "ada@example.com", "password": "",
             "api_key": "k", "name": "Ada", "staff": false,
             "heard_about_source": "ai_assistant", "heard_about_detail": "Claude", "heard_about_pending": false,
-            "signup_via": "github, from an MCP client's sign-in",
+            "signup_via": "github, from an MCP client's sign-in", "email_low_credits": true, "email_receipts": true,
             "created_at": "2026-12-01T00:00:00+00:00", "updated_at": "2026-12-01T00:00:00+00:00",
         }))
         .unwrap();

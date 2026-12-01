@@ -375,14 +375,21 @@ async fn set_plan(
     let Some(org) = organizations::Entity::find_by_id(org_id).one(&ctx.db).await? else {
         return Ok(());
     };
+    let before = org.plan().name;
+    let changed = org.plan != plan;
     let mut a = org.into_active_model();
     a.plan = Set(plan.to_string());
     if customer.is_some() {
         a.stripe_customer_id = Set(customer);
     }
     a.stripe_subscription_id = Set(subscription);
-    a.update(&ctx.db).await?;
+    let org = a.update(&ctx.db).await?;
     tracing::info!(org_id, plan, "plan changed");
+    if changed {
+        let kind = crate::notify::Kind::PlanChanged { from: before.to_string(), to: org.plan().name.to_string() };
+        let key = format!("plan_changed:{org_id}:{plan}:{}", chrono::Utc::now().timestamp());
+        crate::notify::queue(ctx, &kind, crate::notify::To::Billing(&org), None, &key).await?;
+    }
     Ok(())
 }
 
@@ -490,6 +497,8 @@ async fn webhook(
                 &format!("Payment for {number} failed. Update the card in Manage billing, then turn reloads back on."),
             )
             .await?;
+            // The email comes from Stripe ("Send emails when card payments fail", sc-8417), so there's no second one;
+            // a declined automatic pack has its own (`billing::charge_pack`), since that invoice is voided.
         }
         _ => return format::json(serde_json::json!({ "ignored": true })),
     }

@@ -276,6 +276,14 @@ pub async fn auto_reload(ctx: &AppContext, organization_id: i64) -> Result<Reloa
     }
     let reloads = org.reloads_this_month(db).await?;
     if reloads >= i64::from(org.auto_reload_packs) {
+        // A limit of 0 means automatic packs are off: nothing to tell. Otherwise once a month.
+        if org.auto_reload_packs > 0 {
+            let kind = crate::notify::Kind::AutoBuyPaused(crate::notify::Paused::LimitReached(org.auto_reload_packs));
+            let key = format!("auto_buy_limit:{}:{}", org.id, crate::notify::month_key());
+            if let Err(e) = crate::notify::queue(ctx, &kind, crate::notify::To::Billing(&org), None, &key).await {
+                tracing::warn!(org_id = org.id, error = %e, "auto-buy limit email");
+            }
+        }
         return Ok(Reload::LimitReached);
     }
     // Claim the reload, so two builds finishing together buy one pack. A claim older than five minutes is stale. The
@@ -358,7 +366,7 @@ async fn charge_pack(
     .await?;
     if finalized["status"] == "paid" {
         // A zero total (a credit balance covered it) is paid on finalizing.
-        return credit_reload(ctx, org.id, &invoice_id).await;
+        return credit_reload(ctx, org, &invoice_id, finalized["hosted_invoice_url"].as_str()).await;
     }
     let paid = stripe_request(
         stripe,
@@ -369,7 +377,9 @@ async fn charge_pack(
     )
     .await;
     match paid {
-        Ok(invoice) if invoice["status"] == "paid" => credit_reload(ctx, org.id, &invoice_id).await,
+        Ok(invoice) if invoice["status"] == "paid" => {
+            credit_reload(ctx, org, &invoice_id, invoice["hosted_invoice_url"].as_str()).await
+        }
         // A declined card comes back as an HTTP error; anything short of paid is a failure too.
         other => {
             let reason = match other {
@@ -385,15 +395,40 @@ async fn charge_pack(
                 "An automatic reload was declined. Update the card in Manage billing, then turn reloads back on.",
             )
             .await?;
+            let kind = crate::notify::Kind::AutoBuyPaused(crate::notify::Paused::Declined(decline_reason(&reason)));
+            let key = format!("auto_buy_declined:{}:{invoice_id}", org.id);
+            if let Err(e) = crate::notify::queue(ctx, &kind, crate::notify::To::Billing(org), None, &key).await {
+                tracing::warn!(org_id = org.id, error = %e, "declined pack email");
+            }
             Ok(Reload::Declined(reason))
         }
     }
 }
 
-async fn credit_reload(ctx: &AppContext, org_id: i64, invoice_id: &str) -> Result<Reload> {
+async fn credit_reload(
+    ctx: &AppContext,
+    org: &organizations::Model,
+    invoice_id: &str,
+    invoice_url: Option<&str>,
+) -> Result<Reload> {
     let reference = format!("auto-reload: {invoice_id}");
-    organizations::Model::add_purchased_credits(&ctx.db, org_id, CREDIT_PACK.credits, &reference).await?;
+    organizations::Model::add_purchased_credits(&ctx.db, org.id, CREDIT_PACK.credits, &reference).await?;
+    let kind = crate::notify::Kind::PackBought {
+        packs_this_month: org.reloads_this_month(&ctx.db).await?,
+        limit: org.auto_reload_packs,
+        invoice_url: invoice_url.map(str::to_string),
+    };
+    let key = format!("pack_bought:{}:{invoice_id}", org.id);
+    if let Err(e) = crate::notify::queue(ctx, &kind, crate::notify::To::Billing(org), None, &key).await {
+        tracing::warn!(org_id = org.id, error = %e, "pack bought email");
+    }
     Ok(Reload::Bought)
+}
+
+/// Stripe's decline message from a failed payment's error, for the email.
+fn decline_reason(error: &str) -> String {
+    let reason = error.rsplit(": ").next().unwrap_or(error).trim().trim_end_matches('.');
+    if reason.is_empty() { "no reason given".to_string() } else { reason.to_lowercase() }
 }
 
 /// A failed payment: the billing page shows `message`, and automatic reloads stop until an owner turns them back on.

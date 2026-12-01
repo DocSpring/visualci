@@ -1,6 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, del, get, patch, post, request } from './client'
 import type {
+  EmailPreview,
+  Notifications,
   Token,
   Anchor,
   Thread,
@@ -372,6 +374,32 @@ export function useDisconnect() {
   return useMutation({
     mutationFn: (clientId: string) => del(`/api/ui/me/connections?client_id=${encodeURIComponent(clientId)}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['connections'] }),
+  })
+}
+
+export function useStaffEmails() {
+  return useQuery({
+    queryKey: ['staff', 'emails'],
+    queryFn: () => get<{ emails: EmailPreview[] }>('/api/ui/staff/emails'),
+  })
+}
+
+/** Turn low-credit warnings or receipt emails on or off for yourself. */
+export function useUpdateNotifications() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (n: Partial<Notifications>) => patch<Notifications>('/api/ui/me/notifications', n),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.me }),
+  })
+}
+
+/** Where an organization's billing emails go (empty: its admins). */
+export function useBillingEmail(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (billing_email: string) =>
+      request<{ billing_email: string | null }>('PUT', `${orgPath(org)}/billing-email`, { billing_email }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
   })
 }
 

@@ -1122,6 +1122,8 @@ impl VisualCi {
         let invitation =
             invitations::Model::invite(&self.ctx.db, org.id, &invitee, args.role, u.id).await.map_err(internal)?;
         crate::access::accept_existing(&self.ctx.db, &invitee).await.map_err(internal)?;
+        crate::notify::invited(&self.ctx, &org, &u, &invitation).await.map_err(internal)?;
+        crate::notify::deliver_soon(&self.ctx);
         Ok(CallToolResult::structured(json!({
             "invitation": invitation.json(),
             "members": org.members_json(&self.ctx.db).await.map_err(internal)?,
@@ -1301,6 +1303,14 @@ impl VisualCi {
             return Ok(tool_error("give the token a name"));
         }
         let (row, token) = project_tokens::Model::generate(&self.ctx.db, project.id, name).await.map_err(internal)?;
+        if let Some(user_id) = Self::user_id(&rc) {
+            let kind =
+                crate::notify::Kind::TokenCreated { name: name.to_string(), project: Some(project.slug.clone()) };
+            crate::notify::security(&self.ctx.db, user_id, &kind, Some(project.organization_id))
+                .await
+                .map_err(internal)?;
+            crate::notify::deliver_soon(&self.ctx);
+        }
         Ok(CallToolResult::structured(json!({ "id": row.id, "name": row.name, "token": token })))
     }
 

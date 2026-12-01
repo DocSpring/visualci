@@ -120,11 +120,84 @@ async fn me(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Re
         "staff": staff,
         // Ask "How did you hear about VisualCI?" (once, after sign-up), with these choices.
         "heard_about_pending": user.heard_about_pending,
+        // Emails people can turn off; security emails, billing problems and running out of credits always go.
+        "notifications": { "low_credits": user.email_low_credits, "receipts": user.email_receipts },
         "heard_about_options": heard_about::OPTIONS,
     }))
 }
 
 /// Staff only: the newest sign-ups, with how they heard about VisualCI.
+#[derive(Deserialize)]
+struct NotificationParams {
+    low_credits: Option<bool>,
+    receipts: Option<bool>,
+}
+
+/// Turn low-credit warnings or receipt-style emails on or off for yourself.
+#[debug_handler]
+async fn update_notifications(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Json(p): Json<NotificationParams>,
+) -> Result<Response> {
+    let mut a = user.into_active_model();
+    if let Some(v) = p.low_credits {
+        a.email_low_credits = Set(v);
+    }
+    if let Some(v) = p.receipts {
+        a.email_receipts = Set(v);
+    }
+    let user = a.update(&ctx.db).await?;
+    format::json(serde_json::json!({ "low_credits": user.email_low_credits, "receipts": user.email_receipts }))
+}
+
+#[derive(Deserialize)]
+struct BillingEmailParams {
+    /// Empty sends billing emails to the admins again.
+    billing_email: String,
+}
+
+/// Where billing emails go instead of the admins (admins).
+#[debug_handler]
+async fn update_billing_email(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(org): Path<String>,
+    Json(p): Json<BillingEmailParams>,
+) -> Result<Response> {
+    let (org, role) = member_org(&ctx, user.id, &org).await?;
+    need(role, Role::Admin, "change the billing email")?;
+    let email = p.billing_email.trim();
+    if !email.is_empty() && !matches!(invitations::Invitee::parse(email), Ok(invitations::Invitee::Email(_))) {
+        return bad_request(format!("{email:?} isn't an email address"));
+    }
+    let mut a = org.into_active_model();
+    a.billing_email = Set((!email.is_empty()).then(|| email.to_lowercase()));
+    let org = a.update(&ctx.db).await?;
+    format::json(serde_json::json!({ "billing_email": org.billing_email }))
+}
+
+/// Every email template with sample data, for review (staff).
+#[debug_handler]
+async fn staff_emails(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Result<Response> {
+    if !user.staff {
+        return not_found();
+    }
+    let settings = crate::settings::Settings::from_context(&ctx)?;
+    let about = crate::notify::About { org_name: "Acme", org_slug: "acme", app_url: settings.app_url() };
+    let list: Vec<serde_json::Value> = crate::notify::samples()
+        .into_iter()
+        .map(|(label, kind)| {
+            let r = crate::notify::render(&kind, &about);
+            serde_json::json!({
+                "label": label, "kind": kind.name(), "subject": r.subject, "text": r.text, "html": r.html,
+                "can_turn_off": kind.preference().is_some(),
+            })
+        })
+        .collect();
+    format::json(serde_json::json!({ "emails": list }))
+}
+
 #[debug_handler]
 async fn staff_signups(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Result<Response> {
     if !user.staff {
@@ -274,6 +347,7 @@ async fn show_org(
     format::json(serde_json::json!({
         "slug": org.slug, "name": org.name, "role": role, "usage": usage,
         "subscribed": org.stripe_subscription_id.is_some(),
+        "billing_email": if role.is_admin() { org.billing_email.clone() } else { None },
         "projects": list, "history": transactions, "usage_by_project": org.usage_by_project(&ctx.db).await?,
         "members": members, "invitations": invitations,
         "setup": setup::state(&ctx.db, &org, Some(user.pid)).await?,
@@ -595,6 +669,10 @@ async fn create_token(
     let (_, project, role) = member_project(&ctx, user.id, &org, &project).await?;
     need(role, Role::Admin, "create project tokens")?;
     let (_, token) = project_tokens::Model::generate(&ctx.db, project.id, p.name.trim()).await?;
+    let kind =
+        crate::notify::Kind::TokenCreated { name: p.name.trim().to_string(), project: Some(project.slug.clone()) };
+    crate::notify::security(&ctx.db, user.id, &kind, Some(project.organization_id)).await?;
+    crate::notify::deliver_soon(&ctx);
     format::json(serde_json::json!({ "token": token }))
 }
 
@@ -884,6 +962,9 @@ async fn create_user_token(
         return bad_request("give the token a name");
     }
     let (_, token) = user_tokens::Model::generate(&ctx.db, user.id, name).await?;
+    let kind = crate::notify::Kind::TokenCreated { name: name.to_string(), project: None };
+    crate::notify::security(&ctx.db, user.id, &kind, None).await?;
+    crate::notify::deliver_soon(&ctx);
     format::json(serde_json::json!({ "token": token }))
 }
 
@@ -921,8 +1002,10 @@ async fn invite(
     need(role, Role::Admin, "invite people")?;
     let invitee = invitations::Invitee::parse(&p.invitee).map_err(Error::BadRequest)?;
     let invitation = invitations::Model::invite(&ctx.db, org.id, &invitee, p.role, user.id).await?;
-    // Someone already signed up with that address or login joins now.
+    // Someone already signed up with that address or login joins now; anyone else gets an email.
     access::accept_existing(&ctx.db, &invitee).await?;
+    crate::notify::invited(&ctx, &org, &user, &invitation).await?;
+    crate::notify::deliver_soon(&ctx);
     format::json(invitation.json())
 }
 
@@ -1014,7 +1097,13 @@ async fn delete_member(
     if other_admins(&ctx, &org, membership.user_id).await? == 0 {
         return bad_request("the organization needs another admin first");
     }
+    let removed = membership.user_id;
     membership.delete(&ctx.db).await?;
+    // Someone removing themselves knows already.
+    if removed != user.id {
+        crate::notify::member_changed(&ctx.db, org.id, removed, None).await?;
+        crate::notify::deliver_soon(&ctx);
+    }
     format::json(serde_json::json!({ "members": org.members_json(&ctx.db).await? }))
 }
 
@@ -1151,6 +1240,9 @@ pub fn routes() -> Routes {
         .add("/me", get(me))
         .add("/staff/feedback", get(staff_feedback))
         .add("/staff/signups", get(staff_signups))
+        .add("/staff/emails", get(staff_emails))
+        .add("/me/notifications", patch(update_notifications))
+        .add("/orgs/{org}/billing-email", put(update_billing_email))
         .add("/me/heard-about", post(heard_about_answer))
         .add("/requests", post(create_request))
         .add("/device/{code}", get(device_show))

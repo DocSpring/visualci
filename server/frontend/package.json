@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build && vite build --ssr --outDir dist-ssr && node scripts/prerender.mjs",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run -u"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",

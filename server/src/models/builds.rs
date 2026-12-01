@@ -1033,6 +1033,16 @@ impl Model {
         } else {
             "Upgrade to Team on the billing page, or wait for the allowance to renew on the 1st."
         };
+        // Once a month per organization: its admins (or billing email) hear about it.
+        let kind = crate::notify::Kind::OutOfCredits {
+            plan: plan.name.to_string(),
+            renews: crate::notify::renews_on(),
+            packs: plan.credit_packs,
+        };
+        let key = format!("out_of_credits:{}:{}", org.id, crate::notify::month_key());
+        if let Err(e) = crate::notify::queue(ctx, &kind, crate::notify::To::Billing(&org), None, &key).await {
+            tracing::warn!(org_id = org.id, error = %e, "out-of-credits email");
+        }
         let mut active = self.into_active_model();
         active.state = Set("failed".to_string());
         active.error = Set(Some(format!(

@@ -70,7 +70,9 @@ jobs:
       # The request tests also write the MCP tools' and REST API's answers as JSON snapshots, for the visual job.
       - run: cargo test --locked --workspace
         env:
-          VISUALCI_JSON_SNAPSHOTS: ${{ github.workspace }}/tmp/json-snapshots
+          VISUALCI_JSON_SNAPSHOTS: ${{ github.workspace }}/tmp/json-snapshots/json
+          # Every customer email (server/src/notify.rs), rendered with sample data, as HTML and text.
+          VISUALCI_EMAIL_SNAPSHOTS: ${{ github.workspace }}/tmp/json-snapshots/emails
       - uses: actions/upload-artifact@v4
         with:
           name: json-snapshots
@@ -136,7 +138,8 @@ jobs:
             tmp/visual/site --prefix site/
             tmp/visual/site/docs/quick-start.md --prefix site/docs/ --format text
             server/frontend/src --from vitest --prefix components/
-            tmp/json-snapshots --prefix json/ --format json
+            tmp/json-snapshots/json --prefix json/ --format json
+            tmp/json-snapshots/emails --prefix emails/
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

@@ -572,7 +572,7 @@ pub async fn handle_event(ctx: &AppContext, forge: &Forge, event: ForgeEvent) ->
                     let gone = crate::forge::Visibility { public: false, licence: None };
                     let status =
                         crate::open_source::check_with(&project, |_, _| std::future::ready(Ok(Some(gone)))).await;
-                    crate::open_source::apply(db, project, status).await?;
+                    crate::open_source::record(ctx, project, status).await?;
                 } else {
                     crate::open_source::refresh(ctx, project).await?;
                 }

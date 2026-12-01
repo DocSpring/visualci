@@ -9,6 +9,7 @@ import {
   useMakeDefaultMethod,
   useOrg,
   usePaymentMethods,
+  useBillingEmail,
   usePlans,
   useRemoveMethod,
   useSetAutoReload,
@@ -216,6 +217,7 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
       </div>
 
       {plans.data && <CreditPacks org={o} plans={plans.data} canPay={canPay} />}
+      {canPay && <BillingEmail org={o.slug} current={o.billing_email} />}
       </>
       )}
 
@@ -529,6 +531,48 @@ function Invoices({ org }: { org: string }) {
           More
         </Button>
       )}
+    </section>
+  )
+}
+
+/** Where billing emails go: an address of its own, or (empty) the organization's admins. */
+function BillingEmail({ org, current }: { org: string; current: string | null }) {
+  const save = useBillingEmail(org)
+  const [value, setValue] = useState(current ?? '')
+  return (
+    <section>
+      <div className="section-head">
+        <h2>
+          Billing email{' '}
+          <Help label="About the billing email">
+            Low credits, packs bought, failed payments and plan changes go here instead of to every admin. Leave it empty
+            to send them to the admins.
+          </Help>
+        </h2>
+      </div>
+      <form
+        className="input-row"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate(value.trim())
+        }}
+      >
+        <label htmlFor="billing-email" className="sr-only">
+          Billing email
+        </label>
+        <input
+          id="billing-email"
+          className="input"
+          type="email"
+          placeholder="The admins"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+        <Button type="submit" disabled={value.trim() === (current ?? '')} loading={save.isPending}>
+          Save
+        </Button>
+      </form>
+      {save.isError && <p className="field-error">{errorMessage(save.error)}</p>}
     </section>
   )
 }

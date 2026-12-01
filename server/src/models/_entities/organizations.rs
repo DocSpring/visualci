@@ -25,6 +25,9 @@ pub struct Model {
     pub reload_started_at: Option<DateTimeWithTimeZone>,
     #[sea_orm(column_type = "Text", nullable)]
     pub billing_problem: Option<String>,
+    /// Where billing emails go instead of the admins.
+    #[sea_orm(column_type = "Text", nullable)]
+    pub billing_email: Option<String>,
     pub reloads_paused_at: Option<DateTimeWithTimeZone>,
     pub setup_dismissed_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,

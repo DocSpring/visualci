@@ -99,7 +99,7 @@ impl Model {
                 a.update(db).await?
             }
             None => {
-                ActiveModel {
+                let m = ActiveModel {
                     organization_id: Set(organization_id),
                     user_id: Set(user_id),
                     role: Set(role.as_str().to_string()),
@@ -107,7 +107,11 @@ impl Model {
                     ..Default::default()
                 }
                 .insert(db)
-                .await?
+                .await?;
+                crate::notify::member_changed(db, organization_id, user_id, Some(role.as_str()))
+                    .await
+                    .map_err(|e| ModelError::Any(e.into()))?;
+                m
             }
         })
     }
@@ -151,6 +155,9 @@ impl Model {
                     }
                     .insert(db)
                     .await?;
+                    crate::notify::member_changed(db, *org, user_id, Some(role.as_str()))
+                        .await
+                        .map_err(|e| ModelError::Any(e.into()))?;
                     changed += 1;
                 }
             }
@@ -158,7 +165,9 @@ impl Model {
         for m in rows {
             let in_scope = scope.is_none_or(|s| s.contains(&m.organization_id));
             if m.source == forge.as_str() && in_scope && !grants.contains_key(&m.organization_id) {
+                let (org, user) = (m.organization_id, m.user_id);
                 m.delete(db).await?;
+                crate::notify::member_changed(db, org, user, None).await.map_err(|e| ModelError::Any(e.into()))?;
                 changed += 1;
             }
         }

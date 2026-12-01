@@ -120,6 +120,16 @@ pub struct SetPlanArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ListEmailsArgs {
+    /// An organization's slug, for its emails (and its members'); leave it out for the newest across all.
+    pub org: Option<String>,
+    /// Only this kind (credits_low, out_of_credits, pack_bought, auto_buy_paused, welcome, ...).
+    pub kind: Option<String>,
+    /// At most this many, newest first (default 50, at most 200).
+    pub limit: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct OpenSourceWithdrawnArgs {
     /// The project, as `org/project`.
     pub project: String,
@@ -404,6 +414,54 @@ impl VisualCiAdmin {
             })
             .collect();
         Ok(CallToolResult::structured(json!({ "hours": hours, "builds": list })))
+    }
+
+    #[tool(
+        description = "Recent customer emails (low credits, billing, security, invitations), newest first: kind, recipient, subject, state (pending, sent, failed), attempts and the last error. For support: did they get the warning?",
+        annotations(title = "List emails", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn list_emails(&self, Parameters(a): Parameters<ListEmailsArgs>) -> Result<CallToolResult, ErrorData> {
+        let org_id = match &a.org {
+            Some(slug) => match organizations::Model::find_by_slug(&self.ctx.db, slug).await {
+                Ok(o) => Some(o.id),
+                Err(_) => return Ok(tool_error(format!("no organization {slug}"))),
+            },
+            None => None,
+        };
+        let limit = i64::try_from(a.limit.unwrap_or(50).clamp(1, 200)).unwrap_or(50);
+        let rows = self
+            .ctx
+            .db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT e.kind, e.recipient, e.subject, e.state, e.attempts, e.last_error, o.slug AS org, \
+                   e.created_at::TEXT AS created_at, e.sent_at::TEXT AS sent_at \
+                 FROM emails e LEFT JOIN organizations o ON o.id = e.organization_id \
+                 WHERE ($1::BIGINT IS NULL OR e.organization_id = $1 OR e.user_id IN \
+                   (SELECT user_id FROM memberships WHERE organization_id = $1)) \
+                   AND ($2::TEXT IS NULL OR e.kind = $2) \
+                 ORDER BY e.id DESC LIMIT $3",
+                [org_id.into(), a.kind.clone().into(), limit.into()],
+            ))
+            .await
+            .map_err(internal)?;
+        let list: Vec<Value> = rows
+            .iter()
+            .map(|r| {
+                json!({
+                    "kind": r.try_get::<String>("", "kind").ok(),
+                    "org": r.try_get::<Option<String>>("", "org").ok().flatten(),
+                    "recipient": r.try_get::<String>("", "recipient").ok(),
+                    "subject": r.try_get::<Option<String>>("", "subject").ok().flatten(),
+                    "state": r.try_get::<String>("", "state").ok(),
+                    "attempts": r.try_get::<i32>("", "attempts").ok(),
+                    "last_error": r.try_get::<Option<String>>("", "last_error").ok().flatten(),
+                    "created_at": r.try_get::<String>("", "created_at").ok(),
+                    "sent_at": r.try_get::<Option<String>>("", "sent_at").ok().flatten(),
+                })
+            })
+            .collect();
+        Ok(CallToolResult::structured(json!({ "emails": list })))
     }
 
     #[tool(

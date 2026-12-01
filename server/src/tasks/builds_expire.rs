@@ -14,7 +14,7 @@ impl Task for BuildsExpire {
     fn task(&self) -> TaskInfo {
         TaskInfo {
             name: "builds:expire".to_string(),
-            detail: "Fail builds that stopped receiving an hour ago.\nUsage:\ncargo loco task builds:expire"
+            detail: "Fail builds that stopped receiving an hour ago, and send queued emails.\nUsage:\ncargo loco task builds:expire"
                 .to_string(),
         }
     }
@@ -25,6 +25,10 @@ impl Task for BuildsExpire {
             for id in &ids {
                 crate::workers::build_changed(ctx, *id).await?;
             }
+            // Emails that weren't sent at once (Postmark down, or queued where nothing could send them): the
+            // ten-minute sweep sends them.
+            let emails = crate::notify::deliver_pending(ctx).await?;
+            println!("builds:expire: {emails} queued emails sent");
             Ok::<usize, Error>(ids.len())
         }
         .await;

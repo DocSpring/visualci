@@ -198,14 +198,50 @@ pub async fn apply(
     Ok(project)
 }
 
-/// Check a project and record the result.
+/// Check a project and record the result. See [`record`].
 ///
 /// # Errors
 /// On a database error.
 pub async fn refresh(ctx: &AppContext, project: project_entity::Model) -> Result<project_entity::Model> {
     let settings = Settings::from_context(ctx)?;
     let status = check(&ctx.db, &settings, &project).await;
-    apply(&ctx.db, project, status).await
+    record(ctx, project, status).await
+}
+
+/// Record a check ([`apply`]) and email the organization about what changed: its admins when the project was made
+/// private, the billing email (or the admins) when it stopped drawing from the open source pool. Once per change.
+///
+/// # Errors
+/// On a database error.
+pub async fn record(
+    ctx: &AppContext,
+    project: project_entity::Model,
+    status: Option<Status>,
+) -> Result<project_entity::Model> {
+    let (was_public, was_pool) = (project.public, projects::counts_as_open_source(&project));
+    let project = apply(&ctx.db, project, status).await?;
+    let made_private = was_public && !project.public;
+    let lost_pool = was_pool && !project.open_source && !made_private;
+    if !(made_private || lost_pool) {
+        return Ok(project);
+    }
+    let Some(org) = org_entity::Entity::find_by_id(project.organization_id).one(&ctx.db).await? else {
+        return Ok(project);
+    };
+    let now = chrono::Utc::now().timestamp();
+    if made_private {
+        let kind = crate::notify::Kind::MadePrivate { project: project.slug.clone() };
+        let key = format!("made_private:{}:{now}", project.id);
+        crate::notify::queue(ctx, &kind, crate::notify::To::Admins(&org), None, &key).await?;
+    } else {
+        let kind = crate::notify::Kind::OpenSourceLost {
+            project: project.slug.clone(),
+            reason: project.open_source_note.clone().unwrap_or_default(),
+        };
+        let key = format!("open_source_lost:{}:{now}", project.id);
+        crate::notify::queue(ctx, &kind, crate::notify::To::Billing(&org), None, &key).await?;
+    }
+    Ok(project)
 }
 
 /// Projects checked once a day: the hour (UTC) a project is due in, from its id, so the checks spread over the day.

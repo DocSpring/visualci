@@ -13,9 +13,14 @@ export function StaffPage() {
     <div className="page">
       <div className="page-head">
         <h1>Sign-ups</h1>
-        <Link to="/staff/feedback" className="btn btn-secondary btn-sm">
-          Feedback
-        </Link>
+        <span className="row-actions">
+          <Link to="/staff/emails" className="btn btn-secondary btn-sm">
+            Emails
+          </Link>
+          <Link to="/staff/feedback" className="btn btn-secondary btn-sm">
+            Feedback
+          </Link>
+        </span>
       </div>
       {list.length === 0 ? (
         <Empty title="No sign-ups yet" />

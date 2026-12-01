@@ -76,7 +76,15 @@ export type Me = {
   /** Ask "How did you hear about VisualCI?" (once, after sign-up). */
   heard_about_pending?: boolean
   heard_about_options?: HeardAboutOption[]
+  /** Emails this person can turn off. */
+  notifications: Notifications
 }
+
+/** Emails people can turn off; security emails, billing problems and running out of credits always go. */
+export type Notifications = { low_credits: boolean; receipts: boolean }
+
+/** One email template rendered with sample data (staff preview). */
+export type EmailPreview = { label: string; kind: string; subject: string; text: string; html: string; can_turn_off: boolean }
 
 export type HeardAboutOption = { key: string; label: string; short_label: string; detail_label: string | null }
 
@@ -159,6 +167,8 @@ export type UsageEntry = {
 
 export type Org = OrgSummary & {
   subscribed: boolean
+  /** Where billing emails go instead of the admins (admins only). */
+  billing_email: string | null
   projects: { slug: string; name: string; last_build: BuildSummary | null }[]
   history: UsageEntry[]
   usage_by_project: ProjectUsage[]

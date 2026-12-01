@@ -438,6 +438,8 @@ async fn device_token(State(ctx): State<AppContext>, Json(p): Json<DeviceTokenPa
         Poll::Denied => serde_json::json!({ "status": "denied" }),
         Poll::Expired => serde_json::json!({ "status": "expired" }),
         Poll::Token { token, user_name } => {
+            // The sign-in's security email (queued by `poll`).
+            crate::notify::deliver_soon(&ctx);
             serde_json::json!({ "status": "approved", "token": token, "user": user_name })
         }
     };

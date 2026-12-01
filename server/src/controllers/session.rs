@@ -208,8 +208,23 @@ async fn signed_in(
         active.signup_via = Set(Some(via));
         active.update(&ctx.db).await?;
         crate::workers::notify_signups::notify_soon(ctx);
+        let welcome = crate::notify::Kind::Welcome { name: first_name(&user.name) };
+        let key = format!("welcome:{}", user.id);
+        // The link opens their own organization, made at sign-up.
+        let org = crate::models::organizations::Model::for_user(&ctx.db, user.id)
+            .await
+            .ok()
+            .and_then(|o| o.into_iter().next());
+        if let Err(e) = crate::notify::queue(ctx, &welcome, crate::notify::To::User(user), org.as_ref(), &key).await {
+            tracing::warn!(user_id = user.id, error = %e, "welcome email");
+        }
     }
     Ok(jar)
+}
+
+/// "Ada" from "Ada Lovelace"; a login or an email's local part stays as it is.
+fn first_name(name: &str) -> String {
+    name.split_whitespace().next().unwrap_or(name).to_string()
 }
 
 #[derive(Deserialize)]

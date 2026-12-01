@@ -39,6 +39,7 @@ impl BackgroundWorker<ProcessBuildWorkerArgs> for ProcessBuildWorker {
         match result {
             Ok(true) => {
                 crate::billing::reload_quietly(&self.ctx, project.organization_id).await;
+                crate::notify::after_spend(&self.ctx, project.organization_id).await;
                 crate::workers::build_changed(&self.ctx, build_id).await?;
             }
             Ok(false) => tracing::debug!(build_id, "build waiting for renders"),
