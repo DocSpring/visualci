@@ -199,6 +199,8 @@ export type ProjectData = {
   role: Role
   /** The repository the newest CI build came from, to suggest a link. */
   repository_seen_in_ci: string | null
+  /** Whether any build has had a PDF (the header shows PDF settings only then). */
+  has_documents: boolean
   /** What's public: the gallery's manifest and each published screenshot. */
   gallery: PublicGallery
 }

@@ -30,9 +30,11 @@ export function ProjectPage() {
             <span className="mono">
               {org}/{p.slug}
             </span>
-            <span>
-              {p.renderer} at {p.dpi} dpi
-            </span>
+            {q.data.has_documents && (
+              <span>
+                {p.renderer} at {p.dpi} dpi
+              </span>
+            )}
             <span>{p.threshold === 0 ? 'exact match' : `threshold ${p.threshold}`}</span>
             <span>{p.ci_mode} mode</span>
             {p.repository_url && (

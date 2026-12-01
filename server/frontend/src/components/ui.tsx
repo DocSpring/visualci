@@ -63,6 +63,17 @@ export function BuildResult({ build }: { build: BuildSummary }) {
       </span>
     )
   }
+  // A suite's first CI build: everything is new and becomes the baseline, so nothing "changed".
+  const s = build.stats
+  if (build.review_state === 'auto_approved' && s.changed === 0 && s.removed === 0 && s.failed === 0 && s.added > 0) {
+    return (
+      <span className="result">
+        <Pill tone="added" title="The first build: what it sent is the baseline later builds compare with">
+          baseline
+        </Pill>
+      </span>
+    )
+  }
   return (
     <span className="result">
       {build.conclusion === 'unchanged' && <Pill>no changes</Pill>}

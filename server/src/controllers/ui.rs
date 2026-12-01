@@ -423,6 +423,8 @@ async fn show_project(
     format::json(serde_json::json!({
         "project": projects::Settings::from(&project), "builds": builds, "tokens": tokens, "role": role,
         "repository_seen_in_ci": project.repository_seen_in_ci(&ctx.db).await?,
+        // PDF settings mean nothing to a project that has only ever had screenshots and text.
+        "has_documents": project.has_documents(&ctx.db).await?,
         "gallery": crate::models::gallery::public_list(&ctx.db, settings.app_url(), &org, &project).await?,
     }))
 }

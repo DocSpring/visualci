@@ -175,6 +175,22 @@ pub struct SettingsChange {
 }
 
 impl Model {
+    /// Whether any of its builds has had a PDF.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn has_documents(&self, db: &impl ConnectionTrait) -> ModelResult<bool> {
+        let row = db
+            .query_one_raw(sea_orm::Statement::from_sql_and_values(
+                sea_orm::DbBackend::Postgres,
+                "SELECT EXISTS (SELECT 1 FROM snapshots s JOIN builds b ON b.id = s.build_id \
+                   WHERE b.project_id = $1 AND s.kind = 'document') AS any",
+                [self.id.into()],
+            ))
+            .await?;
+        Ok(row.and_then(|r| r.try_get::<bool>("", "any").ok()).unwrap_or(false))
+    }
+
     /// The repository its newest CI build named (`environment_info.repository_url`), for suggesting a link.
     ///
     /// # Errors
