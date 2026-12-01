@@ -45,6 +45,21 @@ pub struct Model {
     /// A self-managed GitLab project's access token, pasted by its admin, encrypted (`secrets::encrypt`).
     #[serde(skip_serializing)]
     pub forge_token_enc: Option<String>,
+    /// The forge's last answer: the repository is public. Only then can the project be public here.
+    pub repository_public: bool,
+    /// When the forge last answered about the repository (once a day, `open_source::recheck_due`).
+    pub repository_checked_at: Option<DateTimeWithTimeZone>,
+    /// The forge verified the repository as public with an OSI-approved licence: the project's builds draw from the
+    /// organization's open source pool (`open_source.rs`).
+    pub open_source: bool,
+    /// Why the project isn't open source, or which licence it has when it is.
+    #[sea_orm(column_type = "Text", nullable)]
+    pub open_source_note: Option<String>,
+    /// Staff took the pool away for misuse; checks don't give it back.
+    pub open_source_withdrawn: bool,
+    /// A change VisualCI made on its own, for the project's members until one dismisses it.
+    #[sea_orm(column_type = "Text", nullable)]
+    pub notice: Option<String>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

@@ -246,6 +246,24 @@ pub fn plan_by_id(id: &str) -> Plan {
     [TEAM, STAFF].into_iter().find(|p| p.id == id).unwrap_or(FREE)
 }
 
+/// Credits a month each organization gets for its open source projects (`projects.open_source`), on any plan: their
+/// builds use this pool first, then the plan's allowance and packs like any other project.
+pub const OPEN_SOURCE_POOL: i64 = 1_000_000;
+
+/// Who a spend is for: the project, and whether it draws from the open source pool.
+#[derive(Debug, Clone, Copy)]
+pub struct Spender {
+    pub project_id: i64,
+    pub open_source: bool,
+}
+
+impl Spender {
+    #[must_use]
+    pub fn of(project: &super::_entities::projects::Model) -> Self {
+        Self { project_id: project.id, open_source: super::projects::counts_as_open_source(project) }
+    }
+}
+
 /// A prepaid credit pack, used after the month's allowance. Pack credits don't expire.
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 pub struct CreditPack {
@@ -354,8 +372,54 @@ impl Model {
             "out_of_credits": !plan.unlimited && used >= plan.included_credits && self.credits_balance <= 0,
             "unlimited": plan.unlimited,
             "billing_problem": self.billing_problem,
+            // The open source pool: shown when the organization has open source projects or used the pool this month.
+            "open_source": {
+                "pool": OPEN_SOURCE_POOL,
+                "used": pool_used_this_month(db, self.id).await?,
+                "projects": super::projects::Model::open_source_count(db, self.id).await?,
+            },
             "reloads_paused": self.reloads_paused_at.is_some(),
         }))
+    }
+
+    /// Whether a project's next build has nothing to spend: an open source project still has the pool while it lasts.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn out_of_credits_for(&self, db: &impl ConnectionTrait, spender: Spender) -> ModelResult<bool> {
+        if spender.open_source && pool_used_this_month(db, self.id).await? < OPEN_SOURCE_POOL {
+            return Ok(false);
+        }
+        self.out_of_credits(db).await
+    }
+
+    /// This month's credits per project, with how much came from the open source pool, for the Usage tab.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn usage_by_project(&self, db: &impl ConnectionTrait) -> ModelResult<Vec<serde_json::Value>> {
+        let rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT p.slug, p.name, (p.open_source AND p.public AND NOT p.open_source_withdrawn) AS open_source, \
+                   COALESCE(-SUM(t.amount), 0)::BIGINT AS credits, COALESCE(SUM(t.open_source_credits), 0)::BIGINT AS pool \
+                 FROM projects p LEFT JOIN credit_transactions t ON t.project_id = p.id AND t.created_at >= $2 \
+                   AND t.kind IN ('build', 'render', 'gallery') \
+                 WHERE p.organization_id = $1 GROUP BY p.id ORDER BY credits DESC, p.slug",
+                [self.id.into(), month_start().into()],
+            ))
+            .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(serde_json::json!({
+                    "project": r.try_get::<String>("", "slug")?,
+                    "name": r.try_get::<String>("", "name")?,
+                    "open_source": r.try_get::<bool>("", "open_source")?,
+                    "credits": r.try_get::<i64>("", "credits")?,
+                    "open_source_credits": r.try_get::<i64>("", "pool")?,
+                }))
+            })
+            .collect()
     }
 
     /// Whether this month's allowance and every pack credit are used up: new builds stop until the month renews or
@@ -381,6 +445,7 @@ impl Model {
         credits: i64,
         kind: &str,
         reference: Option<&str>,
+        spender: Option<Spender>,
     ) -> ModelResult<()> {
         let txn = db.begin().await?;
         let row = txn
@@ -393,12 +458,20 @@ impl Model {
             .ok_or(ModelError::EntityNotFound)?;
         let plan: String = row.try_get("", "plan")?;
         let plan = plan_by_id(&plan);
+        // An open source project's credits come from the pool first; what the pool can't cover goes to the plan.
+        let from_pool = match spender {
+            Some(s) if s.open_source && credits > 0 => {
+                (OPEN_SOURCE_POOL - pool_used_this_month(&txn, organization_id).await?).clamp(0, credits)
+            }
+            _ => 0,
+        };
+        let for_plan = credits - from_pool;
         // Unlimited plans never touch pack credits; the transaction still records what was used.
         let from_packs = if plan.unlimited {
             0
         } else {
             let allowance_left = (plan.included_credits - used_this_month(&txn, organization_id).await?).max(0);
-            (credits - allowance_left).clamp(0, credits.max(0))
+            (for_plan - allowance_left).clamp(0, for_plan.max(0))
         };
         let row = txn
             .query_one_raw(Statement::from_sql_and_values(
@@ -416,6 +489,8 @@ impl Model {
             balance_after: Set(balance),
             kind: Set(kind.to_string()),
             reference: Set(reference.map(str::to_string)),
+            project_id: Set(spender.map(|s| s.project_id)),
+            open_source_credits: Set(from_pool),
             ..Default::default()
         }
         .insert(&txn)
@@ -451,11 +526,28 @@ impl Model {
 }
 
 /// Credits used since the start of this month: builds and renders.
+/// Credits the organization's open source projects took from the pool this month.
+async fn pool_used_this_month(db: &impl ConnectionTrait, organization_id: i64) -> ModelResult<i64> {
+    let row = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT COALESCE(SUM(open_source_credits), 0)::BIGINT AS used FROM credit_transactions \
+             WHERE organization_id = $1 AND created_at >= $2",
+            [organization_id.into(), month_start().into()],
+        ))
+        .await?;
+    Ok(match row {
+        Some(r) => r.try_get("", "used")?,
+        None => 0,
+    })
+}
+
+/// The plan's credits used this month: everything open source projects didn't take from their pool.
 async fn used_this_month(db: &impl ConnectionTrait, organization_id: i64) -> ModelResult<i64> {
     let row = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT COALESCE(-SUM(amount), 0)::BIGINT AS used FROM credit_transactions \
+            "SELECT COALESCE(-SUM(amount) - SUM(open_source_credits), 0)::BIGINT AS used FROM credit_transactions \
              WHERE organization_id = $1 AND kind IN ('build', 'render', 'gallery') AND created_at >= $2",
             [organization_id.into(), month_start().into()],
         ))

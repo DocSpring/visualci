@@ -698,7 +698,7 @@ async fn a_free_organization_over_its_allowance_gets_a_failed_build_that_says_wh
         use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, Set};
         let f = fixture(&ctx).await;
         let org = organizations::Model::find_by_slug(&ctx.db, &f.org).await.unwrap();
-        organizations::Model::spend(&ctx.db, org.id, 25_000, "build", Some("earlier builds")).await.unwrap();
+        organizations::Model::spend(&ctx.db, org.id, 25_000, "build", Some("earlier builds"), None).await.unwrap();
         let t = &f.project_token;
         call(&request, t, "create_build", serde_json::json!({ "commit": "abc", "branch": "main" })).await;
         let (err, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "1" })).await;
@@ -737,7 +737,7 @@ async fn staff_plan_records_usage_but_never_runs_out() {
         staff.update(&ctx.db).await.unwrap();
 
         // Far past any allowance: pack credits untouched, usage still recorded, never out of credits.
-        organizations::Model::spend(&ctx.db, org.id, 50_000_000, "build", None).await.unwrap();
+        organizations::Model::spend(&ctx.db, org.id, 50_000_000, "build", None, None).await.unwrap();
         let o = organizations::Model::find_by_id(&ctx.db, org.id).await.unwrap();
         assert_eq!(o.credits_balance, 0);
         assert_eq!(o.credits_this_month(&ctx.db).await.unwrap(), 50_000_000);
@@ -775,18 +775,18 @@ async fn team_uses_its_allowance_first_then_pack_credits_and_stops_when_both_run
         // Within the allowance, pack credits aren't touched.
         assert!(organizations::Model::add_purchased_credits(&ctx.db, org.id, 500_000, "packs: cs_1").await.unwrap());
         assert!(!organizations::Model::add_purchased_credits(&ctx.db, org.id, 500_000, "packs: cs_1").await.unwrap());
-        organizations::Model::spend(&ctx.db, org.id, 900_000, "build", None).await.unwrap();
+        organizations::Model::spend(&ctx.db, org.id, 900_000, "build", None, None).await.unwrap();
         assert_eq!(reload(&ctx).await.credits_balance, 500_000);
 
         // Past it, the rest comes from packs.
-        organizations::Model::spend(&ctx.db, org.id, 300_000, "build", None).await.unwrap();
+        organizations::Model::spend(&ctx.db, org.id, 300_000, "build", None, None).await.unwrap();
         let o = reload(&ctx).await;
         assert_eq!(o.credits_balance, 300_000);
         assert_eq!(o.credits_left(&ctx.db).await.unwrap(), 300_000);
         assert!(!o.out_of_credits(&ctx.db).await.unwrap());
 
         // With both used up (and no Stripe here to reload), finalizing fails the build and says what to do.
-        organizations::Model::spend(&ctx.db, org.id, 300_000, "build", None).await.unwrap();
+        organizations::Model::spend(&ctx.db, org.id, 300_000, "build", None, None).await.unwrap();
         let o = reload(&ctx).await;
         assert!(o.out_of_credits(&ctx.db).await.unwrap());
         let usage = o.usage(&ctx.db).await.unwrap();

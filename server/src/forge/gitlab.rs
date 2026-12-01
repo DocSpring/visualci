@@ -355,6 +355,24 @@ pub async fn bot_level(settings: &GitlabSettings, path: &str) -> Result<Option<i
     Ok(get(settings, token, &format!("/projects/{}", project_id(path))).await?.map(|p| level_of(&p)).filter(|l| *l > 0))
 }
 
+/// Whether a project is public and which licence GitLab detected, as an SPDX id where it's one VisualCI knows
+/// (GitLab names licences by a lowercase key: `mit`, `apache-2.0`).
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the token.
+pub async fn visibility(settings: &GitlabSettings, path: &str, token: &str) -> Result<Option<crate::forge::Visibility>> {
+    let project = get(settings, token, &format!("/projects/{}?license=true", project_id(path))).await?;
+    Ok(project.map(|p| crate::forge::Visibility {
+        public: p["visibility"] == "public",
+        licence: p["license"]["key"].as_str().map(|key| {
+            crate::open_source::OSI_LICENCES
+                .iter()
+                .find(|l| l.eq_ignore_ascii_case(key))
+                .map_or_else(|| key.to_string(), |l| (*l).to_string())
+        }),
+    }))
+}
+
 /// The bot's access to a project as an installation: a Developer or higher can post statuses and notes.
 ///
 /// # Errors

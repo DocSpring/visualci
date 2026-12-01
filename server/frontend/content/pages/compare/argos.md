@@ -27,14 +27,15 @@ rendered on its side, and uploads the snapshot files your tests already write.
 | Open source | Server, CLI and fingerprint library, Apache-2.0 | The whole platform, MIT |
 | Self-hosting | Yes, with a guide | The repository has a Dockerfile; no self-hosting guide is published |
 | SSO | Sign in with GitHub | GitHub SSO ($50 a month) and SAML SSO with SCIM ($200 a month) on Pro |
-| Free plan | 25,000 credits a month | Hobby: 5,000 screenshots a month |
+| Free plan | 25,000 credits a month, plus 1,000,000 for open source projects | Hobby: 5,000 screenshots a month |
 | First paid plan | Team, $29 a month for 1,000,000 credits | Pro, $100 a month for 35,000 screenshots |
 
 ## Pricing
 
 **VisualCI** charges credits for work done: 1 per snapshot checked, 10 per changed screenshot or PDF page compared, 5
 per changed text snapshot, and 20 per PDF page drawn. Free has 25,000 credits a month. Team is $29 a month for
-1,000,000 credits, with packs of 500,000 credits for $15.
+1,000,000 credits, with packs of 500,000 credits for $15. Public open source projects get 1,000,000 credits a
+month free, on any plan.
 
 **Argos** charges per screenshot. Hobby is free for 5,000 a month. Pro is $100 a month for 35,000, then $0.004 each
 ($0.0015 for Storybook screenshots), with a 14-day trial. Enterprise is priced by quote. Agent use isn't charged

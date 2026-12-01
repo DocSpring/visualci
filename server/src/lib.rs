@@ -16,6 +16,7 @@ pub mod mcp_images;
 pub mod models;
 pub mod oauth;
 pub mod secrets;
+pub mod open_source;
 pub mod settings;
 pub mod skills;
 pub mod summary;

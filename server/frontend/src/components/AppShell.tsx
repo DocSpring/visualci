@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { Link, Outlet, useParams } from '@tanstack/react-router'
 import { ChatTextIcon, CreditCardIcon, KeyIcon, MonitorIcon, MoonIcon, PaperPlaneTiltIcon, SignOutIcon, SunIcon, UsersIcon } from '@phosphor-icons/react'
 import { useLogout, useMe, useProject, useSnapshot } from '../api/hooks'
@@ -41,7 +41,7 @@ function billingOrg(me: NonNullable<ReturnType<typeof useMe>['data']>, current: 
   return admin(current) ?? admin(last) ?? me.organizations.find((o) => o.role === 'admin')?.slug
 }
 
-function UserMenu() {
+export function UserMenu() {
   const me = useMe().data
   const logout = useLogout()
   const { org: current } = useParams({ strict: false }) as { org?: string }
@@ -53,10 +53,15 @@ function UserMenu() {
       // Storage blocked: the menu falls back to the first organization.
     }
   }, [current])
+  const menu = useRef<HTMLDetailsElement>(null)
   if (!me) return null
   const billing = billingOrg(me, current)
+  // Any item closes the menu, including a link to the page already open (which doesn't navigate).
+  const close = (e: MouseEvent) => {
+    if ((e.target as Element).closest('.menu-item')) menu.current?.removeAttribute('open')
+  }
   return (
-    <details className="menu">
+    <details className="menu" ref={menu} onClick={close}>
       <summary aria-label="Account">
         <Avatar name={me.user.name || me.user.email} url={me.user.avatar_url} />
       </summary>

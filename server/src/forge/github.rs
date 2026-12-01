@@ -94,6 +94,23 @@ pub async fn installation_for(settings: &GithubSettings, repo: &str) -> Result<O
         .map(|id| id.to_string()))
 }
 
+/// Whether a repository is public and the SPDX id of the licence GitHub detected (`MIT`, `Apache-2.0`; `NOASSERTION`
+/// for a licence GitHub can't name). `None` when the installation can't see the repository.
+///
+/// # Errors
+/// When GitHub can't be reached or refuses the App's credentials.
+pub async fn visibility(
+    settings: &GithubSettings,
+    repo: &str,
+    installation: &str,
+) -> Result<Option<crate::forge::Visibility>> {
+    let token = installation_token(settings, installation).await?;
+    Ok(get(&token, &format!("/repos/{repo}")).await?.map(|v| crate::forge::Visibility {
+        public: v["private"] == false && v["visibility"].as_str().is_none_or(|s| s == "public"),
+        licence: v["license"]["spdx_id"].as_str().map(str::to_string),
+    }))
+}
+
 /// GitHub's role name for a collaborator (`admin`, `maintain`, `write`, `triage`, `read`, or a custom role's base).
 fn permission_from(role: &str) -> Option<Permission> {
     match role {
@@ -319,6 +336,13 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent> {
             previous: installation,
             repositories: repositories(&event["repositories_removed"]),
         },
+        // Made public or private, or edited: projects linked to it follow at once.
+        ("repository", "publicized" | "privatized" | "edited") => {
+            match event["repository"]["full_name"].as_str().and_then(Repository::parse) {
+                Some(repository) => ForgeEvent::RepositoryChanged { repository, private: action == "privatized" },
+                None => ForgeEvent::Ignored,
+            }
+        }
         // A repository collaborator added, removed or changed.
         ("member", _) => ForgeEvent::Access { people: person(&event["member"]) },
         // Someone joined or left a team.

@@ -62,6 +62,17 @@ async fn an_admin_makes_a_project_public_and_outsiders_only_read_it() {
             .json(&serde_json::json!({ "public": true }))
             .await;
         assert!(refused.status_code().is_client_error(), "{}", refused.status_code());
+        // Nor a project without a public repository (sc-8619).
+        let unlinked =
+            request.patch(&base).add_header("cookie", owner.clone()).json(&serde_json::json!({ "public": true })).await;
+        assert!(unlinked.status_code().is_client_error(), "{}", unlinked.status_code());
+        {
+            use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
+            let mut a = projects::Model::find_by_id(&ctx.db, project.id).await.unwrap().into_active_model();
+            a.repository_url = Set(Some("https://github.com/acme/default".into()));
+            a.repository_public = Set(true);
+            a.update(&ctx.db).await.unwrap();
+        }
         let made =
             request.patch(&base).add_header("cookie", owner.clone()).json(&serde_json::json!({ "public": true })).await;
         assert_eq!(made.status_code(), 200);

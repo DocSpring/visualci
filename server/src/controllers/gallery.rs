@@ -129,8 +129,16 @@ async fn image(
     }
     let bytes = BlobStore::from_context(&ctx)?.get(&item.sha256).await?;
     // Served from VisualCI's own servers: a credit, kept even when the organization is out of them.
-    organizations::Model::spend(&ctx.db, project.organization_id, 1, "gallery", Some(&format!("{slug}/{path}")))
-        .await?;
+    let spender = Some(organizations::Spender::of(&project));
+    organizations::Model::spend(
+        &ctx.db,
+        project.organization_id,
+        1,
+        "gallery",
+        Some(&format!("{slug}/{path}")),
+        spender,
+    )
+    .await?;
     let mut r = bytes.into_response();
     let h = r.headers_mut();
     h.insert(

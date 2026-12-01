@@ -104,6 +104,9 @@ Each line stands alone, for forms with a features list.
 
 - **Free:** 25,000 credits a month.
 - **Team:** $29 a month for 1,000,000 credits. More credits cost $15 for 500,000.
+- **Open source:** 1,000,000 credits a month for public open source projects, on any plan. Automatic: VisualCI checks
+  with GitHub that the repository is public with an OSI-approved licence. Their builds are public. Use this line in open
+  source directories (awesome lists, OpenAlternative): "Free for open source: 1,000,000 credits a month for public open source projects, on any plan."
 - Credits: 1 per snapshot checked, 5 per text diff, 10 per image diff, 20 per PDF page drawn. Work VisualCI has done
   before costs nothing.
 
@@ -160,7 +163,8 @@ Bitbucket, Semaphore and Travis CI, and from environment variables elsewhere. Th
 GitHub App on the repository.
 
 **What does it cost?**
-Free: 25,000 credits a month. Team: $29 a month for 1,000,000 credits. More credits cost $15 for 500,000.
+Free: 25,000 credits a month. Team: $29 a month for 1,000,000 credits. More credits cost $15 for 500,000. Free for
+open source: 1,000,000 credits a month for public open source projects, on any plan.
 
 **Is it open source?**
 Yes. The server, CLI and fingerprint library are Apache-2.0, in https://github.com/DocSpring/visualci. Self-hosting

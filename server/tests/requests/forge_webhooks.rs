@@ -1,5 +1,6 @@
 //! GitHub's webhook (`/webhooks/github`): signed deliveries keep projects' installations in step with the app, a
-//! merged pull request records its approvals on the base branch, and membership events recheck the people they name.
+//! merged pull request records its approvals on the base branch, membership events recheck the people they name, and a
+//! repository made private makes its projects private at once.
 
 use hmac::{Hmac, Mac};
 use loco_rs::testing::prelude::*;
@@ -156,6 +157,34 @@ async fn membership_events_recheck_the_people_they_name_and_other_forges_404() {
         assert_eq!(r.json::<serde_json::Value>()["ignored"], true);
         let r = request.post("/webhooks/bitbucket").text("{}").await;
         assert_eq!(r.status_code(), 404);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn a_repository_made_private_makes_its_projects_private() {
+    request::<App, _, _>(|request, ctx| async move {
+        use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
+        let project = linked_project(&ctx).await;
+        let mut a = project.into_active_model();
+        a.public = Set(true);
+        a.repository_public = Set(true);
+        a.open_source = Set(true);
+        let project = a.update(&ctx.db).await.unwrap();
+        let body = serde_json::json!({
+            "action": "privatized",
+            "installation": { "id": 5 },
+            "repository": { "full_name": full_name(&project), "private": true },
+        });
+        let res = send(&request, "repository", body).await;
+        assert_eq!(res.status_code(), 200, "{}", res.text());
+        let after = projects::Model::find_by_id(&ctx.db, project.id).await.unwrap();
+        assert!(!after.public && !after.repository_public && !after.open_source);
+        assert_eq!(
+            after.notice.as_deref(),
+            Some("The repository for web is private now, so its builds are no longer public.")
+        );
     })
     .await;
 }

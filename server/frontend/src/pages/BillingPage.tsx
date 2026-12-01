@@ -112,6 +112,28 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
           </div>
           )}
           <div className="muted hint">Renews {shortDate(u.renews_at)}</div>
+          {(u.open_source.projects > 0 || u.open_source.used > 0) && (
+            <div className="pool">
+              <div className="muted">
+                Open source: <span className="mono">{n(u.open_source.used)}</span> of {n(u.open_source.pool)}{' '}
+                <Help label="About open source credits">
+                  Projects whose GitHub repository is public with an OSI-approved licence, and that are public here, use
+                  these free credits first, on any plan. Then they use the plan’s.
+                </Help>
+              </div>
+              <div
+                className="meter"
+                role="meter"
+                aria-label="Open source credits used this month"
+                aria-valuemin={0}
+                aria-valuemax={u.open_source.pool}
+                aria-valuenow={u.open_source.used}
+                data-full={u.open_source.used >= u.open_source.pool || undefined}
+              >
+                <span style={{ width: `${Math.min(1, u.open_source.used / u.open_source.pool) * 100}%` }} />
+              </div>
+            </div>
+          )}
           {(u.plan.credit_packs || u.pack_credits > 0) && (
             <div className="muted">
               <span className="mono">{n(u.pack_credits)}</span> pack credits
@@ -218,6 +240,36 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
           </table>
         </div>
       </section>
+
+      {o.usage_by_project.length > 0 && (
+        <section>
+          <div className="section-head">
+            <h2>By project</h2>
+          </div>
+          <div className="table-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Project</th>
+                  <th className="num">Credits this month</th>
+                  <th className="num hide-sm">From open source credits</th>
+                </tr>
+              </thead>
+              <tbody>
+                {o.usage_by_project.map((p) => (
+                  <tr key={p.project}>
+                    <td>
+                      {p.name} {p.open_source && <Pill tone="accent">open source</Pill>}
+                    </td>
+                    <td className="num mono">{n(p.credits)}</td>
+                    <td className="num mono hide-sm">{n(p.open_source_credits)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section>
         <div className="section-head">

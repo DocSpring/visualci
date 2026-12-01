@@ -17,6 +17,7 @@ mod json_snapshots;
 mod mcp;
 mod oauth;
 mod onboarding;
+mod open_source;
 mod prepare_data;
 mod public_projects;
 mod render_metrics;

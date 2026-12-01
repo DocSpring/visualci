@@ -208,6 +208,14 @@ impl Repository {
     }
 }
 
+/// What the forge says about a repository: whether it's public, and its licence (for open source projects).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Visibility {
+    pub public: bool,
+    /// The SPDX id of the licence the forge detected, if any.
+    pub licence: Option<String>,
+}
+
 /// Someone who signed in with a forge.
 #[derive(Debug, Clone)]
 pub struct Identity {
@@ -242,6 +250,8 @@ pub enum ForgeEvent {
     Access { people: Vec<String> },
     /// Anyone's access through this installation may have changed (a team's repositories changed).
     AccessAll { installation: String },
+    /// A repository was made private (`private`), or made public or edited: projects linked to it are checked again.
+    RepositoryChanged { repository: Repository, private: bool },
     /// Nothing VisualCI acts on.
     Ignored,
 }
@@ -401,6 +411,17 @@ impl Forge {
         match self {
             Self::Github(s) => github::installation_for(s, &repository.path).await,
             Self::Gitlab(s) => gitlab::installation_for(s, &repository.path).await,
+        }
+    }
+
+    /// Whether a repository is public and which licence it has, through the project's installation.
+    ///
+    /// # Errors
+    /// When the forge can't be reached or refuses the app's credentials.
+    pub async fn visibility(&self, repository: &Repository, installation: &str) -> Result<Option<Visibility>> {
+        match self {
+            Self::Github(s) => github::visibility(s, &repository.path, installation).await,
+            Self::Gitlab(s) => gitlab::visibility(s, &repository.path, gitlab::token(s, installation)?).await,
         }
     }
 

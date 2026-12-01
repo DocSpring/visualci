@@ -31,7 +31,8 @@ reject changes.
 
 **VisualCI** charges credits for work done: 1 per snapshot checked, 10 per changed screenshot or PDF page compared, 5
 per changed text snapshot, and 20 per PDF page drawn. Free has 25,000 credits a month. Team is $29 a month for
-1,000,000 credits, with packs of 500,000 credits for $15.
+1,000,000 credits, with packs of 500,000 credits for $15. Public open source projects get 1,000,000 credits a
+month free, on any plan.
 
 **Meticulous** doesn't publish prices. Its site offers a demo. As of 1 December 2026.
 

@@ -23,14 +23,15 @@ screen sizes, and App Percy covers mobile apps on real devices. VisualCI compare
 | Open source | Server, CLI and fingerprint library, Apache-2.0 | The CLI is public; the service isn't open source |
 | Self-hosting | Yes, with Postgres, an S3-compatible bucket and a machine for the renderers | Not offered |
 | SSO | Sign in with GitHub | On Enterprise |
-| Free plan | 25,000 credits a month | 5,000 screenshots a month |
+| Free plan | 25,000 credits a month, plus 1,000,000 for open source projects | 5,000 screenshots a month |
 | First paid plan | Team, $29 a month for 1,000,000 credits | Desktop, $199 a month billed annually for 10,000 screenshots |
 
 ## Pricing
 
 **VisualCI** charges credits for work done: 1 per snapshot checked, 10 per changed screenshot or PDF page compared, 5
 per changed text snapshot, and 20 per PDF page drawn. Free has 25,000 credits a month. Team is $29 a month for
-1,000,000 credits, with packs of 500,000 credits for $15.
+1,000,000 credits, with packs of 500,000 credits for $15. Public open source projects get 1,000,000 credits a
+month free, on any plan.
 
 **Percy** charges per screenshot. Free has 5,000 a month. Desktop starts at $199 a month, billed annually, for 10,000
 screenshots, with 25,000 and custom tiers; extra screenshots cost $0.036. Desktop & Mobile starts at $599 a month,

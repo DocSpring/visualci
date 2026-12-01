@@ -50,6 +50,16 @@ impl Task for ForgeSync {
             );
             failed_total += failed;
         }
+        // Each linked project's repository is checked once a day, in an hour of its own: one gone private makes the
+        // project private, one no longer open source stops drawing from the pool. The webhook catches most changes
+        // first.
+        match crate::open_source::recheck_due(ctx).await {
+            Ok(changed) => println!("repositories: {changed} projects made private or no longer open source"),
+            Err(e) => {
+                crate::heartbeat::push("VISUALCI_FORGE_SYNC_HEARTBEAT", Err(e.to_string())).await;
+                return Err(e);
+            }
+        }
         // GitLab projects whose webhook isn't working yet: their bot may have become a Maintainer since they were
         // linked, so VisualCI can add it now.
         let waiting = crate::models::_entities::projects::Entity::find()

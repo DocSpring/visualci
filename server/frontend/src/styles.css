@@ -864,6 +864,12 @@ select.input {
   color: var(--color-ink);
 }
 
+.project-notice {
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--space-4);
+}
+
 .notice[data-tone='removed'] {
   background: var(--color-removed-soft);
   border-color: transparent;
@@ -1826,6 +1832,13 @@ textarea.input {
 
 .meter[data-full] > span {
   background: var(--color-removed);
+}
+
+/* The open source pool's meter, under the plan's. */
+.usage-panel .pool {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-rule);
 }
 
 /* An intro that reads best on one line on desktop (the default 70ch would wrap one word). */

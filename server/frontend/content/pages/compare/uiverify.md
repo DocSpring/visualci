@@ -28,14 +28,15 @@ produce (PDFs, screenshots, and JSON, HTML or text snapshots) and runs no AI mod
 | Open source | Server, CLI and fingerprint library, Apache-2.0 | The CLI, SDKs and skills are MIT; the server isn't public |
 | Self-hosting | Yes, with Postgres, an S3-compatible bucket and a machine for the renderers | No guide published |
 | SSO and SOC 2 | Sign in with GitHub. No SAML SSO or SOC 2 report | SAML SSO and SCIM on Enterprise. SOC 2 Type II "is planned" |
-| Free plan | 25,000 credits a month | 10,000 snapshots a month; 50,000 for open-source projects |
+| Free plan | 25,000 credits a month, plus 1,000,000 for open source projects | 10,000 snapshots a month; 50,000 for open-source projects |
 | First paid plan | Team, $29 a month for 1,000,000 credits | Starter, $89 a month for 30,000 snapshots |
 
 ## Pricing
 
 **VisualCI** charges credits for work done: 1 per snapshot checked, 10 per changed screenshot or PDF page compared, 5
 per changed text snapshot, and 20 per PDF page drawn. Free has 25,000 credits a month. Team is $29 a month for
-1,000,000 credits, with packs of 500,000 credits for $15.
+1,000,000 credits, with packs of 500,000 credits for $15. Public open source projects get 1,000,000 credits a
+month free, on any plan.
 
 **UI Verify** charges per snapshot: one screen in one browser at one viewport. Free has 10,000 a month. Starter is $89
 a month for 30,000 snapshots and 1,000 AI reviews. Pro is $199 a month for 65,000 snapshots and 2,500 AI reviews. Extra

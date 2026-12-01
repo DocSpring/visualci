@@ -290,7 +290,10 @@ impl Model {
     ) -> Result<Vec<snapshots::Model>> {
         let project = projects::Model::find_by_id(db, self.project_id).await?;
         if self.state == "receiving"
-            && organizations::Model::find_by_id(db, project.organization_id).await?.out_of_credits(db).await?
+            && organizations::Model::find_by_id(db, project.organization_id)
+                .await?
+                .out_of_credits_for(db, organizations::Spender::of(&project))
+                .await?
         {
             return Err(Error::Message(
                 "the organization is out of credits, so snapshots can't be compared; see its billing page".into(),
@@ -768,7 +771,9 @@ impl Model {
         let amount = delta.credits();
         if amount > 0 {
             let reference = format!("build {}/{}: {}", project.slug, self.number, delta.describe());
-            organizations::Model::spend(db, project.organization_id, amount, "build", Some(&reference)).await?;
+            let spender = Some(organizations::Spender::of(&project));
+            organizations::Model::spend(db, project.organization_id, amount, "build", Some(&reference), spender)
+                .await?;
         }
         let total = Usage {
             snapshot_checks: usage.snapshot_checks.max(charged.snapshot_checks),
@@ -1012,13 +1017,14 @@ impl Model {
             return Ok(self);
         }
         let project = projects::Model::find_by_id(db, self.project_id).await?;
+        let spender = organizations::Spender::of(&project);
         let mut org = organizations::Model::find_by_id(db, project.organization_id).await?;
-        if !org.out_of_credits(db).await? {
+        if !org.out_of_credits_for(db, spender).await? {
             return Ok(self);
         }
         crate::billing::reload_quietly(ctx, org.id).await;
         org = organizations::Model::find_by_id(db, org.id).await?;
-        if !org.out_of_credits(db).await? {
+        if !org.out_of_credits_for(db, spender).await? {
             return Ok(self);
         }
         let plan = org.plan();

@@ -120,6 +120,16 @@ pub struct SetPlanArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct OpenSourceWithdrawnArgs {
+    /// The project, as `org/project`.
+    pub project: String,
+    /// true takes the open source pool away from the project (misuse); false gives it back.
+    pub withdrawn: bool,
+    /// Why, for the audit log.
+    pub reason: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct MarkHandledArgs {
     /// The feedback's id.
     pub id: i64,
@@ -394,6 +404,37 @@ impl VisualCiAdmin {
             })
             .collect();
         Ok(CallToolResult::structured(json!({ "hours": hours, "builds": list })))
+    }
+
+    #[tool(
+        description = "Take the open source pool away from a project for misuse (withdrawn: true), or give it back. Its builds then use the plan's credits; checks don't undo it. Needs a reason.",
+        annotations(
+            title = "Withdraw open source",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn set_open_source_withdrawn(
+        &self,
+        Parameters(a): Parameters<OpenSourceWithdrawnArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        if let Err(e) = reason_ok(&a.reason) {
+            return Ok(e);
+        }
+        let Some((org, slug)) = a.project.split_once('/') else {
+            return Ok(tool_error("name the project as org/project"));
+        };
+        let Ok(project) = projects::Model::find_by_slugs(&self.ctx.db, org, slug).await else {
+            return Ok(tool_error(format!("no project {}", a.project)));
+        };
+        let mut active = project.into_active_model();
+        active.open_source_withdrawn = Set(a.withdrawn);
+        let project = active.update(&self.ctx.db).await.map_err(internal)?;
+        Ok(CallToolResult::structured(json!({
+            "project": a.project, "withdrawn": project.open_source_withdrawn,
+            "draws_from_pool": projects::counts_as_open_source(&project),
+        })))
     }
 
     #[tool(

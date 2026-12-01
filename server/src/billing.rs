@@ -244,7 +244,7 @@ async fn reload_card(stripe: &StripeSettings, org: &organizations::Model) -> Res
 pub enum Reload {
     Bought,
     NotNeeded,
-    /// Not on Team, payments not set up, or no card on file.
+    /// On a plan without packs (Free), payments not set up, or no card on file.
     Unavailable,
     /// This month's limit on automatic reloads is used up.
     LimitReached,
@@ -255,7 +255,7 @@ pub enum Reload {
     Declined(String),
 }
 
-/// Buy one pack with the card on file if an organization on Team has fewer than `CREDIT_PACK.reload_below` credits
+/// Buy one pack with the card on file if an organization on a plan with packs (Team, open source) has fewer than `CREDIT_PACK.reload_below` credits
 /// left and its monthly limit on reloads allows another.
 ///
 /// # Errors
@@ -265,7 +265,7 @@ pub async fn auto_reload(ctx: &AppContext, organization_id: i64) -> Result<Reloa
     let settings = Settings::from_context(ctx)?;
     let org = organizations::Model::find_by_id(db, organization_id).await?;
     let Some(stripe) = settings.stripe.as_ref() else { return Ok(Reload::Unavailable) };
-    if org.plan != TEAM.id || org.stripe_customer_id.is_none() {
+    if !org.plan().credit_packs || org.stripe_customer_id.is_none() {
         return Ok(Reload::Unavailable);
     }
     if org.reloads_paused_at.is_some() {

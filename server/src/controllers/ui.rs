@@ -274,7 +274,7 @@ async fn show_org(
     format::json(serde_json::json!({
         "slug": org.slug, "name": org.name, "role": role, "usage": usage,
         "subscribed": org.stripe_subscription_id.is_some(),
-        "projects": list, "history": transactions,
+        "projects": list, "history": transactions, "usage_by_project": org.usage_by_project(&ctx.db).await?,
         "members": members, "invitations": invitations,
         "setup": setup::state(&ctx.db, &org, Some(user.pid)).await?,
         "gitlab_instances": gitlab_instances_json(&ctx, org.id).await?,

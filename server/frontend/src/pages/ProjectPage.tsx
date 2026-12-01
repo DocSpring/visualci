@@ -48,6 +48,8 @@ export function ProjectPage() {
         </div>
       </div>
 
+      {member && p.notice && <ProjectNotice org={org} project={project} notice={p.notice} canDismiss={q.data.role === 'admin'} />}
+
       <nav className="tabs" aria-label="Project sections">
         <Link to="/$org/$project" params={{ org, project }} search={{}} data-active={!tab || undefined}>
           Builds <span className="tab-count">{q.data.builds.length}</span>
@@ -221,7 +223,19 @@ const ciModes: { value: CiMode; title: string; body: string }[] = [
 /** An ignore rule as edited: its paths and patterns as text, one per line. */
 type RuleDraft = { snapshots: string; json_paths: string; text_patterns: string }
 
-type Draft = Omit<ProjectSettings, 'forge' | 'forge_app_installed' | 'forge_webhook_at' | 'ignore_rules'> & { rules: RuleDraft[] }
+type Draft = Omit<
+  ProjectSettings,
+  | 'forge'
+  | 'forge_app_installed'
+  | 'forge_webhook_at'
+  | 'ignore_rules'
+  | 'repository_public'
+  | 'open_source'
+  | 'open_source_note'
+  | 'open_source_pool'
+  | 'open_source_withdrawn'
+  | 'notice'
+> & { rules: RuleDraft[] }
 
 const lines = (text: string) =>
   text
@@ -316,6 +330,27 @@ function GitlabWebhook({
       {add.isError && <p className="field-error">{errorMessage(add.error)}</p>}
     </div>
   )
+}
+
+/** A change VisualCI made to the project on its own, until an admin dismisses it. */
+function ProjectNotice({ org, project, notice, canDismiss }: { org: string; project: string; notice: string; canDismiss: boolean }) {
+  const update = useUpdateProject(org, project)
+  return (
+    <div className="notice project-notice" role="status">
+      <span>{notice}</span>
+      {canDismiss && (
+        <Button size="sm" variant="ghost" loading={update.isPending} onClick={() => update.mutate({ dismiss_notice: true })}>
+          Dismiss
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** What the open source credits mean for this project, when it's open source: nothing otherwise. */
+function openSourceLine(s: ProjectSettings, isPublic: boolean) {
+  if (!s.open_source || s.open_source_withdrawn) return null
+  return isPublic ? 'Free open source credits' : 'Make it public to use the free open source credits'
 }
 
 function Settings({
@@ -557,21 +592,35 @@ function Settings({
         </label>
       </fieldset>
 
-      <fieldset className="settings-group" disabled={!canEdit}>
-        <legend>
-          Visibility{' '}
-          <Help label="About public projects">
-            Anyone, signed in or not, can see a public project’s builds, diffs and pull requests. Settings, tokens and
-            reviewing stay with your organization, and local builds don’t show who ran them or where.
-          </Help>
-        </legend>
-        <label className="check">
-          <input type="checkbox" checked={draft.public} onChange={(e) => set('public', e.target.checked)} />
-          <span>
-            <strong>Public project</strong>
-          </span>
-        </label>
-      </fieldset>
+      {settings.repository_public && (
+        <fieldset className="settings-group" disabled={!canEdit}>
+          <legend>
+            Visibility{' '}
+            <Help label="About public projects">
+              Anyone, signed in or not, can see a public project’s builds, diffs and pull requests. Settings, tokens and
+              reviewing stay with your organization, and local builds don’t show who ran them or where. Only a project
+              whose repository is public can be public; if the repository goes private, the project does too.
+            </Help>
+          </legend>
+          <label className="check">
+            <input type="checkbox" checked={draft.public} onChange={(e) => set('public', e.target.checked)} />
+            <span>
+              <strong>Public project</strong>
+            </span>
+          </label>
+          {openSourceLine(settings, draft.public) && (
+            <p className="hint">
+              {openSourceLine(settings, draft.public)}{' '}
+              <Help label="About open source credits">
+                Your repository is public with an OSI-approved licence ({settings.open_source_note?.replace(/^Public, |\.$/g, '')}).
+                While the project is public here too, its builds use the organization’s free open source credits
+                (1,000,000 a month) before the plan’s. VisualCI checks the repository when it’s linked, when GitHub says it
+                changed, and once a day.
+              </Help>
+            </p>
+          )}
+        </fieldset>
+      )}
 
       <fieldset className="settings-group" disabled={!canEdit}>
         <legend>

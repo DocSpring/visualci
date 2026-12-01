@@ -23,14 +23,15 @@ and takes uploaded screenshots from native iOS and Android tests. VisualCI compa
 | Open source | Server, CLI and fingerprint library, Apache-2.0 | The client is MIT, and its development has moved to an internal repository; the service isn't open source |
 | Self-hosting | Yes, with Postgres, an S3-compatible bucket and a machine for the renderers | Not offered |
 | SSO | Sign in with GitHub | SAML SSO on Pro |
-| Free plan | 25,000 credits a month | A 14-day trial |
+| Free plan | 25,000 credits a month, plus 1,000,000 for open source projects | A 14-day trial |
 | Paid plans | Team, $29 a month for 1,000,000 credits | $4 per 1,000 snapshots with no monthly fee, or Team at $199 a month for 66,000 |
 
 ## Pricing
 
 **VisualCI** charges credits for work done: 1 per snapshot checked, 10 per changed screenshot or PDF page compared, 5
 per changed text snapshot, and 20 per PDF page drawn. Free has 25,000 credits a month. Team is $29 a month for
-1,000,000 credits, with packs of 500,000 credits for $15.
+1,000,000 credits, with packs of 500,000 credits for $15. Public open source projects get 1,000,000 credits a
+month free, on any plan.
 
 **Happo** starts every account with a 14-day trial. After that, pay as you go is $4 per 1,000 snapshots with no monthly
 fee. Team is $199 a month for 66,000 snapshots, then $3 per 1,000. Pro is $599 a month for 300,000 and adds SAML SSO.

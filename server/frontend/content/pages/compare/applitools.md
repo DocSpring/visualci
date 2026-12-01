@@ -25,14 +25,15 @@ differently: Applitools compares with Visual AI, VisualCI with pixel and text di
 | Open source | Server, CLI and fingerprint library, Apache-2.0 | No |
 | Self-hosting | Yes, with Postgres, an S3-compatible bucket and a machine for the renderers | Private cloud, or on-premises as an Enterprise add-on |
 | SSO and compliance | Sign in with GitHub. No SAML SSO or SOC 2 report | SOC 2 Type II and ISO 27001; SAML SSO on Enterprise, an add-on on Professional |
-| Free plan | 25,000 credits a month | A free trial |
+| Free plan | 25,000 credits a month, plus 1,000,000 for open source projects | A free trial |
 | First paid plan | Team, $29 a month for 1,000,000 credits | Starter, $667 a month, paid annually |
 
 ## Pricing
 
 **VisualCI** charges credits for work done: 1 per snapshot checked, 10 per changed screenshot or PDF page compared, 5
 per changed text snapshot, and 20 per PDF page drawn. Free has 25,000 credits a month. Team is $29 a month for
-1,000,000 credits, with packs of 500,000 credits for $15.
+1,000,000 credits, with packs of 500,000 credits for $15. Public open source projects get 1,000,000 credits a
+month free, on any plan.
 
 **Applitools** has a free trial and no free plan. Starter is $667 a month, paid annually, for 100,000 component
 checkpoints or 1,000 page checkpoints, with unlimited users. Professional and Enterprise are priced by quote.

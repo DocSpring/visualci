@@ -397,6 +397,10 @@ export function Landing() {
               <p>
                 Free: 25,000 credits a month. Team: $29 a month for 1,000,000 credits. More credits cost $15 for 500,000.
               </p>
+              <p>
+                Free for open source: <a href={siteUrl('/docs/reference/credits/#open-source-projects')}>1,000,000 credits a month</a> for public open
+                source projects, on any plan.
+              </p>
             </div>
           </div>
         </section>

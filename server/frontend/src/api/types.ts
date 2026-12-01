@@ -57,7 +57,12 @@ export type Usage = {
   billing_problem?: string | null
   /** Automatic reloads stopped after a failed payment, until an admin saves the limit again. */
   reloads_paused?: boolean
+  /** The open source pool: open source projects use it before the plan. */
+  open_source: { pool: number; used: number; projects: number }
 }
+
+/** This month's credits for one project, and how many came from the open source pool. */
+export type ProjectUsage = { project: string; name: string; open_source: boolean; credits: number; open_source_credits: number }
 
 export type OrgSummary = { slug: string; name: string; role: Role; usage: Usage }
 
@@ -156,6 +161,7 @@ export type Org = OrgSummary & {
   subscribed: boolean
   projects: { slug: string; name: string; last_build: BuildSummary | null }[]
   history: UsageEntry[]
+  usage_by_project: ProjectUsage[]
   setup: Setup
   members: Member[]
   /** Pending invitations; admins only. */
@@ -194,6 +200,17 @@ export type ProjectSettings = {
   gallery_enabled: boolean
   /** Anyone, signed in or not, can read its builds and diffs. */
   public: boolean
+  /** GitHub says its repository is public (checked on linking and once a day). Only then can it be public. */
+  repository_public: boolean
+  /** GitHub says its repository is public with an OSI-approved licence (checked on linking and once a day). */
+  open_source: boolean
+  /** Why it isn't open source, or its licence when it is. */
+  open_source_note: string | null
+  /** Its builds use the open source pool now: open source, public, and not withdrawn. */
+  open_source_pool: boolean
+  open_source_withdrawn: boolean
+  /** A change VisualCI made on its own (made private when its repository went private), until it's dismissed. */
+  notice: string | null
   default_branch: string
   ci_mode: CiMode
   renderer: Renderer

@@ -382,7 +382,9 @@ pub async fn link_repository(
         a.forge_installation = Set(None);
         a.forge_token_enc = Set(None);
         a.forge_webhook_at = Set(None);
-        return Ok(a.update(&ctx.db).await?);
+        let project = a.update(&ctx.db).await?;
+        // Unlinked: a project without a public repository can't stay public.
+        return crate::open_source::refresh(ctx, project).await;
     }
     let settings = Settings::from_context(ctx)?;
     // A repository on github.com or gitlab.com, else a project on one of the organization's GitLab instances.
@@ -458,13 +460,15 @@ pub async fn link_repository(
     let project = a.update(&ctx.db).await?;
     // GitLab: VisualCI adds the project's webhook when it may (a Maintainer); otherwise the project page shows the URL
     // and secret to add.
-    match add_gitlab_webhook(&ctx.db, &settings, project.clone()).await {
-        Ok((project, _)) => Ok(project),
+    let project = match add_gitlab_webhook(&ctx.db, &settings, project.clone()).await {
+        Ok((project, _)) => project,
         Err(e) => {
             tracing::warn!(repo = repository.path, error = %e, "adding the GitLab webhook");
-            Ok(project)
+            project
         }
-    }
+    };
+    // Linking checks the repository at once: public or not, and whether it's open source.
+    crate::open_source::refresh(ctx, project).await
 }
 
 /// Add a GitLab project's webhook through VisualCI's bot, when the project has none working yet. Returns the project
@@ -558,6 +562,23 @@ pub async fn handle_event(ctx: &AppContext, forge: &Forge, event: ForgeEvent) ->
                 installed_projects(db, kind, Some(&installation)).await?.iter().map(|p| p.organization_id).collect();
             spawn_resync_orgs(ctx.clone(), forge.clone(), orgs);
             serde_json::json!({ "rechecking": "installation" })
+        }
+        ForgeEvent::RepositoryChanged { repository, private } => {
+            let projects = linked(db, &repository).await?;
+            let n = projects.len();
+            for project in projects {
+                if private {
+                    // GitHub's word is enough: no need to ask it again.
+                    let gone = crate::forge::Visibility { public: false, licence: None };
+                    let status =
+                        crate::open_source::check_with(&project, |_, _| std::future::ready(Ok(Some(gone)))).await;
+                    crate::open_source::apply(db, project, status).await?;
+                } else {
+                    crate::open_source::refresh(ctx, project).await?;
+                }
+            }
+            tracing::info!(repo = repository.path, private, projects = n, "repository changed");
+            serde_json::json!({ "projects": n })
         }
         ForgeEvent::Ignored => serde_json::json!({ "ignored": true }),
     })

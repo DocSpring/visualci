@@ -42,6 +42,20 @@ impl Model {
             .await?)
     }
 
+    /// How many of an organization's projects draw from the open source pool.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn open_source_count(db: &impl ConnectionTrait, organization_id: i64) -> ModelResult<u64> {
+        Ok(Entity::find()
+            .filter(projects::Column::OrganizationId.eq(organization_id))
+            .filter(projects::Column::OpenSource.eq(true))
+            .filter(projects::Column::Public.eq(true))
+            .filter(projects::Column::OpenSourceWithdrawn.eq(false))
+            .count(db)
+            .await?)
+    }
+
     /// # Errors
     /// `EntityAlreadyExists` when the organization has a project with this slug.
     pub async fn create(db: &DatabaseConnection, organization_id: i64, slug: &str, name: &str) -> ModelResult<Self> {
@@ -98,6 +112,13 @@ impl Model {
     }
 }
 
+/// Whether a project's credits come from the open source pool: the forge verified it, it's public on VisualCI (its
+/// builds are part of the deal), and staff haven't withdrawn it.
+#[must_use]
+pub fn counts_as_open_source(p: &Model) -> bool {
+    p.open_source && p.public && !p.open_source_withdrawn
+}
+
 /// A project's settings, as the web app shows them and the MCP server returns them.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Settings {
@@ -116,6 +137,18 @@ pub struct Settings {
     /// Whether anyone, signed in or not, can read the project's builds and diffs (open source). Settings, tokens and
     /// reviewing stay with its members.
     pub public: bool,
+    /// The forge says the linked repository is public (checked on linking and once a day). Only then can the project
+    /// be public.
+    pub repository_public: bool,
+    /// The forge verified the repository as public with an OSI-approved licence (checked on linking and once a day).
+    pub open_source: bool,
+    /// Why it isn't open source, or its licence when it is.
+    pub open_source_note: Option<String>,
+    /// Whether its builds draw from the open source pool now: open source, public, and not withdrawn by staff.
+    pub open_source_pool: bool,
+    pub open_source_withdrawn: bool,
+    /// A change VisualCI made on its own (made private when its repository went private), until it's dismissed.
+    pub notice: Option<String>,
     pub default_branch: String,
     pub ci_mode: String,
     pub renderer: String,
@@ -136,6 +169,12 @@ impl From<&Model> for Settings {
             forge_webhook_at: p.forge_webhook_at.map(|d| d.to_rfc3339()),
             gallery_enabled: p.gallery_enabled,
             public: p.public,
+            repository_public: p.repository_public,
+            open_source: p.open_source,
+            open_source_note: p.open_source_note.clone(),
+            open_source_pool: counts_as_open_source(p),
+            open_source_withdrawn: p.open_source_withdrawn,
+            notice: p.notice.clone(),
             default_branch: p.default_branch.clone(),
             ci_mode: p.ci_mode.clone(),
             renderer: p.renderer.clone(),
@@ -167,8 +206,11 @@ pub struct SettingsChange {
     /// `false` takes the public gallery down (visualci.yml's `gallery` decides what's in it); `true` puts it back.
     pub gallery_enabled: Option<bool>,
     /// `true` lets anyone, signed in or not, read the project's builds and diffs (for open source projects);
-    /// settings, tokens and reviewing stay with its members. `false` makes it private again.
+    /// settings, tokens and reviewing stay with its members. Only a project linked to a public repository can be
+    /// public. `false` makes it private again.
     pub public: Option<bool>,
+    /// `true` dismisses the project's notice.
+    pub dismiss_notice: Option<bool>,
     /// The branch whose builds become the baseline automatically.
     pub default_branch: Option<String>,
     /// `review` (CI passes, the check waits for review), `strict` (CI fails on unreviewed changes) or `wait`.
@@ -246,6 +288,11 @@ impl Model {
                 return Err(ModelError::Message(format!("the organization already has a project called {slug}")));
             }
         }
+        // A private repository's screenshots stay private: only a project whose repository the forge says is
+        // public can be made public.
+        if p.public == Some(true) && !self.public && !self.repository_public {
+            return Err(ModelError::Message("only a project linked to a public repository can be public".into()));
+        }
         if let Some(m) = &p.ci_mode
             && !["review", "strict", "wait"].contains(&m.as_str())
         {
@@ -295,6 +342,9 @@ impl Model {
         }
         if let Some(v) = p.public {
             a.public = Set(v);
+        }
+        if p.dismiss_notice == Some(true) {
+            a.notice = Set(None);
         }
         if let Some(v) = p.default_branch {
             a.default_branch = Set(v);

@@ -59,6 +59,10 @@ You're responsible for having the right to send your content to us, and for any 
 - **Team:** billed monthly in advance through Stripe, with a monthly credit allowance. Credit packs are paid up front
   and don't expire. If you turn on automatic reloads, you authorize us to charge your saved card for a pack whenever
   your balance falls below the reload threshold, up to the monthly number of packs you set.
+- **Open source projects:** a monthly allowance of credits at no charge, on any plan, for projects linked to a
+  public repository with an OSI-approved licence and public on VisualCI (anyone can see their builds and snapshots).
+  If a project stops qualifying, its builds use the plan's credits. We may withdraw the allowance from a project that
+  uses it for work that isn't open source, or to get around the plans' limits.
 - Fees don't include taxes, which we add where required.
 - Payments are non-refundable, including for unused credits and partial months, except where the law requires a
   refund. If a payment is refunded or disputed, the credits it bought are removed.

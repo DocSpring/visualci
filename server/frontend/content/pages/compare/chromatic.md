@@ -29,14 +29,15 @@ produce PDFs or snapshot files, or you want a server you can run yourself, Visua
 | Open source | Server, CLI and fingerprint library, Apache-2.0 | The CLI is MIT; the service isn't open source |
 | Self-hosting | Yes, with Postgres, an S3-compatible bucket and a machine for the renderers | Not offered |
 | SSO and SOC 2 | Sign in with GitHub. No SAML SSO or SOC 2 report | SOC 2 Type 2; SAML SSO and SCIM on Enterprise |
-| Free plan | 25,000 credits a month | 5,000 snapshots a month, Chrome only |
+| Free plan | 25,000 credits a month, plus 1,000,000 for open source projects | 5,000 snapshots a month, Chrome only |
 | First paid plan | Team, $29 a month for 1,000,000 credits | Starter, $179 a month for 35,000 snapshots |
 
 ## Pricing
 
 **VisualCI** charges credits for work done: 1 per snapshot checked, 10 per changed screenshot or PDF page compared, 5
 per changed text snapshot, and 20 per PDF page drawn. Work done before isn't done or charged again. Free has 25,000
-credits a month. Team is $29 a month for 1,000,000 credits, with packs of 500,000 credits for $15.
+credits a month. Team is $29 a month for 1,000,000 credits, with packs of 500,000 credits for $15. Public open source projects get 1,000,000 credits a
+month free, on any plan.
 
 **Chromatic** charges per snapshot. Free has 5,000 a month. Starter is $179 a month for 35,000, then $0.008 per extra
 snapshot. Pro is $399 a month for 85,000. Enterprise is priced by quote. With TurboSnap, a story that didn't change

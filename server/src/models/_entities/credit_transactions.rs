@@ -15,6 +15,10 @@ pub struct Model {
     pub kind: String,
     #[sea_orm(column_type = "Text", nullable)]
     pub reference: Option<String>,
+    /// The project whose build or gallery used the credits, if any.
+    pub project_id: Option<i64>,
+    /// How much of a spend came from the open source pool rather than the plan.
+    pub open_source_credits: i64,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }
