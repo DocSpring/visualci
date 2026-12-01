@@ -595,6 +595,10 @@ async fn review(
     let build =
         build.review(&ctx.db, Some(user.id), &builds::Via::default(), &p.action, ids).await.map_err(model_error)?;
     GithubCheckWorker::perform_later(&ctx, GithubCheckWorkerArgs { build_id: build.id }).await?;
+    // The older pending builds this review covers stop waiting, and their checks say so.
+    for id in build.supersede_older(&ctx.db).await.map_err(model_error)? {
+        GithubCheckWorker::perform_later(&ctx, GithubCheckWorkerArgs { build_id: id }).await?;
+    }
     format::json(BuildSummary::from(&build))
 }
 

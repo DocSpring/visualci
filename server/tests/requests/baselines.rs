@@ -478,3 +478,40 @@ async fn a_build_sent_no_snapshots_fails_unless_it_may_be_empty() {
     })
     .await;
 }
+
+#[tokio::test]
+#[serial]
+async fn approving_a_build_supersedes_the_older_pending_builds_it_covers() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        w.build("A", "main", &[], "ci", &[("x", File::Image(RED))]).await;
+        let b = w.build("B", "main", &["A"], "ci", &[("x", File::Image(GREEN))]).await;
+        let c = w.build("C", "main", &["B", "A"], "ci", &[("x", File::Image(BLUE))]).await;
+        // Another branch, off A: not on D's history.
+        let f = w.build("F", "feature", &["A"], "ci", &[("x", File::Image(PURPLE))]).await;
+        let d = w.build("D", "main", &["C", "B", "A"], "ci", &[("x", File::Image(PURPLE))]).await;
+        // Newer than D.
+        let e = w.build("E", "main", &["D", "C", "B", "A"], "ci", &[("x", File::Image(GREEN))]).await;
+        for p in [&b, &c, &f, &d, &e] {
+            assert_eq!(p.review_state, "pending", "build {}", p.commit_sha);
+        }
+
+        let d = w.review(d, "approve", &["x"]).await;
+        assert_eq!(d.review_state, "approved");
+        let superseded = d.supersede_older(w.db).await.unwrap();
+        assert_eq!(superseded.len(), 2, "B and C");
+        let state = |b: &builds::Model| {
+            let id = b.id;
+            async move { builds::Model::find_by_id(w.db, id).await.unwrap() }
+        };
+        for p in [&b, &c] {
+            let p = state(p).await;
+            assert_eq!(p.review_state, "superseded");
+            assert_eq!(p.superseded_by_build_id, Some(d.id));
+        }
+        assert_eq!(state(&f).await.review_state, "pending", "another branch");
+        assert_eq!(state(&e).await.review_state, "pending", "a newer build");
+        assert!(d.supersede_older(w.db).await.unwrap().is_empty(), "nothing twice");
+    })
+    .await;
+}

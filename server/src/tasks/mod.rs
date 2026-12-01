@@ -1,3 +1,4 @@
+pub mod builds_supersede;
 pub mod feedback_notify;
 pub mod org_add_member;
 pub mod org_delete;

@@ -21,7 +21,11 @@ pub struct GithubCheckWorkerArgs {
 }
 
 /// The check's status, conclusion and title for a build.
-pub fn check_state(build: &builds::Model, project: &projects::Model) -> (String, Option<String>, String) {
+pub fn check_state(
+    build: &builds::Model,
+    project: &projects::Model,
+    superseded_by: Option<i32>,
+) -> (String, Option<String>, String) {
     let stats = build.stats();
     let changes = stats.changes();
     let done = |c: &str, t: String| ("completed".to_string(), Some(c.to_string()), t);
@@ -32,6 +36,10 @@ pub fn check_state(build: &builds::Model, project: &projects::Model) -> (String,
         ("completed", Some("unchanged"), _) => done("success", format!("{} snapshots unchanged", stats.total)),
         ("completed", _, "approved" | "auto_approved") => done("success", format!("{changes} changes approved")),
         ("completed", _, "rejected") => done("failure", format!("{changes} changes rejected")),
+        // A later build's review covered this one's changes.
+        ("completed", _, "superseded") => {
+            done("neutral", superseded_by.map_or_else(|| "Superseded".to_string(), |n| format!("Superseded by #{n}")))
+        }
         ("completed", _, _) if build.mode == "local" => done("neutral", format!("{changes} changes (local run)")),
         ("completed", _, _) if build.settings(project).ci_mode() == "strict" => {
             done("failure", format!("{changes} changes to review"))
@@ -67,7 +75,11 @@ impl BackgroundWorker<GithubCheckWorkerArgs> for GithubCheckWorker {
             .map(|o| o.slug)
             .unwrap_or_default();
         let response = BuildResponse::new(&build, &project, &org_slug, &settings);
-        let (status, conclusion, title) = check_state(&build, &project);
+        let superseded_by = match build.superseded_by_build_id {
+            Some(id) => builds::Model::find_by_id(db, id).await.ok().map(|b| b.number),
+            None => None,
+        };
+        let (status, conclusion, title) = check_state(&build, &project, superseded_by);
         let stats = build.stats();
         let mut summary = format!(
             "{} unchanged, {} changed, {} added, {} removed, {} ignored, {} failed.\n\n[Review build #{}]({})",

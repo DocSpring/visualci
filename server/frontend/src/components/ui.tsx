@@ -38,6 +38,8 @@ export function ReviewPill({ review }: { review: ReviewState | SnapshotReview })
       return <Pill tone="changed">needs review</Pill>
     case 'auto_approved':
       return <Pill title="Nothing needed a person: the build was approved automatically">auto-approved</Pill>
+    case 'superseded':
+      return <Pill title="A later build's review covered these changes">superseded</Pill>
     default:
       return null
   }

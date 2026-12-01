@@ -28,6 +28,7 @@ pub struct Model {
     pub mode: String,
     pub subset: bool,
     pub allow_empty: bool,
+    pub superseded_by_build_id: Option<i64>,
     #[sea_orm(column_type = "Text")]
     pub state: String,
     pub shard_total: i32,

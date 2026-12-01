@@ -88,7 +88,7 @@ export type StaffFeedback = {
 }
 
 export type BuildState = 'receiving' | 'processing' | 'completed' | 'failed'
-export type ReviewState = 'none' | 'pending' | 'approved' | 'rejected' | 'auto_approved'
+export type ReviewState = 'none' | 'pending' | 'approved' | 'rejected' | 'auto_approved' | 'superseded'
 export type Conclusion = 'unchanged' | 'changes' | 'failed' | null
 
 export type Stats = {

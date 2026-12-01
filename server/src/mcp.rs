@@ -1416,7 +1416,18 @@ impl VisualCi {
         match build.review(&self.ctx.db, Self::user_id(&rc), &via, &args.action, ids).await {
             Ok(build) => {
                 self.check_later(&build).await?;
-                Ok(CallToolResult::structured(self.build_json(&project, &build).await?))
+                let superseded = build.supersede_older(&self.ctx.db).await.map_err(internal)?;
+                for id in &superseded {
+                    GithubCheckWorker::perform_later(&self.ctx, GithubCheckWorkerArgs { build_id: *id })
+                        .await
+                        .map_err(internal)?;
+                }
+                let mut out = self.build_json(&project, &build).await?;
+                if !superseded.is_empty() {
+                    // The older pending builds this review covered.
+                    out["superseded_builds"] = json!(superseded.len());
+                }
+                Ok(CallToolResult::structured(out))
             }
             Err(e) => Ok(tool_error(e.to_string())),
         }
@@ -1443,7 +1454,18 @@ impl VisualCi {
         {
             Ok(build) => {
                 self.check_later(&build).await?;
-                Ok(CallToolResult::structured(self.build_json(&project, &build).await?))
+                let superseded = build.supersede_older(&self.ctx.db).await.map_err(internal)?;
+                for id in &superseded {
+                    GithubCheckWorker::perform_later(&self.ctx, GithubCheckWorkerArgs { build_id: *id })
+                        .await
+                        .map_err(internal)?;
+                }
+                let mut out = self.build_json(&project, &build).await?;
+                if !superseded.is_empty() {
+                    // The older pending builds this review covered.
+                    out["superseded_builds"] = json!(superseded.len());
+                }
+                Ok(CallToolResult::structured(out))
             }
             Err(e) => Ok(tool_error(e.to_string())),
         }

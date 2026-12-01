@@ -897,6 +897,44 @@ impl Model {
         active.warnings = Set(serde_json::json!(warnings));
         Ok(active.update(db).await?)
     }
+
+    /// Once this build is approved or rejected, the older pending builds it covers are superseded: the same project,
+    /// build name and environment, finished, and on this build's history (their commit is among its ancestors). They
+    /// leave "waiting for review", and their GitHub checks say which build covered them. Returns their ids, for those
+    /// checks.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn supersede_older(&self, db: &DatabaseConnection) -> ModelResult<Vec<i64>> {
+        self.supersede_older_in(db).await
+    }
+
+    /// `supersede_older`, on any connection (a transaction for `builds:supersede`).
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn supersede_older_in(&self, db: &impl ConnectionTrait) -> ModelResult<Vec<i64>> {
+        if !matches!(self.review_state.as_str(), "approved" | "rejected") {
+            return Ok(Vec::new());
+        }
+        let rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE builds SET review_state = 'superseded', superseded_by_build_id = $1, updated_at = now() \
+                 WHERE project_id = $2 AND name = $3 AND environment = $4 AND id < $1 AND state = 'completed' \
+                   AND review_state = 'pending' AND commit_sha = ANY($5) \
+                 RETURNING id",
+                [
+                    self.id.into(),
+                    self.project_id.into(),
+                    self.name.clone().into(),
+                    self.environment.clone().into(),
+                    self.parent_commits.clone().into(),
+                ],
+            ))
+            .await?;
+        Ok(rows.iter().filter_map(|r| r.try_get::<i64>("", "id").ok()).collect())
+    }
 }
 
 fn stats_of(snapshots: &[snapshots::Model]) -> Stats {
