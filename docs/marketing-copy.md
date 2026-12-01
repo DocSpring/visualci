@@ -99,7 +99,7 @@ Each line stands alone, for forms with a features list.
 ## Pricing
 
 - **Free:** 25,000 credits a month.
-- **Team:** $29 a month for 1,000,000 credits, then packs of 500,000 credits for $15.
+- **Team:** $29 a month for 1,000,000 credits. More credits cost $15 for 500,000.
 - Credits: 1 per snapshot checked, 5 per text diff, 10 per image diff, 20 per PDF page drawn. Work VisualCI has done
   before costs nothing.
 
@@ -151,7 +151,7 @@ Bitbucket, Semaphore and Travis CI, and from environment variables elsewhere. Th
 GitHub App on the repository.
 
 **What does it cost?**
-Free gives 25,000 credits a month. Team is $29 a month for 1,000,000 credits, with packs of 500,000 for $15.
+Free: 25,000 credits a month. Team: $29 a month for 1,000,000 credits. More credits cost $15 for 500,000.
 
 **Is it open source?**
 Yes. The server, CLI and fingerprint library are Apache-2.0, in https://github.com/DocSpring/visualci. Self-hosting
