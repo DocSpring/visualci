@@ -4144,3 +4144,33 @@ a.stat-cell:hover {
   border-radius: var(--radius-full);
   flex: none;
 }
+
+.device-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* The one-line agent setup ("Fetch …/install.md and follow it"), under the hero's sign-in and in setup step 1. */
+.agent-prompt {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+  max-width: 34rem;
+}
+
+.agent-prompt-label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-ink-2);
+}
+
+.agent-prompt-text {
+  font-size: var(--text-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.setup-step-body .agent-prompt {
+  margin-top: 0;
+}

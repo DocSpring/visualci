@@ -15,7 +15,12 @@ use crate::{
     },
 };
 
-/// The project behind the request's token.
+/// The header that names the project (`org/project`) when the token is a person's (`vcu_`, from `visualci login`)
+/// rather than a project's.
+pub const PROJECT_HEADER: &str = "x-visualci-project";
+
+/// The project behind the request's token: a project token's own project, or, for a personal access token, the project
+/// the `X-VisualCI-Project` header names, when its person may send builds there (member or admin).
 pub struct ProjectAuth(pub projects::Model);
 
 impl axum::extract::FromRequestParts<AppContext> for ProjectAuth {
@@ -27,8 +32,32 @@ impl axum::extract::FromRequestParts<AppContext> for ProjectAuth {
             .get(axum::http::header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "))
-            .ok_or_else(|| Error::Unauthorized("missing project token".into()))?;
-        let project = project_tokens::Model::authenticate(&ctx.db, token.trim())
+            .ok_or_else(|| Error::Unauthorized("missing project token".into()))?
+            .trim();
+        if token.starts_with(user_tokens::PREFIX) {
+            let user = user_tokens::Model::authenticate(&ctx.db, token)
+                .await
+                .map_err(|e| token_error(e, "invalid personal access token"))?;
+            let named = parts.headers.get(PROJECT_HEADER).and_then(|v| v.to_str().ok()).ok_or_else(|| {
+                Error::BadRequest(
+                    "a personal access token needs the project: set `project: org/project` in visualci.yml or pass \
+                     --project"
+                        .into(),
+                )
+            })?;
+            let (org, slug) =
+                named.split_once('/').ok_or_else(|| Error::BadRequest("the project is org/project".into()))?;
+            let project = projects::Model::find_by_slugs(&ctx.db, org, slug).await.map_err(|_| Error::NotFound)?;
+            let org = crate::models::organizations::Model::find_by_id(&ctx.db, project.organization_id)
+                .await
+                .map_err(|_| Error::NotFound)?;
+            return match org.role_of(&ctx.db, user.id).await? {
+                Some(role) if role.can_review() => Ok(Self(project)),
+                Some(_) => Err(Error::Unauthorized("read-only members can't send builds".into())),
+                None => Err(Error::NotFound),
+            };
+        }
+        let project = project_tokens::Model::authenticate(&ctx.db, token)
             .await
             .map_err(|e| token_error(e, "invalid project token"))?;
         Ok(Self(project))
@@ -367,10 +396,58 @@ async fn support_feedback(
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct DeviceCodeParams {
+    /// What's asking, shown when the person approves: "visualci CLI on ada-laptop".
+    #[serde(default)]
+    name: String,
+}
+
+/// `visualci login`, step one: a code pair. The person opens `verification_uri_complete` (or `verification_uri` and
+/// types `user_code`) and approves; the CLI polls `/device/token` with `device_code` every `interval` seconds.
+#[debug_handler]
+async fn device_code(State(ctx): State<AppContext>, Json(p): Json<DeviceCodeParams>) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    let (device_code, user_code) =
+        crate::models::device_logins::start(&ctx.db, &p.name).await.map_err(|e| Error::BadRequest(e.to_string()))?;
+    let uri = format!("{}/device", settings.app_url());
+    format::json(serde_json::json!({
+        "device_code": device_code,
+        "user_code": user_code,
+        "verification_uri": uri,
+        "verification_uri_complete": format!("{uri}?code={user_code}"),
+        "expires_in": crate::models::device_logins::LIFETIME_SECONDS,
+        "interval": crate::models::device_logins::INTERVAL_SECONDS,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct DeviceTokenParams {
+    device_code: String,
+}
+
+/// `visualci login`, step two, polled: `status` is `pending` (ask again), `denied`, `expired`, or `approved` with a new
+/// personal access token (`token`), given once.
+#[debug_handler]
+async fn device_token(State(ctx): State<AppContext>, Json(p): Json<DeviceTokenParams>) -> Result<Response> {
+    use crate::models::device_logins::{Poll, poll};
+    let body = match poll(&ctx.db, &p.device_code).await? {
+        Poll::Pending => serde_json::json!({ "status": "pending" }),
+        Poll::Denied => serde_json::json!({ "status": "denied" }),
+        Poll::Expired => serde_json::json!({ "status": "expired" }),
+        Poll::Token { token, user_name } => {
+            serde_json::json!({ "status": "approved", "token": token, "user": user_name })
+        }
+    };
+    format::json(body)
+}
+
 pub fn routes() -> Routes {
     Routes::new()
         .prefix("/api/v1")
         .add("/support/feedback", post(support_feedback))
+        .add("/device/code", post(device_code))
+        .add("/device/token", post(device_token))
         .add("/builds", post(create_build))
         .add("/builds/{pid}", get(show_build))
         .add("/builds/{pid}/snapshots", post(add_snapshots))

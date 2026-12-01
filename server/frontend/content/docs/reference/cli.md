@@ -5,7 +5,11 @@ description: Every visualci command and option, and the environment variables th
 
 Install it on Linux or macOS with `curl -fsSL https://visualci.com/install.sh | sh` (set `VISUALCI_VERSION=0.2.2` to pin a release, and `VISUALCI_INSTALL_DIR` for somewhere other than `/usr/local/bin`), or anywhere with Rust with `cargo install --git https://github.com/DocSpring/visualci visualci-cli`. `visualci --help` and `visualci <command> --help` print the same options.
 
-Every command that talks to the server takes `--token` (default `$VISUALCI_TOKEN`, a project token) and `--api-url` (default `$VISUALCI_API_URL`, else `https://api.visualci.com`). Errors exit with status 2.
+Every command that talks to the server takes `--token` (default `$VISUALCI_TOKEN`, a project token, else the token `visualci login` kept) and `--api-url` (default `$VISUALCI_API_URL`, else `https://api.visualci.com`). With a personal token, it also needs the project: `--project org/project`, `$VISUALCI_PROJECT`, or `project:` in visualci.yml. Errors exit with status 2.
+
+## visualci login
+
+Signs this machine in without copying a token: it prints a link and a code, you approve the code in the browser, and it keeps a personal access token in the macOS Keychain, or elsewhere in `~/.config/visualci/credentials.json` (readable by you alone). `--no-browser` only prints the link. `visualci logout` forgets it; delete the token on your account page to revoke it. CI should use a project token in `VISUALCI_TOKEN` instead.
 
 ## visualci build create
 

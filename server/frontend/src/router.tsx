@@ -11,6 +11,7 @@ import { AccountPage } from './pages/AccountPage'
 import { StaffFeedbackPage } from './pages/StaffFeedbackPage'
 import { StaffPage } from './pages/StaffPage'
 import { AskPage } from './pages/AskPage'
+import { DevicePage } from './pages/DevicePage'
 import { AuthorizePage } from './pages/AuthorizePage'
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -40,6 +41,8 @@ const accountRoute = createRoute({ getParentRoute: () => appRoute, path: 'accoun
 const staffFeedbackRoute = createRoute({ getParentRoute: () => appRoute, path: 'staff/feedback', component: StaffFeedbackPage })
 const staffRoute = createRoute({ getParentRoute: () => appRoute, path: 'staff', component: StaffPage })
 const askRoute = createRoute({ getParentRoute: () => appRoute, path: 'account/ask', component: AskPage })
+// `device` is a reserved slug: `visualci login` sends people here to approve the CLI's code.
+const deviceRoute = createRoute({ getParentRoute: () => appRoute, path: 'device', component: DevicePage })
 
 const orgRoute = createRoute({ getParentRoute: () => appRoute, path: '$org', component: OrgPage })
 
@@ -76,7 +79,7 @@ const snapshotRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   authorizeRoute,
-  appRoute.addChildren([accountRoute, askRoute, staffRoute, staffFeedbackRoute, orgRoute, billingRoute, projectRoute, buildRoute, snapshotRoute]),
+  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, orgRoute, billingRoute, projectRoute, buildRoute, snapshotRoute]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {

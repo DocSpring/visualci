@@ -55,7 +55,7 @@ async function walk(dir) {
 }
 const files = new Set(await walk(out))
 const problems = []
-for (const required of ['index.html', '404.html', 'llms.txt', 'llms-full.txt', 'install.sh', 'docs/index.html', 'docs/index.md']) {
+for (const required of ['index.html', '404.html', 'llms.txt', 'llms-full.txt', 'install.sh', 'install.md', 'ci.md', 'docs/index.html', 'docs/index.md']) {
   if (!files.has(required)) problems.push(`${required} is missing`)
 }
 if (files.has('landing.html')) problems.push('landing.html should only be index.html')

@@ -9,6 +9,7 @@ import reviewDark from '../assets/review-dark.png'
 import { appUrl, siteUrl } from '../lib/hosts'
 import { useAppSession } from '../lib/appSession'
 import { SiteFooter } from '../components/SiteFooter'
+import { AgentPrompt } from '../components/AgentPrompt'
 
 function Terminal() {
   return (
@@ -146,6 +147,7 @@ export function Landing() {
               and pushes again.
             </p>
             <SignIn />
+            <AgentPrompt />
           </div>
           <Terminal />
         </section>
