@@ -83,7 +83,10 @@ const newer = (a, b) => {
 }
 const pins = new Set()
 for (const page of [...files].filter((f) => f.endsWith('.md'))) {
-  for (const m of (await readFile(join(out, page), 'utf8')).matchAll(/VISUALCI_VERSION=v?([0-9][0-9.]*[0-9])/g)) pins.add(`${page} ${m[1]}`)
+  const text = await readFile(join(out, page), 'utf8')
+  for (const m of text.matchAll(/VISUALCI_VERSION=v?([0-9][0-9.]*[0-9])/g)) pins.add(`${page} ${m[1]}`)
+  // VisualCI's GitHub Action, pinned to a release tag of this repository.
+  for (const m of text.matchAll(/DocSpring\/visualci\/clients\/github-action@v([0-9][0-9.]*[0-9])/g)) pins.add(`${page} ${m[1]}`)
 }
 const released = new Map()
 for (const pin of pins) {

@@ -1,6 +1,6 @@
 ---
 name: visualci-github-actions
-description: "Sets up VisualCI in GitHub Actions, including Blacksmith and Depot runners: the token as a secret, installing the CLI, creating the build, uploading snapshots and finalizing, including matrix and parallel jobs. Use when the user wants visual or snapshot review in GitHub Actions, or a project has .github/workflows and VisualCI. Not for other CI providers, or for writing the tests themselves."
+description: "Sets up VisualCI in GitHub Actions, including Blacksmith and Depot runners, with VisualCI's action (DocSpring/visualci/clients/github-action): the token as a secret, what to upload, and matrix and parallel jobs, or with the CLI directly. Use when the user wants visual or snapshot review in GitHub Actions, or a project has .github/workflows and VisualCI. Not for other CI providers, or for writing the tests themselves."
 license: Apache-2.0
 metadata:
   docs: https://visualci.com/docs/ci/github-actions.md
@@ -10,34 +10,68 @@ metadata:
 
 # GitHub Actions
 
-Add `VISUALCI_TOKEN` (a project token) to the repository's Actions secrets. Then add these steps to the job that runs your tests:
+Add `VISUALCI_TOKEN` (a project token) to the repository's Actions secrets. Then add VisualCI's action to the job that runs your tests, after them:
 
 ```yaml
 jobs:
   test:
     runs-on: ubuntu-latest
-    env:
-      VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0 # VisualCI finds the baseline through the commit's ancestors
-      - name: Install VisualCI
-        run: |
-          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.2 VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Start a VisualCI build
-        run: echo "VISUALCI_BUILD_ID=$(visualci build create)" >> "$GITHUB_ENV"
       - run: npm test -- -u # write snapshots instead of failing; see the snapshot guides
-      - name: Send snapshots
+      - uses: DocSpring/visualci/clients/github-action@v0.2.2
         if: always()
-        run: |
-          visualci upload --from auto src tests
-          visualci build finalize
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: |
+            src --from auto
+            screenshots --platform chromium-linux --threshold 0.1
 ```
 
-A VisualCI action for the GitHub Marketplace is coming. It will turn these steps into one `uses:` with the paths to send. Until it's published, use the steps above.
+The action installs the CLI, creates the build, uploads and finalizes it. `upload` takes one `visualci upload` per line, as its arguments (paths, `--from`, `--prefix`, `--platform`, `--format`); leave it out to send the `uploads` in [visualci.yml](https://visualci.com/docs/reference/config.md). Pull requests from forks get no secrets, so the action skips them with a notice.
+
+| Input | What it does |
+| --- | --- |
+| `token` | The project token. Empty skips VisualCI with a notice. |
+| `upload` | What to send, one `visualci upload` argument line per line. |
+| `name` | The build's name, one per suite, each with its own GitHub check. Default `default`. |
+| `wait` | Wait for the result, and fail the step when the project's CI mode says CI should fail. |
+| `allow-empty` | The build may have no snapshots on purpose. |
+| `finalize`, `finalize-only` | For several jobs sharing one build (below). |
+| `version` | The CLI release to install. |
+
+### Several jobs, one build
+
+Every job of a workflow run that uses the same `name` joins one build. Send from each job with `finalize: false`, then finish the build in a job that needs them:
+
+```yaml
+  shots:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      # ... checkout and tests ...
+      - uses: DocSpring/visualci/clients/github-action@v0.2.2
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          finalize: false
+          upload: screenshots/${{ matrix.browser }} --platform ${{ matrix.browser }}-linux
+  visualci:
+    needs: shots
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: DocSpring/visualci/clients/github-action@v0.2.2
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          finalize-only: true
+```
 
 ## Commit, branch and pull request
 
@@ -51,7 +85,36 @@ The checkout step above checks out that same commit, so the history the CLI send
 
 Blacksmith, Depot and other GitHub Actions runner providers run the same workflow with a different `runs-on`. Nothing else changes.
 
-## Parallel jobs
+## With the CLI directly
+
+The same steps without the action, for a workflow that needs them spelled out:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Install VisualCI
+        run: |
+          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.2 VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Start a VisualCI build
+        run: echo "VISUALCI_BUILD_ID=$(visualci build create)" >> "$GITHUB_ENV"
+      - run: npm test -- -u
+      - name: Send snapshots
+        if: always()
+        run: |
+          visualci upload --from auto src tests
+          visualci build finalize
+```
+
+### Parallel jobs
 
 Matrix or sharded jobs can share one build. Each job creates the build with the same nonce, and finalizes its own shard:
 
@@ -63,7 +126,7 @@ visualci build finalize --shard "$SHARD_INDEX" # 0 to 3
 
 See [Other CI providers](https://visualci.com/docs/ci/other.md#parallel-jobs).
 
-## Forks and missing secrets
+### Forks and missing secrets
 
 Pull requests from forks don't get the repository's secrets, so `VISUALCI_TOKEN` is empty there. Decide at the job level, not in a step: a step's `if` can't read the `env` that same step sets, so `if: env.VISUALCI_TOKEN != ''` on a step that sets it never sees the token. Either set `env` on the job and test it in each VisualCI step, or skip the steps for forks:
 
