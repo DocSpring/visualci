@@ -5,6 +5,8 @@ import { useLogout, useMe, useSnapshot } from '../api/hooks'
 import { useTheme, type ThemePref } from '../lib/theme'
 import { Avatar, ErrorBox, Spinner } from './ui'
 import { Logo } from './Logo'
+import { appUrl } from '../lib/hosts'
+import { isDemoPath } from '../lib/demo'
 import { SignIn } from './SignIn'
 
 const nextTheme: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' }
@@ -138,7 +140,25 @@ export function AppShell({ children }: { children: ReactNode }) {
           <UserMenu />
         </div>
       </header>
+      {isDemoPath(window.location.pathname) && <DemoBanner />}
       <main className="app-main">{children}</main>
+    </div>
+  )
+}
+
+/** On the public demo: what it is, and the way to try it on your own tests. */
+function DemoBanner() {
+  const me = useMe().data
+  return (
+    <div className="demo-banner" role="note">
+      <span>
+        <strong>VisualCI’s demo.</strong> Read-only, reset every night.
+      </span>
+      {!me && (
+        <a href={appUrl(`/auth/github?return_to=${encodeURIComponent('/')}`)} className="btn btn-primary btn-sm">
+          Try it on your tests
+        </a>
+      )}
     </div>
   )
 }
@@ -157,6 +177,14 @@ export function AppGate() {
       <div className="gate">
         <ErrorBox error={me.error} title="Couldn’t reach the server" />
       </div>
+    )
+  }
+  // The demo is public: anyone can look without signing in.
+  if (!me.data && isDemoPath(window.location.pathname)) {
+    return (
+      <AppShell>
+        <Outlet />
+      </AppShell>
     )
   }
   if (!me.data) {

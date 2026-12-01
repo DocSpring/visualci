@@ -1,4 +1,5 @@
 pub mod builds_supersede;
+pub mod demo_reset;
 pub mod feedback_notify;
 pub mod forge_sync;
 pub mod org_add_member;

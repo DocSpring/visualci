@@ -24,6 +24,7 @@ mod m20261201_000015_signup_notified;
 mod m20261201_000016_superseded;
 mod m20261201_000017_forges;
 mod m20261201_000018_device_logins;
+mod m20261201_000019_public_projects;
 
 pub struct Migrator;
 
@@ -54,6 +55,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261201_000016_superseded::Migration),
             Box::new(m20261201_000017_forges::Migration),
             Box::new(m20261201_000018_device_logins::Migration),
+            Box::new(m20261201_000019_public_projects::Migration),
             // inject-above (do not remove this comment)
         ]
     }

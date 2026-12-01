@@ -59,6 +59,21 @@ impl Task for ScreenshotsSeed {
     }
 }
 
+/// The demo's builds (visualci/demo, `demo:reset`): the same web-app builds the screenshots show, through the real
+/// pipeline, with `reviewer` approving one of them.
+///
+/// # Errors
+/// On a database or storage error.
+pub async fn demo_builds(
+    db: &DatabaseConnection,
+    store: &BlobStore,
+    renderer_version: &str,
+    project: &projects::Model,
+    reviewer: i64,
+) -> Result<()> {
+    Seeder { db, store, renderer_version }.web_builds(project, reviewer).await
+}
+
 struct Seeder<'a> {
     db: &'a DatabaseConnection,
     store: &'a BlobStore,

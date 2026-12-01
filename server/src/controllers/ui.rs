@@ -59,6 +59,27 @@ async fn member_project(
     Ok((org, project, role))
 }
 
+/// A project to look at: a member's, with their role, or a public one (the demo), read-only for anyone else, signed
+/// in or not. Anything else is a 404, so private projects stay invisible.
+async fn viewer_project(
+    ctx: &AppContext,
+    user: Option<&crate::models::_entities::users::Model>,
+    org: &str,
+    project: &str,
+) -> Result<(organizations::Model, projects::Model, Role)> {
+    let org = organizations::Model::find_by_slug(&ctx.db, org).await.map_err(|_| Error::NotFound)?;
+    let project = projects::Model::find_by_slugs(&ctx.db, &org.slug, project).await.map_err(|_| Error::NotFound)?;
+    let role = match user {
+        Some(u) => org.role_of(&ctx.db, u.id).await?,
+        None => None,
+    };
+    match role {
+        Some(role) => Ok((org, project, role)),
+        None if project.public => Ok((org, project, Role::Read)),
+        None => Err(Error::NotFound),
+    }
+}
+
 fn valid_slug(s: &str) -> bool {
     crate::models::organizations::valid_slug(s)
 }
@@ -408,21 +429,32 @@ async fn create_project(
 
 #[debug_handler]
 async fn show_project(
-    CurrentUser(user): CurrentUser,
+    user: Option<CurrentUser>,
     State(ctx): State<AppContext>,
     Path((org, project)): Path<(String, String)>,
 ) -> Result<Response> {
-    let (_, project, role) = member_project(&ctx, user.id, &org, &project).await?;
+    let user = user.map(|CurrentUser(u)| u);
+    let (org_model, project, role) = viewer_project(&ctx, user.as_ref(), &org, &project).await?;
+    // Someone looking at a public project they don't belong to sees its builds, not its tokens.
+    let member = match &user {
+        Some(u) => org_model.role_of(&ctx.db, u.id).await?.is_some(),
+        None => false,
+    };
     let builds: Vec<BuildSummary> =
         builds::Model::recent(&ctx.db, project.id, 100).await?.iter().map(BuildSummary::from).collect();
-    let tokens: Vec<serde_json::Value> = project_tokens::Model::for_project(&ctx.db, project.id)
-        .await?
-        .into_iter()
-        .map(|t| serde_json::json!({ "id": t.id, "name": t.name, "prefix": t.token_prefix, "last_used_at": t.last_used_at.map(|d| d.to_rfc3339()), "created_at": t.created_at.to_rfc3339() }))
-        .collect();
+    let tokens: Vec<serde_json::Value> = if member {
+        project_tokens::Model::for_project(&ctx.db, project.id)
+            .await?
+            .into_iter()
+            .map(|t| serde_json::json!({ "id": t.id, "name": t.name, "prefix": t.token_prefix, "last_used_at": t.last_used_at.map(|d| d.to_rfc3339()), "created_at": t.created_at.to_rfc3339() }))
+            .collect()
+    } else {
+        Vec::new()
+    };
     format::json(serde_json::json!({
         "project": projects::Settings::from(&project), "builds": builds, "tokens": tokens, "role": role,
-        "repository_seen_in_ci": project.repository_seen_in_ci(&ctx.db).await?,
+        "member": member, "public": project.public,
+        "repository_seen_in_ci": if member { project.repository_seen_in_ci(&ctx.db).await? } else { None },
     }))
 }
 
@@ -507,11 +539,12 @@ struct SnapshotRow {
 
 #[debug_handler]
 async fn show_build(
-    CurrentUser(user): CurrentUser,
+    user: Option<CurrentUser>,
     State(ctx): State<AppContext>,
     Path((org, project, number)): Path<(String, String, i32)>,
 ) -> Result<Response> {
-    let (_, project, _) = member_project(&ctx, user.id, &org, &project).await?;
+    let user = user.map(|CurrentUser(u)| u);
+    let (_, project, role) = viewer_project(&ctx, user.as_ref(), &org, &project).await?;
     let store = BlobStore::from_context(&ctx)?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
     let base_number = match build.base_build_id {
@@ -577,9 +610,11 @@ async fn show_build(
     summary["error"] = serde_json::json!(build.error);
     // What changed, computed from the comparison.
     summary["summary"] = serde_json::json!(crate::summary::summary_line(&ctx.db, &build).await?);
-    format::json(
-        serde_json::json!({ "build": summary, "snapshots": rows, "reviews": reviews_of(&ctx, build.id).await? }),
-    )
+    format::json(serde_json::json!({
+        "build": summary, "snapshots": rows, "reviews": reviews_of(&ctx, build.id).await?,
+        // Read-only members and visitors to a public project (the demo) see no review buttons.
+        "can_review": role.can_review(),
+    }))
 }
 
 /// A build's reviews, newest first: who, through which app and agent, what and when.
@@ -616,12 +651,13 @@ struct SnapshotQuery {
 
 #[debug_handler]
 async fn show_snapshot(
-    CurrentUser(user): CurrentUser,
+    user: Option<CurrentUser>,
     State(ctx): State<AppContext>,
     Path((org, project, number, pid)): Path<(String, String, i32, Uuid)>,
     Query(q): Query<SnapshotQuery>,
 ) -> Result<Response> {
-    let (_, project, _) = member_project(&ctx, user.id, &org, &project).await?;
+    let user = user.map(|CurrentUser(u)| u);
+    let (_, project, role) = viewer_project(&ctx, user.as_ref(), &org, &project).await?;
     let store = BlobStore::from_context(&ctx)?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
     let snapshot = snapshots::Model::find_by_pid(&ctx.db, pid).await.map_err(|_| Error::NotFound)?;
@@ -635,6 +671,7 @@ async fn show_snapshot(
     };
     let detail = snapshot.review_detail(&ctx.db, &store, context).await?;
     format::json(serde_json::json!({
+        "can_review": role.can_review(),
         "snapshot": {
             "id": snapshot.pid, "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind,
             "format": snapshot.text_format().map(|f| f.as_str()),
