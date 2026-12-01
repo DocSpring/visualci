@@ -62,7 +62,9 @@ pub async fn stripe_post(stripe: &StripeSettings, path: &str, form: &[(&str, Str
     stripe_request(stripe, reqwest::Method::POST, path, form, None).await
 }
 
-async fn stripe_get(stripe: &StripeSettings, path: &str, query: &[(&str, String)]) -> Result<serde_json::Value> {
+/// # Errors
+/// When Stripe can't be reached or refuses the request.
+pub async fn stripe_get(stripe: &StripeSettings, path: &str, query: &[(&str, String)]) -> Result<serde_json::Value> {
     stripe_request(stripe, reqwest::Method::GET, path, query, None).await
 }
 

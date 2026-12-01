@@ -46,7 +46,18 @@ const deviceRoute = createRoute({ getParentRoute: () => appRoute, path: 'device'
 
 const orgRoute = createRoute({ getParentRoute: () => appRoute, path: '$org', component: OrgPage })
 
-const billingRoute = createRoute({ getParentRoute: () => appRoute, path: '$org/billing', component: BillingPage })
+const billingRoute = createRoute({ getParentRoute: () => appRoute, path: '$org/billing', component: () => <BillingPage tab="plan" /> })
+const billingUsageRoute = createRoute({ getParentRoute: () => appRoute, path: '$org/billing/usage', component: () => <BillingPage tab="usage" /> })
+const billingMethodsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '$org/billing/payment-methods',
+  component: () => <BillingPage tab="payment-methods" />,
+})
+const billingInvoicesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '$org/billing/invoices',
+  component: () => <BillingPage tab="invoices" />,
+})
 
 const projectRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -79,7 +90,7 @@ const snapshotRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   authorizeRoute,
-  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, orgRoute, billingRoute, projectRoute, buildRoute, snapshotRoute]),
+  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, orgRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, snapshotRoute]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {

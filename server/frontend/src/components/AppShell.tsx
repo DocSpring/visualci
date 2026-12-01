@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { Link, Outlet, useParams } from '@tanstack/react-router'
-import { ChatTextIcon, KeyIcon, MonitorIcon, MoonIcon, PaperPlaneTiltIcon, SignOutIcon, SunIcon, UsersIcon } from '@phosphor-icons/react'
+import { ChatTextIcon, CreditCardIcon, KeyIcon, MonitorIcon, MoonIcon, PaperPlaneTiltIcon, SignOutIcon, SunIcon, UsersIcon } from '@phosphor-icons/react'
 import { useLogout, useMe, useSnapshot } from '../api/hooks'
 import { useTheme, type ThemePref } from '../lib/theme'
 import { Avatar, ErrorBox, Spinner } from './ui'
@@ -27,10 +27,34 @@ export function ThemeToggle() {
   )
 }
 
+/** The organization whose billing the menu's Billing link opens: the one on screen, else the last one visited, else
+ * the first one this person administers. Only admins get the link (billing is theirs). */
+function billingOrg(me: NonNullable<ReturnType<typeof useMe>['data']>, current: string | undefined): string | undefined {
+  const admin = (slug: string | null | undefined) =>
+    slug ? me.organizations.find((o) => o.slug === slug && o.role === 'admin')?.slug : undefined
+  let last: string | null = null
+  try {
+    last = window.localStorage.getItem('vci-last-org')
+  } catch {
+    // Storage blocked: fall through.
+  }
+  return admin(current) ?? admin(last) ?? me.organizations.find((o) => o.role === 'admin')?.slug
+}
+
 function UserMenu() {
   const me = useMe().data
   const logout = useLogout()
+  const { org: current } = useParams({ strict: false }) as { org?: string }
+  useEffect(() => {
+    if (!current) return
+    try {
+      window.localStorage.setItem('vci-last-org', current)
+    } catch {
+      // Storage blocked: the menu falls back to the first organization.
+    }
+  }, [current])
   if (!me) return null
+  const billing = billingOrg(me, current)
   return (
     <details className="menu">
       <summary aria-label="Account">
@@ -56,6 +80,11 @@ function UserMenu() {
         <Link to="/account" className="menu-item">
           <KeyIcon size={15} aria-hidden /> Account and tokens
         </Link>
+        {billing && (
+          <Link to="/$org/billing" params={{ org: billing }} className="menu-item">
+            <CreditCardIcon size={15} aria-hidden /> Billing
+          </Link>
+        )}
         <Link to="/account/ask" className="menu-item">
           <PaperPlaneTiltIcon size={15} aria-hidden /> Ask for something
         </Link>

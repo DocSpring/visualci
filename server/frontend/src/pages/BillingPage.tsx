@@ -1,13 +1,33 @@
 import { useState } from 'react'
-import { getRouteApi } from '@tanstack/react-router'
-import { useBillingPortal, useBuyPacks, useCheckout, useOrg, usePlans, useSetAutoReload } from '../api/hooks'
+import { Link, useParams } from '@tanstack/react-router'
+import {
+  useAddPaymentMethod,
+  useBillingPortal,
+  useBuyPacks,
+  useCheckout,
+  useInvoices,
+  useMakeDefaultMethod,
+  useOrg,
+  usePaymentMethods,
+  usePlans,
+  useRemoveMethod,
+  useSetAutoReload,
+} from '../api/hooks'
 import type { Org, Plan, PlansData } from '../api/types'
 import { QueryState } from '../components/QueryState'
 import { Button, ErrorBox, Help, Pill, Skeleton } from '../components/ui'
 import { errorMessage } from '../api/client'
 import { fullDate, money, n } from '../lib/format'
 
-const route = getRouteApi('/_app/$org/billing')
+/** The billing tabs, each at its own address: /$org/billing, /$org/billing/usage and so on. */
+export type BillingTab = 'plan' | 'usage' | 'payment-methods' | 'invoices'
+
+const TABS: { id: BillingTab; label: string; to: string; admin?: boolean }[] = [
+  { id: 'plan', label: 'Plan', to: '/$org/billing' },
+  { id: 'usage', label: 'Usage', to: '/$org/billing/usage' },
+  { id: 'payment-methods', label: 'Payment methods', to: '/$org/billing/payment-methods', admin: true },
+  { id: 'invoices', label: 'Invoices', to: '/$org/billing/invoices', admin: true },
+]
 
 const kindLabel: Record<string, string> = {
   build: 'Build',
@@ -25,8 +45,8 @@ function planLine(p: Plan) {
   return p.credit_packs ? `${included}, then credit packs` : `${included}, then builds pause until the 1st`
 }
 
-export function BillingPage() {
-  const { org } = route.useParams()
+export function BillingPage({ tab }: { tab: BillingTab }) {
+  const { org } = useParams({ strict: false }) as { org: string }
   const q = useOrg(org)
   const plans = usePlans()
   const checkout = useCheckout(org)
@@ -54,6 +74,19 @@ export function BillingPage() {
         </div>
       </div>
 
+      <nav className="tabs" aria-label="Billing sections">
+        {TABS.filter((t) => canPay || !t.admin).map((t) => (
+          <Link key={t.id} to={t.to} params={{ org }} data-active={tab === t.id || undefined}>
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+
+      {tab === 'payment-methods' && canPay && <PaymentMethods org={org} />}
+      {tab === 'invoices' && canPay && <Invoices org={org} />}
+
+      {tab === 'plan' && (
+      <>
       <div className="billing-grid">
         <section className="panel usage-panel">
           <div className="muted">This month</div>
@@ -161,7 +194,11 @@ export function BillingPage() {
       </div>
 
       {plans.data && <CreditPacks org={o} plans={plans.data} canPay={canPay} />}
+      </>
+      )}
 
+      {tab === 'usage' && (
+      <>
       <section>
         <div className="section-head">
           <h2>What things cost</h2>
@@ -213,6 +250,8 @@ export function BillingPage() {
           </div>
         )}
       </section>
+      </>
+      )}
     </div>
   )
 }
@@ -298,6 +337,146 @@ function CreditPacks({ org, plans, canPay }: { org: Org; plans: PlansData; canPa
       )}
       {buy.isError && <p className="field-error">{errorMessage(buy.error)}</p>}
       {save.isError && <p className="field-error">{errorMessage(save.error)}</p>}
+    </section>
+  )
+}
+
+function cardLabel(m: { type: string; brand: string | null; last4: string | null }) {
+  const brand = m.brand ? m.brand[0].toUpperCase() + m.brand.slice(1) : m.type.replace(/_/g, ' ')
+  return m.last4 ? `${brand} •••• ${m.last4}` : brand
+}
+
+/** Payment methods: the cards (and other methods) on file, the default marked, added through Stripe Checkout. */
+function PaymentMethods({ org }: { org: string }) {
+  const q = usePaymentMethods(org)
+  const add = useAddPaymentMethod(org)
+  const makeDefault = useMakeDefaultMethod(org)
+  const remove = useRemoveMethod(org)
+  const [confirming, setConfirming] = useState<string | null>(null)
+  if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
+  const methods = q.data.methods
+  return (
+    <section>
+      <div className="section-head">
+        <h2>Payment methods</h2>
+        <Button size="sm" variant="primary" loading={add.isPending} onClick={() => add.mutate()}>
+          Add payment method
+        </Button>
+      </div>
+      {add.isError && <p className="field-error">{errorMessage(add.error)}</p>}
+      {(makeDefault.isError || remove.isError) && (
+        <p className="field-error">{errorMessage(makeDefault.error ?? remove.error)}</p>
+      )}
+      {methods.length === 0 ? (
+        <p className="muted">No payment methods.</p>
+      ) : (
+        <div className="table-wrap">
+          <table className="tbl">
+            <tbody>
+              {methods.map((m) => (
+                <tr key={m.id}>
+                  <td>
+                    {cardLabel(m)} {m.default && <Pill tone="accent">default</Pill>}
+                  </td>
+                  <td className="muted mono nowrap">
+                    {m.exp_month && m.exp_year ? `${String(m.exp_month).padStart(2, '0')}/${String(m.exp_year).slice(-2)}` : ''}
+                  </td>
+                  <td className="num nowrap">
+                    {!m.default && (
+                      <Button size="sm" variant="ghost" loading={makeDefault.isPending && makeDefault.variables === m.id} onClick={() => makeDefault.mutate(m.id)}>
+                        Make default
+                      </Button>
+                    )}
+                    {confirming === m.id ? (
+                      <>
+                        <Button size="sm" variant="danger" loading={remove.isPending} onClick={() => remove.mutate(m.id, { onSettled: () => setConfirming(null) })}>
+                          Remove
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setConfirming(null)}>
+                          Cancel
+                        </Button>
+                      </>
+                    ) : (
+                      <Button size="sm" variant="ghost" onClick={() => setConfirming(m.id)}>
+                        Remove
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+const invoiceStatus: Record<string, { label: string; tone?: 'added' | 'changed' | 'removed' }> = {
+  paid: { label: 'paid', tone: 'added' },
+  open: { label: 'open', tone: 'changed' },
+  void: { label: 'void' },
+  uncollectible: { label: 'uncollectible', tone: 'removed' },
+}
+
+/** Invoices: every Stripe invoice, newest first, with its PDF and Stripe's page (where an open one is paid). */
+function Invoices({ org }: { org: string }) {
+  const q = useInvoices(org)
+  if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
+  const invoices = q.data.pages.flatMap((p) => p.invoices)
+  return (
+    <section>
+      <div className="section-head">
+        <h2>Invoices</h2>
+      </div>
+      {invoices.length === 0 ? (
+        <p className="muted">No invoices yet.</p>
+      ) : (
+        <div className="table-wrap">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th className="hide-sm">Number</th>
+                <th>Description</th>
+                <th className="num">Amount</th>
+                <th>Status</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {invoices.map((i) => {
+                const st = invoiceStatus[i.status] ?? { label: i.status }
+                return (
+                  <tr key={i.id}>
+                    <td className="nowrap">{fullDate(new Date(i.created * 1000).toISOString())}</td>
+                    <td className="hide-sm mono muted">{i.number}</td>
+                    <td>{i.description}</td>
+                    <td className="num mono nowrap">{money(i.total, i.currency)}</td>
+                    <td>
+                      <Pill tone={st.tone}>{st.label}</Pill>
+                    </td>
+                    <td className="num nowrap">
+                      {i.status === 'open' && i.url && (
+                        <a className="btn btn-primary btn-sm" href={i.url}>
+                          Pay
+                        </a>
+                      )}{' '}
+                      {i.pdf && <a href={i.pdf}>PDF</a>}{' '}
+                      {i.url && i.status !== 'open' && <a href={i.url}>View</a>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {q.hasNextPage && (
+        <Button size="sm" loading={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>
+          More
+        </Button>
+      )}
     </section>
   )
 }
