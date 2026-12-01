@@ -16,6 +16,8 @@ await rm(out, { recursive: true, force: true })
 await cp(dist, out, { recursive: true, filter: (src) => !['index.html', 'landing.html'].includes(relative(dist, src)) })
 await cp(join(dist, 'landing.html'), join(out, 'index.html'))
 await cp(join(root, 'site/_headers'), join(out, '_headers'))
+// The commit the site was built from (GitHub Actions sets GITHUB_SHA): what's deployed, in one request.
+await writeFile(join(out, 'version.txt'), `${process.env.GITHUB_SHA || 'dev'}\n`)
 await writeFile(
   join(out, '404.html'),
   `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

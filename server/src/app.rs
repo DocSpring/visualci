@@ -22,6 +22,15 @@ use crate::{
     workers::{github_check::GithubCheckWorker, process_build::ProcessBuildWorker},
 };
 
+/// The git commit this binary was built from (`BUILD_SHA`, set by CI's image build), or `dev`.
+pub const COMMIT: &str = match option_env!("BUILD_SHA") {
+    Some(sha) => sha,
+    None => match option_env!("GITHUB_SHA") {
+        Some(sha) => sha,
+        None => "dev",
+    },
+};
+
 pub struct App;
 #[async_trait]
 impl Hooks for App {
@@ -30,11 +39,7 @@ impl Hooks for App {
     }
 
     fn app_version() -> String {
-        format!(
-            "{} ({})",
-            env!("CARGO_PKG_VERSION"),
-            option_env!("BUILD_SHA").or(option_env!("GITHUB_SHA")).unwrap_or("dev")
-        )
+        format!("{} ({COMMIT})", env!("CARGO_PKG_VERSION"))
     }
 
     async fn boot(mode: StartMode, environment: &Environment, config: Config) -> Result<BootResult> {

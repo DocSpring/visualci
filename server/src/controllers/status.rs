@@ -1,5 +1,6 @@
 //! `/status`: whether work is getting done, for uptime checks (Gatus). A renderer or worker that is up but stuck
 //! shows here as an old queued render or a build stuck processing; the check alerts on the ages, not on liveness.
+//! `commit` is the git commit the running server was built from: what's deployed, in one request.
 
 use loco_rs::prelude::*;
 use sea_orm::{DbBackend, Statement};
@@ -25,6 +26,7 @@ async fn status(State(ctx): State<AppContext>) -> Result<Response> {
     let get = |k: &str| -> Result<i64> { Ok(row.try_get::<i64>("", k)?) };
     format::json(serde_json::json!({
         "ok": true,
+        "commit": crate::app::COMMIT,
         "renders_queued": get("renders_queued")?,
         "oldest_render_seconds": get("oldest_render_seconds")?,
         "builds_processing": get("builds_processing")?,
