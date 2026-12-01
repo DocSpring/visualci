@@ -41,9 +41,13 @@ impl Model {
             .filter(diffs::Column::OptionsKey.eq(&key))
             .one(db)
             .await?;
-        if let Some(diff) = existing {
-            return Ok(diff);
-        }
+        // A diff whose overlay image retention deleted is computed again, and its row gets the new overlay.
+        let stale = match existing {
+            Some(diff) if diff.overlay_blob.is_some() || diff.result().is_none_or(|r| r.is_identical()) => {
+                return Ok(diff);
+            }
+            other => other,
+        };
 
         let (base_bytes, head_bytes) = (store.get(base_image).await?, store.get(head_image).await?);
         let (result, overlay_png) = tokio::task::spawn_blocking(move || -> std::result::Result<_, String> {
@@ -67,6 +71,11 @@ impl Model {
             Some(png) => Some(blobs::Model::store(db, store, png, "image/png").await?.sha256),
             None => None,
         };
+        if let Some(diff) = stale {
+            let mut active = diff.into_active_model();
+            active.overlay_blob = Set(overlay_blob);
+            return Ok(active.update(db).await?);
+        }
         Entity::insert(ActiveModel {
             base_image: Set(base_image.to_string()),
             head_image: Set(head_image.to_string()),

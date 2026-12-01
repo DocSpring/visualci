@@ -199,8 +199,13 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
 - GitHub App: check run per project and build name, named `VisualCI` (default build name) or `VisualCI: <name>`, so a
   repository with several suites (one project per repository) gets one check each (`pending` while there are unreviewed changes, `success` once approved,
   `failure` if rejected). A PR comment with counts, thumbnails and a link.
-- Garbage collection: blobs referenced by no baseline, variant or build younger than the retention period go to trash
-  (kept 30 days, then deleted).
+- Retention (`models::retention`, the daily `retention:prune` task, 90 days): images, PDFs and render rows are
+  deleted once nothing needs them. Kept: everything builds from the last 90 days use (and their base builds), the
+  newest completed default-branch CI build of each suite, every current baseline (the newest baseline row per name on
+  the default branch and on branches with a recent build), the snapshots those compared against, unfinished or recent
+  renders, variants, and blobs created in the last 90 days. Build, snapshot, page and diff rows stay, so results and
+  diff numbers remain and the images show as deleted. A diff whose overlay was deleted is computed again if the same
+  pair comes back.
 
 ### Coding agents (MCP)
 

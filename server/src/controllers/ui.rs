@@ -299,12 +299,15 @@ async fn show_build(
             .all(&ctx.db)
             .await?;
         let changed: Vec<&snapshot_pages::Model> = pages.iter().filter(|p| p.state == "changed").collect();
-        let thumb = changed
-            .first()
-            .copied()
-            .or(pages.first())
-            .and_then(|p| p.head_image.clone().or(p.base_image.clone()))
-            .map(|sha| store.download_url(&sha));
+        let thumb_sha =
+            changed.first().copied().or(pages.first()).and_then(|p| p.head_image.clone().or(p.base_image.clone()));
+        // None once retention deleted the image.
+        let thumb = match thumb_sha {
+            Some(sha) if crate::models::blobs::Model::find(&ctx.db, &sha).await?.is_some() => {
+                Some(store.download_url(&sha))
+            }
+            _ => None,
+        };
         // Text snapshots: lines added and removed, for the build's list.
         let text_stats = (s.kind == "text").then(|| {
             changed.first().map_or((0, 0), |p| {

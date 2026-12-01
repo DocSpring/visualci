@@ -12,6 +12,7 @@ pub mod organizations;
 pub mod project_tokens;
 pub mod projects;
 pub mod renders;
+pub mod retention;
 pub mod reviews;
 pub mod snapshot_pages;
 pub mod snapshots;

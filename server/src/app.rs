@@ -98,6 +98,7 @@ impl Hooks for App {
         tasks.register(tasks::project_create::ProjectCreate);
         tasks.register(tasks::project_prune_suite::ProjectPruneSuite);
         tasks.register(tasks::project_rename_suite::ProjectRenameSuite);
+        tasks.register(tasks::retention_prune::RetentionPrune);
         tasks.register(tasks::screenshots_seed::ScreenshotsSeed);
         tasks.register(tasks::stripe_setup::StripeSetup);
         tasks.register(tasks::user_create::UserCreate);

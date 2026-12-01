@@ -109,8 +109,9 @@ Email us for details.
 
 ## How long we keep it
 
-- **Snapshots, builds and reviews** are kept until you ask us to delete them, or your organization is deleted.
-  Nothing is deleted automatically yet. Retention settings are coming; when they arrive, this page will describe them.
+- **Images and PDFs** are deleted 90 days after the last build that used them, except the ones your current
+  baselines use.
+- **Builds, their results and reviews** are kept until you ask us to delete them, or your organization is deleted.
 - **Your account** is kept until you ask us to delete it.
 - **Deleting an account or organization:** email support@visualci.com. We confirm the request and delete the data
   within 30 days. Billing records stay in Stripe for as long as accounting law requires.

@@ -215,6 +215,8 @@ export type PageRow = {
   head_url: string | null
   base_url: string | null
   overlay_url: string | null
+  /** Retention deleted this page's images; the diff numbers remain. */
+  expired: boolean
   diff: DiffResult | null
   text_diff: TextLine[]
 }

@@ -3,6 +3,7 @@ pub mod org_set_plan;
 pub mod project_create;
 pub mod project_prune_suite;
 pub mod project_rename_suite;
+pub mod retention_prune;
 pub mod screenshots_seed;
 pub mod stripe_setup;
 pub mod user_create;

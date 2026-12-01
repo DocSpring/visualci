@@ -597,6 +597,8 @@ pub struct PageDetail {
     pub head_url: Option<String>,
     pub base_url: Option<String>,
     pub overlay_url: Option<String>,
+    /// Retention deleted this page's images (`models::retention`): the URLs are empty and the diff numbers remain.
+    pub expired: bool,
     pub diff: Option<visualci_core::diff::DiffResult>,
     pub text_diff: Vec<visualci_core::text::LineChange>,
 }
@@ -649,6 +651,20 @@ impl Model {
             .await?;
         let mut pages = Vec::new();
         let (mut base_texts, mut head_texts) = (Vec::new(), Vec::new());
+        // Images retention deleted have no blob row any more.
+        let named: Vec<String> =
+            rows.iter().flat_map(|r| [r.head_image.clone(), r.base_image.clone()]).flatten().collect();
+        let stored: std::collections::HashSet<String> = if named.is_empty() {
+            std::collections::HashSet::new()
+        } else {
+            super::_entities::blobs::Entity::find()
+                .filter(super::_entities::blobs::Column::Sha256.is_in(named))
+                .all(db)
+                .await?
+                .into_iter()
+                .map(|b| b.sha256)
+                .collect()
+        };
         for row in &rows {
             if let (Some(i), Some(t)) = (row.base_index, &row.base_text) {
                 base_texts.push((i, t.clone()));
@@ -669,16 +685,19 @@ impl Model {
                     context,
                 )
             };
-            let overlay = diff.as_ref().and_then(|d| d.overlay_blob.clone());
+            let expired = [&row.head_image, &row.base_image].into_iter().flatten().any(|s| !stored.contains(s));
+            let overlay = diff.as_ref().and_then(|d| d.overlay_blob.clone()).filter(|_| !expired);
+            let url = |s: &Option<String>| s.as_ref().filter(|_| !expired).map(|s| store.download_url(s));
             pages.push(PageDetail {
                 position: row.position,
                 op: row.op.clone(),
                 state: row.state.clone(),
                 head_index: row.head_index,
                 base_index: row.base_index,
-                head_url: row.head_image.as_ref().map(|s| store.download_url(s)),
-                base_url: row.base_image.as_ref().map(|s| store.download_url(s)),
+                head_url: url(&row.head_image),
+                base_url: url(&row.base_image),
                 overlay_url: overlay.as_ref().map(|s| store.download_url(s)),
+                expired,
                 head_image: row.head_image.clone(),
                 base_image: row.base_image.clone(),
                 overlay_image: overlay,

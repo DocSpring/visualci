@@ -626,6 +626,15 @@ function PageImages({
   onExpired: () => void
   name: string
 }) {
+  if (p.expired) {
+    return (
+      <div className="frames frames-one">
+        <Frame label={p.op === 'unchanged' ? 'Unchanged' : 'Images deleted'}>
+          <Missing text="Images are kept for 90 days, apart from current baselines. This page's images have been deleted." />
+        </Frame>
+      </div>
+    )
+  }
   const base = p.base_url ? (
     <span className="shot">
       <PresignedImg src={p.base_url} alt={`${name}, base ${pageTitle(p)}`} loading="lazy" onExpired={onExpired} />

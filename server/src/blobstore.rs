@@ -95,6 +95,21 @@ impl BlobStore {
         Ok(sha256)
     }
 
+    /// Delete the blob from the store. Deleting one that isn't there succeeds.
+    ///
+    /// # Errors
+    /// When the store can't be reached or refuses.
+    pub async fn delete(&self, sha256: &str) -> Result<()> {
+        let url = self.bucket.delete_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL);
+        let response = self.http.delete(url).send().await.map_err(|e| Error::string(&e.to_string()))?;
+        let status = response.status();
+        if status.is_success() || status.as_u16() == 404 {
+            Ok(())
+        } else {
+            Err(Error::string(&format!("deleting blob {sha256}: HTTP {status}")))
+        }
+    }
+
     /// Create the bucket if it doesn't exist (development and tests; production buckets are made by Terraform).
     ///
     /// # Errors

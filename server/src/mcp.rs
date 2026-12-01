@@ -1168,7 +1168,8 @@ impl VisualCi {
                     "changed_fraction": p.diff.as_ref().map(|d| d.changed_fraction),
                     "regions": p.diff.as_ref().map(|d| &d.regions),
                     "text_diff": p.text_diff.iter().map(|l| format!("{}{}", l.tag, l.text)).collect::<Vec<_>>(),
-                    "images_included": wanted.contains(&p.position) && which != "none",
+                    "images_included": wanted.contains(&p.position) && which != "none" && !p.expired,
+                    "expired": p.expired,
                 })
             })
             .collect();
@@ -1183,7 +1184,7 @@ impl VisualCi {
         let mut content = vec![Content::text(serde_json::to_string_pretty(&header).map_err(internal)?)];
         if which != "none" {
             let b64 = base64::engine::general_purpose::STANDARD;
-            for p in pages.iter().filter(|p| wanted.contains(&p.position)) {
+            for p in pages.iter().filter(|p| wanted.contains(&p.position) && !p.expired) {
                 let label = p.head_index.or(p.base_index).map_or(String::new(), |i| format!("page {}", i + 1));
                 let images: Vec<(&str, &Option<String>)> = match which {
                     "diff" => vec![("diff", &p.overlay_image)],

@@ -19,7 +19,7 @@ function data(over: { state?: SnapshotData['snapshot']['state']; lines: TextLine
     pages: [
       {
         position: 0, op: 'changed', state: 'changed', head_index: 0, base_index: 0,
-        head_url: null, base_url: null, overlay_url: null, diff: null, text_diff: over.lines,
+        head_url: null, base_url: null, overlay_url: null, expired: false, diff: null, text_diff: over.lines,
       },
     ],
     moved_lines: [],
