@@ -19,7 +19,7 @@ pipelines:
         name: Test
         image: node:24
         script:
-          - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.1 VISUALCI_INSTALL_DIR=/usr/local/bin sh
+          - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.2 VISUALCI_INSTALL_DIR=/usr/local/bin sh
           - export VISUALCI_BUILD_ID=$(visualci build create)
           - npm test -- -u # write snapshots instead of failing; see the snapshot guides
           - visualci upload --from auto src tests
