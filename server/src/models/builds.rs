@@ -851,6 +851,28 @@ impl Model {
             .filter(|s| s.is_change())
             .filter(|s| snapshot_ids.as_ref().is_none_or(|ids| ids.contains(&s.id)))
             .collect();
+        // An open comment thread blocks approving its snapshot: someone asked something, and it needs an answer first.
+        // Rejecting still works.
+        if verdict == "approved" {
+            let keys: Vec<(String, String)> = targets.iter().map(|s| (s.name.clone(), s.platform.clone())).collect();
+            let open = super::comments::open_on(db, self.project_id, &self.branch, &keys).await?;
+            if let Some(t) = open.first() {
+                let line = super::comments::first_line(db, t.id).await?;
+                let more =
+                    if open.len() > 1 { format!(" (and {} more open threads)", open.len() - 1) } else { String::new() };
+                let on = match t.build_id {
+                    Some(id) if id != self.id => {
+                        format!(" on build #{}", Self::find_by_id(db, id).await.map(|b| b.number).unwrap_or_default())
+                    }
+                    _ => String::new(),
+                };
+                return Err(ModelError::Message(format!(
+                    "{} has an open comment thread{on} ({}): \"{line}\"{more}. Answer it and resolve it \
+                     (resolve_comment) before approving, or reject.",
+                    t.snapshot_name, t.pid
+                )));
+            }
+        }
         for s in &targets {
             let mut active = (*s).clone().into_active_model();
             active.review = Set(Some(verdict.to_string()));

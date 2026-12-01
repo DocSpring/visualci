@@ -53,6 +53,10 @@ claude mcp add --transport http visualci https://mcp.visualci.com/mcp \
 
 On GitHub, VisualCI keeps one comment on each pull request up to date: each suite's newest build, its counts and review state, before and after images of the changed snapshots, and what was removed. To show images in a comment of your own, use the `embed_url` links `get_snapshot` gives for each page: they work for a week.
 
+### Comment threads
+
+Anyone reviewing can pin a comment to a spot on a snapshot (a point, a box or the whole image, on the old or new side), and agents can too, with `post_comment`. Points and boxes are in pixels of that side's image from its top left, the same units as the `regions` `get_snapshot` gives, so a changed region can be pinned as it is, and a pin stays on its content when a later screenshot grows at the bottom. A thread stays on the build it was drawn on, and newer builds of that snapshot on the branch list it with that build's number (`get_snapshot` and `get_build` show open threads). To check your fix against a comment, call `get_snapshot` with `against: "previous"`: it compares the new image with the previous build's instead of the baseline. Review still uses the baseline. While a snapshot has an open thread, from any build of the branch, `review` won't approve it and names the thread and its build instead: answer it (`post_comment` with `thread`), and resolve it with `resolve_comment` once it's settled. Rejecting still works, and `review` with `reject` and a `comment` leaves the reason on each rejected snapshot. `list_comments` lists a build's threads, `get_build` and `whoami` show where threads are open, and `update_comment` and `delete_comment` edit or remove your own comments.
+
 Every review is recorded on the build, with the user and the app that made it. A review made with a project token is recorded without a user.
 
 Pages that legitimately render two ways can be accepted as a variant with `review_page` and `variant`. A change that should never count again can be ignored with `review_page` and `ignore`.
@@ -112,6 +116,7 @@ failing in the repository instead of sending them.
 - `get_snapshot`: one snapshot's comparison, page by page, with images scaled to 1200 pixels wide (`max_width`), or cropped to what changed (`crop: changed`). The platform can be left out when the name is on one platform only.
 - `contact_sheet`: many snapshots at a glance, as one grid of thumbnails with the list of what's in it, for checking a build with many new snapshots in a few calls.
 - `snapshot_history`: one snapshot across recent builds.
+- `list_comments`, `post_comment`, `update_comment`, `resolve_comment`, `delete_comment`: comment threads pinned to snapshots.
 - `get_pr_changeset`: a pull request's (or branch's) changes across all its builds, against its fork point.
 
 **Reviews**

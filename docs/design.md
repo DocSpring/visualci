@@ -213,6 +213,25 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   diff numbers remain and the images show as deleted. A diff whose overlay was deleted is computed again if the same
   pair comes back.
 
+### Comment threads
+
+Threads pinned to pixels (`models::comments`, sc-8565): a thread is on one snapshot (name and platform) of a project's
+branch, drawn on one build: a point, a box or the whole image of a page's base or head side. Coordinates are pixels of
+that image from its top left (the units of `get_snapshot`'s regions), checked against the image's size when the thread
+starts. A pin never moves to another build's image, and comments never change what a build is compared with. Newer
+builds of the snapshot on the branch list an open thread as a line ("1 open comment on build #3") linking to where it
+was drawn, and an open thread still blocks `review` approving the snapshot there (the refusal names the build and the
+thread); rejecting still works, and a reject can carry a comment. Resolving it anywhere unblocks it. A comment's author
+is a person (the web app) or an agent (MCP, with its client's name, acting for its person or a project token). Replying
+reopens a resolved thread. Bodies are Markdown, shown as text in the web app (no HTML from customers is rendered).
+`get_build`, `get_snapshot` and `whoami` list open threads with the build each was drawn on.
+
+"Compared with: Previous build" (`Snapshot::review_detail_against`): the snapshot page, and `get_snapshot` with
+`against: "previous"` (or an earlier build's number), can compare the new side with the newest earlier build of the
+snapshot on the branch instead of the baseline, to check a fix against a comment left there. The previous build's
+new-side pins then show on the old side, the image they were drawn on. It's a view: pages are aligned and diffed on
+request (diffs cached like any other, no credits), and review, the check and credits always use the baseline.
+
 ### Coding agents (MCP)
 
 The server has an MCP endpoint (`/mcp`, Streamable HTTP, project-token auth) for coding agents, which do most of the

@@ -653,6 +653,149 @@ impl Model {
             .order_by_asc(snapshot_pages::Column::Position)
             .all(db)
             .await?;
+        self.detail_of(db, store, context, &rows).await
+    }
+
+    /// The newest earlier build of this snapshot (same name and platform) on its build's branch, with the snapshot
+    /// there: what "Compared with: Previous build" shows. A snapshot that failed or was removed there doesn't count.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn previous_on_branch(
+        &self,
+        db: &DatabaseConnection,
+        build: &builds::Model,
+    ) -> ModelResult<Option<(builds::Model, Self)>> {
+        self.earlier(db, build, None).await
+    }
+
+    /// This snapshot in an earlier build of the same project and branch: build `number`, or the newest earlier one.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn earlier(
+        &self,
+        db: &DatabaseConnection,
+        build: &builds::Model,
+        number: Option<i32>,
+    ) -> ModelResult<Option<(builds::Model, Self)>> {
+        let row = db
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT s.id AS snapshot_id, b.id AS build_id FROM snapshots s JOIN builds b ON b.id = s.build_id \
+                 WHERE b.project_id = $1 AND b.branch = $2 AND b.number < $3 AND ($4::INT IS NULL OR b.number = $4) \
+                   AND s.name = $5 AND s.platform = $6 AND s.state NOT IN ('failed', 'removed', 'pending') \
+                 ORDER BY b.number DESC LIMIT 1",
+                [
+                    build.project_id.into(),
+                    build.branch.clone().into(),
+                    build.number.into(),
+                    number.into(),
+                    self.name.clone().into(),
+                    self.platform.clone().into(),
+                ],
+            ))
+            .await?;
+        let Some(row) = row else { return Ok(None) };
+        let (sid, bid): (i64, i64) = (row.try_get("", "snapshot_id")?, row.try_get("", "build_id")?);
+        let snapshot = Entity::find_by_id(sid).one(db).await?.ok_or(ModelError::EntityNotFound)?;
+        Ok(Some((builds::Model::find_by_id(db, bid).await?, snapshot)))
+    }
+
+    /// The comparison of this snapshot's new side with an earlier build's new side (the previous build of the branch,
+    /// say): "did the fix answer the comment?". A view only: it changes no state, review or credits. Diffs are computed
+    /// on first use and cached like any other (`diffs`).
+    ///
+    /// # Errors
+    /// When an image is missing or can't be diffed.
+    pub async fn review_detail_against(
+        &self,
+        db: &DatabaseConnection,
+        store: &BlobStore,
+        earlier: &Self,
+        options: visualci_core::diff::DiffOptions,
+        context: usize,
+    ) -> Result<ReviewDetail> {
+        let heads = |id: i64| async move {
+            let mut rows: Vec<snapshot_pages::Model> = snapshot_pages::Entity::find()
+                .filter(snapshot_pages::Column::SnapshotId.eq(id))
+                .filter(snapshot_pages::Column::HeadIndex.is_not_null())
+                .all(db)
+                .await?;
+            rows.sort_by_key(|r| r.head_index);
+            Ok::<_, Error>(rows)
+        };
+        let (old, new) = (heads(earlier.id).await?, heads(self.id).await?);
+        let key = |r: &snapshot_pages::Model| r.head_image.clone().or_else(|| r.head_text.clone()).unwrap_or_default();
+        let text = |rows: &[snapshot_pages::Model]| -> Vec<String> {
+            rows.iter().map(|r| r.head_text.clone().unwrap_or_default()).collect()
+        };
+        let (old_text, new_text) = (text(&old), text(&new));
+        let has_text = old_text.iter().chain(&new_text).any(|t| !t.is_empty());
+        let ops = align_pages(
+            &old.iter().map(key).collect::<Vec<_>>(),
+            &new.iter().map(key).collect::<Vec<_>>(),
+            has_text.then_some(old_text.as_slice()),
+            has_text.then_some(new_text.as_slice()),
+        );
+        let now: DateTimeWithTimeZone = chrono::Utc::now().into();
+        let row = |position: usize,
+                   op: &str,
+                   state: &str,
+                   b: Option<&snapshot_pages::Model>,
+                   h: Option<&snapshot_pages::Model>,
+                   diff_id: Option<i64>| {
+            snapshot_pages::Model {
+                id: 0,
+                snapshot_id: self.id,
+                position: i32::try_from(position).unwrap_or(i32::MAX),
+                op: op.into(),
+                state: state.into(),
+                head_index: h.and_then(|h| h.head_index),
+                base_index: b.and_then(|b| b.head_index),
+                head_image: h.and_then(|h| h.head_image.clone()),
+                base_image: b.and_then(|b| b.head_image.clone()),
+                head_text: h.and_then(|h| h.head_text.clone()),
+                base_text: b.and_then(|b| b.head_text.clone()),
+                diff_id,
+                created_at: now,
+                updated_at: now,
+            }
+        };
+        let mut rows = Vec::new();
+        for (position, op) in ops.iter().enumerate() {
+            rows.push(match *op {
+                PageOp::Unchanged { base: b, head: h } => {
+                    row(position, "unchanged", "unchanged", Some(&old[b]), Some(&new[h]), None)
+                }
+                PageOp::Inserted { head: h } => row(position, "inserted", "changed", None, Some(&new[h]), None),
+                PageOp::Removed { base: b } => row(position, "removed", "changed", Some(&old[b]), None, None),
+                PageOp::Changed { base: b, head: h } => {
+                    let (bp, hp) = (&old[b], &new[h]);
+                    match (&bp.head_image, &hp.head_image) {
+                        (Some(bi), Some(hi)) => {
+                            let diff = diffs::Model::find_or_compute(db, store, bi, hi, options).await?;
+                            let state = if diff.is_change() { "changed" } else { "within_threshold" };
+                            row(position, "changed", state, Some(bp), Some(hp), Some(diff.id))
+                        }
+                        _ => {
+                            let state = if bp.head_text == hp.head_text { "unchanged" } else { "changed" };
+                            row(position, "changed", state, Some(bp), Some(hp), None)
+                        }
+                    }
+                }
+            });
+        }
+        self.detail_of(db, store, context, &rows).await
+    }
+
+    async fn detail_of(
+        &self,
+        db: &DatabaseConnection,
+        store: &BlobStore,
+        context: usize,
+        rows: &[snapshot_pages::Model],
+    ) -> Result<ReviewDetail> {
         let mut pages = Vec::new();
         let (mut base_texts, mut head_texts) = (Vec::new(), Vec::new());
         // Images retention deleted have no blob row any more.
@@ -671,7 +814,7 @@ impl Model {
                 .collect()
         };
         let size = |sha: &Option<String>| sha.as_ref().and_then(|s| stored.get(s).copied().flatten());
-        for row in &rows {
+        for row in rows {
             if let (Some(i), Some(t)) = (row.base_index, &row.base_text) {
                 base_texts.push((i, t.clone()));
             }

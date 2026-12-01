@@ -5,6 +5,8 @@ pub mod prelude;
 pub mod baselines;
 pub mod blobs;
 pub mod builds;
+pub mod comment_threads;
+pub mod comments;
 pub mod credit_transactions;
 pub mod diffs;
 pub mod feedback;

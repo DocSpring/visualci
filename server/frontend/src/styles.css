@@ -4220,3 +4220,253 @@ a.stat-cell:hover {
   font-size: var(--text-sm);
   border-bottom: 1px solid var(--color-rule);
 }
+
+/* ---------- Comment threads (sc-8565) ---------- */
+/* Pins sit over a page's image: numbered like the threads under it. While a comment is being written on the page, the
+   layer takes clicks to place its pin. */
+.pins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pins[data-placing] {
+  pointer-events: auto;
+  cursor: crosshair;
+  /* Only while drawing: otherwise the page scrolls and text selects as usual. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+  outline: 2px dashed var(--color-accent);
+  outline-offset: -2px;
+}
+
+.pin {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: var(--color-surface);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.pin[data-resolved] {
+  background: var(--color-muted);
+}
+
+.pin[data-draft] {
+  background: var(--color-changed-line);
+}
+
+.pin-button {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.pin-button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.pin[data-selected] {
+  box-shadow: 0 0 0 3px var(--color-surface), 0 0 0 5px var(--color-accent);
+}
+
+.pin-point {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+.pin-point > .pin {
+  box-shadow: 0 0 0 2px var(--color-surface);
+}
+
+.pin-box {
+  position: absolute;
+  border: 2px solid var(--color-accent);
+  border-radius: 3px;
+}
+
+.pin-box[data-resolved] {
+  border-color: var(--color-muted);
+}
+
+.pin-box[data-draft] {
+  border-color: var(--color-changed-line);
+  border-style: dashed;
+}
+
+.pin-box[data-selected] {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.pin-box > .pin {
+  position: absolute;
+  top: -10px;
+  left: -10px;
+}
+
+/* The hint hangs just below the Comment button while comment mode is on, so the toolbar keeps its width. */
+.comment-tool {
+  position: relative;
+  display: inline-flex;
+}
+
+.comment-tool > .hint {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 5;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.thread[data-selected] {
+  border-color: var(--color-accent);
+}
+
+.page-comment {
+  margin-left: auto;
+}
+
+.threads {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.thread,
+.composer {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  min-width: 0;
+}
+
+.thread[data-resolved] {
+  opacity: 0.75;
+}
+
+.thread-head,
+.comment-meta,
+.composer-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.thread-head > .btn {
+  margin-left: auto;
+}
+
+.comment {
+  display: grid;
+  gap: 2px;
+}
+
+.comment-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+.comment-delete {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  cursor: pointer;
+  padding: 2px;
+}
+
+.comment-delete:hover {
+  color: var(--color-ink);
+}
+
+.reply {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.reply > .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.threads-resolved > summary {
+  cursor: pointer;
+  margin-bottom: var(--space-2);
+}
+
+/* While a pin is being drawn on a page, its images and text don't select or drag. */
+.shot:has(.pins[data-placing]),
+.shot:has(.pins[data-placing]) img {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Open threads drawn on other builds of the branch: one quiet line per build, linking there. */
+.threads-elsewhere {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.threads-elsewhere li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.threads-elsewhere-quote {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.threads-elsewhere a {
+  white-space: nowrap;
+}
+
+.compared-with {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}

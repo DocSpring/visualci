@@ -95,9 +95,15 @@ const snapshotRoute = createRoute({
     parse: (p) => ({ ...p, number: Number(p.number) }),
     stringify: (p) => ({ ...p, number: String(p.number) }),
   },
-  // ?mode=side|diff|slider opens the snapshot in that view (and remembers it, like the buttons).
-  validateSearch: (search: Record<string, unknown>): { mode?: 'side' | 'diff' | 'slider' } =>
-    search.mode === 'side' || search.mode === 'diff' || search.mode === 'slider' ? { mode: search.mode } : {},
+  // ?mode=side|diff|slider opens the snapshot in that view (and remembers it, like the buttons). ?against=previous
+  // compares with the branch's previous build instead of the baseline; ?thread=<id> selects a comment thread.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { mode?: 'side' | 'diff' | 'slider'; against?: 'previous'; thread?: string } => ({
+    ...(search.mode === 'side' || search.mode === 'diff' || search.mode === 'slider' ? { mode: search.mode } : {}),
+    ...(search.against === 'previous' ? { against: 'previous' as const } : {}),
+    ...(typeof search.thread === 'string' ? { thread: search.thread } : {}),
+  }),
   component: SnapshotPage,
 })
 

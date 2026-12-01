@@ -821,3 +821,87 @@ async fn get_skill_lists_the_skills_and_returns_one() {
     })
     .await;
 }
+
+/// The comment tools: start a thread pinned to a point, list it (with the agent as author), reply, edit, resolve and
+/// delete, and get_build lists open threads.
+#[tokio::test]
+#[serial]
+async fn agents_comment_on_snapshots_and_resolve_threads() {
+    request::<App, _, _>(|request, ctx| async move {
+        use base64::Engine;
+        let f = fixture(&ctx).await;
+        let t = &f.project_token;
+        let (err, build) =
+            call(&request, t, "create_build", serde_json::json!({ "commit": "abc", "branch": "feat" })).await;
+        assert!(!err, "{build}");
+        let text = "hello\n";
+        {
+            use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
+            let sha = visualci_core::sha256_hex(text.as_bytes());
+            let blob = visualci_server::models::blobs::Model::register(&ctx.db, &sha, 6, "text/plain").await.unwrap();
+            let mut active = blob.into_active_model();
+            active.uploaded_at = Set(Some(chrono::Utc::now().into()));
+            active.update(&ctx.db).await.unwrap();
+        }
+        let content = base64::engine::general_purpose::STANDARD.encode(text);
+        let (err, up) = call(
+            &request,
+            t,
+            "upload_snapshots",
+            serde_json::json!({ "build": 1, "files": [{ "name": "greeting", "content_base64": content, "filename": "greeting.txt" }] }),
+        )
+        .await;
+        assert!(!err, "{up}");
+
+        let (err, started) = call(
+            &request,
+            t,
+            "post_comment",
+            serde_json::json!({ "build": 1, "snapshot": "greeting", "page": 0, "anchor": { "kind": "point", "x": 20, "y": 30 },
+                "body": "Is this greeting **meant** to change?" }),
+        )
+        .await;
+        assert!(!err, "{started}");
+        let thread = started["thread"].as_str().unwrap().to_string();
+        let (err, bad) = call(
+            &request,
+            t,
+            "post_comment",
+            serde_json::json!({ "build": 1, "snapshot": "greeting", "anchor": { "kind": "point", "x": -2, "y": 0 }, "body": "x" }),
+        )
+        .await;
+        assert!(err && bad.to_string().contains("pixels from the image's top left"), "{bad}");
+
+        let (err, listed) = call(&request, t, "list_comments", serde_json::json!({ "build": 1 })).await;
+        assert!(!err, "{listed}");
+        assert_eq!(listed["branch"], "feat");
+        let first = &listed["threads"][0];
+        assert_eq!(first["snapshot"], "greeting");
+        assert_eq!(first["anchor"]["kind"], "point");
+        assert_eq!(first["comments"][0]["author"]["kind"], "agent", "{first}");
+        let comment = first["comments"][0]["id"].as_str().unwrap().to_string();
+
+        let (err, edited) =
+            call(&request, t, "update_comment", serde_json::json!({ "comment": comment, "body": "Is this change meant?" })).await;
+        assert!(!err && edited["body"] == "Is this change meant?", "{edited}");
+        let (err, _) = call(&request, t, "post_comment", serde_json::json!({ "build": 1, "thread": thread, "body": "Yes." })).await;
+        assert!(!err);
+        let (_, b) = call(&request, t, "get_build", serde_json::json!({ "build": 1, "include_unchanged": true })).await;
+        assert_eq!(b["open_comment_threads"].as_array().map(Vec::len), Some(1), "{b}");
+        let (_, me) = call(&request, t, "whoami", serde_json::json!({})).await;
+        assert_eq!(me["open_comment_threads"][0]["branch"], "feat", "{me}");
+
+        let (err, r) = call(&request, t, "resolve_comment", serde_json::json!({ "thread": thread })).await;
+        assert!(!err && r["resolved"] == true, "{r}");
+        let (_, listed) = call(&request, t, "list_comments", serde_json::json!({ "build": 1 })).await;
+        assert_eq!(listed["threads"], serde_json::json!([]), "resolved threads are left out by default");
+        let (_, listed) = call(&request, t, "list_comments", serde_json::json!({ "build": 1, "include_resolved": true })).await;
+        assert_eq!(listed["threads"][0]["resolved"], true);
+
+        let (err, d) = call(&request, t, "delete_comment", serde_json::json!({ "comment": comment })).await;
+        assert!(!err && d["thread_deleted"] == false, "{d}");
+        let (err, _) = call(&request, t, "review", serde_json::json!({ "build": 1, "action": "approve", "comment": "nope" })).await;
+        assert!(err, "a comment goes with reject");
+    })
+    .await;
+}

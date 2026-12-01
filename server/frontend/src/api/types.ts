@@ -323,6 +323,13 @@ export type MovedLine = { text: string; from_page: number; to_page: number }
 export type SnapshotData = {
   /** False for read-only members and visitors to a public project (the demo). */
   can_review?: boolean
+  /** Comment threads on this snapshot of the build's branch, resolved ones too. */
+  threads?: Thread[]
+  build_number?: number
+  /** The newest earlier build of this snapshot on the branch, for "Compared with: Previous build". */
+  previous?: { build: number; snapshot: string } | null
+  /** What the old side is: the baseline (what review uses), or the previous build's new image (a view). */
+  against?: 'baseline' | 'previous'
   snapshot: {
     id: string
     name: string
@@ -375,3 +382,29 @@ export type ChangesetSuite = {
 }
 
 export type Changeset = { suites: ChangesetSuite[] }
+
+/** Where a thread is pinned, as fractions of the image. */
+export type Anchor = { kind: 'image' } | { kind: 'point'; x: number; y: number } | { kind: 'box'; x: number; y: number; w: number; h: number }
+
+export type ThreadComment = {
+  id: string
+  author: { kind: 'person' | 'agent'; name: string | null; agent: string | null }
+  body: string
+  created_at: string
+  updated_at: string
+}
+
+export type Thread = {
+  id: string
+  snapshot: string
+  platform: string
+  page: number | null
+  side: 'base' | 'head'
+  anchor: Anchor
+  started_in_build: number | null
+  /** The snapshot's id in the build the thread was drawn on, to link there. */
+  started_in_snapshot: string | null
+  resolved: boolean
+  resolved_at: string | null
+  comments: ThreadComment[]
+}

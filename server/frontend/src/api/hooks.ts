@@ -2,6 +2,8 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { ApiError, del, get, patch, post, request } from './client'
 import type {
   Token,
+  Anchor,
+  Thread,
   Changeset,
   Member,
   Role,
@@ -103,10 +105,11 @@ export function usePrChangeset(org: string, project: string, n: number) {
 }
 
 /** A snapshot's comparison. `full` asks for text diffs with every line, not just the lines around each change. */
-export function useSnapshot(org: string, project: string, n: number, id: string, full = false) {
+export function useSnapshot(org: string, project: string, n: number, id: string, full = false, previous = false) {
+  const params = [full && 'context=all', previous && 'against=previous'].filter(Boolean).join('&')
   return useQuery({
-    queryKey: full ? [...keys.snapshot(org, project, n, id), 'full'] : keys.snapshot(org, project, n, id),
-    queryFn: () => get<SnapshotData>(`${buildPath(org, project, n)}/snapshots/${enc(id)}${full ? '?context=all' : ''}`),
+    queryKey: [...keys.snapshot(org, project, n, id), full ? 'full' : 'folded', previous ? 'previous' : 'baseline'],
+    queryFn: () => get<SnapshotData>(`${buildPath(org, project, n)}/snapshots/${enc(id)}${params ? `?${params}` : ''}`),
     // Switching between folded and full keeps the folded diff on screen until the full one arrives.
     placeholderData: (previous, query) => (query?.queryKey[4] === id ? previous : undefined),
     staleTime: 5 * 60_000,
@@ -235,6 +238,27 @@ export function useReview(org: string, project: string, n: number) {
   return useBuildAction(org, project, n, (v: { action: 'approve' | 'reject'; snapshot_ids?: string[] }) =>
     post<BuildSummary>(`${buildPath(org, project, n)}/review`, v),
   )
+}
+
+/** Comments on a snapshot: start a thread or reply, resolve, delete. Each refreshes the snapshot. */
+export function useComments(org: string, project: string, n: number, snapshotId: string) {
+  const qc = useQueryClient()
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.snapshot(org, project, n, snapshotId) })
+  const send = useMutation({
+    mutationFn: (v: { thread?: string; page?: number | null; side?: 'base' | 'head'; anchor?: Anchor; body: string }) =>
+      post<{ threads: Thread[] }>(`${buildPath(org, project, n)}/snapshots/${enc(snapshotId)}/comments`, v),
+    onSuccess: refresh,
+  })
+  const resolve = useMutation({
+    mutationFn: (v: { thread: string; resolved: boolean }) =>
+      post(`${projectPath(org, project)}/threads/${enc(v.thread)}/resolve`, { resolved: v.resolved }),
+    onSuccess: refresh,
+  })
+  const remove = useMutation({
+    mutationFn: (id: string) => del(`${projectPath(org, project)}/comments/${enc(id)}`),
+    onSuccess: refresh,
+  })
+  return { send, resolve, remove }
 }
 
 export function usePageAction(org: string, project: string, n: number) {

@@ -4,6 +4,8 @@
 //
 // - A brand-new account opening `/` lands on its organization, with "How did you hear" and the setup checklist.
 // - Sign out goes straight to the signed-out home page, with no refresh (it used to leave the page on screen).
+// - A snapshot's images render at a usable size (taller than 100 px at 1440), so a layer over them (pins, regions) never
+//   collapses them.
 // - No captured page scrolls sideways on a 390 px phone: a long line (a code block, a URL) has to scroll or wrap inside
 //   its own box, not widen the page.
 import { chromium } from 'playwright'
@@ -38,6 +40,23 @@ try {
     await page.getByText(/sign in/i).first().waitFor({ timeout: 5000 })
     if ((await page.locator('summary[aria-label="Account"]').count()) > 0) throw new Error('the account menu is still there')
     console.log('sign out: the sign-in page shows')
+    await ctx.close()
+  }
+  {
+    const ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 1440, height: 900 } })
+    const res = await ctx.request.post('/auth/dev-login', { data: { email: EMAIL } })
+    if (!res.ok()) throw new Error(`dev-login: HTTP ${res.status()}`)
+    const build = await (await ctx.request.get('/api/ui/orgs/acme/projects/web/builds/3')).json()
+    const row = build.snapshots.find((s) => s.name === 'dashboard/1440-light')
+    if (!row) throw new Error('no dashboard/1440-light in acme/web build 3')
+    const page = await ctx.newPage()
+    await page.goto(`/acme/web/builds/3/snapshots/${row.id}`, { waitUntil: 'networkidle' })
+    await page.locator('.shot img').first().waitFor()
+    const heights = await page.evaluate(() =>
+      [...document.querySelectorAll('.shot img')].map((i) => Math.round(i.getBoundingClientRect().height)),
+    )
+    if (!heights.length || heights.some((h) => h <= 100)) throw new Error(`snapshot images render too small: ${heights.join(', ')} px tall`)
+    console.log(`snapshot images: ${heights.join(', ')} px tall`)
     await ctx.close()
   }
   {

@@ -653,6 +653,8 @@ async fn reviews_of(ctx: &AppContext, build_id: i64) -> Result<Vec<serde_json::V
 struct SnapshotQuery {
     /// Unchanged lines around each change in text diffs: a number, or `all` for the whole text.
     context: Option<String>,
+    /// `previous`: compare the new side with the previous build of the branch instead of the baseline (a view only).
+    against: Option<String>,
 }
 
 #[debug_handler]
@@ -675,8 +677,25 @@ async fn show_snapshot(
         Some(n) => n.parse().unwrap_or(snapshots::DEFAULT_CONTEXT).min(1000),
         None => snapshots::DEFAULT_CONTEXT,
     };
-    let detail = snapshot.review_detail(&ctx.db, &store, context).await?;
+    // "Compared with: Previous build": the newest earlier build of this snapshot on the branch. Review, the check and
+    // credits always use the baseline; this only changes what's shown.
+    let previous = snapshot.previous_on_branch(&ctx.db, &build).await?;
+    let against = match (q.against.as_deref(), &previous) {
+        (Some("previous"), Some((b, s))) => Some((b, s)),
+        _ => None,
+    };
+    let detail = match against {
+        Some((_, earlier)) => {
+            let options = build.settings(&project).diff_options(&snapshot);
+            snapshot.review_detail_against(&ctx.db, &store, earlier, options, context).await?
+        }
+        None => snapshot.review_detail(&ctx.db, &store, context).await?,
+    };
+    let previous_json = previous.as_ref().map(|(b, s)| serde_json::json!({ "build": b.number, "snapshot": s.pid }));
     format::json(serde_json::json!({
+        "build_number": build.number,
+        "previous": previous_json,
+        "against": if against.is_some() { "previous" } else { "baseline" },
         "can_review": role.can_review(),
         "snapshot": {
             "id": snapshot.pid, "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind,
@@ -688,6 +707,8 @@ async fn show_snapshot(
         "pages": detail.pages,
         "moved_lines": detail.moved,
         "text": detail.text,
+        // Comment threads on this snapshot of the build's branch, resolved ones too (the page shows them folded).
+        "threads": crate::models::comments::list(&ctx.db, project.id, &build.branch, Some((&snapshot.name, &snapshot.platform)), true).await?,
     }))
 }
 
@@ -916,6 +937,110 @@ async fn pr_changeset(
     format::json(crate::models::changeset::json(&suites))
 }
 
+#[derive(Deserialize)]
+struct CommentParams {
+    /// Reply in this thread; otherwise start one on the snapshot.
+    thread: Option<Uuid>,
+    page: Option<i32>,
+    side: Option<String>,
+    anchor: Option<crate::models::comments::Anchor>,
+    body: String,
+}
+
+/// A person's comment from the web app: a new thread on a snapshot, or a reply.
+#[debug_handler]
+async fn post_comment(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path((org, project, number, pid)): Path<(String, String, i32, Uuid)>,
+    Json(p): Json<CommentParams>,
+) -> Result<Response> {
+    use crate::models::comments;
+    let (_, project, _) = member_project(&ctx, user.id, &org, &project).await?;
+    let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
+    let snapshot = snapshots::Model::find_by_pid(&ctx.db, pid).await.map_err(|_| Error::NotFound)?;
+    if snapshot.build_id != build.id {
+        return not_found();
+    }
+    let author = comments::Author { user_id: Some(user.id), agent: None };
+    match p.thread {
+        Some(thread) => {
+            let t = comments::thread(&ctx.db, project.id, thread).await.map_err(|_| Error::NotFound)?;
+            comments::reply(&ctx.db, t, &author, &p.body).await.map_err(model_error)?;
+        }
+        None => {
+            let place = comments::Place {
+                page: p.page,
+                side: p.side.unwrap_or_else(|| "head".into()),
+                anchor: p.anchor.unwrap_or(comments::Anchor::Image),
+            };
+            comments::start(&ctx.db, &build, &snapshot, &place, &author, &p.body).await.map_err(model_error)?;
+        }
+    }
+    format::json(serde_json::json!({
+        "threads": comments::list(&ctx.db, project.id, &build.branch, Some((&snapshot.name, &snapshot.platform)), true).await?,
+    }))
+}
+
+#[derive(Deserialize)]
+struct EditCommentParams {
+    body: String,
+}
+
+/// Edit your own comment.
+#[debug_handler]
+async fn edit_comment(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path((org, project, id)): Path<(String, String, Uuid)>,
+    Json(p): Json<EditCommentParams>,
+) -> Result<Response> {
+    use crate::models::comments;
+    let (_, project, _) = member_project(&ctx, user.id, &org, &project).await?;
+    let (c, _) = comments::comment(&ctx.db, project.id, id).await.map_err(|_| Error::NotFound)?;
+    let c = comments::edit(&ctx.db, c, &comments::Author { user_id: Some(user.id), agent: None }, &p.body)
+        .await
+        .map_err(model_error)?;
+    format::json(serde_json::json!({ "id": c.pid, "body": c.body }))
+}
+
+/// Delete your own comment (admins: anyone's).
+#[debug_handler]
+async fn delete_comment(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path((org, project, id)): Path<(String, String, Uuid)>,
+) -> Result<Response> {
+    use crate::models::comments;
+    let (_, project, role) = member_project(&ctx, user.id, &org, &project).await?;
+    let (c, _) = comments::comment(&ctx.db, project.id, id).await.map_err(|_| Error::NotFound)?;
+    let gone = comments::delete(&ctx.db, c, &comments::Author { user_id: Some(user.id), agent: None }, role.is_admin())
+        .await
+        .map_err(model_error)?;
+    format::json(serde_json::json!({ "thread_deleted": gone }))
+}
+
+#[derive(Deserialize)]
+struct ResolveParams {
+    resolved: bool,
+}
+
+/// Resolve a thread, or reopen it (members; read-only members can't).
+#[debug_handler]
+async fn resolve_thread(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path((org, project, id)): Path<(String, String, Uuid)>,
+    Json(p): Json<ResolveParams>,
+) -> Result<Response> {
+    use crate::models::comments;
+    let (_, project, role) = member_project(&ctx, user.id, &org, &project).await?;
+    need(role, Role::Member, "resolve comment threads")?;
+    let t = comments::thread(&ctx.db, project.id, id).await.map_err(|_| Error::NotFound)?;
+    let t = comments::resolve(&ctx.db, t, p.resolved, Some(user.id)).await?;
+    format::json(serde_json::json!({ "id": t.pid, "resolved": t.resolved_at.is_some() }))
+}
+
 #[debug_handler]
 async fn org_exists(State(ctx): State<AppContext>, Path(slug): Path<String>) -> Result<Response> {
     let exists = org_entity::Entity::find().filter(org_entity::Column::Slug.eq(slug)).one(&ctx.db).await?.is_some();
@@ -952,6 +1077,10 @@ pub fn routes() -> Routes {
         .add("/orgs/{org}/projects/{project}/pulls/{number}", get(pr_changeset))
         .add("/orgs/{org}/projects/{project}/builds/{number}/review", post(review))
         .add("/orgs/{org}/projects/{project}/builds/{number}/snapshots/{pid}", get(show_snapshot))
+        .add("/orgs/{org}/projects/{project}/builds/{number}/snapshots/{pid}/comments", post(post_comment))
+        .add("/orgs/{org}/projects/{project}/comments/{id}", patch(edit_comment))
+        .add("/orgs/{org}/projects/{project}/comments/{id}", delete(delete_comment))
+        .add("/orgs/{org}/projects/{project}/threads/{id}/resolve", post(resolve_thread))
         .add(
             "/orgs/{org}/projects/{project}/builds/{number}/snapshots/{pid}/pages/{position}/{action}",
             post(page_action),

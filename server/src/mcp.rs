@@ -245,6 +245,10 @@ pub struct SnapshotArgs {
     /// `changed` crops each image to the changed regions with a margin, for a close look at a small change on a tall
     /// page.
     pub crop: Option<String>,
+    /// What the new side is compared with: `baseline` (the default, what review uses), `previous` (the newest earlier
+    /// build of this snapshot on the branch: did a fix answer a comment there?), or an earlier build's number on the
+    /// branch. Only `baseline` decides the review; the others are a view.
+    pub against: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -296,6 +300,68 @@ pub struct ReviewArgs {
     pub action: String,
     /// Snapshot names to review; all changed snapshots when left out.
     pub snapshots: Option<Vec<String>>,
+    /// With `reject`: why, as a comment thread on each rejected snapshot (Markdown), so the next person or agent sees
+    /// what's wrong. Approving a snapshot with an open thread is refused until the thread is resolved.
+    pub comment: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ListCommentsArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    /// A build: its branch's threads are listed (threads follow the branch).
+    pub build: BuildRef,
+    /// Only this snapshot's threads (its name, or its id from `get_build`).
+    pub snapshot: Option<String>,
+    #[serde(default)]
+    pub platform: String,
+    /// Also resolved threads. Default: open ones only.
+    #[serde(default)]
+    pub include_resolved: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PostCommentArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    /// The build being looked at.
+    pub build: BuildRef,
+    /// To reply: the thread's id. Leave out to start a thread.
+    pub thread: Option<String>,
+    /// To start a thread: the snapshot's name (or its id from `get_build`).
+    pub snapshot: Option<String>,
+    #[serde(default)]
+    pub platform: String,
+    /// The page's position (from `get_snapshot`); leave out for the whole snapshot.
+    pub page: Option<i32>,
+    /// `head` (the new image, the default) or `base`.
+    pub side: Option<String>,
+    /// Where on the image: `{"kind": "image"}` (the default), `{"kind": "point", "x": 410, "y": 96}` or
+    /// `{"kind": "box", "x": 120, "y": 80, "w": 300, "h": 140}`, in pixels of that side's image from its top left:
+    /// the same units as `regions` in `get_snapshot`, so a region can be pinned as it is.
+    pub anchor: Option<crate::models::comments::Anchor>,
+    /// Markdown.
+    pub body: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CommentIdArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    /// The comment's id.
+    pub comment: String,
+    /// The new text (Markdown), for `update_comment`.
+    pub body: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ResolveArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    /// The thread's id.
+    pub thread: String,
+    /// `false` reopens it. Default `true`.
+    pub resolved: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -645,6 +711,37 @@ impl VisualCi {
         builds::Via { client, agent: header.or(peer).filter(|a| !a.is_empty()) }
     }
 
+    /// Who's commenting: an agent (an MCP call), acting for its person or project token.
+    async fn author(&self, rc: &RequestContext<RoleServer>) -> crate::models::comments::Author {
+        let via = self.via(rc).await;
+        crate::models::comments::Author {
+            user_id: Self::user_id(rc),
+            agent: Some(via.agent.or(via.client).unwrap_or_else(|| "an agent".to_string())),
+        }
+    }
+
+    /// The build's snapshot named by name or id (with a platform when the name is on several).
+    async fn snapshot_of(
+        &self,
+        build: &builds::Model,
+        key: &str,
+        platform: &str,
+    ) -> Result<Result<snapshots::Model, String>, ErrorData> {
+        Ok(self.find_snapshot(build, key, platform).await)
+    }
+
+    /// Each project's branches with open comment threads: `[{project, branch, open}]`.
+    async fn open_threads(&self, projects: &[projects::Model]) -> Result<Vec<serde_json::Value>, ErrorData> {
+        let mut out = Vec::new();
+        for p in projects {
+            let org = self.org_slug(p).await?;
+            for (branch, open) in crate::models::comments::open_by_branch(&self.ctx.db, p.id).await.map_err(internal)? {
+                out.push(json!({ "project": format!("{org}/{}", p.slug), "branch": branch, "open": open }));
+            }
+        }
+        Ok(out)
+    }
+
     fn user_id(rc: &RequestContext<RoleServer>) -> Option<i64> {
         match principal_of(rc) {
             Some(Principal::User(u) | Principal::Staff(u)) => Some(u.id),
@@ -857,6 +954,11 @@ impl VisualCi {
                     "kind": "user", "name": u.name, "email": u.email, "identities": identities::json(&ids), "organizations": orgs,
                     "waiting_for_review": waiting,
                 });
+                let threads = self.open_threads(&reachable).await?;
+                if !threads.is_empty() {
+                    // Branches where someone asked something: an open thread blocks approving its snapshot.
+                    out["open_comment_threads"] = json!(threads);
+                }
                 // Nothing sent yet: point at the public demo, so the first look is a real review.
                 if let Some(demo) = self.demo_if_new(&reachable).await? {
                     out["demo"] = demo;
@@ -866,8 +968,10 @@ impl VisualCi {
             Some(Principal::Project(p)) => {
                 let org = self.org_slug(&p).await?;
                 let waiting = self.waiting_for_review(std::slice::from_ref(&p)).await?;
+                let threads = self.open_threads(std::slice::from_ref(&p)).await?;
                 Ok(CallToolResult::structured(json!({
                     "kind": "project", "project": format!("{org}/{}", p.slug), "waiting_for_review": waiting,
+                    "open_comment_threads": threads,
                 })))
             }
             Some(Principal::Staff(u)) => {
@@ -1338,6 +1442,13 @@ impl VisualCi {
             out["next_offset"] = json!((offset + limit < total).then_some(offset + limit));
         }
         out["snapshots"] = json!(items);
+        // Open comment threads on this build's branch: each blocks approving its snapshot until it's resolved.
+        let threads = crate::models::comments::list(&self.ctx.db, project.id, &build.branch, None, false)
+            .await
+            .map_err(internal)?;
+        if !threads.is_empty() {
+            out["open_comment_threads"] = json!(threads);
+        }
         Ok(CallToolResult::structured(out))
     }
 
@@ -1412,7 +1523,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied).",
+        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied). Also the snapshot's open comment threads, each with the build it was drawn on. `against: \"previous\"` compares with the branch's previous build instead of the baseline, to check a fix against a comment left there.",
         annotations(title = "Get snapshot", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_snapshot(
@@ -1433,8 +1544,52 @@ impl VisualCi {
             Err(e) => return Ok(tool_error(e)),
         };
         let store = BlobStore::from_context(&self.ctx).map_err(internal)?;
-        let detail =
-            snapshot.review_detail(&self.ctx.db, &store, snapshots::DEFAULT_CONTEXT).await.map_err(internal)?;
+        let db = &self.ctx.db;
+        let earlier = match args.against.as_deref().map(str::trim) {
+            None | Some("" | "baseline") => None,
+            Some(other) => {
+                let number = match other {
+                    "previous" => None,
+                    n => match n.trim_start_matches('#').parse::<i32>() {
+                        Ok(n) => Some(n),
+                        Err(_) => return Ok(tool_error("against is baseline, previous, or an earlier build's number")),
+                    },
+                };
+                match snapshot.earlier(db, &build, number).await.map_err(internal)? {
+                    Some(found) => Some(found),
+                    None => {
+                        return Ok(tool_error(format!(
+                            "{} has no {} on branch {} to compare with",
+                            snapshot.name,
+                            number.map_or("earlier build".to_string(), |n| format!("build #{n} before this one")),
+                            build.branch
+                        )));
+                    }
+                }
+            }
+        };
+        let detail = match &earlier {
+            Some((_, e)) => {
+                let options = build.settings(&project).diff_options(&snapshot);
+                snapshot.review_detail_against(db, &store, e, options, snapshots::DEFAULT_CONTEXT).await
+            }
+            None => snapshot.review_detail(db, &store, snapshots::DEFAULT_CONTEXT).await,
+        }
+        .map_err(internal)?;
+        let compared_with = match &earlier {
+            Some((b, _)) => json!({ "build": b.number, "note": "a view: review still compares with the baseline" }),
+            None => json!("baseline"),
+        };
+        // Open threads on this snapshot of the branch, with the build each was drawn on.
+        let open_threads = crate::models::comments::list(
+            db,
+            project.id,
+            &build.branch,
+            Some((&snapshot.name, &snapshot.platform)),
+            false,
+        )
+        .await
+        .map_err(internal)?;
         let org = self.org_slug(&project).await?;
         let url = format!(
             "{}/{org}/{}/builds/{}/snapshots/{}",
@@ -1448,7 +1603,8 @@ impl VisualCi {
             let header = json!({
                 "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind, "format": text.format,
                 "state": snapshot.state, "review": snapshot.review, "error": snapshot.error, "build": build.number,
-                "meta": snapshot.meta, "url": url, "note": text.note,
+                "meta": snapshot.meta, "url": url, "note": text.note, "compared_with": compared_with,
+                "open_comment_threads": open_threads,
                 "base_lines": text.base_lines, "head_lines": text.head_lines,
                 "json_changes": (text.format == "json").then(|| text.json_changes.iter().map(visualci_core::snapshot_text::PathChange::line).collect::<Vec<_>>()),
                 "json_changes_truncated": text.json_changes_truncated,
@@ -1510,6 +1666,8 @@ impl VisualCi {
             "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind, "state": snapshot.state,
             "review": snapshot.review, "error": snapshot.error, "build": build.number, "meta": snapshot.meta,
             "url": url,
+            "compared_with": compared_with,
+            "open_comment_threads": open_threads,
             "pages": summary,
             "moved_lines": moved.iter().map(|m| json!({ "text": m.text, "from_page": m.from_page + 1, "to_page": m.to_page + 1 })).collect::<Vec<_>>(),
         });
@@ -1654,10 +1812,31 @@ impl VisualCi {
             ),
             None => None,
         };
+        if args.comment.is_some() && args.action != "reject" {
+            return Ok(tool_error("a comment goes with `reject`; to comment otherwise, use post_comment"));
+        }
         // A review with a project token is recorded without a user.
         let via = self.via(&rc).await;
-        match build.review(&self.ctx.db, Self::user_id(&rc), &via, &args.action, ids).await {
-            Ok(build) => {
+        let rejected_ids = ids.clone();
+        match build.clone().review(&self.ctx.db, Self::user_id(&rc), &via, &args.action, ids).await {
+            Ok(reviewed) => {
+                if let Some(body) = &args.comment {
+                    let author = self.author(&rc).await;
+                    let place = crate::models::comments::Place {
+                        page: None,
+                        side: "head".into(),
+                        anchor: crate::models::comments::Anchor::Image,
+                    };
+                    for s in snapshots::Model::for_build(&self.ctx.db, build.id).await.map_err(internal)? {
+                        let named = rejected_ids.as_ref().is_none_or(|ids| ids.contains(&s.id));
+                        if named && s.is_change() {
+                            crate::models::comments::start(&self.ctx.db, &build, &s, &place, &author, body)
+                                .await
+                                .map_err(internal)?;
+                        }
+                    }
+                }
+                let build = reviewed;
                 self.check_later(&build).await?;
                 let superseded = build.supersede_older(&self.ctx.db).await.map_err(internal)?;
                 for id in &superseded {
@@ -1670,6 +1849,171 @@ impl VisualCi {
                 }
                 Ok(CallToolResult::structured(out))
             }
+            Err(e) => Ok(tool_error(e.to_string())),
+        }
+    }
+
+    #[tool(
+        description = "Comment threads on a build's branch: each with the build it was drawn on (`started_in_build`; its pin is on that build's image, and an open one still blocks approving the snapshot in newer builds), its snapshot, page, side (base or head), anchor (point, box or the whole image, in that image's pixels), whether it's resolved, and its comments with their authors (a person, or an agent and its name). Open threads only unless `include_resolved`. An open thread blocks approving its snapshot.",
+        annotations(title = "List comments", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn list_comments(
+        &self,
+        Parameters(args): Parameters<ListCommentsArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let Some(build) = self.find_build(&project, &args.build).await else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let snapshot = match &args.snapshot {
+            Some(key) => match self.snapshot_of(&build, key, &args.platform).await? {
+                Ok(s) => Some(s),
+                Err(e) => return Ok(tool_error(e)),
+            },
+            None => None,
+        };
+        let threads = crate::models::comments::list(
+            &self.ctx.db,
+            project.id,
+            &build.branch,
+            snapshot.as_ref().map(|s| (s.name.as_str(), s.platform.as_str())),
+            args.include_resolved,
+        )
+        .await
+        .map_err(internal)?;
+        Ok(CallToolResult::structured(json!({ "branch": build.branch, "threads": threads })))
+    }
+
+    #[tool(
+        description = "Comment on a snapshot: start a thread pinned to a point or a box (in that image's pixels, like get_snapshot's regions) or the whole image of a page's head (new) or base (old) side, or reply in a thread (`thread`). Markdown. Use it to ask about a change you can't judge, or to say why you rejected one; a person's open thread on a snapshot stops `review` from approving it until someone resolves the thread. Replying reopens a resolved thread.",
+        annotations(title = "Post comment", read_only_hint = false, destructive_hint = false, open_world_hint = false)
+    )]
+    async fn post_comment(
+        &self,
+        Parameters(args): Parameters<PostCommentArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let Some(build) = self.find_build(&project, &args.build).await else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let author = self.author(&rc).await;
+        let db = &self.ctx.db;
+        if let Some(thread) = &args.thread {
+            let Ok(pid) = uuid::Uuid::parse_str(thread) else { return Ok(tool_error("thread is the thread's id")) };
+            let Ok(t) = crate::models::comments::thread(db, project.id, pid).await else {
+                return Ok(tool_error(format!("no thread {thread} in this project")));
+            };
+            return match crate::models::comments::reply(db, t, &author, &args.body).await {
+                Ok(c) => Ok(CallToolResult::structured(json!({ "comment": c.pid, "thread": pid }))),
+                Err(e) => Ok(tool_error(e.to_string())),
+            };
+        }
+        let Some(key) = &args.snapshot else {
+            return Ok(tool_error("name the snapshot to start a thread on, or the `thread` to reply in"));
+        };
+        let snapshot = match self.snapshot_of(&build, key, &args.platform).await? {
+            Ok(s) => s,
+            Err(e) => return Ok(tool_error(e)),
+        };
+        let place = crate::models::comments::Place {
+            page: args.page,
+            side: args.side.unwrap_or_else(|| "head".into()),
+            anchor: args.anchor.unwrap_or(crate::models::comments::Anchor::Image),
+        };
+        match crate::models::comments::start(db, &build, &snapshot, &place, &author, &args.body).await {
+            Ok(t) => Ok(CallToolResult::structured(
+                json!({ "thread": t.pid, "snapshot": t.snapshot_name, "branch": t.branch }),
+            )),
+            Err(e) => Ok(tool_error(e.to_string())),
+        }
+    }
+
+    #[tool(
+        description = "Edit one of your own comments (`body`, Markdown).",
+        annotations(
+            title = "Update comment",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_comment(
+        &self,
+        Parameters(args): Parameters<CommentIdArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let Some(body) = &args.body else { return Ok(tool_error("give the new `body`")) };
+        let Ok(pid) = uuid::Uuid::parse_str(&args.comment) else {
+            return Ok(tool_error("comment is the comment's id"));
+        };
+        let Ok((c, _)) = crate::models::comments::comment(&self.ctx.db, project.id, pid).await else {
+            return Ok(tool_error(format!("no comment {} in this project", args.comment)));
+        };
+        let author = self.author(&rc).await;
+        match crate::models::comments::edit(&self.ctx.db, c, &author, body).await {
+            Ok(c) => Ok(CallToolResult::structured(json!({ "comment": c.pid, "body": c.body }))),
+            Err(e) => Ok(tool_error(e.to_string())),
+        }
+    }
+
+    #[tool(
+        description = "Resolve a comment thread once its question is answered (or reopen it with `resolved: false`). Resolving the open threads on a snapshot lets `review` approve it.",
+        annotations(
+            title = "Resolve comment",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn resolve_comment(
+        &self,
+        Parameters(args): Parameters<ResolveArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        if let Err(e) = self.need_role(&rc, &project, Role::Member, "resolve comment threads").await? {
+            return Ok(tool_error(e));
+        }
+        let Ok(pid) = uuid::Uuid::parse_str(&args.thread) else { return Ok(tool_error("thread is the thread's id")) };
+        let Ok(t) = crate::models::comments::thread(&self.ctx.db, project.id, pid).await else {
+            return Ok(tool_error(format!("no thread {} in this project", args.thread)));
+        };
+        let resolved = args.resolved.unwrap_or(true);
+        let t =
+            crate::models::comments::resolve(&self.ctx.db, t, resolved, Self::user_id(&rc)).await.map_err(internal)?;
+        Ok(CallToolResult::structured(json!({ "thread": t.pid, "resolved": t.resolved_at.is_some() })))
+    }
+
+    #[tool(
+        description = "Delete a comment (your own; an organization admin can delete anyone's). A thread left with no comments goes too.",
+        annotations(
+            title = "Delete comment",
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn delete_comment(
+        &self,
+        Parameters(args): Parameters<CommentIdArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let Ok(pid) = uuid::Uuid::parse_str(&args.comment) else {
+            return Ok(tool_error("comment is the comment's id"));
+        };
+        let Ok((c, _)) = crate::models::comments::comment(&self.ctx.db, project.id, pid).await else {
+            return Ok(tool_error(format!("no comment {} in this project", args.comment)));
+        };
+        let admin = self.role_in(&rc, &project).await?.is_some_and(Role::is_admin);
+        let author = self.author(&rc).await;
+        match crate::models::comments::delete(&self.ctx.db, c, &author, admin).await {
+            Ok(thread_gone) => Ok(CallToolResult::structured(json!({ "deleted": pid, "thread_deleted": thread_gone }))),
             Err(e) => Ok(tool_error(e.to_string())),
         }
     }

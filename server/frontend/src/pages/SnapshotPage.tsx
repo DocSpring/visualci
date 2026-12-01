@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import {
   ArrowLeftIcon,
@@ -12,6 +12,7 @@ import {
 import { useBuild, usePageAction, useReview, useSnapshot } from '../api/hooks'
 import type { AppliedIgnoreRule, BuildDetail, MovedLine, PageRow, SnapshotData, SnapshotRow, SnapshotState, TextLine } from '../api/types'
 import { errorMessage } from '../api/client'
+import { CommentButton, CommentsProvider, PageThreads, Pins } from '../components/Comments'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
 import { Button, Help, Kbd, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
@@ -48,14 +49,30 @@ export function SnapshotPage() {
   const { org, project, number, id } = route.useParams()
   const navigate = useNavigate()
   const [fullText, setFullText] = useState(false)
-  const q = useSnapshot(org, project, number, id, fullText)
+  const search = route.useSearch()
+  const wantPrevious = search.against === 'previous'
+  const q = useSnapshot(org, project, number, id, fullText, wantPrevious)
+  // "Compared with: Previous build" changes only what's shown: review, the check and credits use the baseline.
+  const setAgainst = useCallback(
+    (previous: boolean, thread?: string) =>
+      navigate({
+        to: '.',
+        search: (s: Record<string, unknown>) => ({
+          ...s,
+          against: previous ? ('previous' as const) : undefined,
+          thread: thread ?? (s.thread as string | undefined),
+        }),
+        replace: true,
+      }),
+    [navigate],
+  )
   const buildQ = useBuild(org, project, number)
   const review = useReview(org, project, number)
   const pageAction = usePageAction(org, project, number)
   const onExpired = useExpiredRefetch(q.refetch)
 
   const [mode, setMode] = usePersistentState<Mode>('vci-view-mode', 'side', MODES)
-  const linkedMode = route.useSearch().mode
+  const linkedMode = search.mode
   useEffect(() => {
     if (linkedMode) setMode(linkedMode)
   }, [linkedMode, setMode])
@@ -191,8 +208,25 @@ export function SnapshotPage() {
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const { snapshot, moved_lines } = q.data
   const changedPages = pages.filter((p) => p.op !== 'unchanged').length
+  const previous = q.data.previous ?? null
+  const comparedPrevious = q.data.against === 'previous' && previous
+  const switching = q.isPlaceholderData || (wantPrevious !== (q.data.against === 'previous') && !!previous && q.isFetching)
 
   return (
+    <CommentsProvider
+      org={org}
+      project={project}
+      build={number}
+      snapshotId={id}
+      threads={q.data.threads ?? []}
+      compared={comparedPrevious ? { kind: 'previous', build: previous.build } : { kind: 'baseline' }}
+      previousBuild={previous?.build ?? null}
+      showPrevious={(thread) => setAgainst(true, thread)}
+      initialThread={search.thread}
+      canComment={q.data.can_review !== false}
+      canResolve={q.data.can_review !== false}
+    >
+    <OldSide.Provider value={comparedPrevious ? `Build #${previous.build}` : 'Base'}>
     <div className="review">
       <div className="review-bar">
         <div className="review-bar-id">
@@ -214,6 +248,36 @@ export function SnapshotPage() {
               {!isText && pages.length > 0 && (
                 <span className="muted">
                   {changedPages > 0 ? `${changedPages} of ${plural(pages.length, 'page')} differ` : plural(pages.length, 'page')}
+                </span>
+              )}
+              {previous && (
+                <span className="compared-with">
+                  <span className="muted" id="compared-with">
+                    Compared with
+                  </span>
+                  <span className="seg seg-sm" role="radiogroup" aria-labelledby="compared-with">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={!wantPrevious}
+                      className="seg-btn"
+                      onClick={() => setAgainst(false)}
+                      title="The approved baseline: what review, the check and credits use"
+                    >
+                      Baseline
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={wantPrevious}
+                      className="seg-btn"
+                      onClick={() => setAgainst(true)}
+                      title={`Build #${previous.build}, the previous build of this snapshot on the branch: to check a fix against a comment there. Review still uses the baseline.`}
+                    >
+                      Previous build <span className="muted mono">#{previous.build}</span>
+                    </button>
+                  </span>
+                  {switching && <span className="muted">Comparing…</span>}
                 </span>
               )}
             </div>
@@ -240,6 +304,7 @@ export function SnapshotPage() {
         )}
 
         <div className="review-bar-end">
+          {!isText && pages.length > 0 && <CommentButton page={pages[Math.max(0, active)]?.position ?? 0} />}
           {!isText && (
             <label className="check check-inline" title="Highlight changed regions (h)">
               <input type="checkbox" checked={regions} onChange={(e) => setRegions(e.target.checked)} />
@@ -349,6 +414,7 @@ export function SnapshotPage() {
             </p>
           )}
           {moved_lines.length > 0 && <MovedLines lines={moved_lines} />}
+          <PageThreads page={null} />
           {pages.length === 0 && !snapshot.error && (
             <div className="empty">
               <h3>Rendering</h3>
@@ -376,6 +442,8 @@ export function SnapshotPage() {
       </div>
       )}
     </div>
+    </OldSide.Provider>
+    </CommentsProvider>
   )
 }
 
@@ -587,6 +655,7 @@ function PageView({ index, page: p, mode, regions, active, collapsedByDefault, s
           {p.text_diff.length > 0 && <TextDiff lines={p.text_diff} />}
         </>
       )}
+      <PageThreads page={p.position} />
     </article>
   )
 }
@@ -625,6 +694,9 @@ function Frame({ label, children, tone }: { label: string; children: ReactNode; 
   )
 }
 
+/** What the old side is called: the baseline ("Base"), or the previous build while comparing with it. */
+const OldSide = createContext('Base')
+
 function Missing({ text }: { text: string }) {
   return <div className="missing">{text}</div>
 }
@@ -644,6 +716,7 @@ function PageImages({
   name: string
   kind: string
 }) {
+  const old = useContext(OldSide)
   if (p.expired) {
     return (
       <div className="frames frames-one">
@@ -658,16 +731,18 @@ function PageImages({
   }
   const base = p.base_url ? (
     <span className="shot">
-      <PresignedImg src={p.base_url} alt={`${name}, base${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
+      <PresignedImg src={p.base_url} draggable={false} alt={`${name}, ${old.toLowerCase()}${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
       <Regions page={p} show={regions} />
+      <Pins page={p.position} side="base" size={p.base_size} />
     </span>
   ) : (
     <Missing text={kind === 'image' ? 'Not in the base build.' : 'No page here in the base build: this page was inserted.'} />
   )
   const head = p.head_url ? (
     <span className="shot">
-      <PresignedImg src={p.head_url} alt={`${name}, head${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
+      <PresignedImg src={p.head_url} draggable={false} alt={`${name}, head${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
       <Regions page={p} show={regions} />
+      <Pins page={p.position} side="head" size={p.head_size} />
     </span>
   ) : (
     <Missing text={kind === 'image' ? 'Not in this build.' : 'No page here in this build: this page was removed.'} />
@@ -706,7 +781,7 @@ function PageImages({
 
   return (
     <div className="frames">
-      <Frame label="Base" tone={p.op === 'removed' ? 'removed' : undefined}>
+      <Frame label={old} tone={p.op === 'removed' ? 'removed' : undefined}>
         {base}
       </Frame>
       <Frame label={p.op === 'inserted' ? 'Head, inserted' : 'Head'} tone={p.op === 'inserted' ? 'added' : 'accent'}>
@@ -717,6 +792,7 @@ function PageImages({
 }
 
 function Slider({ page: p, regions, onExpired, name }: { page: PageRow; regions: boolean; onExpired: () => void; name: string }) {
+  const old = useContext(OldSide)
   const [pos, setPos] = useState(50)
   const [fade, setFade] = useState(false)
   // A resized page or screenshot: both images sit top-left on a canvas the size of the larger one, at one scale, so
@@ -739,7 +815,7 @@ function Slider({ page: p, regions, onExpired, name }: { page: PageRow; regions:
   }
   return (
     <div className="frames frames-one">
-      <Frame label={fade ? 'Base fading to head' : 'Base | head'} tone="accent">
+      <Frame label={fade ? `${old} fading to head` : `${old} | head`} tone="accent">
         <span
           className="shot slider-stage"
           data-resized={resized || undefined}
