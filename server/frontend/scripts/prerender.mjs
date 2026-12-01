@@ -147,7 +147,10 @@ for (const page of standalone) {
   await mkdir(dirname(join(dist, markdown)), { recursive: true })
   await writeFile(join(dist, markdown), copy)
 }
-const comparisons = standalone.filter((p) => p.slug.startsWith('compare/'))
+// The /compare/ index first, then the pages in alphabetical order.
+const comparisons = standalone
+  .filter((p) => p.slug.startsWith('compare/'))
+  .sort((a, b) => (a.slug === 'compare/index' ? -1 : b.slug === 'compare/index' ? 1 : a.slug.localeCompare(b.slug)))
 if (!comparisons.some((p) => p.slug === 'compare/index')) throw new Error('content/pages/compare/index.md is missing')
 console.log(`prerendered ${standalone.length} pages outside the docs (${standalone.map((p) => standalonePath(p.slug)).join(', ')})`)
 
