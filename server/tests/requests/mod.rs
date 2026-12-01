@@ -2,6 +2,7 @@ mod api;
 mod auth;
 mod baselines;
 mod billing;
+mod github_webhooks;
 mod hosts;
 mod json_snapshots;
 mod mcp;

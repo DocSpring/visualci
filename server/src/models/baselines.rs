@@ -244,6 +244,7 @@ pub async fn resolve(
             DbBackend::Postgres,
             "SELECT * FROM baselines WHERE project_id = $1 AND build_name = $2 AND build_id <> $3 AND ( \
                (build_id > $4 AND ((mode = 'ci' AND commit_sha = ANY($5)) OR branch = $6)) \
+               OR (approval = 'merged' AND commit_sha = ANY($5)) \
                OR (environment NOT IN ('', 'ci') AND (branch = $6 OR (branch = $7 AND mode = 'ci'))) \
              ) ORDER BY id",
             [
@@ -259,10 +260,17 @@ pub async fn resolve(
         .all(db)
         .await?;
 
+    // A merged pull request's approvals (`record_merge`) count until the anchor is at or past the merge: then the
+    // anchor carries them, and a later approval must win.
+    let anchor_history: std::collections::HashSet<String> =
+        anchor.as_ref().map(ancestry).unwrap_or_default().into_iter().collect();
+    let merged_and_new = |r: &Model| r.approval == "merged" && !anchor_history.contains(&r.commit_sha);
+    let rows: Vec<Model> = rows.into_iter().filter(|r| r.approval != "merged" || merged_and_new(r)).collect();
+
     // The latest row per (name, platform, environment); rows newer than the anchor or on this branch win over older
     // default-branch ones.
     let mut latest: HashMap<(String, String, String), Model> = HashMap::new();
-    let rank = |r: &Model| (r.build_id > after || r.branch == build.branch, r.id);
+    let rank = |r: &Model| (r.build_id > after || r.branch == build.branch || merged_and_new(r), r.id);
     for row in rows {
         let key = (row.name.clone(), row.platform.clone(), row.environment.clone());
         if latest.get(&key).is_none_or(|existing| rank(existing) < rank(&row)) {
@@ -436,6 +444,37 @@ pub async fn record(
         Entity::insert_many(chunk.to_vec()).exec_without_returning(db).await?;
     }
     Ok(skipped)
+}
+
+/// A pull request was merged: its branch's current CI approvals become the base branch's at the merge commit, so the
+/// base branch's next build compares with what the pull request approved, even when the merge was a squash and the
+/// pull request's commits aren't its ancestors. Safe to call twice for the same merge. Returns how many it recorded.
+///
+/// # Errors
+/// On a database error.
+pub async fn record_merge(
+    db: &impl ConnectionTrait,
+    project_id: i64,
+    head_branch: &str,
+    base_branch: &str,
+    merge_commit: &str,
+) -> ModelResult<u64> {
+    let done = db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO baselines (project_id, build_name, name, platform, environment, branch, commit_sha, build_id, \
+               snapshot_id, approved_by, approval, mode, created_at) \
+             SELECT project_id, build_name, name, platform, environment, $3, $4, build_id, snapshot_id, approved_by, \
+               'merged', 'ci', now() \
+             FROM (SELECT DISTINCT ON (build_name, name, platform, environment) * FROM baselines \
+                   WHERE project_id = $1 AND branch = $2 AND mode = 'ci' \
+                   ORDER BY build_name, name, platform, environment, id DESC) latest \
+             WHERE NOT EXISTS (SELECT 1 FROM baselines m WHERE m.project_id = $1 AND m.approval = 'merged' \
+                               AND m.commit_sha = $4)",
+            [project_id.into(), head_branch.into(), base_branch.into(), merge_commit.into()],
+        ))
+        .await?;
+    Ok(done.rows_affected())
 }
 
 /// Withdraw the baselines a build's approval of these snapshots made: they were rejected after all.

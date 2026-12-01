@@ -119,6 +119,13 @@ settings:
   renderer_token: <%= get_env(name="RENDERER_TOKEN", default="dev-renderer-token") %>
   renderer_version: <%= get_env(name="RENDERER_VERSION", default="dev") %>
   dev_login: true
+  # The GitHub webhook tests sign deliveries with webhook_secret; nothing in the tests calls GitHub.
+  github:
+    app_id: "1"
+    private_key_base64: dGVzdA==
+    client_id: test
+    client_secret: test
+    webhook_secret: github_webhook_test
   # Webhook tests sign events with this secret; nothing in the tests calls Stripe's API.
   stripe:
     secret_key: sk_test_not_used_by_tests

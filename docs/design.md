@@ -178,6 +178,10 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   2. **Approvals since** (`baselines` table, one row per approved change or removal, with build, commit, branch,
      environment and mode): rows newer than the anchor are laid on top, CI approvals on the build's ancestry and any
      approval on its own branch. Approving three of four changes keeps those three. Rejecting withdraws the rows.
+  3. **Merges**: the GitHub App's `pull_request` webhook (`/webhooks/github`) copies a merged pull request's current
+     CI approvals to the base branch at the merge commit (rows with approval `merged`). They count for builds whose
+     history has the merge commit and whose anchor doesn't, so a squash merge doesn't ask for the same approvals
+     again, and a later approval on the base branch wins. Installation events keep projects' installations current.
 - **Trust**: a local approval counts on its own branch only (never through ancestry), so CI on that branch matches a
   laptop's approved PDFs and text, with "approved locally by … on …" on the snapshot. From a working tree with
   uncommitted changes, an approval sets only that environment's screenshots. A local build can't use the `ci`

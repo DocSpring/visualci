@@ -81,6 +81,7 @@ impl Hooks for App {
             .add_route(controllers::session::routes())
             .add_route(controllers::ui::routes())
             .add_route(controllers::billing::routes())
+            .add_route(controllers::github_webhooks::routes())
             .add_route(controllers::status::routes())
     }
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {

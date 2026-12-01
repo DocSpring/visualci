@@ -146,6 +146,9 @@ settings:
     private_key_base64: <%= get_env(name="GITHUB_APP_PRIVATE_KEY_BASE64") %>
     client_id: <%= get_env(name="GITHUB_CLIENT_ID") %>
     client_secret: <%= get_env(name="GITHUB_CLIENT_SECRET") %>
+<% if get_env(name="GITHUB_WEBHOOK_SECRET", default="") != "" %>
+    webhook_secret: <%= get_env(name="GITHUB_WEBHOOK_SECRET") %>
+<% endif %>
 <% endif %>
 <% if get_env(name="STRIPE_SECRET_KEY", default="") != "" %>
   stripe:

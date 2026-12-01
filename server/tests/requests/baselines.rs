@@ -416,3 +416,34 @@ async fn a_base_recorded_on_another_branch_is_not_followed() {
     })
     .await;
 }
+
+#[tokio::test]
+#[serial]
+async fn a_merged_pull_requests_approved_changes_become_mains_baseline_until_main_moves_on() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        w.build("A", "main", &[], "ci", &[("x", File::Image(RED))]).await;
+        // The pull request changes x, and the change is approved there.
+        let f = w.build("F", "feature", &["A"], "ci", &[("x", File::Image(GREEN))]).await;
+        assert_eq!(w.states(&f).await, st(&[("x", "changed")]));
+        w.review(f, "approve", &[]).await;
+
+        // Squash-merged as M: M doesn't descend from F. GitHub's webhook records the merge.
+        let recorded =
+            visualci_server::models::baselines::record_merge(w.db, w.project.id, "feature", "main", "M").await.unwrap();
+        assert_eq!(recorded, 1);
+        let again =
+            visualci_server::models::baselines::record_merge(w.db, w.project.id, "feature", "main", "M").await.unwrap();
+        assert_eq!(again, 0, "a repeated webhook records nothing");
+        let m = w.build("M", "main", &["A"], "ci", &[("x", File::Image(GREEN))]).await;
+        assert_eq!(w.states(&m).await, st(&[("x", "unchanged")]));
+
+        // Main moves on and approves another change: the older merged approval doesn't come back.
+        let m2 = w.build("M2", "main", &["M", "A"], "ci", &[("x", File::Image(BLUE))]).await;
+        assert_eq!(w.states(&m2).await, st(&[("x", "changed")]));
+        w.review(m2, "approve", &[]).await;
+        let m3 = w.build("M3", "main", &["M2", "M", "A"], "ci", &[("x", File::Image(BLUE))]).await;
+        assert_eq!(w.states(&m3).await, st(&[("x", "unchanged")]));
+    })
+    .await;
+}
