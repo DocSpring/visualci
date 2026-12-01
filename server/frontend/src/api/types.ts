@@ -192,6 +192,8 @@ export type ProjectSettings = {
   forge_webhook_at: string | null
   /** Whether the screenshots visualci.yml's `gallery` names are public. */
   gallery_enabled: boolean
+  /** Anyone, signed in or not, can read its builds and diffs. */
+  public: boolean
   default_branch: string
   ci_mode: CiMode
   renderer: Renderer

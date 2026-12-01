@@ -75,8 +75,9 @@ export function useOrg(org: string) {
 
 const live = (state: string | undefined) => state === 'receiving' || state === 'processing'
 
-export function useProject(org: string, project: string) {
+export function useProject(org: string, project: string, options: { enabled?: boolean } = {}) {
   return useQuery({
+    enabled: options.enabled ?? true,
     queryKey: keys.project(org, project),
     queryFn: () => get<ProjectData>(projectPath(org, project)),
     refetchInterval: (q) => (q.state.data?.builds.some((b) => live(b.state)) ? 4000 : false),

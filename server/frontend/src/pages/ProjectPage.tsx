@@ -240,6 +240,7 @@ const toDraft = (s: ProjectSettings): Draft => ({
   threshold: s.threshold,
   ignore_anti_aliasing: s.ignore_anti_aliasing,
   gallery_enabled: s.gallery_enabled,
+  public: s.public,
   rules: s.ignore_rules.map((r) => ({
     snapshots: r.snapshots,
     json_paths: r.json_paths.join('\n'),
@@ -552,6 +553,22 @@ function Settings({
             <strong>
               Ignore anti-aliased pixels <Help>Only with a threshold above 0.</Help>
             </strong>
+          </span>
+        </label>
+      </fieldset>
+
+      <fieldset className="settings-group" disabled={!canEdit}>
+        <legend>
+          Visibility{' '}
+          <Help label="About public projects">
+            Anyone, signed in or not, can see a public project’s builds, diffs and pull requests. Settings, tokens and
+            reviewing stay with your organization, and local builds don’t show who ran them or where.
+          </Help>
+        </legend>
+        <label className="check">
+          <input type="checkbox" checked={draft.public} onChange={(e) => set('public', e.target.checked)} />
+          <span>
+            <strong>Public project</strong>
           </span>
         </label>
       </fieldset>

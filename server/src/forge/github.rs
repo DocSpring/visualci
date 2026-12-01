@@ -279,9 +279,14 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent> {
     Ok(match (kind, action) {
         ("pull_request", "closed") if event["pull_request"]["merged"] == true => {
             let pr = &event["pull_request"];
+            // A fork's branch goes by its head label (`octocat:main`), as the CLI names it, so a fork's `main`
+            // isn't taken for the base repository's.
+            let head_repo = pr["head"]["repo"]["full_name"].as_str();
+            let from_fork = head_repo.is_some() && head_repo != event["repository"]["full_name"].as_str();
+            let head = if from_fork { pr["head"]["label"].as_str() } else { pr["head"]["ref"].as_str() };
             let (Some(repository), Some(head), Some(base), Some(merge)) = (
                 event["repository"]["full_name"].as_str().and_then(Repository::parse),
-                pr["head"]["ref"].as_str(),
+                head,
                 pr["base"]["ref"].as_str(),
                 pr["merge_commit_sha"].as_str(),
             ) else {
@@ -461,5 +466,26 @@ mod tests {
         let event = serde_json::json!({ "action": "added_to_repository", "installation": { "id": 5 } });
         assert_eq!(read_event("team", &event).unwrap(), ForgeEvent::AccessAll { installation: "5".into() });
         assert_eq!(read_event("push", &serde_json::json!({})).unwrap(), ForgeEvent::Ignored);
+    }
+
+    #[test]
+    fn a_merged_fork_pull_request_names_its_branch_by_the_fork() {
+        let merged = |head_repo: &str| {
+            let event = serde_json::json!({
+                "action": "closed",
+                "repository": { "full_name": "acme/web" },
+                "pull_request": {
+                    "merged": true, "merge_commit_sha": "abc",
+                    "head": { "ref": "main", "label": "octocat:main", "repo": { "full_name": head_repo } },
+                    "base": { "ref": "main" },
+                },
+            });
+            match read_event("pull_request", &event).unwrap() {
+                ForgeEvent::Merged { head, .. } => head,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(merged("octocat/web"), "octocat:main");
+        assert_eq!(merged("acme/web"), "main");
     }
 }

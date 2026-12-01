@@ -7,7 +7,9 @@ branding:
 
 inputs:
   token:
-    description: A VisualCI project token (secrets.VISUALCI_TOKEN). Empty on pull requests from forks, which are skipped with a notice.
+    description: >
+      A VisualCI project token (secrets.VISUALCI_TOKEN). Empty on pull requests from forks, which are skipped with a
+      notice; send theirs from a workflow_run workflow instead (visualci.com/docs/ci/github-actions/#pull-requests-from-forks).
     required: false
     default: ""
   upload:
@@ -48,6 +50,16 @@ inputs:
     description: VisualCI's API, for a self-hosted install.
     required: false
     default: ""
+  artifact:
+    description: >
+      In a workflow_run workflow: the name of the artifact the pull request's run saved its snapshots in. The action
+      downloads it from that run and uploads from inside it, so `upload` paths are relative to the artifact.
+    required: false
+    default: ""
+  github-token:
+    description: In a workflow_run workflow, reads the pull request and downloads the artifact (needs actions and pull-requests read).
+    required: false
+    default: ${{ github.token }}
 
 outputs:
   build-id:
@@ -71,6 +83,55 @@ runs:
         else
           echo "skipped=false" >> "$GITHUB_OUTPUT"
         fi
+
+    # In a workflow_run workflow (a fork's pull request, sent with secrets afterwards), the build belongs to the
+    # pull request's commit, not this workflow's. Its branch and number come from GitHub, not from the fork's run:
+    # the number is looked up by the fork's branch and checked against the commit. A fork's branch goes by its
+    # owner (octocat:main), so it's never taken for this repository's default branch. The pull request's commits are
+    # fetched (never checked out or run) so VisualCI finds the baseline it forked from.
+    - id: run
+      if: steps.token.outputs.skipped == 'false' && github.event_name == 'workflow_run'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+        SAME_REPO_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+        EVENT: ${{ github.event.workflow_run.event }}
+      run: |
+        branch="$HEAD_BRANCH"
+        pr="$SAME_REPO_PR"
+        if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+          branch="$HEAD_OWNER:$HEAD_BRANCH"
+          pr=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f "head=$HEAD_OWNER:$HEAD_BRANCH" \
+            --jq "map(select(.head.sha == \"$HEAD_SHA\")) | .[0].number // empty")
+        fi
+        if [ "$EVENT" = pull_request ] && [ -z "$pr" ]; then
+          echo "::warning title=VisualCI::No open pull request has commit $HEAD_SHA any more (it was pushed to or closed); sending the build without one."
+        fi
+        {
+          echo "VISUALCI_COMMIT=$HEAD_SHA"
+          echo "VISUALCI_BRANCH=$branch"
+          echo "VISUALCI_PR=${pr:-false}"
+        } >> "$GITHUB_ENV"
+        if git rev-parse --git-dir >/dev/null 2>&1; then
+          ref="$HEAD_SHA"
+          [ -n "$pr" ] && ref="+refs/pull/$pr/head"
+          git fetch --no-tags --quiet origin "$ref" \
+            || echo "::warning title=VisualCI::Couldn't fetch $HEAD_SHA; VisualCI compares with the default branch's latest approved build."
+        else
+          echo "::warning title=VisualCI::No checkout, so VisualCI compares with the default branch's latest approved build. Add actions/checkout with fetch-depth: 0 before this step."
+        fi
+
+    - if: steps.token.outputs.skipped == 'false' && github.event_name == 'workflow_run' && inputs.artifact != ''
+      uses: actions/download-artifact@v4
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}/visualci-artifact
+        run-id: ${{ github.event.workflow_run.id }}
+        github-token: ${{ inputs.github-token }}
 
     - if: steps.token.outputs.skipped == 'false'
       shell: bash
@@ -111,7 +172,9 @@ runs:
         VISUALCI_BUILD_ID: ${{ steps.build.outputs.id }}
         UPLOAD: ${{ inputs.upload }}
         ALLOW_EMPTY: ${{ inputs.allow-empty }}
+        ARTIFACT_DIR: ${{ inputs.artifact != '' && github.event_name == 'workflow_run' && format('{0}/visualci-artifact', runner.temp) || '' }}
       run: |
+        [ -z "$ARTIFACT_DIR" ] || cd "$ARTIFACT_DIR"
         [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
         extra=()
         [ "$ALLOW_EMPTY" = true ] && extra+=(--allow-empty)

@@ -113,6 +113,9 @@ pub struct Settings {
     pub forge_webhook_at: Option<String>,
     /// Whether the screenshots visualci.yml's `gallery` names are public.
     pub gallery_enabled: bool,
+    /// Whether anyone, signed in or not, can read the project's builds and diffs (open source). Settings, tokens and
+    /// reviewing stay with its members.
+    pub public: bool,
     pub default_branch: String,
     pub ci_mode: String,
     pub renderer: String,
@@ -132,6 +135,7 @@ impl From<&Model> for Settings {
             forge_app_installed: p.forge_installation.is_some(),
             forge_webhook_at: p.forge_webhook_at.map(|d| d.to_rfc3339()),
             gallery_enabled: p.gallery_enabled,
+            public: p.public,
             default_branch: p.default_branch.clone(),
             ci_mode: p.ci_mode.clone(),
             renderer: p.renderer.clone(),
@@ -162,6 +166,9 @@ pub struct SettingsChange {
     pub forge_token: Option<String>,
     /// `false` takes the public gallery down (visualci.yml's `gallery` decides what's in it); `true` puts it back.
     pub gallery_enabled: Option<bool>,
+    /// `true` lets anyone, signed in or not, read the project's builds and diffs (for open source projects);
+    /// settings, tokens and reviewing stay with its members. `false` makes it private again.
+    pub public: Option<bool>,
     /// The branch whose builds become the baseline automatically.
     pub default_branch: Option<String>,
     /// `review` (CI passes, the check waits for review), `strict` (CI fails on unreviewed changes) or `wait`.
@@ -285,6 +292,9 @@ impl Model {
         }
         if let Some(v) = p.gallery_enabled {
             a.gallery_enabled = Set(v);
+        }
+        if let Some(v) = p.public {
+            a.public = Set(v);
         }
         if let Some(v) = p.default_branch {
             a.default_branch = Set(v);

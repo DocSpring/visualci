@@ -18,5 +18,6 @@ mod mcp;
 mod oauth;
 mod onboarding;
 mod prepare_data;
+mod public_projects;
 mod render_metrics;
 mod staff;

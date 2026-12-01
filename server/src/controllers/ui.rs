@@ -65,7 +65,7 @@ async fn viewer_project(
     user: Option<&crate::models::_entities::users::Model>,
     org: &str,
     project: &str,
-) -> Result<(organizations::Model, projects::Model, Role)> {
+) -> Result<Viewer> {
     let org = organizations::Model::find_by_slug(&ctx.db, org).await.map_err(|_| Error::NotFound)?;
     let project = projects::Model::find_by_slugs(&ctx.db, &org.slug, project).await.map_err(|_| Error::NotFound)?;
     let role = match user {
@@ -73,10 +73,18 @@ async fn viewer_project(
         None => None,
     };
     match role {
-        Some(role) => Ok((org, project, role)),
-        None if project.public => Ok((org, project, Role::Read)),
+        Some(role) => Ok(Viewer { project, role, member: true }),
+        None if project.public => Ok(Viewer { project, role: Role::Read, member: false }),
         None => Err(Error::NotFound),
     }
+}
+
+/// Who is looking at a project, from [`viewer_project`]: `member` is false for someone outside the organization
+/// reading a public project, who gets `Role::Read` and never sees tokens, settings or where local builds ran.
+struct Viewer {
+    project: projects::Model,
+    role: Role,
+    member: bool,
 }
 
 fn valid_slug(s: &str) -> bool {
@@ -209,6 +217,13 @@ struct BuildSummary {
 
 impl From<&builds::Model> for BuildSummary {
     fn from(b: &builds::Model) -> Self {
+        Self::for_viewer(b, true)
+    }
+}
+
+impl BuildSummary {
+    /// The summary as `member` (someone in the organization) or anyone else looking at a public project sees it.
+    fn for_viewer(b: &builds::Model, member: bool) -> Self {
         Self {
             number: b.number,
             name: b.name.clone(),
@@ -217,7 +232,7 @@ impl From<&builds::Model> for BuildSummary {
             pr_number: b.pr_number,
             mode: b.mode.clone(),
             environment: b.environment.clone(),
-            environment_info: b.environment_info.clone(),
+            environment_info: b.environment_info_for(member),
             state: b.state.clone(),
             review_state: b.review_state.clone(),
             conclusion: b.conclusion.clone(),
@@ -490,15 +505,14 @@ async fn show_project(
     Path((org, project)): Path<(String, String)>,
 ) -> Result<Response> {
     let user = user.map(|CurrentUser(u)| u);
-    let (org_model, project, role) = viewer_project(&ctx, user.as_ref(), &org, &project).await?;
     // Someone looking at a public project they don't belong to sees its builds, not its tokens.
-    let member = match &user {
-        Some(u) => org_model.role_of(&ctx.db, u.id).await?.is_some(),
-        None => false,
-    };
+    let Viewer { project, role, member, .. } = viewer_project(&ctx, user.as_ref(), &org, &project).await?;
     let settings = crate::settings::Settings::from_context(&ctx)?;
-    let builds: Vec<BuildSummary> =
-        builds::Model::recent(&ctx.db, project.id, 100).await?.iter().map(BuildSummary::from).collect();
+    let builds: Vec<BuildSummary> = builds::Model::recent(&ctx.db, project.id, 100)
+        .await?
+        .iter()
+        .map(|b| BuildSummary::for_viewer(b, member))
+        .collect();
     let tokens: Vec<serde_json::Value> = if member {
         project_tokens::Model::for_project(&ctx.db, project.id)
             .await?
@@ -633,7 +647,7 @@ async fn show_build(
     Path((org, project, number)): Path<(String, String, i32)>,
 ) -> Result<Response> {
     let user = user.map(|CurrentUser(u)| u);
-    let (_, project, role) = viewer_project(&ctx, user.as_ref(), &org, &project).await?;
+    let Viewer { project, role, member, .. } = viewer_project(&ctx, user.as_ref(), &org, &project).await?;
     let store = BlobStore::from_context(&ctx)?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
     let base_number = match build.base_build_id {
@@ -690,7 +704,7 @@ async fn show_build(
             thumbnail_url: thumb,
         });
     }
-    let mut summary = serde_json::to_value(BuildSummary::from(&build)).unwrap_or_default();
+    let mut summary = serde_json::to_value(BuildSummary::for_viewer(&build, member)).unwrap_or_default();
     summary["base_build_number"] = serde_json::json!(base_number);
     let settings = build.settings(&project);
     summary["ci_mode"] = serde_json::json!(settings.ci_mode());
@@ -748,7 +762,7 @@ async fn show_snapshot(
     Query(q): Query<SnapshotQuery>,
 ) -> Result<Response> {
     let user = user.map(|CurrentUser(u)| u);
-    let (_, project, role) = viewer_project(&ctx, user.as_ref(), &org, &project).await?;
+    let Viewer { project, role, .. } = viewer_project(&ctx, user.as_ref(), &org, &project).await?;
     let store = BlobStore::from_context(&ctx)?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
     let snapshot = snapshots::Model::find_by_pid(&ctx.db, pid).await.map_err(|_| Error::NotFound)?;
@@ -1007,11 +1021,12 @@ async fn delete_member(
 /// A pull request's changeset across all its builds (`models::changeset`).
 #[debug_handler]
 async fn pr_changeset(
-    CurrentUser(user): CurrentUser,
+    user: Option<CurrentUser>,
     State(ctx): State<AppContext>,
     Path((org, project, number)): Path<(String, String, i32)>,
 ) -> Result<Response> {
-    let (_, project, _) = member_project(&ctx, user.id, &org, &project).await?;
+    let user = user.map(|CurrentUser(u)| u);
+    let Viewer { project, .. } = viewer_project(&ctx, user.as_ref(), &org, &project).await?;
     let suites =
         crate::models::changeset::changeset(&ctx.db, &project, &crate::models::changeset::Target::Pr(number)).await?;
     if suites.is_empty() {

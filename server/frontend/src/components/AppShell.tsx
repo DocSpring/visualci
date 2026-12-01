@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { Link, Outlet, useParams } from '@tanstack/react-router'
 import { ChatTextIcon, CreditCardIcon, KeyIcon, MonitorIcon, MoonIcon, PaperPlaneTiltIcon, SignOutIcon, SunIcon, UsersIcon } from '@phosphor-icons/react'
-import { useLogout, useMe, useSnapshot } from '../api/hooks'
+import { useLogout, useMe, useProject, useSnapshot } from '../api/hooks'
 import { useTheme, type ThemePref } from '../lib/theme'
 import { Avatar, ErrorBox, Spinner } from './ui'
 import { Logo } from './Logo'
@@ -192,9 +192,23 @@ function DemoBanner() {
   )
 }
 
+/** Top-level paths that are pages of their own, not organizations. */
+const NOT_ORGS = new Set(['account', 'staff', 'device', 'oauth', 'g'])
+
+/** The project a path is in (`/acme/web/builds/3` → acme/web), for letting signed-out visitors see public projects. */
+export function projectOfPath(path: string): { org: string; project: string } | null {
+  const [org, project] = path.split('/').filter(Boolean)
+  if (!org || !project || NOT_ORGS.has(org) || project === 'billing') return null
+  return { org, project }
+}
+
 export function AppGate() {
   const me = useMe()
-  if (me.isPending) {
+  const path = projectOfPath(window.location.pathname)
+  const signedOut = !me.isPending && !me.isError && !me.data
+  // Signed out on a project's page: a public project (the demo, an open source project) can be read without an account.
+  const probe = useProject(path?.org ?? '', path?.project ?? '', { enabled: signedOut && !!path })
+  if (me.isPending || (signedOut && path && probe.isPending)) {
     return (
       <div className="splash">
         <Spinner />
@@ -208,8 +222,7 @@ export function AppGate() {
       </div>
     )
   }
-  // The demo is public: anyone can look without signing in.
-  if (!me.data && isDemoPath(window.location.pathname)) {
+  if (!me.data && probe.data?.public) {
     return (
       <AppShell>
         <Outlet />

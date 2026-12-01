@@ -106,10 +106,17 @@ fn github(get: &dyn Fn(&str) -> Option<String>, read_file: &dyn Fn(&str) -> Opti
         get("GITHUB_REF")
             .and_then(|r| r.strip_prefix("refs/pull/").and_then(|r| r.split('/').next().and_then(parse_pr)))
     });
+    // A fork's branch is named by its owner too (`octocat:main`, GitHub's head label), so a fork's `main` is never
+    // taken for the project's default branch.
+    let from_fork = pull.is_some_and(|p| {
+        let head = p["head"]["repo"]["full_name"].as_str();
+        head.is_some() && head != p["base"]["repo"]["full_name"].as_str()
+    });
+    let label = pull.and_then(|p| p["head"]["label"].as_str()).filter(|_| from_fork).map(str::to_string);
     CiContext {
         provider: Some("github"),
         commit: head_sha.or_else(|| get("GITHUB_SHA")),
-        branch: get("GITHUB_HEAD_REF").or_else(|| get("GITHUB_REF_NAME")),
+        branch: label.or_else(|| get("GITHUB_HEAD_REF")).or_else(|| get("GITHUB_REF_NAME")),
         pr_number: number,
     }
 }
@@ -316,6 +323,22 @@ mod tests {
             &[("/event.json", r#"{"pull_request":{"number":7,"head":{"sha":"head"}}}"#)],
         );
         assert_eq!(c, ctx("github", "head", "feature", Some(7)));
+    }
+
+    #[test]
+    fn github_pull_request_from_a_fork_names_the_branch_by_its_owner() {
+        let event = r#"{"pull_request":{"number":8,"head":{"sha":"head","label":"octocat:main","repo":{"full_name":"octocat/web"}},"base":{"repo":{"full_name":"acme/web"}}}}"#;
+        let vars = [
+            ("GITHUB_ACTIONS", "true"),
+            ("GITHUB_SHA", "merge"),
+            ("GITHUB_REF", "refs/pull/8/merge"),
+            ("GITHUB_HEAD_REF", "main"),
+            ("GITHUB_EVENT_PATH", "/event.json"),
+        ];
+        assert_eq!(run_with_files(&vars, &[("/event.json", event)]), ctx("github", "head", "octocat:main", Some(8)));
+        // The same repository: the plain branch name.
+        let same = event.replace("octocat/web", "acme/web");
+        assert_eq!(run_with_files(&vars, &[("/event.json", &same)]), ctx("github", "head", "main", Some(8)));
     }
 
     #[test]

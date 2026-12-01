@@ -806,10 +806,13 @@ impl VisualCi {
         }
     }
 
+    /// A build as the tools show it. `member` is false for someone outside the organization reading a public
+    /// project, who doesn't see where a local build ran.
     async fn build_json(
         &self,
         project: &projects::Model,
         build: &builds::Model,
+        member: bool,
     ) -> Result<serde_json::Value, ErrorData> {
         let settings = self.settings()?;
         let org = self.org_slug(project).await?;
@@ -822,7 +825,7 @@ impl VisualCi {
         // Whether `review` can act on it now (it has finished comparing; review also waits up to a minute).
         v["reviewable"] = json!(build.reviewable());
         v["environment"] = json!(build.environment);
-        v["environment_info"] = build.environment_info.clone();
+        v["environment_info"] = build.environment_info_for(member);
         v["created_at"] = json!(build.created_at.to_rfc3339());
         Ok(v)
     }
@@ -874,7 +877,7 @@ impl VisualCi {
         for b in pending {
             let Some(project) = reachable.iter().find(|p| p.id == b.project_id) else { continue };
             let org = self.org_slug(project).await?;
-            let v = self.build_json(project, &b).await?;
+            let v = self.build_json(project, &b, false).await?;
             out.push(json!({
                 "project": format!("{org}/{}", project.slug), "build": b.number, "branch": b.branch,
                 "commit": b.commit_sha, "url": v["url"],
@@ -1050,7 +1053,7 @@ impl VisualCi {
         for p in projects::Model::for_organization(&self.ctx.db, org.id).await.map_err(internal)? {
             let last = builds::Model::recent(&self.ctx.db, p.id, 1).await.map_err(internal)?;
             let last = match last.first() {
-                Some(b) => Some(self.build_json(&p, b).await?),
+                Some(b) => Some(self.build_json(&p, b, true).await?),
                 None => None,
             };
             list.push(json!({ "project": format!("{}/{}", org.slug, p.slug), "name": p.name, "last_build": last }));
@@ -1341,6 +1344,7 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(self.project(&rc, args.project.as_deref()));
+        let member = self.role_in(&rc, &project).await?.is_some();
         let limit = args.limit.unwrap_or(20).clamp(1, 100);
         let mut list = Vec::new();
         for b in builds::Model::recent(&self.ctx.db, project.id, 1000).await.map_err(internal)? {
@@ -1350,7 +1354,7 @@ impl VisualCi {
             if args.waiting_for_review == Some(true) && b.review_state != "pending" {
                 continue;
             }
-            list.push(self.build_json(&project, &b).await?);
+            list.push(self.build_json(&project, &b, member).await?);
             if list.len() as u64 >= limit {
                 break;
             }
@@ -1424,7 +1428,7 @@ impl VisualCi {
             }
             items.push(item);
         }
-        let mut out = self.build_json(&project, &build).await?;
+        let mut out = self.build_json(&project, &build, self.role_in(&rc, &project).await?.is_some()).await?;
         if let Some(base) = build.base_build_id {
             out["base_build"] = json!(builds::Model::find_by_id(&self.ctx.db, base).await.ok().map(|b| b.number));
         }
@@ -1845,7 +1849,7 @@ impl VisualCi {
                 for id in &superseded {
                     crate::workers::build_changed(&self.ctx, *id).await.map_err(internal)?;
                 }
-                let mut out = self.build_json(&project, &build).await?;
+                let mut out = self.build_json(&project, &build, true).await?;
                 if !superseded.is_empty() {
                     // The older pending builds this review covered.
                     out["superseded_builds"] = json!(superseded.len());
@@ -2049,7 +2053,7 @@ impl VisualCi {
                 for id in &superseded {
                     crate::workers::build_changed(&self.ctx, *id).await.map_err(internal)?;
                 }
-                let mut out = self.build_json(&project, &build).await?;
+                let mut out = self.build_json(&project, &build, true).await?;
                 if !superseded.is_empty() {
                     // The older pending builds this review covered.
                     out["superseded_builds"] = json!(superseded.len());
@@ -2091,7 +2095,7 @@ impl VisualCi {
             crate::workers::build_changed(&self.ctx, id).await.map_err(internal)?;
         }
         match builds::Model::create(&self.ctx.db, &project, &params).await {
-            Ok(build) => Ok(CallToolResult::structured(self.build_json(&project, &build).await?)),
+            Ok(build) => Ok(CallToolResult::structured(self.build_json(&project, &build, true).await?)),
             Err(e) => Ok(tool_error(e.to_string())),
         }
     }
@@ -2216,7 +2220,7 @@ impl VisualCi {
         } else if was_receiving && build.state == "failed" {
             self.check_later(&build).await?;
         }
-        Ok(CallToolResult::structured(self.build_json(&project, &build).await?))
+        Ok(CallToolResult::structured(self.build_json(&project, &build, true).await?))
     }
 
     #[tool(
