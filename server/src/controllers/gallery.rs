@@ -52,9 +52,11 @@ fn allowed(address: &str) -> bool {
     entry.1 <= PER_MINUTE
 }
 
+/// A refusal (404) is never cached: a screenshot published a minute later must show up at once, and the approval's
+/// purge only knows the URLs it published. The rate limit keeps junk URLs off the origin instead.
 fn status(code: StatusCode, message: &'static str) -> Response {
     let mut r = (code, message).into_response();
-    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=60, s-maxage=300"));
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
 }
 
@@ -65,6 +67,7 @@ async fn guard(headers: &HeaderMap, uri: &Uri) -> Option<Response> {
     if !allowed(&caller(headers)) {
         let mut r = (StatusCode::TOO_MANY_REQUESTS, "slow down").into_response();
         r.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
+        r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         return Some(r);
     }
     None

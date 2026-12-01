@@ -314,8 +314,8 @@ review is the publish step. Only images from the `ci` environment are published.
 
 - **URLs:** one per published snapshot, `/g/<org>/<project>/<name>.<ext>` on the app host (`@<platform>` before the
   extension when the name is published on more than one platform), serving the stored image as it is, and a manifest
-  at `/g/<org>/<project>.json`. No query parameters, variants, resizing or conversion: anything else is a 404, so
-  nobody can make VisualCI do (and bill) work for junk URLs.
+  at `/g/<org>/<project>.json`. No query parameters, variants, resizing or conversion: anything else is a 404 (`no-store`, never cached, so a screenshot
+  published later shows up at once), so nobody can make VisualCI do (and bill) work for junk URLs.
 - **Caching:** `public, max-age=300, s-maxage=86400`, with a Cloudflare Cache Rule for `app.visualci.com/g/` and
   Tiered Cache. Every change to a default-branch CI build (`workers::build_changed`) queues `GalleryPurgeWorker`,
   which purges exactly the URLs of the screenshots it changed, added or removed, and the manifest (Cloudflare's API,
