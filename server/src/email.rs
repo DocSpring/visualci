@@ -10,6 +10,9 @@ pub struct Message<'a> {
     pub to: &'a str,
     pub subject: &'a str,
     pub text: &'a str,
+    /// Where a reply goes, when not `settings.reply_to`: the customer, for the team's notifications about them, so a
+    /// reply from Intercom reaches them directly.
+    pub reply_to: Option<&'a str>,
 }
 
 /// Send `m` through Postmark's API.
@@ -24,7 +27,7 @@ pub async fn send(settings: &EmailSettings, m: &Message<'_>) -> Result<()> {
         .json(&json!({
             "From": settings.from,
             "To": m.to,
-            "ReplyTo": settings.reply_to,
+            "ReplyTo": m.reply_to.unwrap_or(&settings.reply_to),
             "Subject": m.subject,
             "TextBody": m.text,
             "MessageStream": "outbound",

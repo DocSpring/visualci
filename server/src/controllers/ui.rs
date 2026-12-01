@@ -263,6 +263,8 @@ async fn heard_about_answer(
         active.heard_about_detail = Set(detail);
     }
     active.update(&ctx.db).await?;
+    // The answer (or Skip) is what the new-sign-up email waits for.
+    crate::workers::notify_signups::notify_now(&ctx);
     format::json(serde_json::json!({ "ok": true }))
 }
 

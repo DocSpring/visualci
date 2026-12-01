@@ -36,6 +36,9 @@ pub struct Model {
     #[sea_orm(column_type = "Text", nullable)]
     pub heard_about_detail: Option<String>,
     pub heard_about_pending: bool,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub signup_via: Option<String>,
+    pub signup_notified_at: Option<DateTimeWithTimeZone>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

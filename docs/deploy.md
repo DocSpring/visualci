@@ -71,7 +71,7 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
 ## Monitoring
 
 - Gatus on `https://api.visualci.com/status`: `[STATUS] == 200`, `[BODY].oldest_render_seconds < 900`,
-  `[BODY].oldest_processing_seconds < 1800`, `[BODY].oldest_unnotified_feedback_seconds < 3600` (feedback not yet emailed to support; 0 without email). A stuck renderer shows as an old queued render; a stuck worker as a build
+  `[BODY].oldest_processing_seconds < 1800`, `[BODY].oldest_unnotified_feedback_seconds < 3600` (feedback not yet emailed to support; 0 without email), `[BODY].oldest_unnotified_signup_seconds < 3600` (a new sign-up the team wasn't told about; the email goes when the person answers "How did you hear" or ten minutes after sign-up). A stuck renderer shows as an old queued render; a stuck worker as a build
   stuck processing. Alerts go where the cluster's go, with an agent listening.
 - The CNPG backup heartbeat, as Talira's.
 - Image retention (`retention:prune`, a daily CronJob at 03:30 UTC) pushes its result to the internal Gatus endpoint

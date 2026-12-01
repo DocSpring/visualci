@@ -102,8 +102,14 @@ pub async fn notify_pending(ctx: &AppContext) -> Result<usize> {
         let from = sender(db, &f).await?;
         let text = body(&f, &from, &staff_url);
         let subject = format!("VisualCI feedback: {}", f.title);
-        email::send(email_settings, &email::Message { to: &email_settings.team, subject: &subject, text: &text })
-            .await?;
+        // A person's request: replying from Intercom reaches them.
+        let requester = match (f.kind.as_str(), f.user_id) {
+            ("request", Some(id)) => users::Entity::find_by_id(id).one(db).await?.map(|u| u.email),
+            _ => None,
+        };
+        let message =
+            email::Message { to: &email_settings.team, subject: &subject, text: &text, reply_to: requester.as_deref() };
+        email::send(email_settings, &message).await?;
         let mut a = f.into_active_model();
         a.notified_at = Set(Some(chrono::Utc::now().into()));
         a.update(db).await?;

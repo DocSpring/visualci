@@ -98,6 +98,9 @@ async fn heard_about_is_asked_once_and_never_refuses_an_answer() {
         let jar = cookies(&request.post("/auth/dev-login").json(&serde_json::json!({ "email": email })).await);
         let me: serde_json::Value = request.get("/api/ui/me").add_header("cookie", jar.clone()).await.json();
         assert_eq!(me["heard_about_pending"], true);
+        let user = users::Model::find_by_email(&ctx.db, &email).await.unwrap();
+        assert_eq!(user.signup_via.as_deref(), Some("dev"), "how they signed up, for the team's email");
+        assert!(user.signup_notified_at.is_none(), "not told yet (and never in tests: no email settings)");
         assert!(me["heard_about_options"].as_array().unwrap().iter().any(|o| o["key"] == "ai_assistant"));
 
         // A key we don't offer is dropped, not refused.

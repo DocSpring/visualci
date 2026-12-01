@@ -23,7 +23,8 @@ impl Task for FeedbackNotify {
                 break;
             }
         }
-        println!("sent {total}");
+        let signups = crate::workers::notify_signups::notify_pending(ctx).await?;
+        println!("sent {total} feedback and {signups} sign-up emails");
         Ok(())
     }
 }

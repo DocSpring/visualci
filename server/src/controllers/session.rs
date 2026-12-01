@@ -140,7 +140,7 @@ async fn github_callback(
     let (user, created) = upsert_github_user(&ctx, &gh_user).await?;
     let return_to = jar.get(RETURN_COOKIE).and_then(|c| safe_return(c.value()));
     let jar = jar.remove(Cookie::from(STATE_COOKIE)).remove(Cookie::from(RETURN_COOKIE));
-    let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref()).await?;
+    let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref(), "github").await?;
     redirect_with(jar, return_to.as_deref().unwrap_or("/"))
 }
 
@@ -152,13 +152,22 @@ async fn signed_in(
     user: &users::Model,
     created: bool,
     return_to: Option<&str>,
+    provider: &str,
 ) -> Result<CookieJar> {
     let mut jar = jar.add(session_cookie(ctx, user)?);
     if created {
         crate::models::organizations::Model::create_personal(&ctx.db, user).await?;
-        if let Some(client_id) = return_to.and_then(crate::oauth::connecting_client) {
-            jar = jar.add(crate::oauth::signed_up_cookie(&client_id, ctx.environment == Environment::Production));
+        let client = return_to.and_then(crate::oauth::connecting_client);
+        if let Some(client_id) = &client {
+            jar = jar.add(crate::oauth::signed_up_cookie(client_id, ctx.environment == Environment::Production));
         }
+        // How they signed up, for the team's new-sign-up email: inside an MCP client's sign-in, or on the site.
+        let via =
+            if client.is_some() { format!("{provider}, from an MCP client's sign-in") } else { provider.to_string() };
+        let mut active = user.clone().into_active_model();
+        active.signup_via = Set(Some(via));
+        active.update(&ctx.db).await?;
+        crate::workers::notify_signups::notify_soon(ctx);
     }
     Ok(jar)
 }
@@ -246,7 +255,7 @@ async fn dev_login(
             }
         };
     let return_to = params.return_to.as_deref().and_then(safe_return);
-    let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref()).await?;
+    let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref(), "dev").await?;
     Ok((jar, Json(serde_json::json!({ "ok": true }))).into_response())
 }
 
