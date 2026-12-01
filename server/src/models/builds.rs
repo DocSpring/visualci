@@ -72,6 +72,16 @@ pub struct Stats {
     pub ignored: usize,
     pub failed: usize,
     pub pending: usize,
+    /// The "visualci.yml" item, when the build's settings hide more than its base's. Not counted in `total`.
+    #[serde(default)]
+    pub config: usize,
+}
+
+impl Stats {
+    /// Everything that needs review: changed, added and removed snapshots, and a config change.
+    pub fn changes(&self) -> usize {
+        self.changed + self.added + self.removed + self.config
+    }
 }
 
 impl Model {
@@ -530,7 +540,7 @@ impl Model {
         let stats = stats_of(&snapshots);
         let conclusion = if stats.failed > 0 {
             "failed"
-        } else if stats.changed + stats.added + stats.removed > 0 {
+        } else if stats.changes() > 0 {
             "changes"
         } else {
             "unchanged"
@@ -559,7 +569,7 @@ impl Model {
         let stats = stats_of(&snapshots);
         let mut active = self.clone().into_active_model();
         active.stats = Set(serde_json::to_value(&stats).unwrap_or_default());
-        if self.conclusion.as_deref() == Some("changes") && stats.changed + stats.added + stats.removed == 0 {
+        if self.conclusion.as_deref() == Some("changes") && stats.changes() == 0 {
             active.conclusion = Set(Some("unchanged".to_string()));
             if self.review_state == "pending" {
                 active.review_state = Set("auto_approved".to_string());
@@ -656,8 +666,13 @@ impl Model {
 }
 
 fn stats_of(snapshots: &[snapshots::Model]) -> Stats {
-    let mut stats = Stats { total: snapshots.len(), ..Stats::default() };
+    let mut stats = Stats::default();
     for s in snapshots {
+        if s.is_config_item() {
+            stats.config += usize::from(s.is_change());
+            continue;
+        }
+        stats.total += 1;
         match s.state.as_str() {
             "unchanged" => stats.unchanged += 1,
             "changed" => stats.changed += 1,

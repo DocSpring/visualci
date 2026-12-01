@@ -23,7 +23,7 @@ pub struct GithubCheckWorkerArgs {
 /// The check's status, conclusion and title for a build.
 pub fn check_state(build: &builds::Model, project: &projects::Model) -> (String, Option<String>, String) {
     let stats = build.stats();
-    let changes = stats.changed + stats.added + stats.removed;
+    let changes = stats.changes();
     let done = |c: &str, t: String| ("completed".to_string(), Some(c.to_string()), t);
     match (build.state.as_str(), build.conclusion.as_deref(), build.review_state.as_str()) {
         ("failed", _, _) | (_, Some("failed"), _) => {
