@@ -274,7 +274,7 @@ async fn runs_a_build_from_uploaded_files() {
             &request,
             t,
             "upload_snapshots",
-            serde_json::json!({ "build": "1", "files": [{ "name": "greeting", "content_base64": content, "filename": "greeting.txt" }] }),
+            serde_json::json!({ "build": 1, "files": [{ "name": "greeting", "content_base64": content, "filename": "greeting.txt" }] }),
         )
         .await;
         assert!(!err, "{up}");
@@ -288,7 +288,7 @@ async fn runs_a_build_from_uploaded_files() {
         )
         .await;
         assert!(err, "{bad}");
-        let (err, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "1" })).await;
+        let (err, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "#1" })).await;
         assert!(!err, "{done}");
         assert_ne!(done["state"], "receiving");
 
@@ -299,6 +299,55 @@ async fn runs_a_build_from_uploaded_files() {
             assert_eq!(org["usage"]["credits_this_month"], 1, "{org}");
             assert_eq!(org["usage_history"][0]["credits"], 1, "{org}");
         }
+    })
+    .await;
+}
+
+/// Agents send a build as a number, a numeric string, "#N" or the build's id; every tool that takes a build reads
+/// all four, and an argument it can't read gets the tool's real fields and an example call.
+#[tokio::test]
+#[serial]
+async fn tools_that_take_a_build_read_every_form_and_explain_bad_arguments() {
+    request::<App, _, _>(|request, ctx| async move {
+        let f = fixture(&ctx).await;
+        let t = &f.project_token;
+        let (err, build) =
+            call(&request, t, "create_build", serde_json::json!({ "commit": "abc", "branch": "main" })).await;
+        assert!(!err, "{build}");
+        let id = build["id"].as_str().unwrap().to_string();
+        let forms = [serde_json::json!(1), serde_json::json!("1"), serde_json::json!("#1"), serde_json::json!(id)];
+        for build in &forms {
+            let calls = [
+                ("get_build", serde_json::json!({ "build": build })),
+                ("get_snapshot", serde_json::json!({ "build": build, "name": "missing" })),
+                ("review", serde_json::json!({ "build": build, "action": "approve" })),
+                (
+                    "review_page",
+                    serde_json::json!({ "build": build, "name": "missing", "position": 1, "action": "variant" }),
+                ),
+            ];
+            for (tool, args) in calls {
+                let (_, answer) = call(&request, t, tool, args).await;
+                assert!(!answer.to_string().contains("no build"), "{tool} {build}: {answer}");
+                assert!(!answer.to_string().contains("failed to deserialize"), "{tool} {build}: {answer}");
+            }
+        }
+        let (err, done) =
+            call(&request, t, "finalize_build", serde_json::json!({ "build": id, "allow_empty": true })).await;
+        assert!(!err, "{done}");
+
+        let (err, missing) = call(&request, t, "get_snapshot", serde_json::json!({ "build_number": 1 })).await;
+        assert!(err, "{missing}");
+        let text = missing.as_str().unwrap();
+        assert!(text.contains("missing field `build`"), "{text}");
+        assert!(text.contains("get_snapshot takes:"), "{text}");
+        assert!(text.contains("- build (required; integer or string)"), "{text}");
+        assert!(text.contains("- id (string): The snapshot's id"), "{text}");
+        assert!(text.contains(r#"Example: {"build":8}"#), "{text}");
+        let (err, wrong) = call(&request, t, "review", serde_json::json!({ "build": true, "action": "approve" })).await;
+        let text = wrong.as_str().unwrap();
+        assert!(err && text.contains("review takes:\n- action (required; string)"), "{text}");
+        assert!(text.contains(r#"Example: {"action":"<action>","build":8}"#), "{text}");
     })
     .await;
 }

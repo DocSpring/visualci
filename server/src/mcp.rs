@@ -1652,6 +1652,17 @@ impl VisualCi {
 
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for VisualCi {
+    async fn call_tool(
+        &self,
+        request: rmcp::model::CallToolRequestParams,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::CallToolResponse, rmcp::ErrorData> {
+        let tool = self.tool_router.get(&request.name).cloned();
+        let result =
+            self.tool_router.call(rmcp::handler::server::tool::ToolCallContext::new(self, request, context)).await;
+        explain_arguments(tool.as_ref(), result)
+    }
+
     fn get_info(&self) -> ServerConfig {
         let mut capabilities = ServerCapabilities::builder().enable_tools().build();
         // Standard Support (standardsupport.dev): level 1, feedback only.
@@ -1661,6 +1672,82 @@ impl ServerHandler for VisualCi {
         ServerConfig::new(capabilities)
             .with_server_info(Implementation::new("visualci", env!("CARGO_PKG_VERSION")))
             .with_instructions(INSTRUCTIONS)
+    }
+}
+
+/// rmcp answers arguments it can't read with serde's message alone ("missing field `build`"). Add the tool's real
+/// fields and an example call, so an agent can fix its call without listing the tools again.
+pub(crate) fn explain_arguments(
+    tool: Option<&rmcp::model::Tool>,
+    result: Result<rmcp::model::CallToolResponse, rmcp::ErrorData>,
+) -> Result<rmcp::model::CallToolResponse, rmcp::ErrorData> {
+    let (Some(tool), Ok(rmcp::model::CallToolResponse::Complete(mut r))) = (tool, result.clone()) else {
+        return result;
+    };
+    let Some(message) = r.content.first().and_then(|c| c.as_text()).map(|t| t.text.clone()) else {
+        return result;
+    };
+    if r.is_error != Some(true) || !message.starts_with("failed to deserialize parameters:") {
+        return result;
+    }
+    r.content[0] = Content::text(format!("{message}\n\n{}", arguments_help(tool)));
+    Ok(rmcp::model::CallToolResponse::Complete(r))
+}
+
+/// "get_snapshot takes: build (required; integer or string): The build number…" and an example call with the
+/// required fields.
+fn arguments_help(tool: &rmcp::model::Tool) -> String {
+    let schema = &tool.input_schema;
+    let required: Vec<&str> = schema
+        .get("required")
+        .and_then(|r| r.as_array())
+        .map(|r| r.iter().filter_map(|v| v.as_str()).collect())
+        .unwrap_or_default();
+    let empty = serde_json::Map::new();
+    let properties = schema.get("properties").and_then(|p| p.as_object()).unwrap_or(&empty);
+    let mut lines = vec![format!("{} takes:", tool.name)];
+    let mut example = serde_json::Map::new();
+    let mut fields: Vec<(&String, &serde_json::Value)> = properties.iter().collect();
+    fields.sort_by_key(|(name, _)| !required.contains(&name.as_str()));
+    for (name, property) in fields {
+        let kind = property_kind(property);
+        let needed = required.contains(&name.as_str());
+        let description = property
+            .get("description")
+            .and_then(|d| d.as_str())
+            .map(|d| format!(": {}", d.split_whitespace().collect::<Vec<_>>().join(" ")))
+            .unwrap_or_default();
+        lines.push(format!("- {name} ({}{kind}){description}", if needed { "required; " } else { "" }));
+        if needed {
+            example.insert(name.clone(), example_value(name, &kind));
+        }
+    }
+    if properties.is_empty() {
+        lines.push("- no arguments".to_string());
+    }
+    lines.push(format!("Example: {}", serde_json::Value::Object(example)));
+    lines.join("\n")
+}
+
+/// A property's JSON type in words: "string", "integer or string", "array", or "object" when the schema names a
+/// definition.
+fn property_kind(property: &serde_json::Value) -> String {
+    let types: Vec<String> = match property.get("type") {
+        Some(serde_json::Value::String(t)) => vec![t.clone()],
+        Some(serde_json::Value::Array(ts)) => ts.iter().filter_map(|t| t.as_str()).map(str::to_string).collect(),
+        _ => vec![],
+    };
+    let types: Vec<String> = types.into_iter().filter(|t| t != "null").collect();
+    if types.is_empty() { "object".to_string() } else { types.join(" or ") }
+}
+
+fn example_value(name: &str, kind: &str) -> serde_json::Value {
+    match kind.split(" or ").next().unwrap_or_default() {
+        "integer" | "number" => json!(8),
+        "boolean" => json!(true),
+        "array" => json!([]),
+        "string" => json!(format!("<{name}>")),
+        _ => json!({}),
     }
 }
 

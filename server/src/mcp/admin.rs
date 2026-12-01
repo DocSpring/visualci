@@ -549,6 +549,7 @@ impl ServerHandler for VisualCiAdmin {
         } else {
             Err(ErrorData::invalid_params("tool not found", None))
         };
+        let result = super::explain_arguments(self.get_tool(&name).as_ref(), result);
         let ok = matches!(&result, Ok(CallToolResponse::Complete(r)) if r.is_error != Some(true));
         self.audit(user, via, &name, arguments, ok).await;
         result
