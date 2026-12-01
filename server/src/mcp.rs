@@ -610,7 +610,7 @@ macro_rules! need {
 impl VisualCi {
     #[tool(
         description = "VisualCI's agent skills: setting VisualCI up in each CI provider and test tool, reviewing builds, local runs and visualci.yml. Without `name`, lists them; with it, returns that skill's SKILL.md.",
-        annotations(title = "Get a skill", read_only_hint = true, open_world_hint = false)
+        annotations(title = "Get a skill", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_skill(&self, Parameters(args): Parameters<SkillArgs>) -> Result<CallToolResult, ErrorData> {
         let Some(name) = args.name else {
@@ -628,7 +628,7 @@ impl VisualCi {
 
     #[tool(
         description = "Who this token belongs to (a person or a project) and the organizations and projects it can reach.",
-        annotations(title = "Who am I", read_only_hint = true, open_world_hint = false)
+        annotations(title = "Who am I", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn whoami(
         &self,
@@ -662,7 +662,7 @@ impl VisualCi {
 
     #[tool(
         description = "The organizations this token can reach, with each one's projects, the caller's role, and its plan and credits used this month.",
-        annotations(title = "List organizations", read_only_hint = true, open_world_hint = false)
+        annotations(title = "List organizations", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn list_organizations(
         &self,
@@ -701,7 +701,7 @@ impl VisualCi {
 
     #[tool(
         description = "An organization: its projects (with each one's latest build), its plan, the credits used this month with what each thing costs (a snapshot check, a text diff, an image diff, a PDF page drawn) and its last 50 builds' usage. Choosing a plan and paying are left to a person in the web app.",
-        annotations(title = "Get organization", read_only_hint = true, open_world_hint = false)
+        annotations(title = "Get organization", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_organization(
         &self,
@@ -803,7 +803,7 @@ impl VisualCi {
 
     #[tool(
         description = "A project's settings (renderer, dpi, threshold, CI mode, default branch, GitHub link) and its tokens (names and prefixes; a token itself is shown only when it's created).",
-        annotations(title = "Get project", read_only_hint = true, open_world_hint = false)
+        annotations(title = "Get project", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_project(
         &self,
@@ -831,7 +831,8 @@ impl VisualCi {
         annotations(
             title = "Update project",
             read_only_hint = false,
-            destructive_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
             open_world_hint = false
         )
     )]
@@ -899,7 +900,7 @@ impl VisualCi {
 
     #[tool(
         description = "List a project's builds, newest first: number, name, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, counts and URL.",
-        annotations(title = "List builds", read_only_hint = true, open_world_hint = false)
+        annotations(title = "List builds", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn list_builds(
         &self,
@@ -923,7 +924,7 @@ impl VisualCi {
 
     #[tool(
         description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each. Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied).",
-        annotations(title = "Get build", read_only_hint = true, open_world_hint = false)
+        annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_build(
         &self,
@@ -1013,7 +1014,7 @@ impl VisualCi {
 
     #[tool(
         description = "Many snapshots of a build at a glance: one image with a grid of thumbnails (each snapshot's first page, the new version, or the old one for a removed snapshot), and the list of what's in it in the same order, left to right and top to bottom, with each one's name, state and link. For checking a build with many added or changed snapshots in a few calls; page through with offset. Text snapshots have no thumbnail: look at them with get_snapshot.",
-        annotations(title = "Contact sheet", read_only_hint = true, open_world_hint = false)
+        annotations(title = "Contact sheet", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn contact_sheet(
         &self,
@@ -1083,7 +1084,7 @@ impl VisualCi {
 
     #[tool(
         description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied).",
-        annotations(title = "Get snapshot", read_only_hint = true, open_world_hint = false)
+        annotations(title = "Get snapshot", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_snapshot(
         &self,
@@ -1202,7 +1203,7 @@ impl VisualCi {
 
     #[tool(
         description = "One snapshot across recent builds, newest first: in each build its state (unchanged, changed, added, removed, failed) and review. Use it to find when a page started changing.",
-        annotations(title = "Snapshot history", read_only_hint = true, open_world_hint = false)
+        annotations(title = "Snapshot history", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn snapshot_history(
         &self,
@@ -1241,7 +1242,7 @@ impl VisualCi {
 
     #[tool(
         description = "Approve or reject a build's changes, or some snapshots' changes. Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to a minute.",
-        annotations(title = "Review build", read_only_hint = false, destructive_hint = false, open_world_hint = false)
+        annotations(title = "Review build", read_only_hint = false, destructive_hint = true, open_world_hint = false)
     )]
     async fn review(
         &self,
@@ -1282,7 +1283,7 @@ impl VisualCi {
 
     #[tool(
         description = "Review one changed page: `variant` keeps the new page as another accepted baseline next to the old one (both are fine, e.g. a page that legitimately renders two ways); `ignore` ignores this exact change, in this build and later ones.",
-        annotations(title = "Review page", read_only_hint = false, destructive_hint = false, open_world_hint = false)
+        annotations(title = "Review page", read_only_hint = false, destructive_hint = true, open_world_hint = false)
     )]
     async fn review_page(
         &self,
