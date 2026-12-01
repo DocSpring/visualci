@@ -662,7 +662,12 @@ impl VisualCi {
 
     #[tool(
         description = "The organizations this token can reach, with each one's projects, the caller's role, and its plan and credits used this month.",
-        annotations(title = "List organizations", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+        annotations(
+            title = "List organizations",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn list_organizations(
         &self,
@@ -701,7 +706,12 @@ impl VisualCi {
 
     #[tool(
         description = "An organization: its projects (with each one's latest build), its plan, the credits used this month with what each thing costs (a snapshot check, a text diff, an image diff, a PDF page drawn) and its last 50 builds' usage. Choosing a plan and paying are left to a person in the web app.",
-        annotations(title = "Get organization", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+        annotations(
+            title = "Get organization",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn get_organization(
         &self,
@@ -1203,7 +1213,12 @@ impl VisualCi {
 
     #[tool(
         description = "One snapshot across recent builds, newest first: in each build its state (unchanged, changed, added, removed, failed) and review. Use it to find when a page started changing.",
-        annotations(title = "Snapshot history", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+        annotations(
+            title = "Snapshot history",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn snapshot_history(
         &self,
