@@ -1,3 +1,4 @@
+pub mod access;
 pub mod app;
 pub mod billing;
 pub mod blobstore;
@@ -5,7 +6,8 @@ pub mod controllers;
 pub mod data;
 pub mod dtos;
 pub mod email;
-pub mod github;
+pub mod forge;
+pub mod heartbeat;
 pub mod hosts;
 pub mod initializers;
 pub mod mailers;

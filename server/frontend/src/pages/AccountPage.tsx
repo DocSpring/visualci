@@ -16,6 +16,8 @@ import { Button, CodeBlock, CopyButton, Help, Pill } from '../components/ui'
 import { fullDate, timeAgo } from '../lib/format'
 import { mcpUrl } from '../lib/hosts'
 
+const forgeLabel = (forge: string) => ({ github: 'GitHub' })[forge] ?? forge
+
 function mcpSnippet(token?: string) {
   if (!token) return `claude mcp add --transport http visualci ${mcpUrl()}`
   return `claude mcp add --transport http visualci ${mcpUrl()} \\
@@ -37,7 +39,7 @@ export function AccountPage() {
           <h1>Account</h1>
           {me && (
             <p className="muted">
-              Signed in as {me.user.github_login ? `@${me.user.github_login}` : me.user.email}
+              Signed in as {me.user.login ? `@${me.user.login}` : me.user.email}
             </p>
           )}
         </div>
@@ -54,6 +56,43 @@ export function AccountPage() {
           </p>
           <CodeBlock code={mcpSnippet(created ?? undefined)} />
         </section>
+
+        {me && (
+          <section>
+            <div className="section-head">
+              <h2>
+                Sign-in accounts{' '}
+                <Help>
+                  Your access to an organization follows your permission on its repositories there. Link every account
+                  you work with.
+                </Help>
+              </h2>
+              {me.forges.includes('github') && (
+                <div className="section-actions">
+                  <a className="btn btn-sm btn-secondary" href="/auth/github?return_to=%2Faccount">
+                    Link another GitHub account
+                  </a>
+                </div>
+              )}
+            </div>
+            {me.user.identities.length === 0 ? (
+              <p className="muted">None linked. You signed in with {me.user.email}.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="tbl">
+                  <tbody>
+                    {me.user.identities.map((i) => (
+                      <tr key={`${i.forge}:${i.login}`}>
+                        <td className="mono">@{i.login}</td>
+                        <td className="muted">{forgeLabel(i.forge)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
 
         <section>
           <div className="section-head">

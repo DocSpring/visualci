@@ -26,7 +26,7 @@ type Step =
       status: 'consent'
       app: App
       scopes: string[]
-      account: { name: string; email: string; github_login: string | null; avatar_url: string | null }
+      account: { name: string; email: string; login: string | null; avatar_url: string | null }
       just_signed_up: boolean
       hidden: [string, string][]
       csrf: string
@@ -149,7 +149,7 @@ function ConsentStep({ step }: { step: Extract<Step, { status: 'consent' }> }) {
           <dt>Account</dt>
           <dd className="authz-account">
             <Avatar name={account.name} url={account.avatar_url} size={22} />
-            <span>{account.github_login ?? account.email}</span>
+            <span>{account.login ?? account.email}</span>
             {step.just_signed_up && <Pill tone="info">New</Pill>}
           </dd>
         </div>

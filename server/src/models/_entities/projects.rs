@@ -16,9 +16,15 @@ pub struct Model {
     pub slug: String,
     #[sea_orm(column_type = "Text")]
     pub name: String,
+    /// The forge the repository lives on (`github`).
     #[sea_orm(column_type = "Text", nullable)]
-    pub github_repo: Option<String>,
-    pub github_installation_id: Option<i64>,
+    pub forge: Option<String>,
+    /// The repository's web URL, such as `https://github.com/acme/web`.
+    #[sea_orm(column_type = "Text", nullable)]
+    pub repository_url: Option<String>,
+    /// The forge app's installation that reaches the repository (GitHub: the App's installation ID).
+    #[sea_orm(column_type = "Text", nullable)]
+    pub forge_installation: Option<String>,
     #[sea_orm(column_type = "Text")]
     pub default_branch: String,
     #[sea_orm(column_type = "Text")]

@@ -1,4 +1,4 @@
-//! Sign-in for the web app: GitHub OAuth (and, in development, a dev login). The session is a JWT in an HTTP-only
+//! Sign-in for the web app: a forge's OAuth (`/auth/github`; see `forge`), and in development a dev login. The session is a JWT in an HTTP-only
 //! cookie, read by the `CurrentUser` extractor.
 
 use axum::http::{header, request::Parts};
@@ -6,11 +6,16 @@ use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use loco_rs::{auth::jwt, environment::Environment, prelude::*};
 use serde::Deserialize;
 
-use crate::{github, models::_entities::users, settings::Settings};
+use crate::{
+    access,
+    forge::{Forge, ForgeKind},
+    models::_entities::users,
+    settings::Settings,
+};
 
 pub const SESSION_COOKIE: &str = "vci_session";
 const STATE_COOKIE: &str = "vci_oauth_state";
-/// Where to go after GitHub sign-in: a path on this site (an MCP client's authorization request, for one).
+/// Where to go after a forge sign-in: a path on this site (an MCP client's authorization request, for one).
 const RETURN_COOKIE: &str = "vci_return_to";
 const SESSION_SECONDS: u64 = 30 * 24 * 3600;
 
@@ -22,25 +27,28 @@ impl axum::extract::FromRequestParts<AppContext> for CurrentUser {
 
     async fn from_request_parts(parts: &mut Parts, ctx: &AppContext) -> Result<Self> {
         let jar = CookieJar::from_headers(&parts.headers);
-        let token = jar
-            .get(SESSION_COOKIE)
-            .map(|c| c.value().to_string())
-            .ok_or_else(|| Error::Unauthorized("sign in first".into()))?;
-        let secret = &ctx.config.get_jwt_config()?.secret;
-        let claims = jwt::JWT::new(secret)
-            .validate(&token)
-            .map_err(|_| Error::Unauthorized("your session expired; sign in again".into()))?
-            .claims;
-        let user = users::Entity::find()
-            .filter(
-                users::Column::Pid
-                    .eq(Uuid::parse_str(&claims.pid).map_err(|_| Error::Unauthorized("bad session".into()))?),
-            )
-            .one(&ctx.db)
-            .await?
-            .ok_or_else(|| Error::Unauthorized("unknown user".into()))?;
-        Ok(Self(user))
+        Ok(Self(user_from_jar(ctx, &jar).await?))
     }
+}
+
+/// The user whose session cookie this is.
+async fn user_from_jar(ctx: &AppContext, jar: &CookieJar) -> Result<users::Model> {
+    let token = jar
+        .get(SESSION_COOKIE)
+        .map(|c| c.value().to_string())
+        .ok_or_else(|| Error::Unauthorized("sign in first".into()))?;
+    let secret = &ctx.config.get_jwt_config()?.secret;
+    let claims = jwt::JWT::new(secret)
+        .validate(&token)
+        .map_err(|_| Error::Unauthorized("your session expired; sign in again".into()))?
+        .claims;
+    users::Entity::find()
+        .filter(
+            users::Column::Pid.eq(Uuid::parse_str(&claims.pid).map_err(|_| Error::Unauthorized("bad session".into()))?),
+        )
+        .one(&ctx.db)
+        .await?
+        .ok_or_else(|| Error::Unauthorized("unknown user".into()))
 }
 
 fn session_cookie(ctx: &AppContext, user: &users::Model) -> Result<Cookie<'static>> {
@@ -81,18 +89,24 @@ struct StartParams {
     return_to: Option<String>,
 }
 
+/// The configured forge named in the path (`/auth/github`).
+fn forge_named(settings: &Settings, name: &str) -> Result<Forge> {
+    ForgeKind::parse(name)
+        .and_then(|k| Forge::configured(settings, k))
+        .ok_or_else(|| Error::BadRequest(format!("sign-in with {name} isn't configured")))
+}
+
 #[debug_handler]
-async fn github_start(
+async fn forge_start(
     State(ctx): State<AppContext>,
     jar: CookieJar,
+    Path(name): Path<String>,
     Query(params): Query<StartParams>,
 ) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
-    let Some(gh) = settings.github.as_ref() else {
-        return bad_request("GitHub sign-in isn't configured");
-    };
+    let forge = forge_named(&settings, &name)?;
     let state = Uuid::new_v4().to_string();
-    let redirect_uri = format!("{}/auth/github/callback", settings.app_url());
+    let redirect_uri = format!("{}/auth/{}/callback", settings.app_url(), forge.kind().as_str());
     let jar = jar.add(
         Cookie::build((STATE_COOKIE, state.clone()))
             .path("/")
@@ -114,7 +128,7 @@ async fn github_start(
         ),
         None => jar.remove(Cookie::from(RETURN_COOKIE)),
     };
-    redirect_with(jar, &github::authorize_url(gh, &redirect_uri, &state))
+    redirect_with(jar, &forge.authorize_url(&redirect_uri, &state))
 }
 
 #[derive(Deserialize)]
@@ -123,24 +137,31 @@ struct CallbackParams {
     state: String,
 }
 
+/// The end of a forge sign-in. Signed in already, it links the forge identity to the current user; otherwise it signs
+/// in the identity's user (found by identity or verified email, or created). Either way, memberships follow the
+/// repositories the forge says they can reach, and pending invitations for them are accepted.
 #[debug_handler]
-async fn github_callback(
+async fn forge_callback(
     State(ctx): State<AppContext>,
     jar: CookieJar,
+    Path(name): Path<String>,
     Query(params): Query<CallbackParams>,
 ) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
-    let Some(gh) = settings.github.as_ref() else {
-        return bad_request("GitHub sign-in isn't configured");
-    };
+    let forge = forge_named(&settings, &name)?;
     if jar.get(STATE_COOKIE).map(|c| c.value()) != Some(params.state.as_str()) {
         return bad_request("sign-in expired; try again");
     }
-    let gh_user = github::user_from_code(gh, &params.code).await?;
-    let (user, created) = upsert_github_user(&ctx, &gh_user).await?;
+    let current = match jar.get(SESSION_COOKIE) {
+        Some(_) => user_from_jar(&ctx, &jar).await.ok(),
+        None => None,
+    };
+    let sign_in = forge.sign_in(&params.code).await?;
+    let (user, created) = access::user_for_sign_in(&ctx.db, &sign_in, current.as_ref()).await?;
+    access::after_sign_in(&ctx.db, &user, &sign_in).await?;
     let return_to = jar.get(RETURN_COOKIE).and_then(|c| safe_return(c.value()));
     let jar = jar.remove(Cookie::from(STATE_COOKIE)).remove(Cookie::from(RETURN_COOKIE));
-    let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref(), "github").await?;
+    let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref(), forge.kind().as_str()).await?;
     redirect_with(jar, return_to.as_deref().unwrap_or("/"))
 }
 
@@ -172,57 +193,54 @@ async fn signed_in(
     Ok(jar)
 }
 
-/// The user for a GitHub account, and whether it was created just now.
-async fn upsert_github_user(ctx: &AppContext, gh: &github::GithubUser) -> Result<(users::Model, bool)> {
-    if let Some(user) = users::Entity::find().filter(users::Column::GithubId.eq(gh.id)).one(&ctx.db).await? {
-        let mut active = user.into_active_model();
-        active.github_login = Set(Some(gh.login.clone()));
-        active.avatar_url = Set(gh.avatar_url.clone());
-        return Ok((active.update(&ctx.db).await?, false));
-    }
-    // An account created for any of the GitHub account's verified addresses (by an invitation, a task or an email
-    // sign-in) is this person's, not just one for the primary address.
-    let email = gh.email.clone().unwrap_or_else(|| format!("{}@users.noreply.github.com", gh.id));
-    let mut candidates = gh.verified_emails.clone();
-    candidates.push(email.clone());
-    let mut existing = None;
-    for address in &candidates {
-        existing = users::Entity::find().filter(users::Column::Email.eq(address)).one(&ctx.db).await?;
-        if existing.is_some() {
-            break;
-        }
-    }
-    if let Some(user) = existing {
-        let mut active = user.into_active_model();
-        active.github_id = Set(Some(gh.id));
-        active.github_login = Set(Some(gh.login.clone()));
-        active.avatar_url = Set(gh.avatar_url.clone());
-        return Ok((active.update(&ctx.db).await?, false));
-    }
-    let user = users::ActiveModel {
-        pid: Set(Uuid::new_v4()),
-        email: Set(email),
-        password: Set(String::new()),
-        api_key: Set(format!("lo-{}", Uuid::new_v4())),
-        name: Set(gh.name.clone().unwrap_or_else(|| gh.login.clone())),
-        github_id: Set(Some(gh.id)),
-        github_login: Set(Some(gh.login.clone())),
-        avatar_url: Set(gh.avatar_url.clone()),
-        email_verified_at: Set(Some(chrono::Utc::now().into())),
-        heard_about_pending: Set(true),
-        ..Default::default()
-    }
-    .insert(&ctx.db)
-    .await?;
-    Ok((user, true))
-}
-
 #[derive(Deserialize)]
 struct DevLoginParams {
     email: String,
     /// Where the sign-in page goes next (an MCP client's authorization request), for the new-account marker.
     #[serde(default)]
     return_to: Option<String>,
+    /// Sign in as a forge identity instead, as a forge's callback would, with the repositories it can reach: for
+    /// tests and trying access rules without a forge.
+    #[serde(default)]
+    forge: Option<DevForgeSignIn>,
+}
+
+#[derive(Deserialize)]
+struct DevForgeSignIn {
+    id: String,
+    login: String,
+    /// `[["https://github.com/acme/web", "write"], …]`
+    #[serde(default)]
+    repositories: Vec<(String, String)>,
+}
+
+impl DevForgeSignIn {
+    fn sign_in(self, email: &str) -> crate::forge::SignIn {
+        use crate::forge::{Identity, Permission, Repository};
+        let permission = |p: &str| match p {
+            "admin" => Some(Permission::Admin),
+            "maintain" => Some(Permission::Maintain),
+            "write" => Some(Permission::Write),
+            "triage" => Some(Permission::Triage),
+            "read" => Some(Permission::Read),
+            _ => None,
+        };
+        crate::forge::SignIn {
+            identity: Identity {
+                forge: ForgeKind::Github,
+                id: self.id,
+                name: Some(self.login.clone()),
+                login: self.login,
+                avatar_url: None,
+                verified_emails: vec![email.to_lowercase()],
+            },
+            repositories: self
+                .repositories
+                .iter()
+                .filter_map(|(url, p)| Some((Repository::parse(url)?, permission(p)?)))
+                .collect(),
+        }
+    }
 }
 
 /// Development and tests only (`settings.dev_login`): sign in as anyone.
@@ -236,6 +254,15 @@ async fn dev_login(
     if !settings.dev_login || ctx.environment == Environment::Production {
         return not_found();
     }
+    if let Some(forge) = params.forge {
+        let sign_in = forge.sign_in(&params.email);
+        let current = user_from_jar(&ctx, &jar).await.ok();
+        let (user, created) = access::user_for_sign_in(&ctx.db, &sign_in, current.as_ref()).await?;
+        access::after_sign_in(&ctx.db, &user, &sign_in).await?;
+        let return_to = params.return_to.as_deref().and_then(safe_return);
+        let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref(), "dev").await?;
+        return Ok((jar, Json(serde_json::json!({ "ok": true }))).into_response());
+    }
     let (user, created) =
         match users::Entity::find().filter(users::Column::Email.eq(&params.email)).one(&ctx.db).await? {
             Some(user) => (user, false),
@@ -246,6 +273,7 @@ async fn dev_login(
                     password: Set(String::new()),
                     api_key: Set(format!("lo-{}", Uuid::new_v4())),
                     name: Set(params.email.split('@').next().unwrap_or("dev").to_string()),
+                    email_verified_at: Set(Some(chrono::Utc::now().into())),
                     heard_about_pending: Set(true),
                     ..Default::default()
                 }
@@ -254,6 +282,7 @@ async fn dev_login(
                 (user, true)
             }
         };
+    access::accept_invitations(&ctx.db, &user, &[]).await?;
     let return_to = params.return_to.as_deref().and_then(safe_return);
     let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref(), "dev").await?;
     Ok((jar, Json(serde_json::json!({ "ok": true }))).into_response())
@@ -268,7 +297,9 @@ async fn logout(State(_ctx): State<AppContext>, jar: CookieJar) -> Result<Respon
 #[debug_handler]
 async fn providers(State(ctx): State<AppContext>) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
+    let forges: Vec<&str> = Forge::all(&settings).iter().map(|f| f.kind().as_str()).collect();
     format::json(serde_json::json!({
+        "forges": forges,
         "github": settings.github.is_some(),
         "dev_login": settings.dev_login && ctx.environment != Environment::Production,
     }))
@@ -278,8 +309,8 @@ pub fn routes() -> Routes {
     Routes::new()
         .prefix("/auth")
         .add("/providers", get(providers))
-        .add("/github", get(github_start))
-        .add("/github/callback", get(github_callback))
+        .add("/{forge}", get(forge_start))
+        .add("/{forge}/callback", get(forge_callback))
         .add("/dev-login", post(dev_login))
         .add("/logout", post(logout))
 }

@@ -34,7 +34,7 @@ export function StaffPage() {
                 <tr key={u.email}>
                   <td>
                     <strong>{u.name}</strong>{' '}
-                    <span className="muted">{u.github_login ? `@${u.github_login}` : u.email}</span>
+                    <span className="muted">{u.login ? `@${u.login}` : u.email}</span>
                   </td>
                   <td>{u.heard_about ?? <span className="muted">—</span>}</td>
                   <td className="num muted" title={fullDate(u.created_at)}>

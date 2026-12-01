@@ -1,5 +1,6 @@
 pub mod builds_supersede;
 pub mod feedback_notify;
+pub mod forge_sync;
 pub mod org_add_member;
 pub mod org_delete;
 pub mod org_set_plan;

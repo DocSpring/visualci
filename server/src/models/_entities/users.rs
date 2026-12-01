@@ -25,10 +25,6 @@ pub struct Model {
     pub email_verified_at: Option<DateTimeWithTimeZone>,
     pub magic_link_token: Option<String>,
     pub magic_link_expiration: Option<DateTimeWithTimeZone>,
-    #[sea_orm(unique)]
-    pub github_id: Option<i64>,
-    #[sea_orm(column_type = "Text", nullable)]
-    pub github_login: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
     pub avatar_url: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
@@ -43,6 +39,8 @@ pub struct Model {
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    #[sea_orm(has_many = "super::identities::Entity")]
+    Identities,
     #[sea_orm(has_many = "super::ignored_changes::Entity")]
     IgnoredChanges,
     #[sea_orm(has_many = "super::memberships::Entity")]
@@ -56,6 +54,12 @@ pub enum Relation {
 impl Related<super::ignored_changes::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::IgnoredChanges.def()
+    }
+}
+
+impl Related<super::identities::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::Identities.def()
     }
 }
 

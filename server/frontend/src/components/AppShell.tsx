@@ -37,7 +37,7 @@ function UserMenu() {
       <div className="menu-panel">
         <div className="menu-who">
           <strong>{me.user.name}</strong>
-          <span className="muted">{me.user.github_login ? `@${me.user.github_login}` : me.user.email}</span>
+          <span className="muted">{me.user.login ? `@${me.user.login}` : me.user.email}</span>
         </div>
         {me.organizations.length > 0 && (
           <div className="menu-section">

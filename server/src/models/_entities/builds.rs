@@ -42,7 +42,9 @@ pub struct Model {
     pub stats: Json,
     #[sea_orm(column_type = "Text", nullable)]
     pub error: Option<String>,
-    pub github_check_run_id: Option<i64>,
+    /// The forge's ID for this build's check (a GitHub check run), to update it.
+    #[sea_orm(column_type = "Text", nullable)]
+    pub forge_check_id: Option<String>,
     #[sea_orm(column_type = "JsonBinary", nullable)]
     pub config: Option<Json>,
     #[sea_orm(column_type = "JsonBinary")]

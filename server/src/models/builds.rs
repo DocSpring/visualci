@@ -235,8 +235,12 @@ impl Model {
         .insert(&txn)
         .await?;
         txn.commit().await?;
-        // Warnings the CLI can print when the build is created (a ci_mode the file can't loosen).
-        let warnings = build.settings(project).config_warnings();
+        // Warnings the CLI can print when the build is created (a ci_mode the file can't loosen, a build from another
+        // repository than the project's).
+        let mut warnings = build.settings(project).config_warnings();
+        if let Some(w) = repository_warning(project, &build) {
+            warnings.push(w);
+        }
         if warnings.is_empty() {
             return Ok(build);
         }
@@ -1118,6 +1122,20 @@ async fn approved_settings_build(db: &DatabaseConnection, mut build: Model) -> R
         build = Model::find_by_id(db, base_id).await?;
     }
     Ok(build)
+}
+
+/// A CI build whose repository (as its CI named it) isn't the one the project links to: usually a project token
+/// copied into another repository's CI.
+fn repository_warning(project: &super::projects::Model, build: &Model) -> Option<String> {
+    let linked = crate::forge::Repository::of(project)?;
+    let from = build.environment_info.get("repository_url")?.as_str()?;
+    let seen = crate::forge::Repository::parse(from)?;
+    (!seen.url.eq_ignore_ascii_case(&linked.url)).then(|| {
+        format!(
+            "this build came from {} but the project is linked to {}: check that the token belongs to this repository's project",
+            seen.url, linked.url
+        )
+    })
 }
 
 #[cfg(test)]

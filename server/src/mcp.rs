@@ -40,11 +40,13 @@ use crate::{
     controllers::api::BuildResponse,
     models::{
         _entities::{credit_transactions, organizations as org_entity, snapshot_pages, users},
-        blobs, builds, feedback, organizations, project_tokens, projects, snapshots, user_tokens,
+        blobs, builds, feedback, identities, invitations,
+        memberships::Role,
+        organizations, project_tokens, projects, snapshots, user_tokens,
     },
     settings::Settings,
     workers::{
-        github_check::{GithubCheckWorker, GithubCheckWorkerArgs},
+        forge_check::{CheckWorker, CheckWorkerArgs},
         process_build::{ProcessBuildWorker, ProcessBuildWorkerArgs},
     },
 };
@@ -95,6 +97,16 @@ pub struct SkillArgs {
 pub struct OrgArgs {
     /// The organization's slug.
     pub org: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct InviteArgs {
+    /// The organization's slug.
+    pub org: String,
+    /// An email address, or a GitHub login (`octocat` or `@octocat`).
+    pub invitee: String,
+    /// `admin` (settings, projects, tokens, billing, members), `member` (send builds, review and approve) or `read`.
+    pub role: Role,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -495,18 +507,66 @@ impl VisualCi {
         rc: &RequestContext<RoleServer>,
         slug: &str,
     ) -> Result<Result<(organizations::Model, String), String>, ErrorData> {
+        // The role as text: `admin`, `member` or `read`, or `project` for a project token, `staff` for staff.
         let Some(principal) = principal_of(rc) else { return Ok(Err("missing token".into())) };
         let not_found = || Err(format!("no organization {slug} that this token can see"));
         let Ok(org) = organizations::Model::find_by_slug(&self.ctx.db, slug).await else { return Ok(not_found()) };
         match principal {
             Principal::User(u) => match org.role_of(&self.ctx.db, u.id).await.map_err(internal)? {
-                Some(role) => Ok(Ok((org, role))),
+                Some(role) => Ok(Ok((org, role.as_str().to_string()))),
                 None => Ok(not_found()),
             },
             Principal::Project(p) if p.organization_id == org.id => Ok(Ok((org, "project".into()))),
             Principal::Project(_) => Ok(not_found()),
             Principal::Staff(_) => Ok(Ok((org, "staff".into()))),
         }
+    }
+
+    /// The caller's role in a project's organization: a person's membership; a project token acts for its own
+    /// project as an admin would; staff (the admin endpoint) too.
+    async fn role_in(
+        &self,
+        rc: &RequestContext<RoleServer>,
+        project: &projects::Model,
+    ) -> Result<Option<Role>, ErrorData> {
+        Ok(match principal_of(rc) {
+            Some(Principal::User(u)) => {
+                let org = org_entity::Entity::find_by_id(project.organization_id)
+                    .one(&self.ctx.db)
+                    .await
+                    .map_err(internal)?;
+                match org {
+                    Some(org) => org.role_of(&self.ctx.db, u.id).await.map_err(internal)?,
+                    None => None,
+                }
+            }
+            Some(Principal::Project(p)) if p.id == project.id => Some(Role::Admin),
+            Some(Principal::Staff(_)) => Some(Role::Admin),
+            _ => None,
+        })
+    }
+
+    /// `Err(message)` unless the caller's role is at least `needed`.
+    async fn need_role(
+        &self,
+        rc: &RequestContext<RoleServer>,
+        project: &projects::Model,
+        needed: Role,
+        what: &str,
+    ) -> Result<Result<(), String>, ErrorData> {
+        let role = self.role_in(rc, project).await?;
+        if role.is_some_and(|r| r >= needed) {
+            return Ok(Ok(()));
+        }
+        let who = match needed {
+            Role::Admin => "an admin",
+            Role::Member => "a member (not read-only)",
+            Role::Read => "a member",
+        };
+        Ok(Err(format!(
+            "only {who} of the organization can {what}; you're {}",
+            role.map_or("not a member", Role::as_str)
+        )))
     }
 
     /// The project a tool works on: `org/project`, or the project token's own project.
@@ -685,9 +745,7 @@ impl VisualCi {
     }
 
     async fn check_later(&self, build: &builds::Model) -> Result<(), ErrorData> {
-        GithubCheckWorker::perform_later(&self.ctx, GithubCheckWorkerArgs { build_id: build.id })
-            .await
-            .map_err(internal)?;
+        CheckWorker::perform_later(&self.ctx, CheckWorkerArgs { build_id: build.id }).await.map_err(internal)?;
         Ok(())
     }
 }
@@ -748,8 +806,13 @@ impl VisualCi {
                     reachable.extend(projects::Model::for_organization(&self.ctx.db, org.id).await.map_err(internal)?);
                 }
                 let waiting = self.waiting_for_review(&reachable).await?;
+                let ids = identities::for_users(&self.ctx.db, &[u.id])
+                    .await
+                    .map_err(internal)?
+                    .remove(&u.id)
+                    .unwrap_or_default();
                 Ok(CallToolResult::structured(json!({
-                    "kind": "user", "name": u.name, "email": u.email, "github_login": u.github_login, "organizations": orgs,
+                    "kind": "user", "name": u.name, "email": u.email, "identities": identities::json(&ids), "organizations": orgs,
                     "waiting_for_review": waiting,
                 })))
             }
@@ -806,7 +869,7 @@ impl VisualCi {
                 .map(|p| p.slug)
                 .collect();
             let role = match Self::user_id(&rc) {
-                Some(id) => org.role_of(&self.ctx.db, id).await.map_err(internal)?,
+                Some(id) => org.role_of(&self.ctx.db, id).await.map_err(internal)?.map(|r| r.as_str().to_string()),
                 None => Some("project".into()),
             };
             let usage = org.usage(&self.ctx.db).await.map_err(internal)?;
@@ -818,7 +881,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "An organization: its projects (with each one's latest build), its plan, the credits used this month with what each thing costs (a snapshot check, a text diff, an image diff, a PDF page drawn) and its last 50 builds' usage. Choosing a plan and paying are left to a person in the web app.",
+        description = "An organization: its members (role admin, member or read, and where each one's access came from: `github` when it follows their permission on the linked repositories, `invite`, `staff` or `created`), its projects (with each one's latest build), its plan, the credits used this month with what each thing costs (a snapshot check, a text diff, an image diff, a PDF page drawn) and its last 50 builds' usage. Choosing a plan and paying are left to a person in the web app.",
         annotations(
             title = "Get organization",
             read_only_hint = true,
@@ -859,14 +922,60 @@ impl VisualCi {
             _ => None,
         };
         let setup = crate::models::setup::state(&self.ctx.db, &org, user_pid).await.map_err(internal)?;
+        let members = org.members_json(&self.ctx.db).await.map_err(internal)?;
+        let pending: Vec<serde_json::Value> = if role == "admin" || role == "staff" {
+            invitations::Model::pending(&self.ctx.db, org.id)
+                .await
+                .map_err(internal)?
+                .iter()
+                .map(invitations::Model::json)
+                .collect()
+        } else {
+            Vec::new()
+        };
         Ok(CallToolResult::structured(json!({
-            "slug": org.slug, "name": org.name, "role": role, "usage": usage,
-            "billing_url": url, "projects": list, "usage_history": history, "setup": setup,
+            "slug": org.slug, "name": org.name, "role": role, "usage": usage, "members": members,
+            "invitations": pending, "billing_url": url, "projects": list, "usage_history": history, "setup": setup,
         })))
     }
 
     #[tool(
-        description = "Create an organization owned by you (personal access tokens only), on the Free plan.",
+        description = "Invite someone to an organization by email address or GitHub login (admins, with a personal access token). They join with `role` (admin, member or read) when they next sign in with that verified email or login; someone who already has an account joins now. People with access to a linked repository on GitHub don't need an invitation: their access follows their permission there.",
+        annotations(
+            title = "Invite member",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn invite_member(
+        &self,
+        Parameters(args): Parameters<InviteArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (org, role) = need!(self.org(&rc, &args.org));
+        let Some(Principal::User(u) | Principal::Staff(u)) = principal_of(&rc) else {
+            return Ok(tool_error("invitations need a personal access token"));
+        };
+        if !(role == "admin" || role == "staff") {
+            return Ok(tool_error(format!("only an organization's admins can invite people; you're {role}")));
+        }
+        let invitee = match invitations::Invitee::parse(&args.invitee) {
+            Ok(i) => i,
+            Err(e) => return Ok(tool_error(e)),
+        };
+        let invitation =
+            invitations::Model::invite(&self.ctx.db, org.id, &invitee, args.role, u.id).await.map_err(internal)?;
+        crate::access::accept_existing(&self.ctx.db, &invitee).await.map_err(internal)?;
+        Ok(CallToolResult::structured(json!({
+            "invitation": invitation.json(),
+            "members": org.members_json(&self.ctx.db).await.map_err(internal)?,
+        })))
+    }
+
+    #[tool(
+        description = "Create an organization with you as its admin (personal access tokens only), on the Free plan.",
         annotations(
             title = "Create organization",
             read_only_hint = false,
@@ -887,7 +996,7 @@ impl VisualCi {
                 "slugs use lowercase letters, digits and dashes, and can't be a reserved word such as account or api",
             ));
         }
-        match organizations::Model::create_with_owner(&self.ctx.db, &args.slug, args.name.trim(), user_id).await {
+        match organizations::Model::create_with_admin(&self.ctx.db, &args.slug, args.name.trim(), user_id).await {
             Ok(org) => {
                 Ok(CallToolResult::structured(json!({ "slug": org.slug, "name": org.name, "plan": org.plan().name })))
             }
@@ -913,10 +1022,8 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let (org, role) = need!(self.org(&rc, &args.org));
-        if !(role == "owner" || role == "admin") {
-            return Ok(tool_error(
-                "only an organization's owners and admins can create projects (with a personal access token)",
-            ));
+        if !(role == "admin" || role == "staff") {
+            return Ok(tool_error("only an organization's admins can create projects (with a personal access token)"));
         }
         if !crate::models::projects::valid_slug(&args.slug) {
             return Ok(tool_error("project slugs use lowercase letters, digits and dashes, and can't be billing"));
@@ -930,7 +1037,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A project's settings (renderer, dpi, threshold, CI mode, default branch, GitHub link) and its tokens (names and prefixes; a token itself is shown only when it's created).",
+        description = "A project's settings (renderer, dpi, threshold, CI mode, default branch, linked repository) and its tokens (names and prefixes; a token itself is shown only when it's created).",
         annotations(title = "Get project", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_project(
@@ -950,6 +1057,9 @@ impl VisualCi {
             "project": format!("{org}/{}", project.slug),
             "url": format!("{}/{org}/{}", self.settings()?.app_url(), project.slug),
             "settings": projects::Settings::from(&project),
+            // The repository its CI builds come from, when the project isn't linked yet: link it with
+            // `update_project` (`repository_url`).
+            "repository_seen_in_ci": project.repository_seen_in_ci(&self.ctx.db).await.map_err(internal)?,
             "tokens": tokens,
         })))
     }
@@ -969,8 +1079,30 @@ impl VisualCi {
         Parameters(args): Parameters<UpdateProjectArgs>,
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        let project = need!(self.project(&rc, args.project.as_deref()));
-        match project.change_settings(&self.ctx.db, args.change).await {
+        let mut project = need!(self.project(&rc, args.project.as_deref()));
+        if let Err(e) = self.need_role(&rc, &project, Role::Admin, "change a project's settings").await? {
+            return Ok(tool_error(e));
+        }
+        let mut change = args.change;
+        if let Some(url) = change.repository_url.take()
+            && Some(url.trim()) != project.repository_url.as_deref()
+        {
+            let user = match principal_of(&rc) {
+                Some(Principal::User(u) | Principal::Staff(u)) => u,
+                _ => {
+                    return Ok(tool_error(
+                        "linking a repository needs a person (signed in with the repository's forge, as an admin or \
+                         maintainer of it), not a project token",
+                    ));
+                }
+            };
+            project = match crate::access::link_repository(&self.ctx, project, &user, &url).await {
+                Ok(p) => p,
+                Err(loco_rs::Error::BadRequest(m)) => return Ok(tool_error(m)),
+                Err(e) => return Err(internal(e)),
+            };
+        }
+        match project.change_settings(&self.ctx.db, change).await {
             Ok(p) => Ok(CallToolResult::structured(json!({ "settings": projects::Settings::from(&p) }))),
             Err(e) => Ok(tool_error(e.to_string())),
         }
@@ -991,6 +1123,9 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(self.project(&rc, args.project.as_deref()));
+        if let Err(e) = self.need_role(&rc, &project, Role::Admin, "create project tokens").await? {
+            return Ok(tool_error(e));
+        }
         let name = args.name.trim();
         if name.is_empty() {
             return Ok(tool_error("give the token a name"));
@@ -1014,6 +1149,9 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(self.project(&rc, args.project.as_deref()));
+        if let Err(e) = self.need_role(&rc, &project, Role::Admin, "delete project tokens").await? {
+            return Ok(tool_error(e));
+        }
         let deleted = project_tokens::Entity::delete_many()
             .filter(project_tokens::project_tokens::Column::Id.eq(args.token_id))
             .filter(project_tokens::project_tokens::Column::ProjectId.eq(project.id))
@@ -1391,6 +1529,9 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(self.project(&rc, args.project.as_deref()));
+        if let Err(e) = self.need_role(&rc, &project, Role::Member, "review builds").await? {
+            return Ok(tool_error(e));
+        }
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
@@ -1418,9 +1559,7 @@ impl VisualCi {
                 self.check_later(&build).await?;
                 let superseded = build.supersede_older(&self.ctx.db).await.map_err(internal)?;
                 for id in &superseded {
-                    GithubCheckWorker::perform_later(&self.ctx, GithubCheckWorkerArgs { build_id: *id })
-                        .await
-                        .map_err(internal)?;
+                    CheckWorker::perform_later(&self.ctx, CheckWorkerArgs { build_id: *id }).await.map_err(internal)?;
                 }
                 let mut out = self.build_json(&project, &build).await?;
                 if !superseded.is_empty() {
@@ -1443,6 +1582,9 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(self.project(&rc, args.project.as_deref()));
+        if let Err(e) = self.need_role(&rc, &project, Role::Member, "review builds").await? {
+            return Ok(tool_error(e));
+        }
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
@@ -1456,9 +1598,7 @@ impl VisualCi {
                 self.check_later(&build).await?;
                 let superseded = build.supersede_older(&self.ctx.db).await.map_err(internal)?;
                 for id in &superseded {
-                    GithubCheckWorker::perform_later(&self.ctx, GithubCheckWorkerArgs { build_id: *id })
-                        .await
-                        .map_err(internal)?;
+                    CheckWorker::perform_later(&self.ctx, CheckWorkerArgs { build_id: *id }).await.map_err(internal)?;
                 }
                 let mut out = self.build_json(&project, &build).await?;
                 if !superseded.is_empty() {
@@ -1481,6 +1621,9 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(self.project(&rc, args.project.as_deref()));
+        if let Err(e) = self.need_role(&rc, &project, Role::Member, "send builds").await? {
+            return Ok(tool_error(e));
+        }
         let params = builds::CreateParams {
             commit: args.commit,
             branch: args.branch,
@@ -1516,6 +1659,9 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(self.project(&rc, args.project.as_deref()));
+        if let Err(e) = self.need_role(&rc, &project, Role::Member, "send builds").await? {
+            return Ok(tool_error(e));
+        }
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
@@ -1598,6 +1744,9 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(self.project(&rc, args.project.as_deref()));
+        if let Err(e) = self.need_role(&rc, &project, Role::Member, "send builds").await? {
+            return Ok(tool_error(e));
+        }
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };

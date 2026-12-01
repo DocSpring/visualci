@@ -43,33 +43,8 @@ impl Task for RetentionPrune {
             Ok(_) => Ok(()),
             Err(e) => Err(e.to_string()),
         };
-        heartbeat(outcome.clone()).await;
+        crate::heartbeat::push("VISUALCI_RETENTION_HEARTBEAT", outcome.clone()).await;
         println!("retention ({days} days): deleted {}", result?);
         outcome.map_err(|e| Error::string(&e))
-    }
-}
-
-/// Push the run's result to the Gatus external endpoint, when one is configured. A failed push only logs: Gatus alerts
-/// on the missing heartbeat instead.
-async fn heartbeat(result: std::result::Result<(), String>) {
-    let Ok(url) = std::env::var("VISUALCI_RETENTION_HEARTBEAT_URL") else { return };
-    if url.is_empty() {
-        return;
-    }
-    let token = std::env::var("VISUALCI_RETENTION_HEARTBEAT_TOKEN").unwrap_or_default();
-    let (success, error) = match result {
-        Ok(()) => ("true", String::new()),
-        Err(e) => ("false", e),
-    };
-    let sent = reqwest::Client::new()
-        .post(&url)
-        .bearer_auth(token)
-        .query(&[("success", success), ("error", error.as_str())])
-        .timeout(std::time::Duration::from_secs(10))
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status);
-    if let Err(e) = sent {
-        tracing::warn!(error = %e, "retention heartbeat failed");
     }
 }

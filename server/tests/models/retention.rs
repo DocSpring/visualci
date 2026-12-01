@@ -150,7 +150,7 @@ async fn world(ctx: &AppContext) -> World {
     .await
     .unwrap();
     let slug = format!("org-{}", &Uuid::new_v4().to_string()[..8]);
-    let org = organizations::Model::create_with_owner(&ctx.db, &slug, "Org", user.id).await.unwrap();
+    let org = organizations::Model::create_with_admin(&ctx.db, &slug, "Org", user.id).await.unwrap();
     let project = projects::Model::create(&ctx.db, org.id, "docs", "Docs").await.unwrap();
     World { db: ctx.db.clone(), project: project.id, tag: Uuid::new_v4().to_string() }
 }

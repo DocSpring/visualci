@@ -32,11 +32,11 @@ impl Model {
         db: &DatabaseConnection,
         user: &super::_entities::users::Model,
     ) -> ModelResult<(Self, super::projects::Model)> {
-        let base =
-            slug_from(user.github_login.as_deref().unwrap_or_else(|| user.email.split('@').next().unwrap_or("")));
+        let login = super::identities::login_of(db, user.id).await?;
+        let base = slug_from(login.as_deref().unwrap_or_else(|| user.email.split('@').next().unwrap_or("")));
         for n in 1..=100 {
             let slug = if n == 1 { base.clone() } else { format!("{base}-{n}") };
-            match Self::create_with_owner(db, &slug, &user.name, user.id).await {
+            match Self::create_with_admin(db, &slug, &user.name, user.id).await {
                 Ok(org) => {
                     let project = super::projects::Model::create(db, org.id, "default", "Default").await?;
                     return Ok((org, project));
@@ -54,11 +54,11 @@ impl Model {
         Entity::find().filter(organizations::Column::Slug.eq(slug)).one(db).await?.ok_or(ModelError::EntityNotFound)
     }
 
-    /// Create an organization owned by `user_id`, on the Free plan.
+    /// Create an organization with `user_id` as its admin, on the Free plan.
     ///
     /// # Errors
     /// `EntityAlreadyExists` when the slug is taken.
-    pub async fn create_with_owner(db: &DatabaseConnection, slug: &str, name: &str, user_id: i64) -> ModelResult<Self> {
+    pub async fn create_with_admin(db: &DatabaseConnection, slug: &str, name: &str, user_id: i64) -> ModelResult<Self> {
         let txn = db.begin().await?;
         if Entity::find().filter(organizations::Column::Slug.eq(slug)).one(&txn).await?.is_some() {
             return Err(ModelError::EntityAlreadyExists {});
@@ -74,7 +74,8 @@ impl Model {
         memberships::ActiveModel {
             organization_id: Set(org.id),
             user_id: Set(user_id),
-            role: Set("owner".to_string()),
+            role: Set(super::memberships::Role::Admin.as_str().to_string()),
+            source: Set(super::memberships::CREATED.to_string()),
             ..Default::default()
         }
         .insert(&txn)
@@ -124,13 +125,52 @@ impl Model {
     ///
     /// # Errors
     /// On a database error.
-    pub async fn role_of(&self, db: &impl ConnectionTrait, user_id: i64) -> ModelResult<Option<String>> {
+    pub async fn role_of(
+        &self,
+        db: &impl ConnectionTrait,
+        user_id: i64,
+    ) -> ModelResult<Option<super::memberships::Role>> {
         Ok(memberships::Entity::find()
             .filter(memberships::Column::OrganizationId.eq(self.id))
             .filter(memberships::Column::UserId.eq(user_id))
             .one(db)
             .await?
-            .map(|m| m.role))
+            .map(|m| m.role()))
+    }
+
+    /// Everyone in the organization with their role, where it came from (`created`, `invite`, `staff`, or a forge
+    /// such as `github`), and their forge identities, admins first.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn members_json(&self, db: &impl ConnectionTrait) -> ModelResult<Vec<serde_json::Value>> {
+        let rows = memberships::Entity::find()
+            .filter(memberships::Column::OrganizationId.eq(self.id))
+            .find_also_related(super::_entities::users::Entity)
+            .all(db)
+            .await?;
+        let ids: Vec<i64> = rows.iter().map(|(m, _)| m.user_id).collect();
+        let identities = super::identities::for_users(db, &ids).await?;
+        let mut members: Vec<(super::memberships::Role, serde_json::Value)> = rows
+            .into_iter()
+            .filter_map(|(m, u)| {
+                let u = u?;
+                let ids = identities.get(&u.id).map_or(&[][..], Vec::as_slice);
+                Some((
+                    m.role(),
+                    serde_json::json!({
+                        "id": u.pid, "name": u.name, "email": u.email, "avatar_url": u.avatar_url,
+                        "login": ids.first().map(|i| i.login.clone()),
+                        "identities": super::identities::json(ids),
+                        "role": m.role, "source": m.source,
+                        "synced_at": m.synced_at.map(|d| d.to_rfc3339()),
+                        "since": m.created_at.to_rfc3339(),
+                    }),
+                ))
+            })
+            .collect();
+        members.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1["name"].as_str().cmp(&b.1["name"].as_str())));
+        Ok(members.into_iter().map(|(_, v)| v).collect())
     }
 
     /// The organizations `user_id` belongs to.

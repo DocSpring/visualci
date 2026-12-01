@@ -43,7 +43,7 @@ pub async fn state(
                  OR EXISTS (SELECT 1 FROM user_tokens ut JOIN users u ON u.id = ut.user_id \
                             WHERE u.pid::TEXT = $2 AND ut.last_used_at IS NOT NULL) AS connect_agent, \
                EXISTS (SELECT 1 FROM projects WHERE organization_id = $1) AS create_project, \
-               EXISTS (SELECT 1 FROM projects WHERE organization_id = $1 AND github_installation_id IS NOT NULL) \
+               EXISTS (SELECT 1 FROM projects WHERE organization_id = $1 AND forge_installation IS NOT NULL) \
                  AS install_github_app, \
                EXISTS (SELECT 1 FROM builds b JOIN projects p ON p.id = b.project_id \
                        WHERE p.organization_id = $1 AND b.mode = 'ci') AS add_to_ci, \

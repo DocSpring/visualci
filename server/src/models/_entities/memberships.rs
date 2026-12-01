@@ -14,6 +14,10 @@ pub struct Model {
     pub user_id: i64,
     #[sea_orm(column_type = "Text")]
     pub role: String,
+    /// `created`, `invite`, `staff`, or a forge (`github`) for a membership derived from repository permission.
+    #[sea_orm(column_type = "Text")]
+    pub source: String,
+    pub synced_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

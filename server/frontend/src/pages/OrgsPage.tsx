@@ -19,7 +19,7 @@ export function OrgsPage() {
       <div className="page-head">
         <div>
           <h1>Organizations</h1>
-          <p className="muted">Signed in as {me.user.github_login ? `@${me.user.github_login}` : me.user.email}</p>
+          <p className="muted">Signed in as {me.user.login ? `@${me.user.login}` : me.user.email}</p>
         </div>
         {!showForm && (
           <Button onClick={() => setCreating(true)}>

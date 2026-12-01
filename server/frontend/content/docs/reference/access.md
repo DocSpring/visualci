@@ -1,0 +1,38 @@
+---
+title: Members and access
+description: Who can see and change an organization in VisualCI. Access follows each person's permission on the linked GitHub repositories, and invitations cover everyone else.
+---
+
+Everyone in an organization has one of three roles:
+
+| Role | Can |
+| --- | --- |
+| Admin | Everything a member can, plus project settings, new projects, project tokens, billing and members. |
+| Member | Send builds, and review and approve changes. |
+| Read | See builds and snapshots. Changes nothing. |
+
+## Access follows GitHub
+
+Link a project to its repository on the project's **Settings** tab. The VisualCI GitHub App must be installed on the repository, and you must be its admin or maintainer on GitHub. From then on, anyone who can reach that repository on GitHub gets the matching role when they sign in to VisualCI with GitHub:
+
+| On GitHub | In VisualCI |
+| --- | --- |
+| Admin or maintain | Admin |
+| Write | Member |
+| Triage or read | Read |
+
+A person's role is the highest that any linked repository gives them. Members of the GitHub organization get whatever its base permission gives them. Organization owners are admins of every repository, so they become admins.
+
+When someone loses access on GitHub, they lose it here too. GitHub tells VisualCI when collaborators, teams or organization members change, and VisualCI rechecks everyone every hour as well.
+
+Access that comes from GitHub shows as **GitHub** in the organization's member list. To change it, change the person's permission on the repository.
+
+## Invitations
+
+To add someone GitHub doesn't cover (a designer, a contractor, or anyone in an organization with no linked repository), an admin invites them by email address or GitHub login in the organization's **Members** section, choosing their role. They join when they next sign in with that verified email address or GitHub account. Someone who already has an account joins at once.
+
+An agent can do the same with the MCP tool `invite_member`. `get_organization` lists the members, each with their role and where their access came from.
+
+## Several GitHub accounts
+
+You can link more than one GitHub account to your VisualCI account on the **Account** page. Each one's repositories count. Signing in with a new GitHub account whose verified email address you already use signs you in to your existing account.

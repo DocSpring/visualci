@@ -6,7 +6,7 @@ use loco_rs::prelude::*;
 
 use crate::{
     models::{_entities::builds as entity, builds},
-    workers::github_check::{GithubCheckWorker, GithubCheckWorkerArgs},
+    workers::forge_check::{CheckWorker, CheckWorkerArgs},
 };
 
 pub struct BuildsSupersede;
@@ -44,7 +44,7 @@ impl Task for BuildsSupersede {
         }
         txn.commit().await?;
         for id in &superseded {
-            GithubCheckWorker::perform_later(ctx, GithubCheckWorkerArgs { build_id: *id }).await?;
+            CheckWorker::perform_later(ctx, CheckWorkerArgs { build_id: *id }).await?;
         }
         println!("superseded {} builds: {superseded:?}", superseded.len());
         Ok(())

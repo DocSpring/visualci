@@ -125,7 +125,7 @@ async fn world(ctx: &loco_rs::prelude::AppContext) -> Option<World<'_>> {
     .await
     .unwrap();
     let slug = format!("org-{}", &Uuid::new_v4().to_string()[..8]);
-    let org = organizations::Model::create_with_owner(&ctx.db, &slug, "Org", user.id).await.unwrap();
+    let org = organizations::Model::create_with_admin(&ctx.db, &slug, "Org", user.id).await.unwrap();
     let project = projects::Model::create(&ctx.db, org.id, "web", "Web").await.unwrap();
     Some(World { db: &ctx.db, store, project })
 }

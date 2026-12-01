@@ -19,7 +19,7 @@ use crate::{
     models::_entities::users,
     settings::Settings,
     tasks,
-    workers::{github_check::GithubCheckWorker, process_build::ProcessBuildWorker},
+    workers::{forge_check::CheckWorker, process_build::ProcessBuildWorker},
 };
 
 /// The git commit this binary was built from (`BUILD_SHA`, set by CI's image build), or `dev`.
@@ -91,12 +91,12 @@ impl Hooks for App {
             .add_route(controllers::session::routes())
             .add_route(controllers::ui::routes())
             .add_route(controllers::billing::routes())
-            .add_route(controllers::github_webhooks::routes())
+            .add_route(controllers::forge_webhooks::routes())
             .add_route(controllers::status::routes())
     }
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
         queue.register(ProcessBuildWorker::build(ctx)).await?;
-        queue.register(GithubCheckWorker::build(ctx)).await?;
+        queue.register(CheckWorker::build(ctx)).await?;
         queue.register(crate::workers::notify_feedback::NotifyFeedbackWorker::build(ctx)).await?;
         Ok(())
     }
@@ -106,6 +106,7 @@ impl Hooks for App {
         // tasks-inject (do not remove)
         tasks.register(tasks::feedback_notify::FeedbackNotify);
         tasks.register(tasks::builds_supersede::BuildsSupersede);
+        tasks.register(tasks::forge_sync::ForgeSync);
         tasks.register(tasks::org_add_member::OrgAddMember);
         tasks.register(tasks::org_delete::OrgDelete);
         tasks.register(tasks::org_set_plan::OrgSetPlan);

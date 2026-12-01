@@ -1,22 +1,23 @@
-//! Creates or updates a build's GitHub check run. The check stays `in_progress` while changes wait for review (the
-//! merge is blocked when the check is required) and completes when the build is approved, rejected or unchanged.
+//! Creates or updates a build's check on its forge (a GitHub check run). The check stays `in_progress` while changes
+//! wait for review (the merge is blocked when the check is required) and completes when the build is approved,
+//! rejected or unchanged.
 
 use loco_rs::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     controllers::api::BuildResponse,
-    github::{self, CheckOutput, CheckRun},
+    forge::{Check, Forge, Repository},
     models::{_entities::organizations, builds, projects},
     settings::Settings,
 };
 
-pub struct GithubCheckWorker {
+pub struct CheckWorker {
     pub ctx: AppContext,
 }
 
 #[derive(Deserialize, Debug, Serialize)]
-pub struct GithubCheckWorkerArgs {
+pub struct CheckWorkerArgs {
     pub build_id: i64,
 }
 
@@ -50,20 +51,21 @@ pub fn check_state(
 }
 
 #[async_trait]
-impl BackgroundWorker<GithubCheckWorkerArgs> for GithubCheckWorker {
+impl BackgroundWorker<CheckWorkerArgs> for CheckWorker {
     fn build(ctx: &AppContext) -> Self {
         Self { ctx: ctx.clone() }
     }
 
-    async fn perform(&self, args: GithubCheckWorkerArgs) -> Result<()> {
+    async fn perform(&self, args: CheckWorkerArgs) -> Result<()> {
         let db = &self.ctx.db;
         let settings = Settings::from_context(&self.ctx)?;
-        let Some(github_settings) = settings.github.clone() else {
-            return Ok(());
-        };
         let build = builds::Model::find_by_id(db, args.build_id).await?;
         let project = projects::Model::find_by_id(db, build.project_id).await?;
-        let (Some(repo), Some(installation_id)) = (project.github_repo.clone(), project.github_installation_id) else {
+        let (Some(repository), Some(installation)) = (Repository::of(&project), project.forge_installation.clone())
+        else {
+            return Ok(());
+        };
+        let Some(forge) = Forge::configured(&settings, repository.forge) else {
             return Ok(());
         };
         if build.mode != "ci" {
@@ -96,27 +98,27 @@ impl BackgroundWorker<GithubCheckWorkerArgs> for GithubCheckWorker {
         if let Some(line) = crate::summary::summary_line(db, &build).await? {
             summary = format!("{line}\n\n{summary}");
         }
-        let check = CheckRun {
+        let check = Check {
             // One check per suite: "VisualCI" for the default build name, "VisualCI: pdf" for `--name pdf`.
             name: check_name(&build.name),
             head_sha: build.commit_sha.clone(),
             status,
             conclusion,
             details_url: response.url.clone(),
-            output: CheckOutput { title, summary },
+            title,
+            summary,
         };
-        let token = github::installation_token(&github_settings, installation_id).await?;
-        let id = github::upsert_check_run(&token, &repo, build.github_check_run_id, &check).await?;
-        if build.github_check_run_id != Some(id) {
+        let id = forge.report_check(&repository, &installation, build.forge_check_id.as_deref(), &check).await?;
+        if build.forge_check_id.as_deref() != Some(id.as_str()) {
             let mut active = build.into_active_model();
-            active.github_check_run_id = Set(Some(id));
+            active.forge_check_id = Set(Some(id));
             active.update(db).await?;
         }
         Ok(())
     }
 }
 
-/// The GitHub check's name for a suite: "VisualCI" for the default build name, "VisualCI: pdf" for `--name pdf`. A
+/// The check's name for a suite: "VisualCI" for the default build name, "VisualCI: pdf" for `--name pdf`. A
 /// repository with several suites gets one check each, which branch protection can require by name.
 pub fn check_name(build_name: &str) -> String {
     if build_name == "default" { "VisualCI".to_string() } else { format!("VisualCI: {build_name}") }

@@ -29,12 +29,12 @@ async fn plans(State(ctx): State<AppContext>) -> Result<Response> {
     }))
 }
 
-/// The organization, if the user is one of its owners or admins (they choose the plan and pay).
+/// The organization, if the user is one of its admins (they choose the plan and pay).
 async fn billing_org(ctx: &AppContext, user_id: i64, slug: &str) -> Result<organizations::Model> {
     let org = organizations::Model::find_by_slug(&ctx.db, slug).await.map_err(|_| Error::NotFound)?;
-    match org.role_of(&ctx.db, user_id).await?.as_deref() {
-        Some("owner" | "admin") => Ok(org),
-        Some(_) => Err(Error::Unauthorized("only owners and admins can change the plan".into())),
+    match org.role_of(&ctx.db, user_id).await? {
+        Some(crate::models::memberships::Role::Admin) => Ok(org),
+        Some(_) => Err(Error::Unauthorized("only admins can change the plan".into())),
         None => Err(Error::NotFound),
     }
 }

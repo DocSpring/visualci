@@ -8,7 +8,7 @@ use crate::{
     blobstore::BlobStore,
     models::{builds, projects},
     settings::Settings,
-    workers::github_check::{GithubCheckWorker, GithubCheckWorkerArgs},
+    workers::forge_check::{CheckWorker, CheckWorkerArgs},
 };
 
 pub struct ProcessBuildWorker {
@@ -40,7 +40,7 @@ impl BackgroundWorker<ProcessBuildWorkerArgs> for ProcessBuildWorker {
         match result {
             Ok(true) => {
                 crate::billing::reload_quietly(&self.ctx, project.organization_id).await;
-                GithubCheckWorker::perform_later(&self.ctx, GithubCheckWorkerArgs { build_id }).await?;
+                CheckWorker::perform_later(&self.ctx, CheckWorkerArgs { build_id }).await?;
             }
             Ok(false) => tracing::debug!(build_id, "build waiting for renders"),
             Err(e) => {
@@ -50,7 +50,7 @@ impl BackgroundWorker<ProcessBuildWorkerArgs> for ProcessBuildWorker {
                 active.state = Set("failed".to_string());
                 active.error = Set(Some(e.to_string()));
                 active.update(db).await?;
-                GithubCheckWorker::perform_later(&self.ctx, GithubCheckWorkerArgs { build_id }).await?;
+                CheckWorker::perform_later(&self.ctx, CheckWorkerArgs { build_id }).await?;
             }
         }
         Ok(())

@@ -35,7 +35,7 @@ export function BillingPage() {
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const o = q.data
   const u = o.usage
-  const canPay = o.role === 'owner' || o.role === 'admin'
+  const canPay = o.role === 'admin'
   const share = Math.min(1, u.credits_this_month / Math.max(1, u.included_credits))
   const rates: [string, number][] = [
     ['Snapshot checked (every snapshot a build sends, changed or not)', u.rates.snapshot_check],
@@ -150,7 +150,7 @@ export function BillingPage() {
                 <p className="muted hint">Payments aren’t set up on this server yet.</p>
               )}
               {plans.data.stripe_enabled && !canPay && (
-                <p className="muted hint">Only owners and admins can change the plan.</p>
+                <p className="muted hint">Only admins can change the plan.</p>
               )}
               <p className="muted hint">Self-hosting is free: VisualCI is open source under <span className="nowrap">Apache-2.0</span>.</p>
               {checkout.isError && <p className="field-error">{errorMessage(checkout.error)}</p>}

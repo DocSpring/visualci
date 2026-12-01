@@ -20,7 +20,8 @@ async fn status(State(ctx): State<AppContext>) -> Result<Response> {
                COALESCE((SELECT EXTRACT(EPOCH FROM now() - MAX(updated_at)) FROM renders WHERE state = 'done'), -1)::BIGINT AS last_render_seconds_ago, \
                COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(created_at)) FROM feedback WHERE notified_at IS NULL), 0)::BIGINT AS oldest_unnotified_feedback_seconds, \
                COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(created_at) - interval '10 minutes') FROM users \
-                 WHERE signup_notified_at IS NULL AND created_at < now() - interval '10 minutes'), 0)::BIGINT AS oldest_unnotified_signup_seconds"
+                 WHERE signup_notified_at IS NULL AND created_at < now() - interval '10 minutes'), 0)::BIGINT AS oldest_unnotified_signup_seconds, \
+               COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(synced_at)) FROM memberships WHERE synced_at IS NOT NULL), 0)::BIGINT AS oldest_forge_sync_seconds"
                 .to_string(),
         ))
         .await?
@@ -38,6 +39,8 @@ async fn status(State(ctx): State<AppContext>) -> Result<Response> {
         "oldest_unnotified_feedback_seconds": if email { get("oldest_unnotified_feedback_seconds")? } else { 0 },
         // A sign-up the team wasn't emailed about, counted from when it should have gone (ten minutes after sign-up).
         "oldest_unnotified_signup_seconds": if email { get("oldest_unnotified_signup_seconds")? } else { 0 },
+        // The longest any forge-derived membership has gone unchecked; the hourly forge:sync keeps it under an hour.
+        "oldest_forge_sync_seconds": get("oldest_forge_sync_seconds")?,
     }))
 }
 

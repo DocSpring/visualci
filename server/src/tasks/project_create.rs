@@ -39,7 +39,7 @@ impl Task for ProjectCreate {
         };
         let org = match organizations::Model::find_by_slug(&ctx.db, org_slug).await {
             Ok(org) => org,
-            Err(_) => organizations::Model::create_with_owner(&ctx.db, org_slug, org_slug, user.id).await?,
+            Err(_) => organizations::Model::create_with_admin(&ctx.db, org_slug, org_slug, user.id).await?,
         };
         let project = match projects::Model::find_by_slugs(&ctx.db, org_slug, project_slug).await {
             Ok(project) => project,

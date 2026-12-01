@@ -5,12 +5,15 @@ use serde::{Deserialize, Serialize};
 
 use super::session::CurrentUser;
 use crate::{
+    access,
     blobstore::BlobStore,
     models::{
         _entities::{credit_transactions, organizations as org_entity, snapshot_pages},
-        builds, feedback, heard_about, organizations, project_tokens, projects, setup, snapshots, user_tokens,
+        builds, feedback, heard_about, identities, invitations,
+        memberships::{self, Role},
+        organizations, project_tokens, projects, setup, snapshots, user_tokens,
     },
-    workers::github_check::{GithubCheckWorker, GithubCheckWorkerArgs},
+    workers::forge_check::{CheckWorker, CheckWorkerArgs},
 };
 
 fn model_error(e: ModelError) -> Error {
@@ -23,10 +26,26 @@ fn model_error(e: ModelError) -> Error {
 }
 
 /// The organization, if the user belongs to it (else 404, so slugs don't leak).
-async fn member_org(ctx: &AppContext, user_id: i64, slug: &str) -> Result<(organizations::Model, String)> {
+async fn member_org(ctx: &AppContext, user_id: i64, slug: &str) -> Result<(organizations::Model, Role)> {
     let org = organizations::Model::find_by_slug(&ctx.db, slug).await.map_err(|_| Error::NotFound)?;
     let role = org.role_of(&ctx.db, user_id).await?.ok_or(Error::NotFound)?;
     Ok((org, role))
+}
+
+/// A 403 unless `role` is at least `needed`, saying what needs which role.
+fn need(role: Role, needed: Role, what: &str) -> Result<()> {
+    if role >= needed {
+        return Ok(());
+    }
+    let who = match needed {
+        Role::Admin => "an admin",
+        Role::Member => "a member (not read-only)",
+        Role::Read => "a member",
+    };
+    Err(Error::CustomError(
+        axum::http::StatusCode::FORBIDDEN,
+        loco_rs::controller::ErrorDetail::new("forbidden", format!("only {who} of the organization can {what}")),
+    ))
 }
 
 async fn member_project(
@@ -34,10 +53,10 @@ async fn member_project(
     user_id: i64,
     org: &str,
     project: &str,
-) -> Result<(organizations::Model, projects::Model)> {
-    let (org, _) = member_org(ctx, user_id, org).await?;
+) -> Result<(organizations::Model, projects::Model, Role)> {
+    let (org, role) = member_org(ctx, user_id, org).await?;
     let project = projects::Model::find_by_slugs(&ctx.db, &org.slug, project).await.map_err(|_| Error::NotFound)?;
-    Ok((org, project))
+    Ok((org, project, role))
 }
 
 fn valid_slug(s: &str) -> bool {
@@ -48,7 +67,7 @@ fn valid_slug(s: &str) -> bool {
 struct OrgSummary {
     slug: String,
     name: String,
-    role: String,
+    role: Role,
     usage: serde_json::Value,
 }
 
@@ -56,13 +75,19 @@ struct OrgSummary {
 async fn me(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Result<Response> {
     let mut orgs = Vec::new();
     for org in organizations::Model::for_user(&ctx.db, user.id).await? {
-        let role = org.role_of(&ctx.db, user.id).await?.unwrap_or_default();
+        let role = org.role_of(&ctx.db, user.id).await?.unwrap_or(Role::Read);
         let usage = org.usage(&ctx.db).await?;
         orgs.push(OrgSummary { slug: org.slug, name: org.name, role, usage });
     }
     let staff = user.staff;
+    let ids = identities::for_users(&ctx.db, &[user.id]).await?.remove(&user.id).unwrap_or_default();
     format::json(serde_json::json!({
-        "user": { "name": user.name, "email": user.email, "github_login": user.github_login, "avatar_url": user.avatar_url },
+        "user": {
+            "name": user.name, "email": user.email, "avatar_url": user.avatar_url,
+            "login": ids.first().map(|i| i.login.clone()), "identities": identities::json(&ids),
+        },
+        "forges": crate::forge::Forge::all(&crate::settings::Settings::from_context(&ctx)?)
+            .iter().map(|f| f.kind().as_str()).collect::<Vec<_>>(),
         "organizations": orgs,
         "staff": staff,
         // Ask "How did you hear about VisualCI?" (once, after sign-up), with these choices.
@@ -82,11 +107,14 @@ async fn staff_signups(CurrentUser(user): CurrentUser, State(ctx): State<AppCont
         .limit(100)
         .all(&ctx.db)
         .await?;
+    let ids: Vec<i64> = users.iter().map(|u| u.id).collect();
+    let logins = identities::for_users(&ctx.db, &ids).await?;
     let list: Vec<serde_json::Value> = users
         .into_iter()
         .map(|u| {
+            let login = logins.get(&u.id).and_then(|l| l.first()).map(|i| i.login.clone());
             serde_json::json!({
-                "name": u.name, "email": u.email, "github_login": u.github_login, "created_at": u.created_at.to_rfc3339(),
+                "name": u.name, "email": u.email, "login": login, "created_at": u.created_at.to_rfc3339(),
                 "heard_about": heard_about::summary(u.heard_about_source.as_deref(), u.heard_about_detail.as_deref()),
             })
         })
@@ -131,7 +159,7 @@ async fn create_org(
         );
     }
     let org =
-        organizations::Model::create_with_owner(&ctx.db, &p.slug, p.name.trim(), user.id).await.map_err(model_error)?;
+        organizations::Model::create_with_admin(&ctx.db, &p.slug, p.name.trim(), user.id).await.map_err(model_error)?;
     format::json(serde_json::json!({ "slug": org.slug }))
 }
 
@@ -202,10 +230,17 @@ async fn show_org(
         .map(|t| serde_json::json!({ "credits": -t.amount, "kind": t.kind, "reference": t.reference, "created_at": t.created_at.to_rfc3339() }))
         .collect();
     let usage = org.usage(&ctx.db).await?;
+    let members = org.members_json(&ctx.db).await?;
+    let invitations: Vec<serde_json::Value> = if role.is_admin() {
+        invitations::Model::pending(&ctx.db, org.id).await?.iter().map(invitations::Model::json).collect()
+    } else {
+        Vec::new()
+    };
     format::json(serde_json::json!({
         "slug": org.slug, "name": org.name, "role": role, "usage": usage,
         "subscribed": org.stripe_subscription_id.is_some(),
         "projects": list, "history": transactions,
+        "members": members, "invitations": invitations,
         "setup": setup::state(&ctx.db, &org, Some(user.pid)).await?,
     }))
 }
@@ -223,7 +258,8 @@ async fn update_setup(
     Path(org): Path<String>,
     Json(p): Json<SetupParams>,
 ) -> Result<Response> {
-    let (org, _) = member_org(&ctx, user.id, &org).await?;
+    let (org, role) = member_org(&ctx, user.id, &org).await?;
+    need(role, Role::Admin, "change the setup checklist")?;
     let mut active = org.into_active_model();
     active.setup_dismissed_at = Set(p.dismissed.then(|| chrono::Utc::now().into()));
     let org = active.update(&ctx.db).await?;
@@ -329,9 +365,7 @@ async fn create_project(
     Json(p): Json<CreateProject>,
 ) -> Result<Response> {
     let (org, role) = member_org(&ctx, user.id, &org).await?;
-    if role == "member" {
-        return unauthorized("only owners and admins can create projects");
-    }
+    need(role, Role::Admin, "create projects")?;
     if !crate::models::projects::valid_slug(&p.slug) {
         return bad_request("project slugs use lowercase letters, digits and dashes, and can't be billing");
     }
@@ -345,7 +379,7 @@ async fn show_project(
     State(ctx): State<AppContext>,
     Path((org, project)): Path<(String, String)>,
 ) -> Result<Response> {
-    let (_, project) = member_project(&ctx, user.id, &org, &project).await?;
+    let (_, project, role) = member_project(&ctx, user.id, &org, &project).await?;
     let builds: Vec<BuildSummary> =
         builds::Model::recent(&ctx.db, project.id, 100).await?.iter().map(BuildSummary::from).collect();
     let tokens: Vec<serde_json::Value> = project_tokens::Model::for_project(&ctx.db, project.id)
@@ -353,9 +387,10 @@ async fn show_project(
         .into_iter()
         .map(|t| serde_json::json!({ "id": t.id, "name": t.name, "prefix": t.token_prefix, "last_used_at": t.last_used_at.map(|d| d.to_rfc3339()), "created_at": t.created_at.to_rfc3339() }))
         .collect();
-    format::json(
-        serde_json::json!({ "project": projects::Settings::from(&project), "builds": builds, "tokens": tokens }),
-    )
+    format::json(serde_json::json!({
+        "project": projects::Settings::from(&project), "builds": builds, "tokens": tokens, "role": role,
+        "repository_seen_in_ci": project.repository_seen_in_ci(&ctx.db).await?,
+    }))
 }
 
 #[debug_handler]
@@ -365,7 +400,14 @@ async fn update_project(
     Path((org, project)): Path<(String, String)>,
     Json(p): Json<projects::SettingsChange>,
 ) -> Result<Response> {
-    let (_, project) = member_project(&ctx, user.id, &org, &project).await?;
+    let (_, mut project, role) = member_project(&ctx, user.id, &org, &project).await?;
+    need(role, Role::Admin, "change a project's settings")?;
+    let mut p = p;
+    if let Some(url) = p.repository_url.take()
+        && Some(url.trim()) != project.repository_url.as_deref()
+    {
+        project = access::link_repository(&ctx, project, &user, &url).await?;
+    }
     let project = project.change_settings(&ctx.db, p).await.map_err(model_error)?;
     format::json(projects::Settings::from(&project))
 }
@@ -382,7 +424,8 @@ async fn create_token(
     Path((org, project)): Path<(String, String)>,
     Json(p): Json<CreateToken>,
 ) -> Result<Response> {
-    let (_, project) = member_project(&ctx, user.id, &org, &project).await?;
+    let (_, project, role) = member_project(&ctx, user.id, &org, &project).await?;
+    need(role, Role::Admin, "create project tokens")?;
     let (_, token) = project_tokens::Model::generate(&ctx.db, project.id, p.name.trim()).await?;
     format::json(serde_json::json!({ "token": token }))
 }
@@ -393,7 +436,8 @@ async fn delete_token(
     State(ctx): State<AppContext>,
     Path((org, project, id)): Path<(String, String, i64)>,
 ) -> Result<Response> {
-    let (_, project) = member_project(&ctx, user.id, &org, &project).await?;
+    let (_, project, role) = member_project(&ctx, user.id, &org, &project).await?;
+    need(role, Role::Admin, "delete project tokens")?;
     project_tokens::Entity::delete_many()
         .filter(project_tokens::project_tokens::Column::Id.eq(id))
         .filter(project_tokens::project_tokens::Column::ProjectId.eq(project.id))
@@ -434,7 +478,7 @@ async fn show_build(
     State(ctx): State<AppContext>,
     Path((org, project, number)): Path<(String, String, i32)>,
 ) -> Result<Response> {
-    let (_, project) = member_project(&ctx, user.id, &org, &project).await?;
+    let (_, project, _) = member_project(&ctx, user.id, &org, &project).await?;
     let store = BlobStore::from_context(&ctx)?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
     let base_number = match build.base_build_id {
@@ -514,13 +558,15 @@ async fn reviews_of(ctx: &AppContext, build_id: i64) -> Result<Vec<serde_json::V
         .find_also_related(users::Entity)
         .all(&ctx.db)
         .await?;
+    let ids: Vec<i64> = rows.iter().filter_map(|(_, u)| u.as_ref().map(|u| u.id)).collect();
+    let logins = identities::for_users(&ctx.db, &ids).await?;
     Ok(rows
         .into_iter()
         .map(|(r, u)| {
             serde_json::json!({
                 "action": r.action,
                 "snapshots": r.snapshot_ids.len(),
-                "user": u.map(|u| serde_json::json!({ "name": u.name, "github_login": u.github_login })),
+                "user": u.map(|u| serde_json::json!({ "name": u.name, "login": logins.get(&u.id).and_then(|l| l.first()).map(|i| i.login.clone()) })),
                 "client": r.client_name,
                 "agent": r.agent,
                 "created_at": r.created_at.to_rfc3339(),
@@ -542,7 +588,7 @@ async fn show_snapshot(
     Path((org, project, number, pid)): Path<(String, String, i32, Uuid)>,
     Query(q): Query<SnapshotQuery>,
 ) -> Result<Response> {
-    let (_, project) = member_project(&ctx, user.id, &org, &project).await?;
+    let (_, project, _) = member_project(&ctx, user.id, &org, &project).await?;
     let store = BlobStore::from_context(&ctx)?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
     let snapshot = snapshots::Model::find_by_pid(&ctx.db, pid).await.map_err(|_| Error::NotFound)?;
@@ -582,7 +628,8 @@ async fn review(
     Path((org, project, number)): Path<(String, String, i32)>,
     Json(p): Json<ReviewParams>,
 ) -> Result<Response> {
-    let (_, project) = member_project(&ctx, user.id, &org, &project).await?;
+    let (_, project, role) = member_project(&ctx, user.id, &org, &project).await?;
+    need(role, Role::Member, "review builds")?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
     let build = build.wait_until_reviewable(&ctx.db, std::time::Duration::from_secs(60)).await.map_err(model_error)?;
     let ids = match p.snapshot_ids {
@@ -594,10 +641,10 @@ async fn review(
     };
     let build =
         build.review(&ctx.db, Some(user.id), &builds::Via::default(), &p.action, ids).await.map_err(model_error)?;
-    GithubCheckWorker::perform_later(&ctx, GithubCheckWorkerArgs { build_id: build.id }).await?;
+    CheckWorker::perform_later(&ctx, CheckWorkerArgs { build_id: build.id }).await?;
     // The older pending builds this review covers stop waiting, and their checks say so.
     for id in build.supersede_older(&ctx.db).await.map_err(model_error)? {
-        GithubCheckWorker::perform_later(&ctx, GithubCheckWorkerArgs { build_id: id }).await?;
+        CheckWorker::perform_later(&ctx, CheckWorkerArgs { build_id: id }).await?;
     }
     format::json(BuildSummary::from(&build))
 }
@@ -609,14 +656,15 @@ async fn page_action(
     State(ctx): State<AppContext>,
     Path((org, project, number, pid, position, action)): Path<(String, String, i32, Uuid, i32, String)>,
 ) -> Result<Response> {
-    let (_, project) = member_project(&ctx, user.id, &org, &project).await?;
+    let (_, project, role) = member_project(&ctx, user.id, &org, &project).await?;
+    need(role, Role::Member, "review builds")?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
     let snapshot = snapshots::Model::find_by_pid(&ctx.db, pid).await.map_err(|_| Error::NotFound)?;
     if snapshot.build_id != build.id {
         return not_found();
     }
     let build = snapshot.page_action(&ctx.db, build, &project, position, &action, Some(user.id)).await?;
-    GithubCheckWorker::perform_later(&ctx, GithubCheckWorkerArgs { build_id: build.id }).await?;
+    CheckWorker::perform_later(&ctx, CheckWorkerArgs { build_id: build.id }).await?;
     format::json(BuildSummary::from(&build))
 }
 
@@ -659,6 +707,123 @@ async fn delete_user_token(
     format::json(serde_json::json!({ "ok": true }))
 }
 
+#[derive(Deserialize)]
+struct InviteParams {
+    /// An email address, or a GitHub login (`octocat` or `@octocat`).
+    invitee: String,
+    role: Role,
+}
+
+/// Invite someone by email or GitHub login (admins). They join when they next sign in with that verified email or
+/// login.
+#[debug_handler]
+async fn invite(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(org): Path<String>,
+    Json(p): Json<InviteParams>,
+) -> Result<Response> {
+    let (org, role) = member_org(&ctx, user.id, &org).await?;
+    need(role, Role::Admin, "invite people")?;
+    let invitee = invitations::Invitee::parse(&p.invitee).map_err(Error::BadRequest)?;
+    let invitation = invitations::Model::invite(&ctx.db, org.id, &invitee, p.role, user.id).await?;
+    // Someone already signed up with that address or login joins now.
+    access::accept_existing(&ctx.db, &invitee).await?;
+    format::json(invitation.json())
+}
+
+/// Withdraw a pending invitation (admins).
+#[debug_handler]
+async fn delete_invitation(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path((org, id)): Path<(String, Uuid)>,
+) -> Result<Response> {
+    let (org, role) = member_org(&ctx, user.id, &org).await?;
+    need(role, Role::Admin, "withdraw invitations")?;
+    invitations::Entity::delete_many()
+        .filter(invitations::invitations::Column::Pid.eq(id))
+        .filter(invitations::invitations::Column::OrganizationId.eq(org.id))
+        .filter(invitations::invitations::Column::AcceptedAt.is_null())
+        .exec(&ctx.db)
+        .await?;
+    format::json(serde_json::json!({ "ok": true }))
+}
+
+#[derive(Deserialize)]
+struct MemberParams {
+    role: Role,
+}
+
+/// The membership of the user `pid` in an organization the caller administers. Forge-derived memberships follow the
+/// forge, so they can't be changed here; an organization keeps at least one admin.
+async fn managed_membership(
+    ctx: &AppContext,
+    caller: i64,
+    org: &str,
+    pid: Uuid,
+) -> Result<(organizations::Model, memberships::Model)> {
+    use crate::models::_entities::users;
+    let (org, role) = member_org(ctx, caller, org).await?;
+    need(role, Role::Admin, "manage members")?;
+    let user = users::Entity::find().filter(users::Column::Pid.eq(pid)).one(&ctx.db).await?.ok_or(Error::NotFound)?;
+    let membership = memberships::Entity::find()
+        .filter(memberships::memberships::Column::OrganizationId.eq(org.id))
+        .filter(memberships::memberships::Column::UserId.eq(user.id))
+        .one(&ctx.db)
+        .await?
+        .ok_or(Error::NotFound)?;
+    if membership.from_forge() {
+        let forge = crate::forge::ForgeKind::parse(&membership.source).map_or("their forge", |f| f.label());
+        return Err(Error::BadRequest(format!(
+            "this access comes from {forge}: change their permission on the repository there"
+        )));
+    }
+    Ok((org, membership))
+}
+
+async fn other_admins(ctx: &AppContext, org: &organizations::Model, except: i64) -> Result<u64> {
+    Ok(memberships::Entity::find()
+        .filter(memberships::memberships::Column::OrganizationId.eq(org.id))
+        .filter(memberships::memberships::Column::Role.eq(Role::Admin.as_str()))
+        .filter(memberships::memberships::Column::UserId.ne(except))
+        .count(&ctx.db)
+        .await?)
+}
+
+/// Change someone's role (admins; not forge-derived access).
+#[debug_handler]
+async fn update_member(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path((org, pid)): Path<(String, Uuid)>,
+    Json(p): Json<MemberParams>,
+) -> Result<Response> {
+    let (org, membership) = managed_membership(&ctx, user.id, &org, pid).await?;
+    if p.role != Role::Admin && other_admins(&ctx, &org, membership.user_id).await? == 0 {
+        return bad_request("the organization needs another admin first");
+    }
+    let mut a = membership.into_active_model();
+    a.role = Set(p.role.as_str().to_string());
+    a.update(&ctx.db).await?;
+    format::json(serde_json::json!({ "members": org.members_json(&ctx.db).await? }))
+}
+
+/// Remove someone (admins; not forge-derived access).
+#[debug_handler]
+async fn delete_member(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path((org, pid)): Path<(String, Uuid)>,
+) -> Result<Response> {
+    let (org, membership) = managed_membership(&ctx, user.id, &org, pid).await?;
+    if other_admins(&ctx, &org, membership.user_id).await? == 0 {
+        return bad_request("the organization needs another admin first");
+    }
+    membership.delete(&ctx.db).await?;
+    format::json(serde_json::json!({ "members": org.members_json(&ctx.db).await? }))
+}
+
 #[debug_handler]
 async fn org_exists(State(ctx): State<AppContext>, Path(slug): Path<String>) -> Result<Response> {
     let exists = org_entity::Entity::find().filter(org_entity::Column::Slug.eq(slug)).one(&ctx.db).await?.is_some();
@@ -680,6 +845,10 @@ pub fn routes() -> Routes {
         .add("/org-exists/{slug}", get(org_exists))
         .add("/orgs/{org}", get(show_org))
         .add("/orgs/{org}/setup", post(update_setup))
+        .add("/orgs/{org}/invitations", post(invite))
+        .add("/orgs/{org}/invitations/{id}", delete(delete_invitation))
+        .add("/orgs/{org}/members/{pid}", patch(update_member))
+        .add("/orgs/{org}/members/{pid}", delete(delete_member))
         .add("/orgs/{org}/projects", post(create_project))
         .add("/orgs/{org}/projects/{project}", get(show_project))
         .add("/orgs/{org}/projects/{project}", patch(update_project))

@@ -200,12 +200,16 @@ impl VisualCiAdmin {
             .db
             .query_all_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "SELECT u.id, u.email, u.name, u.github_login, u.staff, u.created_at, \
-                   COALESCE(json_agg(json_build_object('org', o.slug, 'plan', o.plan, 'role', m.role)) \
-                     FILTER (WHERE o.id IS NOT NULL), '[]') AS organizations \
+                "SELECT u.id, u.email, u.name, u.staff, u.created_at, \
+                   COALESCE(json_agg(json_build_object('org', o.slug, 'plan', o.plan, 'role', m.role, \
+                       'source', m.source, 'synced_at', m.synced_at)) \
+                     FILTER (WHERE o.id IS NOT NULL), '[]') AS organizations, \
+                   COALESCE((SELECT json_agg(json_build_object('forge', i.forge, 'login', i.login)) \
+                     FROM identities i WHERE i.user_id = u.id), '[]') AS identities \
                  FROM users u LEFT JOIN memberships m ON m.user_id = u.id \
                    LEFT JOIN organizations o ON o.id = m.organization_id \
-                 WHERE lower(u.email) LIKE $1 OR lower(u.name) LIKE $1 OR lower(COALESCE(u.github_login, '')) LIKE $1 \
+                 WHERE lower(u.email) LIKE $1 OR lower(u.name) LIKE $1 \
+                   OR EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id AND lower(i.login) LIKE $1) \
                  GROUP BY u.id ORDER BY u.id DESC LIMIT 20",
                 [pattern.into()],
             ))
@@ -222,7 +226,7 @@ impl VisualCiAdmin {
                     "profile": untrusted(json!({
                         "email": r.try_get::<String>("", "email").ok(),
                         "name": r.try_get::<String>("", "name").ok(),
-                        "github_login": r.try_get::<Option<String>>("", "github_login").ok().flatten(),
+                        "identities": r.try_get::<Value>("", "identities").ok(),
                     })),
                 })
             })
@@ -267,7 +271,7 @@ impl VisualCiAdmin {
     }
 
     #[tool(
-        description = "An organization: plan and usage, billing state (Stripe customer and subscription, payment problems, automatic reloads), members and projects with their latest build.",
+        description = "An organization: plan and usage, billing state (Stripe customer and subscription, payment problems, automatic reloads), members (role, and where each one's access came from: a forge such as `github` following their repository permission, `invite`, `staff` or `created`) and projects (linked repository) with their latest build.",
         annotations(title = "Get organization", read_only_hint = true, open_world_hint = false)
     )]
     async fn get_org(&self, Parameters(a): Parameters<OrgArgs>) -> Result<CallToolResult, ErrorData> {
@@ -279,7 +283,10 @@ impl VisualCiAdmin {
         let members = db
             .query_all_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "SELECT u.email, u.name, m.role FROM memberships m JOIN users u ON u.id = m.user_id \
+                "SELECT u.email, u.name, m.role, m.source, m.synced_at, \
+                   COALESCE((SELECT json_agg(json_build_object('forge', i.forge, 'login', i.login)) \
+                     FROM identities i WHERE i.user_id = u.id), '[]') AS identities \
+                 FROM memberships m JOIN users u ON u.id = m.user_id \
                  WHERE m.organization_id = $1 ORDER BY m.id",
                 [org.id.into()],
             ))
@@ -289,8 +296,14 @@ impl VisualCiAdmin {
             .map(|r| {
                 json!({
                     "role": r.try_get::<String>("", "role").ok(),
+                    // Where the access came from: a forge (`github`, following their repository permission),
+                    // `invite`, `staff` (org:add-member) or `created`.
+                    "source": r.try_get::<String>("", "source").ok(),
+                    "synced_at": r.try_get::<Option<chrono::DateTime<chrono::FixedOffset>>>("", "synced_at")
+                        .ok().flatten().map(|t| t.to_rfc3339()),
                     "person": untrusted(json!({ "email": r.try_get::<String>("", "email").ok(),
-                        "name": r.try_get::<String>("", "name").ok() })),
+                        "name": r.try_get::<String>("", "name").ok(),
+                        "identities": r.try_get::<Value>("", "identities").ok() })),
                 })
             })
             .collect::<Vec<_>>();
@@ -306,7 +319,8 @@ impl VisualCiAdmin {
                     json!({ "number": b.number, "name": b.name, "state": b.state, "conclusion": b.conclusion,
                     "branch": b.branch, "created_at": b.created_at.to_rfc3339() })
                 });
-            project_list.push(json!({ "project": format!("{}/{}", org.slug, p.slug), "github_repo": p.github_repo,
+            project_list.push(json!({ "project": format!("{}/{}", org.slug, p.slug), "forge": p.forge,
+                "repository_url": p.repository_url, "forge_app_installed": p.forge_installation.is_some(),
                 "latest_build": latest }));
         }
         Ok(CallToolResult::structured(json!({

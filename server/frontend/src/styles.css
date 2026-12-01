@@ -498,6 +498,34 @@ select.input {
   align-items: center;
 }
 
+/* Members: invite by email or login, then the people with their avatars. */
+.invite {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.invite-row {
+  flex-wrap: wrap;
+}
+
+.invite-row > .input {
+  width: auto;
+  flex: none;
+}
+
+.invite-row > .input:first-child {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.member {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .field {
   display: grid;
   /* Top-aligned: beside a taller field (one with a hint), the label and input stay level with their neighbours. */

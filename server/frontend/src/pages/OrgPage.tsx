@@ -4,6 +4,7 @@ import { PlusIcon } from '@phosphor-icons/react'
 import { useCreateProject, useMe, useOrg, useUpdateSetup } from '../api/hooks'
 import { CreateForm } from '../components/CreateForm'
 import { HeardAboutCard } from '../components/HeardAboutCard'
+import { Members } from '../components/Members'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { QueryState } from '../components/QueryState'
 import { BuildResult, Button, Empty, StatCounts } from '../components/ui'
@@ -22,7 +23,7 @@ export function OrgPage() {
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const o = q.data
-  const canCreate = o.role === 'owner' || o.role === 'admin'
+  const canCreate = o.role === 'admin'
   const showSetup = !o.setup.complete && !o.setup.dismissed
 
   return (
@@ -150,6 +151,8 @@ export function OrgPage() {
           </div>
         )}
       </section>
+
+      <Members org={org} members={o.members} invitations={o.invitations} isAdmin={o.role === 'admin'} />
     </div>
   )
 }

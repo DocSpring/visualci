@@ -1,5 +1,5 @@
-//! GitHub's webhook: signed deliveries keep projects' installations in step with the app, and a merged pull request
-//! records its approvals on the base branch.
+//! GitHub's webhook (`/webhooks/github`): signed deliveries keep projects' installations in step with the app, a
+//! merged pull request records its approvals on the base branch, and membership events recheck the people they name.
 
 use hmac::{Hmac, Mac};
 use loco_rs::testing::prelude::*;
@@ -37,16 +37,21 @@ async fn linked_project(ctx: &loco_rs::prelude::AppContext) -> projects::Model {
     .await
     .unwrap();
     let slug = format!("org-{}", &Uuid::new_v4().to_string()[..8]);
-    let org = organizations::Model::create_with_owner(&ctx.db, &slug, "Org", user.id).await.unwrap();
+    let org = organizations::Model::create_with_admin(&ctx.db, &slug, "Org", user.id).await.unwrap();
     let project = projects::Model::create(&ctx.db, org.id, "web", "Web").await.unwrap();
     let mut a = project.into_active_model();
-    a.github_repo = Set(Some(format!("Acme/{slug}")));
-    a.github_installation_id = Set(Some(5));
+    a.forge = Set(Some("github".to_string()));
+    a.repository_url = Set(Some(format!("https://github.com/Acme/{slug}")));
+    a.forge_installation = Set(Some("5".to_string()));
     a.update(&ctx.db).await.unwrap()
 }
 
-async fn installation_of(ctx: &loco_rs::prelude::AppContext, id: i64) -> Option<i64> {
-    projects::Model::find_by_id(&ctx.db, id).await.unwrap().github_installation_id
+async fn installation_of(ctx: &loco_rs::prelude::AppContext, id: i64) -> Option<String> {
+    projects::Model::find_by_id(&ctx.db, id).await.unwrap().forge_installation
+}
+
+fn full_name(p: &projects::Model) -> String {
+    p.repository_url.clone().unwrap().trim_start_matches("https://github.com/").to_string()
 }
 
 #[tokio::test]
@@ -69,7 +74,7 @@ async fn rejects_unsigned_deliveries() {
 async fn projects_follow_the_apps_installation_on_their_repository() {
     request::<App, _, _>(|request, ctx| async move {
         let p = linked_project(&ctx).await;
-        let repo = serde_json::json!([{ "full_name": p.github_repo.clone().unwrap().to_lowercase() }]);
+        let repo = serde_json::json!([{ "full_name": full_name(&p).to_lowercase() }]);
 
         // Removed from another installation: nothing changes.
         send(
@@ -80,7 +85,7 @@ async fn projects_follow_the_apps_installation_on_their_repository() {
             }),
         )
         .await;
-        assert_eq!(installation_of(&ctx, p.id).await, Some(5));
+        assert_eq!(installation_of(&ctx, p.id).await, Some("5".to_string()));
 
         send(
             &request,
@@ -100,7 +105,7 @@ async fn projects_follow_the_apps_installation_on_their_repository() {
             }),
         )
         .await;
-        assert_eq!(installation_of(&ctx, p.id).await, Some(7));
+        assert_eq!(installation_of(&ctx, p.id).await, Some("7".to_string()));
 
         send(
             &request,
@@ -123,7 +128,7 @@ async fn a_merged_pull_request_is_recorded_and_a_closed_one_ignored() {
         let pr = |merged: bool| {
             serde_json::json!({
                 "action": "closed",
-                "repository": { "full_name": p.github_repo.clone().unwrap() },
+                "repository": { "full_name": full_name(&p) },
                 "pull_request": {
                     "merged": merged, "merge_commit_sha": "abc123",
                     "head": { "ref": "feature" }, "base": { "ref": "main" },
@@ -135,6 +140,22 @@ async fn a_merged_pull_request_is_recorded_and_a_closed_one_ignored() {
         assert_eq!(merged.json::<serde_json::Value>()["recorded"], 0, "nothing approved on the branch yet");
         let closed = send(&request, "pull_request", pr(false)).await;
         assert_eq!(closed.json::<serde_json::Value>()["ignored"], true);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn membership_events_recheck_the_people_they_name_and_other_forges_404() {
+    request::<App, _, _>(|request, _ctx| async move {
+        // Nobody with this GitHub identity has signed in: nothing to recheck.
+        let r = send(&request, "member", serde_json::json!({ "action": "removed", "member": { "id": 424242 } })).await;
+        assert_eq!(r.status_code(), 200);
+        assert_eq!(r.json::<serde_json::Value>()["rechecking"], 0);
+        let r = send(&request, "push", serde_json::json!({})).await;
+        assert_eq!(r.json::<serde_json::Value>()["ignored"], true);
+        let r = request.post("/webhooks/gitlab").text("{}").await;
+        assert_eq!(r.status_code(), 404);
     })
     .await;
 }

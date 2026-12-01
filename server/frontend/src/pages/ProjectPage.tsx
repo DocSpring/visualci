@@ -35,9 +35,9 @@ export function ProjectPage() {
             </span>
             <span>{p.threshold === 0 ? 'exact match' : `threshold ${p.threshold}`}</span>
             <span>{p.ci_mode} mode</span>
-            {p.github_repo && (
-              <a href={`https://github.com/${p.github_repo}`} target="_blank" rel="noreferrer" className="mono">
-                {p.github_repo}
+            {p.repository_url && (
+              <a href={p.repository_url} target="_blank" rel="noreferrer" className="mono">
+                {p.repository_url.replace(/^https:\/\//, '')}
               </a>
             )}
           </p>
@@ -57,8 +57,10 @@ export function ProjectPage() {
       </nav>
 
       {!tab && <Builds org={org} project={project} data={q.data} />}
-      {tab === 'settings' && <Settings org={org} project={project} settings={p} />}
-      {tab === 'tokens' && <Tokens org={org} project={project} data={q.data} />}
+      {tab === 'settings' && (
+        <Settings org={org} project={project} settings={p} seenInCi={q.data.repository_seen_in_ci} canEdit={q.data.role === 'admin'} />
+      )}
+      {tab === 'tokens' && <Tokens org={org} project={project} data={q.data} canEdit={q.data.role === 'admin'} />}
     </div>
   )
 }
@@ -158,7 +160,7 @@ const ciModes: { value: CiMode; title: string; body: string }[] = [
 /** An ignore rule as edited: its paths and patterns as text, one per line. */
 type RuleDraft = { snapshots: string; json_paths: string; text_patterns: string }
 
-type Draft = Omit<ProjectSettings, 'github_installation_id' | 'ignore_rules'> & { rules: RuleDraft[] }
+type Draft = Omit<ProjectSettings, 'forge' | 'forge_app_installed' | 'ignore_rules'> & { rules: RuleDraft[] }
 
 const lines = (text: string) =>
   text
@@ -169,7 +171,7 @@ const lines = (text: string) =>
 const toDraft = (s: ProjectSettings): Draft => ({
   slug: s.slug,
   name: s.name,
-  github_repo: s.github_repo,
+  repository_url: s.repository_url,
   default_branch: s.default_branch,
   ci_mode: s.ci_mode,
   renderer: s.renderer,
@@ -188,7 +190,19 @@ const toRules = (rules: RuleDraft[]): ScopedIgnoreRule[] =>
     .map((r) => ({ snapshots: r.snapshots.trim(), json_paths: lines(r.json_paths), text_patterns: lines(r.text_patterns) }))
     .filter((r) => r.snapshots || r.json_paths.length || r.text_patterns.length)
 
-function Settings({ org, project, settings }: { org: string; project: string; settings: ProjectSettings }) {
+function Settings({
+  org,
+  project,
+  settings,
+  seenInCi,
+  canEdit,
+}: {
+  org: string
+  project: string
+  settings: ProjectSettings
+  seenInCi: string | null
+  canEdit: boolean
+}) {
   const update = useUpdateProject(org, project)
   const navigate = useNavigate()
   const [draft, setDraft] = useState<Draft>(() => toDraft(settings))
@@ -200,6 +214,8 @@ function Settings({ org, project, settings }: { org: string; project: string; se
     (Object.keys(draft) as (keyof Draft)[]).filter((k) => draft[k] !== original[k]).map((k) => [k, draft[k]]),
   ) as Partial<Draft>
   const rulesChanged = JSON.stringify(toRules(draft.rules)) !== JSON.stringify(toRules(original.rules))
+  // An empty repository URL unlinks the project (the server reads null as "unchanged").
+  if ('repository_url' in fields && !fields.repository_url) fields.repository_url = ''
   const changes: Partial<ProjectSettings> = rulesChanged
     ? { ...fields, ignore_rules: toRules(draft.rules) }
     : fields
@@ -229,7 +245,8 @@ function Settings({ org, project, settings }: { org: string; project: string; se
         })
       }}
     >
-      <fieldset className="settings-group">
+      {!canEdit && <p className="hint">Only the organization’s admins can change these settings.</p>}
+      <fieldset className="settings-group" disabled={!canEdit}>
         <legend>Project</legend>
         <Field label="Name" htmlFor="s-name">
           <input id="s-name" className="input" required value={draft.name} onChange={(e) => set('name', e.target.value)} />
@@ -258,25 +275,33 @@ function Settings({ org, project, settings }: { org: string; project: string; se
           />
         </Field>
         <Field
-          label="GitHub repository"
+          label="Repository"
           htmlFor="s-repo"
           hint={
-            settings.github_installation_id
-              ? 'The GitHub App is installed, so commits get a check.'
-              : 'Install the VisualCI GitHub App on it to get checks.'
+            settings.forge_app_installed
+              ? 'The VisualCI GitHub App is installed: pull requests get a check, and people’s access to this organization follows their permission on the repository.'
+              : 'Linking needs the VisualCI GitHub App installed on the repository, and you to be its admin or maintainer on GitHub.'
           }
         >
           <input
             id="s-repo"
             className="input mono"
-            placeholder="owner/repo"
-            value={draft.github_repo ?? ''}
-            onChange={(e) => set('github_repo', e.target.value.trim() || null)}
+            placeholder="https://github.com/owner/repo"
+            value={draft.repository_url ?? ''}
+            onChange={(e) => set('repository_url', e.target.value.trim() || null)}
           />
+          {!settings.repository_url && seenInCi && draft.repository_url !== seenInCi && (
+            <p className="hint">
+              CI builds come from <span className="mono">{seenInCi.replace(/^https:\/\//, '')}</span>.{' '}
+              <Button type="button" size="sm" variant="ghost" onClick={() => set('repository_url', seenInCi)}>
+                Use it
+              </Button>
+            </p>
+          )}
         </Field>
       </fieldset>
 
-      <fieldset className="settings-group">
+      <fieldset className="settings-group" disabled={!canEdit}>
         <legend>CI behaviour</legend>
         <div className="radio-cards" role="radiogroup" aria-label="CI mode">
           {ciModes.map((m) => (
@@ -296,7 +321,7 @@ function Settings({ org, project, settings }: { org: string; project: string; se
         </div>
       </fieldset>
 
-      <fieldset className="settings-group">
+      <fieldset className="settings-group" disabled={!canEdit}>
         <legend>Rendering and diffs</legend>
         <div className="field-pair">
           <Field label="PDF renderer" htmlFor="s-renderer">
@@ -354,7 +379,7 @@ function Settings({ org, project, settings }: { org: string; project: string; se
         </label>
       </fieldset>
 
-      <fieldset className="settings-group">
+      <fieldset className="settings-group" disabled={!canEdit}>
         <legend>
           Ignore rules{' '}
           <Help>Matches become [ignored] before text is compared. A visualci.yml with ignore replaces these.</Help>
@@ -436,7 +461,7 @@ function Settings({ org, project, settings }: { org: string; project: string; se
       </fieldset>
 
       <div className="form-actions sticky-actions">
-        <Button type="submit" variant="primary" disabled={!dirty} loading={update.isPending}>
+        <Button type="submit" variant="primary" disabled={!dirty || !canEdit} loading={update.isPending}>
           Save changes
         </Button>
         {dirty && (
@@ -451,7 +476,7 @@ function Settings({ org, project, settings }: { org: string; project: string; se
   )
 }
 
-function Tokens({ org, project, data }: { org: string; project: string; data: ProjectData }) {
+function Tokens({ org, project, data, canEdit }: { org: string; project: string; data: ProjectData; canEdit: boolean }) {
   const create = useCreateToken(org, project)
   const remove = useDeleteToken(org, project)
   const [name, setName] = useState('')
@@ -460,6 +485,8 @@ function Tokens({ org, project, data }: { org: string; project: string; data: Pr
 
   return (
     <div className="tokens">
+      {!canEdit && <p className="hint">Only the organization’s admins can create and delete tokens.</p>}
+      {canEdit && (
       <section className="panel">
         <h2>
           Create a token <Help>CI uses it to send builds. It can&rsquo;t approve anything.</Help>
@@ -504,6 +531,7 @@ function Tokens({ org, project, data }: { org: string; project: string; data: Pr
           </div>
         )}
       </section>
+      )}
 
       <section>
         <div className="section-head">
@@ -545,7 +573,7 @@ function Tokens({ org, project, data }: { org: string; project: string; data: Pr
                       {timeAgo(t.created_at)}
                     </td>
                     <td className="num">
-                      {confirming === t.id ? (
+                      {!canEdit ? null : confirming === t.id ? (
                         <span className="confirm">
                           <Button
                             size="sm"

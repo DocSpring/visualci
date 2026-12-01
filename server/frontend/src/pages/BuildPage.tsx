@@ -59,7 +59,8 @@ export function BuildPage() {
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const { build } = q.data
-  const repo = projectQ.data?.project.github_repo ?? null
+  // GitHub's URLs for pull requests and commits; other forges link once they're supported.
+  const repo = projectQ.data?.project.forge === 'github' ? projectQ.data.project.repository_url : null
   const canReviewBuild = build.review_state === 'pending'
   const unchanged = byState.get('unchanged') ?? []
   const configItems = q.data.snapshots.filter(isConfigItem)
@@ -237,7 +238,7 @@ function Reviews({ reviews }: { reviews: BuildReview[] }) {
       <h2 className="group-title">Reviews</h2>
       <ul className="build-reviews">
         {reviews.map((r, i) => {
-          const person = r.user ? (r.user.github_login ? `@${r.user.github_login}` : r.user.name) : 'a project token'
+          const person = r.user ? (r.user.login ? `@${r.user.login}` : r.user.name) : 'a project token'
           const by = r.agent ?? r.client
           return (
             <li key={i}>
@@ -273,7 +274,7 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
         <span className="meta-item">
           <GitPullRequestIcon size={15} aria-hidden />
           {repo ? (
-            <a href={`https://github.com/${repo}/pull/${build.pr_number}`} target="_blank" rel="noreferrer" className="mono">
+            <a href={`${repo}/pull/${build.pr_number}`} target="_blank" rel="noreferrer" className="mono">
               #{build.pr_number}
             </a>
           ) : (
@@ -284,7 +285,7 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
       <span className="meta-item">
         <GitCommitIcon size={15} aria-hidden />
         {repo ? (
-          <a href={`https://github.com/${repo}/commit/${build.commit_sha}`} target="_blank" rel="noreferrer" className="mono">
+          <a href={`${repo}/commit/${build.commit_sha}`} target="_blank" rel="noreferrer" className="mono">
             {shortSha(build.commit_sha)}
           </a>
         ) : (

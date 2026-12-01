@@ -179,6 +179,41 @@ pub fn job_url(env: &dyn Fn(&str) -> Option<String>, provider: Option<&str>) -> 
     }
 }
 
+/// The repository the CI job runs for, as its CI names it (a web or clone URL): the server links an unlinked project
+/// to it, or warns when a linked project's build comes from another repository. Credentials in a clone URL are
+/// dropped.
+pub fn repository_url(env: &dyn Fn(&str) -> Option<String>, provider: Option<&str>) -> Option<String> {
+    let get = |k: &str| env(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let url = match provider? {
+        "github" => Some(format!(
+            "{}/{}",
+            get("GITHUB_SERVER_URL").unwrap_or_else(|| "https://github.com".into()),
+            get("GITHUB_REPOSITORY")?
+        )),
+        "gitlab" => get("CI_PROJECT_URL"),
+        "bitbucket" => get("BITBUCKET_GIT_HTTP_ORIGIN"),
+        "circleci" => get("CIRCLE_REPOSITORY_URL"),
+        "buildkite" => get("BUILDKITE_REPO"),
+        "jenkins" => get("GIT_URL"),
+        "semaphore" => get("SEMAPHORE_GIT_URL"),
+        "travis" => get("TRAVIS_REPO_SLUG").map(|slug| format!("https://github.com/{slug}")),
+        _ => None,
+    }?;
+    Some(without_credentials(&url))
+}
+
+/// `https://user:token@host/path` → `https://host/path`.
+fn without_credentials(url: &str) -> String {
+    match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let (host_part, path) = rest.split_once('/').map_or((rest, ""), |(h, p)| (h, p));
+            let host = host_part.rsplit_once('@').map_or(host_part, |(_, h)| h);
+            if path.is_empty() { format!("{scheme}://{host}") } else { format!("{scheme}://{host}/{path}") }
+        }
+        None => url.to_string(),
+    }
+}
+
 fn parse_pr(v: &str) -> Option<i32> {
     v.trim().parse::<i32>().ok().filter(|n| *n > 0)
 }
@@ -214,6 +249,12 @@ mod tests {
         assert_eq!(environment(&env(&[]), None, "windows"), "local-windows");
         assert_eq!(environment(&env(&[("VISUALCI_ENVIRONMENT", "ci")]), None, "macos"), "ci");
         let gh = env(&[("GITHUB_REPOSITORY", "o/r"), ("GITHUB_RUN_ID", "9")]);
+        assert_eq!(repository_url(&gh, Some("github")).as_deref(), Some("https://github.com/o/r"));
+        let gl = env(&[("CI_PROJECT_URL", "https://gitlab.com/g/p")]);
+        assert_eq!(repository_url(&gl, Some("gitlab")).as_deref(), Some("https://gitlab.com/g/p"));
+        let jenkins = env(&[("GIT_URL", "https://x-token:secret@github.com/o/r.git")]);
+        assert_eq!(repository_url(&jenkins, Some("jenkins")).as_deref(), Some("https://github.com/o/r.git"));
+        assert_eq!(repository_url(&gh, None), None);
         assert_eq!(job_url(&gh, Some("github")).as_deref(), Some("https://github.com/o/r/actions/runs/9"));
         assert_eq!(job_url(&gh, None), None);
     }

@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, del, get, patch, post, request } from './client'
 import type {
   Token,
+  Member,
+  Role,
   BuildData,
   BuildSummary,
   Me,
@@ -152,6 +154,39 @@ export function useUpdateProject(org: string, project: string) {
       qc.setQueryData<ProjectData>(keys.project(org, project), (d) => (d ? { ...d, project: settings } : d))
       qc.invalidateQueries({ queryKey: keys.org(org) })
     },
+  })
+}
+
+export function useInvite(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { invitee: string; role: Role }) => post(`${orgPath(org)}/invitations`, v),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
+  })
+}
+
+export function useWithdrawInvitation(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => del(`${orgPath(org)}/invitations/${enc(id)}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
+  })
+}
+
+export function useUpdateMember(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { id: string; role: Role }) =>
+      patch<{ members: Member[] }>(`${orgPath(org)}/members/${enc(v.id)}`, { role: v.role }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
+  })
+}
+
+export function useRemoveMember(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => del(`${orgPath(org)}/members/${enc(id)}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
   })
 }
 

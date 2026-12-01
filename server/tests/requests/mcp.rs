@@ -28,7 +28,7 @@ async fn fixture(ctx: &loco_rs::prelude::AppContext) -> Fixture {
     .await
     .unwrap();
     let slug = format!("org-{}", &Uuid::new_v4().to_string()[..8]);
-    let org = organizations::Model::create_with_owner(&ctx.db, &slug, "Org", user.id).await.unwrap();
+    let org = organizations::Model::create_with_admin(&ctx.db, &slug, "Org", user.id).await.unwrap();
     let project = projects::Model::create(&ctx.db, org.id, "pdfs", "PDFs").await.unwrap();
     let other = projects::Model::create(&ctx.db, org.id, "shots", "Screenshots").await.unwrap();
     Fixture {
@@ -148,12 +148,21 @@ async fn a_personal_token_manages_organizations_projects_and_tokens() {
             &request,
             t,
             "update_project",
-            serde_json::json!({ "project": project, "github_repo": "acme/docs", "github_installation_id": 42, "dpi": 150 }),
+            serde_json::json!({ "project": project, "dpi": 150 }),
         )
         .await;
         assert!(!err, "{s}");
-        assert_eq!(s["settings"]["github_repo"], "acme/docs");
         assert_eq!(s["settings"]["dpi"], 150);
+        assert_eq!(s["settings"]["repository_url"], serde_json::Value::Null);
+        // Linking a repository needs the forge to agree; a URL VisualCI doesn't know is refused.
+        let (err, s) = call(
+            &request,
+            t,
+            "update_project",
+            serde_json::json!({ "project": project, "repository_url": "https://example.com/a/b" }),
+        )
+        .await;
+        assert!(err && s.to_string().contains("isn't a repository URL"), "{s}");
         let (err, s) = call(&request, t, "update_project", serde_json::json!({ "project": project, "dpi": 9000 })).await;
         assert!(err, "{s}");
 
@@ -233,8 +242,8 @@ async fn projects_can_be_renamed() {
             assert!(err, "{e}");
             assert!(e.to_string().contains(needle), "{needle}: {e}");
         }
-        assert_eq!(visualci_server::workers::github_check::check_name("default"), "VisualCI");
-        assert_eq!(visualci_server::workers::github_check::check_name("pdf"), "VisualCI: pdf");
+        assert_eq!(visualci_server::workers::forge_check::check_name("default"), "VisualCI");
+        assert_eq!(visualci_server::workers::forge_check::check_name("pdf"), "VisualCI: pdf");
     })
     .await;
 }

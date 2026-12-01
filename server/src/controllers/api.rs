@@ -10,7 +10,7 @@ use crate::{
     models::{builds, feedback, project_tokens, projects, snapshots, user_tokens},
     settings::Settings,
     workers::{
-        github_check::{GithubCheckWorker, GithubCheckWorkerArgs},
+        forge_check::{CheckWorker, CheckWorkerArgs},
         process_build::{ProcessBuildWorker, ProcessBuildWorkerArgs},
     },
 };
@@ -192,7 +192,7 @@ async fn finalize(
     if was_receiving && build.state == "processing" {
         ProcessBuildWorker::perform_later(&ctx, ProcessBuildWorkerArgs { build_id: build.id }).await?;
     } else if was_receiving && build.state == "failed" {
-        GithubCheckWorker::perform_later(&ctx, GithubCheckWorkerArgs { build_id: build.id }).await?;
+        CheckWorker::perform_later(&ctx, CheckWorkerArgs { build_id: build.id }).await?;
     }
     let slug = org_slug(&ctx, &project).await?;
     format::json(BuildResponse::new(&build, &project, &slug, &settings))

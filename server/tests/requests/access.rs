@@ -1,0 +1,326 @@
+//! Access follows the forge: a forge sign-in's repository permissions become memberships (admin, member, read),
+//! losing them removes the membership, invitations and staff grants are never touched by the forge, read-only members
+//! can't change anything, and a signed-in user can link another forge identity. The forge's side comes from dev
+//! login's `forge` field, which runs the same code as a real callback.
+
+use loco_rs::testing::prelude::*;
+use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, Set};
+use serial_test::serial;
+use visualci_server::{
+    app::App,
+    models::{
+        _entities::users,
+        memberships::{self, Role},
+        organizations, projects,
+    },
+};
+
+fn cookies(response: &axum_test::TestResponse) -> String {
+    response
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .filter_map(|v| v.split(';').next())
+        .filter(|kv| !kv.ends_with('='))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+struct World {
+    org: organizations::Model,
+    repo: String,
+    admin_jar: String,
+}
+
+/// An organization (made by a dev-login admin) whose project is linked to a GitHub repository the app is installed on.
+async fn world(request: &axum_test::TestServer, ctx: &loco_rs::prelude::AppContext) -> World {
+    let tag = &uuid::Uuid::new_v4().to_string()[..8];
+    let email = format!("admin-{tag}@example.com");
+    let login = request.post("/auth/dev-login").json(&serde_json::json!({ "email": email })).await;
+    let admin_jar = cookies(&login);
+    let admin = visualci_server::models::users::Model::find_by_email(&ctx.db, &email).await.unwrap();
+    let org = organizations::Model::create_with_admin(&ctx.db, &format!("acme-{tag}"), "Acme", admin.id).await.unwrap();
+    let project = projects::Model::create(&ctx.db, org.id, "web", "Web").await.unwrap();
+    let repo = format!("https://github.com/acme-{tag}/web");
+    let mut a = project.into_active_model();
+    a.forge = Set(Some("github".into()));
+    a.repository_url = Set(Some(repo.clone()));
+    a.forge_installation = Set(Some("5".into()));
+    a.update(&ctx.db).await.unwrap();
+    World { org, repo, admin_jar }
+}
+
+/// Sign in as a GitHub identity that can reach `repositories` (`[(url, permission)]`).
+async fn github_sign_in(
+    request: &axum_test::TestServer,
+    jar: Option<&str>,
+    email: &str,
+    id: &str,
+    login: &str,
+    repositories: &[(&str, &str)],
+) -> axum_test::TestResponse {
+    let mut r = request.post("/auth/dev-login").json(&serde_json::json!({
+        "email": email,
+        "forge": { "id": id, "login": login, "repositories": repositories },
+    }));
+    if let Some(jar) = jar {
+        r = r.add_header("cookie", jar.to_string());
+    }
+    r.await
+}
+
+async fn membership(ctx: &loco_rs::prelude::AppContext, org: i64, email: &str) -> Option<memberships::Model> {
+    use sea_orm::{ColumnTrait, QueryFilter};
+    let user = visualci_server::models::users::Model::find_by_email(&ctx.db, email).await.ok()?;
+    memberships::Entity::find()
+        .filter(memberships::memberships::Column::OrganizationId.eq(org))
+        .filter(memberships::memberships::Column::UserId.eq(user.id))
+        .one(&ctx.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+#[serial]
+async fn repository_permission_sets_the_role_and_losing_it_removes_the_membership() {
+    request::<App, _, _>(|request, ctx| async move {
+        let w = world(&request, &ctx).await;
+        let tag = uuid::Uuid::new_v4().to_string();
+        let email = format!("bob-{tag}@example.com");
+        let id = format!("gh-{tag}");
+
+        // Write on the linked repository: a member, from GitHub, checked just now.
+        let r = github_sign_in(&request, None, &email, &id, "bob", &[(&w.repo, "write")]).await;
+        assert_eq!(r.status_code(), 200, "{}", r.text());
+        let bob_jar = cookies(&r);
+        let m = membership(&ctx, w.org.id, &email).await.expect("a membership");
+        assert_eq!((m.role(), m.source.as_str()), (Role::Member, "github"));
+        assert!(m.synced_at.is_some());
+
+        // The organization lists Bob with where his access came from.
+        let org: serde_json::Value =
+            request.get(&format!("/api/ui/orgs/{}", w.org.slug)).add_header("cookie", bob_jar.clone()).await.json();
+        assert_eq!(org["role"], "member");
+        let bob = org["members"].as_array().unwrap().iter().find(|m| m["email"] == email.as_str()).unwrap().clone();
+        assert_eq!((bob["role"].as_str(), bob["source"].as_str()), (Some("member"), Some("github")));
+        assert_eq!(bob["identities"][0]["login"], "bob");
+        assert_eq!(org["invitations"], serde_json::json!([]), "only admins see invitations");
+
+        // Maintain: admin. Read: read-only.
+        github_sign_in(&request, None, &email, &id, "bob", &[(&w.repo, "maintain")]).await;
+        assert_eq!(membership(&ctx, w.org.id, &email).await.unwrap().role(), Role::Admin);
+        github_sign_in(&request, None, &email, &id, "bob", &[(&w.repo, "read")]).await;
+        assert_eq!(membership(&ctx, w.org.id, &email).await.unwrap().role(), Role::Read);
+
+        // Read-only can look but not review, change settings or make tokens.
+        let base = format!("/api/ui/orgs/{}/projects/web", w.org.slug);
+        let r = request.get(&base).add_header("cookie", bob_jar.clone()).await;
+        assert_eq!(r.status_code(), 200);
+        let r =
+            request.patch(&base).add_header("cookie", bob_jar.clone()).json(&serde_json::json!({ "dpi": 100 })).await;
+        assert_eq!(r.status_code(), 403, "{}", r.text());
+        assert!(r.text().contains("only an admin"), "{}", r.text());
+        let r = request
+            .post(&format!("{base}/tokens"))
+            .add_header("cookie", bob_jar.clone())
+            .json(&serde_json::json!({ "name": "x" }))
+            .await;
+        assert_eq!(r.status_code(), 403);
+        let r = request
+            .post(&format!("{base}/builds/1/review"))
+            .add_header("cookie", bob_jar.clone())
+            .json(&serde_json::json!({ "action": "approve" }))
+            .await;
+        assert_eq!(r.status_code(), 403, "{}", r.text());
+
+        // A repository of no linked project gives nothing; losing the permission removes the membership.
+        github_sign_in(&request, None, &email, &id, "bob", &[("https://github.com/someone/else", "admin")]).await;
+        assert!(membership(&ctx, w.org.id, &email).await.is_none());
+
+        // An admin can't change or remove access that comes from GitHub.
+        github_sign_in(&request, None, &email, &id, "bob", &[(&w.repo, "write")]).await;
+        let pid = users::Entity::find_by_id(membership(&ctx, w.org.id, &email).await.unwrap().user_id)
+            .one(&ctx.db)
+            .await
+            .unwrap()
+            .unwrap()
+            .pid;
+        let r = request
+            .patch(&format!("/api/ui/orgs/{}/members/{pid}", w.org.slug))
+            .add_header("cookie", w.admin_jar.clone())
+            .json(&serde_json::json!({ "role": "admin" }))
+            .await;
+        assert_eq!(r.status_code(), 400);
+        assert!(r.text().contains("comes from GitHub"), "{}", r.text());
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn the_forge_never_overrides_staff_or_invited_access() {
+    request::<App, _, _>(|request, ctx| async move {
+        let w = world(&request, &ctx).await;
+        let tag = uuid::Uuid::new_v4().to_string();
+        let email = format!("dee-{tag}@example.com");
+        let id = format!("gh-{tag}");
+        github_sign_in(&request, None, &email, &id, "dee", &[]).await;
+        let user = visualci_server::models::users::Model::find_by_email(&ctx.db, &email).await.unwrap();
+        memberships::Model::grant(&ctx.db, w.org.id, user.id, Role::Admin, memberships::STAFF).await.unwrap();
+
+        // Read on GitHub, or nothing at all: the staff grant stays as it was.
+        github_sign_in(&request, None, &email, &id, "dee", &[(&w.repo, "read")]).await;
+        let m = membership(&ctx, w.org.id, &email).await.unwrap();
+        assert_eq!((m.role(), m.source.as_str()), (Role::Admin, "staff"));
+        github_sign_in(&request, None, &email, &id, "dee", &[]).await;
+        assert!(membership(&ctx, w.org.id, &email).await.is_some());
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn invitations_by_email_and_by_login_are_accepted_at_sign_in() {
+    request::<App, _, _>(|request, ctx| async move {
+        let w = world(&request, &ctx).await;
+        let tag = uuid::Uuid::new_v4().to_string();
+        let carol = format!("carol-{tag}@example.com");
+        let dave_login = format!("dave-{}", &tag[..8]);
+        let invite = |invitee: String, role: &str| {
+            request
+                .post(&format!("/api/ui/orgs/{}/invitations", w.org.slug))
+                .add_header("cookie", w.admin_jar.clone())
+                .json(&serde_json::json!({ "invitee": invitee, "role": role }))
+        };
+        let r = invite(carol.to_uppercase(), "read").await;
+        assert_eq!(r.status_code(), 200, "{}", r.text());
+        let r = invite(format!("@{dave_login}"), "member").await;
+        assert_eq!(r.status_code(), 200, "{}", r.text());
+        assert_eq!(r.json::<serde_json::Value>()["invitee"], format!("@{dave_login} (GitHub)"));
+        let r = invite("not an address".into(), "member").await;
+        assert_eq!(r.status_code(), 400);
+
+        // Admins see the pending invitations.
+        let org: serde_json::Value =
+            request.get(&format!("/api/ui/orgs/{}", w.org.slug)).add_header("cookie", w.admin_jar.clone()).await.json();
+        assert_eq!(org["invitations"].as_array().unwrap().len(), 2, "{org}");
+
+        // Carol signs in with that email (any sign-in); Dave with GitHub as that login, under another address.
+        request.post("/auth/dev-login").json(&serde_json::json!({ "email": carol })).await;
+        let m = membership(&ctx, w.org.id, &carol).await.expect("carol joined");
+        assert_eq!((m.role(), m.source.as_str()), (Role::Read, "invite"));
+        let dave = format!("dave-{tag}@example.com");
+        github_sign_in(&request, None, &dave, &format!("gh-{tag}"), &dave_login, &[]).await;
+        let m = membership(&ctx, w.org.id, &dave).await.expect("dave joined");
+        assert_eq!((m.role(), m.source.as_str()), (Role::Member, "invite"));
+        let org: serde_json::Value =
+            request.get(&format!("/api/ui/orgs/{}", w.org.slug)).add_header("cookie", w.admin_jar.clone()).await.json();
+        assert_eq!(org["invitations"], serde_json::json!([]));
+
+        // An admin changes an invited member's role and removes them; the last admin can't be demoted.
+        let carol_pid = visualci_server::models::users::Model::find_by_email(&ctx.db, &carol).await.unwrap().pid;
+        let r = request
+            .patch(&format!("/api/ui/orgs/{}/members/{carol_pid}", w.org.slug))
+            .add_header("cookie", w.admin_jar.clone())
+            .json(&serde_json::json!({ "role": "member" }))
+            .await;
+        assert_eq!(r.status_code(), 200, "{}", r.text());
+        assert_eq!(membership(&ctx, w.org.id, &carol).await.unwrap().role(), Role::Member);
+        let r = request
+            .delete(&format!("/api/ui/orgs/{}/members/{carol_pid}", w.org.slug))
+            .add_header("cookie", w.admin_jar.clone())
+            .await;
+        assert_eq!(r.status_code(), 200);
+        assert!(membership(&ctx, w.org.id, &carol).await.is_none());
+        let me: serde_json::Value = request.get("/api/ui/me").add_header("cookie", w.admin_jar.clone()).await.json();
+        let admin_email = me["user"]["email"].as_str().unwrap().to_string();
+        let admin_pid = visualci_server::models::users::Model::find_by_email(&ctx.db, &admin_email).await.unwrap().pid;
+        let r = request
+            .patch(&format!("/api/ui/orgs/{}/members/{admin_pid}", w.org.slug))
+            .add_header("cookie", w.admin_jar.clone())
+            .json(&serde_json::json!({ "role": "read" }))
+            .await;
+        assert_eq!(r.status_code(), 400);
+        assert!(r.text().contains("another admin"), "{}", r.text());
+
+        // Members can't invite.
+        let dave_jar = cookies(&github_sign_in(&request, None, &dave, &format!("gh-{tag}"), &dave_login, &[]).await);
+        let r = request
+            .post(&format!("/api/ui/orgs/{}/invitations", w.org.slug))
+            .add_header("cookie", dave_jar)
+            .json(&serde_json::json!({ "invitee": "x@example.com", "role": "read" }))
+            .await;
+        assert_eq!(r.status_code(), 403);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn a_signed_in_user_links_more_identities_and_one_identity_belongs_to_one_user() {
+    request::<App, _, _>(|request, ctx| async move {
+        let tag = uuid::Uuid::new_v4().to_string();
+        let email = format!("erin-{tag}@example.com");
+        let r = github_sign_in(&request, None, &email, &format!("a-{tag}"), "erin", &[]).await;
+        let jar = cookies(&r);
+        let r = github_sign_in(&request, Some(&jar), "other@example.com", &format!("b-{tag}"), "erin-work", &[]).await;
+        assert_eq!(r.status_code(), 200, "{}", r.text());
+        let me: serde_json::Value = request.get("/api/ui/me").add_header("cookie", jar.clone()).await.json();
+        assert_eq!(me["user"]["email"], email.as_str());
+        assert_eq!(me["user"]["identities"].as_array().unwrap().len(), 2, "{me}");
+        assert_eq!(me["user"]["login"], "erin");
+
+        // Someone else can't take an identity that's already linked.
+        let other = cookies(
+            &request
+                .post("/auth/dev-login")
+                .json(&serde_json::json!({ "email": format!("f-{tag}@example.com") }))
+                .await,
+        );
+        let r = github_sign_in(&request, Some(&other), "x@example.com", &format!("b-{tag}"), "erin-work", &[]).await;
+        assert_eq!(r.status_code(), 400, "{}", r.text());
+
+        // A new GitHub sign-in with a verified address someone already uses is that person.
+        let r = github_sign_in(&request, None, &email, &format!("c-{tag}"), "erin-third", &[]).await;
+        assert_eq!(r.status_code(), 200);
+        let me: serde_json::Value = request.get("/api/ui/me").add_header("cookie", cookies(&r)).await.json();
+        assert_eq!(me["user"]["identities"].as_array().unwrap().len(), 3, "{me}");
+        let _ = ctx;
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn a_build_from_another_repository_warns_and_an_unlinked_project_suggests_its_ci_repository() {
+    request::<App, _, _>(|request, ctx| async move {
+        use visualci_server::models::builds;
+        let w = world(&request, &ctx).await;
+        let project = projects::Model::find_by_slugs(&ctx.db, &w.org.slug, "web").await.unwrap();
+        let create = |repo: &str| {
+            serde_json::from_value::<builds::CreateParams>(serde_json::json!({
+                "commit": "a", "branch": "main",
+                "environment_info": { "provider": "github", "repository_url": repo },
+            }))
+            .unwrap()
+        };
+        let other = builds::Model::create(&ctx.db, &project, &create("https://github.com/someone/else")).await.unwrap();
+        let warnings = other.warnings.to_string();
+        assert!(warnings.contains("came from https://github.com/someone/else"), "{warnings}");
+        let same = builds::Model::create(&ctx.db, &project, &create(&format!("{}.git", w.repo))).await.unwrap();
+        assert!(!same.warnings.to_string().contains("came from"), "{}", same.warnings);
+
+        // Unlinked, the project suggests the repository its CI builds come from.
+        let unlinked = projects::Model::create(&ctx.db, w.org.id, "docs", "Docs").await.unwrap();
+        builds::Model::create(&ctx.db, &unlinked, &create("git@github.com:acme/docs.git")).await.unwrap();
+        let p: serde_json::Value = request
+            .get(&format!("/api/ui/orgs/{}/projects/docs", w.org.slug))
+            .add_header("cookie", w.admin_jar.clone())
+            .await
+            .json();
+        assert_eq!(p["repository_seen_in_ci"], "https://github.com/acme/docs", "{p}");
+        assert_eq!(p["role"], "admin");
+    })
+    .await;
+}

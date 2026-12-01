@@ -99,9 +99,9 @@ impl Seeder<'_> {
         let grace = self.user("Grace Hopper", "grace@example.com", "grace").await?;
 
         // Acme: the Team plan, two projects, a teammate.
-        let acme = organizations::Model::create_with_owner(self.db, "acme", "Acme", ada.id).await?;
+        let acme = organizations::Model::create_with_admin(self.db, "acme", "Acme", ada.id).await?;
         self.sql(&format!(
-            "INSERT INTO memberships (organization_id, user_id, role) VALUES ({}, {}, 'member')",
+            "INSERT INTO memberships (organization_id, user_id, role, source, synced_at) VALUES ({}, {}, 'member', 'github', now())",
             acme.id, grace.id
         ))
         .await?;
@@ -112,14 +112,14 @@ impl Seeder<'_> {
         ))
         .await?;
         let web = projects::Model::create(self.db, acme.id, "web", "Web app").await?;
-        self.sql(&format!("UPDATE projects SET github_repo = 'acme/web' WHERE id = {}", web.id)).await?;
+        self.sql(&format!("UPDATE projects SET forge = 'github', repository_url = 'https://github.com/acme/web', forge_installation = '1' WHERE id = {}", web.id)).await?;
         let invoices = projects::Model::create(self.db, acme.id, "invoices", "Invoices").await?;
         project_tokens::Model::generate(self.db, web.id, "GitHub Actions").await?;
         project_tokens::Model::generate(self.db, invoices.id, "CircleCI").await?;
         user_tokens::Model::generate(self.db, ada.id, "Claude Code").await?;
 
         // Side project: the Free plan, one project.
-        let side = organizations::Model::create_with_owner(self.db, "side-project", "Side project", ada.id).await?;
+        let side = organizations::Model::create_with_admin(self.db, "side-project", "Side project", ada.id).await?;
         let blog = projects::Model::create(self.db, side.id, "blog", "Blog").await?;
 
         self.web_builds(&web, ada.id).await?;
@@ -229,17 +229,26 @@ impl Seeder<'_> {
     }
 
     async fn user(&self, name: &str, email: &str, login: &str) -> Result<users::Model> {
-        Ok(users::ActiveModel {
+        let user = users::ActiveModel {
             pid: Set(Uuid::new_v4()),
             email: Set(email.to_string()),
             password: Set(String::new()),
             api_key: Set(format!("lo-{}", Uuid::new_v4())),
             name: Set(name.to_string()),
-            github_login: Set(Some(login.to_string())),
             ..Default::default()
         }
         .insert(self.db)
-        .await?)
+        .await?;
+        crate::models::_entities::identities::ActiveModel {
+            user_id: Set(user.id),
+            forge: Set("github".to_string()),
+            forge_user_id: Set(format!("{}", 1000 + user.id)),
+            login: Set(login.to_string()),
+            ..Default::default()
+        }
+        .insert(self.db)
+        .await?;
+        Ok(user)
     }
 
     /// Send a build through the pipeline and return it, completed.

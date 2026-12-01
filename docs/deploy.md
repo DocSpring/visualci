@@ -63,7 +63,10 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
   `app.visualci.com`, `api.visualci.com` and `mcp.visualci.com`. The server routes by `Host` (`settings.hosts`,
   overridable with `SITE_URL`, `APP_URL`, `API_URL` and `MCP_URL`); any other host, like the renderers'
   `web.visualci.svc`, gets every path.
-- GitHub sign-in: the GitHub App's callback is `https://app.visualci.com/auth/github/callback`.
+- GitHub sign-in: the GitHub App's callback is `https://app.visualci.com/auth/github/callback`. The App needs
+  Checks (write), Metadata, Pull requests and Email addresses (read) on repositories and Members (read) on
+  organizations, and subscribes to `pull_request`, `member`, `membership`, `organization` and `team` (access follows
+  repository permission; see "Access and forges" in design.md). Its webhook is `https://api.visualci.com/webhooks/github`.
 - web egress: Postgres, R2 (HTTPS), api.github.com and github.com, api.stripe.com.
 - worker egress: Postgres, R2, api.github.com.
 - renderer egress: web:5150 and R2 only. No Tailscale, no cluster DNS beyond web, no metadata service.
@@ -71,9 +74,14 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
 ## Monitoring
 
 - Gatus on `https://api.visualci.com/status`: `[STATUS] == 200`, `[BODY].oldest_render_seconds < 900`,
-  `[BODY].oldest_processing_seconds < 1800`, `[BODY].oldest_unnotified_feedback_seconds < 3600` (feedback not yet emailed to support; 0 without email), `[BODY].oldest_unnotified_signup_seconds < 3600` (a new sign-up the team wasn't told about; the email goes when the person answers "How did you hear" or ten minutes after sign-up). A stuck renderer shows as an old queued render; a stuck worker as a build
+  `[BODY].oldest_processing_seconds < 1800`, `[BODY].oldest_unnotified_feedback_seconds < 3600` (feedback not yet emailed to support; 0 without email), `[BODY].oldest_unnotified_signup_seconds < 3600` (a new sign-up the team wasn't told about; the email goes when the person answers "How did you hear" or ten minutes after sign-up), `[BODY].oldest_forge_sync_seconds < 7200` (a GitHub-derived membership not rechecked by the hourly `forge:sync`). A stuck renderer shows as an old queued render; a stuck worker as a build
   stuck processing. Alerts go where the cluster's go, with an agent listening.
 - The CNPG backup heartbeat, as Talira's.
+- Forge access (`forge:sync`, the hourly CronJob visualci/forge-sync) rechecks every GitHub-derived membership and
+  pushes its result to the Gatus external endpoint "VisualCI / Forge access sync" (`VISUALCI_FORGE_SYNC_HEARTBEAT_URL`
+  and `_TOKEN`), which alerts on a failed run (someone GitHub couldn't check) and on two hours with none. The job
+  itself fails only when the sync can't run, since a failed CronJob holds deploys; `oldest_forge_sync_seconds` on
+  `/status` also catches a person left unchecked.
 - Image retention (`retention:prune`, a daily CronJob at 03:30 UTC) pushes its result to the internal Gatus endpoint
   "VisualCI / Image retention", which alerts on a failed run and on a day with none.
 - Render metrics: `/internal/renderer/metrics` (cluster-internal host, renderer token), Prometheus text, scraped by
@@ -88,6 +96,9 @@ Run in a web pod (`visualci-server task ...`):
 
 - `user:set-staff email:<address> staff:true`: lets a user grant the `admin` scope and use `/mcp/admin` and the staff
   feedback page.
+- `org:add-member org:<slug> user:<email or GitHub login> role:<admin|member|read>`: adds someone as staff
+  (`source = staff`), which GitHub's access sync never changes.
+- `forge:sync`: rechecks everyone's GitHub-derived access now (the CronJob runs it hourly).
 - `org:delete org:<slug>`: deletes an empty organization and its Stripe customer; refuses one with projects, a
   subscription or any invoice.
 - `stripe:setup`, `feedback:notify`, `org:set-plan`: see their descriptions (`visualci-server task`).

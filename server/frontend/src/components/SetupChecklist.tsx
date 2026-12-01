@@ -191,11 +191,11 @@ export function SetupChecklist({ org, data, onCreateProject }: { org: string; da
           <a className="btn btn-primary btn-sm" href={GITHUB_APP} target="_blank" rel="noreferrer">
             Install on GitHub
           </a>
-          <Help>Checks on each commit and pull request. It can’t read your code.</Help>
+          <Help>Checks on each pull request, and access here that follows people’s permission on the repository. It can’t read your code.</Help>
         </div>
         {data.projects[0] && (
           <p className="muted">
-            Then name the repository in{' '}
+            Then link the repository in{' '}
             <Link to="/$org/$project" params={{ org, project: data.projects[0].slug }} search={{ tab: 'settings' }}>
               project settings
             </Link>

@@ -45,7 +45,7 @@ self-hostable version.
 
 | Concept | Meaning |
 |---|---|
-| Organization | Tenant, billing account (credits). Members, GitHub installation |
+| Organization | Tenant, billing account (credits). Members (admin, member or read), mostly derived from its projects' repositories on their forge |
 | Project | One test suite's namespace, such as `docspring/pdf-acceptance`, `docspring/browser` or `ironpress/parity`. Settings: default thresholds, base branch, review rules |
 | Build | One CI run (or local run) of a project: commit, branch, PR, parent commits, `mode` (`ci` or `local`), shards. States: `receiving → processing → (passed \| changes \| failed)` |
 | Snapshot | A named item in a build. `name` is stable across runs (`invoice_typical`, `signup_form/dark/1280`). Kind: `document` (pages beneath it), `image`, `text`. A text snapshot has a format: `text`, `json` or `html` (see Text snapshots) |
@@ -257,6 +257,52 @@ POST   /v1/snapshots/:id/variants | /ignore
 
 Auth: a project token for CI (write snapshots, read results), GitHub Actions OIDC later, a user session or PAT for
 review, and scoped agent tokens for MCP.
+
+## Access and forges
+
+A **forge** is where a project's repository lives: GitHub today, GitLab (sc-8515), Bitbucket (sc-8516), Azure DevOps
+(sc-8517) and Gitea/Forgejo (sc-8518) later. `server/src/forge.rs` is the one interface the rest of the server uses,
+as an enum (`Forge::Github`, one variant per forge) with:
+
+- **sign-in**: the authorization URL and the code exchange, giving the forge identity, its verified emails and the
+  repositories the person can reach with their permission on each;
+- **repository permission** for one identity on one repository, from the forge's app or installation credentials;
+- **webhooks**: one verified endpoint per forge (`/webhooks/github`), normalised into merges, installation changes
+  and membership changes;
+- **the PR check** (GitHub's check runs; a commit status elsewhere);
+- **the repository from CI**: the CLI sends the repository URL its CI names (`GITHUB_SERVER_URL`/`GITHUB_REPOSITORY`,
+  `CI_PROJECT_URL`, `BITBUCKET_GIT_HTTP_ORIGIN`, `BUILD_REPOSITORY_URI`, …), and a project with no repository yet is
+  linked to it on its first build.
+
+A project links to a forge plus a repository URL (`projects.forge`, `projects.repository_url`,
+`projects.forge_installation`), never to a forge-specific field.
+
+**People.** A user has one or more forge identities (`identities`: forge, the forge's user ID, login). Signing in with
+a forge finds the user by that identity, else by any of its verified emails, else creates one. Signing in with another
+forge identity while signed in links it to the same user.
+
+**Roles.** An organization member is `admin` (settings, projects, tokens, billing, members), `member` (everything a
+build needs: uploads, review and approval) or `read` (sees builds and snapshots, changes nothing). Each membership
+records its **source**:
+
+- `github` (one per forge): derived from repository permission, kept in step with the forge. A person's role is the
+  highest their permission gives them on any repository the organization's projects link to: admin or maintain →
+  admin, write → member, triage or read → read. GitHub organization members get whatever their base permission
+  gives, and owners are admins of every repository, so membership of the GitHub organization that installed the App
+  carries over without a separate rule. Losing every such permission removes the membership.
+- `invite`: an admin invited them by email or forge login (for people the forge doesn't cover, or organizations with
+  no linked repository). A pending invitation is accepted when someone signs in with that verified email or login.
+- `staff`: DocSpring support ran `org:add-member`.
+- `created`: they made the organization.
+
+Forge-derived rows never overwrite the other sources: someone invited or added by staff keeps that role.
+
+**Keeping in step.** A sign-in recomputes the person's forge memberships from what the forge says they can reach
+(GitHub: the user's App installations and their repositories' permissions). The forge's webhooks recompute the
+people they name (GitHub: `member`, `membership`, `organization`, `team`), and the hourly `forge:sync` task rechecks
+every forge-derived membership through the installation (GitHub's collaborator permission endpoint), so access lost
+without a webhook goes within the hour. Each row records `synced_at`; `/status` reports the oldest as
+`oldest_forge_sync_seconds`, which the uptime check alerts on.
 
 ## Multi-tenancy and security
 

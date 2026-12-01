@@ -51,7 +51,7 @@ async fn the_setup_checklist_ticks_itself_and_can_be_closed() {
         // The GitHub App, a CI build, then an approval.
         let project = projects::Model::for_organization(&ctx.db, org.id).await.unwrap().remove(0);
         let mut p = project.clone().into_active_model();
-        p.github_installation_id = Set(Some(42));
+        p.forge_installation = Set(Some("42".to_string()));
         p.update(&ctx.db).await.unwrap();
         let params: builds::CreateParams =
             serde_json::from_value(serde_json::json!({ "commit": "a", "branch": "main" })).unwrap();

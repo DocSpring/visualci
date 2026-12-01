@@ -103,8 +103,12 @@ impl Model {
 pub struct Settings {
     pub slug: String,
     pub name: String,
-    pub github_repo: Option<String>,
-    pub github_installation_id: Option<i64>,
+    /// The forge the repository is on (`github`), and the repository's URL.
+    pub forge: Option<String>,
+    pub repository_url: Option<String>,
+    /// Whether the forge's app is installed on the repository, so pull requests get VisualCI's check and people's
+    /// access follows their permission on it.
+    pub forge_app_installed: bool,
     pub default_branch: String,
     pub ci_mode: String,
     pub renderer: String,
@@ -119,8 +123,9 @@ impl From<&Model> for Settings {
         Self {
             slug: p.slug.clone(),
             name: p.name.clone(),
-            github_repo: p.github_repo.clone(),
-            github_installation_id: p.github_installation_id,
+            forge: p.forge.clone(),
+            repository_url: p.repository_url.clone(),
+            forge_app_installed: p.forge_installation.is_some(),
             default_branch: p.default_branch.clone(),
             ci_mode: p.ci_mode.clone(),
             renderer: p.renderer.clone(),
@@ -140,10 +145,11 @@ pub struct SettingsChange {
     pub slug: Option<String>,
     /// The project's display name.
     pub name: Option<String>,
-    /// The GitHub repository whose pull requests get VisualCI's check, as `owner/repo`; an empty string unlinks it.
-    pub github_repo: Option<String>,
-    /// The VisualCI GitHub App's installation on that repository's account.
-    pub github_installation_id: Option<i64>,
+    /// The repository this project tests, by URL (`https://github.com/acme/web`); an empty string unlinks it.
+    /// Linking needs the forge's VisualCI app installed on the repository and you to be an admin or maintainer of
+    /// it there. Its pull requests then get VisualCI's check, and people's access to this organization follows their
+    /// permission on it.
+    pub repository_url: Option<String>,
     /// The branch whose builds become the baseline automatically.
     pub default_branch: Option<String>,
     /// `review` (CI passes, the check waits for review), `strict` (CI fails on unreviewed changes) or `wait`.
@@ -164,7 +170,26 @@ pub struct SettingsChange {
 }
 
 impl Model {
-    /// Apply a settings change, validating every field first.
+    /// The repository its newest CI build named (`environment_info.repository_url`), for suggesting a link.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn repository_seen_in_ci(&self, db: &impl ConnectionTrait) -> ModelResult<Option<String>> {
+        use super::_entities::builds;
+        let build = builds::Entity::find()
+            .filter(builds::Column::ProjectId.eq(self.id))
+            .filter(builds::Column::Mode.eq("ci"))
+            .order_by_desc(builds::Column::Id)
+            .one(db)
+            .await?;
+        Ok(build
+            .and_then(|b| b.environment_info.get("repository_url").and_then(|v| v.as_str()).map(str::to_string))
+            .and_then(|u| crate::forge::Repository::parse(&u))
+            .map(|r| r.url))
+    }
+
+    /// Apply a settings change, validating every field first. The repository link isn't set here: it needs the forge
+    /// to agree (`access::link_repository`), which callers do first.
     ///
     /// # Errors
     /// `ModelError::Message` for an invalid value, or a database error.
@@ -229,12 +254,6 @@ impl Model {
         }
         if let Some(v) = p.name {
             a.name = Set(v);
-        }
-        if let Some(v) = p.github_repo {
-            a.github_repo = Set((!v.is_empty()).then_some(v));
-        }
-        if let Some(v) = p.github_installation_id {
-            a.github_installation_id = Set(Some(v));
         }
         if let Some(v) = p.default_branch {
             a.default_branch = Set(v);

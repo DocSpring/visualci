@@ -26,7 +26,7 @@ async fn org(ctx: &loco_rs::prelude::AppContext, customer: &str) -> organization
     .await
     .unwrap();
     let slug = format!("org-{}", &Uuid::new_v4().to_string()[..8]);
-    let org = organizations::Model::create_with_owner(&ctx.db, &slug, "Org", user.id).await.unwrap();
+    let org = organizations::Model::create_with_admin(&ctx.db, &slug, "Org", user.id).await.unwrap();
     let mut a = org.into_active_model();
     a.stripe_customer_id = Set(Some(customer.to_string()));
     a.plan = Set("team".to_string());

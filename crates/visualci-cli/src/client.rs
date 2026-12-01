@@ -312,7 +312,11 @@ pub fn git_context() -> serde_json::Value {
     let pr_number = ci.pr_number;
     let environment = crate::ci::environment(&env, ci.provider, std::env::consts::OS);
     let environment_info = if environment == "ci" {
-        json!({ "provider": ci.provider, "job_url": crate::ci::job_url(&env, ci.provider) })
+        json!({
+            "provider": ci.provider,
+            "job_url": crate::ci::job_url(&env, ci.provider),
+            "repository_url": crate::ci::repository_url(&env, ci.provider),
+        })
     } else {
         let machine = env("HOSTNAME")
             .or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|h| h.trim().to_string()))

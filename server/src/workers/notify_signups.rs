@@ -45,8 +45,8 @@ pub fn notify_soon(ctx: &AppContext) {
 }
 
 /// The email's text.
-pub fn body(user: &users::Model, orgs: &[String], requests: &[String], app_url: &str) -> String {
-    let who = match &user.github_login {
+pub fn body(user: &users::Model, login: Option<&str>, orgs: &[String], requests: &[String], app_url: &str) -> String {
+    let who = match login {
         Some(login) => format!("{} (@{login}) <{}>", user.name, user.email),
         None => format!("{} <{}>", user.name, user.email),
     };
@@ -123,8 +123,9 @@ pub async fn notify_pending(ctx: &AppContext) -> Result<usize> {
             .into_iter()
             .map(|f| f.description)
             .collect();
-        let text = body(&user, &orgs, &requests, app_url);
-        let subject = format!("New VisualCI sign-up: {}", user.github_login.as_deref().unwrap_or(&user.name));
+        let login = crate::models::identities::login_of(db, user.id).await?;
+        let text = body(&user, login.as_deref(), &orgs, &requests, app_url);
+        let subject = format!("New VisualCI sign-up: {}", login.as_deref().unwrap_or(&user.name));
         let message =
             email::Message { to: &email_settings.team, subject: &subject, text: &text, reply_to: Some(&user.email) };
         if let Err(e) = email::send(email_settings, &message).await {
@@ -147,13 +148,19 @@ mod tests {
     fn the_email_says_who_how_and_what_they_asked_for() {
         let user: super::users::Model = serde_json::from_value(serde_json::json!({
             "id": 1, "pid": "00000000-0000-0000-0000-000000000001", "email": "ada@example.com", "password": "",
-            "api_key": "k", "name": "Ada", "github_login": "ada", "staff": false,
+            "api_key": "k", "name": "Ada", "staff": false,
             "heard_about_source": "ai_assistant", "heard_about_detail": "Claude", "heard_about_pending": false,
             "signup_via": "github, from an MCP client's sign-in",
             "created_at": "2026-12-01T00:00:00+00:00", "updated_at": "2026-12-01T00:00:00+00:00",
         }))
         .unwrap();
-        let text = super::body(&user, &["ada".into()], &["Buildkite with Cypress".into()], "https://app.visualci.com");
+        let text = super::body(
+            &user,
+            Some("ada"),
+            &["ada".into()],
+            &["Buildkite with Cypress".into()],
+            "https://app.visualci.com",
+        );
         assert!(text.contains("New sign-up: Ada (@ada) <ada@example.com>"), "{text}");
         assert!(text.contains("Signed up with: github, from an MCP client's sign-in"));
         assert!(text.contains("Heard about VisualCI from: AI assistant: Claude"));

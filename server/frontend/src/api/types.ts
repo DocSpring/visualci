@@ -2,7 +2,28 @@
 
 export type Providers = { github: boolean; dev_login: boolean }
 
-export type Role = 'owner' | 'admin' | 'member' | string
+/** admin: settings, projects, tokens, billing, members · member: send builds, review · read: look only. */
+export type Role = 'admin' | 'member' | 'read'
+
+/** Where a membership came from: a forge (`github`, following repository permission), an invitation, staff, or making the organization. */
+export type MemberSource = 'github' | 'invite' | 'staff' | 'created'
+
+export type Identity = { forge: string; login: string }
+
+export type Member = {
+  id: string
+  name: string
+  email: string
+  avatar_url: string | null
+  login: string | null
+  identities: Identity[]
+  role: Role
+  source: MemberSource
+  synced_at: string | null
+  since: string
+}
+
+export type Invitation = { id: string; invitee: string; role: Role; created_at: string }
 
 export type Plan = {
   id: 'free' | 'team'
@@ -34,14 +55,16 @@ export type Usage = {
   unlimited?: boolean
   /** A failed payment, to fix in Stripe's portal. */
   billing_problem?: string | null
-  /** Automatic reloads stopped after a failed payment, until an owner saves the limit again. */
+  /** Automatic reloads stopped after a failed payment, until an admin saves the limit again. */
   reloads_paused?: boolean
 }
 
 export type OrgSummary = { slug: string; name: string; role: Role; usage: Usage }
 
 export type Me = {
-  user: { name: string; email: string; github_login: string | null; avatar_url: string | null }
+  user: { name: string; email: string; login: string | null; identities: Identity[]; avatar_url: string | null }
+  /** Forges this server can sign in with (`github`). */
+  forges: string[]
   organizations: OrgSummary[]
   /** Staff (users.staff): can read customers' feedback. */
   staff?: boolean
@@ -63,7 +86,7 @@ export type Setup = {
   dismissed: boolean
 }
 
-export type Signup = { name: string; email: string; github_login: string | null; created_at: string; heard_about: string | null }
+export type Signup = { name: string; email: string; login: string | null; created_at: string; heard_about: string | null }
 
 /** One piece of feedback an agent sent about VisualCI (support_send or the API), for staff. */
 export type StaffFeedback = {
@@ -134,6 +157,9 @@ export type Org = OrgSummary & {
   projects: { slug: string; name: string; last_build: BuildSummary | null }[]
   history: UsageEntry[]
   setup: Setup
+  members: Member[]
+  /** Pending invitations; admins only. */
+  invitations: Invitation[]
 }
 
 export type CiMode = 'review' | 'strict' | 'wait'
@@ -142,8 +168,11 @@ export type Renderer = 'pdfbox' | 'mutool'
 export type ProjectSettings = {
   slug: string
   name: string
-  github_repo: string | null
-  github_installation_id: number | null
+  /** The forge (`github`) and the repository's URL. */
+  forge: string | null
+  repository_url: string | null
+  /** The forge's VisualCI app is installed on it: checks on pull requests, and access follows repository permission. */
+  forge_app_installed: boolean
   default_branch: string
   ci_mode: CiMode
   renderer: Renderer
@@ -161,7 +190,14 @@ export type ScopedIgnoreRule = IgnoreRules & { snapshots: string }
 
 export type Token = { id: number; name: string; prefix: string; last_used_at: string | null; created_at: string }
 
-export type ProjectData = { project: ProjectSettings; builds: BuildSummary[]; tokens: Token[] }
+export type ProjectData = {
+  project: ProjectSettings
+  builds: BuildSummary[]
+  tokens: Token[]
+  role: Role
+  /** The repository the newest CI build came from, to suggest a link. */
+  repository_seen_in_ci: string | null
+}
 
 export type SnapshotState = 'unchanged' | 'changed' | 'added' | 'removed' | 'ignored' | 'failed' | 'pending'
 export type SnapshotReview = 'approved' | 'rejected' | null
@@ -210,7 +246,7 @@ export type AppliedIgnoreRule = IgnoreRules & { source: 'file' | 'test' | 'proje
 export type BuildReview = {
   action: 'approve' | 'reject' | 'variant' | 'ignore'
   snapshots: number
-  user: { name: string; github_login: string | null } | null
+  user: { name: string; login: string | null } | null
   client: string | null
   agent: string | null
   created_at: string
