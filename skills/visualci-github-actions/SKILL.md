@@ -22,7 +22,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0 # VisualCI finds the baseline through the commit's ancestors
       - run: npm test -- -u # write snapshots instead of failing; see the snapshot guides
-      - uses: DocSpring/visualci/clients/github-action@v0.2.5
+      - uses: DocSpring/visualci/clients/github-action@v0.2.6
         if: always()
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
@@ -31,7 +31,7 @@ jobs:
             screenshots --platform chromium-linux --threshold 0.1
 ```
 
-The action installs the CLI, creates the build, uploads and finalizes it. `upload` takes one `visualci upload` per line, as its arguments (paths, `--from`, `--prefix`, `--platform`, `--format`); leave it out to send the `uploads` in [visualci.yml](https://visualci.com/docs/reference/config.md). Pull requests from forks get no secrets, so the action skips them with a notice.
+The action installs the CLI, creates the build, uploads and finalizes it. `upload` takes one `visualci upload` per line, as its arguments (paths, `--from`, `--prefix`, `--platform`, `--format`); leave it out to send the `uploads` in [visualci.yml](https://visualci.com/docs/reference/config.md). Pull requests from forks get no secrets, so the action skips them with a notice; [send theirs from a second workflow](#pull-requests-from-forks).
 
 | Input | What it does |
 | --- | --- |
@@ -55,7 +55,7 @@ Every job of a workflow run that uses the same `name` joins one build. Send from
         browser: [chromium, webkit]
     steps:
       # ... checkout and tests ...
-      - uses: DocSpring/visualci/clients/github-action@v0.2.5
+      - uses: DocSpring/visualci/clients/github-action@v0.2.6
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
           finalize: false
@@ -67,11 +67,64 @@ Every job of a workflow run that uses the same `name` joins one build. Send from
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: DocSpring/visualci/clients/github-action@v0.2.5
+      - uses: DocSpring/visualci/clients/github-action@v0.2.6
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
           finalize-only: true
 ```
+
+## Pull requests from forks
+
+A fork's pull request runs without the repository's secrets, so it can't send a build. Split the work in two: the
+pull request's workflow runs the tests and saves the snapshots as an artifact, and a `workflow_run` workflow, which
+has the secrets, sends them.
+
+```yaml
+# .github/workflows/test.yml: runs the fork's code, with no secrets
+on: pull_request
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm test -- -u
+      - uses: actions/upload-artifact@v4
+        with:
+          name: visualci
+          path: screenshots
+```
+
+```yaml
+# .github/workflows/visualci.yml: sends the snapshots, never runs the fork's code
+on:
+  workflow_run:
+    workflows: [test]
+    types: [completed]
+permissions:
+  actions: read # download the artifact
+  pull-requests: read # find the pull request
+  contents: read
+jobs:
+  visualci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # your default branch: the fork's commits are only fetched
+        with:
+          fetch-depth: 0
+      - uses: DocSpring/visualci/clients/github-action@v0.2.6
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          artifact: visualci
+          upload: . --platform chromium-linux
+```
+
+The action builds for the pull request's commit, not the `workflow_run` commit. It looks up the pull request by the
+fork's branch and checks it against that commit, and fetches the pull request's commits (without checking them out)
+so VisualCI finds the baseline. `upload` paths are relative to the artifact. A fork's branch is named with its owner
+(`octocat:main`), so it's never taken for your default branch.
+
+Don't check out or run the fork's code in the `workflow_run` workflow: it has your secrets. The action only uploads
+the artifact's files; it never runs anything from it.
 
 ## Commit, branch and pull request
 
@@ -123,7 +176,7 @@ jobs:
               - 'templates/**'
       - name: Install VisualCI
         run: |
-          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.5 VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
+          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.6 VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Start a VisualCI build
         # A skipped run sends nothing: --subset carries every snapshot forward.
@@ -167,7 +220,7 @@ jobs:
           fetch-depth: 0
       - name: Install VisualCI
         run: |
-          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.5 VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
+          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.6 VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Start a VisualCI build
         run: echo "VISUALCI_BUILD_ID=$(visualci build create)" >> "$GITHUB_ENV"
