@@ -31,12 +31,19 @@ async function errorFrom(res: Response): Promise<ApiError> {
 }
 
 export async function request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
+  let res: Response
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    // The browser's own message ("Failed to fetch", "NetworkError when attempting to fetch resource") means nothing to
+    // a person.
+    throw new Error("Couldn't reach VisualCI. Check your connection and try again.")
+  }
   if (!res.ok) throw await errorFrom(res)
   const text = await res.text()
   return (text ? JSON.parse(text) : undefined) as T

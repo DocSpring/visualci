@@ -45,8 +45,13 @@ export function useMe() {
   })
 }
 
-export function useProviders() {
-  return useQuery({ queryKey: keys.providers, queryFn: () => get<Providers>('/auth/providers'), staleTime: Infinity })
+export function useProviders(enabled = true) {
+  return useQuery({
+    queryKey: keys.providers,
+    queryFn: () => get<Providers>('/auth/providers'),
+    staleTime: Infinity,
+    enabled,
+  })
 }
 
 export function useOrg(org: string) {

@@ -4,6 +4,7 @@ import { ThemeToggle } from '../components/AppShell'
 import { CiStrip } from '../components/CiStrip'
 import { Logo } from '../components/Logo'
 import { SignIn } from '../components/SignIn'
+import { appUrl } from '../lib/hosts'
 import reviewLight from '../assets/review-light.png'
 import reviewDark from '../assets/review-dark.png'
 
@@ -93,10 +94,11 @@ function AgentSession() {
 }
 
 export function SignInButton({ fallback = '#start' }: { fallback?: string }) {
-  const providers = useProviders().data
-  if (providers?.github) {
+  // A production build fetches nothing (the landing page and docs are a static site): GitHub, on the app.
+  const providers = useProviders(!import.meta.env.PROD).data
+  if (import.meta.env.PROD || providers?.github) {
     return (
-      <a className="btn btn-primary" href="/auth/github">
+      <a className="btn btn-primary" href={appUrl('/auth/github')}>
         <GithubLogoIcon size={16} weight="fill" aria-hidden /> Sign in
       </a>
     )
