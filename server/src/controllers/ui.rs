@@ -346,7 +346,33 @@ async fn show_build(
     summary["config"] = serde_json::json!(build.config);
     summary["warnings"] = build.warnings.clone();
     summary["error"] = serde_json::json!(build.error);
-    format::json(serde_json::json!({ "build": summary, "snapshots": rows }))
+    format::json(
+        serde_json::json!({ "build": summary, "snapshots": rows, "reviews": reviews_of(&ctx, build.id).await? }),
+    )
+}
+
+/// A build's reviews, newest first: who, through which app and agent, what and when.
+async fn reviews_of(ctx: &AppContext, build_id: i64) -> Result<Vec<serde_json::Value>> {
+    use crate::models::_entities::{reviews, users};
+    let rows = reviews::Entity::find()
+        .filter(reviews::Column::BuildId.eq(build_id))
+        .order_by_desc(reviews::Column::Id)
+        .find_also_related(users::Entity)
+        .all(&ctx.db)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(r, u)| {
+            serde_json::json!({
+                "action": r.action,
+                "snapshots": r.snapshot_ids.len(),
+                "user": u.map(|u| serde_json::json!({ "name": u.name, "github_login": u.github_login })),
+                "client": r.client_name,
+                "agent": r.agent,
+                "created_at": r.created_at.to_rfc3339(),
+            })
+        })
+        .collect())
 }
 
 #[derive(Deserialize)]
@@ -412,7 +438,8 @@ async fn review(
         }
         None => None,
     };
-    let build = build.review(&ctx.db, Some(user.id), &p.action, ids).await.map_err(model_error)?;
+    let build =
+        build.review(&ctx.db, Some(user.id), &builds::Via::default(), &p.action, ids).await.map_err(model_error)?;
     GithubCheckWorker::perform_later(&ctx, GithubCheckWorkerArgs { build_id: build.id }).await?;
     format::json(BuildSummary::from(&build))
 }

@@ -3844,3 +3844,20 @@ a.stat-cell:hover {
     justify-content: flex-start;
   }
 }
+
+/* A build's reviews: who, through which agent, when. */
+.build-reviews {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.build-reviews li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  font-size: var(--text-base);
+}

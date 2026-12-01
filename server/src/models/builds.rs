@@ -69,6 +69,16 @@ const fn default_shards() -> i32 {
     1
 }
 
+/// What a review came through besides its user, for "approved by Claude Code (agent) via Ada": the OAuth app and the
+/// agent that sent it. Both empty for a review in the web app.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Via {
+    /// The OAuth app's name.
+    pub client: Option<String>,
+    /// The agent: an `X-Agent` header, or the MCP client's name and version.
+    pub agent: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Stats {
     pub total: usize,
@@ -794,6 +804,7 @@ impl Model {
         self,
         db: &DatabaseConnection,
         user_id: Option<i64>,
+        via: &Via,
         action: &str,
         snapshot_ids: Option<Vec<i64>>,
     ) -> ModelResult<Self> {
@@ -833,6 +844,8 @@ impl Model {
             user_id: Set(user_id),
             action: Set(action.to_string()),
             snapshot_ids: Set(targets.iter().map(|s| s.id).collect()),
+            client_name: Set(via.client.clone()),
+            agent: Set(via.agent.clone()),
             ..Default::default()
         }
         .insert(db)

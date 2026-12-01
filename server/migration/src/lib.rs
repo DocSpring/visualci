@@ -13,6 +13,7 @@ mod m20261201_000004_baselines;
 mod m20261201_000005_baseline_provenance;
 mod m20261201_000006_billing_problems;
 mod m20261201_000007_oauth;
+mod m20261201_000008_review_attribution;
 
 pub struct Migrator;
 
@@ -32,6 +33,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261201_000005_baseline_provenance::Migration),
             Box::new(m20261201_000006_billing_problems::Migration),
             Box::new(m20261201_000007_oauth::Migration),
+            Box::new(m20261201_000008_review_attribution::Migration),
             // inject-above (do not remove this comment)
         ]
     }

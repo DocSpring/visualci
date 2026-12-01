@@ -13,6 +13,10 @@ pub struct Model {
     #[sea_orm(column_type = "Text")]
     pub action: String,
     pub snapshot_ids: Vec<i64>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub client_name: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub agent: Option<String>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

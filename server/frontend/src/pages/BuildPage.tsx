@@ -13,7 +13,7 @@ import {
   XIcon,
 } from '@phosphor-icons/react'
 import { useBuild, useProject, useReview } from '../api/hooks'
-import type { BuildDetail, SnapshotRow, SnapshotState } from '../api/types'
+import type { BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
@@ -227,7 +227,43 @@ export function BuildPage() {
       {build.stats.total === 0 && (
         <p className="muted">This build has no snapshots{build.state === 'receiving' ? ' yet' : ''}.</p>
       )}
+
+      {(q.data.reviews?.length ?? 0) > 0 && <Reviews reviews={q.data.reviews ?? []} />}
     </div>
+  )
+}
+
+const actionLabel: Record<string, string> = { approve: 'Approved', reject: 'Rejected', variant: 'Variant', ignore: 'Ignored' }
+
+/** Who reviewed the build: "Approved · visualci dogfood (agent) via @ada · 2 hours ago". */
+function Reviews({ reviews }: { reviews: BuildReview[] }) {
+  return (
+    <section className="snap-group">
+      <h2 className="group-title">Reviews</h2>
+      <ul className="build-reviews">
+        {reviews.map((r, i) => {
+          const person = r.user ? (r.user.github_login ? `@${r.user.github_login}` : r.user.name) : 'a project token'
+          const by = r.agent ?? r.client
+          return (
+            <li key={i}>
+              <strong>{actionLabel[r.action] ?? r.action}</strong>
+              <span className="muted">
+                {by ? (
+                  <>
+                    {by} (agent) via {person}
+                  </>
+                ) : (
+                  person
+                )}
+              </span>
+              <span className="muted" title={fullDate(r.created_at)}>
+                {timeAgo(r.created_at)}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 

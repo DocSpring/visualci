@@ -162,6 +162,56 @@ async fn someone_new_signs_up_and_connects_a_client_in_one_flow() {
         assert_eq!(me["kind"], "user", "{body}");
         assert_eq!(me["organizations"][0]["slug"], orgs[0].slug.as_str());
 
+        // A review over MCP records the app it came through and the agent that sent it.
+        let project = format!("{}/default", orgs[0].slug);
+        let tool = |name: &'static str, args: serde_json::Value| {
+            let request = &request;
+            let access = access.clone();
+            async move {
+                let response = request
+                    .post("/mcp")
+                    .add_header("authorization", format!("Bearer {access}"))
+                    .add_header("accept", "application/json, text/event-stream")
+                    .add_header("x-agent", "visualci dogfood")
+                    .json(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                        "params": {"name": name, "arguments": args}}))
+                    .await;
+                let body: serde_json::Value = response.json();
+                assert!(body["result"]["isError"] != true, "{name}: {body}");
+                body["result"]["structuredContent"].clone()
+            }
+        };
+        tool("create_build", serde_json::json!({"project": project, "commit": "abc", "branch": "main"})).await;
+        let text = "hello\n";
+        {
+            use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
+            let sha = visualci_core::sha256_hex(text.as_bytes());
+            let blob = visualci_server::models::blobs::Model::register(&ctx.db, &sha, 6, "text/plain").await.unwrap();
+            let mut active = blob.into_active_model();
+            active.uploaded_at = Set(Some(chrono::Utc::now().into()));
+            active.update(&ctx.db).await.unwrap();
+        }
+        use base64::Engine;
+        let content = base64::engine::general_purpose::STANDARD.encode(text);
+        tool(
+            "upload_snapshots",
+            serde_json::json!({"project": project, "build": "1",
+            "files": [{"name": "greeting", "content_base64": content, "filename": "greeting.txt"}]}),
+        )
+        .await;
+        tool("finalize_build", serde_json::json!({"project": project, "build": "1"})).await;
+        tool("review", serde_json::json!({"project": project, "build": "1", "action": "approve"})).await;
+        let build: serde_json::Value = request
+            .get(&format!("/api/ui/orgs/{}/projects/default/builds/1", orgs[0].slug))
+            .add_header("cookie", jar.clone())
+            .await
+            .json();
+        let review = &build["reviews"][0];
+        assert_eq!(review["action"], "approve", "{build}");
+        assert_eq!(review["client"], "Cursor");
+        assert_eq!(review["agent"], "visualci dogfood");
+        assert_eq!(review["user"]["name"], user.name.as_str());
+
         // The account lists the app, and disconnecting it stops the token at once.
         let list: serde_json::Value =
             request.get("/api/ui/me/connections").add_header("cookie", jar.clone()).await.json();

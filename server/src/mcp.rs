@@ -481,6 +481,31 @@ impl VisualCi {
         }
     }
 
+    /// The OAuth app and agent a request came through, for recording on reviews.
+    async fn via(&self, rc: &RequestContext<RoleServer>) -> builds::Via {
+        let parts = rc.extensions.get::<axum::http::request::Parts>();
+        let header = parts
+            .and_then(|p| p.headers.get("x-agent"))
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.trim().chars().take(100).collect::<String>())
+            .filter(|v| !v.is_empty());
+        let peer = rc.peer.peer_info().map(|i| {
+            let c = &i.client_info;
+            format!("{} {}", c.name, c.version).trim().chars().take(100).collect::<String>()
+        });
+        let client = match parts.and_then(|p| p.extensions.get::<crate::oauth::OAuthClient>()) {
+            Some(c) => match crate::oauth::provider(&self.ctx) {
+                Ok(provider) => {
+                    use oauth_provider::Storage;
+                    provider.storage().client(&c.client_id).await.ok().flatten().map(|c| c.name)
+                }
+                Err(_) => None,
+            },
+            None => None,
+        };
+        builds::Via { client, agent: header.or(peer).filter(|a| !a.is_empty()) }
+    }
+
     fn user_id(rc: &RequestContext<RoleServer>) -> Option<i64> {
         match principal_of(rc) {
             Some(Principal::User(u)) => Some(u.id),
@@ -1218,7 +1243,8 @@ impl VisualCi {
             None => None,
         };
         // A review with a project token is recorded without a user.
-        match build.review(&self.ctx.db, Self::user_id(&rc), &args.action, ids).await {
+        let via = self.via(&rc).await;
+        match build.review(&self.ctx.db, Self::user_id(&rc), &via, &args.action, ids).await {
             Ok(build) => {
                 self.check_later(&build).await?;
                 Ok(CallToolResult::structured(self.build_json(&project, &build).await?))

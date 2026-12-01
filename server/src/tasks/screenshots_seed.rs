@@ -203,7 +203,7 @@ impl Seeder<'_> {
         };
         let c4 = "d4e5f60718293a4b5c6d7e8f9012345678901a2b";
         let reviewed = self.build(web, c4, "fix-footer", Some(41), &[c2], footer).await?;
-        reviewed.review(self.db, Some(reviewer), "approve", None).await?;
+        reviewed.review(self.db, Some(reviewer), &builds::Via::default(), "approve", None).await?;
         Ok(())
     }
 

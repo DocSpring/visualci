@@ -164,7 +164,17 @@ export type BuildDetail = BuildSummary & {
 /** An ignore rule applied to a text snapshot: from the build's visualci.yml, the test, or the project's settings. */
 export type AppliedIgnoreRule = IgnoreRules & { source: 'file' | 'test' | 'project'; snapshots: string | null }
 
-export type BuildData = { build: BuildDetail; snapshots: SnapshotRow[] }
+/** A review on a build: who made it, and the OAuth app and agent it came through (empty in the web app). */
+export type BuildReview = {
+  action: 'approve' | 'reject' | 'variant' | 'ignore'
+  snapshots: number
+  user: { name: string; github_login: string | null } | null
+  client: string | null
+  agent: string | null
+  created_at: string
+}
+
+export type BuildData = { build: BuildDetail; snapshots: SnapshotRow[]; reviews?: BuildReview[] }
 
 export type Region = { x: number; y: number; width: number; height: number }
 
