@@ -26,5 +26,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   k3s/resources/visualci/secrets.yaml). Before moving, renaming or deleting one of those items, or changing a field
   name, tell the `talira infra@agents-talira` session so the ExternalSecret changes first: a missing item fails
   every deploy until it does (1 Dec 2026, a vault move held back three releases).
+- Deploys: CI pushes the image digest to talira-ai/infra, and ArgoCD polls it every 60 s. A release normally reaches
+  production (`https://api.visualci.com/status` `commit`) within about 3 minutes of CI's deploy job. Only call a
+  rollout stuck after that, and then ask `talira infra@agents-talira`. The API is on api.visualci.com: the app host
+  returns 404 for `/api/v1/*` on purpose.
 - Renderers handle untrusted input: they run only on the render node, under gVisor, with no network and no
   service-account token.
