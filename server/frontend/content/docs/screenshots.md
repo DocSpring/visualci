@@ -38,4 +38,5 @@ The threshold is the colour difference (0 to 1) below which two pixels count as 
 
 - [Playwright](/docs/screenshots/playwright/)
 - [Cypress](/docs/screenshots/cypress/)
+- [Mobile apps](/docs/screenshots/mobile/): XCUITest, swift-snapshot-testing, Espresso, Paparazzi, Maestro, Detox and Flutter golden tests
 - [RSpec feature specs](/docs/screenshots/rspec/), with the `visualci` gem's helpers for screenshots, PDFs, JSON, HTML and text

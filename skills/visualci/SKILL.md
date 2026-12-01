@@ -79,6 +79,7 @@ Load the one for the user's CI provider and test tools:
 - `visualci-jenkins`: Send VisualCI builds from a Jenkins pipeline. The CLI reads the commit, branch and pull request from the Git plugin and multibranch pipelines.
 - `visualci-jest`: Send Jest snapshot files to VisualCI, so a changed snapshot waits for review instead of failing the build.
 - `visualci-local-runs`: Run your tests on a laptop against VisualCI's baselines, fail each test once with every snapshot it changed, and approve local changes so CI matches them.
+- `visualci-mobile`: Send iOS, Android, React Native and Flutter screenshots to VisualCI, from XCUITest, swift-snapshot-testing, Espresso, Paparazzi, Maestro, Detox and Flutter golden tests.
 - `visualci-pdfs`: How VisualCI renders, fingerprints and compares PDFs, page by page, in one pinned environment.
 - `visualci-playwright`: Send Playwright screenshots to VisualCI, with a baseline per browser project and a threshold for anti-aliasing.
 - `visualci-review`: Connect a coding agent to VisualCI's MCP server, so it can read each change, check it against the code, and approve it or fix it.

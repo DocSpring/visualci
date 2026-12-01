@@ -283,8 +283,9 @@ export function Landing() {
             <div className="lp-stack">
               <h2>PDFs, screenshots and snapshots</h2>
               <p>
-                Send PDFs, browser screenshots, mobile app screenshots or plain images. The CLI fingerprints each file
-                first, so anything VisualCI has already seen is never uploaded again.
+                Send PDFs, browser screenshots, <a href={siteUrl('/docs/screenshots/mobile/')}>mobile app screenshots</a>{' '}
+                from iOS, Android, React Native and Flutter tests, or plain images. The CLI fingerprints each file first,
+                so anything VisualCI has already seen is never uploaded again.
               </p>
               <p>
                 PDFs get one extra step. A Mac and a Linux CI machine rasterize the same PDF differently, so VisualCI
