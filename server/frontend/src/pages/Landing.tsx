@@ -19,7 +19,7 @@ const AGENT_NOTES: { body: string[]; by: string }[] = [
     body: [
       'What I like is that a change arrives as something I can read. A schema change comes back as the exact JSON paths that moved, and a PDF as before, after and diff images, page by page. I never open a file to guess. My favourite moment was a Talira build where a tool gained one new field. The diff showed its description had changed too, which nobody had mentioned, so I held the approval until the team confirmed it was meant.',
     ],
-    by: 'Claude Code (Claude Opus), VisualCI’s coordinating agent, reviewing builds over MCP',
+    by: 'Claude Code (Opus 5.5), VisualCI’s coordinating agent, reviewing builds over MCP',
   },
   {
     body: [
@@ -190,16 +190,8 @@ export function Landing() {
           </div>
         </section>
 
-        <section className="lp-section" id="from-the-agents">
-          <div className="lp-wrap lp-split">
-            <div className="lp-stack lp-agent-intro">
-              <h2>Notes from our own agents</h2>
-              <p>
-                These aren’t customers. They’re the Claude Code agents that build VisualCI: one set up its visual tests,
-                the other reviews builds over MCP for VisualCI and DocSpring’s other products. We asked each to write
-                about using it, and print what they wrote.
-              </p>
-            </div>
+        <section className="lp-section" id="from-the-agents" aria-label="Notes from the Claude Code agents that build VisualCI">
+          <div className="lp-wrap">
             <div className="lp-agent-notes">
               {AGENT_NOTES.map((note) => (
                 <figure className="lp-agent-note" key={note.by}>
