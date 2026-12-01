@@ -109,15 +109,27 @@ for (const page of pages) {
   await mkdir(dirname(mdFile), { recursive: true })
   await writeFile(mdFile, markdownCopy(page))
 }
-// ---- Pages outside the docs (content/pages: the privacy policy, the terms): the docs' design without the sidebar,
-// at /<slug>/ with a Markdown copy at /<slug>.md. They're not in the sidebar or llms.txt's docs list.
+// ---- Pages outside the docs (content/pages: the privacy policy, the terms, the comparisons under compare/): the docs'
+// design without the sidebar. content/pages/<path>.md is /<path>/ with a Markdown copy at /<path>.md, and
+// content/pages/<dir>/index.md is /<dir>/ with its copy at /<dir>/index.md. They're not in the sidebar or llms.txt's
+// docs list; the comparisons get their own section in llms.txt.
+const standalonePath = (slug) => (slug.endsWith('index') ? `/${slug.slice(0, -'index'.length)}` : `/${slug}/`)
+const standaloneMarkdown = (slug) => `/${slug}.md`
+async function standaloneSlugs(dir, prefix = '') {
+  const out = []
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) out.push(...(await standaloneSlugs(join(dir, entry.name), `${prefix}${entry.name}/`)))
+    else if (entry.name.endsWith('.md')) out.push(`${prefix}${entry.name.replace(/\.md$/, '')}`)
+  }
+  return out.sort()
+}
 const standalone = []
-for (const file of (await readdir(join(root, 'content/pages'))).filter((f) => f.endsWith('.md')).sort()) {
-  const slug = file.replace(/\.md$/, '')
-  standalone.push(parsePage(slug, await readFile(join(root, 'content/pages', file), 'utf8')))
+for (const slug of await standaloneSlugs(join(root, 'content/pages'))) {
+  standalone.push(parsePage(slug, await readFile(join(root, 'content/pages', `${slug}.md`), 'utf8')))
 }
 for (const page of standalone) {
-  const markdown = `/${page.slug}.md`
+  const markdown = standaloneMarkdown(page.slug)
+  const path = standalonePath(page.slug)
   const data = { slug: page.slug, title: page.title, description: page.description, html: await marked.parse(page.body), nav: [], markdown }
   const json = JSON.stringify(data).replace(/</g, '\\u003c')
   let html = template
@@ -127,14 +139,17 @@ for (const page of standalone) {
   html = fill(html, '<!--docs-markdown-->', markdown, 'docs.html')
   html = fill(html, '<!--docs-og-title-->', escapeAttr(`${page.title} · VisualCI`), 'docs.html')
   html = fill(html, '<!--docs-og-description-->', escapeAttr(page.description), 'docs.html')
-  html = fill(html, '<!--docs-url-->', `${SITE}/${page.slug}/`, 'docs.html')
+  html = fill(html, '<!--docs-url-->', `${SITE}${path}`, 'docs.html')
   html = fill(html, '<!--docs-data-->', `<script id="docs-data" type="application/json">${json}</script>`, 'docs.html')
-  await mkdir(join(dist, page.slug), { recursive: true })
-  await writeFile(join(dist, page.slug, 'index.html'), html)
-  const copy = [`# ${page.title}`, `> ${page.description}`, `Source: ${SITE}/${page.slug}/`, absoluteLinks(page.body)].join('\n\n') + '\n'
-  await writeFile(join(dist, `${page.slug}.md`), copy)
+  await mkdir(join(dist, path), { recursive: true })
+  await writeFile(join(dist, path, 'index.html'), html)
+  const copy = [`# ${page.title}`, `> ${page.description}`, `Source: ${SITE}${path}`, absoluteLinks(page.body)].join('\n\n') + '\n'
+  await mkdir(dirname(join(dist, markdown)), { recursive: true })
+  await writeFile(join(dist, markdown), copy)
 }
-console.log(`prerendered ${standalone.length} pages outside the docs (${standalone.map((p) => `/${p.slug}/`).join(', ')})`)
+const comparisons = standalone.filter((p) => p.slug.startsWith('compare/'))
+if (!comparisons.some((p) => p.slug === 'compare/index')) throw new Error('content/pages/compare/index.md is missing')
+console.log(`prerendered ${standalone.length} pages outside the docs (${standalone.map((p) => standalonePath(p.slug)).join(', ')})`)
 
 await rm(join(dist, 'docs.html'))
 console.log(`prerendered ${pages.length} docs pages, with Markdown copies`)
@@ -162,6 +177,12 @@ const llms = `${header}
 Every docs page is also available as Markdown: add \`.md\` to its URL without the trailing slash (${SITE}/docs/agents/ is ${SITE}/docs/agents.md, and ${SITE}/docs/ is ${SITE}/docs/index.md), or request the page with \`Accept: text/markdown\`. The links below are the Markdown copies. All of it on one page: ${SITE}/llms-full.txt
 
 ${docsList}
+
+## Comparisons
+
+How VisualCI compares with other visual and snapshot testing tools, each with a feature table, prices and sources. Markdown copies:
+
+${comparisons.map((p) => `- [${p.title}](${SITE}${standaloneMarkdown(p.slug)}): ${p.description}`).join('\n')}
 
 ## Agent skills
 

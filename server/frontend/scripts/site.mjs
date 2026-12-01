@@ -69,6 +69,15 @@ for (const page of ['docs/index.html', ...pages]) {
   if (!files.has(`docs/${slug}.md`)) problems.push(`docs/${slug}/ has no docs/${slug}.md`)
   if (!llms.includes(`https://visualci.com/docs/${slug}.md`)) problems.push(`llms.txt doesn't link docs/${slug}.md`)
 }
+// The comparisons (content/pages/compare): each page has its Markdown copy, linked from llms.txt.
+const comparePages = [...files].filter((f) => f.startsWith('compare/') && f.endsWith('/index.html'))
+if (!files.has('compare/index.html') || !files.has('compare/index.md')) problems.push('/compare/ or its Markdown copy is missing')
+for (const page of comparePages) {
+  const dir = page.slice(0, -'/index.html'.length)
+  const slug = dir === 'compare' ? 'compare/index' : dir
+  if (!files.has(`${slug}.md`)) problems.push(`${dir}/ has no ${slug}.md`)
+  if (!llms.includes(`https://visualci.com/${slug}.md`)) problems.push(`llms.txt doesn't link ${slug}.md`)
+}
 const landing = await readFile(join(out, 'index.html'), 'utf8')
 if (!landing.includes('https://app.visualci.com/auth/github')) problems.push("the landing page's sign-in doesn't go to app.visualci.com")
 // The CLI version the docs pin (VISUALCI_VERSION=x.y.z) must be a published release, so install.sh never 404s: a
