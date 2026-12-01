@@ -419,6 +419,10 @@ pub struct SupportSendArgs {
     pub suggestion: Option<String>,
     pub source: Option<Source>,
     pub session: Option<String>,
+    /// The agent sending it, as an object such as `{name, version, model}`.
+    // An object schema, not a bare `true`: MCP clients built on the TypeScript SDK refuse the whole tool list when
+    // a property's schema isn't an object.
+    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     pub agent: Option<serde_json::Value>,
     pub idempotency_key: Option<String>,
 }

@@ -101,6 +101,17 @@ async fn lists_the_tools_each_kind_of_token_can_use() {
             let body: serde_json::Value = response.json();
             let tools = body["result"]["tools"].as_array().expect("a tools list");
             assert!(!tools.is_empty());
+            // What the MCP TypeScript SDK checks (Executor and other clients built on it refuse the whole list
+            // otherwise): each schema is an object of type object, and every property's schema is an object.
+            for tool in tools {
+                for key in ["inputSchema", "outputSchema"] {
+                    let Some(schema) = tool.get(key) else { continue };
+                    assert_eq!(schema["type"], "object", "{} {key}", tool["name"]);
+                    for (name, property) in schema["properties"].as_object().into_iter().flatten() {
+                        assert!(property.is_object(), "{} {key}.properties.{name} is {property}", tool["name"]);
+                    }
+                }
+            }
             super::json_snapshots::record("mcp", &format!("tools-list-{kind}-token"), &body["result"]);
         }
     })
