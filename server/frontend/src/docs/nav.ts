@@ -9,7 +9,7 @@ export const docsSections: DocsSection[] = [
     title: 'Snapshot tests',
     slugs: ['snapshots/jest', 'snapshots/vitest', 'snapshots/insta', 'snapshots/syrupy', 'snapshots/rspec-snapshot'],
   },
-  { title: 'Visual tests', slugs: ['screenshots', 'pdfs'] },
+  { title: 'Visual tests', slugs: ['screenshots', 'pdfs', 'local-runs'] },
   { title: 'Reference', slugs: ['reference/cli', 'reference/config', 'reference/api', 'reference/credits', 'support'] },
 ]
 
