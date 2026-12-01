@@ -234,3 +234,51 @@ pub fn result(row: &Model, duplicate: bool) -> serde_json::Value {
         "duplicate": duplicate,
     })
 }
+
+/// Feedback for staff, newest first, with who sent it: 100 at most, before an id for the next page, and only what
+/// isn't handled yet when asked. Customer-written fields are as sent: callers label them as untrusted.
+///
+/// # Errors
+/// On a database error.
+pub async fn for_staff(
+    db: &DatabaseConnection,
+    before: Option<i64>,
+    limit: u64,
+    unhandled_only: bool,
+) -> ModelResult<Vec<serde_json::Value>> {
+    let rows = db
+        .query_all_raw(sea_orm::Statement::from_sql_and_values(
+            sea_orm::DbBackend::Postgres,
+            "SELECT f.id, f.pid::TEXT AS pid, f.title, f.kind, f.description, f.impact, f.task, f.tool, f.error, \
+               f.suggestion, f.session, f.channel, f.client, f.request_ids, f.agent, f.created_at, f.notified_at, \
+               f.handled_at, f.handled_note, h.email AS handled_by, \
+               u.email AS user_email, u.name AS user_name, \
+               CASE WHEN p.id IS NULL THEN NULL ELSE o.slug || '/' || p.slug END AS project \
+             FROM feedback f LEFT JOIN users u ON u.id = f.user_id LEFT JOIN users h ON h.id = f.handled_by \
+               LEFT JOIN projects p ON p.id = f.project_id LEFT JOIN organizations o ON o.id = p.organization_id \
+             WHERE ($1::BIGINT IS NULL OR f.id < $1) AND (NOT $2 OR f.handled_at IS NULL) \
+             ORDER BY f.id DESC LIMIT $3",
+            [before.into(), unhandled_only.into(), (limit.min(100) as i64).into()],
+        ))
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let text = |k: &str| r.try_get::<Option<String>>("", k).ok().flatten();
+            let json = |k: &str| r.try_get::<Option<serde_json::Value>>("", k).ok().flatten();
+            let time = |k: &str| {
+                r.try_get::<Option<chrono::DateTime<chrono::FixedOffset>>>("", k).ok().flatten().map(|t| t.to_rfc3339())
+            };
+            serde_json::json!({
+                "id": r.try_get::<i64>("", "id").unwrap_or_default(),
+                "pid": text("pid"), "title": text("title"), "kind": text("kind"), "description": text("description"),
+                "impact": text("impact"), "task": text("task"), "tool": text("tool"), "error": text("error"),
+                "suggestion": text("suggestion"), "session": text("session"), "channel": text("channel"),
+                "client": text("client"), "request_ids": json("request_ids"), "agent": json("agent"),
+                "user": text("user_email").map(|e| serde_json::json!({ "email": e, "name": text("user_name") })),
+                "project": text("project"), "created_at": time("created_at"), "notified_at": time("notified_at"),
+                "handled_at": time("handled_at"), "handled_by": text("handled_by"), "handled_note": text("handled_note"),
+            })
+        })
+        .collect())
+}

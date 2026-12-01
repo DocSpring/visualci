@@ -47,6 +47,10 @@ pub struct Model {
     #[sea_orm(column_type = "Text", nullable)]
     pub client: Option<String>,
     pub notified_at: Option<DateTimeWithTimeZone>,
+    pub handled_at: Option<DateTimeWithTimeZone>,
+    pub handled_by: Option<i64>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub handled_note: Option<String>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

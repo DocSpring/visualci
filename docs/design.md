@@ -275,6 +275,21 @@ page (`server/frontend/scripts/skills.mjs`, checked in CI). They're published fo
 Code plugin with the MCP server, `npx skills add` reads `skills/` or visualci.com's `/.well-known/agent-skills/`
 index, llms.txt lists them, and the MCP server's `get_skill` returns them.
 
+## Admin tools
+
+DocSpring's own ops agents (triage, support) work on customers' issues through a staff-only MCP endpoint,
+`mcp.visualci.com/mcp/admin` (`server/src/mcp/admin.rs`), never through the regular `/mcp`.
+
+- Staff are users with `users.staff` (`cargo loco task user:set-staff`). Only staff can grant the `admin` OAuth
+  scope, which is bound to that endpoint's own resource; the regular endpoint's challenge names only `mcp`, so
+  clients never ask everyone for admin. Personal and project tokens don't open it.
+- Tools: feedback, users and organizations with billing, recent failures, and the regular build and snapshot tools
+  for any organization. Writes are few and need a `reason`: set a plan, mark feedback handled, re-run a stuck build.
+  Nothing deletes data or moves money (`org:delete` is a task, run by a person).
+- Every call is written to `admin_audit` (user, OAuth app, agent, tool, arguments, reason, outcome). Customer-written
+  content comes back under `untrusted_customer_data`, or after a note saying it's untrusted.
+- In Executor it's its own app, `visualci-admin`, connected once by Nathan and given only to ops agents.
+
 ## Billing
 
 - Prepaid credits that renew automatically (CircleCI-style), Stripe Checkout and Billing, and a

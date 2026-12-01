@@ -33,7 +33,10 @@ type Step =
     }
 
 /** What each scope lets the app do, as a short item. */
-const scopeLabels: Record<string, string> = { mcp: 'Your organizations and projects' }
+const scopeLabels: Record<string, string> = {
+  mcp: 'Your organizations and projects',
+  admin: 'Admin access to all organizations',
+}
 
 function Verdict({ app }: { app: App }) {
   const pill =

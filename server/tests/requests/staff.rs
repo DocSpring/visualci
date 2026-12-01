@@ -1,11 +1,11 @@
-//! Staff (members of a Staff-plan organization) read customers' feedback; everyone else gets a 404.
+//! Staff users (users.staff) read customers' feedback; everyone else gets a 404.
 
 use loco_rs::testing::prelude::*;
 use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
 use serial_test::serial;
 use visualci_server::{
     app::App,
-    models::{feedback, organizations, users},
+    models::{feedback, users},
 };
 
 fn cookies(response: &axum_test::TestResponse) -> String {
@@ -42,9 +42,8 @@ async fn only_staff_read_feedback() {
         let denied = request.get("/api/ui/staff/feedback").add_header("cookie", jar.clone()).await;
         assert_eq!(denied.status_code(), 404);
 
-        let org = organizations::Model::for_user(&ctx.db, user.id).await.unwrap().remove(0);
-        let mut a = org.into_active_model();
-        a.plan = Set("staff".to_string());
+        let mut a = user.clone().into_active_model();
+        a.staff = Set(true);
         a.update(&ctx.db).await.unwrap();
 
         let me: serde_json::Value = request.get("/api/ui/me").add_header("cookie", jar.clone()).await.json();

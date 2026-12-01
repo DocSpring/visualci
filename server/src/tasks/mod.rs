@@ -1,5 +1,6 @@
 pub mod feedback_notify;
 pub mod org_add_member;
+pub mod org_delete;
 pub mod org_set_plan;
 pub mod project_create;
 pub mod project_prune_suite;
@@ -9,3 +10,4 @@ pub mod screenshots_seed;
 pub mod stripe_setup;
 pub mod user_create;
 pub mod user_delete;
+pub mod user_set_staff;

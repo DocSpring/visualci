@@ -6,6 +6,8 @@
 //! Authenticated with `Authorization: Bearer ...`: a personal access token (`vcu_...`, everything its user can do in
 //! every organization they belong to) or a project token (`vci_...`, that one project).
 
+pub mod admin;
+
 use std::sync::Arc;
 
 use axum::{
@@ -64,11 +66,13 @@ const DEFAULT_IMAGE_PAGES: usize = 3;
 /// At most this many bytes of files in one `upload_snapshots` call (after base64 decoding).
 const MAX_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
 
-/// Who a request is from: a person (personal access token) or a project (project token).
+/// Who a request is from: a person (personal access token or OAuth), a project (project token), or staff on the admin
+/// endpoint (`/mcp/admin`), who can read every organization.
 #[derive(Clone, Debug)]
 pub enum Principal {
     User(users::Model),
     Project(projects::Model),
+    Staff(users::Model),
 }
 
 #[derive(Clone)]
@@ -452,6 +456,7 @@ impl VisualCi {
             },
             Principal::Project(p) if p.organization_id == org.id => Ok(Ok((org, "project".into()))),
             Principal::Project(_) => Ok(not_found()),
+            Principal::Staff(_) => Ok(Ok((org, "staff".into()))),
         }
     }
 
@@ -462,6 +467,7 @@ impl VisualCi {
         arg: Option<&str>,
     ) -> Result<Result<projects::Model, String>, ErrorData> {
         let Some(principal) = principal_of(rc) else { return Ok(Err("missing token".into())) };
+        let staff = matches!(principal, Principal::Staff(_));
         match principal {
             Principal::Project(p) => {
                 if let Some(arg) = arg {
@@ -472,7 +478,7 @@ impl VisualCi {
                 }
                 Ok(Ok(p))
             }
-            Principal::User(u) => {
+            Principal::User(u) | Principal::Staff(u) => {
                 let Some(arg) = arg else {
                     return Ok(Err("name the project as `org/project` (list_organizations lists them)".into()));
                 };
@@ -483,7 +489,7 @@ impl VisualCi {
                 let Ok(org) = organizations::Model::find_by_slug(&self.ctx.db, org_slug).await else {
                     return Ok(not_found());
                 };
-                if org.role_of(&self.ctx.db, u.id).await.map_err(internal)?.is_none() {
+                if !staff && org.role_of(&self.ctx.db, u.id).await.map_err(internal)?.is_none() {
                     return Ok(not_found());
                 }
                 match projects::Model::find_by_slugs(&self.ctx.db, org_slug, project_slug).await {
@@ -521,7 +527,7 @@ impl VisualCi {
 
     fn user_id(rc: &RequestContext<RoleServer>) -> Option<i64> {
         match principal_of(rc) {
-            Some(Principal::User(u)) => Some(u.id),
+            Some(Principal::User(u) | Principal::Staff(u)) => Some(u.id),
             _ => None,
         }
     }
@@ -694,6 +700,9 @@ impl VisualCi {
                     "kind": "project", "project": format!("{org}/{}", p.slug), "waiting_for_review": waiting,
                 })))
             }
+            Some(Principal::Staff(u)) => {
+                Ok(CallToolResult::structured(json!({ "kind": "staff", "name": u.name, "email": u.email })))
+            }
             None => Ok(tool_error("missing token")),
         }
     }
@@ -714,6 +723,12 @@ impl VisualCi {
     ) -> Result<CallToolResult, ErrorData> {
         let orgs = match principal_of(&rc) {
             Some(Principal::User(u)) => organizations::Model::for_user(&self.ctx.db, u.id).await.map_err(internal)?,
+            Some(Principal::Staff(_)) => organizations::Entity::find()
+                .order_by_desc(organizations::organizations::Column::Id)
+                .limit(200)
+                .all(&self.ctx.db)
+                .await
+                .map_err(internal)?,
             Some(Principal::Project(p)) => organizations::Entity::find_by_id(p.organization_id)
                 .one(&self.ctx.db)
                 .await
@@ -1530,7 +1545,7 @@ impl VisualCi {
         let SendAction::Feedback = args.action;
         let Some(principal) = principal_of(&rc) else { return Ok(tool_error("missing token")) };
         let (user_id, project_id, account) = match &principal {
-            Principal::User(u) => (Some(u.id), None, format!("user:{}", u.id)),
+            Principal::User(u) | Principal::Staff(u) => (Some(u.id), None, format!("user:{}", u.id)),
             Principal::Project(p) => (None, Some(p.id), format!("project:{}", p.id)),
         };
         let client = rc
@@ -1588,6 +1603,20 @@ impl ServerHandler for VisualCi {
 /// It answers only for our own hosts (DNS rebinding protection): the public URL's host, the hosts in
 /// `settings.hosts`, and localhost for development.
 pub fn service(ctx: &AppContext) -> StreamableHttpService<VisualCi, LocalSessionManager> {
+    let hosts = allowed_hosts(ctx);
+    let ctx = ctx.clone();
+    StreamableHttpService::new(
+        move || Ok(VisualCi::new(ctx.clone())),
+        Arc::new(LocalSessionManager::default()),
+        StreamableHttpServerConfig::default()
+            .with_legacy_session_mode(false)
+            .with_json_response(true)
+            .with_allowed_hosts(hosts),
+    )
+}
+
+/// The hosts the MCP endpoints answer for (DNS rebinding protection).
+fn allowed_hosts(ctx: &AppContext) -> Vec<String> {
     let mut hosts = vec!["localhost".to_string(), "127.0.0.1".to_string()];
     let settings = Settings::from_context(ctx).ok();
     if let Some(host) = settings
@@ -1602,15 +1631,7 @@ pub fn service(ctx: &AppContext) -> StreamableHttpService<VisualCi, LocalSession
     }
     hosts.sort();
     hosts.dedup();
-    let ctx = ctx.clone();
-    StreamableHttpService::new(
-        move || Ok(VisualCi::new(ctx.clone())),
-        Arc::new(LocalSessionManager::default()),
-        StreamableHttpServerConfig::default()
-            .with_legacy_session_mode(false)
-            .with_json_response(true)
-            .with_allowed_hosts(hosts),
-    )
+    hosts
 }
 
 /// Every MCP request needs a personal access token or a project token; who sent it goes into the request's extensions
@@ -1657,7 +1678,9 @@ pub async fn auth(State(ctx): State<AppContext>, mut request: Request, next: Nex
         }
     };
     // The challenge names the resource's metadata, which is how an MCP client finds the OAuth server.
-    let challenge = provider.challenge(&resource, &refusal);
+    // Only `mcp`: the admin scope belongs to `/mcp/admin`, and a client that's told about it here would ask everyone
+    // for it.
+    let challenge = oauth_provider::provider::challenge(&resource, &["mcp".to_string()], &refusal);
     let message = match refusal {
         Refusal::Missing => {
             "Connect with OAuth (your MCP client opens VisualCI's sign-in), or send a personal (vcu_...) \

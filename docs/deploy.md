@@ -81,3 +81,14 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
 - What's deployed: `curl -s https://api.visualci.com/status` gives the server's `commit` (it also serves the app),
   and `curl -s https://visualci.com/version.txt` the static site's.
 - Renderer liveness restarts a renderer that stopped polling.
+
+## Tasks for staff
+
+Run in a web pod (`visualci-server task ...`):
+
+- `user:set-staff email:<address> staff:true`: lets a user grant the `admin` scope and use `/mcp/admin` and the staff
+  feedback page.
+- `org:delete org:<slug>`: deletes an empty organization and its Stripe customer; refuses one with projects, a
+  subscription or any invoice.
+- `stripe:setup`, `feedback:notify`, `org:set-plan`: see their descriptions (`visualci-server task`).
+

@@ -68,22 +68,6 @@ impl Authenticable for Model {
 }
 
 impl Model {
-    /// Staff: a member of an organization on the Staff plan (DocSpring's own). Staff read customers' feedback.
-    ///
-    /// # Errors
-    /// On a database error.
-    pub async fn is_staff(&self, db: &DatabaseConnection) -> ModelResult<bool> {
-        let row = db
-            .query_one_raw(sea_orm::Statement::from_sql_and_values(
-                sea_orm::DbBackend::Postgres,
-                "SELECT EXISTS (SELECT 1 FROM memberships m JOIN organizations o ON o.id = m.organization_id \
-                     WHERE m.user_id = $1 AND o.plan = 'staff') AS staff",
-                [self.id.into()],
-            ))
-            .await?;
-        Ok(row.map(|r| r.try_get::<bool>("", "staff")).transpose()?.unwrap_or(false))
-    }
-
     /// finds a user by the provided email
     ///
     /// # Errors

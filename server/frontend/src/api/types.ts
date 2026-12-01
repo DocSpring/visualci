@@ -43,7 +43,7 @@ export type OrgSummary = { slug: string; name: string; role: Role; usage: Usage 
 export type Me = {
   user: { name: string; email: string; github_login: string | null; avatar_url: string | null }
   organizations: OrgSummary[]
-  /** A member of a Staff-plan organization: can read customers' feedback. */
+  /** Staff (users.staff): can read customers' feedback. */
   staff?: boolean
 }
 

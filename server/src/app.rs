@@ -61,6 +61,10 @@ impl Hooks for App {
 
     async fn after_routes(router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         // The MCP server is outside Loco's routes: rmcp's service, behind a token check (OAuth, personal or project).
+        // Staff-only admin tools at `/mcp/admin` (`mcp::admin`), behind their own check.
+        let admin = axum::Router::new()
+            .nest_service("/mcp/admin", crate::mcp::admin::service(ctx))
+            .route_layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::mcp::admin::auth));
         let mcp = axum::Router::new()
             .nest_service("/mcp", crate::mcp::service(ctx))
             // `route_layer`: the token check guards `/mcp` only, not the router's fallback, so other paths aren't
@@ -68,6 +72,7 @@ impl Hooks for App {
             .route_layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::mcp::auth));
         let hosts = Settings::from_context(ctx)?.hosts.as_ref().and_then(crate::hosts::Hosts::new);
         Ok(router
+            .merge(admin)
             .merge(mcp)
             .merge(crate::oauth::routes(ctx)?)
             .layer(axum::middleware::from_fn(missing_files_are_not_found))
@@ -101,6 +106,7 @@ impl Hooks for App {
         // tasks-inject (do not remove)
         tasks.register(tasks::feedback_notify::FeedbackNotify);
         tasks.register(tasks::org_add_member::OrgAddMember);
+        tasks.register(tasks::org_delete::OrgDelete);
         tasks.register(tasks::org_set_plan::OrgSetPlan);
         tasks.register(tasks::project_create::ProjectCreate);
         tasks.register(tasks::project_prune_suite::ProjectPruneSuite);
@@ -110,6 +116,7 @@ impl Hooks for App {
         tasks.register(tasks::stripe_setup::StripeSetup);
         tasks.register(tasks::user_create::UserCreate);
         tasks.register(tasks::user_delete::UserDelete);
+        tasks.register(tasks::user_set_staff::UserSetStaff);
     }
     async fn truncate(ctx: &AppContext) -> Result<()> {
         truncate_table(&ctx.db, users::Entity).await?;

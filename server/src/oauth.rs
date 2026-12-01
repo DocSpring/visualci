@@ -9,6 +9,8 @@
 //! - Someone without an account signs up inside the flow: "Continue with GitHub" carries the request through GitHub
 //!   sign-in (`return_to`), the first sign-in creates their personal organization and a project, and the
 //!   `vci_signed_up_for` cookie lets the consent page say the account is new.
+//! - Two resources: `<mcp_url>/mcp` with scope `mcp` for everyone, and `<mcp_url>/mcp/admin` with scope `admin`,
+//!   which only staff (`users.staff`) can grant (`granted_scopes`).
 //! - Personal (`vcu_`) and project (`vci_`) tokens keep working on `/mcp`, for CI and scripts. OAuth access tokens are
 //!   `vca_`, refresh tokens `vcr_`, client secrets `vcs_`.
 
@@ -61,7 +63,10 @@ pub fn install(ctx: &AppContext) -> Result<()> {
     let mut config =
         oauth_provider_mcp::mcp_config(settings.mcp_url(), &format!("{}/oauth/authorize", settings.app_url()))
             .with_service_name("VisualCI")
-            .with_prefixes(prefixes());
+            .with_prefixes(prefixes())
+            // `admin` is for the staff-only endpoint at `/mcp/admin` (`crate::mcp::admin`); `mcp` stays the default.
+            .with_scopes(&["mcp", crate::mcp::admin::SCOPE])
+            .with_resource(&crate::mcp::admin::resource(&settings));
     if let Some(site) = settings.hosts.as_ref().map(|h| h.site_url.trim_end_matches('/').to_string()) {
         config = config.with_service_documentation(&format!("{site}/docs/agents/"));
     }
@@ -163,6 +168,23 @@ pub fn connecting_client(return_to: &str) -> Option<String> {
         .flatten()
 }
 
+/// The scopes to grant for a request to `resource`: `admin` alone on the admin endpoint, and only for staff (`Err`
+/// says why not); `mcp` everywhere else, whatever else was asked for.
+fn granted_scopes(
+    settings: &Settings,
+    resource: Option<&str>,
+    staff: bool,
+) -> std::result::Result<Vec<String>, &'static str> {
+    let admin = crate::mcp::admin::resource(settings);
+    if resource == Some(admin.as_str()) {
+        if staff { Ok(vec![crate::mcp::admin::SCOPE.to_string()]) } else { Err(ADMIN_REFUSAL) }
+    } else {
+        Ok(vec!["mcp".to_string()])
+    }
+}
+
+const ADMIN_REFUSAL: &str = "Admin access to all organizations is only for VisualCI staff.";
+
 /// The React app's shell, which renders the authorization page.
 fn app_shell() -> Response {
     let html = std::fs::read_to_string("frontend/dist/index.html").unwrap_or_else(|_| {
@@ -256,7 +278,10 @@ impl AuthorizeApp for Pages {
             );
         }
         match form.get("decision").map(String::as_str) {
-            Some("approve") => Decision::Approve { subject: pid, scopes: None },
+            Some("approve") => match granted_scopes(&settings, form.get("resource").map(String::as_str), user.staff) {
+                Ok(scopes) => Decision::Approve { subject: pid, scopes: Some(scopes) },
+                Err(why) => refuse(StatusCode::FORBIDDEN, why),
+            },
             _ => Decision::Deny,
         }
     }
@@ -307,11 +332,15 @@ async fn page_data(State(ctx): State<AppContext>, RawQuery(raw): RawQuery, mut p
         return format::json(json!({ "status": "sign_in", "app": app, "return_to": return_to, "github": github,
             "dev_login": dev_login }));
     };
+    let scopes = match granted_scopes(&settings, Some(req.resource.as_str()), user.staff) {
+        Ok(s) => s,
+        Err(why) => return format::json(json!({ "status": "error", "message": why })),
+    };
     let pid = user.pid.to_string();
     format::json(json!({
         "status": "consent",
         "app": app,
-        "scopes": req.scopes,
+        "scopes": scopes,
         "account": { "name": user.name, "email": user.email, "github_login": user.github_login,
             "avatar_url": user.avatar_url },
         "just_signed_up": signed_up_for(&parts, &req.client.client_id),
