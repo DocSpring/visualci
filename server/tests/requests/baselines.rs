@@ -367,3 +367,52 @@ async fn a_builds_summary_line_says_what_changed_without_a_model() {
     })
     .await;
 }
+
+#[tokio::test]
+#[serial]
+async fn a_squash_merged_pull_requests_approvals_count_on_main() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        w.build("A", "main", &[], "ci", &[("x", File::Image(RED))]).await;
+        // The pull request adds n and it's approved there.
+        let f = w.build("F", "feature", &["A"], "ci", &[("x", File::Image(RED)), ("n", File::Image(BLUE))]).await;
+        assert_eq!(w.states(&f).await, st(&[("n", "added"), ("x", "unchanged")]));
+        w.review(f, "approve", &["n"]).await;
+        // Squash-merged: main's commit doesn't descend from the pull request's.
+        let m = w.build("M", "main", &["A"], "ci", &[("x", File::Image(RED)), ("n", File::Image(BLUE))]).await;
+        assert_eq!(w.states(&m).await, st(&[("n", "unchanged"), ("x", "unchanged")]));
+        // A real change after it is a change against what was approved, not "added".
+        let m2 = w.build("M2", "main", &["M", "A"], "ci", &[("x", File::Image(RED)), ("n", File::Image(GREEN))]).await;
+        assert_eq!(w.states(&m2).await, st(&[("n", "changed"), ("x", "unchanged")]));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn a_base_recorded_on_another_branch_is_not_followed() {
+    request::<App, _, _>(|_request, ctx| async move {
+        use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
+        let Some(w) = world(&ctx).await else { return };
+        let h = w.build("H", "host-check", &[], "ci", &[("h", File::Text("host\n"))]).await;
+        // A main build left pending with everything added and a base on the other branch (what an older version did).
+        let m1 = w.build("M1", "main", &[], "ci", &[("x", File::Image(RED))]).await;
+        for s in snapshots::Model::for_build(w.db, m1.id).await.unwrap() {
+            let mut active = s.into_active_model();
+            active.state = Set("added".to_string());
+            active.review = Set(None);
+            active.update(w.db).await.unwrap();
+        }
+        let mut active = m1.into_active_model();
+        active.review_state = Set("pending".to_string());
+        active.base_build_id = Set(Some(h.id));
+        active.update(w.db).await.unwrap();
+        let m2 = w.build("M2", "main", &["M1"], "ci", &[("x", File::Image(RED))]).await;
+        let states = w.states(&m2).await;
+        assert!(
+            !states.iter().any(|(n, _)| n == "h"),
+            "the other branch's snapshot isn't expected on main: {states:?}"
+        );
+    })
+    .await;
+}

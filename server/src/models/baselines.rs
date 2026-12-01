@@ -119,7 +119,15 @@ enum Said {
 async fn effective(
     db: &impl ConnectionTrait,
     anchor: &builds::Model,
+    for_build: &builds::Model,
+    project: &projects::Model,
 ) -> ModelResult<HashMap<(String, String), snapshots::Model>> {
+    // Only builds on the resolving build's history count: its ancestors, its branch, the default branch. A base an
+    // older version recorded on another branch (a test build) isn't followed.
+    let ancestors: std::collections::HashSet<String> = ancestry(for_build).into_iter().collect();
+    let counts = |b: &builds::Model| {
+        ancestors.contains(&b.commit_sha) || b.branch == for_build.branch || b.branch == project.default_branch
+    };
     let mut out = HashMap::new();
     let mut pending: Option<std::collections::HashSet<(String, String)>> = None;
     let mut seen = std::collections::HashSet::new();
@@ -156,6 +164,9 @@ async fn effective(
         }
         let Some(base_id) = build.base_build_id else { break };
         let Ok(base) = builds::Model::find_by_id(db, base_id).await else { break };
+        if !counts(&base) {
+            break;
+        }
         build = base;
         pending = Some(still);
     }
@@ -220,7 +231,7 @@ pub async fn resolve(
 ) -> ModelResult<(HashMap<(String, String), Resolved>, Option<builds::Model>)> {
     let anchor = anchor(db, build, project).await?;
     let from_anchor = match &anchor {
-        Some(a) => effective(db, a).await?,
+        Some(a) => effective(db, a, build, project).await?,
         None => HashMap::new(),
     };
     let after = anchor.as_ref().map_or(0, |a| a.id);
@@ -286,6 +297,46 @@ pub async fn resolve(
         });
         if let Some(p) = pick {
             chosen.insert(key, p);
+        }
+    }
+
+    // Last: a snapshot this build sent that has no baseline on its history takes the suite's latest current CI
+    // approval of it from any branch. That's a squash-merged pull request's approval: its commits aren't ancestors
+    // of the default branch's, but what it approved is what the default branch now has.
+    let sent: Vec<(String, String, String)> = snapshots::Entity::find()
+        .filter(snapshots::snapshots::Column::BuildId.eq(build.id))
+        .filter(snapshots::snapshots::Column::CarriedForward.eq(false))
+        .all(db)
+        .await?
+        .into_iter()
+        .filter(|s| !s.is_config_item())
+        .map(|s| (s.name, s.platform, s.environment))
+        .collect();
+    let missing: Vec<&(String, String, String)> =
+        sent.iter().filter(|(n, p, _)| !chosen.contains_key(&(n.clone(), p.clone()))).collect();
+    if !missing.is_empty() {
+        let names: Vec<String> = missing.iter().map(|(n, _, _)| n.clone()).collect();
+        let rows = Entity::find()
+            .from_raw_sql(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT DISTINCT ON (name, platform, environment) * FROM baselines bl \
+                 WHERE project_id = $1 AND build_name = $2 AND build_id <> $3 AND mode = 'ci' AND name = ANY($4) \
+                   AND NOT EXISTS (SELECT 1 FROM baselines b2 WHERE b2.project_id = bl.project_id \
+                     AND b2.build_name = bl.build_name AND b2.name = bl.name AND b2.platform = bl.platform \
+                     AND b2.environment = bl.environment AND b2.branch = bl.branch AND b2.id > bl.id) \
+                 ORDER BY name, platform, environment, id DESC",
+                [build.project_id.into(), build.name.clone().into(), build.id.into(), names.into()],
+            ))
+            .all(db)
+            .await?;
+        for (name, platform, environment) in missing {
+            let order = search_order(environment);
+            let row = order.iter().find_map(|env| {
+                rows.iter().find(|r| &r.name == name && &r.platform == platform && &r.environment == env)
+            });
+            if let Some(r) = row.filter(|r| r.snapshot_id.is_some()) {
+                chosen.insert((name.clone(), platform.clone()), (Some(r.clone()), r.snapshot_id));
+            }
         }
     }
 
