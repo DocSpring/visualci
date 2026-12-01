@@ -229,7 +229,7 @@ export function Landing() {
         <section className="lp-section" id="pages">
           <div className="lp-wrap">
             <div className="lp-stack">
-              <h2>Diffs that understand pages</h2>
+              <h2>Diffs that understand PDF pages</h2>
               <p>
                 Each page is fingerprinted, so pages are matched by content instead of by position. A document that
                 gains a page shows one inserted page, not every later page changed.
