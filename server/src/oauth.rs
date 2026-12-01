@@ -219,11 +219,11 @@ impl AuthorizeApp for Pages {
                 return refuse(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong on our side. Try again.");
             }
         };
-        // A second check besides the CSRF token: a form posted from another site. A browser sends `Origin: null` when
-        // the page's referrer policy hides it, so `null` says nothing either way and the CSRF token decides.
+        // A second check besides the CSRF token: the form must come from the app's own page. The consent page sends
+        // `Referrer-Policy: same-origin`, so a browser posts it with the app's Origin; `null` means it came from
+        // somewhere else (a sandboxed frame, a data: page).
         let origin = parts.headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()).map(|o| o.trim_end_matches('/'));
         if let Some(origin) = origin
-            && origin != "null"
             && origin != settings.app_url()
         {
             tracing::warn!(origin, expected = settings.app_url(), "oauth consent: form posted from another origin");

@@ -101,7 +101,10 @@ async fn someone_new_signs_up_and_connects_a_client_in_one_flow() {
         let projects = visualci_server::models::projects::Model::for_organization(&ctx.db, orgs[0].id).await.unwrap();
         assert_eq!(projects.iter().map(|p| p.slug.as_str()).collect::<Vec<_>>(), ["default"]);
 
-        // The consent step.
+        // The consent step. Its page lets browsers send the app's Origin on the form post (checked below).
+        let shell = request.get(&format!("/oauth/authorize?{query}")).add_header("cookie", jar.clone()).await;
+        assert_eq!(shell.status_code(), 200, "{}", shell.text());
+        assert_eq!(shell.headers()["referrer-policy"], "same-origin");
         let data: serde_json::Value =
             request.get(&format!("/api/ui/oauth/authorize?{query}")).add_header("cookie", jar.clone()).await.json();
         assert_eq!(data["status"], "consent", "{data}");
@@ -124,24 +127,19 @@ async fn someone_new_signs_up_and_connects_a_client_in_one_flow() {
         fields.push(("csrf".into(), csrf));
         fields.push(("decision".into(), "approve".into()));
         let pairs: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        // What browsers send: a form from another site is refused; the app's own origin, or `null` (the page's
-        // referrer policy hides it), goes through to the CSRF check.
-        let foreign = request
-            .post("/oauth/authorize")
-            .add_header("cookie", jar.clone())
-            .add_header("origin", "https://evil.example")
-            .form(&pairs)
-            .await;
-        assert_eq!(foreign.status_code(), 403);
-        assert!(foreign.text().contains("another site"), "{}", foreign.text());
+        // What browsers send: the app's own Origin goes through to the CSRF check (the consent page's referrer policy
+        // is `same-origin`, so they send it); another site's, or `null`, is refused.
+        for origin in ["https://evil.example", "null"] {
+            let refused = request
+                .post("/oauth/authorize")
+                .add_header("cookie", jar.clone())
+                .add_header("origin", origin)
+                .form(&pairs)
+                .await;
+            assert_eq!(refused.status_code(), 403, "Origin: {origin}");
+            assert!(refused.text().contains("another site"), "{}", refused.text());
+        }
         let app_origin = visualci_server::settings::Settings::from_context(&ctx).unwrap().app_url().to_string();
-        let approved_null = request
-            .post("/oauth/authorize")
-            .add_header("cookie", jar.clone())
-            .add_header("origin", "null")
-            .form(&pairs)
-            .await;
-        assert_eq!(approved_null.status_code(), 303, "Origin: null: {}", approved_null.text());
         let approved = request
             .post("/oauth/authorize")
             .add_header("cookie", jar.clone())
