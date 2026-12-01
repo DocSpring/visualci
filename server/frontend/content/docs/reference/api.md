@@ -55,7 +55,7 @@ The response lists each snapshot with an `upload_url`. PUT the file's bytes ther
 
 ## Finalize
 
-`POST /api/v1/builds/{id}/finalize`, with an empty body or `{"shard": 0}`. VisualCI compares the build once every shard has finalized. The response is the build.
+`POST /api/v1/builds/{id}/finalize`, with an empty body or `{"shard": 0}`. VisualCI compares the build once every shard has finalized. The response is the build. A build that was sent no snapshots fails; send `"allow_empty": true` when it's empty on purpose.
 
 ## Read a build
 

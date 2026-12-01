@@ -20,7 +20,7 @@ jobs:
           fetch-depth: 0 # VisualCI finds the baseline through the commit's ancestors
       - name: Install VisualCI
         run: |
-          curl -fsSL https://visualci.com/install.sh | VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
+          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.0 VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Start a VisualCI build
         run: echo "VISUALCI_BUILD_ID=$(visualci build create)" >> "$GITHUB_ENV"
@@ -55,3 +55,26 @@ visualci build finalize --shard "$SHARD_INDEX" # 0 to 3
 ```
 
 See [Other CI providers](/docs/ci/other/#parallel-jobs).
+
+## Forks and missing secrets
+
+Pull requests from forks don't get the repository's secrets, so `VISUALCI_TOKEN` is empty there. Decide at the job level, not in a step: a step's `if` can't read the `env` that same step sets, so `if: env.VISUALCI_TOKEN != ''` on a step that sets it never sees the token. Either set `env` on the job and test it in each VisualCI step, or skip the steps for forks:
+
+```yaml
+jobs:
+  test:
+    env:
+      VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
+    steps:
+      - name: Start a VisualCI build
+        if: env.VISUALCI_TOKEN != ''
+        run: echo "VISUALCI_BUILD_ID=$(visualci build create)" >> "$GITHUB_ENV"
+      # ...
+      - name: Send snapshots
+        if: always() && env.VISUALCI_TOKEN != ''
+        run: |
+          visualci upload --from auto src tests
+          visualci build finalize
+```
+
+When the tests are skipped on purpose but the commit should still get a check, finalize with `--allow-empty`.

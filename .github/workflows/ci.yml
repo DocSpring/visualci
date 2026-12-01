@@ -31,6 +31,17 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
+  # The CLI changed since its last release without a version bump: the docs would describe a CLI nobody can download.
+  # Not needed by deploy, so it never holds back the server.
+  cli-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: scripts/ci/cli_version.sh
+
   test:
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 40
@@ -140,6 +151,8 @@ jobs:
       # llms.txt links each one), then deployed by the site job.
       - run: VISUALCI_ANALYTICS=1 node scripts/site.mjs
         working-directory: server/frontend
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         with:
           name: dist-site

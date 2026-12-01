@@ -87,8 +87,11 @@ impl Client {
         Ok(serde_json::from_value(self.get(&format!("/api/v1/builds/{id}"))?)?)
     }
 
-    pub fn finalize(&self, id: &str, shard: Option<i32>) -> Result<Build> {
-        Ok(serde_json::from_value(self.post(&format!("/api/v1/builds/{id}/finalize"), &json!({ "shard": shard }))?)?)
+    /// Finalize a shard (or the whole build). `allow_empty`: the build may have no snapshots on purpose; otherwise
+    /// one that was sent none fails.
+    pub fn finalize(&self, id: &str, shard: Option<i32>, allow_empty: bool) -> Result<Build> {
+        let body = json!({ "shard": shard, "allow_empty": allow_empty });
+        Ok(serde_json::from_value(self.post(&format!("/api/v1/builds/{id}/finalize"), &body)?)?)
     }
 
     /// Compare some of a receiving build's snapshots now. Each comes back with its state (`pending` until its file

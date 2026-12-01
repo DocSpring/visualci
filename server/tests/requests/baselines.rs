@@ -73,7 +73,7 @@ impl World<'_> {
             );
         }
         build.register_snapshots(self.db, &self.project, "test", &list).await.unwrap();
-        let build = build.finalize_shard(self.db, None).await.unwrap();
+        let build = build.finalize_shard(self.db, None, false).await.unwrap();
         let id = build.id;
         assert!(build.process(self.db, &self.store, "test").await.unwrap(), "processed");
         builds::Model::find_by_id(self.db, id).await.unwrap()
@@ -328,7 +328,7 @@ async fn pruning_a_suite_drops_imported_builds_and_what_they_carried_forward() {
         }))
         .unwrap();
         b.register_snapshots(w.db, &w.project, "test", &[new]).await.unwrap();
-        let b = b.finalize_shard(w.db, None).await.unwrap();
+        let b = b.finalize_shard(w.db, None, false).await.unwrap();
         let id = b.id;
         assert!(b.process(w.db, &w.store, "test").await.unwrap());
         let b = builds::Model::find_by_id(w.db, id).await.unwrap();
@@ -444,6 +444,37 @@ async fn a_merged_pull_requests_approved_changes_become_mains_baseline_until_mai
         w.review(m2, "approve", &[]).await;
         let m3 = w.build("M3", "main", &["M2", "M", "A"], "ci", &[("x", File::Image(BLUE))]).await;
         assert_eq!(w.states(&m3).await, st(&[("x", "unchanged")]));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn a_build_sent_no_snapshots_fails_unless_it_may_be_empty() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let first = w.build("A", "main", &[], "ci", &[]).await;
+        assert_eq!(first.conclusion.as_deref(), Some("failed"), "an empty first build doesn't become the baseline");
+        assert_eq!(first.error.as_deref(), Some(builds::EMPTY_BUILD));
+        let a = w.build("B", "main", &["A"], "ci", &[("x", File::Image(RED))]).await;
+        assert_eq!(a.review_state, "auto_approved", "the first build with snapshots becomes the baseline");
+        // An upload that found nothing would otherwise show every snapshot as removed.
+        let b = w.build("C", "main", &["B", "A"], "ci", &[]).await;
+        assert_eq!(b.conclusion.as_deref(), Some("failed"));
+        assert_eq!(b.error.as_deref(), Some(builds::EMPTY_BUILD));
+
+        // Finalized with allow_empty, it's an ordinary build.
+        let params: builds::CreateParams = serde_json::from_value(serde_json::json!({
+            "commit": "D", "branch": "main", "parent_commits": ["B", "A"],
+        }))
+        .unwrap();
+        let build = builds::Model::create(w.db, &w.project, &params).await.unwrap();
+        let build = build.finalize_shard(w.db, None, true).await.unwrap();
+        let id = build.id;
+        assert!(build.process(w.db, &w.store, "test").await.unwrap());
+        let d = builds::Model::find_by_id(w.db, id).await.unwrap();
+        assert_ne!(d.conclusion.as_deref(), Some("failed"), "{:?}", d.error);
+        assert!(d.error.is_none());
     })
     .await;
 }

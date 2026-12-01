@@ -72,4 +72,6 @@ pytest --snapshot-update && visualci check --from syrupy tests
 
 It creates a local build, waits for the result and prints what changed, with a link to the diff. Approving a local change makes it the baseline for your branch, so CI matches it when you push. Screenshots keep a separate set per environment (`ci`, `local-mac`, `local-linux`); text and PDFs share one.
 
+Pushing straight to main, without pull requests? See [Repositories without pull requests](https://visualci.com/docs/agents.md#repositories-without-pull-requests).
+
 This skill is the page https://visualci.com/docs/snapshots/syrupy.md. All of VisualCI's documentation: https://visualci.com/llms.txt

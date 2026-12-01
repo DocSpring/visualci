@@ -272,7 +272,7 @@ impl Seeder<'_> {
             snapshots.push(self.snapshot(project, item).await?);
         }
         build.register_snapshots(self.db, project, self.renderer_version, &snapshots).await?;
-        let build = build.finalize_shard(self.db, None).await?;
+        let build = build.finalize_shard(self.db, None, false).await?;
         let id = build.id;
         if !build.process(self.db, self.store, self.renderer_version).await? {
             return Err(Error::string(&format!("build {id} didn't conclude")));

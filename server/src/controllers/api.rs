@@ -166,6 +166,9 @@ async fn add_snapshots(
 #[derive(Debug, Default, Deserialize)]
 struct FinalizeParams {
     shard: Option<i32>,
+    /// The build may have no snapshots on purpose; otherwise one that was sent none fails.
+    #[serde(default)]
+    allow_empty: bool,
 }
 
 #[debug_handler]
@@ -184,7 +187,7 @@ async fn finalize(
     };
     let shard = params.shard;
     let was_receiving = build.state == "receiving";
-    let build = build.finalize_shard(&ctx.db, shard).await.map_err(model_error)?;
+    let build = build.finalize_shard(&ctx.db, shard, params.allow_empty).await.map_err(model_error)?;
     let build = if was_receiving { build.stop_if_out_of_credits(&ctx).await? } else { build };
     if was_receiving && build.state == "processing" {
         ProcessBuildWorker::perform_later(&ctx, ProcessBuildWorkerArgs { build_id: build.id }).await?;

@@ -1,7 +1,14 @@
-# Release the visualci CLI: static binaries for Linux (musl) and macOS, attached to the GitHub release for a v* tag.
+# Release the visualci CLI: static binaries for Linux (musl) and macOS, attached to a GitHub release v<version>.
+# A release happens by itself once CI passes on main with a workspace version (Cargo.toml) that has no release yet, so
+# a version bump is all it takes and the docs never describe a CLI nobody can download. The cli-version job in ci.yml
+# fails when the CLI changed since its last release without a bump. Pushing a v* tag by hand still works too.
 name: Release CLI
 
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   push:
     tags: ["v*"]
 
@@ -9,7 +16,39 @@ permissions:
   contents: write
 
 jobs:
+  version:
+    if: github.event_name == 'push' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      sha: ${{ steps.v.outputs.sha }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = push ]; then
+            tag="${{ github.ref_name }}"
+          else
+            tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "$tag is already released"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Releasing $tag"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: version
+    if: needs.version.outputs.release == 'true'
     strategy:
       matrix:
         include:
@@ -21,6 +60,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
       - name: musl tools
         if: contains(matrix.target, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
@@ -32,7 +73,7 @@ jobs:
       - name: Package
         run: |
           # No version in the name, so https://github.com/DocSpring/visualci/releases/latest/download/visualci-<target>.tar.gz
-          # always names the latest one (install.sh downloads that).
+          # always names the latest one (install.sh downloads that, or the release $VISUALCI_VERSION names).
           dir=visualci-${{ matrix.target }}
           mkdir "$dir" && cp target/${{ matrix.target }}/release/visualci "$dir/" && cp LICENSE* "$dir/" 2>/dev/null || true
           tar czf "$dir.tar.gz" "$dir"
@@ -43,7 +84,7 @@ jobs:
           path: visualci-*.tar.gz*
 
   release:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -51,4 +92,6 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" visualci-*.tar.gz* -R "${{ github.repository }}" --generate-notes
+        run: |
+          gh release create "${{ needs.version.outputs.tag }}" visualci-*.tar.gz* -R "${{ github.repository }}" \
+            --target "${{ needs.version.outputs.sha }}" --generate-notes

@@ -610,7 +610,8 @@ async fn a_free_organization_over_its_allowance_gets_a_failed_build_that_says_wh
         team.plan = Set("team".to_string());
         team.update(&ctx.db).await.unwrap();
         call(&request, t, "create_build", serde_json::json!({ "commit": "def", "branch": "main" })).await;
-        let (_, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "2" })).await;
+        let (_, done) =
+            call(&request, t, "finalize_build", serde_json::json!({ "build": "2", "allow_empty": true })).await;
         assert_ne!(done["state"], "failed", "{done}");
 
         let plans: serde_json::Value = request.get("/api/ui/billing/plans").await.json();
@@ -647,7 +648,8 @@ async fn staff_plan_records_usage_but_never_runs_out() {
         // Builds still finish.
         let t = &f.project_token;
         call(&request, t, "create_build", serde_json::json!({ "commit": "abc", "branch": "main" })).await;
-        let (_, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "1" })).await;
+        let (_, done) =
+            call(&request, t, "finalize_build", serde_json::json!({ "build": "1", "allow_empty": true })).await;
         assert_ne!(done["state"], "failed", "{done}");
     })
     .await;

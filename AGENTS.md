@@ -10,6 +10,11 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
 - `skills/` is generated from the docs pages with `skill:` front matter. After editing such a page, run
   `node scripts/skills.mjs` in `server/frontend` and commit `skills/`; CI fails when they differ. Bump the version in
   `.claude-plugin/plugin.json` and `marketplace.json` when a skill changes.
+- A change to the CLI (crates/visualci-cli or crates/visualci-core) bumps the workspace version in Cargo.toml and
+  Cargo.lock's visualci-* entries. CI's `cli-version` job fails without the bump; once CI passes on main, the release
+  workflow publishes it. The docs' `VISUALCI_VERSION=` lines pin a published release (`scripts/site.mjs` checks it
+  exists): move them to the new version in a commit after its release is out. The docs must never describe a CLI
+  nobody can download.
 - Fixtures are test data only: synthetic values, or blank template PDFs someone has checked. Never commit a real
   customer's document or data.
 - Build Rust in CI or on a build machine (docspring-dev), not on small agent VMs.

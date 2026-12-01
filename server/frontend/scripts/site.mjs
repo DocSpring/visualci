@@ -71,6 +71,32 @@ for (const page of ['docs/index.html', ...pages]) {
 }
 const landing = await readFile(join(out, 'index.html'), 'utf8')
 if (!landing.includes('https://app.visualci.com/auth/github')) problems.push("the landing page's sign-in doesn't go to app.visualci.com")
+// The CLI version the docs pin (VISUALCI_VERSION=x.y.z) must be a published release, so install.sh never 404s: a
+// release goes out after CI on main passes (.github/workflows/release.yml), later than this site deploys. Pin the newest
+// release once it's out; the pin can't be newer than the workspace version (Cargo.toml).
+const cargo = await readFile(join(root, '../../Cargo.toml'), 'utf8')
+const cliVersion = cargo.match(/^version = "(.*)"/m)[1]
+const newer = (a, b) => {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number))
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
+  return false
+}
+const pins = new Set()
+for (const page of [...files].filter((f) => f.endsWith('.md'))) {
+  for (const m of (await readFile(join(out, page), 'utf8')).matchAll(/VISUALCI_VERSION=v?([0-9][0-9.]*[0-9])/g)) pins.add(`${page} ${m[1]}`)
+}
+const released = new Map()
+for (const pin of pins) {
+  const [page, version] = pin.split(' ')
+  if (newer(version, cliVersion)) problems.push(`${page} pins VISUALCI_VERSION=${version}, newer than the CLI (${cliVersion})`)
+  if (!released.has(version)) {
+    const headers = process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}
+    const response = await fetch(`https://api.github.com/repos/DocSpring/visualci/releases/tags/v${version}`, { headers })
+    released.set(version, response.status === 200 ? true : response.status === 404 ? false : null)
+    if (released.get(version) === null) console.warn(`couldn't check release v${version}: HTTP ${response.status}`)
+  }
+  if (released.get(version) === false) problems.push(`${page} pins VISUALCI_VERSION=${version}, which isn't released`)
+}
 // Production builds (VISUALCI_ANALYTICS=1, analytics.ts) carry the marketing site's Plausible script on every page but
 // the plain 404, and never the app's.
 if (process.env.VISUALCI_ANALYTICS === '1') {

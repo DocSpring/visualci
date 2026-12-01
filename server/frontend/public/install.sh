@@ -1,10 +1,15 @@
 #!/bin/sh
 # Install the visualci CLI on Linux or macOS: curl -fsSL https://visualci.com/install.sh | sh
-# Installs to $VISUALCI_INSTALL_DIR (default /usr/local/bin), from the latest GitHub release of DocSpring/visualci.
+# Installs to $VISUALCI_INSTALL_DIR (default /usr/local/bin), from the latest GitHub release of DocSpring/visualci, or
+# the release $VISUALCI_VERSION names (0.2.0 or v0.2.0), which CI should pin.
 # Anywhere else: cargo install --git https://github.com/DocSpring/visualci visualci-cli
 set -eu
 dir=${VISUALCI_INSTALL_DIR:-/usr/local/bin}
-releases=https://github.com/DocSpring/visualci/releases/latest/download
+case "${VISUALCI_VERSION:-latest}" in
+  latest) releases=https://github.com/DocSpring/visualci/releases/latest/download ;;
+  v*) releases=https://github.com/DocSpring/visualci/releases/download/$VISUALCI_VERSION ;;
+  *) releases=https://github.com/DocSpring/visualci/releases/download/v$VISUALCI_VERSION ;;
+esac
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64 | Linux-amd64) target=x86_64-unknown-linux-musl ;;
   Linux-aarch64 | Linux-arm64) target=aarch64-unknown-linux-musl ;;
