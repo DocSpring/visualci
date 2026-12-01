@@ -143,6 +143,33 @@ for (const page of pages) {
   await mkdir(dirname(mdFile), { recursive: true })
   await writeFile(mdFile, markdownCopy(page))
 }
+// ---- Pages outside the docs (content/pages: the privacy policy, the terms): the docs' design without the sidebar,
+// at /<slug>/ with a Markdown copy at /<slug>.md. They're not in the sidebar or llms.txt's docs list.
+const standalone = []
+for (const file of (await readdir(join(root, 'content/pages'))).filter((f) => f.endsWith('.md')).sort()) {
+  const slug = file.replace(/\.md$/, '')
+  standalone.push(parsePage(slug, await readFile(join(root, 'content/pages', file), 'utf8')))
+}
+for (const page of standalone) {
+  const markdown = `/${page.slug}.md`
+  const data = { slug: page.slug, title: page.title, description: page.description, html: await marked.parse(page.body), nav: [], markdown }
+  const json = JSON.stringify(data).replace(/</g, '\\u003c')
+  let html = template
+  html = fill(html, '<!--docs-->', renderDoc(data), 'docs.html')
+  html = fill(html, '<!--docs-title-->', escapeAttr(`${page.title} · VisualCI`), 'docs.html')
+  html = fill(html, '<!--docs-description-->', escapeAttr(page.description), 'docs.html')
+  html = fill(html, '<!--docs-markdown-->', markdown, 'docs.html')
+  html = fill(html, '<!--docs-og-title-->', escapeAttr(`${page.title} · VisualCI`), 'docs.html')
+  html = fill(html, '<!--docs-og-description-->', escapeAttr(page.description), 'docs.html')
+  html = fill(html, '<!--docs-url-->', `${SITE}/${page.slug}/`, 'docs.html')
+  html = fill(html, '<!--docs-data-->', `<script id="docs-data" type="application/json">${json}</script>`, 'docs.html')
+  await mkdir(join(dist, page.slug), { recursive: true })
+  await writeFile(join(dist, page.slug, 'index.html'), html)
+  const copy = [`# ${page.title}`, `> ${page.description}`, `Source: ${SITE}/${page.slug}/`, absoluteLinks(page.body)].join('\n\n') + '\n'
+  await writeFile(join(dist, `${page.slug}.md`), copy)
+}
+console.log(`prerendered ${standalone.length} pages outside the docs (${standalone.map((p) => `/${p.slug}/`).join(', ')})`)
+
 await rm(join(dist, 'docs.html'))
 console.log(`prerendered ${pages.length} docs pages, with Markdown copies`)
 

@@ -3507,6 +3507,11 @@ a.stat-cell:hover {
 
 /* ---- Docs (/docs): the landing page's header and footer, a sidebar, and one column of prose. */
 
+.docs-layout.docs-layout-single {
+  grid-template-columns: minmax(0, 760px);
+  justify-content: center;
+}
+
 .docs-layout {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);

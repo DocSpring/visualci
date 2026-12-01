@@ -380,6 +380,8 @@ export function Landing() {
             <a href="#pages">Page diffs</a>
             <a href="#pricing">Pricing</a>
             <a href="/docs/self-hosting/">Self-hosting</a>
+            <a href="/privacy/">Privacy</a>
+            <a href="/terms/">Terms</a>
           </nav>
         </div>
       </footer>
