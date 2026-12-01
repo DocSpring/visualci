@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { CheckIcon, CopyIcon, WarningCircleIcon } from '@phosphor-icons/react'
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { CheckIcon, CopyIcon, QuestionIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import type { BuildSummary, ReviewState, SnapshotReview, SnapshotState, Stats } from '../api/types'
 import { errorMessage } from '../api/client'
 import { n } from '../lib/format'
@@ -207,6 +207,24 @@ export function Avatar({ name, url, size = 26 }: { name: string; url: string | n
   )
 }
 
+/**
+ * A small (?) with one short sentence in a tooltip, for the rare thing that needs explaining. It's a button, so it
+ * takes keyboard focus, and the tooltip describes it for screen readers.
+ */
+export function Help({ children, label = 'What is this?' }: { children: ReactNode; label?: string }) {
+  const id = useId()
+  return (
+    <span className="help">
+      <button type="button" className="help-btn" aria-label={label} aria-describedby={id}>
+        <QuestionIcon size={14} weight="bold" aria-hidden />
+      </button>
+      <span role="tooltip" id={id} className="help-tip">
+        {children}
+      </span>
+    </span>
+  )
+}
+
 export function Field({
   label,
   hint,
@@ -222,9 +240,11 @@ export function Field({
 }) {
   return (
     <div className="field">
-      <label htmlFor={htmlFor}>{label}</label>
+      <span className="field-label">
+        <label htmlFor={htmlFor}>{label}</label>
+        {hint && <Help label={`About ${label.toLowerCase()}`}>{hint}</Help>}
+      </span>
       {children}
-      {hint && !error && <div className="hint">{hint}</div>}
       {error && (
         <div className="field-error" role="alert">
           {error}

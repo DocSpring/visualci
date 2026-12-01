@@ -17,7 +17,7 @@ import type { BuildDetail, SnapshotRow, SnapshotState } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
-import { BuildResult, Button, CodeBlock, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
+import { BuildResult, Button, CodeBlock, Help, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
 import { fullDate, n, plural, shortSha, timeAgo } from '../lib/format'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
@@ -63,15 +63,6 @@ export function BuildPage() {
   const canReviewBuild = build.review_state === 'pending'
   const unchanged = byState.get('unchanged') ?? []
   const configItems = q.data.snapshots.filter(isConfigItem)
-  const pending = q.data.snapshots.filter((s) => reviewable(build, s) && s.review == null)
-  const pendingConfig = pending.filter(isConfigItem).length
-  const pendingSnapshots = pending.length - pendingConfig
-  const pendingWhat = [
-    pendingSnapshots > 0 ? plural(pendingSnapshots, 'snapshot') : null,
-    pendingConfig > 0 ? plural(pendingConfig, 'config change') : null,
-  ]
-    .filter(Boolean)
-    .join(' and ')
 
   return (
     <div className="page page-wide">
@@ -99,6 +90,7 @@ export function BuildPage() {
             >
               <CheckIcon size={15} weight="bold" /> Approve all
             </Button>
+            <Help>Approved snapshots become the baseline for later builds on {build.branch}.</Help>
           </div>
         )}
       </div>
@@ -106,16 +98,6 @@ export function BuildPage() {
       <BuildMeta org={org} project={project} build={build} repo={repo} />
       {review.isError && <p className="field-error">{errorMessage(review.error)}</p>}
 
-      {build.mode === 'local' && (
-        <p className="notice" data-tone="accent">
-          <span>
-            Local run on {localWhere(build)} ({environmentLabel(build.environment)}), branch{' '}
-            <span className="mono">{build.branch}</span>. Approving a screenshot sets the baseline for{' '}
-            {environmentLabel(build.environment)} runs on <span className="mono">{build.branch}</span>; approving a PDF or
-            text change sets it for <span className="mono">{build.branch}</span> everywhere, CI included.
-          </span>
-        </p>
-      )}
       {build.error && (
         <p className="notice" data-tone="removed">
           <strong>Build error:</strong> {build.error}
@@ -162,22 +144,13 @@ export function BuildPage() {
         </span>
       </nav>
 
-      {canReviewBuild && pending.length > 0 && (
-        <p className="muted review-hint">
-          {pendingWhat} to review. Approving makes {pending.length === 1 ? 'it' : 'them'} the baseline for later
-          builds on <span className="mono">{build.branch}</span>.
-        </p>
-      )}
 
       {configItems.length > 0 && (
         <section id="group-config" className="snap-group">
           <h2 className="group-title">
             Config change <span className="muted mono">{configItems.length}</span>
+            <Help>This build&rsquo;s visualci.yml could hide changes the base build would show.</Help>
           </h2>
-          <p className="muted settings-note">
-            This build&rsquo;s visualci.yml could hide changes its base build would show: a new or wider ignore rule,
-            or a higher threshold. Approve it like any change.
-          </p>
           <ul className="snap-list">
             {configItems.map((s) => (
               <SnapshotItem
@@ -303,13 +276,18 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
             </Link>
           </span>
         ) : (
-          <span className="muted">no base build: everything is new</span>
+          <span className="muted">no base build</span>
         )}
       </span>
-      {build.mode === 'local' && <Pill tone="accent">local</Pill>}
       <span className="meta-item muted" title={environmentTitle(build)}>
-        {environmentLabel(build.environment)}
-        {build.environment_info?.dirty ? ', uncommitted changes' : ''}
+        {build.mode === 'local' && <Pill tone="accent">Local</Pill>} {environmentLabel(build.environment)}
+        {build.environment_info?.dirty ? ' · uncommitted changes' : ''}
+        {build.mode === 'local' && (
+          <Help>
+            Approving sets the baseline on {build.branch}: screenshots for {environmentLabel(build.environment)} runs,
+            PDFs and text for every run.
+          </Help>
+        )}
       </span>
       <span className="meta-item muted" title={fullDate(build.created_at)}>
         {timeAgo(build.created_at)}
@@ -456,9 +434,3 @@ function environmentTitle(build: BuildDetail) {
   return [info.user, info.machine].filter(Boolean).join(' on ') || build.environment
 }
 
-/** "nathan@macbook", "macbook" or "a laptop", for a local build. */
-function localWhere(build: BuildDetail) {
-  const info = build.environment_info ?? {}
-  if (info.user && info.machine) return `${info.user}@${info.machine}`
-  return info.machine || info.user || 'a laptop'
-}

@@ -5,7 +5,7 @@ import { useCreateToken, useDeleteToken, useProject, useUpdateProject } from '..
 import type { BuildSummary, CiMode, ProjectData, ProjectSettings, ScopedIgnoreRule } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
-import { BuildResult, Button, CodeBlock, CopyButton, Empty, Field, Pill, StatCounts } from '../components/ui'
+import { BuildResult, Button, CodeBlock, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
 import { fullDate, shortSha, timeAgo } from '../lib/format'
 import { apiUrl } from '../lib/hosts'
 
@@ -90,7 +90,7 @@ function Builds({ org, project, data }: { org: string; project: string; data: Pr
     return (
       <Empty title="No builds yet">
         <p className="muted">
-          Create a token on the Tokens tab, then run this in CI after your tests have written their PDFs.
+          Create a token, then run this in CI:
         </p>
         <CodeBlock code={setupSnippet()} />
       </Empty>
@@ -150,9 +150,9 @@ function Builds({ org, project, data }: { org: string; project: string; data: Pr
 }
 
 const ciModes: { value: CiMode; title: string; body: string }[] = [
-  { value: 'review', title: 'Review', body: 'CI passes. The GitHub check stays pending until someone approves.' },
-  { value: 'strict', title: 'Strict', body: 'CI fails on any change that isn’t approved yet.' },
-  { value: 'wait', title: 'Wait', body: 'CI waits until someone approves or rejects, then passes or fails.' },
+  { value: 'review', title: 'Review', body: 'CI passes; the GitHub check waits for approval.' },
+  { value: 'strict', title: 'Strict', body: 'CI fails until every change is approved.' },
+  { value: 'wait', title: 'Wait', body: 'CI waits for an approval or a rejection.' },
 ]
 
 /** An ignore rule as edited: its paths and patterns as text, one per line. */
@@ -238,7 +238,7 @@ function Settings({ org, project, settings }: { org: string; project: string; se
         <Field
           label="Slug"
           htmlFor="s-slug"
-          hint={`Part of its address and of ${org}/${draft.slug || 'slug'} in the CLI and MCP. Renaming keeps its builds, baselines and tokens; the old address stops working.`}
+          hint="Renaming keeps its builds and tokens; the old address stops working."
         >
           <input
             id="s-slug"
@@ -249,7 +249,7 @@ function Settings({ org, project, settings }: { org: string; project: string; se
             onChange={(e) => set('slug', e.target.value.trim().toLowerCase())}
           />
         </Field>
-        <Field label="Default branch" htmlFor="s-branch" hint="Builds on this branch become the baseline once approved.">
+        <Field label="Default branch" htmlFor="s-branch" hint="Approved builds here are the baseline for other branches.">
           <input
             id="s-branch"
             className="input mono"
@@ -263,8 +263,8 @@ function Settings({ org, project, settings }: { org: string; project: string; se
           htmlFor="s-repo"
           hint={
             settings.github_installation_id
-              ? 'The GitHub App is installed: builds report a check on each commit.'
-              : 'Install the VisualCI GitHub App on this repository to get checks on pull requests.'
+              ? 'The GitHub App is installed, so commits get a check.'
+              : 'Install the VisualCI GitHub App on it to get checks.'
           }
         >
           <input
@@ -289,8 +289,9 @@ function Settings({ org, project, settings }: { org: string; project: string; se
                 checked={draft.ci_mode === m.value}
                 onChange={() => set('ci_mode', m.value)}
               />
-              <strong>{m.title}</strong>
-              <span className="muted">{m.body}</span>
+              <strong>
+                {m.title} <Help label={`About ${m.title}`}>{m.body}</Help>
+              </strong>
             </label>
           ))}
         </div>
@@ -310,7 +311,7 @@ function Settings({ org, project, settings }: { org: string; project: string; se
               <option value="mutool">mutool</option>
             </select>
           </Field>
-          <Field label="DPI" htmlFor="s-dpi" hint="36 to 600. Changing it re-renders every page.">
+          <Field label="DPI" htmlFor="s-dpi" hint="36 to 600. Changing it redraws every page.">
             <input
               id="s-dpi"
               className="input mono"
@@ -326,7 +327,7 @@ function Settings({ org, project, settings }: { org: string; project: string; se
         <Field
           label="Threshold"
           htmlFor="s-threshold"
-          hint="0 is exact: one changed pixel is a change. Above 0 is a perceptual colour threshold (0 to 1), mostly for browser screenshots."
+          hint="0 compares exactly; above 0 is a colour threshold, for screenshots."
         >
           <input
             id="s-threshold"
@@ -347,26 +348,25 @@ function Settings({ org, project, settings }: { org: string; project: string; se
             onChange={(e) => set('ignore_anti_aliasing', e.target.checked)}
           />
           <span>
-            <strong>Ignore anti-aliased pixels</strong>
-            <span className="muted">Only applies with a threshold above 0.</span>
+            <strong>
+              Ignore anti-aliased pixels <Help>Only with a threshold above 0.</Help>
+            </strong>
           </span>
         </label>
       </fieldset>
 
       <fieldset className="settings-group">
-        <legend>Text snapshots</legend>
-        <p className="muted settings-note">
-          Values that change on every run (timestamps, generated IDs) are replaced with <code>[ignored]</code> before
-          text, JSON and HTML snapshots are compared. Each rule applies to the snapshots its glob matches. A build whose{' '}
-          <code>visualci.yml</code> has <code>ignore</code> uses the file&rsquo;s rules instead.
-        </p>
+        <legend>
+          Ignore rules{' '}
+          <Help>Matches become [ignored] before text is compared. A visualci.yml with ignore replaces these.</Help>
+        </legend>
         {draft.rules.map((rule, i) => (
           <div className="ignore-rule" key={i}>
             <div className="ignore-rule-head">
               <Field
                 label="Snapshots"
                 htmlFor={`s-rule-${i}-snapshots`}
-                hint="A glob over snapshot names: api/invoices/**, emails/*.html, or ** for every snapshot."
+                hint="A glob over snapshot names, such as api/** or ** for all."
               >
                 <input
                   id={`s-rule-${i}-snapshots`}
@@ -396,7 +396,7 @@ function Settings({ org, project, settings }: { org: string; project: string; se
               <Field
                 label="JSON paths"
                 htmlFor={`s-rule-${i}-json`}
-                hint="One per line: $.generated_at, $.items[*].id, $..request_id."
+                hint="One per line, such as $.generated_at."
               >
                 <textarea
                   id={`s-rule-${i}-json`}
@@ -411,7 +411,7 @@ function Settings({ org, project, settings }: { org: string; project: string; se
               <Field
                 label="Text patterns"
                 htmlFor={`s-rule-${i}-text`}
-                hint="Regular expressions, one per line, e.g. \d{4}-\d{2}-\d{2}."
+                hint="Regular expressions, one per line."
               >
                 <textarea
                   id={`s-rule-${i}-text`}
@@ -462,8 +462,9 @@ function Tokens({ org, project, data }: { org: string; project: string; data: Pr
   return (
     <div className="tokens">
       <section className="panel">
-        <h2>Create a token</h2>
-        <p className="muted">CI uses a project token to create builds and upload snapshots. It can’t approve anything.</p>
+        <h2>
+          Create a token <Help>CI uses it to send builds. It can&rsquo;t approve anything.</Help>
+        </h2>
         <form
           className="input-row"
           onSubmit={(e) => {
@@ -510,7 +511,7 @@ function Tokens({ org, project, data }: { org: string; project: string; data: Pr
           <h2>Set up CI</h2>
         </div>
         <p className="muted">
-          Store the token as a secret named <span className="mono">VISUALCI_TOKEN</span>, then run:
+          Save it as <span className="mono">VISUALCI_TOKEN</span>, then run:
         </p>
         <CodeBlock code={setupSnippet(created ?? undefined)} />
       </section>

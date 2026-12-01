@@ -70,10 +70,6 @@ export function OrgPage() {
 
         {o.projects.length === 0 && !creating ? (
           <Empty title="No projects yet">
-            <p className="muted">
-              A project is one test suite: its snapshots, baselines and settings. Create one, then send it PDFs or
-              screenshots from CI with a project token.
-            </p>
             {canCreate && (
               <Button variant="primary" onClick={() => setCreating(true)}>
                 Create a project

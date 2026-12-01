@@ -51,9 +51,6 @@ export function OrgsPage() {
       {showForm && (
         <section className="panel">
           <h2>{orgs.length === 0 ? 'Create your first organization' : 'New organization'}</h2>
-          <p className="muted">
-            An organization holds your projects and the credit balance that pays for renders and diffs.
-          </p>
           <CreateForm
             idPrefix="org"
             submitLabel="Create organization"
