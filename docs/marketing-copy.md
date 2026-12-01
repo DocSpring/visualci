@@ -22,7 +22,7 @@ Rules:
 | Web app | https://app.visualci.com (sign in with GitHub) |
 | Docs | https://visualci.com/docs/ (every page also as Markdown: add `.md`) |
 | For agents | https://visualci.com/llms.txt and https://visualci.com/llms-full.txt |
-| MCP server | `https://mcp.visualci.com/mcp` (Streamable HTTP, bearer token) |
+| MCP server | `https://mcp.visualci.com/mcp` (Streamable HTTP, OAuth sign-in; tokens for CI) |
 | API | `https://api.visualci.com/api/v1` |
 | Pricing | https://visualci.com/#pricing and https://visualci.com/docs/reference/credits/ |
 | Source | https://github.com/DocSpring/visualci (Apache-2.0) |
@@ -141,7 +141,8 @@ Your coding agent, over MCP, after checking the change against the code. Changes
 app. Every approval is recorded on the build.
 
 **Which agents work with it?**
-Any agent that can use an MCP server over Streamable HTTP with a bearer token, such as Claude Code, Codex and Cursor.
+Any agent that can use a remote MCP server, such as Claude Code, Codex and Cursor. It signs in with OAuth in the
+browser; CI and scripts can use a VisualCI token instead.
 
 **What can I send?**
 PDFs, PNG, JPEG and WebP screenshots and images, and JSON, HTML or plain-text snapshots. Existing Jest, Vitest, insta,
