@@ -58,6 +58,8 @@ pub struct Suite {
     pub more_changes: usize,
     pub removed: Vec<String>,
     pub more_removed: usize,
+    /// "This PR vs base", across all the PR's builds of the suite (`models::changeset`).
+    pub pr_vs_base: Option<String>,
 }
 
 fn status_line(s: &Suite) -> String {
@@ -102,6 +104,9 @@ pub fn render(suites: &[Suite]) -> String {
             counts(&s.stats),
             status_line(s)
         ));
+        if let Some(line) = &s.pr_vs_base {
+            out.push(format!("This PR vs base: {line}"));
+        }
         out.push(String::new());
         if !s.changes.is_empty() {
             out.push("| Snapshot | Before | After |".to_string());
@@ -155,6 +160,25 @@ async fn suites(ctx: &AppContext, project: &projects::Model, org: &str, pr_numbe
         .order_by_desc(B::Id)
         .all(db)
         .await?;
+    let changes =
+        crate::models::changeset::changeset(db, project, &crate::models::changeset::Target::Pr(pr_number)).await?;
+    let pr_vs_base = |name: &str| {
+        let c = changes.iter().find(|c| c.name == name)?;
+        let parts: Vec<String> = ["changed", "added", "removed"]
+            .into_iter()
+            .map(|k| (c.count(k), k))
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, k)| format!("{n} {k}"))
+            .collect();
+        let since = c.base_build.map_or_else(String::new, |n| format!(" since #{n}"));
+        let pending = c.entries.iter().filter(|e| e.review == "pending").count();
+        Some(if parts.is_empty() {
+            format!("nothing{since}, across {} builds", c.builds)
+        } else {
+            let waiting = if pending > 0 { format!(" · {pending} not approved yet") } else { String::new() };
+            format!("{}{since}, across {} builds{waiting}", parts.join(", "), c.builds)
+        })
+    };
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for build in all.into_iter().filter(|b| seen.insert(b.name.clone())) {
@@ -190,6 +214,7 @@ async fn suites(ctx: &AppContext, project: &projects::Model, org: &str, pr_numbe
             changes,
             more_removed: removed.len().saturating_sub(MAX_REMOVED),
             removed: removed.into_iter().take(MAX_REMOVED).collect(),
+            pr_vs_base: pr_vs_base(&build.name),
         });
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -290,6 +315,7 @@ mod tests {
             ],
             more_changes: 3,
             removed: vec!["old".into()],
+            pr_vs_base: Some("3 changed, 1 removed since #10, across 2 builds · 1 not approved yet".into()),
             ..Default::default()
         };
         let body = render(&[suite]);
@@ -299,5 +325,6 @@ mod tests {
         assert!(body.contains("| `cart` (added) | – | <img src=\"https://c\" width=\"280\"> |"), "{body}");
         assert!(body.contains("and 3 more"), "{body}");
         assert!(body.contains("Removed: `old`"), "{body}");
+        assert!(body.contains("This PR vs base: 3 changed, 1 removed since #10, across 2 builds · 1 not approved yet"));
     }
 }

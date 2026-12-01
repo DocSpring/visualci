@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { ApiError, del, get, patch, post, request } from './client'
 import type {
   Token,
+  Changeset,
   Member,
   Role,
   BuildData,
@@ -89,6 +90,15 @@ export function useBuild(org: string, project: string, n: number) {
     queryFn: () => get<BuildData>(buildPath(org, project, n)),
     staleTime: 30_000,
     refetchInterval: (q) => (live(q.state.data?.build.state) ? 3000 : IMAGE_URL_TTL),
+  })
+}
+
+/** Everything a pull request changes, across all its builds, against the baseline it forked from. */
+export function usePrChangeset(org: string, project: string, n: number) {
+  return useQuery({
+    queryKey: ['pull', org, project, n] as const,
+    queryFn: () => get<Changeset>(`${projectPath(org, project)}/pulls/${n}`),
+    staleTime: 30_000,
   })
 }
 

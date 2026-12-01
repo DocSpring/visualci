@@ -900,6 +900,22 @@ async fn delete_member(
     format::json(serde_json::json!({ "members": org.members_json(&ctx.db).await? }))
 }
 
+/// A pull request's changeset across all its builds (`models::changeset`).
+#[debug_handler]
+async fn pr_changeset(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path((org, project, number)): Path<(String, String, i32)>,
+) -> Result<Response> {
+    let (_, project, _) = member_project(&ctx, user.id, &org, &project).await?;
+    let suites =
+        crate::models::changeset::changeset(&ctx.db, &project, &crate::models::changeset::Target::Pr(number)).await?;
+    if suites.is_empty() {
+        return not_found();
+    }
+    format::json(crate::models::changeset::json(&suites))
+}
+
 #[debug_handler]
 async fn org_exists(State(ctx): State<AppContext>, Path(slug): Path<String>) -> Result<Response> {
     let exists = org_entity::Entity::find().filter(org_entity::Column::Slug.eq(slug)).one(&ctx.db).await?.is_some();
@@ -933,6 +949,7 @@ pub fn routes() -> Routes {
         .add("/orgs/{org}/projects/{project}/tokens", post(create_token))
         .add("/orgs/{org}/projects/{project}/tokens/{id}", delete(delete_token))
         .add("/orgs/{org}/projects/{project}/builds/{number}", get(show_build))
+        .add("/orgs/{org}/projects/{project}/pulls/{number}", get(pr_changeset))
         .add("/orgs/{org}/projects/{project}/builds/{number}/review", post(review))
         .add("/orgs/{org}/projects/{project}/builds/{number}/snapshots/{pid}", get(show_snapshot))
         .add(

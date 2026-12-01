@@ -265,6 +265,16 @@ pub struct ContactSheetArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ChangesetArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    /// The pull request's number.
+    pub pr: Option<i32>,
+    /// A branch, instead of a pull request number.
+    pub branch: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct HistoryArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
@@ -1538,6 +1548,33 @@ impl VisualCi {
             }
         }
         Ok(CallToolResult::success(content))
+    }
+
+    #[tool(
+        description = "Everything a pull request (or branch) changes, across all of its builds, against the baseline it forked from: each suite's added, changed and removed snapshots, with where review stands for each (approved, here or in an earlier build of the PR; pending; rejected; failed). A per-build diff can hide a change approved in an earlier build; this doesn't. Use it as the final self-check before asking for a merge: nothing should be pending or unexpected.",
+        annotations(
+            title = "Get PR changeset",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn get_pr_changeset(
+        &self,
+        Parameters(args): Parameters<ChangesetArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let target = match (args.pr, args.branch) {
+            (Some(n), _) => crate::models::changeset::Target::Pr(n),
+            (None, Some(b)) => crate::models::changeset::Target::Branch(b),
+            (None, None) => return Ok(tool_error("name the pull request (`pr`) or a `branch`")),
+        };
+        let suites = crate::models::changeset::changeset(&self.ctx.db, &project, &target).await.map_err(internal)?;
+        if suites.is_empty() {
+            return Ok(tool_error("no CI builds for that pull request or branch in this project"));
+        }
+        Ok(CallToolResult::structured(crate::models::changeset::json(&suites)))
     }
 
     #[tool(

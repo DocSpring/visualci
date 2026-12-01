@@ -4,6 +4,7 @@ mod api;
 mod auth;
 mod baselines;
 mod billing;
+mod changeset;
 mod demo;
 mod device_login;
 mod forge_webhooks;

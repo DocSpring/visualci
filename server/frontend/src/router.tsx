@@ -6,6 +6,7 @@ import { OrgPage } from './pages/OrgPage'
 import { BillingPage } from './pages/BillingPage'
 import { ProjectPage, type ProjectTab } from './pages/ProjectPage'
 import { BuildPage } from './pages/BuildPage'
+import { PullPage } from './pages/PullPage'
 import { SnapshotPage } from './pages/SnapshotPage'
 import { AccountPage } from './pages/AccountPage'
 import { StaffFeedbackPage } from './pages/StaffFeedbackPage'
@@ -77,6 +78,16 @@ const buildRoute = createRoute({
   component: BuildPage,
 })
 
+const pullRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '$org/$project/pulls/$number',
+  params: {
+    parse: (p) => ({ ...p, number: Number(p.number) }),
+    stringify: (p) => ({ ...p, number: String(p.number) }),
+  },
+  component: PullPage,
+})
+
 const snapshotRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$org/$project/builds/$number/snapshots/$id',
@@ -93,7 +104,7 @@ const snapshotRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   authorizeRoute,
-  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, orgRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, snapshotRoute]),
+  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, orgRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, pullRoute, snapshotRoute]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {

@@ -273,12 +273,18 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
       {build.pr_number != null && (
         <span className="meta-item">
           <GitPullRequestIcon size={15} aria-hidden />
-          {repo ? (
-            <a href={`${repo}/pull/${build.pr_number}`} target="_blank" rel="noreferrer" className="mono">
-              #{build.pr_number}
+          <Link
+            to="/$org/$project/pulls/$number"
+            params={{ org, project, number: build.pr_number }}
+            className="mono"
+            title="Everything this pull request changes, across all its builds"
+          >
+            #{build.pr_number}
+          </Link>
+          {repo && (
+            <a href={`${repo}/pull/${build.pr_number}`} target="_blank" rel="noreferrer" className="muted">
+              on GitHub
             </a>
-          ) : (
-            <span className="mono">#{build.pr_number}</span>
           )}
         </span>
       )}

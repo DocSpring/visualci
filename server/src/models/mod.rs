@@ -3,6 +3,7 @@ pub mod baselines;
 pub mod blobs;
 pub mod build_settings;
 pub mod builds;
+pub mod changeset;
 pub mod credit_transactions;
 pub mod device_logins;
 pub mod diffs;
