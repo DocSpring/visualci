@@ -137,6 +137,9 @@ impl From<&Model> for Settings {
 /// Changes to a project's settings; fields left out stay as they are.
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 pub struct SettingsChange {
+    /// A new slug, renaming the project (`acme/old` → `acme/new`): lowercase letters, digits and dashes. Its builds,
+    /// baselines and tokens stay. The old address and `acme/old` stop working.
+    pub slug: Option<String>,
     /// The project's display name.
     pub name: Option<String>,
     /// The GitHub repository whose pull requests get VisualCI's check, as `owner/repo`; an empty string unlinks it.
@@ -179,6 +182,23 @@ impl Model {
     /// # Errors
     /// `ModelError::Message` for an invalid value, or a database error.
     pub async fn change_settings(self, db: &DatabaseConnection, p: SettingsChange) -> ModelResult<Self> {
+        let new_slug = p.slug.as_deref().map(str::trim).filter(|s| *s != self.slug).map(str::to_string);
+        if let Some(slug) = &new_slug {
+            if !valid_slug(slug) {
+                return Err(ModelError::Message(
+                    "slug must be lowercase letters, digits and dashes, at most 60 characters".into(),
+                ));
+            }
+            let taken = Entity::find()
+                .filter(projects::Column::OrganizationId.eq(self.organization_id))
+                .filter(projects::Column::Slug.eq(slug.as_str()))
+                .one(db)
+                .await?
+                .is_some();
+            if taken {
+                return Err(ModelError::Message(format!("the organization already has a project called {slug}")));
+            }
+        }
         if let Some(m) = &p.ci_mode
             && !["review", "strict", "wait"].contains(&m.as_str())
         {
@@ -208,6 +228,9 @@ impl Model {
         let mut a = self.into_active_model();
         if let Some(rules) = ignore_rules {
             a.ignore_rules = Set(serde_json::to_value(rules).unwrap_or_default());
+        }
+        if let Some(slug) = new_slug {
+            a.slug = Set(slug);
         }
         if let Some(v) = p.name {
             a.name = Set(v);

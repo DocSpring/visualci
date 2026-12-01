@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, getRouteApi } from '@tanstack/react-router'
+import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { GitBranchIcon, GitPullRequestIcon, TrashIcon } from '@phosphor-icons/react'
 import { useCreateToken, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
 import type { BuildSummary, CiMode, ProjectData, ProjectSettings } from '../api/types'
@@ -156,7 +156,7 @@ const ciModes: { value: CiMode; title: string; body: string }[] = [
 ]
 
 /** Ignore rules are edited as text, one rule per line. */
-type Draft = Omit<ProjectSettings, 'slug' | 'github_installation_id' | 'ignore_rules'> & {
+type Draft = Omit<ProjectSettings, 'github_installation_id' | 'ignore_rules'> & {
   json_paths: string
   text_patterns: string
 }
@@ -168,6 +168,7 @@ const lines = (text: string) =>
     .filter(Boolean)
 
 const toDraft = (s: ProjectSettings): Draft => ({
+  slug: s.slug,
   name: s.name,
   github_repo: s.github_repo,
   default_branch: s.default_branch,
@@ -183,6 +184,7 @@ const toDraft = (s: ProjectSettings): Draft => ({
 
 function Settings({ org, project, settings }: { org: string; project: string; settings: ProjectSettings }) {
   const update = useUpdateProject(org, project)
+  const navigate = useNavigate()
   const [draft, setDraft] = useState<Draft>(() => toDraft(settings))
   const [saved, setSaved] = useState(false)
   useEffect(() => setDraft(toDraft(settings)), [settings])
@@ -194,7 +196,7 @@ function Settings({ org, project, settings }: { org: string; project: string; se
   const rulesChanged =
     lines(draft.json_paths).join('\n') !== lines(original.json_paths).join('\n') ||
     lines(draft.text_patterns).join('\n') !== lines(original.text_patterns).join('\n')
-  const changes: Partial<Omit<ProjectSettings, 'slug'>> = rulesChanged
+  const changes: Partial<ProjectSettings> = rulesChanged
     ? { ...fields, ignore_rules: { json_paths: lines(draft.json_paths), text_patterns: lines(draft.text_patterns) } }
     : fields
   const dirty = Object.keys(fields).length > 0 || rulesChanged || json_paths !== undefined || text_patterns !== undefined
@@ -208,13 +210,34 @@ function Settings({ org, project, settings }: { org: string; project: string; se
       className="settings"
       onSubmit={(e) => {
         e.preventDefault()
-        update.mutate(changes, { onSuccess: () => setSaved(true) })
+        update.mutate(changes, {
+          onSuccess: (s) => {
+            setSaved(true)
+            if (s.slug !== project) {
+              navigate({ to: '/$org/$project', params: { org, project: s.slug }, search: { tab: 'settings' }, replace: true })
+            }
+          },
+        })
       }}
     >
       <fieldset className="settings-group">
         <legend>Project</legend>
         <Field label="Name" htmlFor="s-name">
           <input id="s-name" className="input" required value={draft.name} onChange={(e) => set('name', e.target.value)} />
+        </Field>
+        <Field
+          label="Slug"
+          htmlFor="s-slug"
+          hint={`Part of its address and of ${org}/${draft.slug || 'slug'} in the CLI and MCP. Renaming keeps its builds, baselines and tokens; the old address stops working.`}
+        >
+          <input
+            id="s-slug"
+            className="input mono"
+            required
+            pattern="[a-z0-9-]{1,60}"
+            value={draft.slug}
+            onChange={(e) => set('slug', e.target.value.trim().toLowerCase())}
+          />
         </Field>
         <Field label="Default branch" htmlFor="s-branch" hint="Builds on this branch become the baseline once approved.">
           <input

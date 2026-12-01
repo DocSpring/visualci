@@ -199,6 +199,41 @@ async fn a_personal_token_manages_organizations_projects_and_tokens() {
 
 #[tokio::test]
 #[serial]
+async fn projects_can_be_renamed() {
+    request::<App, _, _>(|request, ctx| async move {
+        let f = fixture(&ctx).await;
+        let old = format!("{}/pdfs", f.org);
+        let (err, s) =
+            call(&request, &f.user_token, "update_project", serde_json::json!({ "project": old, "slug": "monorepo" }))
+                .await;
+        assert!(!err, "{s}");
+        assert_eq!(s["settings"]["slug"], "monorepo");
+        // The old reference is gone; the new one works.
+        let (err, _) = call(&request, &f.user_token, "get_project", serde_json::json!({ "project": old })).await;
+        assert!(err, "the old slug no longer finds the project");
+        // Taken or invalid slugs are refused.
+        let renamed = format!("{}/monorepo", f.org);
+        let (err, got) = call(&request, &f.user_token, "get_project", serde_json::json!({ "project": renamed })).await;
+        assert!(!err, "{got}");
+        for (slug, needle) in [("shots", "already has"), ("Not OK", "lowercase")] {
+            let (err, e) = call(
+                &request,
+                &f.user_token,
+                "update_project",
+                serde_json::json!({ "project": renamed, "slug": slug }),
+            )
+            .await;
+            assert!(err, "{e}");
+            assert!(e.to_string().contains(needle), "{needle}: {e}");
+        }
+        assert_eq!(visualci_server::workers::github_check::check_name("default"), "VisualCI");
+        assert_eq!(visualci_server::workers::github_check::check_name("pdf"), "VisualCI: pdf");
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
 async fn a_project_token_reaches_only_its_project() {
     request::<App, _, _>(|request, ctx| async move {
         let f = fixture(&ctx).await;

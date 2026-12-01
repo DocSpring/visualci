@@ -94,6 +94,7 @@ impl Hooks for App {
         tasks.register(tasks::org_add_member::OrgAddMember);
         tasks.register(tasks::org_set_plan::OrgSetPlan);
         tasks.register(tasks::project_create::ProjectCreate);
+        tasks.register(tasks::project_rename_suite::ProjectRenameSuite);
         tasks.register(tasks::screenshots_seed::ScreenshotsSeed);
         tasks.register(tasks::user_create::UserCreate);
         tasks.register(tasks::user_delete::UserDelete);

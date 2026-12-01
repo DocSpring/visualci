@@ -82,7 +82,8 @@ impl BackgroundWorker<GithubCheckWorkerArgs> for GithubCheckWorker {
             summary = format!("{ai}\n\n{summary}");
         }
         let check = CheckRun {
-            name: format!("VisualCI: {}", project.slug),
+            // One check per suite: "VisualCI" for the default build name, "VisualCI: pdf" for `--name pdf`.
+            name: check_name(&build.name),
             head_sha: build.commit_sha.clone(),
             status,
             conclusion,
@@ -98,4 +99,10 @@ impl BackgroundWorker<GithubCheckWorkerArgs> for GithubCheckWorker {
         }
         Ok(())
     }
+}
+
+/// The GitHub check's name for a suite: "VisualCI" for the default build name, "VisualCI: pdf" for `--name pdf`. A
+/// repository with several suites gets one check each, which branch protection can require by name.
+pub fn check_name(build_name: &str) -> String {
+    if build_name == "default" { "VisualCI".to_string() } else { format!("VisualCI: {build_name}") }
 }

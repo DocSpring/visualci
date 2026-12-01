@@ -58,7 +58,7 @@ Add `--subset` when some jobs may not run. Snapshots that weren't sent are then 
 
 ## Several suites in one project
 
-`visualci build create --name <suite>` keeps separate builds, and separate baselines, for suites that run in different jobs, such as `--name rspec` and `--name jest`.
+Use one VisualCI project per repository, and give each test suite a build name: `visualci build create --name pdf`, `--name browser`, `--name jest`. Each name keeps its own builds and baselines, and gets its own GitHub check, named `VisualCI: pdf` and so on (`VisualCI` for builds without a name). Branch protection can require each check by name.
 
 ## Waiting for the result
 

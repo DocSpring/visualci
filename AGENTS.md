@@ -5,6 +5,8 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
 
 ## Rules
 
+- No backwards compatibility before launch. There are no old setups to keep working: rename, change formats and
+  drop old behaviour outright, with no redirects, aliases, fallbacks or shims for the old way (Nathan, 1 Dec 2026).
 - Fixtures are test data only: synthetic values, or blank template PDFs someone has checked. Never commit a real
   customer's document or data.
 - Build Rust in CI or on a build machine (docspring-dev), not on small agent VMs.

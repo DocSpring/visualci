@@ -84,6 +84,7 @@ Each project's settings are on its **Settings** tab, and `get_project` and `upda
 
 | Setting | Meaning |
 | --- | --- |
+| `slug` | The project's slug, in its address and in `org/slug`. Changing it renames the project; its builds, baselines and tokens stay, and the old address and `org/old-slug` stop working. |
 | `default_branch` | The branch whose builds become the baseline automatically. |
 | `ci_mode` | `review` (the default: CI passes and the check waits for review), `strict` (CI fails on unreviewed changes) or `wait` (`finalize --wait` waits for a review). |
 | `renderer` | `pdfbox` or `mutool`, for PDFs. |
