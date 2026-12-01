@@ -1205,6 +1205,9 @@ select.input {
   margin: 0 auto;
   padding: var(--space-8) var(--space-6) var(--space-16);
   display: grid;
+  /* One column that never grows past the page: a long line (a code block, a URL) scrolls or wraps inside its own
+     box instead of widening the page on a phone. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
   align-content: start;
 }
@@ -1641,6 +1644,7 @@ textarea.input {
 /* Tokens */
 .tokens {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-8);
   max-width: 820px;
 }
