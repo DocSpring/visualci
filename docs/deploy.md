@@ -58,16 +58,14 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
   `visualci.com`, `app.visualci.com`, `api.visualci.com`, `mcp.visualci.com` and `www.visualci.com` (redirect to the
   apex). The server routes by `Host` (`settings.hosts`, overridable with `SITE_URL`, `APP_URL`, `API_URL` and
   `MCP_URL`); any other host, like the renderers' `web.visualci.svc`, gets every path.
-- GitHub sign-in: the GitHub App's callback is `https://app.visualci.com/auth/github/callback`. `GITHUB_CALLBACK_URL`
-  overrides the one sent to GitHub; the old `https://visualci.com/auth/github/callback` still works, as a 308 to the
-  app.
+- GitHub sign-in: the GitHub App's callback is `https://app.visualci.com/auth/github/callback`.
 - web egress: Postgres, R2 (HTTPS), api.github.com and github.com, api.anthropic.com, api.stripe.com.
 - worker egress: Postgres, R2, api.github.com, api.anthropic.com.
 - renderer egress: web:5150 and R2 only. No Tailscale, no cluster DNS beyond web, no metadata service.
 
 ## Monitoring
 
-- Gatus on `https://visualci.com/status`: `[STATUS] == 200`, `[BODY].oldest_render_seconds < 900`,
+- Gatus on `https://api.visualci.com/status`: `[STATUS] == 200`, `[BODY].oldest_render_seconds < 900`,
   `[BODY].oldest_processing_seconds < 1800`. A stuck renderer shows as an old queued render; a stuck worker as a build
   stuck processing. Alerts go where the cluster's go, with an agent listening.
 - The CNPG backup heartbeat, as Talira's.

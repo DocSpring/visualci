@@ -19,7 +19,7 @@ On Linux (x86_64 or arm64) or macOS:
 curl -fsSL https://visualci.com/install.sh | sh
 ```
 
-It installs to `/usr/local/bin`, or to `$VISUALCI_INSTALL_DIR`, and checks the download's SHA-256. On Linux x86_64 it downloads from visualci.com, so CI runners don't need to reach GitHub. On Linux arm64 and macOS it downloads the latest [GitHub release](https://github.com/DocSpring/visualci/releases). Anywhere else with Rust, build it from source:
+It installs to `/usr/local/bin`, or to `$VISUALCI_INSTALL_DIR`, and checks the download's SHA-256. It downloads the latest [GitHub release](https://github.com/DocSpring/visualci/releases) for Linux (x86_64 and arm64) or macOS. Anywhere else with Rust, build it from source:
 
 ```sh
 cargo install --git https://github.com/DocSpring/visualci visualci-cli

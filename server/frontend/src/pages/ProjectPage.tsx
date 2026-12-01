@@ -7,6 +7,7 @@ import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { BuildResult, Button, CodeBlock, CopyButton, Empty, Field, Pill, StatCounts } from '../components/ui'
 import { fullDate, shortSha, timeAgo } from '../lib/format'
+import { apiUrl } from '../lib/hosts'
 
 export type ProjectTab = 'settings' | 'tokens'
 
@@ -63,9 +64,10 @@ export function ProjectPage() {
 }
 
 function setupSnippet(token?: string) {
-  const origin = window.location.origin
+  const api = apiUrl()
   const lines = [`$ export VISUALCI_TOKEN=${token ?? 'vci_…'}`]
-  if (!/^https:\/\/(www\.)?visualci\.com$/.test(origin)) lines.push(`$ export VISUALCI_API_URL=${origin}`)
+  // The CLI's default is https://api.visualci.com; a dev server or self-hosted install has to say where it is.
+  if (api !== 'https://api.visualci.com') lines.push(`$ export VISUALCI_API_URL=${api}`)
   lines.push(
     '$ export VISUALCI_BUILD_ID=$(visualci build create)',
     '$ visualci upload spec/artifacts/pdfs',

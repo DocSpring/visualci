@@ -66,6 +66,46 @@ jobs:
           node-version: "24"
       - run: pnpm install --frozen-lockfile && pnpm build
         working-directory: server/frontend
+      # visualci.com's static site: assembled from the build and checked (every docs page has its Markdown copy, and
+      # llms.txt links each one), then deployed by the site job.
+      - run: node scripts/site.mjs
+        working-directory: server/frontend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-site
+          path: server/frontend/dist-site
+          retention-days: 7
+
+  # visualci.com is a Cloudflare Worker with static assets (server/frontend/site/wrangler.jsonc), deployed on main
+  # before the server, so the apex never points at a server that no longer serves it. Needs the repo secret
+  # CLOUDFLARE_API_TOKEN (Workers Scripts on the DocSpring Products account, Workers Routes on visualci.com) and the
+  # repo variable CLOUDFLARE_ACCOUNT_ID; without them it warns and skips.
+  site:
+    needs: [lint, test, clients]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-site
+          path: server/frontend/dist-site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Deploy to Cloudflare
+        working-directory: server/frontend/site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID isn't set: visualci.com wasn't deployed."
+            exit 0
+          fi
+          npx --yes wrangler@4.168.0 deploy
 
   images:
     needs: [lint, test, clients]
@@ -128,7 +168,7 @@ jobs:
         run: echo "digest=${{ steps.renderer_inputs.outputs.existing || steps.renderer_build.outputs.digest }}" >>"$GITHUB_OUTPUT"
 
   deploy:
-    needs: [images]
+    needs: [images, site]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 5

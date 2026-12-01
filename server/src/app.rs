@@ -120,13 +120,11 @@ async fn missing_files_are_not_found(
 ) -> axum::response::Response {
     use axum::{http::header, response::IntoResponse};
     let path = request.uri().path();
-    // CLI downloads have no extension (/cli/visualci-aarch64-apple-darwin); install.sh must see a 404 for a missing one.
-    let names_a_file = path.starts_with("/cli/")
-        || path
-            .rsplit('/')
-            .next()
-            .and_then(|last| last.rsplit_once('.'))
-            .is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty() && ext != "html");
+    let names_a_file = path
+        .rsplit('/')
+        .next()
+        .and_then(|last| last.rsplit_once('.'))
+        .is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty() && ext != "html");
     let response = next.run(request).await;
     let is_html = response
         .headers()

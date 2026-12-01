@@ -1,0 +1,15 @@
+// visualci.com: the landing page and docs as static assets on Cloudflare Workers (scripts/site.mjs builds dist-site).
+// Deployed by the site job in .github/workflows/ci.yml. A zone route, so the apex's existing DNS record stays.
+// Accept: text/markdown on a docs page is a URL rewrite rule on the zone (talira-ai/infra), before the cache.
+{
+  "$schema": "https://unpkg.com/wrangler@4.168.0/config-schema.json",
+  "name": "visualci-site",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "routes": [{ "pattern": "visualci.com/*", "zone_name": "visualci.com" }],
+  "assets": {
+    "directory": "../dist-site",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  }
+}

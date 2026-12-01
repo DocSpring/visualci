@@ -11,10 +11,6 @@ pub struct Settings {
     /// every host, and the app's links use `public_url`.
     #[serde(default)]
     pub hosts: Option<HostSettings>,
-    /// GitHub's OAuth callback, when it isn't `<app>/auth/github/callback`. It must be one of the GitHub App's
-    /// callback URLs.
-    #[serde(default)]
-    pub github_callback_url: Option<String>,
     pub storage: StorageSettings,
     /// Shared secret the renderers authenticate with.
     pub renderer_token: String,
@@ -100,11 +96,5 @@ impl Settings {
     #[must_use]
     pub fn app_url(&self) -> &str {
         self.hosts.as_ref().map_or(self.public_url.as_str(), |h| h.app_url.as_str()).trim_end_matches('/')
-    }
-
-    /// GitHub's OAuth callback URL.
-    #[must_use]
-    pub fn github_callback_url(&self) -> String {
-        self.github_callback_url.clone().unwrap_or_else(|| format!("{}/auth/github/callback", self.app_url()))
     }
 }

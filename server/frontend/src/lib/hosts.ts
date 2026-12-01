@@ -10,9 +10,6 @@ function base(sub: '' | 'app' | 'api' | 'mcp'): string {
   return host === DOMAIN || host.endsWith(`.${DOMAIN}`) ? production : window.location.origin
 }
 
-/** On visualci.com itself, or prerendering for it: the site has no API to ask. */
-export const onProductionSite = () => typeof window === 'undefined' || window.location.hostname === DOMAIN
-
 export const siteUrl = (path = '/') => `${base('')}${path}`
 export const appUrl = (path = '/') => `${base('app')}${path}`
 export const apiUrl = () => base('api')

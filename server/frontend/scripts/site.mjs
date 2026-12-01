@@ -1,0 +1,57 @@
+// After `pnpm build`: assembles dist-site, the static site Cloudflare serves at visualci.com (site/wrangler.jsonc),
+// and checks it. The landing page becomes index.html; the docs, their Markdown copies, llms.txt, llms-full.txt,
+// install.sh, favicons and the built assets come as they are; the app's index.html stays out (the app is
+// app.visualci.com, served by the Rust server).
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const dist = join(root, 'dist')
+const out = join(root, 'dist-site')
+
+await rm(out, { recursive: true, force: true })
+await cp(dist, out, { recursive: true, filter: (src) => !['index.html', 'landing.html'].includes(relative(dist, src)) })
+await cp(join(dist, 'landing.html'), join(out, 'index.html'))
+await cp(join(root, 'site/_headers'), join(out, '_headers'))
+await writeFile(
+  join(out, '404.html'),
+  `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not found · VisualCI</title><link rel="icon" href="/favicon.svg">
+<body style="font-family: system-ui, sans-serif; max-width: 36rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5">
+<h1 style="font-size: 1.25rem">There's nothing here.</h1>
+<p>See <a href="/">VisualCI</a>, <a href="/docs/">the docs</a> or <a href="/llms.txt">llms.txt</a>.</p>
+</body></html>
+`,
+)
+
+// ---- checks: every docs page has its Markdown copy, and llms.txt links every one.
+async function walk(dir) {
+  const files = []
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) files.push(...(await walk(path)))
+    else files.push(relative(out, path))
+  }
+  return files
+}
+const files = new Set(await walk(out))
+const problems = []
+for (const required of ['index.html', '404.html', 'llms.txt', 'llms-full.txt', 'install.sh', 'docs/index.html', 'docs/index.md']) {
+  if (!files.has(required)) problems.push(`${required} is missing`)
+}
+if (files.has('landing.html')) problems.push('landing.html should only be index.html')
+const llms = await readFile(join(out, 'llms.txt'), 'utf8')
+const pages = [...files].filter((f) => f.startsWith('docs/') && f.endsWith('/index.html'))
+for (const page of ['docs/index.html', ...pages]) {
+  const slug = page === 'docs/index.html' ? 'index' : page.slice('docs/'.length, -'/index.html'.length)
+  if (!files.has(`docs/${slug}.md`)) problems.push(`docs/${slug}/ has no docs/${slug}.md`)
+  if (!llms.includes(`https://visualci.com/docs/${slug}.md`)) problems.push(`llms.txt doesn't link docs/${slug}.md`)
+}
+const landing = await readFile(join(out, 'index.html'), 'utf8')
+if (!landing.includes('https://app.visualci.com/auth/github')) problems.push("the landing page's sign-in doesn't go to app.visualci.com")
+if (problems.length) {
+  console.error(`dist-site: ${problems.length} problems:\n- ${problems.join('\n- ')}`)
+  process.exit(1)
+}
+console.log(`dist-site: ${files.size} files, ${pages.length + 1} docs pages, each with its Markdown copy in llms.txt`)

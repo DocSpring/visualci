@@ -1,25 +1,25 @@
-//! Routing by hostname. One server answers for four hosts (`settings.hosts`):
+//! Routing by hostname. One server answers for four hosts (`settings.hosts`), and each serves only its own paths:
 //!
-//! - the site (`visualci.com`): the landing page, `/docs`, `llms.txt`, `install.sh` and the CLI downloads;
-//! - the app (`app.visualci.com`): the React app, sign-in and the app's own `/api/ui` and `/api/auth` calls;
-//! - the API (`api.visualci.com`): `/api/v1`, for the CLI and clients;
+//! - the site (`visualci.com`): a static site. The prerendered landing page, `/docs` (HTML and Markdown), `llms.txt`,
+//!   `llms-full.txt`, `install.sh`, built assets and other files. No sessions, no app
+//!   routes, no API.
+//! - the app (`app.visualci.com`): the React app, sign-in and the app's own `/api/ui` and `/api/auth` calls.
+//! - the API (`api.visualci.com`): `/api/v1` for the CLI and clients, Stripe's webhook and `/status`.
 //! - the MCP server (`mcp.visualci.com`): `/mcp`.
 //!
-//! A request for a path that belongs to another host gets a 308 there, with its path and query. Clients drop the
-//! `Authorization` header when a redirect changes host (curl, reqwest, fetch), so a redirect would break every CLI
-//! and MCP config that still uses `https://visualci.com`: requests to `/api/v1` and `/mcp` on the site that carry a
-//! token are served where they are instead.
+//! Anything else is a 404. The one redirect is the app's `/` for a visitor without a session, which goes to the landing
+//! page. `/_health` and `/_ping` answer on the app, API and MCP hosts.
 //!
-//! Requests for any other host (localhost, the cluster-internal `web.visualci.svc` the renderers use, a dev server)
-//! are served as they come, and so is everything when `settings.hosts` isn't set.
+//! Requests for any other host (the pods' own address for probes, the cluster-internal `web.visualci.svc` the renderers
+//! use, a dev server, a self-hosted install) get every path, and so does everything when `settings.hosts` isn't set.
 
 use axum::{
     extract::{Request, State},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    http::{HeaderValue, StatusCode, header},
     middleware::Next,
-    response::{IntoResponse, Response},
+    response::{Html, IntoResponse, Response},
 };
-use axum_extra::extract::cookie::{Cookie, CookieJar};
+use axum_extra::extract::cookie::CookieJar;
 
 use crate::{controllers::session::SESSION_COOKIE, settings::HostSettings};
 
@@ -71,30 +71,8 @@ impl Hosts {
     }
 }
 
-/// Which host a path belongs to; `None` for paths every host serves.
-fn home_of(path: &str) -> Option<Host> {
-    let under = |prefix: &str| path == prefix || path.starts_with(&format!("{prefix}/"));
-    if under("/mcp") {
-        return Some(Host::Mcp);
-    }
-    if under("/api/v1") {
-        return Some(Host::Api);
-    }
-    if path == "/" || under("/docs") || under("/cli") || matches!(path, "/llms.txt" | "/llms-full.txt" | "/install.sh")
-    {
-        return Some(Host::Site);
-    }
-    // Health checks, the renderers, Stripe's webhook (Stripe doesn't follow redirects), built assets and files.
-    if matches!(path, "/_health" | "/_ping" | "/status")
-        || under("/internal")
-        || under("/webhooks")
-        || under("/assets")
-        || names_a_file(path)
-    {
-        return None;
-    }
-    // Sign-in, the app's API and every client-side route (`/account`, `/<org>/...`).
-    Some(Host::App)
+fn under(path: &str, prefix: &str) -> bool {
+    path == prefix || path.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// `/favicon.ico`, `/site.webmanifest`: a last segment with an extension.
@@ -105,6 +83,31 @@ fn names_a_file(path: &str) -> bool {
         .is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty() && ext != "html")
 }
 
+fn is_site_path(path: &str) -> bool {
+    path == "/" || under(path, "/docs") || matches!(path, "/llms.txt" | "/llms-full.txt" | "/install.sh")
+}
+
+/// Whether `host` serves `path`.
+fn serves(host: Host, path: &str) -> bool {
+    let health = matches!(path, "/_health" | "/_ping");
+    match host {
+        Host::Site => is_site_path(path) || under(path, "/assets") || names_a_file(path),
+        Host::Api => health || under(path, "/api/v1") || under(path, "/webhooks") || path == "/status",
+        Host::Mcp => health || under(path, "/mcp"),
+        // The app's client-side routes (`/account`, `/<org>/...`) can be any path, so the app serves everything that
+        // isn't another host's.
+        Host::App => {
+            path == "/"
+                || !(is_site_path(path)
+                    || under(path, "/api/v1")
+                    || under(path, "/webhooks")
+                    || under(path, "/internal")
+                    || under(path, "/mcp")
+                    || path == "/status")
+        }
+    }
+}
+
 fn request_host(request: &Request) -> Option<String> {
     let raw = request
         .headers()
@@ -112,61 +115,53 @@ fn request_host(request: &Request) -> Option<String> {
         .and_then(|v| v.to_str().ok())
         .map(str::to_string)
         .or_else(|| request.uri().authority().map(|a| a.as_str().to_string()))?;
-    // Drop the port (and an IPv6 literal's brackets don't matter: those are never one of ours).
-    let name = raw.rsplit_once(':').map_or(raw.as_str(), |(name, port)| {
-        if port.chars().all(|c| c.is_ascii_digit()) { name } else { raw.as_str() }
-    });
+    let name = match raw.rsplit_once(':') {
+        Some((name, port)) if port.chars().all(|c| c.is_ascii_digit()) => name,
+        _ => raw.as_str(),
+    };
     Some(name.to_ascii_lowercase())
 }
 
-fn has_token(headers: &HeaderMap) -> bool {
-    headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with("Bearer ") && v.len() > "Bearer ".len())
+fn not_found(site_url: &str) -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        [(header::CACHE_CONTROL, "no-store")],
+        Html(format!(
+            "<!doctype html><meta charset=\"utf-8\"><title>Not found · VisualCI</title>\
+             <p>There's nothing here. See <a href=\"{site_url}/\">VisualCI</a> or <a href=\"{site_url}/docs/\">the \
+             docs</a>.</p>\n"
+        )),
+    )
+        .into_response()
 }
 
-fn redirect(status: StatusCode, to: &str) -> Response {
-    let mut response = status.into_response();
-    if let Ok(value) = HeaderValue::from_str(to) {
-        response.headers_mut().insert(header::LOCATION, value);
-    }
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
-}
-
-pub async fn route_by_host(State(hosts): State<Option<Hosts>>, request: Request, next: Next) -> Response {
+pub async fn route_by_host(State(hosts): State<Option<Hosts>>, mut request: Request, next: Next) -> Response {
     let Some(hosts) = hosts else { return next.run(request).await };
     let Some(here) = request_host(&request).and_then(|name| hosts.classify(&name)) else {
         return next.run(request).await;
     };
     let path = request.uri().path().to_string();
-    let path_and_query = request.uri().path_and_query().map_or(path.clone(), |pq| pq.as_str().to_string());
-    let jar = CookieJar::from_headers(request.headers());
-    let signed_in = jar.get(SESSION_COOKIE).is_some();
 
-    // `/` on the app is the list of your organizations; signed out, it's the landing page on the site.
-    if path == "/" && here == Host::App {
-        if signed_in {
-            return next.run(request).await;
+    // `/` on the app is the list of your organizations; without a session, the landing page.
+    if here == Host::App && path == "/" && CookieJar::from_headers(request.headers()).get(SESSION_COOKIE).is_none() {
+        let mut response = StatusCode::TEMPORARY_REDIRECT.into_response();
+        if let Ok(to) = HeaderValue::from_str(&format!("{}/", hosts.url(Host::Site))) {
+            response.headers_mut().insert(header::LOCATION, to);
         }
-        return redirect(StatusCode::TEMPORARY_REDIRECT, &format!("{}/", hosts.url(Host::Site)));
+        response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        return response;
     }
-    // A session cookie on the site is from before the app had its own host: sign-in now happens on the app, so
-    // clear it and send its owner there.
-    if path == "/" && here == Host::Site && signed_in {
-        // The removal only reaches the response for a cookie the request carried, so it starts from the request's.
-        let jar = jar.remove(Cookie::build(SESSION_COOKIE).path("/").build());
-        return (jar, redirect(StatusCode::TEMPORARY_REDIRECT, &format!("{}/", hosts.url(Host::App)))).into_response();
+    if !serves(here, &path) {
+        return not_found(hosts.url(Host::Site));
     }
-
-    match home_of(&path) {
-        None => next.run(request).await,
-        Some(home) if home == here => next.run(request).await,
-        // Existing CLIs and MCP configs point at the site; they lose their token on a cross-host redirect.
-        Some(Host::Api | Host::Mcp) if here == Host::Site && has_token(request.headers()) => next.run(request).await,
-        Some(home) => redirect(StatusCode::PERMANENT_REDIRECT, &format!("{}{path_and_query}", hosts.url(home))),
+    // The landing handler serves the static landing page on the site and the app on the app.
+    request.extensions_mut().insert(here);
+    let mut response = next.run(request).await;
+    // The site is static: nothing it serves sets a cookie, and this makes sure of it.
+    if here == Host::Site {
+        response.headers_mut().remove(header::SET_COOKIE);
     }
+    response
 }
 
 #[cfg(test)]
@@ -174,24 +169,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn paths_belong_to_their_hosts() {
-        assert_eq!(home_of("/"), Some(Host::Site));
-        assert_eq!(home_of("/docs"), Some(Host::Site));
-        assert_eq!(home_of("/docs/agents/"), Some(Host::Site));
-        assert_eq!(home_of("/docs/agents.md"), Some(Host::Site));
-        assert_eq!(home_of("/llms.txt"), Some(Host::Site));
-        assert_eq!(home_of("/install.sh"), Some(Host::Site));
-        assert_eq!(home_of("/cli/visualci-x86_64-unknown-linux-gnu"), Some(Host::Site));
-        assert_eq!(home_of("/mcp"), Some(Host::Mcp));
-        assert_eq!(home_of("/mcpx"), Some(Host::App));
-        assert_eq!(home_of("/api/v1/builds"), Some(Host::Api));
-        assert_eq!(home_of("/api/ui/me"), Some(Host::App));
-        assert_eq!(home_of("/auth/github/callback"), Some(Host::App));
-        assert_eq!(home_of("/docspring/pdfs/builds/2"), Some(Host::App));
-        assert_eq!(home_of("/favicon.ico"), None);
-        assert_eq!(home_of("/assets/index-abc.js"), None);
-        assert_eq!(home_of("/_health"), None);
-        assert_eq!(home_of("/internal/renderer/claim"), None);
-        assert_eq!(home_of("/webhooks/stripe"), None);
+    fn each_host_serves_only_its_own_paths() {
+        for path in ["/", "/docs/", "/docs/agents.md", "/llms.txt", "/install.sh", "/favicon.ico"] {
+            assert!(serves(Host::Site, path), "site {path}");
+        }
+        for path in ["/account", "/docspring/pdfs", "/auth/github", "/api/ui/me", "/api/v1/builds", "/mcp", "/status"] {
+            assert!(!serves(Host::Site, path), "site {path}");
+        }
+        assert!(!serves(Host::Site, "/_health"));
+        for path in ["/", "/account", "/docspring/pdfs/builds/2", "/auth/github/callback", "/api/ui/me", "/assets/x.js"]
+        {
+            assert!(serves(Host::App, path), "app {path}");
+        }
+        for path in ["/docs/", "/llms.txt", "/install.sh", "/api/v1/builds", "/mcp", "/webhooks/stripe"] {
+            assert!(!serves(Host::App, path), "app {path}");
+        }
+        assert!(serves(Host::App, "/mcpx"));
+        for path in ["/api/v1/builds/x", "/webhooks/stripe", "/status", "/_health"] {
+            assert!(serves(Host::Api, path), "api {path}");
+        }
+        for path in ["/", "/mcp", "/api/ui/me", "/favicon.ico", "/internal/renderer/claim"] {
+            assert!(!serves(Host::Api, path), "api {path}");
+        }
+        assert!(serves(Host::Mcp, "/mcp"));
+        assert!(serves(Host::Mcp, "/_health"));
+        assert!(!serves(Host::Mcp, "/"));
+        assert!(!serves(Host::Mcp, "/api/v1/builds"));
     }
 }

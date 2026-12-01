@@ -4,9 +4,9 @@ import { ThemeToggle } from '../components/AppShell'
 import { CiStrip } from '../components/CiStrip'
 import { Logo } from '../components/Logo'
 import { SignIn } from '../components/SignIn'
-import { appUrl } from '../lib/hosts'
 import reviewLight from '../assets/review-light.png'
 import reviewDark from '../assets/review-dark.png'
+import { appUrl, siteUrl } from '../lib/hosts'
 
 function Terminal() {
   return (
@@ -117,7 +117,7 @@ export function Landing() {
         <div className="lp-wrap lp-nav-inner">
           <Logo plain />
           <nav className="lp-links" aria-label="Sections">
-            <a href="/docs/">Docs</a>
+            <a href={siteUrl('/docs/')}>Docs</a>
             <a href="#agents">Agents</a>
             <a href="#snapshots">Snapshot tests</a>
             <a href="#pages">Page diffs</a>
@@ -376,7 +376,7 @@ export function Landing() {
           <Logo plain />
           <span>Visual regression and snapshot testing for documents, browsers, apps and data.</span>
           <nav aria-label="Footer">
-            <a href="/docs/">Docs</a>
+            <a href={siteUrl('/docs/')}>Docs</a>
             <a href="#agents">Agents</a>
             <a href="#snapshots">Snapshot tests</a>
             <a href="#pages">Page diffs</a>

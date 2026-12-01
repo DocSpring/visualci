@@ -6,10 +6,11 @@ import type { Token } from '../api/types'
 import { QueryState } from '../components/QueryState'
 import { Button, CodeBlock, CopyButton } from '../components/ui'
 import { fullDate, timeAgo } from '../lib/format'
+import { mcpUrl } from '../lib/hosts'
 
 function mcpSnippet(token?: string) {
   const t = token ?? 'vcu_...'
-  return `claude mcp add --transport http visualci ${window.location.origin}/mcp \\
+  return `claude mcp add --transport http visualci ${mcpUrl()} \\
   --header "Authorization: Bearer ${t}"`
 }
 
@@ -88,7 +89,7 @@ export function AccountPage() {
             <h2>Connect a coding agent</h2>
           </div>
           <p className="muted">
-            VisualCI’s MCP server is at <span className="mono">{window.location.origin}/mcp</span>. For Claude Code:
+            VisualCI’s MCP server is at <span className="mono">{mcpUrl()}</span>. For Claude Code:
           </p>
           <CodeBlock code={mcpSnippet(created ?? undefined)} />
           <p className="muted">
