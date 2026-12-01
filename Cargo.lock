@@ -5093,7 +5093,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "visualci-cli"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "clap",
@@ -5108,7 +5108,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "globset",
  "hex",
@@ -5125,7 +5125,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-renderer"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "image",
@@ -5139,7 +5139,7 @@ dependencies = [
 
 [[package]]
 name = "visualci_server"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "async-trait",
  "axum",

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { GitBranchIcon, GitPullRequestIcon, TrashIcon } from '@phosphor-icons/react'
 import { useCreateToken, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
-import type { BuildSummary, CiMode, ProjectData, ProjectSettings, ScopedIgnoreRule } from '../api/types'
+import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery, ScopedIgnoreRule } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { BuildResult, Button, CodeBlock, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
@@ -58,9 +58,61 @@ export function ProjectPage() {
 
       {!tab && <Builds org={org} project={project} data={q.data} />}
       {tab === 'settings' && (
-        <Settings org={org} project={project} settings={p} seenInCi={q.data.repository_seen_in_ci} canEdit={q.data.role === 'admin'} />
+        <Settings
+          org={org}
+          project={project}
+          settings={p}
+          seenInCi={q.data.repository_seen_in_ci}
+          canEdit={q.data.role === 'admin'}
+          gallery={q.data.gallery}
+        />
       )}
       {tab === 'tokens' && <Tokens org={org} project={project} data={q.data} canEdit={q.data.role === 'admin'} />}
+    </div>
+  )
+}
+
+/** What the project makes public: the manifest and each screenshot's URL. */
+function PublicList({ gallery }: { gallery: PublicGallery }) {
+  if (!gallery.enabled) return <p className="hint">The gallery is off: nothing is public.</p>
+  if (!gallery.manifest_url)
+    return (
+      <p className="hint">
+        Nothing is public. Add <span className="mono">gallery</span> groups to visualci.yml to publish screenshots.{' '}
+        <a href="/docs/gallery/">How</a>
+      </p>
+    )
+  return (
+    <div className="public-list">
+      <p className="hint">
+        {gallery.items.length} {gallery.items.length === 1 ? 'screenshot is' : 'screenshots are'} public. Manifest:{' '}
+        <a className="mono" href={gallery.manifest_url} target="_blank" rel="noreferrer">
+          {gallery.manifest_url.replace(/^https?:\/\//, '')}
+        </a>
+      </p>
+      <div className="table-wrap">
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>Group</th>
+              <th>Screenshot</th>
+            </tr>
+          </thead>
+          <tbody>
+            {gallery.items.map((i) => (
+              <tr key={i.url}>
+                <td className="muted">{i.group}</td>
+                <td>
+                  <a className="mono public-url" href={i.url} target="_blank" rel="noreferrer">
+                    {i.name}
+                    {i.platform && ` (${i.platform})`}
+                  </a>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }
@@ -178,6 +230,7 @@ const toDraft = (s: ProjectSettings): Draft => ({
   dpi: s.dpi,
   threshold: s.threshold,
   ignore_anti_aliasing: s.ignore_anti_aliasing,
+  gallery_enabled: s.gallery_enabled,
   rules: s.ignore_rules.map((r) => ({
     snapshots: r.snapshots,
     json_paths: r.json_paths.join('\n'),
@@ -196,12 +249,14 @@ function Settings({
   settings,
   seenInCi,
   canEdit,
+  gallery,
 }: {
   org: string
   project: string
   settings: ProjectSettings
   seenInCi: string | null
   canEdit: boolean
+  gallery: PublicGallery
 }) {
   const update = useUpdateProject(org, project)
   const navigate = useNavigate()
@@ -377,6 +432,27 @@ function Settings({
             </strong>
           </span>
         </label>
+      </fieldset>
+
+      <fieldset className="settings-group" disabled={!canEdit}>
+        <legend>
+          Public gallery{' '}
+          <Help label="About the public gallery">
+            Screenshots that visualci.yml’s gallery groups include are served at public URLs, always in their approved
+            version on the default branch.
+          </Help>
+        </legend>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={draft.gallery_enabled}
+            onChange={(e) => set('gallery_enabled', e.target.checked)}
+          />
+          <span>
+            <strong>Publish the gallery</strong>
+          </span>
+        </label>
+        <PublicList gallery={gallery} />
       </fieldset>
 
       <fieldset className="settings-group" disabled={!canEdit}>

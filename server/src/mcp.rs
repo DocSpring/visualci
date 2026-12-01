@@ -46,10 +46,7 @@ use crate::{
         organizations, project_tokens, projects, snapshots, user_tokens,
     },
     settings::Settings,
-    workers::{
-        forge_check::{CheckWorker, CheckWorkerArgs},
-        process_build::{ProcessBuildWorker, ProcessBuildWorkerArgs},
-    },
+    workers::process_build::{ProcessBuildWorker, ProcessBuildWorkerArgs},
 };
 
 const INSTRUCTIONS: &str = "VisualCI compares the PDFs, screenshots and images a test suite produces with approved \
@@ -748,7 +745,7 @@ impl VisualCi {
     }
 
     async fn check_later(&self, build: &builds::Model) -> Result<(), ErrorData> {
-        CheckWorker::perform_later(&self.ctx, CheckWorkerArgs { build_id: build.id }).await.map_err(internal)?;
+        crate::workers::build_changed(&self.ctx, build.id).await.map_err(internal)?;
         Ok(())
     }
 }
@@ -910,7 +907,7 @@ impl VisualCi {
         let usage = org.usage(&self.ctx.db).await.map_err(internal)?;
         let history: Vec<serde_json::Value> = credit_transactions::Entity::find()
             .filter(credit_transactions::Column::OrganizationId.eq(org.id))
-            .filter(credit_transactions::Column::Kind.is_in(["build", "render"]))
+            .filter(credit_transactions::Column::Kind.is_in(["build", "render", "gallery"]))
             .order_by_desc(credit_transactions::Column::Id)
             .limit(50)
             .all(&self.ctx.db)
@@ -1063,6 +1060,10 @@ impl VisualCi {
             // The repository its CI builds come from, when the project isn't linked yet: link it with
             // `update_project` (`repository_url`).
             "repository_seen_in_ci": project.repository_seen_in_ci(&self.ctx.db).await.map_err(internal)?,
+            // What's public: the gallery's manifest and each published screenshot's URL (visualci.yml's `gallery`).
+            "gallery": crate::models::gallery::public_list(&self.ctx.db, self.settings()?.app_url(), &org, &project)
+                .await
+                .map_err(internal)?,
             "tokens": tokens,
         })))
     }
@@ -1104,6 +1105,9 @@ impl VisualCi {
                 Err(loco_rs::Error::BadRequest(m)) => return Ok(tool_error(m)),
                 Err(e) => return Err(internal(e)),
             };
+        }
+        if change.gallery_enabled == Some(false) && project.gallery_enabled {
+            crate::workers::gallery_purge::purge_project_later(&self.ctx, &project).await.map_err(internal)?;
         }
         match project.change_settings(&self.ctx.db, change).await {
             Ok(p) => Ok(CallToolResult::structured(json!({ "settings": projects::Settings::from(&p) }))),
@@ -1562,7 +1566,7 @@ impl VisualCi {
                 self.check_later(&build).await?;
                 let superseded = build.supersede_older(&self.ctx.db).await.map_err(internal)?;
                 for id in &superseded {
-                    CheckWorker::perform_later(&self.ctx, CheckWorkerArgs { build_id: *id }).await.map_err(internal)?;
+                    crate::workers::build_changed(&self.ctx, *id).await.map_err(internal)?;
                 }
                 let mut out = self.build_json(&project, &build).await?;
                 if !superseded.is_empty() {
@@ -1601,7 +1605,7 @@ impl VisualCi {
                 self.check_later(&build).await?;
                 let superseded = build.supersede_older(&self.ctx.db).await.map_err(internal)?;
                 for id in &superseded {
-                    CheckWorker::perform_later(&self.ctx, CheckWorkerArgs { build_id: *id }).await.map_err(internal)?;
+                    crate::workers::build_changed(&self.ctx, *id).await.map_err(internal)?;
                 }
                 let mut out = self.build_json(&project, &build).await?;
                 if !superseded.is_empty() {

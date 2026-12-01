@@ -11,6 +11,7 @@ Builds use credits. Work VisualCI has done before is never done again: a PDF pag
 | A text diff (a text, JSON or HTML snapshot that changed) | 5 |
 | An image diff (a changed page or screenshot) | 10 |
 | A PDF page drawn | 20 |
+| A [public gallery](/docs/gallery/) image sent by VisualCI's servers (Cloudflare's cache answers the rest for free) | 1 |
 
 Snapshots carried forward from skipped shards (`--subset`) cost nothing.
 

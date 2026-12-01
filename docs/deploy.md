@@ -68,8 +68,16 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
   organizations, and subscribes to `pull_request`, `member`, `membership`, `organization` and `team` (access follows
   repository permission; see "Access and forges" in design.md). Its webhook is `https://api.visualci.com/webhooks/github`.
 - web egress: Postgres, R2 (HTTPS), api.github.com and github.com, api.stripe.com.
-- worker egress: Postgres, R2, api.github.com.
+- worker egress: Postgres, R2, api.github.com, api.cloudflare.com (gallery purges).
 - renderer egress: web:5150 and R2 only. No Tailscale, no cluster DNS beyond web, no metadata service.
+
+## Public galleries
+
+- A Cloudflare Cache Rule on visualci.com makes `app.visualci.com/g/*` cacheable with the origin's TTL (a day), with
+  Tiered Cache on (talira-ai/infra).
+- `VISUALCI_CLOUDFLARE_ZONE_ID` and `VISUALCI_CLOUDFLARE_PURGE_TOKEN` (1Password `talira-cluster/visualci-cloudflare-app-purge-token`,
+  made by Terraform; Cache Purge on visualci.com only) let the worker purge changed gallery URLs. Without them nothing
+  is purged and the cache runs out after a day.
 
 ## Monitoring
 

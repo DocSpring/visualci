@@ -31,7 +31,7 @@ export default defineConfig(({ mode, isSsrBuild }) => {
       // Hostnames besides localhost the dev server answers to, e.g. VITE_ALLOWED_HOSTS=docspring-dev.hs for a shared
       // dev machine.
       allowedHosts: env.VITE_ALLOWED_HOSTS ? env.VITE_ALLOWED_HOSTS.split(',') : undefined,
-      proxy: { '/api': backend, '/auth': backend, '/status': backend },
+      proxy: { '/api': backend, '/auth': backend, '/status': backend, '/g/': backend },
     },
   }
 })

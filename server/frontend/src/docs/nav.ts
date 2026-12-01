@@ -25,7 +25,7 @@ export const docsSections: DocsSection[] = [
   },
   {
     title: 'Visual tests',
-    slugs: ['screenshots', 'screenshots/playwright', 'screenshots/cypress', 'screenshots/rspec', 'pdfs', 'local-runs'],
+    slugs: ['screenshots', 'screenshots/playwright', 'screenshots/cypress', 'screenshots/rspec', 'pdfs', 'local-runs', 'gallery'],
   },
   { title: 'Reference', slugs: ['reference/cli', 'reference/config', 'reference/api', 'reference/access', 'reference/credits', 'self-hosting', 'support'] },
 ]

@@ -6,6 +6,7 @@ mod baselines;
 mod billing;
 mod device_login;
 mod forge_webhooks;
+mod gallery;
 mod hosts;
 mod json_snapshots;
 mod mcp;

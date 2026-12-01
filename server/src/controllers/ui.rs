@@ -13,7 +13,6 @@ use crate::{
         memberships::{self, Role},
         organizations, project_tokens, projects, setup, snapshots, user_tokens,
     },
-    workers::forge_check::{CheckWorker, CheckWorkerArgs},
 };
 
 fn model_error(e: ModelError) -> Error {
@@ -221,7 +220,7 @@ async fn show_org(
     }
     let transactions: Vec<serde_json::Value> = credit_transactions::Entity::find()
         .filter(credit_transactions::Column::OrganizationId.eq(org.id))
-        .filter(credit_transactions::Column::Kind.is_in(["build", "render"]))
+        .filter(credit_transactions::Column::Kind.is_in(["build", "render", "gallery"]))
         .order_by_desc(credit_transactions::Column::Id)
         .limit(50)
         .all(&ctx.db)
@@ -413,6 +412,7 @@ async fn show_project(
     Path((org, project)): Path<(String, String)>,
 ) -> Result<Response> {
     let (_, project, role) = member_project(&ctx, user.id, &org, &project).await?;
+    let settings = crate::settings::Settings::from_context(&ctx)?;
     let builds: Vec<BuildSummary> =
         builds::Model::recent(&ctx.db, project.id, 100).await?.iter().map(BuildSummary::from).collect();
     let tokens: Vec<serde_json::Value> = project_tokens::Model::for_project(&ctx.db, project.id)
@@ -423,6 +423,7 @@ async fn show_project(
     format::json(serde_json::json!({
         "project": projects::Settings::from(&project), "builds": builds, "tokens": tokens, "role": role,
         "repository_seen_in_ci": project.repository_seen_in_ci(&ctx.db).await?,
+        "gallery": crate::models::gallery::public_list(&ctx.db, settings.app_url(), &org, &project).await?,
     }))
 }
 
@@ -440,6 +441,9 @@ async fn update_project(
         && Some(url.trim()) != project.repository_url.as_deref()
     {
         project = access::link_repository(&ctx, project, &user, &url).await?;
+    }
+    if p.gallery_enabled == Some(false) && project.gallery_enabled {
+        crate::workers::gallery_purge::purge_project_later(&ctx, &project).await?;
     }
     let project = project.change_settings(&ctx.db, p).await.map_err(model_error)?;
     format::json(projects::Settings::from(&project))
@@ -674,10 +678,10 @@ async fn review(
     };
     let build =
         build.review(&ctx.db, Some(user.id), &builds::Via::default(), &p.action, ids).await.map_err(model_error)?;
-    CheckWorker::perform_later(&ctx, CheckWorkerArgs { build_id: build.id }).await?;
+    crate::workers::build_changed(&ctx, build.id).await?;
     // The older pending builds this review covers stop waiting, and their checks say so.
     for id in build.supersede_older(&ctx.db).await.map_err(model_error)? {
-        CheckWorker::perform_later(&ctx, CheckWorkerArgs { build_id: id }).await?;
+        crate::workers::build_changed(&ctx, id).await?;
     }
     format::json(BuildSummary::from(&build))
 }
@@ -697,7 +701,7 @@ async fn page_action(
         return not_found();
     }
     let build = snapshot.page_action(&ctx.db, build, &project, position, &action, Some(user.id)).await?;
-    CheckWorker::perform_later(&ctx, CheckWorkerArgs { build_id: build.id }).await?;
+    crate::workers::build_changed(&ctx, build.id).await?;
     format::json(BuildSummary::from(&build))
 }
 

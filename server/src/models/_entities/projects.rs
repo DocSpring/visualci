@@ -25,6 +25,8 @@ pub struct Model {
     /// The forge app's installation that reaches the repository (GitHub: the App's installation ID).
     #[sea_orm(column_type = "Text", nullable)]
     pub forge_installation: Option<String>,
+    /// Whether the gallery (visualci.yml's `gallery`) is public. On by default; nothing is public without a gallery.
+    pub gallery_enabled: bool,
     #[sea_orm(column_type = "Text")]
     pub default_branch: String,
     #[sea_orm(column_type = "Text")]

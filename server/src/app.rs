@@ -92,11 +92,13 @@ impl Hooks for App {
             .add_route(controllers::ui::routes())
             .add_route(controllers::billing::routes())
             .add_route(controllers::forge_webhooks::routes())
+            .add_route(controllers::gallery::routes())
             .add_route(controllers::status::routes())
     }
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
         queue.register(ProcessBuildWorker::build(ctx)).await?;
         queue.register(CheckWorker::build(ctx)).await?;
+        queue.register(crate::workers::gallery_purge::GalleryPurgeWorker::build(ctx)).await?;
         queue.register(crate::workers::notify_feedback::NotifyFeedbackWorker::build(ctx)).await?;
         Ok(())
     }

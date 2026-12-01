@@ -50,6 +50,73 @@ pub struct Config {
     /// What a bare `visualci upload` sends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uploads: Vec<Upload>,
+    /// Screenshots to publish: their approved default-branch versions are served at public URLs and in an embeddable
+    /// gallery. Nothing is public unless a group includes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gallery: Option<Gallery>,
+}
+
+/// At most this many gallery groups.
+pub const MAX_GALLERY_GROUPS: usize = 50;
+
+/// The public gallery: named groups of screenshots.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Gallery {
+    /// The groups, shown as tabs in this order.
+    pub groups: Vec<GalleryGroup>,
+}
+
+/// One group of the gallery: the screenshots whose names match its globs.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GalleryGroup {
+    /// The group's name, unique in the gallery: `iOS`, `Web`.
+    pub name: String,
+    /// A longer title to show, when the name isn't enough.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Snapshot globs: `ios/**`, `screenshots/**/1440-*`.
+    pub include: Vec<String>,
+}
+
+impl Gallery {
+    /// The first group whose globs match the snapshot's name. A glob that doesn't parse matches nothing (the file is
+    /// validated when it's sent).
+    pub fn group_of(&self, name: &str) -> Option<&GalleryGroup> {
+        self.groups.iter().find(|g| g.include.iter().any(|i| glob(i).is_ok_and(|m| m.is_match(name))))
+    }
+
+    /// # Errors
+    /// A message naming the first problem.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.groups.is_empty() {
+            return Err("gallery.groups: name at least one group, or leave gallery out".into());
+        }
+        if self.groups.len() > MAX_GALLERY_GROUPS {
+            return Err(format!("gallery.groups: at most {MAX_GALLERY_GROUPS}"));
+        }
+        let mut names = std::collections::HashSet::new();
+        for (i, g) in self.groups.iter().enumerate() {
+            let name = g.name.trim();
+            if name.is_empty() || name.len() > 60 {
+                return Err(format!("gallery.groups[{i}]: name is required, at most 60 characters"));
+            }
+            if !names.insert(name.to_lowercase()) {
+                return Err(format!("gallery.groups[{i}]: another group is already called {name:?}"));
+            }
+            if g.title.as_ref().is_some_and(|t| t.len() > 200) {
+                return Err(format!("gallery.groups[{i}]: title is at most 200 characters"));
+            }
+            if g.include.is_empty() || g.include.len() > 50 {
+                return Err(format!("gallery.groups[{i}]: include 1 to 50 snapshot globs"));
+            }
+            for pattern in &g.include {
+                glob(pattern).map_err(|e| format!("gallery.groups[{i}]: {e}"))?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// An ignore rule for the snapshots whose names match a glob.
@@ -279,6 +346,9 @@ impl Config {
         {
             return Err("pdf.dpi must be 36 to 600".into());
         }
+        if let Some(gallery) = &self.gallery {
+            gallery.validate()?;
+        }
         for (i, u) in self.uploads.iter().enumerate() {
             if u.path.trim().is_empty() {
                 return Err(format!("uploads[{i}]: path is required"));
@@ -322,6 +392,32 @@ impl Config {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn gallery_groups_match_by_glob_and_are_checked() {
+        let config = Config::from_json(&json!({ "gallery": { "groups": [
+            { "name": "iOS", "include": ["ios/**"] },
+            { "name": "Web", "title": "In the browser", "include": ["screenshots/**/1440-*"] },
+        ] } }))
+        .unwrap();
+        let gallery = config.gallery.unwrap();
+        assert_eq!(gallery.group_of("ios/home/dark").map(|g| g.name.as_str()), Some("iOS"));
+        assert_eq!(gallery.group_of("screenshots/app/1440-light").map(|g| g.name.as_str()), Some("Web"));
+        assert_eq!(gallery.group_of("screenshots/app/390-light"), None);
+        for (bad, why) in [
+            (json!({ "groups": [] }), "at least one group"),
+            (json!({ "groups": [{ "name": "", "include": ["a"] }] }), "name is required"),
+            (json!({ "groups": [{ "name": "A", "include": [] }] }), "1 to 50"),
+            (
+                json!({ "groups": [{ "name": "A", "include": ["a"] }, { "name": "a", "include": ["b"] }] }),
+                "already called",
+            ),
+            (json!({ "groups": [{ "name": "A", "include": ["a{"] }] }), "glob"),
+        ] {
+            let e = Config::from_json(&json!({ "gallery": bad })).unwrap_err();
+            assert!(e.contains(why), "{why}: {e}");
+        }
+    }
 
     fn rule(glob: &str, path: &str) -> ScopedIgnoreRule {
         ScopedIgnoreRule { snapshots: glob.into(), json_paths: vec![path.into()], text_patterns: vec![] }

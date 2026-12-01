@@ -173,6 +173,8 @@ export type ProjectSettings = {
   repository_url: string | null
   /** The forge's VisualCI app is installed on it: checks on pull requests, and access follows repository permission. */
   forge_app_installed: boolean
+  /** Whether the screenshots visualci.yml's `gallery` names are public. */
+  gallery_enabled: boolean
   default_branch: string
   ci_mode: CiMode
   renderer: Renderer
@@ -197,6 +199,8 @@ export type ProjectData = {
   role: Role
   /** The repository the newest CI build came from, to suggest a link. */
   repository_seen_in_ci: string | null
+  /** What's public: the gallery's manifest and each published screenshot. */
+  gallery: PublicGallery
 }
 
 export type SnapshotState = 'unchanged' | 'changed' | 'added' | 'removed' | 'ignored' | 'failed' | 'pending'
@@ -327,4 +331,10 @@ export type PlansData = {
   credit_pack: CreditPack
   max_auto_reload_packs: number
   stripe_enabled: boolean
+}
+
+export type PublicGallery = {
+  enabled: boolean
+  manifest_url: string | null
+  items: { group: string; name: string; platform: string; url: string }[]
 }

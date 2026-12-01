@@ -519,6 +519,16 @@ select.input {
   min-width: 0;
 }
 
+.public-list {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.public-url {
+  overflow-wrap: anywhere;
+}
+
 .member {
   display: inline-flex;
   align-items: center;

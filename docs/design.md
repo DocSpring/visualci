@@ -304,6 +304,27 @@ every forge-derived membership through the installation (GitHub's collaborator p
 without a webhook goes within the hour. Each row records `synced_at`; `/status` reports the oldest as
 `oldest_forge_sync_seconds`, which the uptime check alerts on.
 
+## Public galleries
+
+A project can publish screenshots (`gallery` groups of snapshot globs in visualci.yml; `models::gallery`). What's
+published is decided from the newest completed CI build of each suite on the default branch: its file names the
+groups, and each screenshot's approved state there (`baselines::resolve` for a build just after it, so what the next
+default-branch build would compare with) is the image served. A pending or rejected change keeps the old image: a
+review is the publish step. Only images from the `ci` environment are published.
+
+- **URLs:** one per published snapshot, `/g/<org>/<project>/<name>.<ext>` on the app host (`@<platform>` before the
+  extension when the name is published on more than one platform), serving the stored image as it is, and a manifest
+  at `/g/<org>/<project>.json`. No query parameters, variants, resizing or conversion: anything else is a 404, so
+  nobody can make VisualCI do (and bill) work for junk URLs.
+- **Caching:** `public, max-age=300, s-maxage=86400`, with a Cloudflare Cache Rule for `app.visualci.com/g/` and
+  Tiered Cache. Every change to a default-branch CI build (`workers::build_changed`) queues `GalleryPurgeWorker`,
+  which purges exactly the URLs of the screenshots it changed, added or removed, and the manifest (Cloudflare's API,
+  30 URLs a call). Turning a gallery off purges everything it published.
+- **Cost:** each image the origin sends with a 200 costs its organization a credit (`credit_transactions.kind =
+  gallery`); 304s, 404s and the manifest are free. Serving never stops when the organization is out of credits:
+  breaking a customer's page is worse. A per-address limit (120 a minute per web process) keeps the URLs from being
+  free image hosting.
+
 ## Multi-tenancy and security
 
 - Blobs, renders and diffs are deduplicated globally by SHA256, as Argos does.

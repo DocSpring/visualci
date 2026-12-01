@@ -9,10 +9,7 @@ use crate::{
     blobstore::BlobStore,
     models::{builds, feedback, project_tokens, projects, snapshots, user_tokens},
     settings::Settings,
-    workers::{
-        forge_check::{CheckWorker, CheckWorkerArgs},
-        process_build::{ProcessBuildWorker, ProcessBuildWorkerArgs},
-    },
+    workers::process_build::{ProcessBuildWorker, ProcessBuildWorkerArgs},
 };
 
 /// The header that names the project (`org/project`) when the token is a person's (`vcu_`, from `visualci login`)
@@ -233,7 +230,7 @@ async fn finalize(
     if was_receiving && build.state == "processing" {
         ProcessBuildWorker::perform_later(&ctx, ProcessBuildWorkerArgs { build_id: build.id }).await?;
     } else if was_receiving && build.state == "failed" {
-        CheckWorker::perform_later(&ctx, CheckWorkerArgs { build_id: build.id }).await?;
+        crate::workers::build_changed(&ctx, build.id).await?;
     }
     let slug = org_slug(&ctx, &project).await?;
     format::json(BuildResponse::new(&build, &project, &slug, &settings))

@@ -195,7 +195,7 @@ impl Model {
 
 /// Paths at the top of the site that an organization's slug (its URL, `app.visualci.com/<slug>`) mustn't take.
 pub const RESERVED_SLUGS: &[&str] = &[
-    "account", "api", "assets", "auth", "billing", "cli", "device", "docs", "mcp", "new", "settings", "staff",
+    "account", "api", "assets", "auth", "billing", "cli", "device", "docs", "g", "mcp", "new", "settings", "staff",
     "status", "webhooks",
 ];
 
@@ -456,7 +456,7 @@ async fn used_this_month(db: &impl ConnectionTrait, organization_id: i64) -> Mod
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "SELECT COALESCE(-SUM(amount), 0)::BIGINT AS used FROM credit_transactions \
-             WHERE organization_id = $1 AND kind IN ('build', 'render') AND created_at >= $2",
+             WHERE organization_id = $1 AND kind IN ('build', 'render', 'gallery') AND created_at >= $2",
             [organization_id.into(), month_start().into()],
         ))
         .await?;

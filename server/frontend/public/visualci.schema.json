@@ -8,6 +8,52 @@
       ],
       "type": "string"
     },
+    "Gallery": {
+      "additionalProperties": false,
+      "description": "The public gallery: named groups of screenshots.",
+      "properties": {
+        "groups": {
+          "description": "The groups, shown as tabs in this order.",
+          "items": {
+            "$ref": "#/$defs/GalleryGroup"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "groups"
+      ],
+      "type": "object"
+    },
+    "GalleryGroup": {
+      "additionalProperties": false,
+      "description": "One group of the gallery: the screenshots whose names match its globs.",
+      "properties": {
+        "include": {
+          "description": "Snapshot globs: `ios/**`, `screenshots/**/1440-*`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The group's name, unique in the gallery: `iOS`, `Web`.",
+          "type": "string"
+        },
+        "title": {
+          "description": "A longer title to show, when the name isn't enough.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "include"
+      ],
+      "type": "object"
+    },
     "PdfConfig": {
       "additionalProperties": false,
       "properties": {
@@ -135,6 +181,17 @@
         }
       ],
       "description": "What CI is told: `review` (pass, and hold the pull request's check until an agent approves), `strict` (fail on\nunapproved changes) or `wait` (`finalize --wait` waits for a decision)."
+    },
+    "gallery": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Gallery"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Screenshots to publish: their approved default-branch versions are served at public URLs and in an embeddable\ngallery. Nothing is public unless a group includes it."
     },
     "ignore": {
       "description": "Values that change on every run, replaced with `[ignored]` before text snapshots are compared. Each rule names\nthe snapshots it applies to. When the file has `ignore`, the project's own rules aren't used.",

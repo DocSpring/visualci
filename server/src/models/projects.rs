@@ -109,6 +109,8 @@ pub struct Settings {
     /// Whether the forge's app is installed on the repository, so pull requests get VisualCI's check and people's
     /// access follows their permission on it.
     pub forge_app_installed: bool,
+    /// Whether the screenshots visualci.yml's `gallery` names are public.
+    pub gallery_enabled: bool,
     pub default_branch: String,
     pub ci_mode: String,
     pub renderer: String,
@@ -126,6 +128,7 @@ impl From<&Model> for Settings {
             forge: p.forge.clone(),
             repository_url: p.repository_url.clone(),
             forge_app_installed: p.forge_installation.is_some(),
+            gallery_enabled: p.gallery_enabled,
             default_branch: p.default_branch.clone(),
             ci_mode: p.ci_mode.clone(),
             renderer: p.renderer.clone(),
@@ -150,6 +153,8 @@ pub struct SettingsChange {
     /// it there. Its pull requests then get VisualCI's check, and people's access to this organization follows their
     /// permission on it.
     pub repository_url: Option<String>,
+    /// `false` takes the public gallery down (visualci.yml's `gallery` decides what's in it); `true` puts it back.
+    pub gallery_enabled: Option<bool>,
     /// The branch whose builds become the baseline automatically.
     pub default_branch: Option<String>,
     /// `review` (CI passes, the check waits for review), `strict` (CI fails on unreviewed changes) or `wait`.
@@ -254,6 +259,9 @@ impl Model {
         }
         if let Some(v) = p.name {
             a.name = Set(v);
+        }
+        if let Some(v) = p.gallery_enabled {
+            a.gallery_enabled = Set(v);
         }
         if let Some(v) = p.default_branch {
             a.default_branch = Set(v);
