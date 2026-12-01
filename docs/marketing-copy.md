@@ -9,6 +9,8 @@ Rules:
 - Say only what's live. Anything planned is "coming". VisualCI is pre-launch and has no outside users yet: no
   testimonials, customer logos or usage numbers.
 - Plain, short sentences. Agents approve and reject changes; people set the rules and read the record.
+- State facts about the products, never our own journey: no "most tools now do X", "the differences that hold up" or
+  "on any page we found". A reader doesn't care what we used to think (Nathan, 1 Dec 2026).
 - Prices may be quoted: they're public on the site.
 - "VisualCI": capital V, C and I, one word. Never "Visual CI" or "VisualCi". The GitHub App's display name is
   "VisualCI.com" because GitHub App names are unique.
