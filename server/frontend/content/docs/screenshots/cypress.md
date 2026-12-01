@@ -31,3 +31,5 @@ visualci build finalize
 ```
 
 Cypress deletes `cypress/screenshots` before each run, so the directory holds only this run's screenshots.
+
+To keep screenshots the same from run to run (the clock, randomness, fonts, animations), see [Deterministic screenshots](/docs/screenshots/deterministic/#cypress).

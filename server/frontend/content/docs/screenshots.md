@@ -34,6 +34,8 @@ visualci upload --threshold 0.1 tmp/screenshots
 
 The threshold is the colour difference (0 to 1) below which two pixels count as the same, as in pixelmatch; 0.1 is pixelmatch's default. The project's **Settings** tab has a project-wide threshold, and a setting that skips pixels that look like anti-aliasing (with a threshold above 0).
 
+Screenshots that differ between runs of the same commit show up as changes. [Deterministic screenshots](/docs/screenshots/deterministic/) covers the usual causes (the clock, randomness, fonts, animations, the network) and how to pin each one.
+
 ## Your test tool
 
 - [Playwright](/docs/screenshots/playwright/)
