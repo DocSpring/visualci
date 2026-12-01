@@ -147,7 +147,6 @@ export function Landing() {
               and pushes again.
             </p>
             <SignIn />
-            <AgentPrompt />
           </div>
           <Terminal />
         </section>
@@ -164,9 +163,7 @@ export function Landing() {
                 change as the new baseline, or fix the code and push again.
               </p>
               <p>Every approval is recorded on the build, so you can see what your agent accepted.</p>
-              <pre className="lp-quote lp-code lp-install mono">
-                {'claude mcp add --transport http visualci \\\n  https://mcp.visualci.com/mcp \\\n  --header "Authorization: Bearer $VISUALCI_TOKEN"'}
-              </pre>
+              <AgentPrompt label="Set it up with one prompt to your agent:" />
             </div>
             <AgentSession />
           </div>
