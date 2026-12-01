@@ -35,4 +35,4 @@ Or `npx skills add https://visualci.com`. See https://visualci.com/docs/skills/.
 
 ## License
 
-Apache-2.0: see [LICENSE](LICENSE). The hosted service at https://visualci.com is the paid part.
+Apache-2.0: see [LICENSE](LICENSE). The hosted service is available at https://visualci.com.
