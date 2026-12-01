@@ -103,6 +103,8 @@ struct BuildSummary {
     commit_sha: String,
     pr_number: Option<i32>,
     mode: String,
+    environment: String,
+    environment_info: serde_json::Value,
     state: String,
     review_state: String,
     conclusion: Option<String>,
@@ -120,6 +122,8 @@ impl From<&builds::Model> for BuildSummary {
             commit_sha: b.commit_sha.clone(),
             pr_number: b.pr_number,
             mode: b.mode.clone(),
+            environment: b.environment.clone(),
+            environment_info: b.environment_info.clone(),
             state: b.state.clone(),
             review_state: b.review_state.clone(),
             conclusion: b.conclusion.clone(),
@@ -253,6 +257,10 @@ struct SnapshotRow {
     name: String,
     platform: String,
     kind: String,
+    /// Screenshots: the environment whose baseline set it belongs to; `""` for documents and text (one shared set).
+    environment: String,
+    /// Set when it passed by exactly matching another environment's approved image ("matched local-mac").
+    matched_environment: Option<String>,
     /// Text snapshots: `text`, `json` or `html`.
     format: Option<String>,
     /// Text snapshots: lines added and removed by the change.
@@ -314,6 +322,8 @@ async fn show_build(
             name: s.name,
             platform: s.platform,
             kind: s.kind,
+            environment: s.environment,
+            matched_environment: s.matched_environment,
             state: s.state,
             review: s.review,
             summary: s.summary,

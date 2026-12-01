@@ -163,6 +163,7 @@ impl Model {
             ignore_anti_aliasing: Set(params.ignore_anti_aliasing),
             meta: Set(if params.meta.is_null() { serde_json::json!({}) } else { params.meta.clone() }),
             ignore_rules: Set(serde_json::to_value(params.ignore.clone().unwrap_or_default()).unwrap_or_default()),
+            environment: Set(super::baselines::environment_for(&params.kind, &build.environment)),
             ..Default::default()
         })
         .on_conflict(
@@ -178,6 +179,7 @@ impl Model {
                     snapshots::Column::IgnoreAntiAliasing,
                     snapshots::Column::Meta,
                     snapshots::Column::IgnoreRules,
+                    snapshots::Column::Environment,
                 ])
                 .to_owned(),
         )
@@ -285,6 +287,7 @@ impl Model {
 
         let options = settings.diff_options(&self);
         let (mut changed, mut ignored) = (false, false);
+        let mut matched_environment: Option<String> = None;
         for (position, op) in ops.iter().enumerate() {
             let row = match *op {
                 PageOp::Unchanged { base: b, head: h } => page_row(
@@ -306,7 +309,10 @@ impl Model {
                 }
                 PageOp::Changed { base: b, head: h } => {
                     let (bp, hp) = (&base_pages[b], &head_pages[h]);
-                    let (state, diff_id) = self.page_state(db, store, project, h, bp, hp, options).await?;
+                    let (state, diff_id, matched) = self.page_state(db, store, project, h, bp, hp, options).await?;
+                    if matched.is_some() {
+                        matched_environment = matched;
+                    }
                     match state {
                         "changed" => changed = true,
                         "ignored" => ignored = true,
@@ -327,7 +333,14 @@ impl Model {
         } else {
             "unchanged"
         };
-        set_state(db, self, state, Some(base.id)).await
+        let mut snapshot = self;
+        // "matched local-mac": it passed on another environment's approved image, not its own baseline.
+        if !changed && snapshot.matched_environment != matched_environment {
+            let mut active = snapshot.into_active_model();
+            active.matched_environment = Set(matched_environment);
+            snapshot = active.update(db).await?;
+        }
+        set_state(db, snapshot, state, Some(base.id)).await
     }
 
     /// The state of a page whose fingerprint changed: identical pixels, an accepted variant, an image approved
@@ -342,14 +355,14 @@ impl Model {
         base: &RenderPage,
         head: &RenderPage,
         options: visualci_core::diff::DiffOptions,
-    ) -> Result<(&'static str, Option<i64>)> {
+    ) -> Result<(&'static str, Option<i64>, Option<String>)> {
         if self.kind == "text" {
-            return Ok((if base.text == head.text { "unchanged" } else { "changed" }, None));
+            return Ok((if base.text == head.text { "unchanged" } else { "changed" }, None, None));
         }
         if base.image == head.image
             || (!head.image_fingerprint.is_empty() && base.image_fingerprint == head.image_fingerprint)
         {
-            return Ok(("unchanged", None));
+            return Ok(("unchanged", None, None));
         }
         let is_variant = variants::Entity::find()
             .filter(variants::Column::ProjectId.eq(project.id))
@@ -360,12 +373,16 @@ impl Model {
             .one(db)
             .await?
             .is_some();
-        if is_variant || approved_before(db, project.id, &self.name, &self.platform, &head.image).await? {
-            return Ok(("variant", None));
+        if is_variant {
+            return Ok(("variant", None, None));
+        }
+        if let Some(env) = approved_before(db, project.id, &self.name, &self.platform, &head.image).await? {
+            let other = (env != self.environment).then_some(env);
+            return Ok(("variant", None, other));
         }
         let diff = diffs::Model::find_or_compute(db, store, &base.image, &head.image, options).await?;
         if !diff.is_change() {
-            return Ok(("within_threshold", Some(diff.id)));
+            return Ok(("within_threshold", Some(diff.id), None));
         }
         if let Some(fingerprint) = &diff.fingerprint {
             let is_ignored = ignored_changes::Entity::find()
@@ -377,10 +394,10 @@ impl Model {
                 .await?
                 .is_some();
             if is_ignored {
-                return Ok(("ignored", Some(diff.id)));
+                return Ok(("ignored", Some(diff.id), None));
             }
         }
-        Ok(("changed", Some(diff.id)))
+        Ok(("changed", Some(diff.id), None))
     }
 
     /// A text snapshot's format (`None` for documents and images). Snapshots stored before formats existed are plain
@@ -448,26 +465,29 @@ impl Model {
     }
 }
 
-/// Whether this exact image was approved for this snapshot in an earlier build of the project. Covers squash merges:
-/// the base branch's next build sees the image the pull request's reviewer already approved.
+/// The environment of a baseline, in any environment, branch or commit of the project, with exactly this image for
+/// this snapshot. Covers squash merges (the base branch's next build sees the image the pull request's reviewer
+/// approved) and other environments (a Linux agent whose screenshot matches the approved Mac one passes).
 async fn approved_before(
     db: &DatabaseConnection,
     project_id: i64,
     name: &str,
     platform: &str,
     image: &str,
-) -> Result<bool> {
+) -> Result<Option<String>> {
     let row = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT 1 AS found FROM snapshot_pages p \
-             JOIN snapshots s ON s.id = p.snapshot_id JOIN builds b ON b.id = s.build_id \
-             WHERE b.project_id = $1 AND s.name = $2 AND s.platform = $3 AND p.head_image = $4 \
-               AND (b.review_state = 'approved' OR s.review = 'approved') LIMIT 1",
+            "SELECT s.environment FROM baselines bl \
+             JOIN snapshots s ON s.id = bl.snapshot_id JOIN snapshot_pages p ON p.snapshot_id = s.id \
+             WHERE bl.project_id = $1 AND bl.name = $2 AND bl.platform = $3 AND p.head_image = $4 LIMIT 1",
             [project_id.into(), name.into(), platform.into(), image.into()],
         ))
         .await?;
-    Ok(row.is_some())
+    Ok(match row {
+        Some(r) => Some(r.try_get::<String>("", "environment")?),
+        None => None,
+    })
 }
 
 async fn set_state(db: &DatabaseConnection, snapshot: Model, state: &str, base_id: Option<i64>) -> Result<Model> {

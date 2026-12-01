@@ -67,4 +67,4 @@ export VISUALCI_BUILD_ID=$(visualci build create --shards "$CIRCLE_NODE_TOTAL")
 bundle exec rspec    # each shard uploads and finalizes its own snapshots at exit
 ```
 
-Each shard finalizes the shard named by `VISUALCI_SHARD`, or `CIRCLE_NODE_INDEX`. Without `VISUALCI_BUILD_ID`, the helpers create a local build, which can be viewed but not approved.
+Each shard finalizes the shard named by `VISUALCI_SHARD`, or `CIRCLE_NODE_INDEX`. Without `VISUALCI_BUILD_ID`, the helpers create a local build. Approving a change in it sets the baseline for your branch in your environment (`local-mac` or `local-linux`), and CI keeps its own set of screenshots. A Linux machine whose screenshot exactly matches an approved Mac one passes.

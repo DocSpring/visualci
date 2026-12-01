@@ -63,4 +63,4 @@ Matching values are replaced with `[ignored]` on both sides before comparing, so
 pytest --snapshot-update && visualci check --from syrupy tests
 ```
 
-It creates a local build, waits for the result and prints what changed, with a link to the diff. Local builds can be viewed but not approved yet: the change is approved on the CI build of the pushed commit.
+It creates a local build, waits for the result and prints what changed, with a link to the diff. Approving a local change makes it the baseline for your branch, so CI matches it when you push. Screenshots keep a separate set per environment (`ci`, `local-mac`, `local-linux`); text and PDFs share one.

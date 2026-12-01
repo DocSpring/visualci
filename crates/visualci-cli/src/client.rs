@@ -280,6 +280,13 @@ pub fn collect_framework_snapshots(
     Ok(out)
 }
 
+/// Whether this runs in CI (a detected provider, or `CI=true`).
+pub fn running_in_ci() -> bool {
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let provider = crate::ci::detect(&env, &|_| None).provider;
+    crate::ci::in_ci(&env, provider)
+}
+
 /// Commit, branch, pull request number and ancestor commits, from CI variables or git.
 pub fn git_context() -> serde_json::Value {
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
@@ -292,10 +299,26 @@ pub fn git_context() -> serde_json::Value {
     let branch =
         ci.branch.or_else(|| git(&["rev-parse", "--abbrev-ref", "HEAD"])).unwrap_or_else(|| "unknown".to_string());
     let pr_number = ci.pr_number;
+    let environment = crate::ci::environment(&env, ci.provider, std::env::consts::OS);
+    let environment_info = if environment == "ci" {
+        json!({ "provider": ci.provider, "job_url": crate::ci::job_url(&env, ci.provider) })
+    } else {
+        let machine = env("HOSTNAME")
+            .or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|h| h.trim().to_string()))
+            .or_else(|| {
+                Command::new("hostname").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            })
+            .filter(|h| !h.is_empty());
+        let dirty = git(&["status", "--porcelain", "--untracked-files=no"]).is_some();
+        json!({ "user": env("USER").or_else(|| env("USERNAME")), "machine": machine, "dirty": dirty })
+    };
     let parents: Vec<String> = git(&["rev-list", "--max-count=100", &format!("{commit}^")])
         .map(|out| out.lines().map(str::to_string).collect())
         .unwrap_or_default();
-    json!({ "commit": commit, "branch": branch, "pr_number": pr_number, "parent_commits": parents })
+    json!({
+        "commit": commit, "branch": branch, "pr_number": pr_number, "parent_commits": parents,
+        "environment": environment, "environment_info": environment_info,
+    })
 }
 
 /// Files under the given paths, with snapshot names from their paths (relative to a directory argument, without the

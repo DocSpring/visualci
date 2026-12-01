@@ -226,6 +226,9 @@ pub struct CreateBuildArgs {
     pub subset: bool,
     /// Calls with the same nonce get the same build back (for parallel shards).
     pub nonce: Option<String>,
+    /// Where the build runs: `ci` (the default), `local-mac`, `local-linux`. Screenshots keep a baseline set per
+    /// environment; documents and text share one.
+    pub environment: Option<String>,
     /// The repository's visualci.yml as JSON (the CLI sends it). Its fields override the project's settings for this
     /// build; ignore rules must each name their snapshots.
     pub config: Option<serde_json::Value>,
@@ -491,6 +494,8 @@ impl VisualCi {
         v["commit"] = json!(build.commit_sha);
         v["pr_number"] = json!(build.pr_number);
         v["mode"] = json!(build.mode);
+        v["environment"] = json!(build.environment);
+        v["environment_info"] = build.environment_info.clone();
         v["created_at"] = json!(build.created_at.to_rfc3339());
         Ok(v)
     }
@@ -838,6 +843,7 @@ impl VisualCi {
             let pages = detail.as_ref().map(|d| &d.pages);
             let mut item = json!({
                 "name": s.name, "platform": s.platform, "kind": s.kind, "state": s.state, "review": s.review,
+                "environment": s.environment, "matched_environment": s.matched_environment,
                 "error": s.error,
                 "pages": pages.map(Vec::len),
                 "changed_pages": pages.map(|p| p.iter().filter(|p| p.state == "changed").count()),
@@ -1098,6 +1104,8 @@ impl VisualCi {
             subset: args.subset,
             nonce: args.nonce,
             config: args.config,
+            environment: args.environment,
+            environment_info: None,
         };
         match builds::Model::create(&self.ctx.db, &project, &params).await {
             Ok(build) => Ok(CallToolResult::structured(self.build_json(&project, &build).await?)),

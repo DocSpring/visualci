@@ -126,7 +126,7 @@ function Builds({ org, project, data }: { org: string; project: string; data: Pr
                   )}
                   <span className="mono muted sha">{shortSha(b.commit_sha)}</span>
                   {b.mode === 'local' && (
-                    <Pill tone="accent" title="Run from a laptop. Local builds can be viewed but not approved.">
+                    <Pill tone="accent" title="Run from a laptop. Approving its changes sets the baselines for its branch.">
                       local
                     </Pill>
                   )}

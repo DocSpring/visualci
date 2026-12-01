@@ -50,6 +50,13 @@ pub struct CreateParams {
     /// The repository's `visualci.yml`, as JSON. Its fields override the project's settings for this build.
     #[serde(default)]
     pub config: Option<serde_json::Value>,
+    /// Where the build ran: `ci`, `local-mac`, `local-linux` (the CLI detects it). Screenshots keep a baseline set
+    /// per environment. Default: `ci` for CI builds, `local` for local ones.
+    #[serde(default)]
+    pub environment: Option<String>,
+    /// Details for the UI: `{provider, job_url}` in CI, `{user, machine, dirty}` on a laptop.
+    #[serde(default)]
+    pub environment_info: Option<serde_json::Value>,
 }
 
 fn default_mode() -> String {
@@ -137,6 +144,21 @@ impl Model {
         if !(1..=1000).contains(&params.shard_total) {
             return Err(ModelError::Message("shard_total must be 1 to 1000".into()));
         }
+        let environment = params
+            .environment
+            .clone()
+            .filter(|e| !e.is_empty())
+            .unwrap_or_else(|| if params.mode == "ci" { "ci".into() } else { "local".into() });
+        if !super::baselines::valid_environment(&environment) {
+            return Err(ModelError::Message(
+                "environment must be lowercase letters, digits and dashes (ci, local-mac, local-linux)".into(),
+            ));
+        }
+        let environment_info = match &params.environment_info {
+            Some(v @ serde_json::Value::Object(_)) if v.to_string().len() <= 4096 => v.clone(),
+            Some(serde_json::Value::Null) | None => serde_json::json!({}),
+            Some(_) => return Err(ModelError::Message("environment_info must be an object under 4 KB".into())),
+        };
         let config = match &params.config {
             Some(v) if !v.is_null() => Some(super::build_settings::validate_config(v).map_err(ModelError::Message)?),
             _ => None,
@@ -183,6 +205,8 @@ impl Model {
             subset: Set(params.subset),
             shard_total: Set(params.shard_total),
             config: Set(config),
+            environment: Set(environment),
+            environment_info: Set(environment_info),
             ..Default::default()
         }
         .insert(&txn)
@@ -256,39 +280,6 @@ impl Model {
             return Ok(active.update(db).await?);
         }
         Ok(build)
-    }
-
-    /// The approved build this one compares against: the nearest ancestor commit's, else the default branch's
-    /// latest.
-    ///
-    /// # Errors
-    /// On a database error.
-    pub async fn find_base(&self, db: &impl ConnectionTrait, project: &projects::Model) -> ModelResult<Option<Self>> {
-        let approved = || {
-            Entity::find()
-                .filter(builds::Column::ProjectId.eq(self.project_id))
-                .filter(builds::Column::Name.eq(&self.name))
-                .filter(builds::Column::Mode.eq("ci"))
-                .filter(builds::Column::State.eq("completed"))
-                .filter(builds::Column::ReviewState.is_in(["approved", "auto_approved"]))
-                .filter(builds::Column::Id.ne(self.id))
-        };
-        let mut commits = vec![self.commit_sha.clone()];
-        commits.extend(self.parent_commits.iter().cloned());
-        let candidates = approved()
-            .filter(builds::Column::CommitSha.is_in(commits.clone()))
-            .order_by_desc(builds::Column::Id)
-            .all(db)
-            .await?;
-        if let Some(best) = commits.iter().find_map(|c| candidates.iter().find(|b| &b.commit_sha == c)) {
-            return Ok(Some(best.clone()));
-        }
-        Ok(approved()
-            .filter(builds::Column::Branch.eq(&project.default_branch))
-            .filter(builds::Column::Id.lt(self.id))
-            .order_by_desc(builds::Column::Id)
-            .one(db)
-            .await?)
     }
 
     /// The settings this build runs with: its `visualci.yml`, then the project's.
@@ -387,16 +378,21 @@ impl Model {
             return Ok(false);
         }
 
-        let base = self.find_base(db, &project).await?;
-        let mut base_snapshots: HashMap<(String, String), snapshots::Model> = match &base {
-            Some(b) => snapshots::Model::for_build(db, b.id)
-                .await?
-                .into_iter()
-                .filter(|s| s.state != "removed" && s.state != "failed" && !s.is_config_item())
-                .map(|s| ((s.name.clone(), s.platform.clone()), s))
-                .collect(),
-            None => HashMap::new(),
+        // Each snapshot's own baseline (see models::baselines).
+        let resolved = super::baselines::resolve(db, &self, &project).await?;
+        // The build most baselines came from, shown as "compared with #N".
+        let base_build_id = {
+            let mut counts: HashMap<i64, usize> = HashMap::new();
+            for r in resolved.values() {
+                *counts.entry(r.row.build_id).or_default() += 1;
+            }
+            counts.into_iter().max_by_key(|(id, n)| (*n, *id)).map(|(id, _)| id)
         };
+        let mut base_snapshots: HashMap<(String, String), snapshots::Model> = resolved
+            .into_iter()
+            .filter_map(|(key, r)| r.snapshot.map(|s| (key, s)))
+            .filter(|(_, s)| !s.is_config_item())
+            .collect();
 
         // Documents compare with their base drawn the same way. When this build renders differently (its
         // visualci.yml sets another engine or DPI, or the renderer was upgraded), the base's PDF is drawn again with
@@ -461,6 +457,7 @@ impl Model {
                     render_id: Set(base_snapshot.render_id),
                     engine: Set(base_snapshot.engine.clone()),
                     ignore_rules: Set(base_snapshot.ignore_rules.clone()),
+                    environment: Set(base_snapshot.environment.clone()),
                     threshold: Set(base_snapshot.threshold),
                     ignore_anti_aliasing: Set(base_snapshot.ignore_anti_aliasing),
                     meta: Set(base_snapshot.meta.clone()),
@@ -506,6 +503,10 @@ impl Model {
                 ));
             }
         }
+        let base = match base_build_id {
+            Some(id) => Some(Self::find_by_id(db, id).await?),
+            None => None,
+        };
         if let Some(base) = &base {
             let base_settings = base.settings(&project);
             if settings.hides_more_than(&base_settings) {
@@ -525,11 +526,16 @@ impl Model {
             }
         }
 
-        let has_base = base.is_some();
-        let base_id = base.map(|b| b.id);
+        let has_base = !base_snapshots.is_empty();
         let mut active = self.into_active_model();
         active.warnings = Set(serde_json::json!(warnings));
-        let build = active.update(db).await?.conclude(db, base_id, has_base).await?;
+        let build = active.update(db).await?.conclude(db, base_build_id, has_base).await?;
+        if build.review_state == "auto_approved" {
+            // Nothing to review (or the project's first build): its changes are the baselines now.
+            let snapshots = snapshots::Model::for_build(db, build.id).await?;
+            let changes: Vec<&snapshots::Model> = snapshots.iter().filter(|s| !s.is_config_item()).collect();
+            super::baselines::record(db, &build, &changes, None, "auto").await?;
+        }
         build.charge(db).await?;
         Ok(true)
     }
@@ -545,9 +551,11 @@ impl Model {
         } else {
             "unchanged"
         };
+        // A local run's changes always wait for review, even in a project's first build: approving one sets the
+        // baseline for its branch and environment.
         let review_state = match (self.mode.as_str(), conclusion, has_base) {
-            ("local", _, _) | (_, "failed", _) => "none",
-            (_, "unchanged", _) | (_, _, false) => "auto_approved",
+            (_, "failed", _) => "none",
+            (_, "unchanged", _) | ("ci", _, false) => "auto_approved",
             _ => "pending",
         };
         let mut active = self.into_active_model();
@@ -621,8 +629,8 @@ impl Model {
         action: &str,
         snapshot_ids: Option<Vec<i64>>,
     ) -> ModelResult<Self> {
-        if self.mode != "ci" || self.state != "completed" {
-            return Err(ModelError::Message("only completed CI builds can be reviewed".into()));
+        if self.state != "completed" {
+            return Err(ModelError::Message("only completed builds can be reviewed".into()));
         }
         let verdict = match action {
             "approve" => "approved",
@@ -639,6 +647,12 @@ impl Model {
             let mut active = (*s).clone().into_active_model();
             active.review = Set(Some(verdict.to_string()));
             active.update(db).await?;
+        }
+        if verdict == "approved" {
+            // Each approved snapshot is a baseline for this branch (and environment, for screenshots) from now on.
+            let fresh: Vec<&snapshots::Model> =
+                targets.iter().filter(|s| s.review.as_deref() != Some("approved")).copied().collect();
+            super::baselines::record(db, &self, &fresh, user_id, "review").await?;
         }
         reviews::ActiveModel {
             build_id: Set(self.id),

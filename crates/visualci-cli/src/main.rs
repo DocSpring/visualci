@@ -37,9 +37,10 @@ struct Connection {
 
 #[derive(Args, Clone)]
 struct BuildOptions {
-    /// `ci` (default) or `local`. Local builds can be viewed but not approved.
-    #[arg(long, default_value = "ci")]
-    mode: String,
+    /// `ci` or `local`. Default: `ci` when the CLI detects a CI provider (or `CI=true`), else `local`. Local builds
+    /// get no GitHub check; approving one sets the baselines for its branch and environment.
+    #[arg(long)]
+    mode: Option<String>,
     /// Several suites in one project each get their own build name.
     #[arg(long, default_value = "default")]
     name: String,
@@ -298,7 +299,7 @@ fn run() -> Result<()> {
         }
         Command::Check { paths, snapshot, name, timeout, connection } => {
             let client = Client::from_env(connection.api_url, connection.token)?;
-            let options = BuildOptions { mode: "local".to_string(), name, shards: 1, subset: true, nonce: None };
+            let options = BuildOptions { mode: Some("local".to_string()), name, shards: 1, subset: true, nonce: None };
             let build = create_build(&client, &options)?;
             let snapshots = snapshots_for(&paths, &snapshot)?;
             let (registered, uploaded) = client.add_snapshots(&build.id, &snapshots)?;
@@ -318,7 +319,8 @@ fn run() -> Result<()> {
 
 fn create_build(client: &Client, options: &BuildOptions) -> Result<client::Build> {
     let mut params = client::git_context();
-    params["mode"] = json!(options.mode);
+    let in_ci = client::running_in_ci();
+    params["mode"] = json!(options.mode.clone().unwrap_or_else(|| (if in_ci { "ci" } else { "local" }).into()));
     params["name"] = json!(options.name);
     params["shard_total"] = json!(options.shards);
     params["subset"] = json!(options.subset);

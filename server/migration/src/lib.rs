@@ -9,6 +9,7 @@ mod m20261130_000003_snapshot_formats;
 mod m20261201_000001_config_file;
 mod m20261201_000002_staff_plan;
 mod m20261201_000003_build_warnings;
+mod m20261201_000004_baselines;
 
 pub struct Migrator;
 
@@ -24,6 +25,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261201_000001_config_file::Migration),
             Box::new(m20261201_000002_staff_plan::Migration),
             Box::new(m20261201_000003_build_warnings::Migration),
+            Box::new(m20261201_000004_baselines::Migration),
             // inject-above (do not remove this comment)
         ]
     }

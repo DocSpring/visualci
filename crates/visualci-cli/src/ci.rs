@@ -114,6 +114,51 @@ fn github(get: &dyn Fn(&str) -> Option<String>, read_file: &dyn Fn(&str) -> Opti
     }
 }
 
+/// Where this run is: `ci` when a CI provider (or `CI=true`) is detected, else `local-mac`, `local-linux` or
+/// `local-<os>`, unless `VISUALCI_ENVIRONMENT` says otherwise. Screenshots keep a baseline set per environment.
+pub fn environment(env: &dyn Fn(&str) -> Option<String>, provider: Option<&str>, os: &str) -> String {
+    let get = |k: &str| env(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    if let Some(e) = get("VISUALCI_ENVIRONMENT") {
+        return e;
+    }
+    if in_ci(env, provider) {
+        return "ci".into();
+    }
+    match os {
+        "macos" => "local-mac".into(),
+        "linux" => "local-linux".into(),
+        other => format!("local-{other}"),
+    }
+}
+
+/// Whether this runs in CI: a detected provider, or `CI` set to anything but `false` or `0`.
+pub fn in_ci(env: &dyn Fn(&str) -> Option<String>, provider: Option<&str>) -> bool {
+    provider.is_some()
+        || env("CI").map(|v| v.trim().to_string()).is_some_and(|v| !v.is_empty() && v != "false" && v != "0")
+}
+
+/// The CI job's page, for the build's details.
+pub fn job_url(env: &dyn Fn(&str) -> Option<String>, provider: Option<&str>) -> Option<String> {
+    let get = |k: &str| env(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    match provider? {
+        "circleci" => get("CIRCLE_BUILD_URL"),
+        "github" => Some(format!(
+            "{}/{}/actions/runs/{}",
+            get("GITHUB_SERVER_URL").unwrap_or_else(|| "https://github.com".into()),
+            get("GITHUB_REPOSITORY")?,
+            get("GITHUB_RUN_ID")?
+        )),
+        "buildkite" => get("BUILDKITE_BUILD_URL"),
+        "gitlab" => get("CI_JOB_URL"),
+        "jenkins" => get("BUILD_URL"),
+        "semaphore" => {
+            get("SEMAPHORE_ORGANIZATION_URL").zip(get("SEMAPHORE_JOB_ID")).map(|(org, job)| format!("{org}/jobs/{job}"))
+        }
+        "travis" => get("TRAVIS_JOB_WEB_URL"),
+        _ => None,
+    }
+}
+
 fn parse_pr(v: &str) -> Option<i32> {
     v.trim().parse::<i32>().ok().filter(|n| *n > 0)
 }
@@ -135,6 +180,22 @@ mod tests {
 
     fn ctx(provider: &'static str, commit: &str, branch: &str, pr: Option<i32>) -> CiContext {
         CiContext { provider: Some(provider), commit: Some(commit.into()), branch: Some(branch.into()), pr_number: pr }
+    }
+
+    #[test]
+    fn environments() {
+        let env = |vars: &'static [(&'static str, &'static str)]| {
+            move |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string())
+        };
+        assert_eq!(environment(&env(&[]), Some("github"), "linux"), "ci");
+        assert_eq!(environment(&env(&[("CI", "true")]), None, "linux"), "ci");
+        assert_eq!(environment(&env(&[("CI", "false")]), None, "linux"), "local-linux");
+        assert_eq!(environment(&env(&[]), None, "macos"), "local-mac");
+        assert_eq!(environment(&env(&[]), None, "windows"), "local-windows");
+        assert_eq!(environment(&env(&[("VISUALCI_ENVIRONMENT", "ci")]), None, "macos"), "ci");
+        let gh = env(&[("GITHUB_REPOSITORY", "o/r"), ("GITHUB_RUN_ID", "9")]);
+        assert_eq!(job_url(&gh, Some("github")).as_deref(), Some("https://github.com/o/r/actions/runs/9"));
+        assert_eq!(job_url(&gh, None), None);
     }
 
     #[test]

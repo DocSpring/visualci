@@ -31,8 +31,12 @@ const groups: { state: SnapshotState; title: string; tone: Tone }[] = [
   { state: 'ignored', title: 'Ignored', tone: 'neutral' },
 ]
 
-export const reviewable = (b: { mode: string }, s: { state: SnapshotState }) =>
-  b.mode === 'ci' && (s.state === 'changed' || s.state === 'added' || s.state === 'removed')
+export const reviewable = (_b: { mode: string }, s: { state: SnapshotState }) =>
+  s.state === 'changed' || s.state === 'added' || s.state === 'removed'
+
+/** "local-mac" → "Mac", "local-linux" → "Linux", "ci" → "CI". */
+export const environmentLabel = (env: string) =>
+  env === 'ci' ? 'CI' : env === 'local-mac' ? 'Mac' : env === 'local-linux' ? 'Linux' : env
 
 export function BuildPage() {
   const { org, project, number } = route.useParams()
@@ -56,7 +60,7 @@ export function BuildPage() {
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const { build } = q.data
   const repo = projectQ.data?.project.github_repo ?? null
-  const canReviewBuild = build.mode === 'ci' && build.review_state === 'pending'
+  const canReviewBuild = build.review_state === 'pending'
   const unchanged = byState.get('unchanged') ?? []
   const configItems = q.data.snapshots.filter(isConfigItem)
   const pending = q.data.snapshots.filter((s) => reviewable(build, s) && s.review == null)
@@ -104,8 +108,10 @@ export function BuildPage() {
 
       {build.mode === 'local' && (
         <p className="notice" data-tone="accent">
-          A local build, run from a laptop. You can look at its diffs, but only CI builds of pushed commits can be
-          approved.
+          A local run{build.environment_info?.machine ? ` on ${build.environment_info.machine}` : ''}. It has no GitHub
+          check. Approving a change makes it the baseline for <span className="mono">{build.branch}</span>: for
+          screenshots on {environmentLabel(build.environment)} only, and for documents and text everywhere, so CI
+          matches it when you push.
         </p>
       )}
       {build.error && (
@@ -299,6 +305,10 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
         )}
       </span>
       {build.mode === 'local' && <Pill tone="accent">local</Pill>}
+      <span className="meta-item muted" title={environmentTitle(build)}>
+        {environmentLabel(build.environment)}
+        {build.environment_info?.dirty ? ', uncommitted changes' : ''}
+      </span>
       <span className="meta-item muted" title={fullDate(build.created_at)}>
         {timeAgo(build.created_at)}
       </span>
@@ -370,6 +380,9 @@ function SnapshotItem({
         )}
         <span className="snap-body">
           <span className="snap-name mono">{s.name}</span>
+          {s.matched_environment && (
+            <span className="snap-sub muted">matched {environmentLabel(s.matched_environment)}</span>
+          )}
           <span className="snap-sub muted">
             {isConfigItem(s) ? (
               <>
@@ -431,4 +444,11 @@ function SnapshotItem({
       </span>
     </li>
   )
+}
+
+/** Where the build ran, for a tooltip: the CI job, or the user and machine. */
+function environmentTitle(build: BuildDetail) {
+  const info = build.environment_info ?? {}
+  if (build.environment === 'ci') return info.job_url ? `CI job: ${info.job_url}` : 'CI'
+  return [info.user, info.machine].filter(Boolean).join(' on ') || build.environment
 }

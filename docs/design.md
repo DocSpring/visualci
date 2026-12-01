@@ -169,11 +169,22 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
 
 ## Baselines and review
 
-- The baseline for a name is the latest **approved** snapshot on the build's lineage. Look up the build's parent
-  commits (sent by the client, as Argos does) for the nearest commit with an approved or auto-approved build of the
-  project. On the base branch, a build that only has unchanged and approved snapshots auto-approves.
-- A PR build compares against the merge-base build. Approving it makes its snapshots the baseline for later builds
-  on that branch, and for the base branch once merged (or once the base branch's own build runs).
+- **Baselines are per snapshot** (`baselines` table, `models::baselines`): every approved change is a row (the
+  snapshot, or its removal) with the project, build name, name, platform, environment, branch, commit, build and who
+  approved it. A build used to be a baseline only once all its changes were approved; now approving three of four
+  keeps those three in the next build. Auto-approved builds (nothing to review, or a CI project's first build) record
+  their changes too.
+- Lookup, per snapshot: its own environment first, then the fallbacks; in each, the row at the nearest ancestor
+  commit (the client sends up to 100 `parent_commits`), else the branch's latest, else the default branch's latest.
+  The branch fallback covers force-pushed and rebased branches whose approved commit isn't an ancestor any more. An
+  approved removal ends the lookup. Squash merges work through `approved_before`: an image approved anywhere in the
+  project passes as a variant.
+- **Environments**: `ci`, `local-mac`, `local-linux` (the CLI detects them: a CI provider or `CI=true` means `ci`,
+  else the OS; `VISUALCI_ENVIRONMENT` overrides). Only client-made images (screenshots) keep a set per environment;
+  documents are rendered on VisualCI's servers and text is the same everywhere, so they share one set
+  (environment `""`). A screenshot with no baseline in its own environment compares with the closest one
+  (local-linux falls back to ci, then local-mac). One that differs from its own baseline but exactly matches an
+  approved image of another environment passes, and records `matched_environment` ("matched local-mac").
 - Partial approval per snapshot. "Accept as variant" adds the image to the name's variants without replacing the
   baseline. "Ignore this change" stores the diff fingerprint.
 - GitHub App: check run per project and build name, named `VisualCI` (default build name) or `VisualCI: <name>`, so a
@@ -207,11 +218,12 @@ for little gain when agents read the diffs themselves. The code stays dormant be
   - `review` (default): the CI step passes; the GitHub check blocks the merge until approved.
   - `strict`: the CI step fails on any unapproved change (for ironpress parity runs, where a change is a bug).
   - `wait`: the CI step polls until a person approves or rejects , with a timeout.
-- **Local runs (Macs)**: `mode=local`. The Mac sends PDFs or DOM snapshots and the server renders them on Linux,
-  so results match CI. They're compared with the baseline of the merge base on the base branch (or the branch's own
-  latest approved build). The result comes back in seconds when it's all hash hits. Local builds are viewable and
-  diffable but **can't be approved** into a lineage; only CI builds of pushed commits can. This replaces
-  `UPDATE_TEST_EXPECTATIONS=1` and the committed `local` images.
+- **Local runs**: `mode=local` (the CLI's default outside CI), with the laptop's environment (`local-mac`,
+  `local-linux`) and `{user, machine, dirty}` for the UI. PDFs are rendered on the server, so they match CI. Local
+  builds get no GitHub check and never notify. They can be approved: that records baselines for the branch, in the
+  build's environment for screenshots and in the shared set for documents and text, so CI on the pushed commit
+  matches with no second review. A local build's changes always wait for review, even in a project's first build.
+  This replaces `UPDATE_TEST_EXPECTATIONS=1` and the committed `local` images.
 
 ## API sketch (REST, JSON, OpenAPI)
 

@@ -35,6 +35,10 @@ pub struct Model {
     #[sea_orm(column_type = "JsonBinary")]
     pub ignore_rules: Json,
     #[sea_orm(column_type = "Text")]
+    pub environment: String,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub matched_environment: Option<String>,
+    #[sea_orm(column_type = "Text")]
     pub state: String,
     pub base_snapshot_id: Option<i64>,
     #[sea_orm(column_type = "Text", nullable)]

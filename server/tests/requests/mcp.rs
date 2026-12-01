@@ -476,6 +476,83 @@ async fn a_builds_visualci_yml_overrides_the_project_settings() {
 
 #[tokio::test]
 #[serial]
+async fn baselines_follow_ancestry_then_branch_then_the_default_branch_per_environment() {
+    request::<App, _, _>(|_request, ctx| async move {
+        use visualci_server::models::{baselines, builds, snapshots};
+        let f = fixture(&ctx).await;
+        let project = projects::Model::find_by_slugs(&ctx.db, &f.org, "pdfs").await.unwrap();
+        let db = &ctx.db;
+        let build = |commit: &str, branch: &str, parents: &[&str], env: &str| {
+            let params: builds::CreateParams = serde_json::from_value(serde_json::json!({
+                "commit": commit, "branch": branch, "parent_commits": parents, "environment": env,
+                "mode": if env == "ci" { "ci" } else { "local" },
+            }))
+            .unwrap();
+            let project = project.clone();
+            async move { builds::Model::create(db, &project, &params).await.unwrap() }
+        };
+        let snap = |name: &str, kind: &str, sha: char| {
+            serde_json::from_value::<snapshots::SnapshotParams>(serde_json::json!({
+                "name": name, "kind": kind, "fingerprint": sha.to_string().repeat(64), "sha256": sha.to_string().repeat(64),
+                "size": 2, "content_type": if kind == "image" { "image/png" } else { "text/plain" },
+            }))
+            .unwrap()
+        };
+        // Records the build's snapshots as approved baselines, with the given state.
+        let approve = |b: builds::Model, params: Vec<snapshots::SnapshotParams>, state: &'static str| {
+            let project = project.clone();
+            async move {
+                let regs = b.register_snapshots(db, &project, "v1", &params).await.unwrap();
+                let mut models: Vec<snapshots::Model> = regs.into_iter().map(|r| r.snapshot).collect();
+                for m in &mut models {
+                    m.state = state.to_string();
+                }
+                let refs: Vec<&snapshots::Model> = models.iter().collect();
+                baselines::record(db, &b, &refs, None, "review").await.unwrap();
+                models
+            }
+        };
+        let picked = |b: builds::Model| {
+            let project = project.clone();
+            async move {
+                let r = baselines::resolve(db, &b, &project).await.unwrap();
+                let mut out: Vec<(String, String, String)> = r
+                    .into_iter()
+                    .map(|((name, _), v)| (name, v.row.commit_sha, v.row.environment))
+                    .collect();
+                out.sort();
+                out
+            }
+        };
+        let row = |n: &str, c: &str, e: &str| (n.to_string(), c.to_string(), e.to_string());
+
+        approve(build("A", "main", &[], "ci").await, vec![snap("doc", "text", 'a'), snap("shot", "image", 'b')], "added").await;
+        approve(build("B", "feature", &["A"], "ci").await, vec![snap("doc", "text", 'c')], "changed").await;
+
+        // The nearest ancestor with a baseline, per snapshot.
+        assert_eq!(picked(build("C", "feature", &["B", "A"], "ci").await).await, vec![row("doc", "B", ""), row("shot", "A", "ci")]);
+        // A rebased branch whose approved commit isn't an ancestor: the branch's latest.
+        assert_eq!(picked(build("C2", "feature", &["X"], "ci").await).await, vec![row("doc", "B", ""), row("shot", "A", "ci")]);
+        // Another branch with no ancestry: the default branch's latest.
+        assert_eq!(picked(build("D", "other", &["Y"], "ci").await).await, vec![row("doc", "A", ""), row("shot", "A", "ci")]);
+
+        // A Linux laptop with no screenshot baselines of its own falls back to CI's; documents are shared.
+        let e = build("E", "feature", &["B", "A"], "local-linux").await;
+        assert_eq!(picked(e.clone()).await, vec![row("doc", "B", ""), row("shot", "A", "ci")]);
+        approve(e, vec![snap("shot", "image", 'd')], "changed").await;
+        // Then it has its own, and CI keeps CI's.
+        assert_eq!(picked(build("F", "feature", &["E", "B", "A"], "local-linux").await).await, vec![row("doc", "B", ""), row("shot", "E", "local-linux")]);
+        assert_eq!(picked(build("G", "feature", &["E", "B", "A"], "ci").await).await, vec![row("doc", "B", ""), row("shot", "A", "ci")]);
+
+        // An approved removal: the snapshot isn't expected any more.
+        approve(build("H", "main", &["A"], "ci").await, vec![snap("doc", "text", 'e')], "removed").await;
+        assert_eq!(picked(build("I", "main", &["H", "A"], "ci").await).await, vec![row("shot", "A", "ci")]);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
 async fn takes_feedback_and_says_what_a_bad_report_is_missing() {
     request::<App, _, _>(|request, ctx| async move {
         use sea_orm::EntityTrait;

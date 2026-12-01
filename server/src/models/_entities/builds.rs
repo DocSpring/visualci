@@ -47,6 +47,10 @@ pub struct Model {
     pub config: Option<Json>,
     #[sea_orm(column_type = "JsonBinary")]
     pub warnings: Json,
+    #[sea_orm(column_type = "Text")]
+    pub environment: String,
+    #[sea_orm(column_type = "JsonBinary")]
+    pub environment_info: Json,
     pub finalized_at: Option<DateTimeWithTimeZone>,
     pub completed_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,

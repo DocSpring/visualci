@@ -65,6 +65,10 @@ export type BuildSummary = {
   commit_sha: string
   pr_number: number | null
   mode: 'ci' | 'local'
+  /** `ci`, `local-mac`, `local-linux`: screenshots keep a baseline set per environment. */
+  environment: string
+  /** `{provider, job_url}` in CI; `{user, machine, dirty}` on a laptop. */
+  environment_info?: { provider?: string; job_url?: string; user?: string; machine?: string; dirty?: boolean }
   state: BuildState
   review_state: ReviewState
   conclusion: Conclusion
@@ -125,6 +129,10 @@ export type SnapshotRow = {
   name: string
   platform: string
   kind: SnapshotKind
+  /** Screenshots: their environment's baseline set; '' for documents and text (shared). */
+  environment?: string
+  /** Set when it passed by exactly matching another environment's approved image. */
+  matched_environment?: string | null
   format: TextFormat | null
   lines_added: number | null
   lines_removed: number | null

@@ -286,7 +286,8 @@ export function SnapshotPage() {
       )}
       {build?.mode === 'local' && (
         <p className="notice review-notice" data-tone="accent">
-          A local build: changes can be inspected but not approved.
+          A local run. Approving sets the baseline for <span className="mono">{build.branch}</span>
+          {snapshot.kind === 'image' ? ' in this environment only.' : ', for every environment.'}
         </p>
       )}
 

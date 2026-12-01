@@ -17,7 +17,7 @@ Creates a build and prints its id. Export it as `VISUALCI_BUILD_ID`.
 | `--shards <n>` | How many parallel shards will finalize this build. Default 1. |
 | `--nonce <id>` | Shards that create the build with the same nonce get the same build back. |
 | `--subset` | The build has only some of the project's snapshots: missing ones are carried forward, not removed. |
-| `--mode ci\|local` | Default `ci`. Local builds can be viewed but not approved. |
+| `--mode ci\|local` | Default: `ci` when the CLI detects a CI provider (or `CI=true`), else `local`. Local builds get no GitHub check; approving their changes sets the baselines for their branch. |
 
 It reads the commit, branch and pull request from the environment; see [Other CI providers](/docs/ci/other/#environment-variables). It sends the repository's [`visualci.yml`](/docs/reference/config/) with the build, and stops with the file's error when the file is invalid.
 
