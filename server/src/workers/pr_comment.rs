@@ -321,8 +321,20 @@ mod tests {
                     before: Some("https://b".into()),
                     after: Some("https://a".into()),
                 },
-                Change { name: "cart".into(), state: "added".into(), kind: "image".into(), before: None, after: Some("https://c".into()) },
-                Change { name: "api.json".into(), state: "changed".into(), kind: "text".into(), before: None, after: None },
+                Change {
+                    name: "cart".into(),
+                    state: "added".into(),
+                    kind: "image".into(),
+                    before: None,
+                    after: Some("https://c".into()),
+                },
+                Change {
+                    name: "api.json".into(),
+                    state: "changed".into(),
+                    kind: "text".into(),
+                    before: None,
+                    after: None,
+                },
             ],
             more_changes: 3,
             removed: vec!["old".into()],
@@ -336,7 +348,9 @@ mod tests {
         assert!(body.contains("| `cart` (added) | – | <img src=\"https://c\" width=\"280\"> |"), "{body}");
         assert!(body.contains("and 3 more"), "{body}");
         assert!(body.contains("Removed: `old`"), "{body}");
-        assert!(body.contains("\n\nThis PR vs base: 3 changed, 1 removed since #10, across 2 builds · 1 not approved yet"));
+        assert!(
+            body.contains("\n\nThis PR vs base: 3 changed, 1 removed since #10, across 2 builds · 1 not approved yet")
+        );
         assert!(body.contains("| `api.json` (changed) | text | text, see the build |"), "{body}");
     }
 }
