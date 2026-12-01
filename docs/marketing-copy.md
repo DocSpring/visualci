@@ -77,6 +77,8 @@ Each line stands alone, for forms with a features list.
 
 - Changes don't fail CI. The GitHub check waits until the change is approved.
 - An MCP server for coding agents: list builds, read each change, approve or reject it.
+- Runs no AI models of its own: your agent does the reviewing, so your files never go to an AI provider through
+  VisualCI.
 - Base, head and diff images for every changed page or screenshot, with the changed regions boxed.
 - Text, JSON and HTML snapshots, compared by content. Reordered keys and attributes count as unchanged.
 - Uploads existing Jest, Vitest, insta, syrupy and rspec-snapshot files.
@@ -129,6 +131,10 @@ For a pricing field with fixed options: "Freemium".
 **Does a visual change fail my build?**
 No, by default. The CI job passes and the GitHub check stays pending until the change is approved. Projects that
 want CI to fail on any change can use `strict` mode.
+
+**Does VisualCI send my files to an AI?**
+No. VisualCI runs no AI models and never sends your content to an AI provider. Your own coding agent does the
+reviewing, over MCP, with the AI provider you already use.
 
 **Who approves changes?**
 Your coding agent, over MCP, after checking the change against the code. Changes can also be approved in the web
