@@ -54,6 +54,8 @@ pub struct BuildResponse {
     /// Things to point out about the build's settings: a ci_mode visualci.yml can't loosen, ignore rules that
     /// matched nothing.
     pub warnings: Vec<String>,
+    /// Whether it has finished comparing and can be reviewed.
+    pub reviewable: bool,
 }
 
 impl BuildResponse {
@@ -72,6 +74,7 @@ impl BuildResponse {
             error: build.error.clone(),
             url: format!("{}/{org_slug}/{}/builds/{}", settings.app_url(), project.slug, build.number),
             warnings: serde_json::from_value(build.warnings.clone()).unwrap_or_default(),
+            reviewable: build.reviewable(),
         }
     }
 }

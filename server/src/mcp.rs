@@ -494,6 +494,8 @@ impl VisualCi {
         v["commit"] = json!(build.commit_sha);
         v["pr_number"] = json!(build.pr_number);
         v["mode"] = json!(build.mode);
+        // Whether `review` can act on it now (it has finished comparing; review also waits up to a minute).
+        v["reviewable"] = json!(build.reviewable());
         v["environment"] = json!(build.environment);
         v["environment_info"] = build.environment_info.clone();
         v["created_at"] = json!(build.created_at.to_rfc3339());
@@ -1023,7 +1025,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Approve or reject a build's changes, or some snapshots' changes. Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for.",
+        description = "Approve or reject a build's changes, or some snapshots' changes. Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to a minute.",
         annotations(title = "Review build", read_only_hint = false, destructive_hint = false, open_world_hint = false)
     )]
     async fn review(
@@ -1034,6 +1036,11 @@ impl VisualCi {
         let project = need!(self.project(&rc, args.project.as_deref()));
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        // Straight after a run the build may still be comparing: wait for it rather than refusing.
+        let build = match build.wait_until_reviewable(&self.ctx.db, std::time::Duration::from_secs(60)).await {
+            Ok(b) => b,
+            Err(e) => return Ok(tool_error(e.to_string())),
         };
         let ids = match &args.snapshots {
             Some(names) => Some(

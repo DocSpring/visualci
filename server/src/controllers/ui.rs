@@ -404,6 +404,7 @@ async fn review(
 ) -> Result<Response> {
     let (_, project) = member_project(&ctx, user.id, &org, &project).await?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
+    let build = build.wait_until_reviewable(&ctx.db, std::time::Duration::from_secs(60)).await.map_err(model_error)?;
     let ids = match p.snapshot_ids {
         Some(pids) => {
             let all = snapshots::Model::for_build(&ctx.db, build.id).await?;

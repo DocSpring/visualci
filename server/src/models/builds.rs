@@ -724,6 +724,49 @@ impl Model {
         Ok(())
     }
 
+    /// Wait for a finalized build to finish comparing, so it can be reviewed straight after a run: an agent that
+    /// approves as soon as its tests end shouldn't get an error while the last comparisons run.
+    ///
+    /// # Errors
+    /// `Message` when the build isn't finalized, failed, or is still processing after `timeout`.
+    pub async fn wait_until_reviewable(
+        self,
+        db: &DatabaseConnection,
+        timeout: std::time::Duration,
+    ) -> ModelResult<Self> {
+        let deadline = std::time::Instant::now() + timeout;
+        let mut build = self;
+        loop {
+            match build.state.as_str() {
+                "completed" => return Ok(build),
+                "receiving" => {
+                    return Err(ModelError::Message(format!(
+                        "build {} isn't finalized yet: run `visualci build finalize` first",
+                        build.number
+                    )));
+                }
+                "failed" => {
+                    return Err(ModelError::Message(format!("build {} failed, so it can't be reviewed", build.number)));
+                }
+                _ if std::time::Instant::now() >= deadline => {
+                    return Err(ModelError::Message(format!(
+                        "build {} is still comparing; try again in a moment",
+                        build.number
+                    )));
+                }
+                _ => {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    build = Self::find_by_id(db, build.id).await?;
+                }
+            }
+        }
+    }
+
+    /// Whether the build can be reviewed now (it has finished comparing).
+    pub fn reviewable(&self) -> bool {
+        self.state == "completed"
+    }
+
     /// Approve or reject the build, or some of its snapshots (by id). Approving every change approves the build.
     ///
     /// # Errors
