@@ -1151,3 +1151,39 @@ mod usage_tests {
         assert_eq!(one.describe(), "1 snapshot checked");
     }
 }
+
+#[cfg(test)]
+mod pricing_in_the_docs {
+    use super::{CREDITS_PER_IMAGE_DIFF, CREDITS_PER_RENDERED_PAGE, CREDITS_PER_SNAPSHOT_CHECK, CREDITS_PER_TEXT_DIFF};
+
+    /// What llms.txt and the credits page say each thing costs is what builds charge (sc-8575).
+    #[test]
+    fn llms_txt_and_the_credits_page_state_the_charged_prices() {
+        let llms = include_str!("../../frontend/content/llms-header.md");
+        for line in [
+            format!("{CREDITS_PER_SNAPSHOT_CHECK} per snapshot checked"),
+            format!("{CREDITS_PER_TEXT_DIFF} per text diff"),
+            format!("{CREDITS_PER_IMAGE_DIFF} per image diff"),
+            format!("{CREDITS_PER_RENDERED_PAGE} per PDF page drawn"),
+        ] {
+            assert!(llms.contains(&line), "llms-header.md should say {line:?}");
+        }
+        let landing = include_str!("../../frontend/src/pages/Landing.tsx");
+        let sentence = format!(
+            "{CREDITS_PER_SNAPSHOT_CHECK} for each snapshot checked, {CREDITS_PER_TEXT_DIFF} for a text diff, \
+             {CREDITS_PER_IMAGE_DIFF} for an image diff and {CREDITS_PER_RENDERED_PAGE} for a"
+        );
+        assert!(landing.contains(&sentence), "the landing page's pricing should say {sentence:?}");
+        let page = include_str!("../../frontend/content/docs/reference/credits.md");
+        for (work, credits) in [
+            ("A snapshot checked", CREDITS_PER_SNAPSHOT_CHECK),
+            ("A text diff", CREDITS_PER_TEXT_DIFF),
+            ("An image diff", CREDITS_PER_IMAGE_DIFF),
+            ("A PDF page drawn", CREDITS_PER_RENDERED_PAGE),
+        ] {
+            let row =
+                page.lines().find(|l| l.starts_with(&format!("| {work}"))).unwrap_or_else(|| panic!("no {work} row"));
+            assert!(row.trim_end().ends_with(&format!("| {credits} |")), "credits.md: {row}");
+        }
+    }
+}

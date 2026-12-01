@@ -5,10 +5,10 @@
 ## For coding agents: the MCP server
 
 - URL: https://mcp.visualci.com/mcp (Streamable HTTP)
-- Sign in with `Authorization: Bearer <token>`:
+- Sign-in is OAuth: add the URL to the MCP client and approve it once in the browser (signing in with GitHub creates an account if there isn't one). Claude Code: `claude mcp add --transport http visualci https://mcp.visualci.com/mcp`, then `/mcp` to sign in. Or the plugin, with the skills: `claude plugin marketplace add DocSpring/visualci && claude plugin install visualci@visualci`.
+- Where a sign-in isn't possible (CI, scripts), send `Authorization: Bearer <token>` instead:
   - a personal access token (`vcu_...`, created on https://app.visualci.com/account): everything its user can do in every organization they belong to;
   - or a project token (`vci_...`, on a project's Tokens tab): that one project.
-- Claude Code: `claude mcp add --transport http visualci https://mcp.visualci.com/mcp --header "Authorization: Bearer vcu_..."`
 
 The tools cover everything the web app and the CI API do, except choosing a plan and paying (a person does that in the web app):
 
@@ -27,7 +27,7 @@ A changed snapshot doesn't fail CI: the GitHub check waits until the change is a
 - Ignore rules (in `visualci.yml` under `ignore`, or the project's Settings tab, or `update_project` with `ignore_rules`): each rule has `snapshots` (a required glob over snapshot names, `**` for all), `json_paths` such as `$.generated_at`, `$.items[*].id` or `$..request_id`, and `text_patterns` (regular expressions). Matches are replaced with `[ignored]` on both sides before comparing. A test can add rules for one snapshot (`ignore` in the upload manifest, or `ignore:` in the Ruby helpers).
 - Existing snapshot files: `visualci upload --from auto <dir>` splits Jest and Vitest `__snapshots__/*.snap` files (one snapshot per test), insta `.snap` files, syrupy `.ambr` files (one per test) and rspec-snapshot `.snap` files. `--from jest|vitest|insta|syrupy|rspec` forces one framework.
 - Ruby: `expect_json_to_match_snapshot(name, hash)`, `expect_html_to_match_snapshot`, `expect_text_to_match_snapshot` from `visualci/rspec`.
-- Credits: 1 per snapshot checked, 5 per text diff (a text, JSON or HTML snapshot that changed).
+- Credits: 1 per snapshot checked, 5 per text diff (a text, JSON or HTML snapshot that changed), 10 per image diff (a changed page or screenshot) and 20 per PDF page drawn. Work done before is never charged again. Details: https://visualci.com/docs/reference/credits/
 
 ## Support for agents (Standard Support, level 1)
 
