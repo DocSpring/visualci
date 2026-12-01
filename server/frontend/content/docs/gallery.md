@@ -19,6 +19,8 @@ gallery:
       include: ["screenshots/**/1440-*", "screenshots/**/390-*"]
 ```
 
+The `gallery` section needs VisualCI's CLI 0.2.4 or later (and the GitHub Action at `v0.2.4` or later): an older CLI refuses a `visualci.yml` with fields it doesn't know.
+
 Each group has a `name`, an optional `title`, and `include`: snapshot globs, where `*` stays within one segment of the name and `**` crosses them. A screenshot belongs to the first group that includes it. Only screenshots (images) are published, and only from CI, never from a laptop.
 
 The newest CI build on the default branch decides the groups, so a change to them goes live when it merges.

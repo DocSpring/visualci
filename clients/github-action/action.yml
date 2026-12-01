@@ -39,7 +39,7 @@ inputs:
   version:
     description: The visualci CLI release to install. Pin it, so a new release never changes a build.
     required: false
-    default: "0.2.3"
+    default: "0.2.4"
   cli:
     description: A visualci binary to use instead of installing a release (VisualCI's own CI tests its latest CLI).
     required: false

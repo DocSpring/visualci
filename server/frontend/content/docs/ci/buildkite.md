@@ -11,7 +11,7 @@ The CLI reads the commit from `BUILDKITE_COMMIT`, the branch from `BUILDKITE_BRA
 steps:
   - label: ":test_tube: Tests"
     command: |
-      curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.3 VISUALCI_INSTALL_DIR="$$HOME/bin" sh
+      curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.4 VISUALCI_INSTALL_DIR="$$HOME/bin" sh
       export PATH="$$HOME/bin:$$PATH"
       export VISUALCI_BUILD_ID=$$(visualci build create)
       npm test -- -u
