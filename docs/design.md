@@ -169,16 +169,21 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
 
 ## Baselines and review
 
-- **Baselines are per snapshot** (`baselines` table, `models::baselines`): every approved change is a row (the
-  snapshot, or its removal) with the project, build name, name, platform, environment, branch, commit, build and who
-  approved it. A build used to be a baseline only once all its changes were approved; now approving three of four
-  keeps those three in the next build. Auto-approved builds (nothing to review, or a CI project's first build) record
-  their changes too.
-- Lookup, per snapshot: its own environment first, then the fallbacks; in each, the row at the nearest ancestor
-  commit (the client sends up to 100 `parent_commits`), else the branch's latest, else the default branch's latest.
-  The branch fallback covers force-pushed and rebased branches whose approved commit isn't an ancestor any more. An
-  approved removal ends the lookup. Squash merges work through `approved_before`: an image approved anywhere in the
-  project passes as a variant.
+- **Baselines are per snapshot**, in two layers (`models::baselines`):
+  1. The **anchor**: the nearest ancestor commit's completed CI build of the suite (else the default branch's latest
+     approved one). Every build records every snapshot, so the anchor has each one's approved state at that commit: an
+     approved change is its new version, an unapproved change the version it was compared with, an unchanged snapshot
+     itself. The anchor is the build shown as "compared with #N", and its approved visualci.yml is what a config
+     change is compared with.
+  2. **Approvals since** (`baselines` table, one row per approved change or removal, with build, commit, branch,
+     environment and mode): rows newer than the anchor are laid on top, CI approvals on the build's ancestry and any
+     approval on its own branch. Approving three of four changes keeps those three. Rejecting withdraws the rows.
+- **Trust**: a local approval counts on its own branch only (never through ancestry), so CI on that branch matches a
+  laptop's approved PDFs and text, with "approved locally by … on …" on the snapshot. From a working tree with
+  uncommitted changes, an approval sets only that environment's screenshots. A local build can't use the `ci`
+  environment, nor a CI build a `local-*` one. Exact-match passes (an image or text approved anywhere in the suite,
+  which covers squash merges and other environments) use only current rows: CI approvals or the build's own branch's,
+  not superseded.
 - **Environments**: `ci`, `local-mac`, `local-linux` (the CLI detects them: a CI provider or `CI=true` means `ci`,
   else the OS; `VISUALCI_ENVIRONMENT` overrides). Only client-made images (screenshots) keep a set per environment;
   documents are rendered on VisualCI's servers and text is the same everywhere, so they share one set

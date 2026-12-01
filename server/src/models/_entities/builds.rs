@@ -51,6 +51,8 @@ pub struct Model {
     pub environment: String,
     #[sea_orm(column_type = "JsonBinary")]
     pub environment_info: Json,
+    #[sea_orm(column_type = "JsonBinary")]
+    pub charged: Json,
     pub finalized_at: Option<DateTimeWithTimeZone>,
     pub completed_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,

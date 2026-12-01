@@ -383,6 +383,7 @@ function SnapshotItem({
           {s.matched_environment && (
             <span className="snap-sub muted">matched {environmentLabel(s.matched_environment)}</span>
           )}
+          {s.baseline_note && <span className="snap-sub muted">Baseline {s.baseline_note}</span>}
           <span className="snap-sub muted">
             {isConfigItem(s) ? (
               <>

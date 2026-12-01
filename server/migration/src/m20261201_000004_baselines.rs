@@ -54,7 +54,7 @@ SELECT b.project_id, b.name, s.name, s.platform, s.environment, b.branch, b.comm
        CASE WHEN b.review_state = 'auto_approved' THEN 'auto' ELSE 'review' END,
        COALESCE(b.completed_at, b.created_at)
 FROM builds b JOIN snapshots s ON s.build_id = b.id
-WHERE b.mode = 'ci' AND b.state = 'completed' AND s.state IN ('added', 'changed', 'removed')
+WHERE b.mode = 'ci' AND b.state = 'completed' AND s.state IN ('added', 'changed', 'removed') AND s.platform <> 'visualci'
   AND (b.review_state IN ('approved', 'auto_approved') OR s.review = 'approved')
 ORDER BY b.id, s.id;
 ";

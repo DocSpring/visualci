@@ -219,11 +219,23 @@ async fn compare(
     let settings = Settings::from_context(&ctx)?;
     let store = crate::blobstore::BlobStore::from_context(&ctx)?;
     let build = own_build(&ctx, &project, pid).await?;
-    if params.snapshots.len() > 1000 {
-        return Err(Error::BadRequest("at most 1,000 snapshots per request".into()));
+    if params.snapshots.len() > 200 {
+        return Err(Error::BadRequest("at most 200 snapshots per request".into()));
     }
     let wanted: Vec<(String, String)> = params.snapshots.into_iter().map(|t| (t.name, t.platform)).collect();
-    let compared = build.compare_now(&ctx.db, &store, &settings.renderer_version, &wanted).await?;
+    let compared =
+        build.compare_now(&ctx.db, &store, &settings.renderer_version, &wanted).await.map_err(|e| match e {
+            Error::Message(m) => Error::BadRequest(m),
+            other => other,
+        })?;
+    let missing: Vec<&str> = wanted
+        .iter()
+        .filter(|(n, p)| !compared.iter().any(|s| &s.name == n && &s.platform == p))
+        .map(|(n, _)| n.as_str())
+        .collect();
+    if !missing.is_empty() {
+        return Err(Error::BadRequest(format!("not in build {}: {}", build.number, missing.join(", "))));
+    }
     let slug = org_slug(&ctx, &project).await?;
     let build_url = format!("{}/{slug}/{}/builds/{}", settings.app_url(), project.slug, build.number);
     let list: Vec<serde_json::Value> = compared

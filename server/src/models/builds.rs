@@ -149,6 +149,15 @@ impl Model {
             .clone()
             .filter(|e| !e.is_empty())
             .unwrap_or_else(|| if params.mode == "ci" { "ci".into() } else { "local".into() });
+        // A CI build's environment is ci and a local build's isn't, so a laptop's screenshots never land in CI's set.
+        let local_env = environment == "local" || environment.starts_with("local-");
+        if (params.mode == "local" && environment == "ci") || (params.mode == "ci" && local_env) {
+            return Err(ModelError::Message(format!(
+                "a {} build can't have environment {environment:?}: local builds can't use ci, and CI builds can't use \
+                 a local environment",
+                params.mode
+            )));
+        }
         if !super::baselines::valid_environment(&environment) {
             return Err(ModelError::Message(
                 "environment must be lowercase letters, digits and dashes (ci, local-mac, local-linux)".into(),
@@ -262,6 +271,13 @@ impl Model {
         wanted: &[(String, String)],
     ) -> Result<Vec<snapshots::Model>> {
         let project = projects::Model::find_by_id(db, self.project_id).await?;
+        if self.state == "receiving"
+            && organizations::Model::find_by_id(db, project.organization_id).await?.out_of_credits(db).await?
+        {
+            return Err(Error::Message(
+                "the organization is out of credits, so snapshots can't be compared; see its billing page".into(),
+            ));
+        }
         let settings = self.settings(&project);
         let mut snapshots: Vec<snapshots::Model> = snapshots::Model::for_build(db, self.id)
             .await?
@@ -274,7 +290,7 @@ impl Model {
         let needed: Vec<String> =
             snapshots.iter().filter(|s| s.render_id.is_none()).filter_map(|s| s.source_blob.clone()).collect();
         let missing = blobs::Model::confirm_uploads(db, store, &needed).await?;
-        let resolved = super::baselines::resolve(db, self, &project).await?;
+        let (resolved, _) = super::baselines::resolve(db, self, &project).await?;
         let mut out = Vec::with_capacity(snapshots.len());
         for mut snapshot in snapshots.drain(..) {
             if snapshot.source_blob.as_ref().is_some_and(|b| missing.contains(b)) {
@@ -291,22 +307,45 @@ impl Model {
                     snapshot = active.update(db).await?;
                 }
                 let render = renders::Model::find_by_id(db, snapshot.render_id.unwrap_or_default()).await?;
-                if render.state != "done" {
-                    out.push(snapshot);
-                    continue;
+                match render.state.as_str() {
+                    "done" => {}
+                    "failed" => {
+                        let error = format!("rendering failed: {}", render.error.unwrap_or_default());
+                        out.push(snapshot.into_active_model().mark_failed(db, &error).await?);
+                        continue;
+                    }
+                    _ => {
+                        out.push(snapshot);
+                        continue;
+                    }
                 }
             }
-            let base =
-                resolved.get(&(snapshot.name.clone(), snapshot.platform.clone())).and_then(|r| r.snapshot.clone());
+            let key = (snapshot.name.clone(), snapshot.platform.clone());
+            let row = resolved.get(&key).and_then(|r| r.row.as_ref().map(|row| row.id));
+            let base = match resolved.get(&key) {
+                Some(r) => match redraw_base(db, &settings, renderer_version, &snapshot, &r.snapshot).await? {
+                    Redraw::Ready(b) => Some(*b),
+                    Redraw::Waiting => {
+                        out.push(snapshot);
+                        continue;
+                    }
+                },
+                None => None,
+            };
             let id = snapshot.id;
             match snapshot.clone().compare(db, store, &settings, base.as_ref()).await {
-                Ok(compared) => out.push(compared),
+                Ok(compared) => {
+                    set_baseline_id(db, compared.clone(), row).await?;
+                    out.push(compared);
+                }
                 Err(e) => {
                     tracing::warn!(build = self.id, snapshot = id, error = %e, "comparing a snapshot early failed");
                     out.push(snapshot);
                 }
             }
         }
+        // Charge for what this did (snapshot checks, diffs, pages drawn); finalizing charges only the rest.
+        self.charge(db).await?;
         Ok(out)
     }
 
@@ -440,47 +479,23 @@ impl Model {
             return Ok(false);
         }
 
-        // Each snapshot's own baseline (see models::baselines).
-        let resolved = super::baselines::resolve(db, &self, &project).await?;
-        // The build most baselines came from, shown as "compared with #N".
-        let base_build_id = {
-            let mut counts: HashMap<i64, usize> = HashMap::new();
-            for r in resolved.values() {
-                *counts.entry(r.row.build_id).or_default() += 1;
-            }
-            counts.into_iter().max_by_key(|(id, n)| (*n, *id)).map(|(id, _)| id)
-        };
-        let mut base_snapshots: HashMap<(String, String), snapshots::Model> = resolved
-            .into_iter()
-            .filter_map(|(key, r)| r.snapshot.map(|s| (key, s)))
-            .filter(|(_, s)| !s.is_config_item())
-            .collect();
+        // Each snapshot's own baseline (see models::baselines), and the anchor build ("compared with #N").
+        let (resolved, anchor) = super::baselines::resolve(db, &self, &project).await?;
+        let base_build_id = anchor.as_ref().map(|a| a.id);
+        let baseline_rows: HashMap<(String, String), i64> =
+            resolved.iter().filter_map(|(k, r)| r.row.as_ref().map(|row| (k.clone(), row.id))).collect();
+        let mut base_snapshots: HashMap<(String, String), snapshots::Model> =
+            resolved.into_iter().map(|(key, r)| (key, r.snapshot)).collect();
 
-        // Documents compare with their base drawn the same way. When this build renders differently (its
-        // visualci.yml sets another engine or DPI, or the renderer was upgraded), the base's PDF is drawn again with
-        // this build's settings, so the comparison shows changes to the document rather than to the rendering.
-        for snapshot in snapshots.iter().filter(|s| s.kind == "document" && s.state != "failed") {
+        for snapshot in snapshots.iter().filter(|s| s.state != "failed") {
             let key = (snapshot.name.clone(), snapshot.platform.clone());
-            let Some(base) = base_snapshots.get(&key).filter(|b| b.kind == "document") else { continue };
-            let head_key = settings.renderer_key(snapshot.engine.as_deref(), renderer_version);
-            let base_key = match base.render_id {
-                Some(id) => renders::Model::find_by_id(db, id).await.ok().map(|r| r.renderer),
-                None => None,
-            };
-            let Some(blob) = base.source_blob.clone() else { continue };
-            if base_key.as_deref() == Some(head_key.as_str()) {
-                continue;
-            }
-            let render = renders::Model::find_or_queue(db, &base.source_fingerprint, &head_key, &blob).await?;
-            match render.state.as_str() {
-                "done" => {
-                    let mut redrawn = base.clone();
-                    redrawn.render_id = Some(render.id);
-                    base_snapshots.insert(key, redrawn);
+            if let Some(base) = base_snapshots.get(&key) {
+                match redraw_base(db, &settings, renderer_version, snapshot, base).await? {
+                    Redraw::Ready(b) => {
+                        base_snapshots.insert(key, *b);
+                    }
+                    Redraw::Waiting => waiting = true,
                 }
-                // The base's PDF can't be drawn again (its file may be gone): compare with the render it has.
-                "failed" => {}
-                _ => waiting = true,
             }
         }
         if waiting {
@@ -495,9 +510,14 @@ impl Model {
             }
             let key = (snapshot.name.clone(), snapshot.platform.clone());
             let compared = snapshot.clone().compare(db, store, &settings, base_snapshots.get(&key)).await;
-            if let Err(e) = compared {
-                tracing::warn!(build = self.id, snapshot = snapshot.id, error = %e, "comparing snapshot failed");
-                snapshot.into_active_model().mark_failed(db, &format!("comparison failed: {e}")).await?;
+            match compared {
+                Ok(compared) => {
+                    set_baseline_id(db, compared, baseline_rows.get(&key).copied()).await?;
+                }
+                Err(e) => {
+                    tracing::warn!(build = self.id, snapshot = snapshot.id, error = %e, "comparing snapshot failed");
+                    snapshot.into_active_model().mark_failed(db, &format!("comparison failed: {e}")).await?;
+                }
             }
         }
         for ((name, platform), base_snapshot) in &base_snapshots {
@@ -543,8 +563,10 @@ impl Model {
                     source_fingerprint: Set(base_snapshot.source_fingerprint.clone()),
                     source_blob: Set(base_snapshot.source_blob.clone()),
                     render_id: Set(base_snapshot.render_id),
+                    environment: Set(base_snapshot.environment.clone()),
                     state: Set("removed".to_string()),
                     base_snapshot_id: Set(Some(base_snapshot.id)),
+                    baseline_id: Set(baseline_rows.get(&(name.clone(), platform.clone())).copied()),
                     ..Default::default()
                 }
                 .insert(db)
@@ -565,8 +587,10 @@ impl Model {
                 ));
             }
         }
-        let base = match base_build_id {
-            Some(id) => Some(Self::find_by_id(db, id).await?),
+        // Compare the settings with the anchor's approved ones: when the anchor's own visualci.yml item wasn't
+        // approved, with the settings that item was compared with.
+        let base = match &anchor {
+            Some(a) => Some(approved_settings_build(db, a.clone()).await?),
             None => None,
         };
         if let Some(base) = &base {
@@ -580,6 +604,7 @@ impl Model {
                 snapshots::Model::record_config_change(
                     db,
                     self.id,
+                    base.id,
                     base_item.map(|s| s.id),
                     &base_settings.review_settings(),
                     &settings.review_settings(),
@@ -650,8 +675,12 @@ impl Model {
 
     /// Charge the organization for this build: every snapshot it sent (carried-forward snapshots weren't sent), the
     /// text and image diffs it computed, and the PDF pages it drew.
-    async fn charge(&self, db: &DatabaseConnection) -> Result<()> {
+    /// Charges only what wasn't charged before (`/compare` charges as it goes; finalizing charges the rest), and
+    /// records the total in `builds.charged`.
+    pub(crate) async fn charge(&self, db: &DatabaseConnection) -> Result<()> {
         let project = projects::Model::find_by_id(db, self.project_id).await?;
+        let fresh = Self::find_by_id(db, self.id).await?;
+        let charged: Usage = serde_json::from_value(fresh.charged.clone()).unwrap_or_default();
         let row = db
             .query_one_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
@@ -672,11 +701,26 @@ impl Model {
             image_diffs: get("image_diffs"),
             rendered_pages: get("pages"),
         };
-        let amount = usage.credits();
+        let delta = Usage {
+            snapshot_checks: (usage.snapshot_checks - charged.snapshot_checks).max(0),
+            text_diffs: (usage.text_diffs - charged.text_diffs).max(0),
+            image_diffs: (usage.image_diffs - charged.image_diffs).max(0),
+            rendered_pages: (usage.rendered_pages - charged.rendered_pages).max(0),
+        };
+        let amount = delta.credits();
         if amount > 0 {
-            let reference = format!("build {}/{}: {}", project.slug, self.number, usage.describe());
+            let reference = format!("build {}/{}: {}", project.slug, self.number, delta.describe());
             organizations::Model::spend(db, project.organization_id, amount, "build", Some(&reference)).await?;
         }
+        let total = Usage {
+            snapshot_checks: usage.snapshot_checks.max(charged.snapshot_checks),
+            text_diffs: usage.text_diffs.max(charged.text_diffs),
+            image_diffs: usage.image_diffs.max(charged.image_diffs),
+            rendered_pages: usage.rendered_pages.max(charged.rendered_pages),
+        };
+        let mut active = fresh.into_active_model();
+        active.charged = Set(serde_json::to_value(total).unwrap_or_default());
+        active.update(db).await?;
         Ok(())
     }
 
@@ -710,11 +754,17 @@ impl Model {
             active.review = Set(Some(verdict.to_string()));
             active.update(db).await?;
         }
+        let mut skipped = 0;
         if verdict == "approved" {
             // Each approved snapshot is a baseline for this branch (and environment, for screenshots) from now on.
             let fresh: Vec<&snapshots::Model> =
                 targets.iter().filter(|s| s.review.as_deref() != Some("approved")).copied().collect();
-            super::baselines::record(db, &self, &fresh, user_id, "review").await?;
+            skipped = super::baselines::record(db, &self, &fresh, user_id, "review").await?;
+        } else {
+            // Rejecting what was approved withdraws the baselines that approval made.
+            let was_approved: Vec<&snapshots::Model> =
+                targets.iter().filter(|s| s.review.as_deref() == Some("approved")).copied().collect();
+            super::baselines::withdraw(db, &self, &was_approved).await?;
         }
         reviews::ActiveModel {
             build_id: Set(self.id),
@@ -735,8 +785,16 @@ impl Model {
         } else {
             "pending"
         };
+        let mut warnings: Vec<String> = serde_json::from_value(self.warnings.clone()).unwrap_or_default();
+        let note = "This build ran with uncommitted changes, so approving it set baselines for its own environment's \
+                    screenshots only: approved documents and text weren't made baselines. Commit, run again and \
+                    approve that build.";
+        if skipped > 0 && !warnings.iter().any(|w| w == note) {
+            warnings.push(note.to_string());
+        }
         let mut active = self.into_active_model();
         active.review_state = Set(review_state.to_string());
+        active.warnings = Set(serde_json::json!(warnings));
         Ok(active.update(db).await?)
     }
 }
@@ -816,7 +874,8 @@ fn thousands(n: i64) -> String {
 }
 
 /// What one build used, before it's priced in credits.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Usage {
     pub snapshot_checks: i64,
     pub text_diffs: i64,
@@ -849,6 +908,78 @@ impl Usage {
         .collect();
         parts.join(", ")
     }
+}
+
+/// A document's base, drawn the way the head is drawn.
+enum Redraw {
+    Ready(Box<snapshots::Model>),
+    Waiting,
+}
+
+/// Documents compare with their base drawn the same way. When the head renders differently (its visualci.yml sets
+/// another engine or DPI, or the renderer was upgraded), the base's PDF is drawn again with the head's settings, so
+/// the comparison shows changes to the document rather than to the rendering. A base that can't be drawn again (its
+/// file may be gone) compares with the render it has.
+async fn redraw_base(
+    db: &DatabaseConnection,
+    settings: &super::build_settings::BuildSettings<'_>,
+    renderer_version: &str,
+    head: &snapshots::Model,
+    base: &snapshots::Model,
+) -> Result<Redraw> {
+    if head.kind != "document" || base.kind != "document" {
+        return Ok(Redraw::Ready(Box::new(base.clone())));
+    }
+    let head_key = settings.renderer_key(head.engine.as_deref(), renderer_version);
+    let base_key = match base.render_id {
+        Some(id) => renders::Model::find_by_id(db, id).await.ok().map(|r| r.renderer),
+        None => None,
+    };
+    let Some(blob) = base.source_blob.clone() else { return Ok(Redraw::Ready(Box::new(base.clone()))) };
+    if base_key.as_deref() == Some(head_key.as_str()) {
+        return Ok(Redraw::Ready(Box::new(base.clone())));
+    }
+    let render = renders::Model::find_or_queue(db, &base.source_fingerprint, &head_key, &blob).await?;
+    Ok(match render.state.as_str() {
+        "done" => {
+            let mut redrawn = base.clone();
+            redrawn.render_id = Some(render.id);
+            Redraw::Ready(Box::new(redrawn))
+        }
+        "failed" => Redraw::Ready(Box::new(base.clone())),
+        _ => Redraw::Waiting,
+    })
+}
+
+/// Record which approval row a snapshot was compared with (for "approved locally by …").
+async fn set_baseline_id(db: &DatabaseConnection, snapshot: snapshots::Model, row: Option<i64>) -> Result<()> {
+    if snapshot.baseline_id != row {
+        let mut active = snapshot.into_active_model();
+        active.baseline_id = Set(row);
+        active.update(db).await?;
+    }
+    Ok(())
+}
+
+/// The build whose settings count as approved for builds anchored on `build`: the build itself, unless its
+/// "visualci.yml" item wasn't approved, in which case the build that item was compared with (and so on).
+async fn approved_settings_build(db: &DatabaseConnection, mut build: Model) -> Result<Model> {
+    for _ in 0..20 {
+        let item = snapshots::Entity::find()
+            .filter(snapshots::snapshots::Column::BuildId.eq(build.id))
+            .filter(snapshots::snapshots::Column::Platform.eq(snapshots::CONFIG_PLATFORM))
+            .one(db)
+            .await?;
+        let approved = matches!(build.review_state.as_str(), "approved" | "auto_approved");
+        let Some(item) = item.filter(|i| !approved && i.review.as_deref() != Some("approved")) else {
+            return Ok(build);
+        };
+        let Some(base_id) = item.meta.get("base_build_id").and_then(serde_json::Value::as_i64) else {
+            return Ok(build);
+        };
+        build = Model::find_by_id(db, base_id).await?;
+    }
+    Ok(build)
 }
 
 #[cfg(test)]

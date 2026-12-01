@@ -1,0 +1,234 @@
+//! Per-snapshot baselines through whole builds: register, process, review, and the next build's comparison.
+//!
+//! These need the S3-compatible blob store (MinIO on the dev box). Where it can't be reached (CI has none), they print
+//! why and pass without running.
+
+use loco_rs::testing::prelude::*;
+use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
+use serial_test::serial;
+use visualci_server::{
+    app::App,
+    blobstore::BlobStore,
+    models::{_entities::users, builds, organizations, projects, snapshots},
+};
+
+/// A solid-colour PNG.
+fn png(rgb: [u8; 3]) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(8, 6, image::Rgb(rgb));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+struct World<'a> {
+    db: &'a sea_orm::DatabaseConnection,
+    store: BlobStore,
+    project: projects::Model,
+}
+
+enum File {
+    Image([u8; 3]),
+    Text(&'static str),
+}
+
+impl World<'_> {
+    /// A finished build of `files`: created, registered, finalized and processed.
+    async fn build(
+        &self,
+        commit: &str,
+        branch: &str,
+        parents: &[&str],
+        env: &str,
+        files: &[(&str, File)],
+    ) -> builds::Model {
+        let mode = if env == "ci" { "ci" } else { "local" };
+        let params: builds::CreateParams = serde_json::from_value(serde_json::json!({
+            "commit": commit, "branch": branch, "parent_commits": parents, "environment": env, "mode": mode,
+        }))
+        .unwrap();
+        let build = builds::Model::create(self.db, &self.project, &params).await.unwrap();
+        let mut list = Vec::new();
+        for (name, file) in files {
+            let (bytes, kind, content_type) = match file {
+                File::Image(rgb) => (png(*rgb), "image", "image/png"),
+                File::Text(t) => (t.as_bytes().to_vec(), "text", "text/plain"),
+            };
+            let sha = self.store.put(bytes.clone(), content_type).await.unwrap();
+            let blob = visualci_server::models::blobs::Model::register(self.db, &sha, bytes.len() as i64, content_type)
+                .await
+                .unwrap();
+            let mut active = blob.into_active_model();
+            active.uploaded_at = Set(Some(chrono::Utc::now().into()));
+            active.update(self.db).await.unwrap();
+            let fingerprint = match file {
+                File::Image(_) => visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap(),
+                File::Text(_) => sha.clone(),
+            };
+            list.push(
+                serde_json::from_value::<snapshots::SnapshotParams>(serde_json::json!({
+                    "name": name, "kind": kind, "fingerprint": fingerprint, "sha256": sha, "size": bytes.len(),
+                    "content_type": content_type,
+                }))
+                .unwrap(),
+            );
+        }
+        build.register_snapshots(self.db, &self.project, "test", &list).await.unwrap();
+        let build = build.finalize_shard(self.db, None).await.unwrap();
+        let id = build.id;
+        assert!(build.process(self.db, &self.store, "test").await.unwrap(), "processed");
+        builds::Model::find_by_id(self.db, id).await.unwrap()
+    }
+
+    async fn states(&self, build: &builds::Model) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = snapshots::Model::for_build(self.db, build.id)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|s| (s.name, s.state))
+            .collect();
+        out.sort();
+        out
+    }
+
+    async fn review(&self, build: builds::Model, action: &str, names: &[&str]) -> builds::Model {
+        let ids: Vec<i64> = snapshots::Model::for_build(self.db, build.id)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|s| names.is_empty() || names.contains(&s.name.as_str()))
+            .map(|s| s.id)
+            .collect();
+        build.review(self.db, None, action, Some(ids)).await.unwrap()
+    }
+}
+
+fn st(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
+async fn world(ctx: &loco_rs::prelude::AppContext) -> Option<World<'_>> {
+    use loco_rs::prelude::*;
+    let store = BlobStore::from_context(ctx).ok()?;
+    if let Err(e) = store.ensure_bucket().await {
+        eprintln!("skipping: no blob store ({e})");
+        return None;
+    }
+    let user = users::ActiveModel {
+        pid: Set(Uuid::new_v4()),
+        email: Set(format!("{}@example.com", Uuid::new_v4())),
+        password: Set(String::new()),
+        api_key: Set(format!("lo-{}", Uuid::new_v4())),
+        name: Set("owner".to_string()),
+        ..Default::default()
+    }
+    .insert(&ctx.db)
+    .await
+    .unwrap();
+    let slug = format!("org-{}", &Uuid::new_v4().to_string()[..8]);
+    let org = organizations::Model::create_with_owner(&ctx.db, &slug, "Org", user.id).await.unwrap();
+    let project = projects::Model::create(&ctx.db, org.id, "web", "Web").await.unwrap();
+    Some(World { db: &ctx.db, store, project })
+}
+
+const RED: [u8; 3] = [255, 0, 0];
+const GREEN: [u8; 3] = [0, 255, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
+const PURPLE: [u8; 3] = [128, 0, 128];
+
+#[tokio::test]
+#[serial]
+async fn a_removed_screenshot_can_come_back() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let a = w.build("A", "main", &[], "ci", &[("x", File::Image(RED)), ("y", File::Image(GREEN))]).await;
+        assert_eq!(a.review_state, "auto_approved");
+        let b = w.build("B", "main", &["A"], "ci", &[("y", File::Image(GREEN))]).await;
+        assert_eq!(w.states(&b).await, st(&[("x", "removed"), ("y", "unchanged")]));
+        let removed =
+            snapshots::Model::for_build(w.db, b.id).await.unwrap().into_iter().find(|s| s.name == "x").unwrap();
+        assert_eq!(removed.environment, "ci", "a screenshot's removal stays in its environment");
+        w.review(b, "approve", &["x"]).await;
+        let c = w.build("C", "main", &["B", "A"], "ci", &[("x", File::Image(RED)), ("y", File::Image(GREEN))]).await;
+        assert_eq!(w.states(&c).await, st(&[("x", "added"), ("y", "unchanged")]));
+        w.review(c, "approve", &["x"]).await;
+        let d =
+            w.build("D", "main", &["C", "B", "A"], "ci", &[("x", File::Image(RED)), ("y", File::Image(GREEN))]).await;
+        assert_eq!(w.states(&d).await, st(&[("x", "unchanged"), ("y", "unchanged")]));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn a_branch_cut_before_main_changes_keeps_its_own_baseline() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        w.build("A", "main", &[], "ci", &[("x", File::Image(RED)), ("t", File::Text("one\n"))]).await;
+        let b = w.build("B", "main", &["A"], "ci", &[("x", File::Image(BLUE)), ("t", File::Text("two\n"))]).await;
+        w.review(b, "approve", &[]).await;
+        // Cut from A, before B: it still has A's red and "one", so nothing changed on it.
+        let f = w.build("F", "feature", &["A"], "ci", &[("x", File::Image(RED)), ("t", File::Text("one\n"))]).await;
+        assert_eq!(w.states(&f).await, st(&[("t", "unchanged"), ("x", "unchanged")]));
+        assert_eq!(f.base_build_id, Some(builds::Model::find_by_number(w.db, w.project.id, 1).await.unwrap().id));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn approvals_stick_per_snapshot_and_rejecting_withdraws_them() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let all = |c: [u8; 3]| {
+            vec![("a", File::Image(c)), ("b", File::Image(c)), ("c", File::Image(c)), ("d", File::Image(c))]
+        };
+        w.build("A", "main", &[], "ci", &all(RED)).await;
+        let b = w.build("B", "main", &["A"], "ci", &all(BLUE)).await;
+        let b = w.review(b, "approve", &["a", "b", "c"]).await;
+        assert_eq!(b.review_state, "pending");
+        let c = w.build("C", "main", &["B", "A"], "ci", &all(BLUE)).await;
+        assert_eq!(
+            w.states(&c).await,
+            st(&[("a", "unchanged"), ("b", "unchanged"), ("c", "unchanged"), ("d", "changed")])
+        );
+        // Rejecting b after approving it: the next build shows b's change again.
+        let b = builds::Model::find_by_id(w.db, b.id).await.unwrap();
+        w.review(b, "reject", &["b"]).await;
+        let d = w.build("D", "main", &["B", "A"], "ci", &all(BLUE)).await;
+        assert_eq!(
+            w.states(&d).await,
+            st(&[("a", "unchanged"), ("b", "changed"), ("c", "unchanged"), ("d", "changed")])
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn local_approvals_count_on_their_own_branch_only() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        w.build("A", "main", &[], "ci", &[("t", File::Text("one\n")), ("s", File::Image(RED))]).await;
+        // A laptop on `feature` changes the text and the screenshot, and approves both.
+        let l = w
+            .build("L", "feature", &["A"], "local-linux", &[("t", File::Text("two\n")), ("s", File::Image(PURPLE))])
+            .await;
+        assert_eq!(l.review_state, "pending", "a local run's changes wait for review");
+        w.review(l, "approve", &[]).await;
+        // CI on `feature` picks up the text through the branch; CI's own screenshot set is untouched.
+        let f =
+            w.build("F", "feature", &["L", "A"], "ci", &[("t", File::Text("two\n")), ("s", File::Image(RED))]).await;
+        assert_eq!(w.states(&f).await, st(&[("s", "unchanged"), ("t", "unchanged")]));
+        // Another branch whose history includes the laptop's commit doesn't.
+        let g = w.build("G", "other", &["L", "A"], "ci", &[("t", File::Text("two\n")), ("s", File::Image(RED))]).await;
+        assert_eq!(w.states(&g).await, st(&[("s", "unchanged"), ("t", "changed")]));
+        // The laptop's next run matches its own approval; CI's red still passes there as an exact match.
+        let l2 = w
+            .build("L2", "feature", &["L", "A"], "local-linux", &[("t", File::Text("two\n")), ("s", File::Image(RED))])
+            .await;
+        assert_eq!(w.states(&l2).await, st(&[("s", "unchanged"), ("t", "unchanged")]));
+        let s = snapshots::Model::for_build(w.db, l2.id).await.unwrap().into_iter().find(|s| s.name == "s").unwrap();
+        assert_eq!(s.matched_environment.as_deref(), Some("ci"));
+    })
+    .await;
+}

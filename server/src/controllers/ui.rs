@@ -261,6 +261,8 @@ struct SnapshotRow {
     environment: String,
     /// Set when it passed by exactly matching another environment's approved image ("matched local-mac").
     matched_environment: Option<String>,
+    /// Set when its baseline came from a local approval: "approved locally by nathan on macbook (local-mac)".
+    baseline_note: Option<String>,
     /// Text snapshots: `text`, `json` or `html`.
     format: Option<String>,
     /// Text snapshots: lines added and removed by the change.
@@ -290,7 +292,10 @@ async fn show_build(
         None => None,
     };
     let mut rows = Vec::new();
-    for s in snapshots::Model::for_build(&ctx.db, build.id).await? {
+    let list = snapshots::Model::for_build(&ctx.db, build.id).await?;
+    let ids: Vec<i64> = list.iter().filter_map(|s| s.baseline_id).collect();
+    let notes = crate::models::baselines::local_notes(&ctx.db, &ids).await?;
+    for s in list {
         let pages = snapshot_pages::Entity::find()
             .filter(snapshot_pages::Column::SnapshotId.eq(s.id))
             .order_by_asc(snapshot_pages::Column::Position)
@@ -323,6 +328,7 @@ async fn show_build(
             platform: s.platform,
             kind: s.kind,
             environment: s.environment,
+            baseline_note: s.baseline_id.and_then(|id| notes.get(&id).cloned()),
             matched_environment: s.matched_environment,
             state: s.state,
             review: s.review,

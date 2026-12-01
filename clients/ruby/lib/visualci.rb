@@ -177,13 +177,15 @@ module VisualCI
 
     # Upload the queued snapshots to the build and return them.
     def upload_queued
-      snapshots = mutex.synchronize { queue.dup.tap { queue.clear } }
+      snapshots = mutex.synchronize { queue.dup }
       return [] if snapshots.empty?
 
       manifest = Tempfile.new(['visualci-manifest', '.json'])
       manifest.write(JSON.generate(snapshots.map { |s| s.to_h.compact }))
       manifest.close
       run!(cli, 'upload', '--manifest', manifest.path, '--build', build_id)
+      # Only what was uploaded leaves the queue, so a failed upload is tried again at exit.
+      mutex.synchronize { queue.shift(snapshots.size) }
       @uploaded = true
       snapshots
     ensure

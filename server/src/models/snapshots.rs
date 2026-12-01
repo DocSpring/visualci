@@ -164,6 +164,9 @@ impl Model {
             meta: Set(if params.meta.is_null() { serde_json::json!({}) } else { params.meta.clone() }),
             ignore_rules: Set(serde_json::to_value(params.ignore.clone().unwrap_or_default()).unwrap_or_default()),
             environment: Set(super::baselines::environment_for(&params.kind, &build.environment)),
+            state: Set("pending".to_string()),
+            matched_environment: Set(None),
+            baseline_id: Set(None),
             ..Default::default()
         })
         .on_conflict(
@@ -180,6 +183,9 @@ impl Model {
                     snapshots::Column::Meta,
                     snapshots::Column::IgnoreRules,
                     snapshots::Column::Environment,
+                    snapshots::Column::State,
+                    snapshots::Column::MatchedEnvironment,
+                    snapshots::Column::BaselineId,
                 ])
                 .to_owned(),
         )
@@ -335,7 +341,8 @@ impl Model {
         };
         let mut snapshot = self;
         // "matched local-mac": it passed on another environment's approved image, not its own baseline.
-        if !changed && snapshot.matched_environment != matched_environment {
+        let matched_environment = if changed { None } else { matched_environment };
+        if snapshot.matched_environment != matched_environment {
             let mut active = snapshot.into_active_model();
             active.matched_environment = Set(matched_environment);
             snapshot = active.update(db).await?;
@@ -365,14 +372,17 @@ impl Model {
             let approved = db
                 .query_one_raw(Statement::from_sql_and_values(
                     DbBackend::Postgres,
-                    "SELECT 1 AS found FROM baselines bl JOIN snapshots s ON s.id = bl.snapshot_id \
-                     WHERE bl.project_id = $1 AND bl.name = $2 AND bl.platform = $3 AND s.source_fingerprint = $4 \
-                     LIMIT 1",
+                    format!(
+                        "SELECT 1 AS found FROM baselines bl JOIN snapshots s ON s.id = bl.snapshot_id \
+                         WHERE bl.project_id = $1 AND bl.name = $2 AND bl.platform = $3 AND s.source_fingerprint = $4 \
+                           AND {CURRENT_ROW} LIMIT 1"
+                    ),
                     [
                         project.id.into(),
                         self.name.clone().into(),
                         self.platform.clone().into(),
                         self.source_fingerprint.clone().into(),
+                        self.build_id.into(),
                     ],
                 ))
                 .await?;
@@ -395,7 +405,7 @@ impl Model {
         if is_variant {
             return Ok(("variant", None, None));
         }
-        if let Some(env) = approved_before(db, project.id, &self.name, &self.platform, &head.image).await? {
+        if let Some(env) = approved_before(db, project.id, self, &head.image).await? {
             let other = (env != self.environment).then_some(env);
             return Ok(("variant", None, other));
         }
@@ -438,6 +448,7 @@ impl Model {
     pub async fn record_config_change(
         db: &DatabaseConnection,
         build_id: i64,
+        base_build_id: i64,
         base_id: Option<i64>,
         base: &serde_json::Value,
         head: &serde_json::Value,
@@ -461,7 +472,7 @@ impl Model {
             kind: Set("text".to_string()),
             format: Set(Some("json".to_string())),
             source_fingerprint: Set(visualci_core::sha256_hex(head_text.as_bytes())),
-            meta: Set(serde_json::json!({ "config": true })),
+            meta: Set(serde_json::json!({ "config": true, "base_build_id": base_build_id })),
             state: Set("changed".to_string()),
             base_snapshot_id: Set(base_id),
             ..Default::default()
@@ -484,23 +495,42 @@ impl Model {
     }
 }
 
-/// The environment of a baseline, in any environment, branch or commit of the project, with exactly this image for
-/// this snapshot. Covers squash merges (the base branch's next build sees the image the pull request's reviewer
-/// approved) and other environments (a Linux agent whose screenshot matches the approved Mac one passes).
+/// Conditions on a baseline row `bl` for exact-match passes: the same suite as the snapshot's build ($5), a CI
+/// approval or one from the build's own branch (local approvals count on their own branch only), and not superseded
+/// by a later approval of the same snapshot on the same branch and environment. (Rejected approvals are deleted.)
+const CURRENT_ROW: &str = "bl.build_name = (SELECT name FROM builds WHERE id = $5) \
+     AND (bl.mode = 'ci' OR bl.branch = (SELECT branch FROM builds WHERE id = $5)) \
+     AND NOT EXISTS (SELECT 1 FROM baselines b2 WHERE b2.project_id = bl.project_id \
+       AND b2.build_name = bl.build_name AND b2.name = bl.name AND b2.platform = bl.platform \
+       AND b2.environment = bl.environment AND b2.branch = bl.branch AND b2.id > bl.id)";
+
+/// The environment of a current baseline, in any environment, branch or commit of the suite, with exactly this image
+/// for this snapshot: its own environment's first, then CI's. Covers squash merges (the base branch's next build sees
+/// the image the pull request's reviewer approved) and other environments (a Linux agent whose screenshot matches
+/// the approved Mac one passes).
 async fn approved_before(
     db: &DatabaseConnection,
     project_id: i64,
-    name: &str,
-    platform: &str,
+    snapshot: &Model,
     image: &str,
 ) -> Result<Option<String>> {
     let row = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT s.environment FROM baselines bl \
-             JOIN snapshots s ON s.id = bl.snapshot_id JOIN snapshot_pages p ON p.snapshot_id = s.id \
-             WHERE bl.project_id = $1 AND bl.name = $2 AND bl.platform = $3 AND p.head_image = $4 LIMIT 1",
-            [project_id.into(), name.into(), platform.into(), image.into()],
+            format!(
+                "SELECT s.environment FROM baselines bl \
+                 JOIN snapshots s ON s.id = bl.snapshot_id JOIN snapshot_pages p ON p.snapshot_id = s.id \
+                 WHERE bl.project_id = $1 AND bl.name = $2 AND bl.platform = $3 AND p.head_image = $4 AND {CURRENT_ROW} \
+                 ORDER BY (s.environment = $6) DESC, (s.environment = 'ci') DESC, bl.id DESC LIMIT 1"
+            ),
+            [
+                project_id.into(),
+                snapshot.name.clone().into(),
+                snapshot.platform.clone().into(),
+                image.into(),
+                snapshot.build_id.into(),
+                snapshot.environment.clone().into(),
+            ],
         ))
         .await?;
     Ok(match row {

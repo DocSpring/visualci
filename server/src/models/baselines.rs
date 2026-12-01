@@ -1,13 +1,19 @@
 //! Per-snapshot baselines.
 //!
-//! Every approved change is a row: the snapshot (or its removal), with the build, commit, branch and environment it
-//! came from and who approved it. A build finds each snapshot's baseline separately, so approving three of four
-//! changes keeps those three approved in the next build.
+//! A build compares each snapshot with its own baseline, worked out in two layers:
 //!
-//! Lookup, for each snapshot name and platform: the snapshot's own environment first, then the environments it falls
-//! back to; in each, the nearest ancestor commit's row, else the branch's latest, else the default branch's latest.
-//! Documents and text are the same everywhere and keep one shared set (environment `""`); screenshots, made on the
-//! client, keep a set per environment.
+//! 1. **The anchor**: the nearest ancestor commit's completed CI build of the same suite (else the default branch's
+//!    latest approved one). Every build records every snapshot, so the anchor knows each one's approved state at that
+//!    commit: an approved change is its new version, an unapproved change is the version it was compared with, an
+//!    unchanged snapshot is itself.
+//! 2. **Approvals since**: every approved change is a row here (the snapshot, or its removal) with the build, commit,
+//!    branch, environment and mode it came from. Rows newer than the anchor are laid on top: CI approvals on the
+//!    build's ancestry, and any approval on the build's own branch. So approving three of four changes keeps those
+//!    three in the next build, and a local approval counts on its own branch only, never through ancestry.
+//!
+//! Documents and text are the same everywhere and keep one shared set (environment `""`). Screenshots keep a set per
+//! environment: CI's comes from the anchor and CI approvals; a laptop's (`local-mac`, `local-linux`) from its own
+//! approvals on the branch (or CI approvals on the default branch), falling back to the closest environment's.
 
 use std::collections::HashMap;
 
@@ -48,15 +54,102 @@ pub fn search_order(environment: &str) -> Vec<String> {
     std::iter::once(environment).chain(rest.iter().copied()).map(str::to_string).collect()
 }
 
-/// A resolved baseline: the row, and the snapshot it points to (`None` when the snapshot's removal was approved).
+/// A snapshot's baseline: the snapshot to compare with, and the approval row it came from (`None` when it came from
+/// the anchor build).
 #[derive(Clone, Debug)]
 pub struct Resolved {
-    pub row: Model,
-    pub snapshot: Option<snapshots::Model>,
+    pub row: Option<Model>,
+    pub snapshot: snapshots::Model,
 }
 
-/// Find the baseline of every snapshot the build could compare against, keyed by (name, platform). Snapshots whose
-/// removal was approved are left out.
+/// The anchor build: the nearest ancestor commit's completed CI build of this suite, else the default branch's
+/// latest approved CI build.
+///
+/// # Errors
+/// On a database error.
+pub async fn anchor(
+    db: &impl ConnectionTrait,
+    build: &builds::Model,
+    project: &projects::Model,
+) -> ModelResult<Option<builds::Model>> {
+    use builds::builds::Column as B;
+    let completed = || {
+        builds::Entity::find()
+            .filter(B::ProjectId.eq(build.project_id))
+            .filter(B::Name.eq(&build.name))
+            .filter(B::Mode.eq("ci"))
+            .filter(B::State.eq("completed"))
+            .filter(B::Id.ne(build.id))
+    };
+    let commits = ancestry(build);
+    let candidates = completed().filter(B::CommitSha.is_in(commits.clone())).order_by_desc(B::Id).all(db).await?;
+    if let Some(best) = commits.iter().find_map(|c| candidates.iter().find(|b| &b.commit_sha == c)) {
+        return Ok(Some(best.clone()));
+    }
+    Ok(completed()
+        .filter(B::Branch.eq(&project.default_branch))
+        .filter(B::ReviewState.is_in(["approved", "auto_approved"]))
+        .filter(B::Id.lt(build.id))
+        .order_by_desc(B::Id)
+        .one(db)
+        .await?)
+}
+
+fn ancestry(build: &builds::Model) -> Vec<String> {
+    let mut commits = vec![build.commit_sha.clone()];
+    commits.extend(build.parent_commits.iter().cloned());
+    commits
+}
+
+/// Each snapshot's approved state in the anchor build, keyed by (name, platform). Left out when it was removed (or
+/// added and not approved).
+async fn effective(
+    db: &impl ConnectionTrait,
+    anchor: &builds::Model,
+) -> ModelResult<HashMap<(String, String), snapshots::Model>> {
+    use snapshots::snapshots::Column as S;
+    let all_approved = matches!(anchor.review_state.as_str(), "approved" | "auto_approved");
+    let list = snapshots::Entity::find()
+        .filter(S::BuildId.eq(anchor.id))
+        .filter(S::Platform.ne(snapshots::CONFIG_PLATFORM))
+        .all(db)
+        .await?;
+    let approved = |s: &snapshots::Model| all_approved || s.review.as_deref() == Some("approved");
+    // Unapproved changes (and failures) stand for the version they were compared with.
+    let stands_for_base = |s: &snapshots::Model| {
+        (matches!(s.state.as_str(), "changed" | "removed") && !approved(s)) || s.state == "failed"
+    };
+    let base_ids: Vec<i64> = list.iter().filter(|s| stands_for_base(s)).filter_map(|s| s.base_snapshot_id).collect();
+    let bases = load(db, &base_ids).await?;
+    let mut out = HashMap::new();
+    for s in list {
+        let key = (s.name.clone(), s.platform.clone());
+        let pick = if stands_for_base(&s) {
+            s.base_snapshot_id.and_then(|id| bases.get(&id).cloned())
+        } else if (s.state == "removed" && approved(&s)) || (s.state == "added" && !approved(&s)) {
+            None
+        } else {
+            Some(s)
+        };
+        if let Some(p) = pick {
+            out.insert(key, p);
+        }
+    }
+    Ok(out)
+}
+
+async fn load(db: &impl ConnectionTrait, ids: &[i64]) -> ModelResult<HashMap<i64, snapshots::Model>> {
+    let mut out = HashMap::new();
+    for chunk in ids.chunks(1000) {
+        let found =
+            snapshots::Entity::find().filter(snapshots::snapshots::Column::Id.is_in(chunk.to_vec())).all(db).await?;
+        out.extend(found.into_iter().map(|s| (s.id, s)));
+    }
+    Ok(out)
+}
+
+/// Find the baseline of every snapshot the build could compare against, keyed by (name, platform), and the anchor
+/// build. Snapshots whose removal was approved are left out.
 ///
 /// # Errors
 /// On a database error.
@@ -64,80 +157,134 @@ pub async fn resolve(
     db: &impl ConnectionTrait,
     build: &builds::Model,
     project: &projects::Model,
-) -> ModelResult<HashMap<(String, String), Resolved>> {
-    let mut commits = vec![build.commit_sha.clone()];
-    commits.extend(build.parent_commits.iter().cloned());
-    let by_commit = Entity::find()
-        .filter(baselines::Column::ProjectId.eq(build.project_id))
-        .filter(baselines::Column::BuildName.eq(&build.name))
-        .filter(baselines::Column::BuildId.ne(build.id))
-        .filter(baselines::Column::CommitSha.is_in(commits.clone()))
-        .all(db)
-        .await?;
-    // The latest row per snapshot, environment and branch, on this branch and the default branch.
-    let branches = vec![build.branch.clone(), project.default_branch.clone()];
-    let by_branch = Entity::find()
+) -> ModelResult<(HashMap<(String, String), Resolved>, Option<builds::Model>)> {
+    let anchor = anchor(db, build, project).await?;
+    let from_anchor = match &anchor {
+        Some(a) => effective(db, a).await?,
+        None => HashMap::new(),
+    };
+    let after = anchor.as_ref().map_or(0, |a| a.id);
+
+    // Approvals newer than the anchor: CI ones on the ancestry, and any on this branch. For local environments also
+    // older ones, since the anchor (a CI build) doesn't carry their screenshots. Local approvals apply only to their
+    // own branch; on the default branch only CI approvals count for other branches.
+    let rows = Entity::find()
         .from_raw_sql(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT DISTINCT ON (name, platform, environment, branch) * FROM baselines \
-         WHERE project_id = $1 AND build_name = $2 AND build_id <> $3 AND branch = ANY($4) \
-         ORDER BY name, platform, environment, branch, id DESC",
-            [build.project_id.into(), build.name.clone().into(), build.id.into(), branches.into()],
+            "SELECT * FROM baselines WHERE project_id = $1 AND build_name = $2 AND build_id <> $3 AND ( \
+               (build_id > $4 AND ((mode = 'ci' AND commit_sha = ANY($5)) OR branch = $6)) \
+               OR (environment NOT IN ('', 'ci') AND (branch = $6 OR (branch = $7 AND mode = 'ci'))) \
+             ) ORDER BY id",
+            [
+                build.project_id.into(),
+                build.name.clone().into(),
+                build.id.into(),
+                after.into(),
+                ancestry(build).into(),
+                build.branch.clone().into(),
+                project.default_branch.clone().into(),
+            ],
         ))
         .all(db)
         .await?;
 
-    let rank: HashMap<&str, usize> = commits.iter().enumerate().map(|(i, c)| (c.as_str(), i)).rev().collect();
-    let mut names: HashMap<(String, String), Vec<&Model>> = HashMap::new();
-    for row in by_commit.iter().chain(&by_branch) {
-        names.entry((row.name.clone(), row.platform.clone())).or_default().push(row);
+    // The latest row per (name, platform, environment); rows newer than the anchor or on this branch win over older
+    // default-branch ones.
+    let mut latest: HashMap<(String, String, String), Model> = HashMap::new();
+    let rank = |r: &Model| (r.build_id > after || r.branch == build.branch, r.id);
+    for row in rows {
+        let key = (row.name.clone(), row.platform.clone(), row.environment.clone());
+        if latest.get(&key).is_none_or(|existing| rank(existing) < rank(&row)) {
+            latest.insert(key, row);
+        }
     }
 
-    let mut chosen: HashMap<(String, String), Model> = HashMap::new();
-    for (key, rows) in names {
-        // Documents and text have rows in the shared set; screenshots in their environments.
-        let order = if rows.iter().any(|r| r.environment == SHARED) {
-            search_order(SHARED)
-        } else {
-            search_order(&build.environment)
-        };
+    let mut names: Vec<(String, String)> = from_anchor.keys().cloned().collect();
+    names.extend(latest.keys().map(|(n, p, _)| (n.clone(), p.clone())));
+    names.sort();
+    names.dedup();
+
+    let mut chosen: HashMap<(String, String), (Option<Model>, Option<i64>)> = HashMap::new();
+    for key in names {
+        let anchor_snapshot = from_anchor.get(&key);
+        let shared = anchor_snapshot.map_or_else(
+            || latest.keys().any(|(n, p, e)| (n, p) == (&key.0, &key.1) && e == SHARED),
+            |s| s.environment == SHARED,
+        );
+        let order = if shared { search_order(SHARED) } else { search_order(&build.environment) };
         let pick = order.iter().find_map(|env| {
-            let in_env: Vec<&&Model> = rows.iter().filter(|r| &r.environment == env).collect();
-            let nearest = in_env
-                .iter()
-                .filter_map(|r| rank.get(r.commit_sha.as_str()).map(|i| (*i, r)))
-                .min_by_key(|(i, r)| (*i, std::cmp::Reverse(r.id)))
-                .map(|(_, r)| (**r).clone());
-            let latest_on =
-                |branch: &str| in_env.iter().filter(|r| r.branch == branch).max_by_key(|r| r.id).map(|r| (**r).clone());
-            nearest.or_else(|| latest_on(&build.branch)).or_else(|| latest_on(&project.default_branch))
+            let row = latest.get(&(key.0.clone(), key.1.clone(), env.clone()));
+            if env == SHARED || env == "ci" {
+                // CI's set and the shared set: a newer approval, else the anchor's snapshot.
+                match row {
+                    Some(r) => Some((Some(r.clone()), r.snapshot_id)),
+                    None => anchor_snapshot.filter(|s| &s.environment == env).map(|s| (None, Some(s.id))),
+                }
+            } else {
+                row.map(|r| (Some(r.clone()), r.snapshot_id))
+            }
         });
-        if let Some(row) = pick {
-            chosen.insert(key, row);
+        if let Some(p) = pick {
+            chosen.insert(key, p);
         }
     }
 
-    let ids: Vec<i64> = chosen.values().filter_map(|r| r.snapshot_id).collect();
-    let mut snapshots: HashMap<i64, snapshots::Model> = HashMap::new();
-    for chunk in ids.chunks(1000) {
-        for s in
-            snapshots::Entity::find().filter(snapshots::snapshots::Column::Id.is_in(chunk.to_vec())).all(db).await?
-        {
-            snapshots.insert(s.id, s);
-        }
-    }
-    Ok(chosen
+    let ids: Vec<i64> = chosen.values().filter_map(|(_, id)| *id).collect();
+    let mut snapshots = load(db, &ids).await?;
+    let resolved = chosen
         .into_iter()
-        .filter_map(|(key, row)| {
-            let snapshot = row.snapshot_id.and_then(|id| snapshots.remove(&id));
+        .filter_map(|(key, (row, id))| {
             // A removal ends the lookup: the snapshot isn't expected any more.
-            snapshot.is_some().then_some((key, Resolved { row, snapshot }))
+            let snapshot = id.and_then(|id| snapshots.remove(&id))?;
+            Some((key, Resolved { row, snapshot }))
         })
-        .collect())
+        .collect();
+    Ok((resolved, anchor))
+}
+
+/// For baseline rows that came from local approvals: "approved locally by nathan on macbook (local-mac)", by row id.
+///
+/// # Errors
+/// On a database error.
+pub async fn local_notes(db: &impl ConnectionTrait, ids: &[i64]) -> ModelResult<HashMap<i64, String>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT bl.id, b.environment, b.environment_info->>'user' AS who, b.environment_info->>'machine' AS machine \
+             FROM baselines bl JOIN builds b ON b.id = bl.build_id WHERE bl.id = ANY($1) AND bl.mode = 'local'",
+            [ids.to_vec().into()],
+        ))
+        .await?;
+    let mut out = HashMap::new();
+    for r in rows {
+        let id: i64 = r.try_get("", "id")?;
+        let env: String = r.try_get("", "environment")?;
+        let who: Option<String> = r.try_get("", "who").ok().flatten();
+        let machine: Option<String> = r.try_get("", "machine").ok().flatten();
+        let mut note = "approved locally".to_string();
+        if let Some(w) = who {
+            note.push_str(&format!(" by {w}"));
+        }
+        if let Some(m) = machine {
+            note.push_str(&format!(" on {m}"));
+        }
+        note.push_str(&format!(" ({env})"));
+        out.insert(id, note);
+    }
+    Ok(out)
+}
+
+/// Whether a build's working tree had uncommitted changes (local builds only).
+fn dirty(build: &builds::Model) -> bool {
+    build.mode == "local" && build.environment_info.get("dirty").and_then(serde_json::Value::as_bool) == Some(true)
 }
 
 /// Record approved snapshots as baselines: changed and added ones as themselves, removed ones as their removal.
-/// Unchanged snapshots already match a baseline and aren't recorded again.
+/// Unchanged snapshots already match a baseline and aren't recorded again. Returns how many were left out: a local
+/// build with uncommitted changes can only approve its own environment's screenshots, never the shared set or CI's.
 ///
 /// # Errors
 /// On a database error.
@@ -147,10 +294,16 @@ pub async fn record(
     approved: &[&snapshots::Model],
     approved_by: Option<i64>,
     approval: &str,
-) -> ModelResult<()> {
-    let rows: Vec<ActiveModel> = approved
+) -> ModelResult<usize> {
+    let changes: Vec<&snapshots::Model> = approved
         .iter()
+        .copied()
         .filter(|s| matches!(s.state.as_str(), "changed" | "added" | "removed") && !s.is_config_item())
+        .collect();
+    let allowed = |s: &snapshots::Model| !dirty(build) || (s.environment != SHARED && s.environment != "ci");
+    let rows: Vec<ActiveModel> = changes
+        .iter()
+        .filter(|s| allowed(s))
         .map(|s| ActiveModel {
             project_id: Set(build.project_id),
             build_name: Set(build.name.clone()),
@@ -163,11 +316,33 @@ pub async fn record(
             snapshot_id: Set((s.state != "removed").then_some(s.id)),
             approved_by: Set(approved_by),
             approval: Set(approval.to_string()),
+            mode: Set(build.mode.clone()),
             ..Default::default()
         })
         .collect();
+    let skipped = changes.len() - rows.len();
     for chunk in rows.chunks(1000) {
         Entity::insert_many(chunk.to_vec()).exec_without_returning(db).await?;
+    }
+    Ok(skipped)
+}
+
+/// Withdraw the baselines a build's approval of these snapshots made: they were rejected after all.
+///
+/// # Errors
+/// On a database error.
+pub async fn withdraw(
+    db: &impl ConnectionTrait,
+    build: &builds::Model,
+    rejected: &[&snapshots::Model],
+) -> ModelResult<()> {
+    for s in rejected {
+        Entity::delete_many()
+            .filter(baselines::Column::BuildId.eq(build.id))
+            .filter(baselines::Column::Name.eq(&s.name))
+            .filter(baselines::Column::Platform.eq(&s.platform))
+            .exec(db)
+            .await?;
     }
     Ok(())
 }

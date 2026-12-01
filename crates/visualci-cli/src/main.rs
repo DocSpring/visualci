@@ -337,6 +337,7 @@ fn run() -> Result<()> {
             }
             if results.len() < wanted.len() {
                 eprintln!("visualci: {} of the names aren't in the build", wanted.len() - results.len());
+                std::process::exit(2);
             }
             let pending = results.iter().any(|r| r["state"] == "pending");
             std::process::exit(if failed {
@@ -385,6 +386,9 @@ fn run() -> Result<()> {
 fn create_build(client: &Client, options: &BuildOptions) -> Result<client::Build> {
     let mut params = client::git_context();
     let in_ci = client::running_in_ci();
+    if options.mode.is_none() && !in_ci {
+        eprintln!("visualci: local build (no CI detected; set VISUALCI_ENVIRONMENT=ci in CI)");
+    }
     params["mode"] = json!(options.mode.clone().unwrap_or_else(|| (if in_ci { "ci" } else { "local" }).into()));
     params["name"] = json!(options.name);
     params["shard_total"] = json!(options.shards);

@@ -133,8 +133,28 @@ pub fn environment(env: &dyn Fn(&str) -> Option<String>, provider: Option<&str>,
 
 /// Whether this runs in CI: a detected provider, or `CI` set to anything but `false` or `0`.
 pub fn in_ci(env: &dyn Fn(&str) -> Option<String>, provider: Option<&str>) -> bool {
-    provider.is_some()
-        || env("CI").map(|v| v.trim().to_string()).is_some_and(|v| !v.is_empty() && v != "false" && v != "0")
+    // Variables CI systems set, beyond the providers `detect` reads.
+    const MARKERS: &[&str] = &[
+        "TF_BUILD",
+        "CODEBUILD_BUILD_ID",
+        "TEAMCITY_VERSION",
+        "JENKINS_URL",
+        "DRONE",
+        "BITBUCKET_BUILD_NUMBER",
+        "BUILDKITE",
+        "GITLAB_CI",
+        "CIRCLECI",
+        "GITHUB_ACTIONS",
+        "TRAVIS",
+        "SEMAPHORE",
+        "APPVEYOR",
+        "WOODPECKER",
+        "HARNESS_BUILD_ID",
+        "BUDDY",
+        "CF_BUILD_ID",
+    ];
+    let set = |k: &str| env(k).map(|v| v.trim().to_string()).is_some_and(|v| !v.is_empty() && v != "false" && v != "0");
+    provider.is_some() || set("CI") || MARKERS.iter().any(|k| set(k))
 }
 
 /// The CI job's page, for the build's details.

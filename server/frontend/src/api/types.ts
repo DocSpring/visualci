@@ -133,6 +133,8 @@ export type SnapshotRow = {
   environment?: string
   /** Set when it passed by exactly matching another environment's approved image. */
   matched_environment?: string | null
+  /** Set when its baseline came from a local approval: "approved locally by nathan on macbook (local-mac)". */
+  baseline_note?: string | null
   format: TextFormat | null
   lines_added: number | null
   lines_removed: number | null
