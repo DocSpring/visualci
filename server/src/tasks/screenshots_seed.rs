@@ -269,6 +269,9 @@ impl Seeder<'_> {
             shard_total: 1,
             subset: false,
             nonce: None,
+            config: None,
+            environment: Some("ci".to_string()),
+            environment_info: None,
         };
         let build = builds::Model::create(self.db, project, &params).await?;
         let mut snapshots = Vec::new();
@@ -300,6 +303,7 @@ impl Seeder<'_> {
                 engine: None,
                 format: None,
                 meta: serde_json::json!({}),
+                ignore: None,
             }
         };
         Ok(match item {
@@ -337,7 +341,7 @@ impl Seeder<'_> {
                 let source: String = rendered.iter().map(|p| p.fingerprint.as_str()).collect();
                 let fingerprint = visualci_core::sha256_hex(source.as_bytes());
                 let blob = blobs::Model::store(self.db, self.store, source.into_bytes(), "application/pdf").await?;
-                let renderer_key = project.renderer_key(None, self.renderer_version);
+                let renderer_key = projects::renderer_key(&project.renderer, project.dpi, self.renderer_version);
                 let render = renders::Model::find_or_queue(self.db, &fingerprint, &renderer_key, &blob.sha256).await?;
                 if render.state != "done" {
                     render.into_active_model().complete(self.db, &rendered).await?;

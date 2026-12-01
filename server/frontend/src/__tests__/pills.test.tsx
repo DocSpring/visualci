@@ -4,7 +4,7 @@ import type { BuildSummary, ReviewState, SnapshotState, Stats } from '../api/typ
 import { renderStatic } from './render'
 
 const stats = (s: Partial<Stats>): Stats => ({
-  total: 0, unchanged: 0, changed: 0, added: 0, removed: 0, ignored: 0, failed: 0, pending: 0, ...s,
+  total: 0, unchanged: 0, changed: 0, added: 0, removed: 0, ignored: 0, failed: 0, pending: 0, config: 0, ...s,
 })
 
 const build = (b: Partial<BuildSummary>): BuildSummary => ({
@@ -14,6 +14,7 @@ const build = (b: Partial<BuildSummary>): BuildSummary => ({
   commit_sha: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
   pr_number: null,
   mode: 'ci',
+  environment: 'ci',
   state: 'completed',
   review_state: 'none',
   conclusion: 'unchanged',
