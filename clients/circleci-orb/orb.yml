@@ -1,0 +1,225 @@
+version: 2.1
+
+description: >
+  Send visual and snapshot tests to VisualCI (https://visualci.com): install the CLI, add files to a build, and finish
+  it. A change waits for review on VisualCI instead of failing CI. Every container of a workflow joins the same build
+  through its nonce, so parallel and split jobs need nothing extra.
+
+display:
+  home_url: https://visualci.com/docs/ci/circleci/
+  source_url: https://github.com/DocSpring/visualci/tree/main/clients/circleci-orb
+
+commands:
+  install:
+    description: Install the visualci CLI (a pinned release) on the PATH.
+    parameters:
+      version:
+        type: string
+        default: "0.2.1"
+        description: The CLI release to install, such as 0.2.1. Pin it, so a new release never changes a build.
+      install-dir:
+        type: string
+        default: $HOME/.local/bin
+    steps:
+      - run:
+          name: Install VisualCI
+          command: |
+            if command -v visualci >/dev/null 2>&1 && visualci --version | grep -q " << parameters.version >>$"; then
+              exit 0
+            fi
+            dir=<< parameters.install-dir >>
+            mkdir -p "$dir"
+            curl -fsSL --retry 3 https://visualci.com/install.sh | VISUALCI_VERSION=<< parameters.version >> VISUALCI_INSTALL_DIR="$dir" sh
+            echo "export PATH=\"$dir:\$PATH\"" >> "$BASH_ENV"
+
+  upload:
+    description: >
+      Add files to the workflow's build of a suite: paths (PDFs, screenshots, text, JSON, HTML), test frameworks'
+      snapshot files with `from`, or a manifest a test helper wrote. With no paths and no manifest, it sends the
+      `uploads` in visualci.yml. Skipped when VISUALCI_TOKEN isn't set (forks).
+    parameters:
+      name:
+        type: string
+        default: default
+        description: The build's name, one per suite (each gets its own GitHub check).
+      paths:
+        type: string
+        default: ""
+        description: Files or directories, space-separated.
+      from:
+        type: string
+        default: ""
+        description: jest, vitest, insta, syrupy, rspec or auto, to send snapshot files one test at a time.
+      manifest:
+        type: string
+        default: ""
+      platform:
+        type: string
+        default: ""
+        description: A platform tag for screenshots, such as chromium-linux.
+      subset:
+        type: boolean
+        default: false
+        description: The workflow may skip some of the suite's jobs; VisualCI carries their snapshots forward.
+      allow-empty:
+        type: boolean
+        default: false
+      fail-on-error:
+        type: boolean
+        default: false
+        description: Fail the step when VisualCI can't be reached. By default it only reports.
+      version:
+        type: string
+        default: "0.2.1"
+    steps:
+      - install:
+          version: << parameters.version >>
+      - run:
+          name: Send << parameters.name >> snapshots to VisualCI
+          command: |
+            if [ -z "${VISUALCI_TOKEN:-}" ]; then echo "VISUALCI_TOKEN isn't set: skipping VisualCI"; exit 0; fi
+            set -o pipefail
+            args=()
+            <<# parameters.subset >>args+=(--subset)<</ parameters.subset >>
+            upload=()
+            [ -n "<< parameters.from >>" ] && upload+=(--from "<< parameters.from >>")
+            [ -n "<< parameters.manifest >>" ] && upload+=(--manifest "<< parameters.manifest >>")
+            [ -n "<< parameters.platform >>" ] && upload+=(--platform "<< parameters.platform >>")
+            <<# parameters.allow-empty >>upload+=(--allow-empty)<</ parameters.allow-empty >>
+            if id=$(visualci build create --name "<< parameters.name >>" --nonce "$CIRCLE_WORKFLOW_ID-<< parameters.name >>" "${args[@]}") &&
+              visualci upload --build "$id" "${upload[@]}" << parameters.paths >>; then
+              exit 0
+            fi
+            echo "VisualCI upload failed."
+            <<# parameters.fail-on-error >>exit 1<</ parameters.fail-on-error >>
+
+  finalize:
+    description: >
+      Finish the workflow's build of a suite, once every job that uploads to it is done (VisualCI then compares it).
+      Run it in a job that requires them, or after the upload in a single job.
+    parameters:
+      name:
+        type: string
+        default: default
+      subset:
+        type: boolean
+        default: false
+      allow-empty:
+        type: boolean
+        default: false
+        description: The build may have no snapshots on purpose. Without it, a build that was sent none fails.
+      wait:
+        type: boolean
+        default: false
+        description: Wait for the result, and fail the step when the project's CI mode says CI should fail.
+      fail-on-error:
+        type: boolean
+        default: false
+      version:
+        type: string
+        default: "0.2.1"
+    steps:
+      - install:
+          version: << parameters.version >>
+      - run:
+          name: Finish the << parameters.name >> build on VisualCI
+          command: |
+            if [ -z "${VISUALCI_TOKEN:-}" ]; then echo "VISUALCI_TOKEN isn't set: skipping VisualCI"; exit 0; fi
+            args=()
+            <<# parameters.subset >>args+=(--subset)<</ parameters.subset >>
+            finish=()
+            <<# parameters.allow-empty >>finish+=(--allow-empty)<</ parameters.allow-empty >>
+            <<# parameters.wait >>finish+=(--wait)<</ parameters.wait >>
+            set +e
+            id=$(visualci build create --name "<< parameters.name >>" --nonce "$CIRCLE_WORKFLOW_ID-<< parameters.name >>" "${args[@]}") &&
+              visualci build finalize --build "$id" "${finish[@]}"
+            status=$?
+            [ "$status" -eq 0 ] && exit 0
+            # With wait, exit 1 means CI should fail (the project's CI mode) and 3 that it timed out: pass those on.
+            <<# parameters.wait >>[ "$status" -eq 1 ] || [ "$status" -eq 3 ] && exit "$status"<</ parameters.wait >>
+            echo "VisualCI finalize failed."
+            exit <<# parameters.fail-on-error >>1<</ parameters.fail-on-error >><<^ parameters.fail-on-error >>0<</ parameters.fail-on-error >>
+
+executors:
+  default:
+    docker:
+      - image: cimg/base:current
+    resource_class: small
+
+jobs:
+  finalize:
+    description: Finish one or more suites' builds after the jobs that upload to them (add `requires` for those jobs).
+    executor: default
+    parameters:
+      names:
+        type: string
+        default: default
+        description: Build names, space-separated.
+      subset:
+        type: boolean
+        default: false
+      version:
+        type: string
+        default: "0.2.1"
+    steps:
+      - install:
+          version: << parameters.version >>
+      - run:
+          name: Finish the builds on VisualCI
+          command: |
+            if [ -z "${VISUALCI_TOKEN:-}" ]; then echo "VISUALCI_TOKEN isn't set: skipping VisualCI"; exit 0; fi
+            for name in << parameters.names >>; do
+              args=()
+              <<# parameters.subset >>args+=(--subset)<</ parameters.subset >>
+              id=$(visualci build create --name "$name" --nonce "$CIRCLE_WORKFLOW_ID-$name" "${args[@]}") &&
+                visualci build finalize --build "$id" || echo "VisualCI: finishing $name failed."
+            done
+
+examples:
+  one-job:
+    description: Upload Jest snapshot files and finish the build in the job that runs the tests.
+    usage:
+      version: 2.1
+      orbs:
+        visualci: visualci/visualci@1.0.0
+      jobs:
+        test:
+          docker:
+            - image: cimg/node:lts
+          steps:
+            - checkout
+            - run: npx jest -u
+            - visualci/upload:
+                from: jest
+                paths: src
+            - visualci/finalize
+      workflows:
+        main:
+          jobs:
+            - test
+  parallel-suites:
+    description: Several parallel jobs add to each suite's build, and one job finishes them all.
+    usage:
+      version: 2.1
+      orbs:
+        visualci: visualci/visualci@1.0.0
+      jobs:
+        rspec:
+          parallelism: 4
+          docker:
+            - image: cimg/ruby:3.4
+          steps:
+            - checkout
+            - run: bundle exec rspec $(circleci tests glob "spec/**/*_spec.rb" | circleci tests split)
+            - visualci/upload:
+                name: pdf
+                manifest: tmp/visualci/manifest.jsonl
+                subset: true
+      workflows:
+        main:
+          jobs:
+            - rspec
+            - visualci/finalize:
+                names: pdf
+                subset: true
+                requires: [rspec]
