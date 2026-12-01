@@ -30,8 +30,20 @@ impl axum::extract::FromRequestParts<AppContext> for ProjectAuth {
             .ok_or_else(|| Error::Unauthorized("missing project token".into()))?;
         let project = project_tokens::Model::authenticate(&ctx.db, token.trim())
             .await
-            .map_err(|_| Error::Unauthorized("invalid project token".into()))?;
+            .map_err(|e| token_error(e, "invalid project token"))?;
         Ok(Self(project))
+    }
+}
+
+/// An unknown token is a 401; anything else (the database) is the server's fault, and saying "invalid token" would
+/// send someone off to rotate a token that's fine.
+fn token_error(e: loco_rs::model::ModelError, message: &str) -> Error {
+    match e {
+        loco_rs::model::ModelError::EntityNotFound => Error::Unauthorized(message.into()),
+        other => {
+            tracing::error!(error = %other, "token check failed");
+            Error::Model(other)
+        }
     }
 }
 
@@ -326,14 +338,13 @@ async fn support_feedback(
         .map(str::trim)
         .unwrap_or_default();
     let (user_id, project_id, account) = if token.starts_with(user_tokens::PREFIX) {
-        let user = user_tokens::Model::authenticate(&ctx.db, token)
-            .await
-            .map_err(|_| Error::Unauthorized("invalid token".into()))?;
+        let user =
+            user_tokens::Model::authenticate(&ctx.db, token).await.map_err(|e| token_error(e, "invalid token"))?;
         (Some(user.id), None, format!("user:{}", user.id))
     } else {
         let project = project_tokens::Model::authenticate(&ctx.db, token)
             .await
-            .map_err(|_| Error::Unauthorized("a personal access token or a project token is required".into()))?;
+            .map_err(|e| token_error(e, "a personal access token or a project token is required"))?;
         (None, Some(project.id), format!("project:{}", project.id))
     };
     let client = headers
