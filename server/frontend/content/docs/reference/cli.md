@@ -3,7 +3,7 @@ title: CLI reference
 description: Every visualci command and option, and the environment variables the CLI reads.
 ---
 
-Install it on Linux or macOS with `curl -fsSL https://visualci.com/install.sh | sh`, or anywhere with Rust with `cargo install --git https://github.com/DocSpring/visualci visualci-cli`. `visualci --help` and `visualci <command> --help` print the same options.
+Install it on Linux or macOS with `curl -fsSL https://visualci.com/install.sh | sh` (set `VISUALCI_VERSION=0.2.0` to pin a release, and `VISUALCI_INSTALL_DIR` for somewhere other than `/usr/local/bin`), or anywhere with Rust with `cargo install --git https://github.com/DocSpring/visualci visualci-cli`. `visualci --help` and `visualci <command> --help` print the same options.
 
 Every command that talks to the server takes `--token` (default `$VISUALCI_TOKEN`, a project token) and `--api-url` (default `$VISUALCI_API_URL`, else `https://api.visualci.com`). Errors exit with status 2.
 
@@ -35,6 +35,7 @@ Adds files or directories of them to a build: PDFs, PNG, JPEG and WebP images, a
 | `--engine pdfbox\|mutool` | The renderer for these PDFs. Default: the project's. |
 | `--format text\|json\|html` | How text files are compared. Default: from each file's extension, else plain text. |
 | `--manifest <file>` | A JSON array or JSON Lines of `{"name", "path", "platform"?, "threshold"?, "engine"?, "format"?, "ignore"?}`, for test helpers that choose names themselves. `ignore` is `{"json_paths": [...], "text_patterns": [...]}` for that snapshot only. |
+| `--allow-empty` | Succeed when there's nothing to upload. Without it, an upload that finds no snapshot files is an error. |
 
 ## visualci snapshot
 
@@ -61,6 +62,8 @@ Finalizing the build compares everything again.
 
 Finishes the build, or one shard of it with `--shard <i>` (numbered from 0). VisualCI compares the build once every shard has finalized.
 
+A build that was sent no snapshots fails, with an error that says so, so an upload that found nothing never passes as "unchanged". Pass `--allow-empty` when a build is empty on purpose, such as a CI run that skipped the tests.
+
 With `--wait`, it waits for the result (up to `--timeout` seconds, default 900), prints what changed and exits 0 when CI should pass, 1 when it should fail, or 3 when it timed out. Under the project's default `review` mode, a build with changes passes.
 
 ## visualci build status
@@ -69,7 +72,7 @@ Prints a build's status as JSON. `--build <id>`, default `$VISUALCI_BUILD_ID`.
 
 ## visualci check
 
-`visualci check <paths>` is a one-shot local check: it creates a local build, uploads, waits and prints what changed, with a link. The server renders the PDFs, so a laptop gets the same pixels as CI. It takes `upload`'s options, plus `--name` and `--timeout` (default 600). It exits 0 when nothing changed and 1 when something did.
+`visualci check <paths>` is a one-shot local check: it creates a local build, uploads, waits and prints what changed, with a link. The server renders the PDFs, so a laptop gets the same pixels as CI. It takes `upload`'s options, plus `--name` and `--timeout` (default 600). It exits 0 when nothing changed and 1 when something did, or when the paths hold nothing to check.
 
 ## Local tools
 

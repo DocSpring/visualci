@@ -54,11 +54,28 @@ Every review is recorded on the build, with the user and the app that made it. A
 
 Pages that legitimately render two ways can be accepted as a variant with `review_page` and `variant`. A change that should never count again can be ignored with `review_page` and `ignore`.
 
+## Repositories without pull requests
+
+Where agents push straight to the default branch, there's no pull request for a pending check to hold up, so
+unreviewed changes can pile up on main without anyone noticing. Three things keep them in view:
+
+- The commit's VisualCI check stays pending until the build is reviewed, as on a pull request.
+- `whoami` lists the newest builds waiting for a review, and `list_builds` with `waiting_for_review: true` lists a
+  project's. Add a line to your agents' instructions: after a push, review its VisualCI build.
+- To hold the push's CI run until the review, set `ci_mode: wait` in [visualci.yml](https://visualci.com/docs/reference/config.md) and
+  finish with `visualci build finalize --wait`: CI waits (up to `--timeout`) while the agent reviews, then passes or
+  fails on the result. `strict` fails the run on any unreviewed change instead.
+
+Snapshot tests work the same way. With VisualCI, the tests write their snapshots and pass (Jest's `-u`,
+`INSTA_UPDATE=always INSTA_FORCE_PASS=1`, syrupy's `--snapshot-update`), and the review happens on VisualCI. If a
+change on main must stop CI before anyone looks, use `ci_mode: strict`, or keep those snapshot files committed and
+failing in the repository instead of sending them.
+
 ## Tools
 
 **Builds**
 
-- `list_builds`: a project's builds, newest first, optionally for one branch.
+- `list_builds`: a project's builds, newest first, optionally for one branch or only those waiting for a review.
 - `get_build`: a build's status and the snapshots that need attention, each with its link, 30 at a time (`offset` and `limit`); a longer list also comes grouped by state and name prefix.
 - `get_snapshot`: one snapshot's comparison, page by page, with images scaled to 1200 pixels wide (`max_width`), or cropped to what changed (`crop: changed`). The platform can be left out when the name is on one platform only.
 - `contact_sheet`: many snapshots at a glance, as one grid of thumbnails with the list of what's in it, for checking a build with many new snapshots in a few calls.
@@ -75,7 +92,7 @@ Pages that legitimately render two ways can be accepted as a variant with `revie
 
 **Organizations and projects**
 
-- `whoami`, `list_organizations`, `get_organization` (projects, plan, credits used this month and pack credits).
+- `whoami` (who the token belongs to, and the newest builds waiting for a review), `list_organizations`, `get_organization` (projects, plan, credits used this month and pack credits).
 - `create_organization`, `create_project`, `get_project`, `update_project` (settings and [ignore rules](https://visualci.com/docs/reference/api.md#project-settings)), `create_project_token`, `delete_project_token`.
 
 **Support**

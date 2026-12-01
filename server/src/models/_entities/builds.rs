@@ -27,6 +27,7 @@ pub struct Model {
     #[sea_orm(column_type = "Text")]
     pub mode: String,
     pub subset: bool,
+    pub allow_empty: bool,
     #[sea_orm(column_type = "Text")]
     pub state: String,
     pub shard_total: i32,

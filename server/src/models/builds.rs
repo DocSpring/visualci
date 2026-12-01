@@ -78,6 +78,11 @@ pub struct Via {
     pub agent: Option<String>,
 }
 
+/// Why a build that was sent no snapshots failed.
+pub const EMPTY_BUILD: &str = "No snapshots were sent, so nothing was compared. Check the paths the upload was given \
+                               (or visualci.yml's uploads), or finalize with --allow-empty when an empty build is on \
+                               purpose.";
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Stats {
     pub total: usize,
@@ -362,9 +367,23 @@ impl Model {
     ///
     /// # Errors
     /// `Message` for a shard outside the build.
-    pub async fn finalize_shard(self, db: &DatabaseConnection, shard: Option<i32>) -> ModelResult<Self> {
+    pub async fn finalize_shard(
+        self,
+        db: &DatabaseConnection,
+        shard: Option<i32>,
+        allow_empty: bool,
+    ) -> ModelResult<Self> {
         if self.state != "receiving" {
             return Ok(self);
+        }
+        // Any shard can say the build may be empty.
+        if allow_empty && !self.allow_empty {
+            db.execute_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE builds SET allow_empty = true WHERE id = $1",
+                [self.id.into()],
+            ))
+            .await?;
         }
         let shard = shard.unwrap_or(0);
         if shard < 0 || shard >= self.shard_total {
@@ -658,7 +677,14 @@ impl Model {
     async fn conclude(self, db: &DatabaseConnection, base_build_id: Option<i64>, has_base: bool) -> Result<Self> {
         let snapshots = snapshots::Model::for_build(db, self.id).await?;
         let stats = stats_of(&snapshots);
-        let conclusion = if stats.failed > 0 {
+        // Snapshots this build was sent itself: not carried forward, not marked removed because it didn't send them, and
+        // not the visualci.yml item. None means the upload found nothing, which mustn't pass as "unchanged".
+        let sent = snapshots
+            .iter()
+            .filter(|s| !s.carried_forward && s.state != "removed" && s.platform != snapshots::CONFIG_PLATFORM)
+            .count();
+        let empty = sent == 0 && !self.allow_empty;
+        let conclusion = if stats.failed > 0 || empty {
             "failed"
         } else if stats.changes() > 0 {
             "changes"
@@ -679,7 +705,7 @@ impl Model {
         active.base_build_id = Set(base_build_id);
         active.stats = Set(serde_json::to_value(&stats).unwrap_or_default());
         active.completed_at = Set(Some(chrono::Utc::now().into()));
-        active.error = Set(None);
+        active.error = Set(empty.then(|| EMPTY_BUILD.to_string()));
         Ok(active.update(db).await?)
     }
 

@@ -120,6 +120,9 @@ enum Command {
         /// The build (default $VISUALCI_BUILD_ID).
         #[arg(long)]
         build: Option<String>,
+        /// Succeed when the paths hold nothing to upload. Without it, finding nothing is an error.
+        #[arg(long)]
+        allow_empty: bool,
         #[command(flatten)]
         snapshot: SnapshotOptions,
         #[command(flatten)]
@@ -201,6 +204,10 @@ enum BuildCommand {
         /// Seconds to wait.
         #[arg(long, default_value_t = 900)]
         timeout: u64,
+        /// The build may have no snapshots on purpose (a CI run that skipped the tests). Without it, a build that was
+        /// sent none fails.
+        #[arg(long)]
+        allow_empty: bool,
         #[command(flatten)]
         connection: Connection,
     },
@@ -248,10 +255,10 @@ fn run() -> Result<()> {
             eprintln!("Build #{} for {}: {}", build.number, build.project, build.url);
             println!("{}", build.id);
         }
-        Command::Build(BuildCommand::Finalize { build, shard, wait, timeout, connection }) => {
+        Command::Build(BuildCommand::Finalize { build, shard, wait, timeout, allow_empty, connection }) => {
             let client = Client::from_env(connection.api_url, connection.token)?;
             let id = build_id(build)?;
-            let mut build = client.finalize(&id, shard)?;
+            let mut build = client.finalize(&id, shard, allow_empty)?;
             if wait {
                 build = client.wait(&id, Duration::from_secs(timeout))?;
             }
@@ -290,7 +297,7 @@ fn run() -> Result<()> {
             let build = client.build(&build_id(build)?)?;
             println!("{}", serde_json::to_string_pretty(&build)?);
         }
-        Command::Upload { paths, manifest, build, snapshot, connection } => {
+        Command::Upload { paths, manifest, build, allow_empty, snapshot, connection } => {
             let client = Client::from_env(connection.api_url, connection.token)?;
             let mut snapshots = if paths.is_empty() && manifest.is_none() {
                 configured_uploads(&snapshot)?
@@ -299,6 +306,17 @@ fn run() -> Result<()> {
             };
             if let Some(manifest) = manifest {
                 snapshots.extend(read_manifest(&manifest)?);
+            }
+            if snapshots.is_empty() {
+                if !allow_empty {
+                    bail!(
+                        "nothing to upload: no snapshot files in {}. Check the paths (or visualci.yml's uploads), or \
+                         pass --allow-empty when that's expected",
+                        describe_paths(&paths)
+                    );
+                }
+                eprintln!("visualci: nothing to upload (--allow-empty)");
+                return Ok(());
             }
             let (registered, uploaded) = client.add_snapshots(&build_id(build)?, &snapshots)?;
             eprintln!("{registered} snapshots, {uploaded} uploaded");
@@ -368,9 +386,12 @@ fn run() -> Result<()> {
             let options = BuildOptions { mode: Some("local".to_string()), name, shards: 1, subset: true, nonce: None };
             let build = create_build(&client, &options)?;
             let snapshots = snapshots_for(&paths, &snapshot)?;
+            if snapshots.is_empty() {
+                bail!("nothing to check: no snapshot files in {}", describe_paths(&paths));
+            }
             let (registered, uploaded) = client.add_snapshots(&build.id, &snapshots)?;
             eprintln!("{registered} snapshots, {uploaded} uploaded; waiting for build #{}", build.number);
-            client.finalize(&build.id, None)?;
+            client.finalize(&build.id, None, false)?;
             let build = client.wait(&build.id, Duration::from_secs(timeout))?;
             print_build(&client, &build)?;
             std::process::exit(match build.conclusion.as_deref() {
@@ -474,6 +495,14 @@ fn warn_unmatched_rules(found: &config_file::Found) {
             );
         }
     }
+}
+
+/// The paths an upload was given, for an error message.
+fn describe_paths(paths: &[PathBuf]) -> String {
+    if paths.is_empty() {
+        return "visualci.yml's uploads".to_string();
+    }
+    paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
 }
 
 fn build_id(arg: Option<String>) -> Result<String> {
@@ -600,6 +629,9 @@ fn print_build(client: &Client, build: &client::Build) -> Result<()> {
     );
     for w in &build.warnings {
         eprintln!("warning: {w}");
+    }
+    if let Some(e) = &build.error {
+        eprintln!("error: {e}");
     }
     if build.conclusion.as_deref() == Some("changes") || build.conclusion.as_deref() == Some("failed") {
         let list = client.snapshots(&build.id, "changes")?;

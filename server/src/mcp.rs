@@ -54,6 +54,8 @@ text diff). Fix the code when a change is a regression. Approve with `review` (o
 when the person you work for asked for the change. You can also run a comparison yourself (`create_build`, \
 `upload_snapshots`, `finalize_build`), manage organizations, projects, settings and tokens, and read each organization's plan and usage. \
 To set VisualCI up in a CI provider or test tool, or write visualci.yml, read the matching skill with `get_skill` first. Choosing a plan and paying are left to a person. Projects are named `org/project`; with a project token you can leave `project` out. \
+`whoami` lists the newest builds waiting for a review (`list_builds` with `waiting_for_review` lists a project's): \
+on a repository that pushes straight to main, review your push's build there. \
 When something about VisualCI got in your way (a confusing error, a missing feature, a bug you worked around), send it \
 with support_send, action feedback.";
 
@@ -144,6 +146,8 @@ pub struct ListBuildsArgs {
     pub branch: Option<String>,
     /// How many, newest first (default 20, at most 100).
     pub limit: Option<u64>,
+    /// Only builds whose changes wait for a review.
+    pub waiting_for_review: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -312,6 +316,8 @@ pub struct FinalizeArgs {
     pub build: String,
     /// The shard that finished, when the build has several.
     pub shard: Option<i32>,
+    /// True when the build may have no snapshots on purpose. Otherwise a build that was sent none fails.
+    pub allow_empty: Option<bool>,
 }
 
 // Standard Support level 1 (standardsupport.dev): the schema names every field and its choices, with no field
@@ -588,6 +594,31 @@ impl VisualCi {
         Ok(v)
     }
 
+    /// The newest builds of these projects whose changes wait for a review, at most 10: on a repository that pushes
+    /// straight to the default branch, nothing else would remind the agent that pushed.
+    async fn waiting_for_review(&self, reachable: &[projects::Model]) -> Result<Vec<serde_json::Value>, ErrorData> {
+        let ids: Vec<i64> = reachable.iter().map(|p| p.id).collect();
+        let pending = builds::Entity::find()
+            .filter(builds::builds::Column::ProjectId.is_in(ids))
+            .filter(builds::builds::Column::ReviewState.eq("pending"))
+            .order_by_desc(builds::builds::Column::Id)
+            .limit(10)
+            .all(&self.ctx.db)
+            .await
+            .map_err(internal)?;
+        let mut out = Vec::new();
+        for b in pending {
+            let Some(project) = reachable.iter().find(|p| p.id == b.project_id) else { continue };
+            let org = self.org_slug(project).await?;
+            let v = self.build_json(project, &b).await?;
+            out.push(json!({
+                "project": format!("{org}/{}", project.slug), "build": b.number, "branch": b.branch,
+                "commit": b.commit_sha, "url": v["url"],
+            }));
+        }
+        Ok(out)
+    }
+
     async fn check_later(&self, build: &builds::Model) -> Result<(), ErrorData> {
         GithubCheckWorker::perform_later(&self.ctx, GithubCheckWorkerArgs { build_id: build.id })
             .await
@@ -627,7 +658,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Who this token belongs to (a person or a project) and the organizations and projects it can reach.",
+        description = "Who this token belongs to (a person or a project), the organizations and projects it can reach, and the newest builds whose changes wait for a review (`waiting_for_review`, at most 10).",
         annotations(title = "Who am I", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn whoami(
@@ -638,6 +669,7 @@ impl VisualCi {
         match principal_of(&rc) {
             Some(Principal::User(u)) => {
                 let mut orgs = Vec::new();
+                let mut reachable = Vec::new();
                 for org in organizations::Model::for_user(&self.ctx.db, u.id).await.map_err(internal)? {
                     let role = org.role_of(&self.ctx.db, u.id).await.map_err(internal)?;
                     let projects: Vec<String> = projects::Model::for_organization(&self.ctx.db, org.id)
@@ -647,14 +679,20 @@ impl VisualCi {
                         .map(|p| format!("{}/{}", org.slug, p.slug))
                         .collect();
                     orgs.push(json!({ "slug": org.slug, "name": org.name, "role": role, "projects": projects }));
+                    reachable.extend(projects::Model::for_organization(&self.ctx.db, org.id).await.map_err(internal)?);
                 }
+                let waiting = self.waiting_for_review(&reachable).await?;
                 Ok(CallToolResult::structured(json!({
                     "kind": "user", "name": u.name, "email": u.email, "github_login": u.github_login, "organizations": orgs,
+                    "waiting_for_review": waiting,
                 })))
             }
             Some(Principal::Project(p)) => {
                 let org = self.org_slug(&p).await?;
-                Ok(CallToolResult::structured(json!({ "kind": "project", "project": format!("{org}/{}", p.slug) })))
+                let waiting = self.waiting_for_review(std::slice::from_ref(&p)).await?;
+                Ok(CallToolResult::structured(json!({
+                    "kind": "project", "project": format!("{org}/{}", p.slug), "waiting_for_review": waiting,
+                })))
             }
             None => Ok(tool_error("missing token")),
         }
@@ -909,7 +947,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "List a project's builds, newest first: number, name, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, counts and URL.",
+        description = "List a project's builds, newest first: number, name, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, counts and URL. waiting_for_review: only builds whose changes wait for a review.",
         annotations(title = "List builds", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn list_builds(
@@ -922,6 +960,9 @@ impl VisualCi {
         let mut list = Vec::new();
         for b in builds::Model::recent(&self.ctx.db, project.id, 1000).await.map_err(internal)? {
             if args.branch.as_ref().is_some_and(|br| *br != b.branch) {
+                continue;
+            }
+            if args.waiting_for_review == Some(true) && b.review_state != "pending" {
                 continue;
             }
             list.push(self.build_json(&project, &b).await?);
@@ -1437,7 +1478,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Finish a build (or one shard of it): VisualCI renders and compares what was uploaded. Then poll `get_build` until its state is completed.",
+        description = "Finish a build (or one shard of it): VisualCI renders and compares what was uploaded. Then poll `get_build` until its state is completed. A build that was sent no snapshots fails, unless allow_empty is true.",
         annotations(
             title = "Finalize build",
             read_only_hint = false,
@@ -1455,7 +1496,7 @@ impl VisualCi {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
         let was_receiving = build.state == "receiving";
-        let build = match build.finalize_shard(&self.ctx.db, args.shard).await {
+        let build = match build.finalize_shard(&self.ctx.db, args.shard, args.allow_empty.unwrap_or(false)).await {
             Ok(b) => b,
             Err(e) => return Ok(tool_error(e.to_string())),
         };
