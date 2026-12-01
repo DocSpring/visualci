@@ -360,7 +360,11 @@ pub async fn bot_level(settings: &GitlabSettings, path: &str) -> Result<Option<i
 ///
 /// # Errors
 /// When GitLab can't be reached or refuses the token.
-pub async fn visibility(settings: &GitlabSettings, path: &str, token: &str) -> Result<Option<crate::forge::Visibility>> {
+pub async fn visibility(
+    settings: &GitlabSettings,
+    path: &str,
+    token: &str,
+) -> Result<Option<crate::forge::Visibility>> {
     let project = get(settings, token, &format!("/projects/{}?license=true", project_id(path))).await?;
     Ok(project.map(|p| crate::forge::Visibility {
         public: p["visibility"] == "public",
