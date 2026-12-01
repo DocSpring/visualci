@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest'
+import { BuildResult, Pill, ReviewPill, StatCounts, StatePill } from '../components/ui'
+import type { BuildSummary, ReviewState, SnapshotState, Stats } from '../api/types'
+import { renderStatic } from './render'
+
+const stats = (s: Partial<Stats>): Stats => ({
+  total: 0, unchanged: 0, changed: 0, added: 0, removed: 0, ignored: 0, failed: 0, pending: 0, ...s,
+})
+
+const build = (b: Partial<BuildSummary>): BuildSummary => ({
+  number: 3,
+  name: 'default',
+  branch: 'main',
+  commit_sha: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
+  pr_number: null,
+  mode: 'ci',
+  state: 'completed',
+  review_state: 'none',
+  conclusion: 'unchanged',
+  stats: stats({ total: 4, unchanged: 4 }),
+  summary: null,
+  created_at: '2026-11-20T09:00:00Z',
+  ...b,
+})
+
+describe('pills', () => {
+  it('tones', () => {
+    expect(
+      renderStatic(
+        <>
+          {(['neutral', 'changed', 'added', 'removed', 'info', 'accent'] as const).map((tone) => (
+            <Pill key={tone} tone={tone}>
+              {tone}
+            </Pill>
+          ))}
+        </>,
+      ),
+    ).toMatchSnapshot()
+  })
+
+  it('snapshot states', () => {
+    const states: SnapshotState[] = ['pending', 'unchanged', 'changed', 'added', 'removed', 'ignored', 'failed']
+    expect(renderStatic(<>{states.map((s) => <StatePill key={s} state={s} />)}</>)).toMatchSnapshot()
+  })
+
+  it('review states', () => {
+    const states: ReviewState[] = ['none', 'pending', 'approved', 'rejected', 'auto_approved']
+    expect(renderStatic(<>{states.map((s) => <ReviewPill key={s} review={s} />)}</>)).toMatchSnapshot()
+  })
+})
+
+describe('BuildResult', () => {
+  it.each([
+    ['processing', build({ state: 'processing', conclusion: null })],
+    ['failed', build({ state: 'failed', conclusion: null })],
+    ['unchanged', build({ review_state: 'auto_approved' })],
+    ['changes waiting', build({ conclusion: 'changes', review_state: 'pending' })],
+    ['changes approved', build({ conclusion: 'changes', review_state: 'approved' })],
+    ['snapshot failures', build({ conclusion: 'failed' })],
+  ])('%s', (_, b) => {
+    expect(renderStatic(<BuildResult build={b} />)).toMatchSnapshot()
+  })
+})
+
+describe('StatCounts', () => {
+  it('every count, in review order', () => {
+    const all = stats({ total: 28, unchanged: 12, changed: 5, added: 3, removed: 2, ignored: 1, failed: 4, pending: 1 })
+    expect(renderStatic(<StatCounts stats={all} />)).toMatchSnapshot()
+  })
+  it('limited', () => {
+    expect(renderStatic(<StatCounts stats={stats({ total: 8, changed: 2, added: 1, unchanged: 5 })} limit={2} />)).toMatchSnapshot()
+  })
+  it('empty', () => {
+    expect(renderStatic(<StatCounts stats={stats({})} />)).toMatchSnapshot()
+  })
+})

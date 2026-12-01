@@ -193,11 +193,15 @@ pub fn credit_rates() -> serde_json::Value {
     })
 }
 
-/// The start of the current calendar month, UTC: when allowances renew.
+/// The start of the current calendar month, UTC: when allowances renew. `VISUALCI_NOW` (RFC 3339) stands in for the
+/// clock, for VisualCI's own screenshots of seeded data (`screenshots:seed`); it's never set in production.
 #[must_use]
 pub fn month_start() -> chrono::DateTime<chrono::Utc> {
     use chrono::{Datelike, TimeZone};
-    let now = chrono::Utc::now();
+    let now = std::env::var("VISUALCI_NOW")
+        .ok()
+        .and_then(|v| chrono::DateTime::parse_from_rfc3339(&v).ok())
+        .map_or_else(chrono::Utc::now, |t| t.with_timezone(&chrono::Utc));
     chrono::Utc.with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0).single().unwrap_or(now)
 }
 

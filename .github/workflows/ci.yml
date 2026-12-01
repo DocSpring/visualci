@@ -46,7 +46,72 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
+      # The request tests also write the MCP tools' and REST API's answers as JSON snapshots, for the visual job.
       - run: cargo test --locked --workspace
+        env:
+          VISUALCI_JSON_SNAPSHOTS: ${{ github.workspace }}/tmp/json-snapshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: json-snapshots
+          path: tmp/json-snapshots
+          if-no-files-found: error
+          retention-days: 7
+
+  # VisualCI tests itself: screenshots of the landing page, docs and app (against seeded data), Vitest component
+  # snapshots and the JSON snapshots from `test`, sent as one build to the docspring/visualci project. A changed
+  # snapshot doesn't fail this job: the GitHub check waits for review. Pull requests from forks have no token and skip
+  # the upload.
+  visual:
+    needs: [test]
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: loco
+          POSTGRES_PASSWORD: loco
+          POSTGRES_DB: visualci_screenshots
+        ports: ["55433:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
+      VISUAL_JSON_DIR: ${{ github.workspace }}/tmp/json-snapshots
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The CLI sends parent commits, so the build finds its baseline.
+          fetch-depth: 101
+      # MinIO needs a command, which a service container can't take.
+      - run: |
+          docker run -d --name minio -p 59000:9000 \
+            -e MINIO_ROOT_USER=visualci -e MINIO_ROOT_PASSWORD=visualci-dev-secret \
+            docspringcom/ci:minio-RELEASE.2025-09-07T16-13-09Z server /data
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p visualci_server -p visualci-cli
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: server/frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: pnpm install --frozen-lockfile && pnpm build
+        working-directory: server/frontend
+      - run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+        working-directory: scripts/screenshots
+      - run: scripts/ci/visual.sh capture
+      - uses: actions/download-artifact@v4
+        with:
+          name: json-snapshots
+          path: tmp/json-snapshots
+      - if: env.VISUALCI_TOKEN != ''
+        run: scripts/ci/visual.sh upload
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual
+          path: tmp/visual
+          retention-days: 7
 
   clients:
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}

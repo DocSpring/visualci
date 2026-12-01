@@ -66,6 +66,7 @@ async fn shards_with_the_same_nonce_share_a_build() {
             .json();
         let c: serde_json::Value =
             request.post("/api/v1/builds").add_header("authorization", auth).json(&build_params(None)).await.json();
+        super::json_snapshots::record("api", "post-builds", &a);
         assert_eq!(a["id"], b["id"]);
         assert_eq!(a["number"], 1);
         assert_eq!(c["number"], 2);
@@ -99,6 +100,7 @@ async fn registers_snapshots_and_asks_for_new_files() {
             .await;
         assert_eq!(response.status_code(), 200);
         let body: serde_json::Value = response.json();
+        super::json_snapshots::record("api", "post-snapshots", &body);
         let upload = body["snapshots"][0]["upload_url"].as_str().expect("a new file needs an upload URL");
         assert!(upload.contains(&format!("blobs/{sha}")));
 
@@ -111,6 +113,7 @@ async fn registers_snapshots_and_asks_for_new_files() {
             .json(&bad)
             .await;
         assert_eq!(response.status_code(), 400);
+        super::json_snapshots::record("api", "post-snapshots-invalid-kind", &response.json());
 
         let bad_format = serde_json::json!({ "snapshots": [{
             "name": "x", "kind": "text", "fingerprint": "b".repeat(64), "sha256": sha, "size": 1,
@@ -156,6 +159,7 @@ async fn registers_snapshots_and_asks_for_new_files() {
 
         let listed: serde_json::Value =
             request.get(&format!("/api/v1/builds/{id}/snapshots")).add_header("authorization", auth).await.json();
+        super::json_snapshots::record("api", "get-snapshots", &listed);
         assert_eq!(listed["snapshots"].as_array().unwrap().len(), 5);
     })
     .await;

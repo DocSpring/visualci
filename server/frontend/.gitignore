@@ -29,3 +29,6 @@ dist/
 .env.development.local
 .env.production.local
 .env.test.local
+
+# Component snapshots: the baselines live on VisualCI (vitest.config.ts).
+__snapshots__/
