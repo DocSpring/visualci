@@ -7,6 +7,7 @@ import { SignIn } from '../components/SignIn'
 import reviewLight from '../assets/review-light.png'
 import reviewDark from '../assets/review-dark.png'
 import { appUrl, siteUrl } from '../lib/hosts'
+import { SiteFooter } from '../components/SiteFooter'
 
 function Terminal() {
   return (
@@ -369,22 +370,7 @@ export function Landing() {
         </section>
       </main>
 
-      <footer className="lp-footer">
-        <div className="lp-wrap lp-footer-inner">
-          <Logo plain />
-          <span>Visual regression and snapshot testing for documents, browsers, apps and data.</span>
-          <nav aria-label="Footer">
-            <a href={siteUrl('/docs/')}>Docs</a>
-            <a href="#agents">Agents</a>
-            <a href="#snapshots">Snapshot tests</a>
-            <a href="#pages">Page diffs</a>
-            <a href="#pricing">Pricing</a>
-            <a href="/docs/self-hosting/">Self-hosting</a>
-            <a href="/privacy/">Privacy</a>
-            <a href="/terms/">Terms</a>
-          </nav>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   )
 }

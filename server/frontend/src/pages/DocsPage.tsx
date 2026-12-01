@@ -4,6 +4,7 @@ import { ThemeToggle } from '../components/AppShell'
 import { Logo } from '../components/Logo'
 import { docsMarkdownPath, docsPath } from '../docs/nav'
 import { SignInButton } from './Landing'
+import { SiteFooter } from '../components/SiteFooter'
 
 export type DocsNavSection = { title: string; pages: { slug: string; title: string }[] }
 
@@ -113,19 +114,7 @@ export function DocsPage({ page }: { page: DocsPageData }) {
           </article>
         </main>
       </div>
-      <footer className="lp-footer">
-        <div className="lp-wrap lp-footer-inner">
-          <Logo plain />
-          <span>Visual and snapshot testing for AI agents.</span>
-          <nav aria-label="Footer">
-            <a href="/docs/">Docs</a>
-            <a href="/llms.txt">llms.txt</a>
-            <a href="/#pricing">Pricing</a>
-            <a href="/privacy/">Privacy</a>
-            <a href="/terms/">Terms</a>
-          </nav>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   )
 }

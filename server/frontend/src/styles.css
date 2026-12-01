@@ -3345,22 +3345,47 @@ a.stat-cell:hover {
   padding: var(--space-6) 0 var(--space-8);
 }
 
-.lp-footer-inner {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  flex-wrap: wrap;
+.site-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  gap: var(--space-8);
   font-size: var(--text-sm);
+}
+
+.site-footer-brand p {
+  margin: var(--space-3) 0 0;
+  max-width: 32ch;
   color: var(--color-muted);
 }
 
-.lp-footer-inner nav {
-  margin-left: auto;
-  display: flex;
-  gap: var(--space-4);
+.site-footer-title {
+  margin: 0 0 var(--space-3);
+  font-weight: 600;
+  color: var(--color-ink);
 }
 
-.lp-footer-inner nav a {
+.site-footer-col ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.site-footer-col a {
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.site-footer-col a:hover {
+  color: var(--color-ink);
+}
+
+.site-footer-legal {
+  margin: var(--space-8) 0 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-rule);
+  font-size: var(--text-xs);
   color: var(--color-muted);
 }
 
@@ -3464,8 +3489,12 @@ a.stat-cell:hover {
     gap: var(--space-1);
   }
 
-  .lp-footer-inner nav {
-    margin-left: 0;
+  .site-footer {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .site-footer-brand {
+    grid-column: 1 / -1;
   }
 
   .frames {
@@ -3841,4 +3870,11 @@ a.stat-cell:hover {
   gap: var(--space-2);
   align-items: baseline;
   font-size: var(--text-base);
+}
+
+/* The footer's link columns: two on phones, one on the narrowest. */
+@media (max-width: 380px) {
+  .site-footer {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
