@@ -3397,6 +3397,61 @@ a.stat-cell:hover {
   color: var(--color-accent-text);
 }
 
+/* Notes written by the agents that used VisualCI. Each is a plain block on the page's surface, upright text, with the
+   agent's line in mono under a hairline, like the record of a review. */
+/* Beside the notes on wide screens, the intro stays in view while they scroll past. */
+@media (min-width: 901px) {
+  .lp-agent-intro {
+    position: sticky;
+    top: calc(var(--topbar-h) + var(--space-8));
+  }
+}
+
+.lp-agent-notes {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.lp-agent-note {
+  margin: 0;
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-8);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.lp-agent-note blockquote {
+  margin: 0;
+  display: grid;
+  gap: var(--space-4);
+}
+
+.lp-agent-note blockquote p {
+  margin: 0;
+  max-width: none;
+  color: var(--color-ink);
+  font-size: var(--text-md);
+  line-height: 1.65;
+}
+
+.lp-agent-note figcaption {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-rule);
+  color: var(--color-accent-text);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .lp-agent-note {
+    padding: var(--space-5);
+  }
+}
+
 .lp-final {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
