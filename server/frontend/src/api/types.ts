@@ -141,6 +141,8 @@ export type BuildDetail = BuildSummary & {
   error: string | null
   /** The visualci.yml the build was sent, as JSON; null when it had none. */
   config: Record<string, unknown> | null
+  /** About the build's settings: a ci_mode the file can't loosen, ignore rules that matched nothing. */
+  warnings?: string[]
 }
 
 /** An ignore rule applied to a text snapshot: from the build's visualci.yml, the test, or the project's settings. */

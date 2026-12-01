@@ -22,6 +22,11 @@ impl ActiveModelBehavior for ActiveModel {}
 
 pub const KINDS: &[&str] = &["document", "image", "text"];
 
+/// The platform of the "visualci.yml" item a build gets when its settings hide more than its base build's. Clients
+/// can't use it.
+pub const CONFIG_PLATFORM: &str = "visualci";
+pub const CONFIG_NAME: &str = "visualci.yml";
+
 /// A snapshot as a client registers it.
 #[derive(Clone, Debug, Deserialize)]
 pub struct SnapshotParams {
@@ -59,6 +64,9 @@ impl SnapshotParams {
         }
         if self.platform.len() > 200 {
             return Err(format!("{}: platform is too long", self.name));
+        }
+        if self.platform == CONFIG_PLATFORM {
+            return Err(format!("{}: the platform {CONFIG_PLATFORM:?} is reserved", self.name));
         }
         if !KINDS.contains(&self.kind.as_str()) {
             return Err(format!("{}: kind must be one of {KINDS:?}", self.name));
@@ -379,6 +387,54 @@ impl Model {
     /// text.
     pub fn text_format(&self) -> Option<Format> {
         (self.kind == "text").then(|| self.format.as_deref().and_then(Format::parse).unwrap_or(Format::Text))
+    }
+
+    /// Whether this is the build's "visualci.yml" item (its settings changed in a way that could hide changes).
+    pub fn is_config_item(&self) -> bool {
+        self.platform == CONFIG_PLATFORM
+    }
+
+    /// Add the "visualci.yml" item to a build: a changed text snapshot whose diff is the settings that decide what
+    /// counts as a change, base against head. It's reviewed like any change, so loosened rules can't pass unseen.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn record_config_change(
+        db: &DatabaseConnection,
+        build_id: i64,
+        base_id: Option<i64>,
+        base: &serde_json::Value,
+        head: &serde_json::Value,
+    ) -> Result<Self> {
+        let text =
+            |v: &serde_json::Value| snapshot_text::normalize(Format::Json, &v.to_string(), &Default::default()).text;
+        let (base_text, head_text) = (text(base), text(head));
+        let page = |t: &str| RenderPage {
+            image: String::new(),
+            image_fingerprint: String::new(),
+            fingerprint: visualci_core::sha256_hex(t.as_bytes()),
+            width: 0,
+            height: 0,
+            text: t.to_string(),
+        };
+        let snapshot = ActiveModel {
+            pid: Set(Uuid::new_v4()),
+            build_id: Set(build_id),
+            name: Set(CONFIG_NAME.to_string()),
+            platform: Set(CONFIG_PLATFORM.to_string()),
+            kind: Set("text".to_string()),
+            format: Set(Some("json".to_string())),
+            source_fingerprint: Set(visualci_core::sha256_hex(head_text.as_bytes())),
+            meta: Set(serde_json::json!({ "config": true })),
+            state: Set("changed".to_string()),
+            base_snapshot_id: Set(base_id),
+            ..Default::default()
+        }
+        .insert(db)
+        .await?;
+        let (b, h) = (page(&base_text), page(&head_text));
+        page_row(snapshot.id, 0, "changed", "changed", Some((0, &h)), Some((0, &b)), None).insert(db).await?;
+        Ok(snapshot)
     }
 
     /// Ignore rules set in the test for this snapshot.

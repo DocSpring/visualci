@@ -178,7 +178,14 @@ impl Model {
         .insert(&txn)
         .await?;
         txn.commit().await?;
-        Ok(build)
+        // Warnings the CLI can print when the build is created (a ci_mode the file can't loosen).
+        let warnings = build.settings(project).config_warnings();
+        if warnings.is_empty() {
+            return Ok(build);
+        }
+        let mut active = build.into_active_model();
+        active.warnings = Set(serde_json::json!(warnings));
+        Ok(active.update(db).await?)
     }
 
     /// Register snapshots. Returns each snapshot with whether its file must be uploaded.
@@ -316,6 +323,12 @@ impl Model {
         }
         let project = projects::Model::find_by_id(db, self.project_id).await?;
         let settings = self.settings(&project);
+        // The "visualci.yml" item is worked out again below.
+        snapshots::Entity::delete_many()
+            .filter(snapshots::snapshots::Column::BuildId.eq(self.id))
+            .filter(snapshots::snapshots::Column::Platform.eq(snapshots::CONFIG_PLATFORM))
+            .exec(db)
+            .await?;
         let mut snapshots = snapshots::Model::for_build(db, self.id).await?;
 
         // Confirm the uploads the build needs: sources of snapshots that have no render.
@@ -365,15 +378,46 @@ impl Model {
         }
 
         let base = self.find_base(db, &project).await?;
-        let base_snapshots: HashMap<(String, String), snapshots::Model> = match &base {
+        let mut base_snapshots: HashMap<(String, String), snapshots::Model> = match &base {
             Some(b) => snapshots::Model::for_build(db, b.id)
                 .await?
                 .into_iter()
-                .filter(|s| s.state != "removed" && s.state != "failed")
+                .filter(|s| s.state != "removed" && s.state != "failed" && !s.is_config_item())
                 .map(|s| ((s.name.clone(), s.platform.clone()), s))
                 .collect(),
             None => HashMap::new(),
         };
+
+        // Documents compare with their base drawn the same way. When this build renders differently (its
+        // visualci.yml sets another engine or DPI, or the renderer was upgraded), the base's PDF is drawn again with
+        // this build's settings, so the comparison shows changes to the document rather than to the rendering.
+        for snapshot in snapshots.iter().filter(|s| s.kind == "document" && s.state != "failed") {
+            let key = (snapshot.name.clone(), snapshot.platform.clone());
+            let Some(base) = base_snapshots.get(&key).filter(|b| b.kind == "document") else { continue };
+            let head_key = settings.renderer_key(snapshot.engine.as_deref(), renderer_version);
+            let base_key = match base.render_id {
+                Some(id) => renders::Model::find_by_id(db, id).await.ok().map(|r| r.renderer),
+                None => None,
+            };
+            let Some(blob) = base.source_blob.clone() else { continue };
+            if base_key.as_deref() == Some(head_key.as_str()) {
+                continue;
+            }
+            let render = renders::Model::find_or_queue(db, &base.source_fingerprint, &head_key, &blob).await?;
+            match render.state.as_str() {
+                "done" => {
+                    let mut redrawn = base.clone();
+                    redrawn.render_id = Some(render.id);
+                    base_snapshots.insert(key, redrawn);
+                }
+                // The base's PDF can't be drawn again (its file may be gone): compare with the render it has.
+                "failed" => {}
+                _ => waiting = true,
+            }
+        }
+        if waiting {
+            return Ok(false);
+        }
 
         let mut seen = std::collections::HashSet::new();
         for snapshot in snapshots {
@@ -439,9 +483,43 @@ impl Model {
             }
         }
 
+        // The file's settings: a loosening ci_mode it can't use, ignore rules that matched nothing, and whether they hide
+        // more than the base build's (then the build gets a "visualci.yml" item to review).
+        let mut warnings = settings.config_warnings();
+        let names: Vec<String> = snapshots::Model::for_build(db, self.id).await?.into_iter().map(|s| s.name).collect();
+        if settings.scoped_rules().0 == super::build_settings::Source::File {
+            for rule in settings.unmatched_rules(names.iter().map(String::as_str)) {
+                warnings.push(format!(
+                    "The ignore rule for {:?} in visualci.yml matched no snapshot in this build. Globs match snapshot \
+                     names as VisualCI shows them, without the root of the uploaded path.",
+                    rule.snapshots
+                ));
+            }
+        }
+        if let Some(base) = &base {
+            let base_settings = base.settings(&project);
+            if settings.hides_more_than(&base_settings) {
+                let base_item = snapshots::Entity::find()
+                    .filter(snapshots::snapshots::Column::BuildId.eq(base.id))
+                    .filter(snapshots::snapshots::Column::Platform.eq(snapshots::CONFIG_PLATFORM))
+                    .one(db)
+                    .await?;
+                snapshots::Model::record_config_change(
+                    db,
+                    self.id,
+                    base_item.map(|s| s.id),
+                    &base_settings.review_settings(),
+                    &settings.review_settings(),
+                )
+                .await?;
+            }
+        }
+
         let has_base = base.is_some();
         let base_id = base.map(|b| b.id);
-        let build = self.conclude(db, base_id, has_base).await?;
+        let mut active = self.into_active_model();
+        active.warnings = Set(serde_json::json!(warnings));
+        let build = active.update(db).await?.conclude(db, base_id, has_base).await?;
         build.charge(db).await?;
         Ok(true)
     }

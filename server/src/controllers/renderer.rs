@@ -136,14 +136,20 @@ async fn complete(
                 .await?
         }
     };
-    // Wake every build waiting on this render.
+    // Wake every build waiting on this render: builds whose snapshots use it, and processing builds in projects that
+    // have this PDF (a build waits for its base's PDF to be drawn again with its own renderer settings). Processing a
+    // build that's still waiting does nothing.
     let rows = ctx
         .db
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "SELECT DISTINCT b.id FROM builds b JOIN snapshots s ON s.build_id = b.id \
-             WHERE s.render_id = $1 AND b.state = 'processing'",
-            [result.id.into()],
+             WHERE s.render_id = $1 AND b.state = 'processing' \
+             UNION \
+             SELECT b.id FROM builds b WHERE b.state = 'processing' AND b.project_id IN \
+               (SELECT b2.project_id FROM builds b2 JOIN snapshots s2 ON s2.build_id = b2.id \
+                WHERE s2.source_fingerprint = $2 AND s2.kind = 'document')",
+            [result.id.into(), result.source_fingerprint.clone().into()],
         ))
         .await?;
     for row in rows {

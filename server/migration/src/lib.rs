@@ -8,6 +8,7 @@ mod m20261130_000002_credit_packs;
 mod m20261130_000003_snapshot_formats;
 mod m20261201_000001_config_file;
 mod m20261201_000002_staff_plan;
+mod m20261201_000003_build_warnings;
 
 pub struct Migrator;
 
@@ -22,6 +23,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261130_000003_snapshot_formats::Migration),
             Box::new(m20261201_000001_config_file::Migration),
             Box::new(m20261201_000002_staff_plan::Migration),
+            Box::new(m20261201_000003_build_warnings::Migration),
             // inject-above (do not remove this comment)
         ]
     }

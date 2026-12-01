@@ -405,12 +405,69 @@ async fn a_builds_visualci_yml_overrides_the_project_settings() {
             .await;
         assert!(bad.is_err());
 
+        // Several rules each within the cap but over it together still all apply (each is parsed on its own).
+        let many: Vec<String> = (0..150).map(|i| format!("$.k{i}")).collect();
+        let (err, s) = call(
+            &request,
+            &f.user_token,
+            "update_project",
+            serde_json::json!({ "project": format!("{}/pdfs", f.org),
+                "ignore_rules": [{ "snapshots": "**", "json_paths": many }] }),
+        )
+        .await;
+        assert!(!err, "{s}");
+
+        // The file can tighten the CI mode but not loosen it.
+        let (err, s) = call(
+            &request,
+            &f.user_token,
+            "update_project",
+            serde_json::json!({ "project": format!("{}/pdfs", f.org), "ci_mode": "strict" }),
+        )
+        .await;
+        assert!(!err, "{s}");
+        let (err, loose) = call(
+            &request,
+            t,
+            "create_build",
+            serde_json::json!({ "commit": "lmn", "branch": "main", "config": { "ci_mode": "review" } }),
+        )
+        .await;
+        assert!(!err, "{loose}");
+        let project = projects::Model::find_by_id(&ctx.db, build.project_id).await.unwrap();
+        let loose =
+            builds::Model::find_by_number(&ctx.db, project.id, loose["number"].as_i64().unwrap() as i32).await.unwrap();
+        assert_eq!(loose.settings(&project).ci_mode(), "strict");
+        assert!(loose.warnings.to_string().contains("only make the mode"), "{}", loose.warnings);
+
+        // A file that hides more than its base's needs review; one that hides less doesn't.
+        let make = |config: serde_json::Value| {
+            let mut b = loose.clone();
+            b.config = Some(config);
+            b
+        };
+        let base =
+            make(serde_json::json!({ "ignore": [{ "snapshots": "api/**", "json_paths": ["$.a"] }], "threshold": 0.1 }));
+        let wider =
+            make(serde_json::json!({ "ignore": [{ "snapshots": "**", "json_paths": ["$.a"] }], "threshold": 0.1 }));
+        let higher =
+            make(serde_json::json!({ "ignore": [{ "snapshots": "api/**", "json_paths": ["$.a"] }], "threshold": 0.3 }));
+        let fewer = make(serde_json::json!({ "ignore": [], "threshold": 0.05 }));
+        let (b, w, h, l) =
+            (base.settings(&project), wider.settings(&project), higher.settings(&project), fewer.settings(&project));
+        assert!(w.hides_more_than(&b));
+        assert!(h.hides_more_than(&b));
+        assert!(!l.hides_more_than(&b));
+        assert!(!b.hides_more_than(&b));
+        assert_eq!(b.unmatched_rules(["invoices/show"]).len(), 1);
+        assert!(b.unmatched_rules(["api/invoices/show"]).is_empty());
+
         // A build without a file uses the project's settings.
         let (_, _) = call(&request, t, "create_build", serde_json::json!({ "commit": "def", "branch": "main" })).await;
-        let plain = builds::Model::find_by_number(&ctx.db, project.id, 2).await.unwrap();
+        let plain = builds::Model::find_by_number(&ctx.db, project.id, 3).await.unwrap();
         let regs = plain.register_snapshots(&ctx.db, &project, "test", &[text("other", None)]).await.unwrap();
         let settings = plain.settings(&project);
-        assert_eq!(settings.ci_mode(), "review");
+        assert_eq!(settings.ci_mode(), "strict");
         assert_eq!(serde_json::to_value(settings.applied_rules(&regs[0].snapshot)).unwrap()[0]["source"], "project");
         assert_eq!(settings.renderer_key(None, "v1"), format!("{}/{}dpi/v1", project.renderer, project.dpi));
     })

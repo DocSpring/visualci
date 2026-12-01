@@ -75,6 +75,7 @@ impl Format {
 
 /// Rules for values that change on every run.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct IgnoreRules {
     /// JSON paths whose values are ignored: `$.generated_at`, `$.items[*].id`, `$..request_id`, `$["odd key"]`.
     #[serde(default)]
@@ -95,6 +96,10 @@ impl IgnoreRules {
         if self.json_paths.len() + self.text_patterns.len() > 200 {
             return Err("at most 200 ignore rules".into());
         }
+        // An empty pattern matches between every character, and an empty path names nothing.
+        if self.json_paths.iter().chain(&self.text_patterns).any(|p| p.trim().is_empty()) {
+            return Err("an ignore rule's JSON path or pattern can't be empty".into());
+        }
         let json_paths = self
             .json_paths
             .iter()
@@ -114,6 +119,14 @@ impl IgnoreRules {
 pub struct CompiledRules {
     json_paths: Vec<JsonPath>,
     text_patterns: Vec<Regex>,
+}
+
+impl CompiledRules {
+    /// Add another set's paths and patterns (each set was checked on its own).
+    pub fn extend(&mut self, other: Self) {
+        self.json_paths.extend(other.json_paths);
+        self.text_patterns.extend(other.text_patterns);
+    }
 }
 
 /// A text snapshot after normalization.
@@ -803,6 +816,8 @@ mod tests {
         assert!(IgnoreRules { json_paths: vec!["$.a[".into()], ..Default::default() }.compile().is_err());
         assert!(IgnoreRules { json_paths: vec!["$".into()], ..Default::default() }.compile().is_err());
         assert!(IgnoreRules { text_patterns: vec!["(".into()], ..Default::default() }.compile().is_err());
+        assert!(IgnoreRules { text_patterns: vec!["".into()], ..Default::default() }.compile().is_err());
+        assert!(serde_json::from_str::<IgnoreRules>(r#"{"paths": ["$.a"]}"#).is_err());
         assert!(JsonPath::parse("$.a[0]['b c'].*..d").is_ok());
     }
 
