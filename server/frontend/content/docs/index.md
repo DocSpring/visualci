@@ -3,7 +3,7 @@ title: VisualCI docs
 description: Visual and snapshot testing for AI agents. Set up CI, connect your coding agent, and send PDFs, screenshots and snapshot tests.
 ---
 
-VisualCI checks the files your tests produce: PDFs, browser and mobile screenshots, and JSON, HTML and text snapshots. It renders every PDF page in one pinned environment, skips anything it has already seen, and diffs the rest.
+VisualCI checks the files your tests produce: PDFs, browser and mobile screenshots, and JSON, HTML and text snapshots. It renders every PDF page in one pinned environment, skips anything it has already seen and diffs the rest.
 
 A change doesn't fail the build. The pull request's GitHub check waits while your coding agent reads the diff over MCP and checks it against the code. Then the agent approves the change, or fixes the code and pushes again.
 
