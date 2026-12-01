@@ -55,6 +55,10 @@ export function SnapshotPage() {
   const onExpired = useExpiredRefetch(q.refetch)
 
   const [mode, setMode] = usePersistentState<Mode>('vci-view-mode', 'side', MODES)
+  const linkedMode = route.useSearch().mode
+  useEffect(() => {
+    if (linkedMode) setMode(linkedMode)
+  }, [linkedMode, setMode])
   const [regions, setRegions] = useState(true)
   const [active, setActive] = useState(0)
   const [help, setHelp] = useState(false)

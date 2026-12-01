@@ -84,6 +84,9 @@ const snapshotRoute = createRoute({
     parse: (p) => ({ ...p, number: Number(p.number) }),
     stringify: (p) => ({ ...p, number: String(p.number) }),
   },
+  // ?mode=side|diff|slider opens the snapshot in that view (and remembers it, like the buttons).
+  validateSearch: (search: Record<string, unknown>): { mode?: 'side' | 'diff' | 'slider' } =>
+    search.mode === 'side' || search.mode === 'diff' || search.mode === 'slider' ? { mode: search.mode } : {},
   component: SnapshotPage,
 })
 
