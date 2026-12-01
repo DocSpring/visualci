@@ -74,7 +74,7 @@ async fn me(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Re
 /// Staff only: the newest sign-ups, with how they heard about VisualCI.
 #[debug_handler]
 async fn staff_signups(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Result<Response> {
-    if !user.is_staff(&ctx.db).await? {
+    if !user.staff {
         return not_found();
     }
     let users = crate::models::_entities::users::Entity::find()

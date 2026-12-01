@@ -534,7 +534,8 @@ async fn get_build_pages_long_lists_and_get_snapshot_finds_a_unique_name_without
         assert!(err && e.to_string().contains("no snapshot"), "{e}");
 
         // A build number as a number, and a snapshot by the id get_build lists (no platform needed).
-        let (err, by_number) = call(&request, t, "get_build", serde_json::json!({ "build": 1, "include_unchanged": true })).await;
+        let (err, by_number) =
+            call(&request, t, "get_build", serde_json::json!({ "build": 1, "include_unchanged": true })).await;
         assert!(!err, "{by_number}");
         let twice = by_number["snapshots"]
             .as_array()
@@ -546,7 +547,8 @@ async fn get_build_pages_long_lists_and_get_snapshot_finds_a_unique_name_without
             .clone();
         let (err, one) = call(&request, t, "get_snapshot", serde_json::json!({ "build": 1, "id": twice["id"] })).await;
         assert!(!err, "{one}");
-        let (err, one) = call(&request, t, "get_snapshot", serde_json::json!({ "build": "#1", "name": twice["id"] })).await;
+        let (err, one) =
+            call(&request, t, "get_snapshot", serde_json::json!({ "build": "#1", "name": twice["id"] })).await;
         assert!(!err, "{one}");
     })
     .await;
