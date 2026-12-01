@@ -23,10 +23,12 @@ export const fullDate = (iso: string) => dateTime.format(new Date(iso))
 const num = new Intl.NumberFormat('en')
 export const n = (v: number) => num.format(v)
 
-export const money = (cents: number) =>
-  new Intl.NumberFormat('en', { style: 'currency', currency: 'USD', maximumFractionDigits: cents % 100 ? 2 : 0 }).format(
-    cents / 100,
-  )
+export const money = (cents: number, currency = 'usd') =>
+  new Intl.NumberFormat('en', {
+    style: 'currency',
+    currency: currency.toUpperCase(),
+    maximumFractionDigits: cents % 100 ? 2 : 0,
+  }).format(cents / 100)
 
 export const shortSha = (sha: string) => sha.slice(0, 7)
 

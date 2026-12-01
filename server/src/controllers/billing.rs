@@ -10,7 +10,7 @@ use sha2::Sha256;
 
 use super::session::CurrentUser;
 use crate::{
-    billing::{self, catalog, checkout_tax_fields, ensure_customer, stripe_post},
+    billing::{self, catalog, checkout_tax_fields, ensure_customer, stripe_get, stripe_post, stripe_request},
     models::{
         _entities::organizations as org_entity,
         organizations::{self, CREDIT_PACK, MAX_AUTO_RELOAD_PACKS, PLANS, TEAM},
@@ -37,6 +37,185 @@ async fn billing_org(ctx: &AppContext, user_id: i64, slug: &str) -> Result<organ
         Some(_) => Err(Error::Unauthorized("only admins can change the plan".into())),
         None => Err(Error::NotFound),
     }
+}
+
+/// The organization's Stripe customer and Stripe settings, for the payment-method and invoice endpoints (admins only).
+async fn billing_customer(
+    ctx: &AppContext,
+    user_id: i64,
+    slug: &str,
+) -> Result<(organizations::Model, Option<String>, crate::settings::StripeSettings)> {
+    let settings = Settings::from_context(ctx)?;
+    let stripe = settings.stripe.clone().ok_or_else(|| Error::BadRequest("payments aren't set up yet".into()))?;
+    let org = billing_org(ctx, user_id, slug).await?;
+    let customer = org.stripe_customer_id.clone();
+    Ok((org, customer, stripe))
+}
+
+/// The customer's default payment method (its id), as invoices use it.
+async fn default_method(stripe: &crate::settings::StripeSettings, customer: &str) -> Result<Option<String>> {
+    let c = stripe_get(stripe, &format!("customers/{customer}"), &[]).await?;
+    let d = &c["invoice_settings"]["default_payment_method"];
+    Ok(d.as_str().map(str::to_string).or_else(|| d["id"].as_str().map(str::to_string)))
+}
+
+/// A payment method, checked to be this customer's before anything is done with it.
+async fn own_method(stripe: &crate::settings::StripeSettings, customer: &str, id: &str) -> Result<serde_json::Value> {
+    if !id.starts_with("pm_") && !id.starts_with("card_") && !id.starts_with("src_") {
+        return Err(Error::NotFound);
+    }
+    let pm = stripe_get(stripe, &format!("payment_methods/{id}"), &[]).await.map_err(|_| Error::NotFound)?;
+    if pm["customer"].as_str() != Some(customer) {
+        return Err(Error::NotFound);
+    }
+    Ok(pm)
+}
+
+/// The organization's saved payment methods: cards (brand, last 4, expiry) and others by type, the default marked.
+#[debug_handler]
+async fn payment_methods(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(org): Path<String>,
+) -> Result<Response> {
+    let (_, customer, stripe) = billing_customer(&ctx, user.id, &org).await?;
+    let Some(customer) = customer else { return format::json(serde_json::json!({ "methods": [] })) };
+    let mut default = default_method(&stripe, &customer).await?;
+    let list =
+        stripe_get(&stripe, &format!("customers/{customer}/payment_methods"), &[("limit", "100".into())]).await?;
+    // A first card (just added in Checkout's setup mode) becomes the default, so invoices and reloads can use it.
+    if default.is_none()
+        && let Some(newest) = list["data"][0]["id"].as_str()
+    {
+        stripe_post(
+            &stripe,
+            &format!("customers/{customer}"),
+            &[("invoice_settings[default_payment_method]", newest.to_string())],
+        )
+        .await?;
+        default = Some(newest.to_string());
+    }
+    let methods: Vec<serde_json::Value> = list["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| {
+            let kind = m["type"].as_str().unwrap_or("");
+            let card = &m["card"];
+            serde_json::json!({
+                "id": m["id"],
+                "type": kind,
+                "brand": card["brand"],
+                "last4": card["last4"].as_str().or_else(|| m[kind]["last4"].as_str()),
+                "exp_month": card["exp_month"],
+                "exp_year": card["exp_year"],
+                "default": m["id"].as_str() == default.as_deref(),
+            })
+        })
+        .collect();
+    format::json(serde_json::json!({ "methods": methods }))
+}
+
+/// "Add payment method": Stripe Checkout in setup mode, back to the Payment methods tab. The new method becomes the
+/// default when there wasn't one (the next listing sets it).
+#[debug_handler]
+async fn add_payment_method(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(org): Path<String>,
+) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    let (org, _, stripe) = billing_customer(&ctx, user.id, &org).await?;
+    let customer = ensure_customer(&ctx, &stripe, &org, &user.email).await?;
+    let back = format!("{}/{}/billing/payment-methods", settings.app_url(), org.slug);
+    let form = [
+        ("mode", "setup".to_string()),
+        ("customer", customer),
+        ("currency", "usd".to_string()),
+        ("success_url", format!("{back}?added=1")),
+        ("cancel_url", back),
+        ("metadata[organization_id]", org.id.to_string()),
+    ];
+    let session = stripe_post(&stripe, "checkout/sessions", &form).await?;
+    format::json(serde_json::json!({ "url": session["url"] }))
+}
+
+/// "Make default": invoices and automatic reloads charge it from now on.
+#[debug_handler]
+async fn default_payment_method(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path((org, id)): Path<(String, String)>,
+) -> Result<Response> {
+    let (org, customer, stripe) = billing_customer(&ctx, user.id, &org).await?;
+    let customer = customer.ok_or(Error::NotFound)?;
+    own_method(&stripe, &customer, &id).await?;
+    stripe_post(&stripe, &format!("customers/{customer}"), &[("invoice_settings[default_payment_method]", id.clone())])
+        .await?;
+    // The subscription charges its own default when it has one: keep them the same.
+    if let Some(sub) = &org.stripe_subscription_id {
+        stripe_post(&stripe, &format!("subscriptions/{sub}"), &[("default_payment_method", id)]).await?;
+    }
+    format::json(serde_json::json!({ "ok": true }))
+}
+
+/// "Remove": detach a payment method. The default can't go while a paid plan needs it.
+#[debug_handler]
+async fn remove_payment_method(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path((org, id)): Path<(String, String)>,
+) -> Result<Response> {
+    let (org, customer, stripe) = billing_customer(&ctx, user.id, &org).await?;
+    let customer = customer.ok_or(Error::NotFound)?;
+    own_method(&stripe, &customer, &id).await?;
+    if org.stripe_subscription_id.is_some() && default_method(&stripe, &customer).await?.as_deref() == Some(id.as_str())
+    {
+        return Err(Error::BadRequest("make another card the default first: the Team plan charges this one".into()));
+    }
+    stripe_request(&stripe, reqwest::Method::POST, &format!("payment_methods/{id}/detach"), &[], None).await?;
+    format::json(serde_json::json!({ "ok": true }))
+}
+
+#[derive(Deserialize)]
+struct InvoicesQuery {
+    /// Stripe's cursor: the last invoice id of the previous page.
+    #[serde(default)]
+    after: Option<String>,
+}
+
+/// The organization's Stripe invoices, newest first, 20 at a time, with their PDFs and hosted pages.
+#[debug_handler]
+async fn invoices(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(org): Path<String>,
+    Query(q): Query<InvoicesQuery>,
+) -> Result<Response> {
+    let (_, customer, stripe) = billing_customer(&ctx, user.id, &org).await?;
+    let Some(customer) = customer else {
+        return format::json(serde_json::json!({ "invoices": [], "has_more": false }));
+    };
+    let mut query = vec![("customer", customer), ("limit", "20".to_string())];
+    if let Some(after) = q.after.filter(|a| a.starts_with("in_")) {
+        query.push(("starting_after", after));
+    }
+    let list = stripe_get(&stripe, "invoices", &query).await?;
+    let invoices: Vec<serde_json::Value> = list["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|i| i["status"].as_str() != Some("draft"))
+        .map(|i| {
+            let description = i["lines"]["data"][0]["description"].as_str().or_else(|| i["description"].as_str());
+            serde_json::json!({
+                "id": i["id"], "number": i["number"], "created": i["created"], "description": description,
+                "total": i["total"], "currency": i["currency"], "status": i["status"],
+                "pdf": i["invoice_pdf"], "url": i["hosted_invoice_url"],
+            })
+        })
+        .collect();
+    format::json(serde_json::json!({ "invoices": invoices, "has_more": list["has_more"] }))
 }
 
 #[derive(Deserialize)]
@@ -348,6 +527,11 @@ pub fn routes() -> Routes {
         .add("/api/ui/orgs/{org}/billing/portal", post(portal))
         .add("/api/ui/orgs/{org}/billing/packs", post(buy_packs))
         .add("/api/ui/orgs/{org}/billing/auto-reload", put(set_auto_reload))
+        .add("/api/ui/orgs/{org}/billing/payment-methods", get(payment_methods))
+        .add("/api/ui/orgs/{org}/billing/payment-methods/setup", post(add_payment_method))
+        .add("/api/ui/orgs/{org}/billing/payment-methods/{id}/default", post(default_payment_method))
+        .add("/api/ui/orgs/{org}/billing/payment-methods/{id}", delete(remove_payment_method))
+        .add("/api/ui/orgs/{org}/billing/invoices", get(invoices))
         .add("/webhooks/stripe", post(webhook))
 }
 

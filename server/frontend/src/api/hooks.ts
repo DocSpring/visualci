@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, del, get, patch, post, request } from './client'
 import type {
   Token,
@@ -339,4 +339,71 @@ export function useHeardAbout() {
 /** "What do you need from VisualCI?": the team gets it by email and replies to `email`. */
 export function useSendRequest() {
   return useMutation({ mutationFn: (text: string) => post<{ email: string }>('/api/ui/requests', { text }) })
+}
+
+export type PaymentMethod = {
+  id: string
+  type: string
+  brand: string | null
+  last4: string | null
+  exp_month: number | null
+  exp_year: number | null
+  default: boolean
+}
+
+export type Invoice = {
+  id: string
+  number: string | null
+  created: number
+  description: string | null
+  total: number
+  currency: string
+  status: 'draft' | 'open' | 'paid' | 'uncollectible' | 'void'
+  pdf: string | null
+  url: string | null
+}
+
+/** The organization's saved payment methods (admins only). */
+export function usePaymentMethods(org: string) {
+  return useQuery({
+    queryKey: ['payment-methods', org],
+    queryFn: () => get<{ methods: PaymentMethod[] }>(`${orgPath(org)}/billing/payment-methods`),
+  })
+}
+
+/** "Add payment method": off to Stripe Checkout (setup mode), which comes back to the tab. */
+export function useAddPaymentMethod(org: string) {
+  return useMutation({
+    mutationFn: () => post<{ url: string }>(`${orgPath(org)}/billing/payment-methods/setup`, {}),
+    onSuccess: ({ url }) => window.location.assign(url),
+  })
+}
+
+export function useMakeDefaultMethod(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => post(`${orgPath(org)}/billing/payment-methods/${enc(id)}/default`, {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['payment-methods', org] }),
+  })
+}
+
+export function useRemoveMethod(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => del(`${orgPath(org)}/billing/payment-methods/${enc(id)}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['payment-methods', org] }),
+  })
+}
+
+/** The organization's Stripe invoices, newest first, 20 a page (Stripe's cursor). */
+export function useInvoices(org: string) {
+  return useInfiniteQuery({
+    queryKey: ['invoices', org],
+    initialPageParam: '',
+    queryFn: ({ pageParam }) =>
+      get<{ invoices: Invoice[]; has_more: boolean }>(
+        `${orgPath(org)}/billing/invoices${pageParam ? `?after=${enc(pageParam)}` : ''}`,
+      ),
+    getNextPageParam: (last) => (last.has_more && last.invoices.length ? last.invoices[last.invoices.length - 1].id : undefined),
+  })
 }
