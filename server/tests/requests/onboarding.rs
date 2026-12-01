@@ -167,3 +167,35 @@ async fn a_request_becomes_feedback_for_the_team() {
     })
     .await;
 }
+
+#[tokio::test]
+#[serial]
+async fn the_site_can_ask_whether_this_browser_is_signed_in() {
+    request::<App, _, _>(|request, ctx| async move {
+        let out: serde_json::Value = request.get("/auth/session").await.json();
+        assert_eq!(out, serde_json::json!({ "signed_in": false }));
+
+        let email = format!("{}@example.com", uuid::Uuid::new_v4());
+        let jar = cookies(&request.post("/auth/dev-login").json(&serde_json::json!({ "email": email })).await);
+        let user = users::Model::find_by_email(&ctx.db, &email).await.unwrap();
+        let org = organizations::Model::for_user(&ctx.db, user.id).await.unwrap().remove(0);
+        let res = request
+            .get("/auth/session")
+            .add_header("cookie", jar.clone())
+            .add_header("origin", "https://visualci.test")
+            .await;
+        let out: serde_json::Value = res.json();
+        assert_eq!(out["signed_in"], true);
+        assert_eq!(out["org"], org.slug.as_str(), "one organization: the button goes straight to it");
+        assert!(out.get("email").is_none(), "nothing the button doesn't need");
+        assert_eq!(res.headers()["access-control-allow-origin"], "https://visualci.test");
+        assert_eq!(res.headers()["access-control-allow-credentials"], "true");
+        assert_eq!(res.headers()["cache-control"], "no-store");
+
+        // Any other origin gets no CORS headers, so its scripts can't read the answer.
+        let res =
+            request.get("/auth/session").add_header("cookie", jar).add_header("origin", "https://evil.example").await;
+        assert!(res.headers().get("access-control-allow-origin").is_none());
+    })
+    .await;
+}

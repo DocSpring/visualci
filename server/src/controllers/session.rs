@@ -51,6 +51,15 @@ async fn user_from_jar(ctx: &AppContext, jar: &CookieJar) -> Result<users::Model
         .ok_or_else(|| Error::Unauthorized("unknown user".into()))
 }
 
+/// `Option<CurrentUser>`: no session, or one that doesn't check out, is None (signed out), never an error.
+impl axum::extract::OptionalFromRequestParts<AppContext> for CurrentUser {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, ctx: &AppContext) -> Result<Option<Self>> {
+        Ok(<Self as axum::extract::FromRequestParts<AppContext>>::from_request_parts(parts, ctx).await.ok())
+    }
+}
+
 fn session_cookie(ctx: &AppContext, user: &users::Model) -> Result<Cookie<'static>> {
     let secret = &ctx.config.get_jwt_config()?.secret;
     let token = jwt::JWT::new(secret)
@@ -288,6 +297,40 @@ async fn dev_login(
     Ok((jar, Json(serde_json::json!({ "ok": true }))).into_response())
 }
 
+/// Whether this browser is signed in, for visualci.com's static pages ("Open app" instead of "Sign in"). Only what
+/// that button needs: no email, no ids. The site fetches it with credentials, so it answers CORS for the site's origin
+/// alone (the session cookie is SameSite=Lax, and visualci.com and app.visualci.com are the same site), and is never
+/// cached.
+#[debug_handler]
+async fn session(
+    State(ctx): State<AppContext>,
+    headers: axum::http::HeaderMap,
+    user: Option<CurrentUser>,
+) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    let body = match user {
+        Some(CurrentUser(user)) => {
+            let orgs = crate::models::organizations::Model::for_user(&ctx.db, user.id).await?;
+            // One organization: the button goes straight to it.
+            let org = if orgs.len() == 1 { orgs.first().map(|o| o.slug.clone()) } else { None };
+            serde_json::json!({ "signed_in": true, "name": user.name, "avatar_url": user.avatar_url, "org": org })
+        }
+        None => serde_json::json!({ "signed_in": false }),
+    };
+    let mut res = Json(body).into_response();
+    let h = res.headers_mut();
+    h.insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    h.insert(axum::http::header::VARY, axum::http::HeaderValue::from_static("Origin, Cookie"));
+    let site = settings.hosts.as_ref().map(|hosts| hosts.site_url.trim_end_matches('/').to_string());
+    if let (Some(origin), Some(site)) = (headers.get(axum::http::header::ORIGIN), site)
+        && origin.to_str().is_ok_and(|o| o == site)
+    {
+        h.insert(axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
+        h.insert(axum::http::header::ACCESS_CONTROL_ALLOW_CREDENTIALS, axum::http::HeaderValue::from_static("true"));
+    }
+    Ok(res)
+}
+
 #[debug_handler]
 async fn logout(State(_ctx): State<AppContext>, jar: CookieJar) -> Result<Response> {
     let jar = jar.remove(Cookie::build(SESSION_COOKIE).path("/").build());
@@ -313,4 +356,5 @@ pub fn routes() -> Routes {
         .add("/{forge}/callback", get(forge_callback))
         .add("/dev-login", post(dev_login))
         .add("/logout", post(logout))
+        .add("/session", get(session))
 }
