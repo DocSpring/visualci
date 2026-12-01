@@ -97,7 +97,8 @@ impl Model {
     /// On a database error.
     pub async fn claim(db: &DatabaseConnection, renderer_version: &str) -> ModelResult<Option<Self>> {
         let sql = format!(
-            "UPDATE renders SET state = 'rendering', claimed_at = now(), attempts = attempts + 1, updated_at = now() \
+            "UPDATE renders SET state = 'rendering', claimed_at = now(), attempts = attempts + 1, updated_at = now(), \
+               wait_ms = COALESCE(wait_ms, (EXTRACT(EPOCH FROM (now() - created_at)) * 1000)::BIGINT) \
              WHERE id = (SELECT id FROM renders \
                WHERE renderer LIKE '%/' || $1 \
                  AND (state = 'queued' OR (state = 'rendering' AND claimed_at < now() - interval '{CLAIM_TIMEOUT_SECONDS} seconds')) \
@@ -135,6 +136,7 @@ impl ActiveModel {
         self.state = Set("done".to_string());
         self.pages = Set(serde_json::to_value(pages).unwrap_or_default());
         self.error = Set(None);
+        self.finished();
         Ok(self.update(db).await?)
     }
 
@@ -145,6 +147,18 @@ impl ActiveModel {
     pub async fn fail(mut self, db: &DatabaseConnection, error: &str) -> ModelResult<Model> {
         self.state = Set("failed".to_string());
         self.error = Set(Some(error.chars().take(4000).collect()));
+        self.finished();
         Ok(self.update(db).await?)
+    }
+
+    /// Record when it finished and how long it took from its claim.
+    fn finished(&mut self) {
+        let now = chrono::Utc::now();
+        self.completed_at = Set(Some(now.into()));
+        if let sea_orm::ActiveValue::Unchanged(Some(claimed)) | sea_orm::ActiveValue::Set(Some(claimed)) =
+            &self.claimed_at
+        {
+            self.render_ms = Set(Some((now - claimed.with_timezone(&chrono::Utc)).num_milliseconds().max(0)));
+        }
     }
 }

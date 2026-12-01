@@ -18,6 +18,9 @@ pub struct Model {
     pub state: String,
     pub attempts: i32,
     pub claimed_at: Option<DateTimeWithTimeZone>,
+    pub completed_at: Option<DateTimeWithTimeZone>,
+    pub wait_ms: Option<i64>,
+    pub render_ms: Option<i64>,
     #[sea_orm(column_type = "JsonBinary")]
     pub pages: Json,
     #[sea_orm(column_type = "Text", nullable)]

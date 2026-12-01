@@ -7,3 +7,4 @@ mod json_snapshots;
 mod mcp;
 mod oauth;
 mod prepare_data;
+mod render_metrics;

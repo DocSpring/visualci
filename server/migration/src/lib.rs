@@ -15,6 +15,7 @@ mod m20261201_000006_billing_problems;
 mod m20261201_000007_oauth;
 mod m20261201_000008_review_attribution;
 mod m20261201_000009_drop_ai_summaries;
+mod m20261201_000010_render_durations;
 
 pub struct Migrator;
 
@@ -36,6 +37,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261201_000007_oauth::Migration),
             Box::new(m20261201_000008_review_attribution::Migration),
             Box::new(m20261201_000009_drop_ai_summaries::Migration),
+            Box::new(m20261201_000010_render_durations::Migration),
             // inject-above (do not remove this comment)
         ]
     }

@@ -159,9 +159,83 @@ async fn complete(
     format::json(serde_json::json!({ "state": result.state }))
 }
 
+/// Prometheus metrics for the renderers, from the last 24 hours of renders: seconds per page and queue wait
+/// (quantiles), renders finished by state, pages drawn, and what's queued or rendering now. For pricing and scaling.
+/// Scraped with the renderer token.
+async fn metrics(_auth: RendererAuth, State(ctx): State<AppContext>) -> Result<Response> {
+    let row = ctx
+        .db
+        .query_one_raw(Statement::from_string(
+            DbBackend::Postgres,
+            "WITH recent AS (SELECT * FROM renders WHERE completed_at > now() - interval '24 hours'), \
+                  done AS (SELECT render_ms / 1000.0 / GREATEST(jsonb_array_length(pages), 1) AS per_page, \
+                                  jsonb_array_length(pages) AS pages, wait_ms / 1000.0 AS wait \
+                           FROM recent WHERE state = 'done' AND render_ms IS NOT NULL) \
+             SELECT \
+               (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY per_page) FROM done)::FLOAT8 AS page_p50, \
+               (SELECT percentile_cont(0.9) WITHIN GROUP (ORDER BY per_page) FROM done)::FLOAT8 AS page_p90, \
+               (SELECT percentile_cont(0.99) WITHIN GROUP (ORDER BY per_page) FROM done)::FLOAT8 AS page_p99, \
+               (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY wait) FROM done)::FLOAT8 AS wait_p50, \
+               (SELECT percentile_cont(0.9) WITHIN GROUP (ORDER BY wait) FROM done)::FLOAT8 AS wait_p90, \
+               (SELECT percentile_cont(0.99) WITHIN GROUP (ORDER BY wait) FROM done)::FLOAT8 AS wait_p99, \
+               (SELECT COUNT(*) FROM done)::BIGINT AS done_count, \
+               (SELECT COALESCE(SUM(pages), 0) FROM done)::BIGINT AS pages, \
+               (SELECT COUNT(*) FROM recent WHERE state = 'failed')::BIGINT AS failed_count, \
+               (SELECT COUNT(*) FROM renders WHERE state = 'queued')::BIGINT AS queued, \
+               (SELECT COUNT(*) FROM renders WHERE state = 'rendering')::BIGINT AS rendering",
+        ))
+        .await?
+        .ok_or_else(|| Error::string("no metrics row"))?;
+    let f = |name: &str| row.try_get::<Option<f64>>("", name).ok().flatten();
+    let n = |name: &str| row.try_get::<i64>("", name).unwrap_or(0);
+    let mut out = String::new();
+    let mut summary = |metric: &str, help: &str, values: [(&str, Option<f64>); 3], count: i64| {
+        out.push_str(&format!("# HELP {metric} {help}\n# TYPE {metric} summary\n"));
+        for (q, v) in values {
+            if let Some(v) = v {
+                out.push_str(&format!("{metric}{{quantile=\"{q}\"}} {v}\n"));
+            }
+        }
+        out.push_str(&format!("{metric}_count {count}\n"));
+    };
+    summary(
+        "visualci_render_page_seconds",
+        "Seconds from claim to completion per page drawn, renders finished in the last 24 hours.",
+        [("0.5", f("page_p50")), ("0.9", f("page_p90")), ("0.99", f("page_p99"))],
+        n("done_count"),
+    );
+    summary(
+        "visualci_render_queue_wait_seconds",
+        "Seconds a render waited in the queue before a renderer claimed it, renders finished in the last 24 hours.",
+        [("0.5", f("wait_p50")), ("0.9", f("wait_p90")), ("0.99", f("wait_p99"))],
+        n("done_count"),
+    );
+    let gauge = |out: &mut String, metric: &str, help: &str, lines: &[(&str, i64)]| {
+        out.push_str(&format!("# HELP {metric} {help}\n# TYPE {metric} gauge\n"));
+        for (labels, v) in lines {
+            out.push_str(&format!("{metric}{labels} {v}\n"));
+        }
+    };
+    gauge(
+        &mut out,
+        "visualci_renders_finished_24h",
+        "Renders finished in the last 24 hours, by state.",
+        &[("{state=\"done\"}", n("done_count")), ("{state=\"failed\"}", n("failed_count"))],
+    );
+    gauge(&mut out, "visualci_render_pages_24h", "Pages drawn in the last 24 hours.", &[("", n("pages"))]);
+    gauge(
+        &mut out,
+        "visualci_renders_now",
+        "Renders queued or being drawn now.",
+        &[("{state=\"queued\"}", n("queued")), ("{state=\"rendering\"}", n("rendering"))],
+    );
+    Ok(([(axum::http::header::CONTENT_TYPE, "text/plain; version=0.0.4")], out).into_response())
+}
+
 pub fn routes() -> Routes {
     Routes::new()
         .prefix("/internal/renderer")
+        .add("/metrics", get(metrics))
         .add("/claim", post(claim))
         .add("/renders/{id}/uploads", post(uploads))
         .add("/renders/{id}/complete", post(complete))
