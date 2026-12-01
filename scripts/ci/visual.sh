@@ -64,6 +64,8 @@ upload() {
   export VISUALCI_BUILD_ID=$id
   "$cli" upload "$out/screenshots" --prefix screenshots/ --platform chrome-linux
   "$cli" upload "$out/site" --prefix site/
+  # `upload` skips .md files in a directory, so the docs page goes up by name.
+  "$cli" snapshot site/docs/quick-start "$out/site/docs/quick-start.md" --format text
   "$cli" upload "$root/server/frontend/src" --from vitest --prefix components/
   if [ -n "${VISUAL_JSON_DIR:-}" ] && [ -d "$VISUAL_JSON_DIR" ]; then
     "$cli" upload "$VISUAL_JSON_DIR" --prefix json/ --format json
