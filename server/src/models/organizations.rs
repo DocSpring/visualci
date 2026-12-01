@@ -112,7 +112,7 @@ impl Model {
     }
 }
 
-/// Paths at the top of the site that an organization's slug (its URL, `visualci.com/<slug>`) mustn't take.
+/// Paths at the top of the site that an organization's slug (its URL, `app.visualci.com/<slug>`) mustn't take.
 pub const RESERVED_SLUGS: &[&str] =
     &["account", "api", "assets", "auth", "billing", "cli", "docs", "mcp", "new", "settings", "status", "webhooks"];
 

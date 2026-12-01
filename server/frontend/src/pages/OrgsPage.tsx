@@ -58,7 +58,7 @@ export function OrgsPage() {
             idPrefix="org"
             submitLabel="Create organization"
             namePlaceholder="Northwind Labs"
-            slugPrefix="visualci.com/"
+            slugPrefix="app.visualci.com/"
             pending={create.isPending}
             error={create.error}
             onCancel={orgs.length > 0 ? () => setCreating(false) : undefined}

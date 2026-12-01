@@ -5,7 +5,7 @@ description: Install the visualci CLI, create a project and a token, and send yo
 
 ## 1. Create a project
 
-Sign in at [visualci.com](https://visualci.com) with GitHub, create an organization and a project, and create a project token on the project's **Tokens** tab. Project tokens start with `vci_`.
+Sign in at [app.visualci.com](https://app.visualci.com) with GitHub, create an organization and a project, and create a project token on the project's **Tokens** tab. Project tokens start with `vci_`.
 
 A coding agent can do this step for you over MCP, with `create_organization`, `create_project` and `create_project_token`. See [Coding agents](/docs/agents/).
 

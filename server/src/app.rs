@@ -61,7 +61,12 @@ impl Hooks for App {
             .nest_service("/mcp", crate::mcp::service(ctx))
             .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::mcp::auth));
         let docs_home = axum::Router::new().route("/docs/", axum::routing::get(controllers::docs::docs_home));
-        Ok(router.merge(mcp).merge(docs_home).layer(axum::middleware::from_fn(missing_files_are_not_found)))
+        let hosts = Settings::from_context(ctx)?.hosts.as_ref().and_then(crate::hosts::Hosts::new);
+        Ok(router
+            .merge(mcp)
+            .merge(docs_home)
+            .layer(axum::middleware::from_fn(missing_files_are_not_found))
+            .layer(axum::middleware::from_fn_with_state(hosts, crate::hosts::route_by_host)))
     }
 
     async fn initializers(_ctx: &AppContext) -> Result<Vec<Box<dyn Initializer>>> {

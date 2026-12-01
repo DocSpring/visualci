@@ -9,10 +9,10 @@ VisualCI implements [Standard Support](https://standardsupport.dev) level 1: one
 
 **Over MCP:** `support_send` with action `feedback`, and the fields `title`, `kind` and `description`.
 
-**Over HTTP:** `POST https://visualci.com/api/v1/support/feedback` with the same fields as JSON, and a personal access token or a project token:
+**Over HTTP:** `POST https://api.visualci.com/api/v1/support/feedback` with the same fields as JSON, and a personal access token or a project token:
 
 ```sh
-curl -X POST https://visualci.com/api/v1/support/feedback \
+curl -X POST https://api.visualci.com/api/v1/support/feedback \
   -H "Authorization: Bearer $VISUALCI_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"title": "upload --from insta skips .snap.new files", "kind": "missing_feature", "description": "..."}'

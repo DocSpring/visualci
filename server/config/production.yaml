@@ -124,6 +124,15 @@ auth:
 
 settings:
   public_url: <%= get_env(name="PUBLIC_URL", default="https://visualci.com") %>
+  # Routing by hostname (src/hosts.rs).
+  hosts:
+    site_url: <%= get_env(name="SITE_URL", default="https://visualci.com") %>
+    app_url: <%= get_env(name="APP_URL", default="https://app.visualci.com") %>
+    api_url: <%= get_env(name="API_URL", default="https://api.visualci.com") %>
+    mcp_url: <%= get_env(name="MCP_URL", default="https://mcp.visualci.com") %>
+  # Must be one of the GitHub App's callback URLs. The old https://visualci.com/auth/github/callback is still listed
+  # there, and 308s to the app with the code and state.
+  github_callback_url: <%= get_env(name="GITHUB_CALLBACK_URL", default="https://app.visualci.com/auth/github/callback") %>
   renderer_token: "<%= get_env(name="RENDERER_TOKEN") %>"
   # Baked into both images from docker/renderer.version, so the server and the renderers always agree.
   renderer_version: "<%= get_env(name="RENDERER_VERSION") %>"

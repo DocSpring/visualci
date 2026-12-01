@@ -10,7 +10,7 @@ use serde_json::json;
 use visualci_core::adapters::{self, Framework};
 use visualci_core::snapshot_text::Format;
 
-pub const DEFAULT_API_URL: &str = "https://visualci.com";
+pub const DEFAULT_API_URL: &str = "https://api.visualci.com";
 const BATCH: usize = 500;
 
 pub struct Client {

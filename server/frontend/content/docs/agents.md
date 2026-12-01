@@ -7,15 +7,15 @@ Coding agents write most code now, and they fix most CI failures. VisualCI is bu
 
 ## Connect
 
-The MCP server is at `https://visualci.com/mcp` (Streamable HTTP). Sign in with `Authorization: Bearer <token>`:
+The MCP server is at `https://mcp.visualci.com/mcp` (Streamable HTTP). Sign in with `Authorization: Bearer <token>`:
 
-- a **personal access token** (`vcu_...`), created on your [account page](https://visualci.com/account): everything you can do, in every organization you belong to;
+- a **personal access token** (`vcu_...`), created on your [account page](https://app.visualci.com/account): everything you can do, in every organization you belong to;
 - or a **project token** (`vci_...`), from a project's **Tokens** tab: that one project. With a project token, tools take no `project` argument.
 
 Claude Code:
 
 ```sh
-claude mcp add --transport http visualci https://visualci.com/mcp \
+claude mcp add --transport http visualci https://mcp.visualci.com/mcp \
   --header "Authorization: Bearer $VISUALCI_TOKEN"
 ```
 

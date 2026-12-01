@@ -4,11 +4,11 @@
 
 ## For coding agents: the MCP server
 
-- URL: https://visualci.com/mcp (Streamable HTTP)
+- URL: https://mcp.visualci.com/mcp (Streamable HTTP)
 - Sign in with `Authorization: Bearer <token>`:
-  - a personal access token (`vcu_...`, created on https://visualci.com/account): everything its user can do in every organization they belong to;
+  - a personal access token (`vcu_...`, created on https://app.visualci.com/account): everything its user can do in every organization they belong to;
   - or a project token (`vci_...`, on a project's Tokens tab): that one project.
-- Claude Code: `claude mcp add --transport http visualci https://visualci.com/mcp --header "Authorization: Bearer vcu_..."`
+- Claude Code: `claude mcp add --transport http visualci https://mcp.visualci.com/mcp --header "Authorization: Bearer vcu_..."`
 
 The tools cover everything the web app and the CI API do, except choosing a plan and paying (a person does that in the web app):
 
@@ -32,7 +32,7 @@ A changed snapshot doesn't fail CI: the GitHub check waits until the change is a
 VisualCI implements [Standard Support](https://standardsupport.dev) level 1: one-way feedback from agents about VisualCI itself.
 
 - MCP: `support_send` with action `feedback`, and fields `title`, `kind` (bug, crash, wrong_result, confusing, missing_feature, docs, question, other) and `description`, plus the optional fields in the spec (`impact`, `task`, `request_ids`, `tool`, `error`, `suggestion`, `source`, `session`, `agent`, `idempotency_key`).
-- HTTP: `POST https://visualci.com/api/v1/support/feedback` with the same fields as JSON and the same tokens.
+- HTTP: `POST https://api.visualci.com/api/v1/support/feedback` with the same fields as JSON and the same tokens.
 - Nobody replies to feedback. Send it when something about VisualCI got in your way, once per problem, and tell the user what you sent. Never include secrets or the user's data.
 
 ## CI

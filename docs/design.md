@@ -254,8 +254,12 @@ review, and scoped agent tokens for MCP.
 - Workers: the Rust diff worker on products-1, and the renderer images (PDFBox/mutool, Chromium) on render-1 with
   gVisor.
 - Storage: R2 bucket `visualci` in the DocSpring Products account, presigned uploads straight from CI.
-- Ingress: the `products-cluster` tunnel (DocSpring Products account) → Contour → visualci, hostnames
-  `visualci.com` (marketing and app) and `api.visualci.com`.
+- Ingress: the `products-cluster` tunnel (DocSpring Products account) → Contour → visualci. One server answers
+  for four hostnames and routes by `Host` (`server/src/hosts.rs`): `visualci.com` (landing page, docs, llms.txt,
+  install.sh, CLI downloads), `app.visualci.com` (the web app and sign-in; the session cookie is host-only there),
+  `api.visualci.com` (`/api/v1`, the CLI's default) and `mcp.visualci.com` (`/mcp`). A path on the wrong host gets a
+  308 to its own. Clients drop `Authorization` on a cross-host redirect, so `/api/v1` and `/mcp` requests to
+  `visualci.com` that carry a token are still served there, for CLIs and MCP configs from before the split.
 - Deploys: GitOps (ArgoCD) from the cluster's infra repo, images on ghcr.
 - Monitoring: health checks on the web and API, a worker heartbeat that checks work is being done (the oldest queued
   job's age, the last completed render), and alerts on queue depth. An agent listens for the alerts and fixes them.

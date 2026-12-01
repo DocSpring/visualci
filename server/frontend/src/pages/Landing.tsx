@@ -18,7 +18,7 @@ function Terminal() {
           <span className="t-prompt">$ </span>
           <span className="t-cmd">export VISUALCI_BUILD_ID=$(visualci build create)</span>
           {'\n'}
-          <span className="t-out">Build #2 for pdf-acceptance: https://visualci.com/…/builds/2</span>
+          <span className="t-out">Build #2 for pdf-acceptance: https://app.visualci.com/…/builds/2</span>
           {'\n'}
           <span className="t-prompt">$ </span>
           <span className="t-cmd">visualci upload spec/artifacts/pdfs</span>
@@ -43,7 +43,7 @@ function Terminal() {
           <span className="t-changed">changed </span>
           <span className="t-out"> invoice_api.json</span>
           {'\n'}
-          <span className="t-out">https://visualci.com/…/builds/2</span>
+          <span className="t-out">https://app.visualci.com/…/builds/2</span>
         </code>
       </pre>
     </figure>
@@ -156,7 +156,7 @@ export function Landing() {
               </p>
               <p>Every approval is recorded on the build, so you can see what your agent accepted.</p>
               <pre className="lp-quote lp-code lp-install mono">
-                {'claude mcp add --transport http visualci \\\n  https://visualci.com/mcp \\\n  --header "Authorization: Bearer $VISUALCI_TOKEN"'}
+                {'claude mcp add --transport http visualci \\\n  https://mcp.visualci.com/mcp \\\n  --header "Authorization: Bearer $VISUALCI_TOKEN"'}
               </pre>
             </div>
             <AgentSession />

@@ -55,7 +55,12 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
 ## Network
 
 - Ingress: the `products-cluster` Cloudflare tunnel (DocSpring Products account) → Contour → web:5150, for
-  `visualci.com` and `www.visualci.com` (redirect to the apex).
+  `visualci.com`, `app.visualci.com`, `api.visualci.com`, `mcp.visualci.com` and `www.visualci.com` (redirect to the
+  apex). The server routes by `Host` (`settings.hosts`, overridable with `SITE_URL`, `APP_URL`, `API_URL` and
+  `MCP_URL`); any other host, like the renderers' `web.visualci.svc`, gets every path.
+- GitHub sign-in: the GitHub App's callback is `https://app.visualci.com/auth/github/callback`. `GITHUB_CALLBACK_URL`
+  overrides the one sent to GitHub; the old `https://visualci.com/auth/github/callback` still works, as a 308 to the
+  app.
 - web egress: Postgres, R2 (HTTPS), api.github.com and github.com, api.anthropic.com, api.stripe.com.
 - worker egress: Postgres, R2, api.github.com, api.anthropic.com.
 - renderer egress: web:5150 and R2 only. No Tailscale, no cluster DNS beyond web, no metadata service.

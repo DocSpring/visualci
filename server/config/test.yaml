@@ -110,6 +110,12 @@ auth:
 
 settings:
   public_url: <%= get_env(name="PUBLIC_URL", default="http://localhost:5150") %>
+  # Requests to localhost are served as they come; tests/requests/hosts.rs sends these hosts.
+  hosts:
+    site_url: https://visualci.test
+    app_url: https://app.visualci.test
+    api_url: https://api.visualci.test
+    mcp_url: https://mcp.visualci.test
   renderer_token: <%= get_env(name="RENDERER_TOKEN", default="dev-renderer-token") %>
   renderer_version: <%= get_env(name="RENDERER_VERSION", default="dev") %>
   dev_login: true

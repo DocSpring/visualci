@@ -70,7 +70,7 @@ async fn github_start(State(ctx): State<AppContext>, jar: CookieJar) -> Result<R
         return bad_request("GitHub sign-in isn't configured");
     };
     let state = Uuid::new_v4().to_string();
-    let redirect_uri = format!("{}/auth/github/callback", settings.public_url);
+    let redirect_uri = settings.github_callback_url();
     let jar = jar.add(
         Cookie::build((STATE_COOKIE, state.clone()))
             .path("/")

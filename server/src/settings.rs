@@ -5,8 +5,16 @@ use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Settings {
-    /// The public URL of the app, without a trailing slash (links in GitHub checks and PR comments).
+    /// The public URL of the site, without a trailing slash.
     pub public_url: String,
+    /// The site, app, API and MCP hosts, for routing by hostname (`hosts.rs`). Without them every path is served on
+    /// every host, and the app's links use `public_url`.
+    #[serde(default)]
+    pub hosts: Option<HostSettings>,
+    /// GitHub's OAuth callback, when it isn't `<app>/auth/github/callback`. It must be one of the GitHub App's
+    /// callback URLs.
+    #[serde(default)]
+    pub github_callback_url: Option<String>,
     pub storage: StorageSettings,
     /// Shared secret the renderers authenticate with.
     pub renderer_token: String,
@@ -22,6 +30,18 @@ pub struct Settings {
     /// Lets `/auth/dev-login` sign anyone in. Development and tests only.
     #[serde(default)]
     pub dev_login: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct HostSettings {
+    /// `https://visualci.com`: the landing page, docs, llms.txt, install.sh and CLI downloads.
+    pub site_url: String,
+    /// `https://app.visualci.com`: the web app and sign-in.
+    pub app_url: String,
+    /// `https://api.visualci.com`: the REST API.
+    pub api_url: String,
+    /// `https://mcp.visualci.com`: the MCP server.
+    pub mcp_url: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -74,5 +94,17 @@ impl Settings {
     /// When `settings:` doesn't match.
     pub fn from_context(ctx: &AppContext) -> Result<Self> {
         ctx.config.settings::<Self>()
+    }
+
+    /// The web app's base URL, for links to its pages (builds, billing) and sign-in.
+    #[must_use]
+    pub fn app_url(&self) -> &str {
+        self.hosts.as_ref().map_or(self.public_url.as_str(), |h| h.app_url.as_str()).trim_end_matches('/')
+    }
+
+    /// GitHub's OAuth callback URL.
+    #[must_use]
+    pub fn github_callback_url(&self) -> String {
+        self.github_callback_url.clone().unwrap_or_else(|| format!("{}/auth/github/callback", self.app_url()))
     }
 }

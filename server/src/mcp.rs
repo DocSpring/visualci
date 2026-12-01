@@ -613,7 +613,7 @@ impl VisualCi {
             .into_iter()
             .map(|t| json!({ "credits": -t.amount, "kind": t.kind, "reference": t.reference, "created_at": t.created_at.to_rfc3339() }))
             .collect();
-        let url = format!("{}/{}/billing", self.settings()?.public_url, org.slug);
+        let url = format!("{}/{}/billing", self.settings()?.app_url(), org.slug);
         Ok(CallToolResult::structured(json!({
             "slug": org.slug, "name": org.name, "role": role, "usage": usage,
             "billing_url": url, "projects": list, "usage_history": history,
@@ -703,7 +703,7 @@ impl VisualCi {
             .collect();
         Ok(CallToolResult::structured(json!({
             "project": format!("{org}/{}", project.slug),
-            "url": format!("{}/{org}/{}", self.settings()?.public_url, project.slug),
+            "url": format!("{}/{org}/{}", self.settings()?.app_url(), project.slug),
             "settings": projects::Settings::from(&project),
             "tokens": tokens,
         })))
@@ -880,7 +880,7 @@ impl VisualCi {
         let org = self.org_slug(&project).await?;
         let url = format!(
             "{}/{org}/{}/builds/{}/snapshots/{}",
-            self.settings()?.public_url,
+            self.settings()?.app_url(),
             project.slug,
             build.number,
             snapshot.pid
@@ -1278,15 +1278,20 @@ impl ServerHandler for VisualCi {
 }
 
 /// The MCP endpoint as an axum service: stateless, so any web process can answer any request.
-/// It answers only for our own hosts (DNS rebinding protection): the public URL's host, and localhost for development.
+/// It answers only for our own hosts (DNS rebinding protection): the public URL's host, the hosts in
+/// `settings.hosts`, and localhost for development.
 pub fn service(ctx: &AppContext) -> StreamableHttpService<VisualCi, LocalSessionManager> {
     let mut hosts = vec!["localhost".to_string(), "127.0.0.1".to_string()];
-    if let Some(host) = Settings::from_context(ctx)
-        .ok()
+    let settings = Settings::from_context(ctx).ok();
+    if let Some(host) = settings
+        .as_ref()
         .and_then(|s| url::Url::parse(&s.public_url).ok())
         .and_then(|u| u.host_str().map(str::to_string))
     {
         hosts.push(host);
+    }
+    if let Some(named) = settings.as_ref().and_then(|s| s.hosts.as_ref()).and_then(crate::hosts::Hosts::new) {
+        hosts.extend(named.names());
     }
     hosts.sort();
     hosts.dedup();

@@ -67,7 +67,7 @@ impl BuildResponse {
             stats: build.stats(),
             summary: build.summary.clone(),
             error: build.error.clone(),
-            url: format!("{}/{org_slug}/{}/builds/{}", settings.public_url, project.slug, build.number),
+            url: format!("{}/{org_slug}/{}/builds/{}", settings.app_url(), project.slug, build.number),
         }
     }
 }

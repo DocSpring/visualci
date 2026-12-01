@@ -5,7 +5,7 @@ description: VisualCI's CI API (builds, snapshots, finalize), its project settin
 
 The CLI uses this API. Most integrations should use the CLI, which fingerprints files and uploads them for you. Coding agents use the [MCP server](/docs/agents/), which covers everything the web app does.
 
-All requests go to `https://visualci.com/api/v1` with `Authorization: Bearer <project token>` (`vci_...`). Bodies and responses are JSON.
+All requests go to `https://api.visualci.com/api/v1` with `Authorization: Bearer <project token>` (`vci_...`). Bodies and responses are JSON.
 
 ## Create a build
 

@@ -244,7 +244,7 @@ impl Model {
 }
 
 /// Lowercase letters, digits and dashes, at most 60, and not `billing` (the organization's billing page is
-/// `visualci.com/<org>/billing`).
+/// `app.visualci.com/<org>/billing`).
 #[must_use]
 pub fn valid_slug(s: &str) -> bool {
     !s.is_empty()

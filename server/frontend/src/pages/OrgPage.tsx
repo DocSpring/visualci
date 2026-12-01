@@ -54,7 +54,7 @@ export function OrgPage() {
               idPrefix="project"
               submitLabel="Create project"
               namePlaceholder="PDF acceptance"
-              slugPrefix={`visualci.com/${org}/`}
+              slugPrefix={`app.visualci.com/${org}/`}
               pending={create.isPending}
               error={create.error}
               onCancel={() => setCreating(false)}

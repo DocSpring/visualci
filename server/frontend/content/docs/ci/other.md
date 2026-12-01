@@ -3,7 +3,7 @@ title: Other CI providers
 description: Use VisualCI from any CI system. The CLI reads Jenkins, Bitbucket Pipelines, Semaphore and Travis CI's variables, and takes environment variables everywhere else.
 ---
 
-The CLI runs anywhere it can reach `https://visualci.com`. It needs a project token and three facts about the run: the commit, the branch and, for pull requests, the number.
+The CLI runs anywhere it can reach `https://api.visualci.com`. It needs a project token and three facts about the run: the commit, the branch and, for pull requests, the number.
 
 ## Environment variables
 
@@ -14,7 +14,7 @@ The CLI runs anywhere it can reach `https://visualci.com`. It needs a project to
 | `VISUALCI_COMMIT` | The commit the files come from. Default: your CI provider's variable (below), then `git rev-parse HEAD`. |
 | `VISUALCI_BRANCH` | The branch. Default: your CI provider's variable, then `git rev-parse --abbrev-ref HEAD`. |
 | `VISUALCI_PR` | The pull request number. Default: your CI provider's variable. Set it to `false` for no pull request. |
-| `VISUALCI_API_URL` | The server, for self-hosting. Default: `https://visualci.com`. |
+| `VISUALCI_API_URL` | The server, for self-hosting. Default: `https://api.visualci.com`. |
 
 ## CI providers the CLI reads
 

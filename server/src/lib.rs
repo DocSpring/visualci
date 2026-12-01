@@ -5,6 +5,7 @@ pub mod controllers;
 pub mod data;
 pub mod dtos;
 pub mod github;
+pub mod hosts;
 pub mod initializers;
 pub mod mailers;
 pub mod mcp;

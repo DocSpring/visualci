@@ -60,7 +60,7 @@ async fn checkout(
     if org.plan == TEAM.id {
         return bad_request("this organization is already on Team");
     }
-    let base = format!("{}/{}/billing", settings.public_url, org.slug);
+    let base = format!("{}/{}/billing", settings.app_url(), org.slug);
     let mut form = vec![
         ("mode", "subscription".to_string()),
         ("success_url", format!("{base}?checkout=success")),
@@ -111,7 +111,7 @@ async fn buy_packs(
     let Some(customer) = org.stripe_customer_id.clone().filter(|_| org.plan().credit_packs) else {
         return bad_request("credit packs come with the Team plan");
     };
-    let base = format!("{}/{}/billing", settings.public_url, org.slug);
+    let base = format!("{}/{}/billing", settings.app_url(), org.slug);
     let form = vec![
         ("mode", "payment".to_string()),
         ("customer", customer),
@@ -171,7 +171,7 @@ async fn portal(
     let Some(customer) = org.stripe_customer_id.clone() else {
         return bad_request("this organization has no subscription");
     };
-    let form = [("customer", customer), ("return_url", format!("{}/{}/billing", settings.public_url, org.slug))];
+    let form = [("customer", customer), ("return_url", format!("{}/{}/billing", settings.app_url(), org.slug))];
     let body = stripe_post(stripe, "billing_portal/sessions", &form).await?;
     format::json(serde_json::json!({ "url": body["url"] }))
 }

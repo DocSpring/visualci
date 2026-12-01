@@ -19,7 +19,7 @@ Volatile values (timestamps, generated IDs) are ignored per project with JSON pa
 `$.items[*].id`, `$..request_id`) and regular expressions, on the project's Settings tab or with the MCP server's
 `update_project`. Agents read the diffs over MCP: `get_snapshot` returns the changes by JSON path and a unified diff.
 
-Status: live at https://visualci.com, used by DocSpring. The design is in [docs/design.md](docs/design.md).
+Status: live at https://visualci.com (the app is at https://app.visualci.com, the API at https://api.visualci.com and the MCP server at https://mcp.visualci.com/mcp), used by DocSpring. The design is in [docs/design.md](docs/design.md).
 
 ## License
 

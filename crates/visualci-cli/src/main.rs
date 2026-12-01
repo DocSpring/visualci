@@ -26,7 +26,7 @@ struct Cli {
 
 #[derive(Args, Clone)]
 struct Connection {
-    /// The server (default $VISUALCI_API_URL, else https://visualci.com).
+    /// The server (default $VISUALCI_API_URL, else https://api.visualci.com).
     #[arg(long, global = true)]
     api_url: Option<String>,
     /// A project token (default $VISUALCI_TOKEN).
