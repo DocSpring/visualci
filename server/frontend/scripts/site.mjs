@@ -54,6 +54,21 @@ async function walk(dir) {
   return files
 }
 const files = new Set(await walk(out))
+// ---- sitemap.xml: every HTML page (not the 404 or the Markdown copies), and a robots.txt that names it. Cloudflare's
+// managed robots.txt (content signals) is served ahead of ours.
+const pageUrls = [...files]
+  .filter((f) => f.endsWith('.html') && f !== '404.html')
+  .map((f) => `https://visualci.com/${f === 'index.html' ? '' : f.slice(0, -'index.html'.length)}`)
+  .sort()
+await writeFile(
+  join(out, 'sitemap.xml'),
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pageUrls
+    .map((u) => `  <url><loc>${u}</loc></url>`)
+    .join('\n')}\n</urlset>\n`,
+)
+await writeFile(join(out, 'robots.txt'), 'User-agent: *\nAllow: /\n\nSitemap: https://visualci.com/sitemap.xml\n')
+files.add('sitemap.xml')
+files.add('robots.txt')
 const problems = []
 for (const required of ['index.html', '404.html', 'llms.txt', 'llms-full.txt', 'install.sh', 'install.md', 'ci.md', 'docs/index.html', 'docs/index.md']) {
   if (!files.has(required)) problems.push(`${required} is missing`)
@@ -78,6 +93,10 @@ for (const page of comparePages) {
   if (!files.has(`${slug}.md`)) problems.push(`${dir}/ has no ${slug}.md`)
   if (!llms.includes(`https://visualci.com/${slug}.md`)) problems.push(`llms.txt doesn't link ${slug}.md`)
 }
+for (const f of [...files].filter((f) => f.endsWith('.html') && f !== '404.html')) {
+  if (!f.endsWith('index.html')) problems.push(`${f} isn't at a directory URL, so the sitemap can't list it`)
+}
+if (pageUrls.length < 40) problems.push(`sitemap.xml lists only ${pageUrls.length} pages`)
 const landing = await readFile(join(out, 'index.html'), 'utf8')
 if (!landing.includes('https://app.visualci.com/auth/github')) problems.push("the landing page's sign-in doesn't go to app.visualci.com")
 // The CLI version the docs pin (VISUALCI_VERSION=x.y.z) must be a published release, so install.sh never 404s: a
