@@ -61,7 +61,7 @@ export function BuildPage() {
   const { build } = q.data
   // GitHub's URLs for pull requests and commits; other forges link once they're supported.
   const repo = projectQ.data?.project.forge === 'github' ? projectQ.data.project.repository_url : null
-  const canReviewBuild = build.review_state === 'pending'
+  const canReviewBuild = build.review_state === 'pending' && q.data.can_review !== false
   const unchanged = byState.get('unchanged') ?? []
   const configItems = q.data.snapshots.filter(isConfigItem)
 

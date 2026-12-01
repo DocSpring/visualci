@@ -10,6 +10,7 @@ import { appUrl, siteUrl } from '../lib/hosts'
 import { useAppSession } from '../lib/appSession'
 import { SiteFooter } from '../components/SiteFooter'
 import { AgentPrompt } from '../components/AgentPrompt'
+import { demoUrl } from '../lib/demo'
 
 function Terminal() {
   return (
@@ -164,6 +165,9 @@ export function Landing() {
               </p>
               <p>Every approval is recorded on the build, so you can see what your agent accepted.</p>
               <AgentPrompt label="Set it up with one prompt to your agent:" />
+              <p>
+                <a href={demoUrl()}>See a demo build</a>, no sign-in needed.
+              </p>
             </div>
             <AgentSession />
           </div>

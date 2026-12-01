@@ -8,6 +8,10 @@ Ask your agent: "Fetch https://visualci.com/install.md and follow it". It connec
 (`visualci login`), finds what to send, creates the project, writes visualci.yml and adds CI
 (https://visualci.com/ci.md).
 
+## The demo
+
+https://app.visualci.com/visualci/demo is a public, read-only project with a review to look at (screenshots, a PDF page, JSON, HTML and text changes). Over MCP, `get_build` and `get_snapshot` work on `visualci/demo` for anyone signed in, and `whoami` names it while your own projects have no builds.
+
 ## For coding agents: the MCP server
 
 - URL: https://mcp.visualci.com/mcp (Streamable HTTP)

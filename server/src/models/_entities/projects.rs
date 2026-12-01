@@ -39,6 +39,7 @@ pub struct Model {
     pub ignore_anti_aliasing: bool,
     #[sea_orm(column_type = "JsonBinary")]
     pub ignore_rules: Json,
+    pub public: bool,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

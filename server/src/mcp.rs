@@ -598,13 +598,14 @@ impl VisualCi {
                 let Ok(org) = organizations::Model::find_by_slug(&self.ctx.db, org_slug).await else {
                     return Ok(not_found());
                 };
-                if !staff && org.role_of(&self.ctx.db, u.id).await.map_err(internal)?.is_none() {
+                let Ok(p) = projects::Model::find_by_slugs(&self.ctx.db, org_slug, project_slug).await else {
+                    return Ok(not_found());
+                };
+                // A public project (the demo) can be read by anyone; writes still need a role (`need_role`).
+                if !staff && !p.public && org.role_of(&self.ctx.db, u.id).await.map_err(internal)?.is_none() {
                     return Ok(not_found());
                 }
-                match projects::Model::find_by_slugs(&self.ctx.db, org_slug, project_slug).await {
-                    Ok(p) => Ok(Ok(p)),
-                    Err(_) => Ok(not_found()),
-                }
+                Ok(Ok(p))
             }
         }
     }
@@ -719,6 +720,37 @@ impl VisualCi {
         Ok(v)
     }
 
+    /// For someone whose projects have no builds yet: the public demo project and its newest build, to look at with
+    /// `get_build` and `get_snapshot` before sending anything.
+    async fn demo_if_new(&self, reachable: &[projects::Model]) -> Result<Option<serde_json::Value>, ErrorData> {
+        let ids: Vec<i64> = reachable.iter().map(|p| p.id).collect();
+        let any = builds::Entity::find()
+            .filter(builds::builds::Column::ProjectId.is_in(ids))
+            .one(&self.ctx.db)
+            .await
+            .map_err(internal)?
+            .is_some();
+        if any {
+            return Ok(None);
+        }
+        let (org, slug) = (crate::tasks::demo_reset::ORG, crate::tasks::demo_reset::PROJECT);
+        let Ok(demo) = projects::Model::find_by_slugs(&self.ctx.db, org, slug).await else { return Ok(None) };
+        if !demo.public {
+            return Ok(None);
+        }
+        let newest = builds::Model::recent(&self.ctx.db, demo.id, 20)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .find(|b| b.conclusion.as_deref() == Some("changes"));
+        Ok(Some(json!({
+            "project": format!("{org}/{slug}"),
+            "build": newest.as_ref().map(|b| b.number),
+            "url": format!("{}/{org}/{slug}", self.settings()?.app_url()),
+            "note": "Your projects have no builds yet. This public demo shows what a review looks like: try get_build and get_snapshot on it (read-only).",
+        })))
+    }
+
     /// The newest builds of these projects whose changes wait for a review, at most 10: on a repository that pushes
     /// straight to the default branch, nothing else would remind the agent that pushed.
     async fn waiting_for_review(&self, reachable: &[projects::Model]) -> Result<Vec<serde_json::Value>, ErrorData> {
@@ -781,7 +813,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Who this token belongs to (a person or a project), the organizations and projects it can reach with each organization's setup checklist (`setup`: steps done and the next one), and the newest builds whose changes wait for a review (`waiting_for_review`, at most 10).",
+        description = "Who this token belongs to (a person or a project), the organizations and projects it can reach with each organization's setup checklist (`setup`: steps done and the next one), and the newest builds whose changes wait for a review (`waiting_for_review`, at most 10). With no builds yet, `demo` names the public demo project to look at first.",
         annotations(title = "Who am I", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn whoami(
@@ -811,10 +843,15 @@ impl VisualCi {
                     .map_err(internal)?
                     .remove(&u.id)
                     .unwrap_or_default();
-                Ok(CallToolResult::structured(json!({
+                let mut out = json!({
                     "kind": "user", "name": u.name, "email": u.email, "identities": identities::json(&ids), "organizations": orgs,
                     "waiting_for_review": waiting,
-                })))
+                });
+                // Nothing sent yet: point at the public demo, so the first look is a real review.
+                if let Some(demo) = self.demo_if_new(&reachable).await? {
+                    out["demo"] = demo;
+                }
+                Ok(CallToolResult::structured(out))
             }
             Some(Principal::Project(p)) => {
                 let org = self.org_slug(&p).await?;
@@ -1047,12 +1084,18 @@ impl VisualCi {
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(self.project(&rc, args.project.as_deref()));
         let org = self.org_slug(&project).await?;
-        let tokens: Vec<serde_json::Value> = project_tokens::Model::for_project(&self.ctx.db, project.id)
+        // A public project's tokens are its members' business.
+        let member = self.role_in(&rc, &project).await?.is_some();
+        let tokens: Vec<serde_json::Value> = if !member {
+            Vec::new()
+        } else {
+            project_tokens::Model::for_project(&self.ctx.db, project.id)
             .await
             .map_err(internal)?
             .into_iter()
             .map(|t| json!({ "id": t.id, "name": t.name, "prefix": t.token_prefix, "last_used_at": t.last_used_at.map(|d| d.to_rfc3339()), "created_at": t.created_at.to_rfc3339() }))
-            .collect();
+            .collect()
+        };
         Ok(CallToolResult::structured(json!({
             "project": format!("{org}/{}", project.slug),
             "url": format!("{}/{org}/{}", self.settings()?.app_url(), project.slug),

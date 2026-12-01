@@ -19,6 +19,8 @@ export function ProjectPage() {
   const q = useProject(org, project)
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
+  // A visitor to a public project (the demo) sees its builds only.
+  const member = q.data.member !== false
   const { project: p } = q.data
 
   return (
@@ -50,16 +52,20 @@ export function ProjectPage() {
         <Link to="/$org/$project" params={{ org, project }} search={{}} data-active={!tab || undefined}>
           Builds <span className="tab-count">{q.data.builds.length}</span>
         </Link>
-        <Link to="/$org/$project" params={{ org, project }} search={{ tab: 'settings' }} data-active={tab === 'settings' || undefined}>
-          Settings
-        </Link>
-        <Link to="/$org/$project" params={{ org, project }} search={{ tab: 'tokens' }} data-active={tab === 'tokens' || undefined}>
-          Tokens <span className="tab-count">{q.data.tokens.length}</span>
-        </Link>
+        {member && (
+          <>
+            <Link to="/$org/$project" params={{ org, project }} search={{ tab: 'settings' }} data-active={tab === 'settings' || undefined}>
+              Settings
+            </Link>
+            <Link to="/$org/$project" params={{ org, project }} search={{ tab: 'tokens' }} data-active={tab === 'tokens' || undefined}>
+              Tokens <span className="tab-count">{q.data.tokens.length}</span>
+            </Link>
+          </>
+        )}
       </nav>
 
-      {!tab && <Builds org={org} project={project} data={q.data} />}
-      {tab === 'settings' && (
+      {(!tab || !member) && <Builds org={org} project={project} data={q.data} />}
+      {member && tab === 'settings' && (
         <Settings
           org={org}
           project={project}
@@ -69,7 +75,7 @@ export function ProjectPage() {
           gallery={q.data.gallery}
         />
       )}
-      {tab === 'tokens' && <Tokens org={org} project={project} data={q.data} canEdit={q.data.role === 'admin'} />}
+      {member && tab === 'tokens' && <Tokens org={org} project={project} data={q.data} canEdit={q.data.role === 'admin'} />}
     </div>
   )
 }

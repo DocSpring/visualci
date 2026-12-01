@@ -75,7 +75,7 @@ export function SnapshotPage() {
     build && siblings.slice(at + 1).find((s) => reviewable(build, s) && s.review == null)
 
   const pages = q.data?.pages ?? []
-  const canReview = !!(build && q.data && reviewable(build, q.data.snapshot))
+  const canReview = !!(build && q.data && q.data.can_review !== false && reviewable(build, q.data.snapshot))
   // Text snapshots have no pages to step through: j and k move between the diff's changes instead.
   const isText = q.data?.snapshot.kind === 'text' && !!q.data.text
   const text = useMemo(

@@ -197,6 +197,9 @@ export type ProjectData = {
   builds: BuildSummary[]
   tokens: Token[]
   role: Role
+  /** False for a visitor to a public project (the demo): builds only, no settings or tokens. */
+  member?: boolean
+  public?: boolean
   /** The repository the newest CI build came from, to suggest a link. */
   repository_seen_in_ci: string | null
   /** Whether any build has had a PDF (the header shows PDF settings only then). */
@@ -258,7 +261,13 @@ export type BuildReview = {
   created_at: string
 }
 
-export type BuildData = { build: BuildDetail; snapshots: SnapshotRow[]; reviews?: BuildReview[] }
+export type BuildData = {
+  build: BuildDetail
+  snapshots: SnapshotRow[]
+  reviews?: BuildReview[]
+  /** False for read-only members and visitors to a public project (the demo). */
+  can_review?: boolean
+}
 
 export type Region = { x: number; y: number; width: number; height: number }
 
@@ -309,6 +318,8 @@ export type PageRow = {
 export type MovedLine = { text: string; from_page: number; to_page: number }
 
 export type SnapshotData = {
+  /** False for read-only members and visitors to a public project (the demo). */
+  can_review?: boolean
   snapshot: {
     id: string
     name: string

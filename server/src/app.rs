@@ -110,6 +110,7 @@ impl Hooks for App {
         tasks.register(tasks::feedback_notify::FeedbackNotify);
         tasks.register(tasks::builds_expire::BuildsExpire);
         tasks.register(tasks::builds_supersede::BuildsSupersede);
+        tasks.register(tasks::demo_reset::DemoReset);
         tasks.register(tasks::forge_sync::ForgeSync);
         tasks.register(tasks::org_add_member::OrgAddMember);
         tasks.register(tasks::org_delete::OrgDelete);

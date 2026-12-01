@@ -10,6 +10,8 @@ metadata:
 
 # Quick start
 
+To see what a review looks like first, open the [demo build](https://app.visualci.com/visualci/demo): no sign-in needed.
+
 ## 1. Create a project
 
 Sign in at [app.visualci.com](https://app.visualci.com) with GitHub, create an organization and a project, and create a project token on the project's **Tokens** tab. Project tokens start with `vci_`.
