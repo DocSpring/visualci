@@ -40,8 +40,9 @@ Pages that legitimately render two ways can be accepted as a variant with `revie
 **Builds**
 
 - `list_builds`: a project's builds, newest first, optionally for one branch.
-- `get_build`: a build's status and the snapshots that need attention.
-- `get_snapshot`: one snapshot's comparison, page by page, with images.
+- `get_build`: a build's status and the snapshots that need attention, each with its link, 30 at a time (`offset` and `limit`); a longer list also comes grouped by state and name prefix.
+- `get_snapshot`: one snapshot's comparison, page by page, with images scaled to 1200 pixels wide (`max_width`), or cropped to what changed (`crop: changed`). The platform can be left out when the name is on one platform only.
+- `contact_sheet`: many snapshots at a glance, as one grid of thumbnails with the list of what's in it, for checking a build with many new snapshots in a few calls.
 - `snapshot_history`: one snapshot across recent builds.
 
 **Reviews**

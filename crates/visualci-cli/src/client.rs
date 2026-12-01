@@ -330,37 +330,92 @@ pub fn git_context() -> serde_json::Value {
     })
 }
 
+/// Files to send, as (snapshot name, path), and files left out, as (path, why).
+pub type Collected = (Vec<(String, PathBuf)>, Vec<(PathBuf, String)>);
+
 /// Files under the given paths, with snapshot names from their paths (relative to a directory argument, without the
-/// extension).
-pub fn collect(paths: &[PathBuf], prefix: &str) -> Result<Vec<(String, PathBuf)>> {
-    fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, PathBuf)>, prefix: &str) -> Result<()> {
+/// extension), and the files in directories that were left out, with why. PDFs, PNG, JPEG and WebP images are sent as
+/// themselves; any other file that's text (Markdown, YAML, XML, CSV, SVG, source code...) as a text snapshot. Binary
+/// files of other types and hidden files are skipped. A file named on the command line is always sent.
+pub fn collect(paths: &[PathBuf], prefix: &str) -> Result<Collected> {
+    fn walk(
+        dir: &Path,
+        root: &Path,
+        out: &mut Vec<(String, PathBuf)>,
+        skipped: &mut Vec<(PathBuf, String)>,
+        prefix: &str,
+    ) -> Result<()> {
         let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok().map(|e| e.path())).collect();
         entries.sort();
         for p in entries {
             if p.is_dir() {
-                walk(&p, root, out, prefix)?;
-            } else if is_snapshot_file(&p) {
+                walk(&p, root, out, skipped, prefix)?;
+            } else if let Some(reason) = skip_reason(&p) {
+                skipped.push((p, reason));
+            } else {
                 let rel = p.strip_prefix(root).unwrap_or(&p).with_extension("");
                 out.push((format!("{prefix}{}", rel.display()), p));
             }
         }
         Ok(())
     }
-    let mut out = Vec::new();
+    let (mut out, mut skipped) = (Vec::new(), Vec::new());
     for path in paths {
         if path.is_dir() {
-            walk(path, path, &mut out, prefix)?;
+            walk(path, path, &mut out, &mut skipped, prefix)?;
         } else {
             let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             out.push((format!("{prefix}{stem}"), path.clone()));
         }
     }
-    Ok(out)
+    Ok((out, skipped))
 }
 
-fn is_snapshot_file(p: &Path) -> bool {
-    matches!(
-        p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
-        Some("pdf" | "png" | "jpg" | "jpeg" | "webp" | "txt" | "json" | "html" | "htm")
-    )
+/// Why a file in a directory isn't sent, or `None` when it is.
+fn skip_reason(p: &Path) -> Option<String> {
+    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if name.starts_with('.') {
+        return Some("hidden file".into());
+    }
+    let ext = p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    if matches!(ext.as_deref(), Some("pdf" | "png" | "jpg" | "jpeg" | "webp")) {
+        return None;
+    }
+    let mut head = vec![0u8; 8192];
+    let n = std::fs::File::open(p).and_then(|mut f| std::io::Read::read(&mut f, &mut head)).ok()?;
+    looks_binary(&head[..n]).then(|| "binary file: not a PDF, a PNG, JPEG or WebP image, or text".to_string())
+}
+
+/// Whether the start of a file is binary: a NUL byte, or bytes that aren't UTF-8 (a character cut off at the end of
+/// the sample doesn't count).
+fn looks_binary(head: &[u8]) -> bool {
+    head.contains(&0) || std::str::from_utf8(head).is_err_and(|e| e.error_len().is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sends_text_of_any_kind_and_skips_binaries_with_a_reason() {
+        let dir = std::env::temp_dir().join(format!("visualci-collect-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        std::fs::write(dir.join("docs/guide.md"), "# Guide\n").unwrap();
+        std::fs::write(dir.join("config.yaml"), "a: 1\n").unwrap();
+        std::fs::write(dir.join("icon.svg"), "<svg/>").unwrap();
+        std::fs::write(dir.join("data.bin"), [0u8, 159, 146, 150]).unwrap();
+        std::fs::write(dir.join(".DS_Store"), "x").unwrap();
+        std::fs::write(dir.join("utf8.txt"), "caf\u{e9} ✓").unwrap();
+        let (sent, skipped) = collect(std::slice::from_ref(&dir), "").unwrap();
+        let names: Vec<&str> = sent.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["config", "docs/guide", "icon", "utf8"]);
+        let reasons: Vec<(String, &str)> =
+            skipped.iter().map(|(p, r)| (p.file_name().unwrap().to_string_lossy().into_owned(), r.as_str())).collect();
+        assert_eq!(reasons.len(), 2);
+        assert!(reasons.iter().any(|(n, r)| n == ".DS_Store" && *r == "hidden file"));
+        assert!(reasons.iter().any(|(n, r)| n == "data.bin" && r.starts_with("binary")));
+        std::fs::remove_dir_all(&dir).unwrap();
+        // A multi-byte character cut off at the end of the sample is still text.
+        assert!(!looks_binary(&"✓".as_bytes()[..2]));
+    }
 }

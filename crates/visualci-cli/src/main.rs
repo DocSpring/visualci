@@ -512,7 +512,14 @@ fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Result<Vec<Sna
             })
             .collect());
     }
-    Ok(client::collect(paths, &options.prefix)?
+    let (found, skipped) = client::collect(paths, &options.prefix)?;
+    if !skipped.is_empty() {
+        eprintln!("visualci: skipped {} files:", skipped.len());
+        for (path, reason) in &skipped {
+            eprintln!("  {}: {reason}", path.display());
+        }
+    }
+    Ok(found
         .into_iter()
         .map(|(name, path)| Snapshot {
             name,

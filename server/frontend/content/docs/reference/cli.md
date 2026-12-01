@@ -23,7 +23,7 @@ It reads the commit, branch and pull request from the environment; see [Other CI
 
 ## visualci upload
 
-Adds files or directories of them to a build: PDFs, PNG, JPEG and WebP images, and `.txt`, `.json` and `.html` text. Snapshot names come from the file paths, relative to a directory argument, without the extension. Files VisualCI already has aren't uploaded again. With no paths and no `--manifest`, it sends the `uploads` listed in [`visualci.yml`](/docs/reference/config/).
+Adds files or directories of them to a build: PDFs, PNG, JPEG and WebP images, and any text file (`.txt`, `.json`, `.html`, `.md`, `.yaml`, `.xml`, `.csv`, `.svg`, source code and so on). In a directory, binary files of other types and hidden files are skipped, and the CLI lists each with the reason. Snapshot names come from the file paths, relative to a directory argument, without the extension. Files VisualCI already has aren't uploaded again. With no paths and no `--manifest`, it sends the `uploads` listed in [`visualci.yml`](/docs/reference/config/).
 
 | Option | Meaning |
 | --- | --- |

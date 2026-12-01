@@ -12,7 +12,7 @@
 
 The tools cover everything the web app and the CI API do, except choosing a plan and paying (a person does that in the web app):
 
-- Builds: `list_builds`, `get_build`, `get_snapshot` (base, head and diff images of each changed page, the changed regions and the page's text diff; for text, JSON and HTML snapshots the changes by JSON path and a unified diff), `snapshot_history`
+- Builds: `list_builds`, `get_build`, `get_snapshot` (base, head and diff images of each changed page, scaled with `max_width` or cropped to the changes with `crop: changed`, the changed regions and the page's text diff; for text, JSON and HTML snapshots the changes by JSON path and a unified diff), `contact_sheet` (a grid of thumbnails for many snapshots), `snapshot_history`
 - Reviews: `review` (approve or reject a build or some of its snapshots), `review_page` (accept one page as a variant, or ignore one change)
 - Running a comparison: `create_build`, `upload_snapshots` (PDFs, PNG/JPEG/WebP images, or text, JSON and HTML with an optional `format`, base64), `finalize_build`
 - Organizations and projects: `whoami`, `list_organizations`, `get_organization` (projects, plan, credits used this month and pack credits), `create_organization`, `create_project`, `get_project`, `update_project` (including `ignore_rules` for text snapshots, each scoped to a snapshot glob), `create_project_token`, `delete_project_token`

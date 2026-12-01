@@ -9,6 +9,7 @@ pub mod hosts;
 pub mod initializers;
 pub mod mailers;
 pub mod mcp;
+pub mod mcp_images;
 pub mod models;
 pub mod settings;
 pub mod summaries;

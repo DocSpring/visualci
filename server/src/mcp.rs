@@ -37,7 +37,7 @@ use crate::{
     blobstore::BlobStore,
     controllers::api::BuildResponse,
     models::{
-        _entities::{credit_transactions, organizations as org_entity, users},
+        _entities::{credit_transactions, organizations as org_entity, snapshot_pages, users},
         blobs, builds, feedback, organizations, project_tokens, projects, snapshots, user_tokens,
     },
     settings::Settings,
@@ -148,6 +148,11 @@ pub struct BuildArgs {
     /// Also list unchanged snapshots (by default they're only counted).
     #[serde(default)]
     pub include_unchanged: bool,
+    /// Skip this many listed snapshots (for the next page). Default 0.
+    pub offset: Option<u32>,
+    /// List at most this many snapshots, 1 to 200. Default 30. Longer lists also come grouped by state and name
+    /// prefix, so a build with hundreds of new snapshots reads in one answer.
+    pub limit: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -158,13 +163,35 @@ pub struct SnapshotArgs {
     pub build: String,
     /// The snapshot's name, as `get_build` lists it.
     pub name: String,
-    /// The snapshot's platform, when it has one.
+    /// The snapshot's platform. Optional when the name is on one platform only.
     #[serde(default)]
     pub platform: String,
     /// Positions of the pages to include images for (from a previous answer). Default: the first three changed pages.
     pub pages: Option<Vec<i32>>,
     /// Which images to include: `all` (base, head, diff; the default), `diff`, `head`, `base`, or `none`.
     pub images: Option<String>,
+    /// Scale images down to this width in pixels (default 1200). Large ones come back as JPEG.
+    pub max_width: Option<u32>,
+    /// `changed` crops each image to the changed regions with a margin, for a close look at a small change on a tall
+    /// page.
+    pub crop: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ContactSheetArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    /// The build number or id.
+    pub build: String,
+    /// Which snapshots, by state: comma-separated, from `changed`, `added`, `removed`, `unchanged`, `ignored`
+    /// (default `changed,added`).
+    pub states: Option<String>,
+    /// Skip this many (for the next sheet). Default 0.
+    pub offset: Option<u32>,
+    /// How many per sheet, at most 48. Default 24.
+    pub limit: Option<u32>,
+    /// Thumbnails per row, 1 to 8. Default 4.
+    pub columns: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -470,15 +497,42 @@ impl VisualCi {
         builds::Model::find_by_pid(db, pid).await.ok().filter(|b| b.project_id == project.id)
     }
 
-    async fn find_snapshot(&self, build: &builds::Model, name: &str, platform: &str) -> Option<snapshots::Model> {
-        snapshots::Entity::find()
+    /// The build's snapshot with this name: on the given platform, or on its only platform when none is given. The
+    /// error says which platforms the name has when it's ambiguous or the platform is wrong.
+    async fn find_snapshot(
+        &self,
+        build: &builds::Model,
+        name: &str,
+        platform: &str,
+    ) -> Result<snapshots::Model, String> {
+        let all = snapshots::Entity::find()
             .filter(snapshots::snapshots::Column::BuildId.eq(build.id))
             .filter(snapshots::snapshots::Column::Name.eq(name))
-            .filter(snapshots::snapshots::Column::Platform.eq(platform))
-            .one(&self.ctx.db)
+            .all(&self.ctx.db)
             .await
-            .ok()
-            .flatten()
+            .map_err(|e| e.to_string())?;
+        if let Some(s) = all.iter().find(|s| s.platform == platform) {
+            return Ok(s.clone());
+        }
+        let platforms: Vec<&str> = all.iter().map(|s| s.platform.as_str()).collect();
+        match (platform.is_empty(), platforms.as_slice()) {
+            (_, []) => Err(format!("no snapshot {name:?} in build {}", build.number)),
+            (true, [_]) => Ok(all[0].clone()),
+            (true, many) => Err(format!(
+                "{name:?} is in build {} on several platforms ({}): pass platform",
+                build.number,
+                many.join(", ")
+            )),
+            (false, found) => Err(format!(
+                "{name:?} isn't in build {} on platform {platform:?}; it is on {}",
+                build.number,
+                found
+                    .iter()
+                    .map(|p| if p.is_empty() { "no platform".to_string() } else { format!("{p:?}") })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
     }
 
     async fn build_json(
@@ -818,7 +872,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A build's status and its snapshots that need attention (changed, added, removed, failed), with how many pages changed in each. Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied).",
+        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each. Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied).",
         annotations(title = "Get build", read_only_hint = true, open_world_hint = false)
     )]
     async fn get_build(
@@ -831,12 +885,30 @@ impl VisualCi {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
         let store = BlobStore::from_context(&self.ctx).map_err(internal)?;
-        let mut items = Vec::new();
-        for s in snapshots::Model::for_build(&self.ctx.db, build.id).await.map_err(internal)? {
-            let attention = s.is_change() || s.state == "failed";
-            if !attention && !args.include_unchanged {
-                continue;
+        let org = self.org_slug(&project).await?;
+        let build_url = format!("{}/{org}/{}/builds/{}", self.settings()?.app_url(), project.slug, build.number);
+        let listed: Vec<snapshots::Model> = snapshots::Model::for_build(&self.ctx.db, build.id)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .filter(|s| args.include_unchanged || s.is_change() || s.state == "failed")
+            .collect();
+        // Long lists: a page of them (details only for those), with every listed snapshot grouped by state and the
+        // start of its name ("added: screenshots/landing/ ×110").
+        let total = listed.len();
+        let offset = args.offset.unwrap_or(0) as usize;
+        let limit = args.limit.unwrap_or(30).clamp(1, 200) as usize;
+        let paged = total > limit || offset > 0;
+        let mut groups: std::collections::BTreeMap<(String, String), usize> = std::collections::BTreeMap::new();
+        if paged {
+            for s in &listed {
+                let prefix = s.name.rfind('/').map_or_else(String::new, |i| s.name[..=i].to_string());
+                *groups.entry((s.state.clone(), prefix)).or_default() += 1;
             }
+        }
+        let mut items = Vec::new();
+        for s in listed.into_iter().skip(offset).take(limit) {
+            let attention = s.is_change() || s.state == "failed";
             let detail = if attention {
                 Some(s.review_detail(&self.ctx.db, &store, snapshots::DEFAULT_CONTEXT).await.map_err(internal)?)
             } else {
@@ -844,6 +916,7 @@ impl VisualCi {
             };
             let pages = detail.as_ref().map(|d| &d.pages);
             let mut item = json!({
+                "id": s.pid, "url": format!("{build_url}/snapshots/{}", s.pid),
                 "name": s.name, "platform": s.platform, "kind": s.kind, "state": s.state, "review": s.review,
                 "environment": s.environment, "matched_environment": s.matched_environment,
                 "error": s.error,
@@ -872,8 +945,88 @@ impl VisualCi {
         out["config"] = json!(build.config);
         out["warnings"] = build.warnings.clone();
         out["ci_mode"] = json!(build.settings(&project).ci_mode());
+        if paged {
+            out["groups"] = json!(
+                groups
+                    .into_iter()
+                    .map(|((state, prefix), count)| json!({ "state": state, "prefix": prefix, "count": count }))
+                    .collect::<Vec<_>>()
+            );
+            out["listed"] = json!(format!("{} to {} of {total}", (offset + 1).min(total), (offset + limit).min(total)));
+            out["next_offset"] = json!((offset + limit < total).then_some(offset + limit));
+        }
         out["snapshots"] = json!(items);
         Ok(CallToolResult::structured(out))
+    }
+
+    #[tool(
+        description = "Many snapshots of a build at a glance: one image with a grid of thumbnails (each snapshot's first page, the new version, or the old one for a removed snapshot), and the list of what's in it in the same order, left to right and top to bottom, with each one's name, state and link. For checking a build with many added or changed snapshots in a few calls; page through with offset. Text snapshots have no thumbnail: look at them with get_snapshot.",
+        annotations(title = "Contact sheet", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn contact_sheet(
+        &self,
+        Parameters(args): Parameters<ContactSheetArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let Some(build) = self.find_build(&project, &args.build).await else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let states: Vec<String> = args
+            .states
+            .as_deref()
+            .unwrap_or("changed,added")
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let all: Vec<snapshots::Model> = snapshots::Model::for_build(&self.ctx.db, build.id)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .filter(|s| s.kind != "text" && !s.is_config_item() && states.contains(&s.state))
+            .collect();
+        let offset = args.offset.unwrap_or(0) as usize;
+        let limit = args.limit.unwrap_or(24).clamp(1, 48) as usize;
+        let page: Vec<&snapshots::Model> = all.iter().skip(offset).take(limit).collect();
+        let store = BlobStore::from_context(&self.ctx).map_err(internal)?;
+        let org = self.org_slug(&project).await?;
+        let build_url = format!("{}/{org}/{}/builds/{}", self.settings()?.app_url(), project.slug, build.number);
+        let mut images = Vec::with_capacity(page.len());
+        let mut list = Vec::with_capacity(page.len());
+        for (i, s) in page.iter().enumerate() {
+            let first = snapshot_pages::Entity::find()
+                .filter(snapshot_pages::Column::SnapshotId.eq(s.id))
+                .order_by_asc(snapshot_pages::Column::Position)
+                .one(&self.ctx.db)
+                .await
+                .map_err(internal)?;
+            let sha = first.and_then(|p| p.head_image.or(p.base_image));
+            let bytes = match sha {
+                Some(sha) => store.get(&sha).await.ok(),
+                None => None,
+            };
+            images.push(bytes);
+            list.push(json!({
+                "n": offset + i + 1, "name": s.name, "platform": s.platform, "state": s.state, "review": s.review,
+                "url": format!("{build_url}/snapshots/{}", s.pid),
+            }));
+        }
+        let columns = args.columns.unwrap_or(4).clamp(1, 8);
+        let header = json!({
+            "build": build.number,
+            "total": all.len(),
+            "showing": format!("{} to {} of {}", if page.is_empty() { 0 } else { offset + 1 }, offset + page.len(), all.len()),
+            "columns": columns,
+            "next_offset": (offset + page.len() < all.len()).then_some(offset + page.len()),
+            "snapshots": list,
+        });
+        let mut content = vec![Content::text(serde_json::to_string_pretty(&header).map_err(internal)?)];
+        if !images.is_empty() {
+            let (bytes, media_type) = crate::mcp_images::contact_sheet(&images, columns, 1200);
+            content.push(Content::image(base64::engine::general_purpose::STANDARD.encode(bytes), media_type));
+        }
+        Ok(CallToolResult::success(content))
     }
 
     #[tool(
@@ -889,8 +1042,9 @@ impl VisualCi {
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
-        let Some(snapshot) = self.find_snapshot(&build, &args.name, &args.platform).await else {
-            return Ok(tool_error(format!("no snapshot {:?} in build {}", args.name, build.number)));
+        let snapshot = match self.find_snapshot(&build, &args.name, &args.platform).await {
+            Ok(s) => s,
+            Err(e) => return Ok(tool_error(e)),
         };
         let store = BlobStore::from_context(&self.ctx).map_err(internal)?;
         let detail =
@@ -974,11 +1128,20 @@ impl VisualCi {
                     "base" => vec![("base", &p.base_image)],
                     _ => vec![("base", &p.base_image), ("head", &p.head_image), ("diff", &p.overlay_image)],
                 };
+                let regions = (args.crop.as_deref() == Some("changed"))
+                    .then(|| p.diff.as_ref().map(|d| d.regions.clone()).filter(|r| !r.is_empty()))
+                    .flatten();
                 for (kind, sha) in images {
                     let Some(sha) = sha else { continue };
                     let bytes = store.get(sha).await.map_err(internal)?;
-                    content.push(Content::text(format!("{label} ({}), {kind}:", p.op)));
-                    content.push(Content::image(b64.encode(bytes), "image/png"));
+                    let (bytes, media_type) = crate::mcp_images::prepare(
+                        &bytes,
+                        regions.as_deref(),
+                        args.max_width.unwrap_or(crate::mcp_images::DEFAULT_MAX_WIDTH).clamp(100, 4000),
+                    );
+                    let cropped = if regions.is_some() { ", cropped to the changes" } else { "" };
+                    content.push(Content::text(format!("{label} ({}), {kind}{cropped}:", p.op)));
+                    content.push(Content::image(b64.encode(bytes), media_type));
                 }
             }
         }
@@ -1077,8 +1240,9 @@ impl VisualCi {
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
-        let Some(snapshot) = self.find_snapshot(&build, &args.name, &args.platform).await else {
-            return Ok(tool_error(format!("no snapshot {:?} in build {}", args.name, build.number)));
+        let snapshot = match self.find_snapshot(&build, &args.name, &args.platform).await {
+            Ok(s) => s,
+            Err(e) => return Ok(tool_error(e)),
         };
         match snapshot.page_action(&self.ctx.db, build, &project, args.position, &args.action, Self::user_id(&rc)).await
         {

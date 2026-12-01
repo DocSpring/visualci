@@ -476,6 +476,68 @@ async fn a_builds_visualci_yml_overrides_the_project_settings() {
 
 #[tokio::test]
 #[serial]
+async fn get_build_pages_long_lists_and_get_snapshot_finds_a_unique_name_without_its_platform() {
+    request::<App, _, _>(|request, ctx| async move {
+        use visualci_server::models::{builds, snapshots};
+        let f = fixture(&ctx).await;
+        let t = &f.project_token;
+        let (err, created) =
+            call(&request, t, "create_build", serde_json::json!({ "commit": "abc", "branch": "main" })).await;
+        assert!(!err, "{created}");
+        let project = projects::Model::find_by_slugs(&ctx.db, &f.org, "pdfs").await.unwrap();
+        let build = builds::Model::find_by_number(&ctx.db, project.id, 1).await.unwrap();
+        let snap = |name: String, platform: &str| {
+            serde_json::from_value::<snapshots::SnapshotParams>(serde_json::json!({
+                "name": name, "platform": platform, "kind": "text", "fingerprint": "c".repeat(64),
+                "sha256": "d".repeat(64), "size": 2, "content_type": "text/plain",
+            }))
+            .unwrap()
+        };
+        let mut params: Vec<snapshots::SnapshotParams> =
+            (0..35).map(|i| snap(format!("screenshots/home/{i:02}"), "chrome")).collect();
+        params.extend((0..5).map(|i| snap(format!("api/{i}"), "")));
+        params.push(snap("twice".into(), "chrome"));
+        params.push(snap("twice".into(), "firefox"));
+        build.register_snapshots(&ctx.db, &project, "test", &params).await.unwrap();
+
+        let (err, got) =
+            call(&request, t, "get_build", serde_json::json!({ "build": "1", "include_unchanged": true })).await;
+        assert!(!err, "{got}");
+        assert_eq!(got["snapshots"].as_array().unwrap().len(), 30);
+        assert_eq!(got["listed"], "1 to 30 of 42");
+        assert_eq!(got["next_offset"], 30);
+        let groups = got["groups"].as_array().unwrap();
+        assert!(groups.iter().any(|g| g["prefix"] == "screenshots/home/" && g["count"] == 35), "{groups:?}");
+        assert!(got["snapshots"][0]["url"].as_str().unwrap().contains("/builds/1/snapshots/"));
+        let (_, rest) = call(
+            &request,
+            t,
+            "get_build",
+            serde_json::json!({ "build": "1", "include_unchanged": true, "offset": 30 }),
+        )
+        .await;
+        assert_eq!(rest["snapshots"].as_array().unwrap().len(), 12);
+        assert!(rest["next_offset"].is_null());
+
+        // A name on two platforms needs one; a wrong platform says which there are.
+        let (err, e) = call(&request, t, "get_snapshot", serde_json::json!({ "build": "1", "name": "twice" })).await;
+        assert!(err && e.to_string().contains("several platforms"), "{e}");
+        let (err, e) = call(
+            &request,
+            t,
+            "get_snapshot",
+            serde_json::json!({ "build": "1", "name": "api/1", "platform": "chrome" }),
+        )
+        .await;
+        assert!(err && e.to_string().contains("no platform"), "{e}");
+        let (err, e) = call(&request, t, "get_snapshot", serde_json::json!({ "build": "1", "name": "missing" })).await;
+        assert!(err && e.to_string().contains("no snapshot"), "{e}");
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
 async fn takes_feedback_and_says_what_a_bad_report_is_missing() {
     request::<App, _, _>(|request, ctx| async move {
         use sea_orm::EntityTrait;
