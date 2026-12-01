@@ -283,3 +283,24 @@ async fn a_chain_of_unreviewed_builds_never_hides_the_last_approval() {
     })
     .await;
 }
+
+#[tokio::test]
+#[serial]
+async fn one_worker_at_a_time_holds_a_builds_lock() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let db = ctx.db.clone();
+        let first = builds::Model::lock(&db, 42).await.unwrap();
+        let db2 = db.clone();
+        let second = tokio::spawn(async move { builds::Model::lock(&db2, 42).await.unwrap() });
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(!second.is_finished(), "the second lock waits while the first is held");
+        // Another build's lock doesn't wait.
+        let other = tokio::time::timeout(std::time::Duration::from_secs(2), builds::Model::lock(&db, 43)).await;
+        assert!(other.is_ok());
+        first.commit().await.unwrap();
+        let second = tokio::time::timeout(std::time::Duration::from_secs(5), second).await.unwrap().unwrap();
+        second.commit().await.unwrap();
+        other.unwrap().unwrap().commit().await.unwrap();
+    })
+    .await;
+}

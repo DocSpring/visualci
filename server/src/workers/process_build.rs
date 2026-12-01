@@ -33,10 +33,14 @@ impl BackgroundWorker<ProcessBuildWorkerArgs> for ProcessBuildWorker {
         let db = &self.ctx.db;
         let settings = Settings::from_context(&self.ctx)?;
         let store = BlobStore::from_context(&self.ctx)?;
+        // One worker at a time per build; the second one in sees it done (or picks up where the first stopped).
+        let lock = builds::Model::lock(db, args.build_id).await?;
         let build = builds::Model::find_by_id(db, args.build_id).await?;
         let project = projects::Model::find_by_id(db, build.project_id).await?;
         let build_id = build.id;
-        match build.process(db, &store, &settings.renderer_version).await {
+        let result = build.process(db, &store, &settings.renderer_version).await;
+        lock.commit().await?;
+        match result {
             Ok(true) => {
                 crate::billing::reload_quietly(&self.ctx, project.organization_id).await;
                 GithubCheckWorker::perform_later(&self.ctx, GithubCheckWorkerArgs { build_id }).await?;

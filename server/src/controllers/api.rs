@@ -226,11 +226,14 @@ async fn compare(
         return Err(Error::BadRequest("at most 200 snapshots per request".into()));
     }
     let wanted: Vec<(String, String)> = params.snapshots.into_iter().map(|t| (t.name, t.platform)).collect();
-    let compared =
-        build.compare_now(&ctx.db, &store, &settings.renderer_version, &wanted).await.map_err(|e| match e {
-            Error::Message(m) => Error::BadRequest(m),
-            other => other,
-        })?;
+    let lock = builds::Model::lock(&ctx.db, build.id).await?;
+    let build = builds::Model::find_by_id(&ctx.db, build.id).await?;
+    let compared = build.compare_now(&ctx.db, &store, &settings.renderer_version, &wanted).await;
+    lock.commit().await?;
+    let compared = compared.map_err(|e| match e {
+        Error::Message(m) => Error::BadRequest(m),
+        other => other,
+    })?;
     let missing: Vec<&str> = wanted
         .iter()
         .filter(|(n, p)| !compared.iter().any(|s| &s.name == n && &s.platform == p))

@@ -414,6 +414,24 @@ impl Model {
         }
     }
 
+    /// Hold the build's lock until the returned transaction ends: one worker (or one early comparison) works on a
+    /// build at a time. Waits for whoever holds it. Two runs at once each deleted and re-inserted a snapshot's pages,
+    /// which failed on duplicate keys.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn lock(db: &DatabaseConnection, build_id: i64) -> ModelResult<sea_orm::DatabaseTransaction> {
+        let txn = db.begin().await?;
+        txn.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            // 1447249201 is "VCI1": a namespace for VisualCI's build locks.
+            "SELECT pg_advisory_xact_lock(1447249201, ($1 % 2147483647)::int)",
+            [build_id.into()],
+        ))
+        .await?;
+        Ok(txn)
+    }
+
     /// Process a finalized build as far as it can go: confirm uploads, queue renders, and once every render is done,
     /// compare and conclude. Returns whether the build concluded (false while renders are outstanding).
     ///
@@ -652,6 +670,7 @@ impl Model {
         active.base_build_id = Set(base_build_id);
         active.stats = Set(serde_json::to_value(&stats).unwrap_or_default());
         active.completed_at = Set(Some(chrono::Utc::now().into()));
+        active.error = Set(None);
         Ok(active.update(db).await?)
     }
 
