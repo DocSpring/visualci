@@ -59,6 +59,7 @@ async fn call(
     let body: serde_json::Value = response.json();
     let result = &body["result"];
     assert!(result.is_object(), "{tool}: {body}");
+    super::json_snapshots::record("mcp", tool, &serde_json::json!({ "arguments": args, "result": result }));
     let is_error = result["isError"].as_bool().unwrap_or(false);
     let value = if result["structuredContent"].is_null() {
         serde_json::json!(result["content"][0]["text"])
@@ -79,6 +80,29 @@ async fn rejects_requests_without_a_valid_token() {
             .json(&serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
             .await;
         assert_eq!(response.status_code(), 401);
+    })
+    .await;
+}
+
+/// What an agent sees first: every tool, its description and input schema, for each kind of token.
+#[tokio::test]
+#[serial]
+async fn lists_the_tools_each_kind_of_token_can_use() {
+    request::<App, _, _>(|request, ctx| async move {
+        let f = fixture(&ctx).await;
+        for (kind, token) in [("user", &f.user_token), ("project", &f.project_token)] {
+            let response = request
+                .post("/mcp")
+                .add_header("authorization", format!("Bearer {token}"))
+                .add_header("accept", "application/json, text/event-stream")
+                .json(&serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+                .await;
+            assert_eq!(response.status_code(), 200, "{}", response.text());
+            let body: serde_json::Value = response.json();
+            let tools = body["result"]["tools"].as_array().expect("a tools list");
+            assert!(!tools.is_empty());
+            super::json_snapshots::record("mcp", &format!("tools-list-{kind}-token"), &body["result"]);
+        }
     })
     .await;
 }
