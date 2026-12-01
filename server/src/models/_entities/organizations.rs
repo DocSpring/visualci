@@ -26,6 +26,7 @@ pub struct Model {
     #[sea_orm(column_type = "Text", nullable)]
     pub billing_problem: Option<String>,
     pub reloads_paused_at: Option<DateTimeWithTimeZone>,
+    pub setup_dismissed_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

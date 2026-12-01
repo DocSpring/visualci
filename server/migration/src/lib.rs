@@ -18,6 +18,7 @@ mod m20261201_000009_drop_ai_summaries;
 mod m20261201_000010_render_durations;
 mod m20261201_000011_feedback_notified;
 mod m20261201_000012_allow_empty;
+mod m20261201_000013_onboarding;
 
 pub struct Migrator;
 
@@ -42,6 +43,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261201_000010_render_durations::Migration),
             Box::new(m20261201_000011_feedback_notified::Migration),
             Box::new(m20261201_000012_allow_empty::Migration),
+            Box::new(m20261201_000013_onboarding::Migration),
             // inject-above (do not remove this comment)
         ]
     }

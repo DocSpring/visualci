@@ -200,6 +200,7 @@ async fn upsert_github_user(ctx: &AppContext, gh: &github::GithubUser) -> Result
         github_login: Set(Some(gh.login.clone())),
         avatar_url: Set(gh.avatar_url.clone()),
         email_verified_at: Set(Some(chrono::Utc::now().into())),
+        heard_about_pending: Set(true),
         ..Default::default()
     }
     .insert(&ctx.db)
@@ -236,6 +237,7 @@ async fn dev_login(
                     password: Set(String::new()),
                     api_key: Set(format!("lo-{}", Uuid::new_v4())),
                     name: Set(params.email.split('@').next().unwrap_or("dev").to_string()),
+                    heard_about_pending: Set(true),
                     ..Default::default()
                 }
                 .insert(&ctx.db)

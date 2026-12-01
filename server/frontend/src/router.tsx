@@ -9,6 +9,8 @@ import { BuildPage } from './pages/BuildPage'
 import { SnapshotPage } from './pages/SnapshotPage'
 import { AccountPage } from './pages/AccountPage'
 import { StaffFeedbackPage } from './pages/StaffFeedbackPage'
+import { StaffPage } from './pages/StaffPage'
+import { AskPage } from './pages/AskPage'
 import { AuthorizePage } from './pages/AuthorizePage'
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -30,6 +32,8 @@ const accountRoute = createRoute({ getParentRoute: () => appRoute, path: 'accoun
 
 // `staff` is reserved too. The API answers 404 to anyone who isn't staff.
 const staffFeedbackRoute = createRoute({ getParentRoute: () => appRoute, path: 'staff/feedback', component: StaffFeedbackPage })
+const staffRoute = createRoute({ getParentRoute: () => appRoute, path: 'staff', component: StaffPage })
+const askRoute = createRoute({ getParentRoute: () => appRoute, path: 'account/ask', component: AskPage })
 
 const orgRoute = createRoute({ getParentRoute: () => appRoute, path: '$org', component: OrgPage })
 
@@ -66,7 +70,7 @@ const snapshotRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   authorizeRoute,
-  appRoute.addChildren([accountRoute, staffFeedbackRoute, orgRoute, billingRoute, projectRoute, buildRoute, snapshotRoute]),
+  appRoute.addChildren([accountRoute, askRoute, staffRoute, staffFeedbackRoute, orgRoute, billingRoute, projectRoute, buildRoute, snapshotRoute]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {

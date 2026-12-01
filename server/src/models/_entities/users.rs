@@ -30,6 +30,11 @@ pub struct Model {
     pub github_login: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
     pub avatar_url: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub heard_about_source: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub heard_about_detail: Option<String>,
+    pub heard_about_pending: bool,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

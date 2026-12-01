@@ -10,6 +10,8 @@ import type {
   ProjectData,
   ProjectSettings,
   Providers,
+  Setup,
+  Signup,
   SnapshotData,
   StaffFeedback,
 } from './types'
@@ -269,4 +271,34 @@ export function useDisconnect() {
     mutationFn: (clientId: string) => del(`/api/ui/me/connections?client_id=${encodeURIComponent(clientId)}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['connections'] }),
   })
+}
+
+export function useStaffSignups() {
+  return useQuery({
+    queryKey: ['staff', 'signups'],
+    queryFn: () => get<{ signups: Signup[] }>('/api/ui/staff/signups'),
+  })
+}
+
+/** Close the setup checklist, or open it again. */
+export function useUpdateSetup(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (dismissed: boolean) => post<Setup>(`${orgPath(org)}/setup`, { dismissed }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
+  })
+}
+
+/** "How did you hear about VisualCI?": an answer, or Skip. */
+export function useHeardAbout() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (answer: { source: string; detail?: string } | { skip: true }) => post('/api/ui/me/heard-about', answer),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.me }),
+  })
+}
+
+/** "What do you need from VisualCI?": the team gets it by email and replies to `email`. */
+export function useSendRequest() {
+  return useMutation({ mutationFn: (text: string) => post<{ email: string }>('/api/ui/requests', { text }) })
 }

@@ -45,7 +45,25 @@ export type Me = {
   organizations: OrgSummary[]
   /** A member of a Staff-plan organization: can read customers' feedback. */
   staff?: boolean
+  /** Ask "How did you hear about VisualCI?" (once, after sign-up). */
+  heard_about_pending?: boolean
+  heard_about_options?: HeardAboutOption[]
 }
+
+export type HeardAboutOption = { key: string; label: string; short_label: string; detail_label: string | null }
+
+export type SetupStepKey = 'connect_agent' | 'create_project' | 'install_github_app' | 'add_to_ci' | 'review_changes'
+
+/** The "Set up VisualCI" checklist: each step ticks itself from what happened. */
+export type Setup = {
+  steps: { key: SetupStepKey; done: boolean }[]
+  next: SetupStepKey | null
+  /** A build has been reviewed. */
+  complete: boolean
+  dismissed: boolean
+}
+
+export type Signup = { name: string; email: string; github_login: string | null; created_at: string; heard_about: string | null }
 
 /** One piece of feedback an agent sent about VisualCI (support_send or the API), for staff. */
 export type StaffFeedback = {
@@ -115,6 +133,7 @@ export type Org = OrgSummary & {
   subscribed: boolean
   projects: { slug: string; name: string; last_build: BuildSummary | null }[]
   history: UsageEntry[]
+  setup: Setup
 }
 
 export type CiMode = 'review' | 'strict' | 'wait'
