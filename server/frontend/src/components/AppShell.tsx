@@ -165,7 +165,7 @@ export function AppGate() {
         <Logo />
         <h1>Sign in to continue</h1>
         <p className="muted">You need to be signed in to see this page.</p>
-        <SignIn compact />
+        <SignIn compact returnTo={window.location.pathname + window.location.search} />
       </div>
     )
   }

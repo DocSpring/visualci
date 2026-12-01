@@ -18,7 +18,8 @@ export function OpenAppButton({ session, large }: { session: AppSession; large?:
 
 /** Sign-in with GitHub, on the app. A production build fetches nothing: the landing page and docs are a static site,
  * and GitHub is the only sign-in. The development build asks the server, which can also offer an email-only dev login. */
-export function SignIn({ compact }: { compact?: boolean }) {
+/** `returnTo`: where to land after a GitHub sign-in (a path on the app), such as the /device page with its code. */
+export function SignIn({ compact, returnTo }: { compact?: boolean; returnTo?: string }) {
   // Signed in on the app already: the site's sign-in becomes "Open app".
   const session = useAppSession()
   if (session?.signed_in) {
@@ -31,23 +32,23 @@ export function SignIn({ compact }: { compact?: boolean }) {
   if (import.meta.env.PROD) {
     return (
       <div className={compact ? 'signin signin-compact' : 'signin'}>
-        <GithubButton />
+        <GithubButton returnTo={returnTo} />
       </div>
     )
   }
-  return <DevSignIn compact={compact} />
+  return <DevSignIn compact={compact} returnTo={returnTo} />
 }
 
-function GithubButton() {
+function GithubButton({ returnTo }: { returnTo?: string }) {
   return (
-    <a className="btn btn-primary btn-lg site-auth" href={appUrl('/auth/github')}>
+    <a className="btn btn-primary btn-lg site-auth" href={appUrl(returnTo ? `/auth/github?return_to=${encodeURIComponent(returnTo)}` : '/auth/github')}>
       <GithubLogoIcon size={18} weight="fill" aria-hidden />
       Sign in with GitHub
     </a>
   )
 }
 
-function DevSignIn({ compact }: { compact?: boolean }) {
+function DevSignIn({ compact, returnTo }: { compact?: boolean; returnTo?: string }) {
   const providers = useProviders()
   const devLogin = useDevLogin()
   const [email, setEmail] = useState('owner@visualci.test')
@@ -59,7 +60,7 @@ function DevSignIn({ compact }: { compact?: boolean }) {
   const { github, dev_login } = providers.data
   return (
     <div className={compact ? 'signin signin-compact' : 'signin'}>
-      {github && <GithubButton />}
+      {github && <GithubButton returnTo={returnTo} />}
       {dev_login && (
         <form
           className="devlogin"

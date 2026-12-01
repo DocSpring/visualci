@@ -16,6 +16,8 @@ const BATCH: usize = 500;
 pub struct Client {
     api_url: String,
     token: String,
+    /// `org/project`, sent with a personal access token (from `visualci login`), which isn't tied to one project.
+    project: Option<String>,
     http: reqwest::blocking::Client,
 }
 
@@ -53,29 +55,48 @@ pub struct Snapshot {
 }
 
 impl Client {
-    pub fn from_env(api_url: Option<String>, token: Option<String>) -> Result<Self> {
-        let token = token
-            .or_else(|| std::env::var("VISUALCI_TOKEN").ok())
-            .context("set VISUALCI_TOKEN (a project token, vci_...) or pass --token")?;
-        let api_url = api_url
-            .or_else(|| std::env::var("VISUALCI_API_URL").ok())
+    /// The API's base URL: the argument, else `$VISUALCI_API_URL`, else production.
+    pub fn api_url(arg: Option<String>) -> String {
+        arg.or_else(|| std::env::var("VISUALCI_API_URL").ok().filter(|u| !u.is_empty()))
             .unwrap_or_else(|| DEFAULT_API_URL.to_string())
             .trim_end_matches('/')
-            .to_string();
+            .to_string()
+    }
+
+    /// A client with the token from `--token`, else `$VISUALCI_TOKEN`, else the one `visualci login` stored. A
+    /// personal token also needs the project: `--project`, else `$VISUALCI_PROJECT`, else visualci.yml's `project`.
+    pub fn from_env(api_url: Option<String>, token: Option<String>, project: Option<String>) -> Result<Self> {
+        let api_url = Self::api_url(api_url);
+        let token = token
+            .or_else(|| std::env::var("VISUALCI_TOKEN").ok().filter(|t| !t.is_empty()))
+            .or_else(|| crate::credentials::load(&api_url))
+            .context("set VISUALCI_TOKEN (a project token, vci_...), pass --token, or run `visualci login`")?;
+        let project = project
+            .or_else(|| std::env::var("VISUALCI_PROJECT").ok().filter(|p| !p.is_empty()))
+            .or_else(|| crate::config_file::discover().ok().flatten().and_then(|f| f.config.project));
         let http = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(300))
             .user_agent(concat!("visualci-cli/", env!("CARGO_PKG_VERSION")))
             .build()?;
-        Ok(Self { api_url, token, http })
+        Ok(Self { api_url, token, project, http })
+    }
+
+    /// A request with the token, and the project for a personal token.
+    fn authed(&self, request: reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder {
+        let request = request.bearer_auth(&self.token);
+        match &self.project {
+            Some(p) if self.token.starts_with("vcu_") => request.header("x-visualci-project", p),
+            _ => request,
+        }
     }
 
     fn post(&self, path: &str, body: &serde_json::Value) -> Result<serde_json::Value> {
-        let response = self.http.post(format!("{}{path}", self.api_url)).bearer_auth(&self.token).json(body).send()?;
+        let response = self.authed(self.http.post(format!("{}{path}", self.api_url))).json(body).send()?;
         read(response, path)
     }
 
     fn get(&self, path: &str) -> Result<serde_json::Value> {
-        let response = self.http.get(format!("{}{path}", self.api_url)).bearer_auth(&self.token).send()?;
+        let response = self.authed(self.http.get(format!("{}{path}", self.api_url))).send()?;
         read(response, path)
     }
 

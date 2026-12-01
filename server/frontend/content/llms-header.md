@@ -2,6 +2,12 @@
 
 > Visual and snapshot testing for AI agents: PDFs, browser and mobile screenshots, and every other snapshot test (JSON, HTML, plain text, serialized component trees). VisualCI renders every PDF page in one pinned environment, skips anything it has seen before and diffs the rest. A change doesn't fail the build: the pull request's GitHub check waits while a coding agent reads the diff over MCP, then approves it, or fixes the code and pushes again.
 
+## Set it up: one prompt
+
+Ask your agent: "Fetch https://visualci.com/install.md and follow it". It connects the MCP server, signs in the CLI
+(`visualci login`), finds what to send, creates the project, writes visualci.yml and adds CI
+(https://visualci.com/ci.md).
+
 ## For coding agents: the MCP server
 
 - URL: https://mcp.visualci.com/mcp (Streamable HTTP)

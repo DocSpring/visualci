@@ -304,6 +304,39 @@ async fn heard_about_answer(
     format::json(serde_json::json!({ "ok": true }))
 }
 
+/// The /device page: what's asking to sign in with this user code, or 404 when there's no such pending code.
+#[debug_handler]
+async fn device_show(
+    CurrentUser(_user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(code): Path<String>,
+) -> Result<Response> {
+    match crate::models::device_logins::pending(&ctx.db, &code).await? {
+        Some(client) => format::json(serde_json::json!({ "client": client })),
+        None => not_found(),
+    }
+}
+
+#[derive(Deserialize)]
+struct DeviceDecision {
+    approve: bool,
+}
+
+/// Approve or deny a device sign-in: approving gives the waiting CLI a personal access token for this user.
+#[debug_handler]
+async fn device_decide(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(code): Path<String>,
+    Json(p): Json<DeviceDecision>,
+) -> Result<Response> {
+    if crate::models::device_logins::decide(&ctx.db, &code, user.id, p.approve).await? {
+        format::json(serde_json::json!({ "ok": true }))
+    } else {
+        not_found()
+    }
+}
+
 #[derive(Deserialize)]
 struct RequestParams {
     text: String,
@@ -838,6 +871,8 @@ pub fn routes() -> Routes {
         .add("/staff/signups", get(staff_signups))
         .add("/me/heard-about", post(heard_about_answer))
         .add("/requests", post(create_request))
+        .add("/device/{code}", get(device_show))
+        .add("/device/{code}", post(device_decide))
         .add("/me/tokens", get(list_user_tokens))
         .add("/me/tokens", post(create_user_token))
         .add("/me/tokens/{id}", delete(delete_user_token))

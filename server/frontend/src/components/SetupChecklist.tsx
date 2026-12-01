@@ -6,13 +6,13 @@ import type { Org, SetupStepKey } from '../api/types'
 import { apiUrl, mcpUrl } from '../lib/hosts'
 import { Button, CodeBlock, CopyButton, Help } from './ui'
 import { RequestBox } from './RequestBox'
+import { AgentPrompt } from './AgentPrompt'
 import githubActions from '../../content/docs/ci/github-actions.md?raw'
 import circleci from '../../content/docs/ci/circleci.md?raw'
 import gitlab from '../../content/docs/ci/gitlab.md?raw'
 import buildkite from '../../content/docs/ci/buildkite.md?raw'
 
 const GITHUB_APP = 'https://github.com/apps/visualci-com/installations/new'
-const PROMPT = 'Set up VisualCI for this repository.'
 
 const TITLES: Record<SetupStepKey, string> = {
   connect_agent: 'Connect your coding agent',
@@ -72,11 +72,7 @@ function ConnectAgent() {
       <Tabs label="Coding agent" tabs={AGENTS} value={agent} onChange={setAgent} />
       <CodeBlock code={h.code} label={h.label} />
       {h.note && <p className="muted">{h.note}</p>}
-      <p className="setup-then">Then ask it:</p>
-      <div className="setup-prompt">
-        <span>{PROMPT}</span>
-        <CopyButton text={PROMPT} />
-      </div>
+      <AgentPrompt label="Then ask it:" />
     </>
   )
 }

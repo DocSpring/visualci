@@ -3,6 +3,7 @@
 mod ci;
 mod client;
 mod config_file;
+mod credentials;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -30,9 +31,12 @@ struct Connection {
     /// The server (default $VISUALCI_API_URL, else https://api.visualci.com).
     #[arg(long, global = true)]
     api_url: Option<String>,
-    /// A project token (default $VISUALCI_TOKEN).
+    /// A project token (default $VISUALCI_TOKEN, else the token `visualci login` stored).
     #[arg(long, global = true)]
     token: Option<String>,
+    /// `org/project`, for a personal token (default $VISUALCI_PROJECT, else visualci.yml's `project`).
+    #[arg(long, global = true)]
+    project: Option<String>,
 }
 
 #[derive(Args, Clone)]
@@ -101,6 +105,20 @@ enum Command {
     /// Check that PDF fingerprints are stable: compare same-named PDFs in two directories (two runs of the same
     /// tests). Exits 1 when any fingerprint differs.
     CompareRuns { first: PathBuf, second: PathBuf },
+    /// Sign in from this machine: prints a code to approve in the browser, then keeps a personal access token (in
+    /// the macOS Keychain, else a file only you can read). Commands use it when VISUALCI_TOKEN isn't set.
+    Login {
+        /// Don't open the browser; print the link only.
+        #[arg(long)]
+        no_browser: bool,
+        #[command(flatten)]
+        connection: Connection,
+    },
+    /// Forget the token `visualci login` kept for this server.
+    Logout {
+        #[command(flatten)]
+        connection: Connection,
+    },
     /// Builds on the server.
     #[command(subcommand)]
     Build(BuildCommand),
@@ -250,13 +268,13 @@ fn run() -> Result<()> {
             }
         }
         Command::Build(BuildCommand::Create { options, connection }) => {
-            let client = Client::from_env(connection.api_url, connection.token)?;
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let build = create_build(&client, &options)?;
             eprintln!("Build #{} for {}: {}", build.number, build.project, build.url);
             println!("{}", build.id);
         }
         Command::Build(BuildCommand::Finalize { build, shard, wait, timeout, allow_empty, connection }) => {
-            let client = Client::from_env(connection.api_url, connection.token)?;
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let id = build_id(build)?;
             let mut build = client.finalize(&id, shard, allow_empty)?;
             if wait {
@@ -289,16 +307,25 @@ fn run() -> Result<()> {
                 }
             }
         }
+        Command::Login { no_browser, connection } => login(&Client::api_url(connection.api_url), no_browser)?,
+        Command::Logout { connection } => {
+            let api = Client::api_url(connection.api_url);
+            if credentials::delete(&api)? {
+                eprintln!("Signed out of {api}. The token still works until you delete it on your account page.");
+            } else {
+                eprintln!("No token kept for {api}.");
+            }
+        }
         Command::Config(ConfigCommand::Schema) => {
             println!("{}", serde_json::to_string_pretty(&visualci_core::config::Config::json_schema())?);
         }
         Command::Build(BuildCommand::Status { build, connection }) => {
-            let client = Client::from_env(connection.api_url, connection.token)?;
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let build = client.build(&build_id(build)?)?;
             println!("{}", serde_json::to_string_pretty(&build)?);
         }
         Command::Upload { paths, manifest, build, allow_empty, snapshot, connection } => {
-            let client = Client::from_env(connection.api_url, connection.token)?;
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let mut snapshots = if paths.is_empty() && manifest.is_none() {
                 configured_uploads(&snapshot)?
             } else {
@@ -322,7 +349,7 @@ fn run() -> Result<()> {
             eprintln!("{registered} snapshots, {uploaded} uploaded");
         }
         Command::Compare { names, platform, build, wait, timeout, json, connection } => {
-            let client = Client::from_env(connection.api_url, connection.token)?;
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let id = build_id(build)?;
             let wanted: Vec<(String, String)> = names.into_iter().map(|n| (n, platform.clone())).collect();
             let deadline = std::time::Instant::now() + Duration::from_secs(timeout);
@@ -367,7 +394,7 @@ fn run() -> Result<()> {
             });
         }
         Command::Snapshot { name, file, build, snapshot, connection } => {
-            let client = Client::from_env(connection.api_url, connection.token)?;
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let s = Snapshot {
                 name: format!("{}{name}", snapshot.prefix),
                 platform: snapshot.platform,
@@ -382,7 +409,7 @@ fn run() -> Result<()> {
             eprintln!("1 snapshot, {uploaded} uploaded");
         }
         Command::Check { paths, snapshot, name, timeout, connection } => {
-            let client = Client::from_env(connection.api_url, connection.token)?;
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let options = BuildOptions { mode: Some("local".to_string()), name, shards: 1, subset: true, nonce: None };
             let build = create_build(&client, &options)?;
             let snapshots = snapshots_for(&paths, &snapshot)?;
@@ -402,6 +429,82 @@ fn run() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The device-code sign-in: ask for a code pair, show the link and code, wait for the person to approve it in the
+/// browser, then keep the personal access token it gives.
+fn login(api: &str, no_browser: bool) -> Result<()> {
+    let http = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .user_agent(concat!("visualci-cli/", env!("CARGO_PKG_VERSION")))
+        .build()?;
+    let host = std::env::var("HOSTNAME")
+        .ok()
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|h| h.trim().to_string()))
+        .or_else(|| {
+            std::process::Command::new("hostname")
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        })
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| "this machine".to_string());
+    let start: serde_json::Value = http
+        .post(format!("{api}/api/v1/device/code"))
+        .json(&json!({ "name": format!("visualci CLI on {host}") }))
+        .send()?
+        .error_for_status()?
+        .json()?;
+    let (device, code) = (start["device_code"].as_str().unwrap_or(""), start["user_code"].as_str().unwrap_or(""));
+    let link = start["verification_uri_complete"].as_str().unwrap_or("");
+    eprintln!("Open {link}\nand check the code there is {code}. Waiting for you to approve it...");
+    if !no_browser {
+        open_browser(link);
+    }
+    let interval = Duration::from_secs(start["interval"].as_u64().unwrap_or(3).max(1));
+    let deadline = std::time::Instant::now() + Duration::from_secs(start["expires_in"].as_u64().unwrap_or(600));
+    while std::time::Instant::now() < deadline {
+        std::thread::sleep(interval);
+        let got: serde_json::Value = match http
+            .post(format!("{api}/api/v1/device/token"))
+            .json(&json!({ "device_code": device }))
+            .send()
+            .and_then(reqwest::blocking::Response::error_for_status)
+        {
+            Ok(r) => r.json()?,
+            Err(_) => continue, // A network blip: ask again.
+        };
+        match got["status"].as_str() {
+            Some("approved") => {
+                let token = got["token"].as_str().context("the server approved but sent no token")?;
+                let place = credentials::save(api, token)?;
+                eprintln!("Signed in as {}. The token is kept in {place}.", got["user"].as_str().unwrap_or("you"));
+                return Ok(());
+            }
+            Some("pending") => {}
+            Some("denied") => bail!("the sign-in was denied"),
+            _ => bail!("the code expired; run visualci login again"),
+        }
+    }
+    bail!("the code expired; run visualci login again")
+}
+
+/// Open a link in the person's browser, when there's one to open. Failing is fine: the link is printed.
+fn open_browser(link: &str) {
+    let opener = if cfg!(target_os = "macos") {
+        Some("open")
+    } else if std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        Some("xdg-open")
+    } else {
+        None
+    };
+    if let Some(opener) = opener {
+        let _ = std::process::Command::new(opener)
+            .arg(link)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+    }
 }
 
 fn create_build(client: &Client, options: &BuildOptions) -> Result<client::Build> {

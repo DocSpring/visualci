@@ -19,3 +19,8 @@ serde_json.workspace = true
 serde_norway = "0.9"
 visualci-core.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }
+
+# macOS keeps `visualci login`'s token in the Keychain; elsewhere a 0600 file (the static Linux builds can't link D-Bus
+# for the Secret Service).
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native"] }
