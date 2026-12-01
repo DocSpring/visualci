@@ -1,6 +1,8 @@
 ---
 title: Coding agents
 description: Connect a coding agent to VisualCI's MCP server, so it can read each change, check it against the code, and approve it or fix it.
+skill: visualci-review
+skill_description: Reviews a VisualCI build over the MCP server: finds what changed, reads each snapshot's diff images, text diff or JSON changes, checks them against the code and the task, then approves intended changes or fixes the code and pushes. Use when a VisualCI check is pending or failing on a pull request, the user asks what changed visually, or asks to approve or reject snapshots. Not for setting VisualCI up in CI.
 ---
 
 Coding agents write most code now, and they fix most CI failures. VisualCI is built so the agent that wrote the code also reviews what it changed. It doesn't need a person to open a screenshot.

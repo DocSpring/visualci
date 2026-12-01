@@ -2,8 +2,10 @@
 // and checks it. The landing page becomes index.html; the docs, their Markdown copies, llms.txt, llms-full.txt,
 // install.sh, favicons and the built assets come as they are; the app's index.html stays out (the app is
 // app.visualci.com, served by the Rust server).
+import { createHash } from 'node:crypto'
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
+import { generateSkills } from './skills.mjs'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -25,6 +27,20 @@ await writeFile(
 `,
 )
 
+// ---- Agent skills, for `npx skills add https://visualci.com`: each SKILL.md and the Agent Skills Discovery index
+// (https://schemas.agentskills.io/discovery/0.2.0/schema.json) under /.well-known/agent-skills/.
+const skills = await generateSkills()
+const wellKnown = join(out, '.well-known/agent-skills')
+const index = { $schema: 'https://schemas.agentskills.io/discovery/0.2.0/schema.json', skills: [] }
+for (const [name, text] of skills) {
+  await mkdir(join(wellKnown, name), { recursive: true })
+  await writeFile(join(wellKnown, name, 'SKILL.md'), text)
+  const description = JSON.parse(text.match(/^description: (.*)$/m)[1])
+  const digest = `sha256:${createHash('sha256').update(text).digest('hex')}`
+  index.skills.push({ name, type: 'skill-md', description, url: `/.well-known/agent-skills/${name}/SKILL.md`, digest })
+}
+await writeFile(join(wellKnown, 'index.json'), `${JSON.stringify(index, null, 2)}\n`)
+
 // ---- checks: every docs page has its Markdown copy, and llms.txt links every one.
 async function walk(dir) {
   const files = []
@@ -42,6 +58,9 @@ for (const required of ['index.html', '404.html', 'llms.txt', 'llms-full.txt', '
 }
 if (files.has('landing.html')) problems.push('landing.html should only be index.html')
 const llms = await readFile(join(out, 'llms.txt'), 'utf8')
+for (const name of skills.keys()) {
+  if (!llms.includes(`https://visualci.com/.well-known/agent-skills/${name}/SKILL.md`)) problems.push(`llms.txt doesn't list skill ${name}`)
+}
 const pages = [...files].filter((f) => f.startsWith('docs/') && f.endsWith('/index.html'))
 for (const page of ['docs/index.html', ...pages]) {
   const slug = page === 'docs/index.html' ? 'index' : page.slice('docs/'.length, -'/index.html'.length)

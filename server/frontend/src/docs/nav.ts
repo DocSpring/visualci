@@ -3,13 +3,30 @@
 export type DocsSection = { title: string; slugs: string[] }
 
 export const docsSections: DocsSection[] = [
-  { title: 'Getting started', slugs: ['index', 'quick-start', 'agents'] },
-  { title: 'CI providers', slugs: ['ci/github-actions', 'ci/circleci', 'ci/buildkite', 'ci/gitlab', 'ci/other'] },
+  { title: 'Getting started', slugs: ['index', 'quick-start', 'agents', 'skills'] },
+  {
+    title: 'CI providers',
+    slugs: [
+      'ci/github-actions',
+      'ci/circleci',
+      'ci/buildkite',
+      'ci/gitlab',
+      'ci/jenkins',
+      'ci/bitbucket',
+      'ci/semaphore',
+      'ci/teamcity',
+      'ci/travis',
+      'ci/other',
+    ],
+  },
   {
     title: 'Snapshot tests',
     slugs: ['snapshots/jest', 'snapshots/vitest', 'snapshots/insta', 'snapshots/syrupy', 'snapshots/rspec-snapshot'],
   },
-  { title: 'Visual tests', slugs: ['screenshots', 'pdfs', 'local-runs'] },
+  {
+    title: 'Visual tests',
+    slugs: ['screenshots', 'screenshots/playwright', 'screenshots/cypress', 'screenshots/rspec', 'pdfs', 'local-runs'],
+  },
   { title: 'Reference', slugs: ['reference/cli', 'reference/config', 'reference/api', 'reference/credits', 'self-hosting', 'support'] },
 ]
 

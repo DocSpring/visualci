@@ -1,6 +1,8 @@
 ---
 title: insta (Rust)
 description: Send insta snapshot files to VisualCI, so a changed snapshot waits for review instead of failing cargo test.
+skill: visualci-insta
+skill_description: Sends insta (Rust) snapshot files to VisualCI, so a changed snapshot waits for review instead of failing cargo test: accepting snapshots in CI and uploading the .snap files. Use when a Rust project uses insta (assert_snapshot!, snapshots/*.snap) with VisualCI. Not for other languages.
 ---
 
 insta writes `.snap` files, by default to a `snapshots/` directory next to each test file. VisualCI reads them (without insta's header) as one snapshot per file.

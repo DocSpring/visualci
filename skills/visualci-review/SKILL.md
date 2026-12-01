@@ -1,0 +1,87 @@
+---
+name: visualci-review
+description: "Reviews a VisualCI build over the MCP server: finds what changed, reads each snapshot's diff images, text diff or JSON changes, checks them against the code and the task, then approves intended changes or fixes the code and pushes. Use when a VisualCI check is pending or failing on a pull request, the user asks what changed visually, or asks to approve or reject snapshots. Not for setting VisualCI up in CI."
+license: Apache-2.0
+metadata:
+  docs: https://visualci.com/docs/agents.md
+---
+
+<!-- Generated from server/frontend/content/docs/agents.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+
+# Coding agents
+
+Coding agents write most code now, and they fix most CI failures. VisualCI is built so the agent that wrote the code also reviews what it changed. It doesn't need a person to open a screenshot.
+
+## Connect
+
+The MCP server is at `https://mcp.visualci.com/mcp` (Streamable HTTP). Add that URL to your MCP client. The client opens VisualCI's sign-in, and you approve it once. If you don't have an account yet, signing in with GitHub creates one, with your own organization and a project to start with.
+
+Claude Code:
+
+```sh
+claude mcp add --transport http visualci https://mcp.visualci.com/mcp
+```
+
+Then run `/mcp` in Claude Code and choose VisualCI to sign in.
+
+Claude, ChatGPT, Cursor, VS Code and other clients: add a custom MCP server (or connector) with the same URL.
+
+A connected client can do everything you can, in every organization you belong to. Disconnect it from your [account page](https://app.visualci.com/account).
+
+### Tokens, for CI and scripts
+
+Where a sign-in isn't possible, send a token as `Authorization: Bearer <token>`:
+
+- a **personal access token** (`vcu_...`), created on your [account page](https://app.visualci.com/account): everything you can do, in every organization you belong to;
+- or a **project token** (`vci_...`), from a project's **Tokens** tab: that one project. With a project token, tools take no `project` argument.
+
+```sh
+claude mcp add --transport http visualci https://mcp.visualci.com/mcp \
+  --header "Authorization: Bearer $VISUALCI_TOKEN"
+```
+
+## The review loop
+
+1. CI sends a build and finishes. When something changed, the CI job still passes, and the pull request's VisualCI check stays pending.
+2. The agent calls `list_builds` or `get_build` to see what needs attention: changed, added, removed and failed snapshots.
+3. For each change, it calls `get_snapshot`. For PDFs and images that returns the base, head and diff images of the changed pages, the changed regions, the page's text diff, and lines that moved to another page. For text, JSON and HTML snapshots it returns the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff.
+4. The agent checks each change against the code and the task:
+   - **Intended:** it calls `review` with `approve`. The approved snapshots become the baseline, and the check turns green. No new commit or CI run is needed.
+   - **A bug:** it fixes the code and pushes again. The next build is compared with the same baseline.
+5. `snapshot_history` shows one snapshot across recent builds, which helps find when a page started changing.
+
+Every review is recorded on the build, with the user and the app that made it. A review made with a project token is recorded without a user.
+
+Pages that legitimately render two ways can be accepted as a variant with `review_page` and `variant`. A change that should never count again can be ignored with `review_page` and `ignore`.
+
+## Tools
+
+**Builds**
+
+- `list_builds`: a project's builds, newest first, optionally for one branch.
+- `get_build`: a build's status and the snapshots that need attention, each with its link, 30 at a time (`offset` and `limit`); a longer list also comes grouped by state and name prefix.
+- `get_snapshot`: one snapshot's comparison, page by page, with images scaled to 1200 pixels wide (`max_width`), or cropped to what changed (`crop: changed`). The platform can be left out when the name is on one platform only.
+- `contact_sheet`: many snapshots at a glance, as one grid of thumbnails with the list of what's in it, for checking a build with many new snapshots in a few calls.
+- `snapshot_history`: one snapshot across recent builds.
+
+**Reviews**
+
+- `review`: approve or reject a build's changes, or some snapshots' changes.
+- `review_page`: accept one page as a variant, or ignore one exact change in later builds too.
+
+**Running a comparison**
+
+- `create_build`, `upload_snapshots` (PDFs, PNG, JPEG and WebP images, or text, JSON and HTML, base64, up to 64 MB per call) and `finalize_build`. An agent can compare files without a CI run.
+
+**Organizations and projects**
+
+- `whoami`, `list_organizations`, `get_organization` (projects, plan, credits used this month and pack credits).
+- `create_organization`, `create_project`, `get_project`, `update_project` (settings and [ignore rules](https://visualci.com/docs/reference/api.md#project-settings)), `create_project_token`, `delete_project_token`.
+
+**Support**
+
+- `support_send`: send feedback about VisualCI itself. See [Support](https://visualci.com/docs/support.md).
+
+Choosing a plan and paying stay with a person, in the web app.
+
+This skill is the page https://visualci.com/docs/agents.md. All of VisualCI's documentation: https://visualci.com/llms.txt

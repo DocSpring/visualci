@@ -8,12 +8,11 @@
 // Fails on anything missing (a placeholder, a page's title or description, a sidebar entry without a file), so a broken
 // build never ships a blank page.
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { dirname, join, relative } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { Marked } from 'marked'
+import { SITE, absoluteLinks, pageSlugs, parsePage, readPage, root } from './docs-source.mjs'
 
-const SITE = 'https://visualci.com'
-const root = fileURLToPath(new URL('..', import.meta.url))
 const dist = join(root, 'dist')
 
 function fill(html, placeholder, value, file) {
@@ -36,35 +35,9 @@ const { render } = await import(pathToFileURL(join(root, 'dist-ssr/landing-serve
 
 const docsServer = await import(pathToFileURL(join(root, 'dist-ssr/docs-server.js')).href)
 const { renderDoc, docsSections, docsPath, docsMarkdownPath } = docsServer
-const contentDir = join(root, 'content/docs')
-
-/** `---` front matter with `key: value` lines, then the body. */
-function parsePage(slug, source) {
-  const match = source.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
-  if (!match) throw new Error(`content/docs/${slug}.md has no front matter`)
-  const meta = {}
-  for (const line of match[1].split('\n')) {
-    const kv = line.match(/^(\w+):\s*(.*)$/)
-    if (kv) meta[kv[1]] = kv[2].replace(/^"(.*)"$/, '$1')
-  }
-  for (const key of ['title', 'description']) {
-    if (!meta[key]) throw new Error(`content/docs/${slug}.md has no ${key}`)
-  }
-  return { slug, title: meta.title, description: meta.description, body: match[2].trim() }
-}
-
-async function markdownFiles(dir) {
-  const out = []
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name)
-    if (entry.isDirectory()) out.push(...(await markdownFiles(path)))
-    else if (entry.name.endsWith('.md')) out.push(relative(contentDir, path).replace(/\.md$/, ''))
-  }
-  return out
-}
 
 const slugs = docsSections.flatMap((s) => s.slugs)
-const files = await markdownFiles(contentDir)
+const files = await pageSlugs()
 for (const slug of slugs) {
   if (!files.includes(slug)) throw new Error(`src/docs/nav.ts lists ${slug}, but content/docs/${slug}.md is missing`)
 }
@@ -72,7 +45,7 @@ for (const file of files) {
   if (!slugs.includes(file)) throw new Error(`content/docs/${file}.md isn't in the sidebar (src/docs/nav.ts)`)
 }
 const pages = await Promise.all(
-  slugs.map(async (slug) => parsePage(slug, await readFile(join(contentDir, `${slug}.md`), 'utf8'))),
+  slugs.map((slug) => readPage(slug)),
 )
 const bySlug = new Map(pages.map((p) => [p.slug, p]))
 const nav = docsSections.map((s) => ({
@@ -98,13 +71,6 @@ const marked = new Marked({
     },
   },
 })
-
-// The Markdown copy links to other pages' Markdown copies, with full URLs, so an agent can follow them.
-const absoluteLinks = (body) =>
-  body.replace(/\]\(\/docs\/([^)#]*?)\/?(#[^)]*)?\)/g, (_, path, hash = '') => {
-    const slug = path === '' ? 'index' : path
-    return `](${SITE}${docsMarkdownPath(slug)}${hash})`
-  }).replace(/\]\(\/(?!\/)/g, `](${SITE}/`)
 
 const markdownCopy = (page) =>
   [
@@ -185,6 +151,10 @@ const docsList = nav
         .join('\n'),
   )
   .join('\n\n')
+const skillsList = pages
+  .filter((p) => p.skill)
+  .map((p) => `- [${p.skill.name}](${SITE}/.well-known/agent-skills/${p.skill.name}/SKILL.md): ${p.title}`)
+  .join('\n')
 const llms = `${header}
 
 ## Docs
@@ -192,6 +162,12 @@ const llms = `${header}
 Every docs page is also available as Markdown: add \`.md\` to its URL without the trailing slash (${SITE}/docs/agents/ is ${SITE}/docs/agents.md, and ${SITE}/docs/ is ${SITE}/docs/index.md), or request the page with \`Accept: text/markdown\`. The links below are the Markdown copies. All of it on one page: ${SITE}/llms-full.txt
 
 ${docsList}
+
+## Agent skills
+
+Each is one of the docs pages above, for coding agents. \`npx skills add ${SITE}\` installs them all, and ${SITE}/docs/skills.md covers the plugin. Each skill's SKILL.md:
+
+${skillsList}
 `
 await writeFile(join(dist, 'llms.txt'), llms)
 const full = [header, ...pages.map(markdownCopy)].join('\n\n---\n\n')

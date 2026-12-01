@@ -53,7 +53,7 @@ baselines, page by page. After a CI run: `list_builds`, then `get_build` for the
 text diff). Fix the code when a change is a regression. Approve with `review` (or `review_page` for one page) only \
 when the person you work for asked for the change. You can also run a comparison yourself (`create_build`, \
 `upload_snapshots`, `finalize_build`), manage organizations, projects, settings and tokens, and read each organization's plan and usage. \
-Choosing a plan and paying are left to a person. Projects are named `org/project`; with a project token you can leave `project` out. \
+To set VisualCI up in a CI provider or test tool, or write visualci.yml, read the matching skill with `get_skill` first. Choosing a plan and paying are left to a person. Projects are named `org/project`; with a project token you can leave `project` out. \
 When something about VisualCI got in your way (a confusing error, a missing feature, a bug you worked around), send it \
 with support_send, action feedback.";
 
@@ -77,6 +77,13 @@ pub struct VisualCi {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct NoArgs {}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SkillArgs {
+    /// A skill's name, such as `visualci-circleci`. Leave it out to list the skills.
+    #[serde(default)]
+    pub name: Option<String>,
+}
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct OrgArgs {
@@ -601,6 +608,24 @@ macro_rules! need {
 
 #[tool_router]
 impl VisualCi {
+    #[tool(
+        description = "VisualCI's agent skills: setting VisualCI up in each CI provider and test tool, reviewing builds, local runs and visualci.yml. Without `name`, lists them; with it, returns that skill's SKILL.md.",
+        annotations(title = "Get a skill", read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_skill(&self, Parameters(args): Parameters<SkillArgs>) -> Result<CallToolResult, ErrorData> {
+        let Some(name) = args.name else {
+            let list: Vec<_> = crate::skills::all()
+                .into_iter()
+                .map(|s| json!({ "name": s.name, "description": s.description }))
+                .collect();
+            return Ok(CallToolResult::structured(json!({ "skills": list })));
+        };
+        match crate::skills::get(&name) {
+            Some(skill) => Ok(CallToolResult::success(vec![Content::text(skill.text)])),
+            None => Ok(tool_error(format!("no skill {name}; call get_skill without a name to list them"))),
+        }
+    }
+
     #[tool(
         description = "Who this token belongs to (a person or a project) and the organizations and projects it can reach.",
         annotations(title = "Who am I", read_only_hint = true, open_world_hint = false)

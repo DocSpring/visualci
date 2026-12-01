@@ -1,6 +1,8 @@
 ---
 title: Local runs
 description: Run your tests on a laptop against VisualCI's baselines, fail each test once with every snapshot it changed, and approve local changes so CI matches them.
+skill: visualci-local-runs
+skill_description: Runs tests on a laptop against VisualCI's baselines: local environments, each test failing once with every snapshot it changed, and approving local changes so the branch's baseline matches. Use when the user runs visual or snapshot tests locally with VisualCI, sees VisualCI failures in a local run, or wants to approve local results. Not for CI setup.
 ---
 
 Snapshot files and expected images don't belong in git: VisualCI keeps the baselines. A test run on your laptop compares against them, as CI does.
@@ -40,7 +42,7 @@ VisualCI: 2 snapshots changed in this test. Approve on VisualCI if the change is
 
 ### RSpec
 
-The [Ruby helpers](/docs/screenshots/#ruby-and-rspec) do this already in local runs. Set `VISUALCI_FAIL_FAST=1` to fail at the first change instead.
+The [Ruby helpers](/docs/screenshots/rspec/) do this already in local runs. Set `VISUALCI_FAIL_FAST=1` to fail at the first change instead.
 
 ### Jest and Vitest
 

@@ -21,6 +21,18 @@ Volatile values (timestamps, generated IDs) are ignored per project with JSON pa
 
 Status: live at https://visualci.com (the app is at https://app.visualci.com, the API at https://api.visualci.com and the MCP server at https://mcp.visualci.com/mcp), used by DocSpring. The design is in [docs/design.md](docs/design.md).
 
+## Agent skills and plugin
+
+`skills/` holds one agent skill for each CI provider and test tool, generated from the docs pages. The repository is
+also a Claude Code plugin with the MCP server:
+
+```sh
+claude plugin marketplace add DocSpring/visualci
+claude plugin install visualci@visualci
+```
+
+Or `npx skills add https://visualci.com`. See https://visualci.com/docs/skills/.
+
 ## License
 
 Apache-2.0: see [LICENSE](LICENSE). The hosted service at https://visualci.com is the paid part.

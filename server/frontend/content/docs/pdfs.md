@@ -1,12 +1,29 @@
 ---
 title: PDFs
 description: How VisualCI renders, fingerprints and compares PDFs, page by page, in one pinned environment.
+skill: visualci-pdfs
+skill_description: Compares PDFs a test suite generates (Ruby, Node, Python or anything else) with VisualCI, page by page in one pinned renderer: uploading them, fingerprints, checking fingerprints are stable, and reading page, text and moved-line changes. Use when a project generates PDFs (invoices, reports, statements, labels) and the user wants them checked for visual changes. Not for screenshots.
 ---
 
 Send the PDFs your tests generate:
 
 ```sh
 visualci upload spec/artifacts/pdfs
+```
+
+Any test that writes PDFs to a directory works. With the `visualci` gem, RSpec compares each one in the example that made it ([RSpec](/docs/screenshots/rspec/)):
+
+```ruby
+expect_pdf_to_match_visual('invoice_typical', pdf_path)
+```
+
+In Node or Python, write the PDFs to one directory during the tests, named for what they show (`tmp/pdfs/invoice_typical.pdf`), then upload it:
+
+```sh
+export VISUALCI_BUILD_ID=$(visualci build create)
+npm test            # or: pytest
+visualci upload tmp/pdfs
+visualci build finalize
 ```
 
 ## One renderer for every run

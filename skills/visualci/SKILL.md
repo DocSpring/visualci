@@ -1,0 +1,89 @@
+---
+name: visualci
+description: "Sets up VisualCI, visual regression and snapshot review for PDFs, screenshots, images, JSON, HTML and text: installs the CLI, creates the project and a CI token, sends the first build, and picks the visualci-* skill for the user's CI provider and test tools. Use when the user mentions VisualCI, wants visual regression testing, screenshot or PDF comparison, or snapshot changes that wait for review instead of failing CI. Not for a specific CI provider or test tool once VisualCI is set up: use that skill."
+license: Apache-2.0
+metadata:
+  docs: https://visualci.com/docs/quick-start.md
+---
+
+<!-- Generated from server/frontend/content/docs/quick-start.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+
+# Quick start
+
+## 1. Create a project
+
+Sign in at [app.visualci.com](https://app.visualci.com) with GitHub, create an organization and a project, and create a project token on the project's **Tokens** tab. Project tokens start with `vci_`.
+
+A coding agent can do this step for you over MCP, with `create_organization`, `create_project` and `create_project_token`. See [Coding agents](https://visualci.com/docs/agents.md).
+
+To get a GitHub check on pull requests, link the project to its repository on the project's **Settings** tab and install the VisualCI GitHub App on that repository.
+
+## 2. Install the CLI
+
+On Linux (x86_64 or arm64) or macOS:
+
+```sh
+curl -fsSL https://visualci.com/install.sh | sh
+```
+
+It installs to `/usr/local/bin`, or to `$VISUALCI_INSTALL_DIR`, and checks the download's SHA-256. It downloads the latest [GitHub release](https://github.com/DocSpring/visualci/releases) for Linux (x86_64 and arm64) or macOS. Anywhere else with Rust, build it from source:
+
+```sh
+cargo install --git https://github.com/DocSpring/visualci visualci-cli
+```
+
+## 3. Send a build
+
+Set `VISUALCI_TOKEN` to the project token in your CI provider's secrets. Then, in the CI job:
+
+```sh
+export VISUALCI_BUILD_ID=$(visualci build create)
+# run your tests, then:
+visualci upload spec/artifacts               # PDFs, screenshots, .json, .html and .txt files
+visualci upload --from auto src tests        # snapshot files from Jest, Vitest, insta, syrupy or rspec-snapshot
+visualci build finalize
+```
+
+Snapshot names come from file paths. `visualci build create` reads the commit, branch and pull request from your CI provider's environment, or from git. See [Other CI providers](https://visualci.com/docs/ci/other.md) for the variables.
+
+## 4. Review the changes
+
+A build with nothing to compare against is approved automatically and becomes the baseline. After that, each build is compared with the approved build of its nearest ancestor commit, or the default branch's latest approved build.
+
+When something changed, the CI job still passes and the GitHub check stays pending. Your agent reads the changes with `get_build` and `get_snapshot`, then approves them with `review`, or fixes the code and pushes again. Approved snapshots become the baseline for later builds on that branch.
+
+## Next
+
+- [Set up your CI provider](https://visualci.com/docs/ci/github-actions.md)
+- [Connect your coding agent](https://visualci.com/docs/agents.md)
+- [Send your snapshot tests](https://visualci.com/docs/snapshots/jest.md)
+- [Keep settings in visualci.yml](https://visualci.com/docs/reference/config.md)
+- [Install the agent skills](https://visualci.com/docs/skills.md)
+
+## VisualCI's other skills
+
+Load the one for the user's CI provider and test tools:
+
+- `visualci-bitbucket`: Send VisualCI builds from Bitbucket Pipelines. The CLI reads the commit, branch and pull request from Bitbucket's variables.
+- `visualci-buildkite`: Send VisualCI builds from Buildkite. The CLI reads the commit, branch and pull request from Buildkite's variables.
+- `visualci-circleci`: Send VisualCI builds from CircleCI, including parallel jobs that share one build.
+- `visualci-config`: Keep VisualCI's settings in your repository. Ignore rules scoped to snapshot globs, thresholds, PDF rendering, the CI mode and what to upload, sent with every build.
+- `visualci-cypress`: Send Cypress screenshots to VisualCI, with a baseline per browser and a threshold for anti-aliasing.
+- `visualci-github-actions`: Send VisualCI builds from GitHub Actions, including runners from Blacksmith and Depot, with the right commit and pull request.
+- `visualci-gitlab`: Send VisualCI builds from GitLab CI. The CLI reads the commit, branch and merge request from GitLab's variables.
+- `visualci-insta`: Send insta snapshot files to VisualCI, so a changed snapshot waits for review instead of failing cargo test.
+- `visualci-jenkins`: Send VisualCI builds from a Jenkins pipeline. The CLI reads the commit, branch and pull request from the Git plugin and multibranch pipelines.
+- `visualci-jest`: Send Jest snapshot files to VisualCI, so a changed snapshot waits for review instead of failing the build.
+- `visualci-local-runs`: Run your tests on a laptop against VisualCI's baselines, fail each test once with every snapshot it changed, and approve local changes so CI matches them.
+- `visualci-pdfs`: How VisualCI renders, fingerprints and compares PDFs, page by page, in one pinned environment.
+- `visualci-playwright`: Send Playwright screenshots to VisualCI, with a baseline per browser project and a threshold for anti-aliasing.
+- `visualci-review`: Connect a coding agent to VisualCI's MCP server, so it can read each change, check it against the code, and approve it or fix it.
+- `visualci-rspec-screenshots`: Compare screenshots from RSpec feature and system specs, and PDFs, JSON, HTML and text, with the visualci gem's matchers.
+- `visualci-rspec-snapshot`: Send rspec-snapshot files to VisualCI, so a changed snapshot waits for review instead of failing RSpec.
+- `visualci-semaphore`: Send VisualCI builds from Semaphore. The CLI reads the commit, branch and pull request from Semaphore's variables.
+- `visualci-syrupy`: Send syrupy snapshot files to VisualCI, so a changed snapshot waits for review instead of failing pytest.
+- `visualci-teamcity`: Send VisualCI builds from TeamCity, passing the commit, branch and pull request from TeamCity's parameters.
+- `visualci-travis`: Send VisualCI builds from Travis CI. The CLI reads the commit, branch and pull request from Travis's variables.
+- `visualci-vitest`: Send Vitest snapshot files to VisualCI, so a changed snapshot waits for review instead of failing the build.
+
+This skill is the page https://visualci.com/docs/quick-start.md. All of VisualCI's documentation: https://visualci.com/llms.txt

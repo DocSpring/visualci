@@ -1,6 +1,8 @@
 ---
 title: GitHub Actions
 description: Send VisualCI builds from GitHub Actions, including runners from Blacksmith and Depot, with the right commit and pull request.
+skill: visualci-github-actions
+skill_description: Sets up VisualCI in GitHub Actions, including Blacksmith and Depot runners: the token as a secret, installing the CLI, creating the build, uploading snapshots and finalizing, including matrix and parallel jobs. Use when the user wants visual or snapshot review in GitHub Actions, or a project has .github/workflows and VisualCI. Not for other CI providers, or for writing the tests themselves.
 ---
 
 Add `VISUALCI_TOKEN` (a project token) to the repository's Actions secrets. Then add these steps to the job that runs your tests:

@@ -258,6 +258,13 @@ review, and scoped agent tokens for MCP.
 - Retention per plan, deletion of an organization's data on request, an audit log of approvals.
 - DocSpring's fixtures stay synthetic or blank templates someone has checked (spec/pdf_integration/AGENTS.md rules).
 
+## Agent skills
+
+One skill per CI provider and test tool, plus setup, review, local runs and visualci.yml, each generated from its docs
+page (`server/frontend/scripts/skills.mjs`, checked in CI). They're published four ways: the repository is a Claude
+Code plugin with the MCP server, `npx skills add` reads `skills/` or visualci.com's `/.well-known/agent-skills/`
+index, llms.txt lists them, and the MCP server's `get_skill` returns them.
+
 ## Billing
 
 - Prepaid credits that renew automatically (CircleCI-style), Stripe Checkout and Billing, and a

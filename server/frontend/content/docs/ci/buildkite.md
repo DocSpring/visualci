@@ -1,6 +1,8 @@
 ---
 title: Buildkite
 description: Send VisualCI builds from Buildkite. The CLI reads the commit, branch and pull request from Buildkite's variables.
+skill: visualci-buildkite
+skill_description: Sets up VisualCI in Buildkite pipelines: the token as a secret, installing the CLI, creating the build, uploading snapshots and finalizing, including parallel jobs. Use when the user wants visual or snapshot review in Buildkite, or a project has .buildkite/ and VisualCI. Not for other CI providers, or for writing the tests themselves.
 ---
 
 The CLI reads the commit from `BUILDKITE_COMMIT`, the branch from `BUILDKITE_BRANCH` and the pull request from `BUILDKITE_PULL_REQUEST`.

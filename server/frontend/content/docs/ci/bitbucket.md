@@ -1,0 +1,44 @@
+---
+title: Bitbucket Pipelines
+description: Send VisualCI builds from Bitbucket Pipelines. The CLI reads the commit, branch and pull request from Bitbucket's variables.
+skill: visualci-bitbucket
+skill_description: Sets up VisualCI in Bitbucket Pipelines (bitbucket-pipelines.yml): the token as a secured variable, installing the CLI, creating the build, uploading snapshots and finalizing, including parallel steps. Use when the user wants visual or snapshot review in Bitbucket Pipelines, or a project has bitbucket-pipelines.yml and VisualCI. Not for other CI providers, or for writing the tests themselves.
+---
+
+Add `VISUALCI_TOKEN` (a project token) as a secured repository variable. The CLI reads the commit from `BITBUCKET_COMMIT`, the branch from `BITBUCKET_BRANCH` and the pull request from `BITBUCKET_PR_ID`.
+
+```yaml
+pipelines:
+  default:
+    - step:
+        name: Test
+        image: node:24
+        script:
+          - curl -fsSL https://visualci.com/install.sh | VISUALCI_INSTALL_DIR=/usr/local/bin sh
+          - export VISUALCI_BUILD_ID=$(visualci build create)
+          - npm test -- -u # write snapshots instead of failing; see the snapshot guides
+          - visualci upload --from auto src tests
+          - visualci build finalize
+```
+
+Bitbucket clones 50 commits deep by default. That's enough history for VisualCI to find the base build; set `clone: depth: full` if branches live longer.
+
+## Parallel steps
+
+Parallel steps share one build through a nonce and finalize their own shard:
+
+```yaml
+- parallel:
+    - step:
+        script:
+          - export VISUALCI_BUILD_ID=$(visualci build create --nonce "$BITBUCKET_BUILD_NUMBER" --shards 2)
+          - npm run test:unit -- -u && visualci upload --from auto src
+          - visualci build finalize --shard 0
+    - step:
+        script:
+          - export VISUALCI_BUILD_ID=$(visualci build create --nonce "$BITBUCKET_BUILD_NUMBER" --shards 2)
+          - npm run test:e2e && visualci upload screenshots
+          - visualci build finalize --shard 1
+```
+
+See [Other CI providers](/docs/ci/other/) for the environment variables and how shards work.

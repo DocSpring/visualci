@@ -1,6 +1,8 @@
 ---
 title: Vitest
 description: Send Vitest snapshot files to VisualCI, so a changed snapshot waits for review instead of failing the build.
+skill: visualci-vitest
+skill_description: Sends Vitest snapshot files to VisualCI, so a changed snapshot waits for review instead of failing the build: running Vitest with -u in CI and uploading the .snap files, one snapshot per test. Use when a project uses Vitest snapshots (toMatchSnapshot, __snapshots__/*.snap) with VisualCI. Not for Jest or screenshots.
 ---
 
 Vitest writes snapshots to `__snapshots__/*.snap` next to each test file, in the same format as Jest. VisualCI reads those files and splits them into one snapshot per test.

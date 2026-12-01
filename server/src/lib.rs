@@ -13,6 +13,7 @@ pub mod mcp_images;
 pub mod models;
 pub mod oauth;
 pub mod settings;
+pub mod skills;
 pub mod summaries;
 pub mod tasks;
 pub mod views;

@@ -1,6 +1,8 @@
 ---
 title: CircleCI
 description: Send VisualCI builds from CircleCI, including parallel jobs that share one build.
+skill: visualci-circleci
+skill_description: Sets up VisualCI in CircleCI (.circleci/config.yml): the token in a context or project variable, installing the CLI, creating the build, uploading snapshots and finalizing, including parallelism. Use when the user wants visual or snapshot review in CircleCI, or a project has .circleci/config.yml and VisualCI. Not for other CI providers, or for writing the tests themselves.
 ---
 
 Add `VISUALCI_TOKEN` (a project token) to the project's environment variables or a context. The CLI reads the commit from `CIRCLE_SHA1`, the branch from `CIRCLE_BRANCH` and the pull request from `CIRCLE_PULL_REQUEST`.
@@ -39,6 +41,6 @@ export VISUALCI_BUILD_ID=$(visualci build create --nonce "$CIRCLE_WORKFLOW_ID-$C
 visualci build finalize --shard "$CIRCLE_NODE_INDEX"
 ```
 
-The build is compared once every shard has finalized. The [Ruby helpers](/docs/screenshots/#ruby-and-rspec) upload and finalize their shard at exit, and read `CIRCLE_NODE_INDEX` themselves.
+The build is compared once every shard has finalized. The [Ruby helpers](/docs/screenshots/rspec/) upload and finalize their shard at exit, and read `CIRCLE_NODE_INDEX` themselves.
 
 If some containers can be skipped (for example, tests split by changed files), add `--subset` when creating the build, so snapshots that weren't sent aren't counted as removed.

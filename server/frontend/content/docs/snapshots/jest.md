@@ -1,6 +1,8 @@
 ---
 title: Jest
 description: Send Jest snapshot files to VisualCI, so a changed snapshot waits for review instead of failing the build.
+skill: visualci-jest
+skill_description: Sends Jest snapshot files to VisualCI, so a changed snapshot waits for review instead of failing the build: running Jest with -u in CI and uploading the .snap files, one snapshot per test. Use when a project uses Jest snapshots (toMatchSnapshot, __snapshots__/*.snap) with VisualCI. Not for Vitest or screenshots.
 ---
 
 Jest writes snapshots to `__snapshots__/*.snap` next to each test file. VisualCI reads those files and splits them into one snapshot per test, so a changed snapshot is reviewed on VisualCI instead of failing the build.

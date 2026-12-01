@@ -1,6 +1,8 @@
 ---
 title: rspec-snapshot (Ruby)
 description: Send rspec-snapshot files to VisualCI, so a changed snapshot waits for review instead of failing RSpec.
+skill: visualci-rspec-snapshot
+skill_description: Sends rspec-snapshot files to VisualCI, so a changed snapshot waits for review instead of failing RSpec: updating snapshots in CI and uploading the .snap files. Use when a Ruby project uses rspec-snapshot (match_snapshot) with VisualCI. Not for RSpec screenshots or PDFs: see visualci-rspec-screenshots and visualci-pdfs.
 ---
 
 rspec-snapshot writes one `.snap` file per snapshot to a `__snapshots__` directory next to each spec file. VisualCI reads each file as one snapshot.
@@ -25,7 +27,7 @@ UPDATE_SNAPSHOTS=true bundle exec rspec
 
 rspec-snapshot writes a snapshot that doesn't exist yet, and `UPDATE_SNAPSHOTS` makes it overwrite existing ones instead of failing, so the run only fails on real test failures. VisualCI does the comparing.
 
-The [Ruby helpers](/docs/screenshots/#ruby-and-rspec) are another way: `expect_json_to_match_snapshot`, `expect_html_to_match_snapshot` and `expect_text_to_match_snapshot` send values to VisualCI directly, with no snapshot files.
+The [Ruby helpers](/docs/screenshots/rspec/) are another way: `expect_json_to_match_snapshot`, `expect_html_to_match_snapshot` and `expect_text_to_match_snapshot` send values to VisualCI directly, with no snapshot files.
 
 ## 3. Upload after the tests
 

@@ -1,6 +1,8 @@
 ---
 title: visualci.yml
 description: Keep VisualCI's settings in your repository. Ignore rules scoped to snapshot globs, thresholds, PDF rendering, the CI mode and what to upload, sent with every build.
+skill: visualci-config
+skill_description: Writes and edits visualci.yml: ignore rules scoped to snapshot globs (JSON paths and regular expressions), thresholds, PDF rendering, the CI mode and what to upload. Use when the user wants to ignore volatile values such as timestamps or IDs, change thresholds or the CI mode, or keep VisualCI settings in the repository. Not for per-snapshot ignores in a single test.
 ---
 
 `visualci.yml` at the root of your repository holds the project's settings in code. `visualci build create` finds it, checks it and sends it with the build. Each build uses its own commit's file, so a change to it in a pull request applies to that pull request's builds, and reaches the default branch when the pull request merges.
@@ -62,7 +64,7 @@ Each rule names the snapshots it applies to with `snapshots`, a glob over snapsh
 
 Matching values become `[ignored]` on both sides before comparing. A new rule takes effect on the next build, without approving the baseline again.
 
-Rules can also be set next to the assertion, for one snapshot only. The [Ruby helpers](/docs/screenshots/#ruby-and-rspec) take `ignore:`, and an upload manifest entry takes `"ignore": {"json_paths": [...], "text_patterns": [...]}`.
+Rules can also be set next to the assertion, for one snapshot only. The [Ruby helpers](/docs/screenshots/rspec/) take `ignore:`, and an upload manifest entry takes `"ignore": {"json_paths": [...], "text_patterns": [...]}`.
 
 ## Changes to the file are reviewed
 

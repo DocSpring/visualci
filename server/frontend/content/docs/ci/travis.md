@@ -1,0 +1,28 @@
+---
+title: Travis CI
+description: Send VisualCI builds from Travis CI. The CLI reads the commit, branch and pull request from Travis's variables.
+skill: visualci-travis
+skill_description: Sets up VisualCI in Travis CI (.travis.yml): the token as a repository variable, installing the CLI, creating the build, uploading snapshots and finalizing. Use when the user wants visual or snapshot review in Travis CI, or a project has .travis.yml and VisualCI. Not for other CI providers, or for writing the tests themselves.
+---
+
+Add `VISUALCI_TOKEN` (a project token) as a repository environment variable, hidden from the build log. The CLI reads the commit from `TRAVIS_PULL_REQUEST_SHA` or `TRAVIS_COMMIT`, the branch from `TRAVIS_PULL_REQUEST_BRANCH` or `TRAVIS_BRANCH`, and the pull request from `TRAVIS_PULL_REQUEST`.
+
+```yaml
+language: node_js
+node_js: lts/*
+git:
+  depth: false
+install:
+  - npm ci
+  - curl -fsSL https://visualci.com/install.sh | VISUALCI_INSTALL_DIR="$HOME/bin" sh
+script:
+  - export PATH="$HOME/bin:$PATH"
+  - export VISUALCI_BUILD_ID=$(visualci build create)
+  - npm test -- -u # write snapshots instead of failing; see the snapshot guides
+  - visualci upload --from auto src tests
+  - visualci build finalize
+```
+
+`git: depth: false` gives VisualCI the commit's history, so a branch compares with the build it started from.
+
+See [Other CI providers](/docs/ci/other/) for the environment variables and how shards work.

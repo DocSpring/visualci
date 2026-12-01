@@ -27,21 +27,16 @@ The CLI works out which provider it's running on and reads that provider's varia
 | [GitHub Actions](/docs/ci/github-actions/) | the event's head commit, or `GITHUB_SHA` | `GITHUB_HEAD_REF`, or `GITHUB_REF_NAME` | the event's number |
 | [Buildkite](/docs/ci/buildkite/) | `BUILDKITE_COMMIT` | `BUILDKITE_BRANCH` | `BUILDKITE_PULL_REQUEST` |
 | [GitLab CI](/docs/ci/gitlab/) | `CI_MERGE_REQUEST_SOURCE_BRANCH_SHA`, or `CI_COMMIT_SHA` | `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`, or `CI_COMMIT_REF_NAME` | `CI_MERGE_REQUEST_IID` |
-| Jenkins | `GIT_COMMIT` | `CHANGE_BRANCH`, `BRANCH_NAME`, or `GIT_BRANCH` | `CHANGE_ID` |
-| Bitbucket Pipelines | `BITBUCKET_COMMIT` | `BITBUCKET_BRANCH` | `BITBUCKET_PR_ID` |
-| Semaphore | `SEMAPHORE_GIT_PR_SHA`, or `SEMAPHORE_GIT_SHA` | `SEMAPHORE_GIT_PR_BRANCH`, or `SEMAPHORE_GIT_BRANCH` | `SEMAPHORE_GIT_PR_NUMBER` |
-| Travis CI | `TRAVIS_PULL_REQUEST_SHA`, or `TRAVIS_COMMIT` | `TRAVIS_PULL_REQUEST_BRANCH`, or `TRAVIS_BRANCH` | `TRAVIS_PULL_REQUEST` |
+| [Jenkins](/docs/ci/jenkins/) | `GIT_COMMIT` | `CHANGE_BRANCH`, `BRANCH_NAME`, or `GIT_BRANCH` | `CHANGE_ID` |
+| [Bitbucket Pipelines](/docs/ci/bitbucket/) | `BITBUCKET_COMMIT` | `BITBUCKET_BRANCH` | `BITBUCKET_PR_ID` |
+| [Semaphore](/docs/ci/semaphore/) | `SEMAPHORE_GIT_PR_SHA`, or `SEMAPHORE_GIT_SHA` | `SEMAPHORE_GIT_PR_BRANCH`, or `SEMAPHORE_GIT_BRANCH` | `SEMAPHORE_GIT_PR_NUMBER` |
+| [Travis CI](/docs/ci/travis/) | `TRAVIS_PULL_REQUEST_SHA`, or `TRAVIS_COMMIT` | `TRAVIS_PULL_REQUEST_BRANCH`, or `TRAVIS_BRANCH` | `TRAVIS_PULL_REQUEST` |
 
 On Jenkins, `GIT_COMMIT` and `GIT_BRANCH` come from the Git plugin, and `CHANGE_*` and `BRANCH_NAME` from multibranch pipelines.
 
 ## Other providers
 
-Elsewhere, set the variables yourself. Most CI systems check out a commit without a branch, so `git rev-parse --abbrev-ref HEAD` prints `HEAD` and the build would record that as its branch. On TeamCity, for example:
-
-```sh
-export VISUALCI_COMMIT="%build.vcs.number%"
-export VISUALCI_BRANCH="%teamcity.build.branch%"
-```
+Elsewhere, set the variables yourself. Most CI systems check out a commit without a branch, so `git rev-parse --abbrev-ref HEAD` prints `HEAD` and the build would record that as its branch. [TeamCity](/docs/ci/teamcity/) shows how.
 
 ## The commit's history
 

@@ -1,6 +1,8 @@
 ---
 title: syrupy (pytest)
 description: Send syrupy snapshot files to VisualCI, so a changed snapshot waits for review instead of failing pytest.
+skill: visualci-syrupy
+skill_description: Sends syrupy (pytest) snapshot files to VisualCI, so a changed snapshot waits for review instead of failing pytest: updating snapshots in CI and uploading the .ambr files, one snapshot per test. Use when a Python project uses syrupy (snapshot fixture, __snapshots__/*.ambr) with VisualCI. Not for other languages.
 ---
 
 syrupy writes `.ambr` files to a `__snapshots__` directory next to each test file. VisualCI splits them into one snapshot per test.

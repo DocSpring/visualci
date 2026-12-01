@@ -696,3 +696,24 @@ async fn team_uses_its_allowance_first_then_pack_credits_and_stops_when_both_run
     })
     .await;
 }
+
+#[tokio::test]
+#[serial]
+async fn get_skill_lists_the_skills_and_returns_one() {
+    request::<App, _, _>(|request, ctx| async move {
+        let f = fixture(&ctx).await;
+        let (err, list) = call(&request, &f.project_token, "get_skill", serde_json::json!({})).await;
+        assert!(!err, "{list}");
+        let names: Vec<&str> = list["skills"].as_array().unwrap().iter().filter_map(|s| s["name"].as_str()).collect();
+        assert!(names.contains(&"visualci") && names.contains(&"visualci-jenkins"), "{names:?}");
+
+        let (err, skill) =
+            call(&request, &f.project_token, "get_skill", serde_json::json!({ "name": "visualci-jenkins" })).await;
+        assert!(!err, "{skill}");
+        assert!(skill.as_str().unwrap().contains("# Jenkins"), "{skill}");
+
+        let (err, missing) = call(&request, &f.project_token, "get_skill", serde_json::json!({ "name": "nope" })).await;
+        assert!(err, "{missing}");
+    })
+    .await;
+}

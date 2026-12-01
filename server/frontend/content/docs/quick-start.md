@@ -1,6 +1,8 @@
 ---
 title: Quick start
 description: Install the visualci CLI, create a project and a token, and send your first build from CI.
+skill: visualci
+skill_description: Sets up VisualCI, visual regression and snapshot review for PDFs, screenshots, images, JSON, HTML and text: installs the CLI, creates the project and a CI token, sends the first build, and picks the visualci-* skill for the user's CI provider and test tools. Use when the user mentions VisualCI, wants visual regression testing, screenshot or PDF comparison, or snapshot changes that wait for review instead of failing CI. Not for a specific CI provider or test tool once VisualCI is set up: use that skill.
 ---
 
 ## 1. Create a project
@@ -50,3 +52,5 @@ When something changed, the CI job still passes and the GitHub check stays pendi
 - [Set up your CI provider](/docs/ci/github-actions/)
 - [Connect your coding agent](/docs/agents/)
 - [Send your snapshot tests](/docs/snapshots/jest/)
+- [Keep settings in visualci.yml](/docs/reference/config/)
+- [Install the agent skills](/docs/skills/)
