@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import {
   ArrowLeftIcon,
@@ -26,6 +26,12 @@ const route = getRouteApi('/_app/$org/$project/builds/$number/snapshots/$id')
 const MODES = ['side', 'diff', 'slider'] as const
 type Mode = (typeof MODES)[number]
 const modeLabel: Record<Mode, string> = { side: 'Side by side', diff: 'Diff', slider: 'Slider' }
+
+/** How changed regions are marked on a page's images: filled boxes, rings around them, everything else dimmed, or
+ *  nothing. */
+const HIGHLIGHTS = ['boxes', 'outline', 'dim', 'off'] as const
+type Highlight = (typeof HIGHLIGHTS)[number]
+const highlightLabel: Record<Highlight, string> = { boxes: 'Boxes', outline: 'Outline', dim: 'Dim the rest', off: 'Off' }
 
 const stateRank: Record<SnapshotState, number> = {
   changed: 0,
@@ -77,7 +83,12 @@ export function SnapshotPage() {
   useEffect(() => {
     if (linkedMode) setMode(linkedMode)
   }, [linkedMode, setMode])
-  const [regions, setRegions] = useState(true)
+  const [highlight, setHighlight] = usePersistentState<Highlight>('vci-highlight', 'boxes', HIGHLIGHTS)
+  // `h` turns the highlight off and back on to the style it had.
+  const lastHighlight = useRef<Highlight>(highlight === 'off' ? 'boxes' : highlight)
+  useEffect(() => {
+    if (highlight !== 'off') lastHighlight.current = highlight
+  }, [highlight])
   const [active, setActive] = useState(0)
   const [help, setHelp] = useState(false)
   const pageRefs = useRef<(HTMLElement | null)[]>([])
@@ -178,7 +189,7 @@ export function SnapshotPage() {
           break
         case 'h':
           if (isText) return
-          setRegions((r) => !r)
+          setHighlight((h) => (h === 'off' ? lastHighlight.current : 'off'))
           break
         case 'a':
           if (canReview && !review.isPending) doReview('approve')
@@ -308,9 +319,15 @@ export function SnapshotPage() {
         <div className="review-bar-end">
           {!isText && pages.length > 0 && <CommentButton page={pages[Math.max(0, active)]?.position ?? 0} />}
           {!isText && (
-            <label className="check check-inline" title="Highlight changed regions (h)">
-              <input type="checkbox" checked={regions} onChange={(e) => setRegions(e.target.checked)} />
-              <span>Regions</span>
+            <label className="highlight-pick" title="How changed regions are marked (h turns it off and on)">
+              <span>Highlight</span>
+              <select className="input input-sm" value={highlight} onChange={(e) => setHighlight(e.target.value as Highlight)}>
+                {HIGHLIGHTS.map((h) => (
+                  <option key={h} value={h}>
+                    {highlightLabel[h]}
+                  </option>
+                ))}
+              </select>
             </label>
           )}
           <span className="pager">
@@ -446,7 +463,7 @@ export function SnapshotPage() {
               index={i}
               page={p}
               mode={mode}
-              regions={regions}
+              highlight={highlight}
               active={i === active}
               collapsedByDefault={p.op === 'unchanged' && changedPages > 0}
               snapshot={q.data!}
@@ -508,7 +525,7 @@ function ShortcutHelp({ onClose, canReview, isText }: { onClose: () => void; can
     : [
         [<><Kbd>j</Kbd> <Kbd>k</Kbd></>, 'Next and previous page'],
         [<><Kbd>1</Kbd> <Kbd>2</Kbd> <Kbd>3</Kbd></>, 'Side by side, diff, slider'],
-        [<Kbd>h</Kbd>, 'Show or hide changed regions'],
+        [<Kbd>h</Kbd>, 'Turn the highlight of changed regions off or on'],
         [<><Kbd>[</Kbd> <Kbd>]</Kbd></>, 'Previous and next snapshot'],
       ]
   if (canReview) {
@@ -599,7 +616,7 @@ type PageViewProps = {
   index: number
   page: PageRow
   mode: Mode
-  regions: boolean
+  highlight: Highlight
   active: boolean
   collapsedByDefault: boolean
   snapshot: SnapshotData
@@ -609,7 +626,7 @@ type PageViewProps = {
   ref: (el: HTMLElement | null) => void
 }
 
-function PageView({ index, page: p, mode, regions, active, collapsedByDefault, snapshot, build, onExpired, action, ref }: PageViewProps) {
+function PageView({ index, page: p, mode, highlight, active, collapsedByDefault, snapshot, build, onExpired, action, ref }: PageViewProps) {
   const [open, setOpen] = useState(!collapsedByDefault)
   const d = p.diff
   const actionable = p.op === 'changed' && p.state === 'changed' && build?.mode === 'ci'
@@ -668,7 +685,7 @@ function PageView({ index, page: p, mode, regions, active, collapsedByDefault, s
 
       {open && (
         <>
-          <PageImages page={p} mode={mode} regions={regions} onExpired={onExpired} name={snapshot.snapshot.name} kind={snapshot.snapshot.kind} />
+          <PageImages page={p} mode={mode} highlight={highlight} onExpired={onExpired} name={snapshot.snapshot.name} kind={snapshot.snapshot.kind} />
           {p.text_diff.length > 0 && <TextDiff lines={p.text_diff} />}
         </>
       )}
@@ -677,11 +694,36 @@ function PageView({ index, page: p, mode, regions, active, collapsedByDefault, s
   )
 }
 
-function Regions({ page, show }: { page: PageRow; show: boolean }) {
+function Regions({ page, style }: { page: PageRow; style: Highlight }) {
+  const maskId = `dim${useId().replace(/[^A-Za-z0-9_-]/g, '')}`
   const d = page.diff
-  if (!show || !d || d.size_changed || !d.regions.length || !d.width || !d.height) return null
+  if (style === 'off' || !d || d.size_changed || !d.regions.length || !d.width || !d.height) return null
+  if (style === 'dim') {
+    // A veil over the whole image with a hole for each region, a little larger than the region so its edges show.
+    const pad = Math.max(4, Math.round(Math.max(d.width, d.height) * 0.004))
+    const holes = d.regions.map((r) => ({
+      x: r.x - pad,
+      y: r.y - pad,
+      width: r.width + 2 * pad,
+      height: r.height + 2 * pad,
+    }))
+    return (
+      <svg className="regions regions-dim" viewBox={`0 0 ${d.width} ${d.height}`} preserveAspectRatio="none" aria-hidden>
+        <mask id={maskId}>
+          <rect width={d.width} height={d.height} fill="white" />
+          {holes.map((h, i) => (
+            <rect key={i} {...h} fill="black" />
+          ))}
+        </mask>
+        <rect className="dim-veil" width={d.width} height={d.height} mask={`url(#${maskId})`} />
+        {holes.map((h, i) => (
+          <rect key={i} className="dim-edge" {...h} vectorEffect="non-scaling-stroke" />
+        ))}
+      </svg>
+    )
+  }
   return (
-    <span className="regions" aria-hidden>
+    <span className={`regions regions-${style}`} aria-hidden>
       {d.regions.map((r, i) => (
         <span
           key={i}
@@ -721,14 +763,14 @@ function Missing({ text }: { text: string }) {
 function PageImages({
   page: p,
   mode,
-  regions,
+  highlight,
   onExpired,
   name,
   kind,
 }: {
   page: PageRow
   mode: Mode
-  regions: boolean
+  highlight: Highlight
   onExpired: () => void
   name: string
   kind: string
@@ -749,7 +791,7 @@ function PageImages({
   const base = p.base_url ? (
     <span className="shot">
       <PresignedImg src={p.base_url} draggable={false} alt={`${name}, ${old.toLowerCase()}${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
-      <Regions page={p} show={regions} />
+      <Regions page={p} style={highlight} />
       <Pins page={p.position} side="base" size={p.base_size} />
     </span>
   ) : (
@@ -758,7 +800,7 @@ function PageImages({
   const head = p.head_url ? (
     <span className="shot">
       <PresignedImg src={p.head_url} draggable={false} alt={`${name}, head${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
-      <Regions page={p} show={regions} />
+      <Regions page={p} style={highlight} />
       <Pins page={p.position} side="head" size={p.head_size} />
     </span>
   ) : (
@@ -782,7 +824,7 @@ function PageImages({
           {p.overlay_url ? (
             <span className="shot">
               <PresignedImg src={p.overlay_url} alt={`${name}, diff${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
-              <Regions page={p} show={regions} />
+              <Regions page={p} style={highlight} />
             </span>
           ) : (
             <Missing text={kind === 'image' ? 'No diff image. Use side by side.' : 'No diff image for this page. Use side by side.'} />
@@ -793,7 +835,7 @@ function PageImages({
   }
 
   if (mode === 'slider' && bothSides) {
-    return <Slider page={p} regions={regions} onExpired={onExpired} name={name} />
+    return <Slider page={p} highlight={highlight} onExpired={onExpired} name={name} />
   }
 
   return (
@@ -808,7 +850,7 @@ function PageImages({
   )
 }
 
-function Slider({ page: p, regions, onExpired, name }: { page: PageRow; regions: boolean; onExpired: () => void; name: string }) {
+function Slider({ page: p, highlight, onExpired, name }: { page: PageRow; highlight: Highlight; onExpired: () => void; name: string }) {
   const old = useContext(OldSide)
   const [pos, setPos] = useState(50)
   const [fade, setFade] = useState(false)
@@ -846,7 +888,7 @@ function Slider({ page: p, regions, onExpired, name }: { page: PageRow; regions:
             <PresignedImg src={p.head_url!} alt="" onExpired={onExpired} onLoad={note('head')} className="slider-img" style={place(head)} />
           </span>
           {!fade && <span className="slider-line" style={{ left: `${pos}%` }} aria-hidden />}
-          <Regions page={p} show={regions} />
+          <Regions page={p} style={highlight} />
         </span>
         <div className="slider-controls">
           <span className="muted mono">base</span>

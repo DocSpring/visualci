@@ -81,6 +81,7 @@
 
   --color-region: oklch(60% 0.26 345);
   --color-region-fill: oklch(60% 0.26 345 / 0.12);
+  --color-dim-veil: oklch(18% 0.01 260 / 0.6);
 
   --color-band: oklch(20% 0.018 262);
   --color-band-ink: oklch(94% 0.008 262);
@@ -136,6 +137,7 @@
     --color-info-soft: oklch(28% 0.05 240);
     --color-region: oklch(70% 0.24 345);
     --color-region-fill: oklch(70% 0.24 345 / 0.14);
+    --color-dim-veil: oklch(8% 0.01 260 / 0.72);
     --color-band: oklch(12.5% 0.01 262);
     --color-band-rule: oklch(25% 0.014 262);
     --color-code-bg: oklch(13% 0.01 262);
@@ -178,6 +180,7 @@
   --color-info-soft: oklch(28% 0.05 240);
   --color-region: oklch(70% 0.24 345);
   --color-region-fill: oklch(70% 0.24 345 / 0.14);
+  --color-dim-veil: oklch(8% 0.01 260 / 0.72);
   --color-band: oklch(12.5% 0.01 262);
   --color-band-rule: oklch(25% 0.014 262);
   --color-code-bg: oklch(13% 0.01 262);
@@ -2624,6 +2627,46 @@ a.stat-cell:hover {
   outline-offset: 2px;
 }
 
+/* Outline: a ring just outside each region, nothing over the change itself. */
+.regions-outline .region {
+  border: 0;
+  background: none;
+  outline: 2px solid var(--color-region);
+  outline-offset: 3px;
+}
+
+/* Dim the rest: a veil over the page with a hole for each region (SVG, in image coordinates). */
+svg.regions-dim {
+  width: 100%;
+  height: 100%;
+}
+
+.dim-veil {
+  fill: var(--color-dim-veil);
+}
+
+.dim-edge {
+  fill: none;
+  stroke: var(--color-region);
+  stroke-width: 1.5px;
+}
+
+.highlight-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.highlight-pick select {
+  width: auto;
+  height: 30px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+
 .slider-stage {
   position: relative;
   user-select: none;
@@ -3759,7 +3802,8 @@ a.stat-cell:hover {
     flex-wrap: wrap;
   }
 
-  .review-bar-end .check-inline span {
+  .review-bar-end .check-inline span,
+  .review-bar-end .highlight-pick > span {
     display: none;
   }
 
