@@ -43,6 +43,9 @@ about someone else, you decide what goes into it. Please send test data, not rea
 - **Billing.** Your plan, credit balance, credit usage, credit pack purchases, and your Stripe customer and
   subscription IDs. Stripe handles card entry and payment; we never see your card number.
 - **Support email.** Messages you send to support@visualci.com and anything you attach.
+- **Analytics.** Pages viewed on visualci.com and app.visualci.com, with the referring site, browser, operating
+  system, screen size and country, counted by Plausible. Plausible sets no cookies and stores no IP addresses: it
+  tells visits apart by a hash of the IP address and browser that changes every day.
 - **Logs.** Requests to our servers, with IP addresses, times, paths and errors, to run and secure the service.
 
 ## How we use it
@@ -51,6 +54,7 @@ about someone else, you decide what goes into it. Please send test data, not rea
   credits and bill for paid plans.
 - To keep it secure and working: prevent abuse, investigate problems and fix bugs.
 - To answer support requests and read agents' feedback, which shapes what we build next.
+- To see which pages people visit and where they come from, in aggregate (analytics).
 - To meet legal obligations, such as tax and accounting records.
 
 We don't sell personal information, and we don't use your snapshots for anything except providing the service to
@@ -88,6 +92,7 @@ a check on each commit and to link builds to pull requests. You can uninstall it
 | Cloudflare | DNS, network security, our website, file storage (R2), and email routing for support@visualci.com | Global network; files stored in Western Europe |
 | GitHub | Sign-in and check runs | United States |
 | Stripe | Payments and invoices for paid plans | United States |
+| Plausible, run by DocSpring on Render | Privacy-friendly page analytics, without cookies | |
 | DocSpring's support inbox | support@visualci.com is forwarded to DocSpring's support team | |
 
 Each provider gets only what its job needs. Our team works from New Zealand through DocSpring NZ Limited, which
@@ -123,6 +128,7 @@ Email us for details.
 
 The web app uses one cookie to keep you signed in, and a short-lived one during GitHub sign-in to protect it. Your
 browser remembers your light or dark theme in local storage. We don't use analytics, advertising or tracking cookies.
+Our page analytics (Plausible) work without cookies.
 
 ## Your rights
 

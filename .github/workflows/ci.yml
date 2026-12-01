@@ -133,11 +133,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - run: pnpm install --frozen-lockfile && pnpm build
+      # The production site: with the Plausible snippets (analytics.ts).
+      - run: pnpm install --frozen-lockfile && VISUALCI_ANALYTICS=1 pnpm build
         working-directory: server/frontend
       # visualci.com's static site: assembled from the build and checked (every docs page has its Markdown copy, and
       # llms.txt links each one), then deployed by the site job.
-      - run: node scripts/site.mjs
+      - run: VISUALCI_ANALYTICS=1 node scripts/site.mjs
         working-directory: server/frontend
       - uses: actions/upload-artifact@v4
         with:
@@ -208,6 +209,7 @@ jobs:
           build-args: |
             BUILD_SHA=${{ github.sha }}
             RENDERER_VERSION=${{ steps.version.outputs.renderer }}
+            VISUALCI_ANALYTICS=1
           tags: ghcr.io/docspring/visualci-server:${{ github.sha }}
           cache-from: type=gha,scope=server
           cache-to: type=gha,mode=max,scope=server

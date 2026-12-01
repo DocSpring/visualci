@@ -5,6 +5,9 @@ WORKDIR /src/server/frontend
 COPY server/frontend/package.json server/frontend/package-lock.json* server/frontend/pnpm-lock.yaml* ./
 RUN corepack enable && (if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else npm ci; fi)
 COPY server/frontend/ ./
+# 1 in CI's production image: the app's Plausible snippet (server/frontend/analytics.ts).
+ARG VISUALCI_ANALYTICS=0
+ENV VISUALCI_ANALYTICS=${VISUALCI_ANALYTICS}
 RUN if [ -f pnpm-lock.yaml ]; then pnpm build; else npm run build; fi
 
 FROM rust:1.99.1-trixie AS build

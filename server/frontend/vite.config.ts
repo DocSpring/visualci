@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
+import { analytics } from './analytics'
 
 // The backend reads its port from `PORT` (see `config/development.yaml`:
 // `get_env(name="PORT", default="5150")`), so this proxy has to read the same
@@ -7,13 +8,13 @@ import react from '@vitejs/plugin-react'
 // moment anyone overrides it.
 //
 // `loadEnv` is Vite's own reader; the empty prefix takes shell variables too.
-// It is used here for the dev server only: nothing is exposed to the client.
+// It is used here for the dev server and the analytics switch only: nothing is exposed to the client.
 export default defineConfig(({ mode, isSsrBuild }) => {
   const env = loadEnv(mode, '..', '')
   const backend = `http://127.0.0.1:${env.PORT || '5150'}`
 
   return {
-    plugins: [react()],
+    plugins: [react(), analytics(env.VISUALCI_ANALYTICS === '1')],
     // Three pages: the app (index.html), the landing page (landing.html) and the docs template (docs.html), which
     // scripts/prerender.mjs fills with server-rendered HTML. The SSR build (`vite build --ssr`) has one entry for each
     // prerendered page.

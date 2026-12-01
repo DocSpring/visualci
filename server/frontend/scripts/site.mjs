@@ -69,6 +69,15 @@ for (const page of ['docs/index.html', ...pages]) {
 }
 const landing = await readFile(join(out, 'index.html'), 'utf8')
 if (!landing.includes('https://app.visualci.com/auth/github')) problems.push("the landing page's sign-in doesn't go to app.visualci.com")
+// Production builds (VISUALCI_ANALYTICS=1, analytics.ts) carry the marketing site's Plausible script on every page but
+// the plain 404, and never the app's.
+if (process.env.VISUALCI_ANALYTICS === '1') {
+  for (const page of [...files].filter((f) => f.endsWith('.html') && f !== '404.html')) {
+    const html = await readFile(join(out, page), 'utf8')
+    if (!html.includes('pa-Oue-ZcBkMZOgGWyf-RjLi.js')) problems.push(`${page} has no Plausible script`)
+    if (html.includes('pa-wNL8dLjkbU9hzu_qzvaIT.js')) problems.push(`${page} has the app's Plausible script`)
+  }
+}
 if (problems.length) {
   console.error(`dist-site: ${problems.length} problems:\n- ${problems.join('\n- ')}`)
   process.exit(1)
