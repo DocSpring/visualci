@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import {
   ArrowLeftIcon,
@@ -75,6 +75,8 @@ export function SnapshotPage() {
     build && siblings.slice(at + 1).find((s) => reviewable(build, s) && s.review == null)
 
   const pages = q.data?.pages ?? []
+  // A screenshot or image is one picture: pages are only a PDF's.
+  const isImage = q.data?.snapshot.kind === 'image'
   const canReview = !!(build && q.data && q.data.can_review !== false && reviewable(build, q.data.snapshot))
   // Text snapshots have no pages to step through: j and k move between the diff's changes instead.
   const isText = q.data?.snapshot.kind === 'text' && !!q.data.text
@@ -309,7 +311,8 @@ export function SnapshotPage() {
           )}
         </div>
       ) : (
-      <div className="review-body">
+      <div className="review-body" data-single={isImage || undefined}>
+        {!isImage && (
         <aside className="page-rail" aria-label="Pages">
           <ol>
             {pages.map((p, i) => (
@@ -333,6 +336,7 @@ export function SnapshotPage() {
             </p>
           )}
         </aside>
+        )}
 
         <div className="pages">
           {snapshot.error && (
@@ -489,6 +493,11 @@ function opLabel(p: PageRow) {
 
 const opTone: Record<PageRow['op'], Tone> = { changed: 'changed', inserted: 'added', removed: 'removed', unchanged: 'neutral' }
 
+/** " page 3" for a PDF's page, nothing for an image (alt text and labels read "name, base"). */
+function pageWords(p: PageRow, kind: string) {
+  return kind === 'image' ? '' : ` ${pageTitle(p).toLowerCase()}`
+}
+
 function pageTitle(p: PageRow) {
   const b = p.base_index != null ? p.base_index + 1 : null
   const h = p.head_index != null ? p.head_index + 1 : null
@@ -523,13 +532,16 @@ function PageView({ index, page: p, mode, regions, active, collapsedByDefault, s
       <header className="page-row-head">
         <button type="button" className="page-row-title" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
           <CaretDownIcon size={14} className="caret" data-open={open || undefined} aria-hidden />
-          <strong>{pageTitle(p)}</strong>
+          <strong>{snapshot.snapshot.kind === 'image' ? snapshot.snapshot.name : pageTitle(p)}</strong>
         </button>
         <Pill tone={opTone[p.op]}>{p.op === 'changed' ? opLabel(p) : p.op}</Pill>
         {d && (
           <span className="diff-stats mono muted">
             {d.size_changed ? (
-              <span>size changed</span>
+              <span>
+                size changed
+                {p.base_size && p.head_size && ` ${p.base_size[0]}×${p.base_size[1]} → ${p.head_size[0]}×${p.head_size[1]}`}
+              </span>
             ) : (
               <>
                 <span>
@@ -567,7 +579,7 @@ function PageView({ index, page: p, mode, regions, active, collapsedByDefault, s
 
       {open && (
         <>
-          <PageImages page={p} mode={mode} regions={regions} onExpired={onExpired} name={snapshot.snapshot.name} />
+          <PageImages page={p} mode={mode} regions={regions} onExpired={onExpired} name={snapshot.snapshot.name} kind={snapshot.snapshot.kind} />
           {p.text_diff.length > 0 && <TextDiff lines={p.text_diff} />}
         </>
       )}
@@ -619,12 +631,14 @@ function PageImages({
   regions,
   onExpired,
   name,
+  kind,
 }: {
   page: PageRow
   mode: Mode
   regions: boolean
   onExpired: () => void
   name: string
+  kind: string
 }) {
   if (p.expired) {
     return (
@@ -640,19 +654,19 @@ function PageImages({
   }
   const base = p.base_url ? (
     <span className="shot">
-      <PresignedImg src={p.base_url} alt={`${name}, base ${pageTitle(p)}`} loading="lazy" onExpired={onExpired} />
+      <PresignedImg src={p.base_url} alt={`${name}, base${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
       <Regions page={p} show={regions} />
     </span>
   ) : (
-    <Missing text="No page here in the base build: this page was inserted." />
+    <Missing text={kind === 'image' ? 'Not in the base build.' : 'No page here in the base build: this page was inserted.'} />
   )
   const head = p.head_url ? (
     <span className="shot">
-      <PresignedImg src={p.head_url} alt={`${name}, head ${pageTitle(p)}`} loading="lazy" onExpired={onExpired} />
+      <PresignedImg src={p.head_url} alt={`${name}, head${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
       <Regions page={p} show={regions} />
     </span>
   ) : (
-    <Missing text="No page here in this build: this page was removed." />
+    <Missing text={kind === 'image' ? 'Not in this build.' : 'No page here in this build: this page was removed.'} />
   )
 
   if (p.op === 'unchanged') {
@@ -671,18 +685,18 @@ function PageImages({
         <Frame label="Diff" tone="changed">
           {p.overlay_url ? (
             <span className="shot">
-              <PresignedImg src={p.overlay_url} alt={`${name}, diff of ${pageTitle(p)}`} loading="lazy" onExpired={onExpired} />
+              <PresignedImg src={p.overlay_url} alt={`${name}, diff${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
               <Regions page={p} show={regions} />
             </span>
           ) : (
-            <Missing text={p.diff?.size_changed ? 'The page size changed, so there is no pixel diff. Use side by side.' : 'No diff image for this page.'} />
+            <Missing text={kind === 'image' ? 'No diff image. Use side by side.' : 'No diff image for this page. Use side by side.'} />
           )}
         </Frame>
       </div>
     )
   }
 
-  if (mode === 'slider' && bothSides && !p.diff?.size_changed) {
+  if (mode === 'slider' && bothSides) {
     return <Slider page={p} regions={regions} onExpired={onExpired} name={name} />
   }
 
@@ -701,18 +715,39 @@ function PageImages({
 function Slider({ page: p, regions, onExpired, name }: { page: PageRow; regions: boolean; onExpired: () => void; name: string }) {
   const [pos, setPos] = useState(50)
   const [fade, setFade] = useState(false)
+  // A resized page or screenshot: both images sit top-left on a canvas the size of the larger one, at one scale, so
+  // the line compares like with like; the area one of them doesn't cover shows as a checkerboard. Sizes come from the
+  // server, else from the images themselves once loaded.
+  const [loaded, setLoaded] = useState<{ base?: [number, number]; head?: [number, number] }>({})
+  const base = p.base_size ?? loaded.base
+  const head = p.head_size ?? loaded.head
+  const canvas: [number, number] | null =
+    base && head ? [Math.max(base[0], head[0]), Math.max(base[1], head[1])] : null
+  const resized = !!(base && head && (base[0] !== head[0] || base[1] !== head[1]))
+  // Each image at its share of the canvas's width, pinned top-left; until the sizes are known, the base sets the height.
+  const place = (size: [number, number] | undefined): CSSProperties =>
+    canvas && size
+      ? { position: 'absolute', top: 0, left: 0, width: `${(size[0] / canvas[0]) * 100}%`, height: 'auto' }
+      : { width: '100%' }
+  const note = (side: 'base' | 'head') => (e: SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget
+    setLoaded((l) => (l[side] ? l : { ...l, [side]: [img.naturalWidth, img.naturalHeight] }))
+  }
   return (
     <div className="frames frames-one">
       <Frame label={fade ? 'Base fading to head' : 'Base | head'} tone="accent">
-        <span className="shot slider-stage">
-          <PresignedImg src={p.base_url!} alt={`${name}, base ${pageTitle(p)}`} onExpired={onExpired} />
-          <PresignedImg
-            src={p.head_url!}
-            alt=""
+        <span
+          className="shot slider-stage"
+          data-resized={resized || undefined}
+          style={canvas ? { aspectRatio: `${canvas[0]} / ${canvas[1]}` } : undefined}
+        >
+          <PresignedImg src={p.base_url!} alt={`${name}, base`} onExpired={onExpired} onLoad={note('base')} className="slider-img" style={place(base)} />
+          <span
             className="slider-top"
             style={fade ? { opacity: pos / 100 } : { clipPath: `inset(0 0 0 ${pos}%)` }}
-            onExpired={onExpired}
-          />
+          >
+            <PresignedImg src={p.head_url!} alt="" onExpired={onExpired} onLoad={note('head')} className="slider-img" style={place(head)} />
+          </span>
           {!fade && <span className="slider-line" style={{ left: `${pos}%` }} aria-hidden />}
           <Regions page={p} show={regions} />
         </span>
@@ -735,6 +770,11 @@ function Slider({ page: p, regions, onExpired, name }: { page: PageRow; regions:
               Fade
             </button>
           </div>
+          {resized && base && head && (
+            <span className="muted mono slider-sizes">
+              {base[0]}×{base[1]} → {head[0]}×{head[1]}
+            </span>
+          )}
         </div>
       </Frame>
     </div>

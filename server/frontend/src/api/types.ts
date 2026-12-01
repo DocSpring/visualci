@@ -311,6 +311,9 @@ export type PageRow = {
   overlay_url: string | null
   /** Retention deleted this page's images; the diff numbers remain. */
   expired: boolean
+  /** Each side's image size, [width, height], when known. They differ when the page or screenshot was resized. */
+  base_size?: [number, number] | null
+  head_size?: [number, number] | null
   diff: DiffResult | null
   text_diff: TextLine[]
 }

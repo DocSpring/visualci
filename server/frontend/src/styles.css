@@ -2256,6 +2256,11 @@ a.stat-cell:hover {
   align-items: start;
 }
 
+/* An image snapshot has no pages to list. */
+.review-body[data-single] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .page-rail {
   position: sticky;
   top: calc(var(--topbar-h) + 57px);
@@ -2560,7 +2565,24 @@ a.stat-cell:hover {
 }
 
 .slider-stage {
+  position: relative;
   user-select: none;
+}
+
+/* A resized page or screenshot: the canvas one image doesn't cover shows as a checkerboard. */
+.slider-stage[data-resized] {
+  background-color: var(--color-sunken);
+  background-image:
+    linear-gradient(45deg, var(--color-rule) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--color-rule) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--color-rule) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--color-rule) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.slider-sizes {
+  font-size: var(--text-xs);
 }
 
 .slider-top {

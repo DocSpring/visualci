@@ -14,7 +14,11 @@ use visualci_server::{
 
 /// A solid-colour PNG.
 fn png(rgb: [u8; 3]) -> Vec<u8> {
-    let img = image::RgbImage::from_pixel(8, 6, image::Rgb(rgb));
+    png_sized(rgb, 8, 6)
+}
+
+fn png_sized(rgb: [u8; 3], width: u32, height: u32) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(width, height, image::Rgb(rgb));
     let mut out = std::io::Cursor::new(Vec::new());
     img.write_to(&mut out, image::ImageFormat::Png).unwrap();
     out.into_inner()
@@ -28,6 +32,8 @@ struct World<'a> {
 
 enum File {
     Image([u8; 3]),
+    /// A screenshot of another size: full-page shots change height.
+    Sized([u8; 3], u32, u32),
     Text(&'static str),
 }
 
@@ -51,6 +57,7 @@ impl World<'_> {
         for (name, file) in files {
             let (bytes, kind, content_type) = match file {
                 File::Image(rgb) => (png(*rgb), "image", "image/png"),
+                File::Sized(rgb, w, h) => (png_sized(*rgb, *w, *h), "image", "image/png"),
                 File::Text(t) => (t.as_bytes().to_vec(), "text", "text/plain"),
             };
             let sha = self.store.put(bytes.clone(), content_type).await.unwrap();
@@ -61,7 +68,7 @@ impl World<'_> {
             active.uploaded_at = Set(Some(chrono::Utc::now().into()));
             active.update(self.db).await.unwrap();
             let fingerprint = match file {
-                File::Image(_) => visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap(),
+                File::Image(_) | File::Sized(..) => visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap(),
                 File::Text(_) => sha.clone(),
             };
             list.push(
@@ -512,6 +519,28 @@ async fn approving_a_build_supersedes_the_older_pending_builds_it_covers() {
         assert_eq!(state(&f).await.review_state, "pending", "another branch");
         assert_eq!(state(&e).await.review_state, "pending", "a newer build");
         assert!(d.supersede_older(w.db).await.unwrap().is_empty(), "nothing twice");
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn a_resized_screenshot_reports_both_sizes_and_a_diff_over_the_larger_canvas() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        w.build("A", "main", &[], "ci", &[("home", File::Sized(RED, 8, 6))]).await;
+        let b = w.build("B", "main", &["A"], "ci", &[("home", File::Sized(RED, 8, 9))]).await;
+        let snapshot =
+            snapshots::Model::for_build(w.db, b.id).await.unwrap().into_iter().find(|s| s.name == "home").unwrap();
+        assert_eq!(snapshot.state, "changed");
+        let detail = snapshot.review_detail(w.db, &w.store, 3).await.unwrap();
+        let page = &detail.pages[0];
+        assert_eq!(page.base_size, Some([8, 6]));
+        assert_eq!(page.head_size, Some([8, 9]));
+        let diff = page.diff.as_ref().unwrap();
+        assert!(diff.size_changed);
+        assert_eq!((diff.width, diff.height), (8, 9), "the diff covers the larger canvas");
+        assert!(page.overlay_url.is_some(), "an overlay to show in Diff mode");
     })
     .await;
 }

@@ -1475,10 +1475,15 @@ impl VisualCi {
             .map(|p| {
                 json!({
                     "position": p.position,
-                    "page": p.head_index.or(p.base_index).map(|i| i + 1),
+                    "page": if snapshot.kind == "image" { None } else { p.head_index.or(p.base_index).map(|i| i + 1) },
                     "op": p.op, "state": p.state,
                     "changed_pixels": p.diff.as_ref().map(|d| d.changed_pixels),
                     "changed_fraction": p.diff.as_ref().map(|d| d.changed_fraction),
+                    // A resized page or screenshot: the diff covers the larger canvas, both aligned top-left, and the
+                    // extra rows or columns count as changed.
+                    "size_changed": p.diff.as_ref().map(|d| d.size_changed),
+                    "base_size": p.base_size,
+                    "head_size": p.head_size,
                     "regions": p.diff.as_ref().map(|d| &d.regions),
                     "text_diff": p.text_diff.iter().map(|l| format!("{}{}", l.tag, l.text)).collect::<Vec<_>>(),
                     "images_included": wanted.contains(&p.position) && which != "none" && !p.expired,
@@ -1503,7 +1508,12 @@ impl VisualCi {
         if which != "none" {
             let b64 = base64::engine::general_purpose::STANDARD;
             for p in pages.iter().filter(|p| wanted.contains(&p.position) && !p.expired) {
-                let label = p.head_index.or(p.base_index).map_or(String::new(), |i| format!("page {}", i + 1));
+                // A screenshot or image is one picture: "page" is a PDF's word.
+                let label = if snapshot.kind == "image" {
+                    "image".to_string()
+                } else {
+                    p.head_index.or(p.base_index).map_or(String::new(), |i| format!("page {}", i + 1))
+                };
                 let images: Vec<(&str, &Option<String>)> = match which {
                     "diff" => vec![("diff", &p.overlay_image)],
                     "head" => vec![("head", &p.head_image)],

@@ -599,6 +599,10 @@ pub struct PageDetail {
     pub overlay_url: Option<String>,
     /// Retention deleted this page's images (`models::retention`): the URLs are empty and the diff numbers remain.
     pub expired: bool,
+    /// Each side's image size, `[width, height]`, when known: they differ when the page or screenshot was resized
+    /// (`diff.size_changed`), and the diff then covers the larger canvas, both images aligned top-left.
+    pub base_size: Option<[i32; 2]>,
+    pub head_size: Option<[i32; 2]>,
     pub diff: Option<visualci_core::diff::DiffResult>,
     pub text_diff: Vec<visualci_core::text::LineChange>,
 }
@@ -654,17 +658,19 @@ impl Model {
         // Images retention deleted have no blob row any more.
         let named: Vec<String> =
             rows.iter().flat_map(|r| [r.head_image.clone(), r.base_image.clone()]).flatten().collect();
-        let stored: std::collections::HashSet<String> = if named.is_empty() {
-            std::collections::HashSet::new()
+        // The images that still exist (retention deletes some), with their sizes where known.
+        let stored: std::collections::HashMap<String, Option<[i32; 2]>> = if named.is_empty() {
+            std::collections::HashMap::new()
         } else {
             super::_entities::blobs::Entity::find()
                 .filter(super::_entities::blobs::Column::Sha256.is_in(named))
                 .all(db)
                 .await?
                 .into_iter()
-                .map(|b| b.sha256)
+                .map(|b| (b.sha256, b.width.zip(b.height).map(|(w, h)| [w, h])))
                 .collect()
         };
+        let size = |sha: &Option<String>| sha.as_ref().and_then(|s| stored.get(s).copied().flatten());
         for row in &rows {
             if let (Some(i), Some(t)) = (row.base_index, &row.base_text) {
                 base_texts.push((i, t.clone()));
@@ -685,7 +691,7 @@ impl Model {
                     context,
                 )
             };
-            let expired = [&row.head_image, &row.base_image].into_iter().flatten().any(|s| !stored.contains(s));
+            let expired = [&row.head_image, &row.base_image].into_iter().flatten().any(|s| !stored.contains_key(s));
             let overlay = diff.as_ref().and_then(|d| d.overlay_blob.clone()).filter(|_| !expired);
             let url = |s: &Option<String>| s.as_ref().filter(|_| !expired).map(|s| store.download_url(s));
             pages.push(PageDetail {
@@ -698,6 +704,8 @@ impl Model {
                 base_url: url(&row.base_image),
                 overlay_url: overlay.as_ref().map(|s| store.download_url(s)),
                 expired,
+                base_size: size(&row.base_image),
+                head_size: size(&row.head_image),
                 head_image: row.head_image.clone(),
                 base_image: row.base_image.clone(),
                 overlay_image: overlay,
