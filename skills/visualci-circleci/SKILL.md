@@ -50,4 +50,8 @@ The build is compared once every shard has finalized. The [Ruby helpers](https:/
 
 If some containers can be skipped (for example, tests split by changed files), add `--subset` when creating the build, so snapshots that weren't sent aren't counted as removed.
 
+## Orb
+
+A VisualCI orb (`visualci/visualci`) is coming. It will turn the steps above into `visualci/upload` and `visualci/finalize`. Until it's published, use the steps above.
+
 This skill is the page https://visualci.com/docs/ci/circleci.md. All of VisualCI's documentation: https://visualci.com/llms.txt
