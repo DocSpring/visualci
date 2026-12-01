@@ -18,7 +18,13 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   notFoundComponent: NotFound,
 })
 
-const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: Home })
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: Home,
+  // `?all=1` lists the organizations even when there's one (otherwise `/` goes straight to it).
+  validateSearch: (search: Record<string, unknown>): { all?: boolean } => (search.all ? { all: true } : {}),
+})
 
 // An MCP client's sign-in and consent: outside the app's layout, since the person may not have an account yet.
 const authorizeRoute = createRoute({ getParentRoute: () => rootRoute, path: 'oauth/authorize', component: AuthorizePage })

@@ -4009,6 +4009,11 @@ a.stat-cell:hover {
   font-size: var(--text-base);
 }
 
+.request-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .request-box textarea {
   min-height: 72px;
   resize: vertical;
@@ -4029,13 +4034,49 @@ a.stat-cell:hover {
   cursor: pointer;
 }
 
+.heard-about {
+  gap: var(--space-4);
+}
+
 .heard-about-option input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
   accent-color: var(--color-accent);
 }
 
-.heard-about-actions {
+.heard-about-head {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* The last row: the "Which one?" box when the answer has one, and Save on the right. */
+.heard-about-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.heard-about-foot .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.heard-about-save {
+  margin-left: auto;
+}
+
+@media (max-width: 640px) {
+  .heard-about-foot {
+    flex-wrap: wrap;
+  }
+
+  .heard-about-foot .input {
+    flex-basis: 100%;
+  }
 }
 
 @media (max-width: 640px) {
@@ -4046,4 +4087,10 @@ a.stat-cell:hover {
   .setup-step-body {
     padding-left: 0;
   }
+}
+
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }

@@ -34,11 +34,6 @@ export function OrgPage() {
             <span className="mono">{o.slug}</span> · your role: {o.role}
           </p>
         </div>
-        {!o.setup.complete && o.setup.dismissed && (
-          <Button size="sm" variant="ghost" loading={reopen.isPending} onClick={() => reopen.mutate(false)}>
-            Set up VisualCI
-          </Button>
-        )}
         <Link to="/$org/billing" params={{ org }} className="balance-chip" title="Plan, usage and billing">
           <span className="muted">{o.usage.plan.name}</span>
           <span className="mono balance-chip-num">
@@ -55,11 +50,18 @@ export function OrgPage() {
       <section>
         <div className="section-head">
           <h2>Projects</h2>
-          {canCreate && !creating && (
-            <Button size="sm" onClick={() => setCreating(true)}>
-              <PlusIcon size={14} weight="bold" /> New project
-            </Button>
-          )}
+          <div className="section-actions">
+            {!o.setup.complete && o.setup.dismissed && (
+              <Button size="sm" variant="ghost" loading={reopen.isPending} onClick={() => reopen.mutate(false)}>
+                Show setup steps
+              </Button>
+            )}
+            {canCreate && !creating && (
+              <Button size="sm" onClick={() => setCreating(true)}>
+                <PlusIcon size={14} weight="bold" /> New project
+              </Button>
+            )}
+          </div>
         </div>
 
         {creating && (

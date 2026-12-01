@@ -46,7 +46,7 @@ function UserMenu() {
                 {o.name}
               </Link>
             ))}
-            <Link to="/" className="menu-item muted">
+            <Link to="/" search={{ all: true }} className="menu-item muted">
               All organizations
             </Link>
           </div>

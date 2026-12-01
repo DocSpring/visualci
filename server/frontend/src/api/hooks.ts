@@ -118,9 +118,12 @@ export function useLogout() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: () => post('/auth/logout'),
+    // A full navigation to the sign-in page: clearing the cache alone left the page on screen until a refresh, since
+    // the mounted queries kept their old data.
     onSuccess: () => {
-      qc.clear()
       qc.setQueryData(keys.me, null)
+      qc.clear()
+      window.location.assign('/')
     },
   })
 }

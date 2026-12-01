@@ -42,6 +42,7 @@ capture() {
   curl -fsS "http://127.0.0.1:$port/_ping" >/dev/null || { tail -50 "$out/server.log"; exit 1; }
 
   (cd "$root/scripts/screenshots" && node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots")
+  (cd "$root/scripts/screenshots" && node checks.mjs --base-url "http://127.0.0.1:$port")
 
   # Files the site serves to agents.
   mkdir -p "$out/site/docs"

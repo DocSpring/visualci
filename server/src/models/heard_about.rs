@@ -20,42 +20,36 @@ pub const DETAIL_MAX: usize = 255;
 pub const OPTIONS: &[Choice] = &[
     Choice {
         key: "search",
-        label: "Google or another search engine",
+        label: "Search engine",
         short_label: "Search",
         detail_label: Some("What did you search for?"),
     },
     Choice {
         key: "ai_assistant",
-        label: "An AI assistant (ChatGPT, Claude, Gemini, ...)",
+        label: "AI Assistant (ChatGPT, Claude, etc.)",
         short_label: "AI assistant",
         detail_label: Some("Which one?"),
     },
-    Choice { key: "colleague", label: "A colleague or friend", short_label: "Colleague or friend", detail_label: None },
+    Choice { key: "colleague", label: "Colleague or friend", short_label: "Colleague or friend", detail_label: None },
     Choice {
         key: "article",
-        label: "A blog post or article",
+        label: "Blog post or article",
         short_label: "Blog post or article",
         detail_label: Some("Which one?"),
     },
     Choice {
         key: "social",
-        label: "X, LinkedIn, Reddit or Hacker News",
+        label: "Social media (X, LinkedIn, Reddit, etc.)",
         short_label: "Social media",
         detail_label: Some("Which one?"),
     },
     Choice {
         key: "directory",
-        label: "An MCP or software directory",
+        label: "Directory (MCP, software, etc.)",
         short_label: "Directory",
         detail_label: Some("Which one?"),
     },
     Choice { key: "github", label: "GitHub", short_label: "GitHub", detail_label: None },
-    Choice {
-        key: "docspring",
-        label: "I'm a DocSpring customer",
-        short_label: "DocSpring customer",
-        detail_label: None,
-    },
     Choice { key: "other", label: "Other", short_label: "Other", detail_label: Some("Where did you hear about us?") },
 ];
 

@@ -30,7 +30,7 @@ export function RequestBox({ title = 'What do you need from VisualCI?' }: { titl
       <p className="muted">Your CI, your test tools, anything missing. We’ll work with you and build it.</p>
       <textarea id={id} className="input" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
       {send.isError && <p className="field-error">{errorMessage(send.error)}</p>}
-      <div>
+      <div className="request-actions">
         <Button type="submit" variant="primary" size="sm" loading={send.isPending} disabled={!text.trim()}>
           Send
         </Button>

@@ -98,7 +98,7 @@ async fn heard_about_is_asked_once_and_never_refuses_an_answer() {
         let jar = cookies(&request.post("/auth/dev-login").json(&serde_json::json!({ "email": email })).await);
         let me: serde_json::Value = request.get("/api/ui/me").add_header("cookie", jar.clone()).await.json();
         assert_eq!(me["heard_about_pending"], true);
-        assert!(me["heard_about_options"].as_array().unwrap().iter().any(|o| o["key"] == "docspring"));
+        assert!(me["heard_about_options"].as_array().unwrap().iter().any(|o| o["key"] == "ai_assistant"));
 
         // A key we don't offer is dropped, not refused.
         let r = request

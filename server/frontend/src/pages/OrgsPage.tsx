@@ -3,6 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { CaretRightIcon, PlusIcon } from '@phosphor-icons/react'
 import { useCreateOrg, useMe } from '../api/hooks'
 import { CreateForm } from '../components/CreateForm'
+import { HeardAboutCard } from '../components/HeardAboutCard'
 import { Button } from '../components/ui'
 
 export function OrgsPage() {
@@ -26,6 +27,8 @@ export function OrgsPage() {
           </Button>
         )}
       </div>
+
+      {me.heard_about_pending && me.heard_about_options && <HeardAboutCard options={me.heard_about_options} />}
 
       {orgs.length > 0 && (
         <ul className="rows">

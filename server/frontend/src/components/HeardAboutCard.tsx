@@ -19,7 +19,12 @@ export function HeardAboutCard({ options }: { options: HeardAboutOption[] }) {
         if (source) answer.mutate({ source, detail: detail.trim() || undefined })
       }}
     >
-      <h2 id={`${id}-title`}>How did you hear about VisualCI?</h2>
+      <div className="heard-about-head">
+        <h2 id={`${id}-title`}>How did you hear about VisualCI?</h2>
+        <Button variant="ghost" size="sm" disabled={answer.isPending} onClick={() => answer.mutate({ skip: true })}>
+          Skip
+        </Button>
+      </div>
       <div className="heard-about-options" role="radiogroup" aria-labelledby={`${id}-title`}>
         {options.map((o) => (
           <label key={o.key} className="heard-about-option">
@@ -28,21 +33,18 @@ export function HeardAboutCard({ options }: { options: HeardAboutOption[] }) {
           </label>
         ))}
       </div>
-      {chosen?.detail_label && (
-        <input
-          className="input"
-          aria-label={chosen.detail_label}
-          placeholder={chosen.detail_label}
-          maxLength={255}
-          value={detail}
-          onChange={(e) => setDetail(e.target.value)}
-        />
-      )}
-      <div className="heard-about-actions">
-        <Button variant="ghost" size="sm" disabled={answer.isPending} onClick={() => answer.mutate({ skip: true })}>
-          Skip
-        </Button>
-        <Button type="submit" variant="primary" size="sm" loading={answer.isPending} disabled={!source}>
+      <div className="heard-about-foot">
+        {chosen?.detail_label && (
+          <input
+            className="input"
+            aria-label={chosen.detail_label}
+            placeholder={chosen.detail_label}
+            maxLength={255}
+            value={detail}
+            onChange={(e) => setDetail(e.target.value)}
+          />
+        )}
+        <Button type="submit" variant="primary" size="sm" className="heard-about-save" loading={answer.isPending} disabled={!source}>
           Save
         </Button>
       </div>
