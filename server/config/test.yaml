@@ -17,7 +17,7 @@ logger:
 # Web server configuration
 server:
   # Port on which the server will listen. the server binding is 0.0.0.0:{PORT}
-  port: 5150
+  port: 5250
   # The UI hostname or IP address that mailers will point to.
   host: http://localhost
   # Out of the box middleware configuration. to disable middleware you can changed the `enable` field to `false` of comment the middleware block
@@ -109,7 +109,7 @@ auth:
     expiration: 604800 # 7 days
 
 settings:
-  public_url: <%= get_env(name="PUBLIC_URL", default="http://localhost:5150") %>
+  public_url: <%= get_env(name="PUBLIC_URL", default="http://localhost:5250") %>
   # Requests to localhost are served as they come; tests/requests/hosts.rs sends these hosts.
   hosts:
     site_url: https://visualci.test

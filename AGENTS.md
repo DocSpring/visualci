@@ -18,6 +18,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
 - Fixtures are test data only: synthetic values, or blank template PDFs someone has checked. Never commit a real
   customer's document or data.
 - Build Rust in CI or on a build machine (docspring-dev), not on small agent VMs.
+- VisualCI dev ports on docspring-dev: Rust 5250 (the development default), Vite 5173, previews 5180–5199. 5150 is
+  Talira's dev server: never use it (on 1 Dec 2026 a VisualCI dev server took it, and Talira's localhost and MCP
+  reached VisualCI instead). Production listens on 5150 inside its cluster, which is separate.
 - Any UI design (the landing page, the review UI, emails): load the `hallmark` skill and the frontend design skills
   before writing markup or CSS.
 - Every background process (workers, renderers, scheduled jobs) ships with a health check or heartbeat that checks
