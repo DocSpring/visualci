@@ -39,6 +39,8 @@ pub const MAX_REMOVED: usize = 20;
 pub struct Change {
     pub name: String,
     pub state: String,
+    /// `document`, `image` or `text`: a text snapshot has no images to show.
+    pub kind: String,
     pub before: Option<String>,
     pub after: Option<String>,
 }
@@ -90,6 +92,10 @@ fn counts(stats: &builds::Stats) -> String {
     if parts.is_empty() { "nothing sent".to_string() } else { parts.join(", ") }
 }
 
+fn builds_word(n: usize) -> String {
+    if n == 1 { "1 build".to_string() } else { format!("{n} builds") }
+}
+
 /// The comment's Markdown.
 #[must_use]
 pub fn render(suites: &[Suite]) -> String {
@@ -105,6 +111,7 @@ pub fn render(suites: &[Suite]) -> String {
             status_line(s)
         ));
         if let Some(line) = &s.pr_vs_base {
+            out.push(String::new());
             out.push(format!("This PR vs base: {line}"));
         }
         out.push(String::new());
@@ -115,13 +122,12 @@ pub fn render(suites: &[Suite]) -> String {
                 u.as_ref().map_or_else(|| "–".to_string(), |u| format!("<img src=\"{u}\" width=\"280\">"))
             };
             for c in &s.changes {
-                out.push(format!(
-                    "| `{}` ({}) | {} | {} |",
-                    c.name.replace('|', "\\|"),
-                    c.state,
-                    img(&c.before),
-                    img(&c.after)
-                ));
+                let (before, after) = if c.kind == "text" {
+                    ("text".to_string(), "text, see the build".to_string())
+                } else {
+                    (img(&c.before), img(&c.after))
+                };
+                out.push(format!("| `{}` ({}) | {before} | {after} |", c.name.replace('|', "\\|"), c.state));
             }
             if s.more_changes > 0 {
                 out.push(format!("| and {} more in [the build]({}) | | |", s.more_changes, s.url));
@@ -173,18 +179,20 @@ async fn suites(ctx: &AppContext, project: &projects::Model, org: &str, pr_numbe
         let since = c.base_build.map_or_else(String::new, |n| format!(" since #{n}"));
         let pending = c.entries.iter().filter(|e| e.review == "pending").count();
         Some(if parts.is_empty() {
-            format!("nothing{since}, across {} builds", c.builds)
+            format!("nothing{since}, across {}", builds_word(c.builds))
         } else {
             let waiting = if pending > 0 { format!(" · {pending} not approved yet") } else { String::new() };
-            format!("{}{since}, across {} builds{waiting}", parts.join(", "), c.builds)
+            format!("{}{since}, across {}{waiting}", parts.join(", "), builds_word(c.builds))
         })
     };
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for build in all.into_iter().filter(|b| seen.insert(b.name.clone())) {
         let list = snapshots::Model::for_build(db, build.id).await?;
-        let changed: Vec<&snapshots::Model> =
+        let mut changed: Vec<&snapshots::Model> =
             list.iter().filter(|s| matches!(s.state.as_str(), "changed" | "added" | "failed")).collect();
+        // Screenshots and PDFs first: they're what the images in the comment are for.
+        changed.sort_by_key(|s| (s.kind == "text", s.state != "changed", s.name.clone()));
         let mut changes = Vec::new();
         for s in changed.iter().take(MAX_IMAGES) {
             let pages = snapshot_pages::Entity::find()
@@ -196,6 +204,7 @@ async fn suites(ctx: &AppContext, project: &projects::Model, org: &str, pr_numbe
             changes.push(Change {
                 name: s.name.clone(),
                 state: s.state.clone(),
+                kind: s.kind.clone(),
                 before: embed(db, &store, page.and_then(|p| p.base_image.as_ref())).await?,
                 after: embed(db, &store, page.and_then(|p| p.head_image.as_ref())).await?,
             });
@@ -308,10 +317,12 @@ mod tests {
                 Change {
                     name: "home|1440".into(),
                     state: "changed".into(),
+                    kind: "image".into(),
                     before: Some("https://b".into()),
                     after: Some("https://a".into()),
                 },
-                Change { name: "cart".into(), state: "added".into(), before: None, after: Some("https://c".into()) },
+                Change { name: "cart".into(), state: "added".into(), kind: "image".into(), before: None, after: Some("https://c".into()) },
+                Change { name: "api.json".into(), state: "changed".into(), kind: "text".into(), before: None, after: None },
             ],
             more_changes: 3,
             removed: vec!["old".into()],
@@ -325,6 +336,7 @@ mod tests {
         assert!(body.contains("| `cart` (added) | – | <img src=\"https://c\" width=\"280\"> |"), "{body}");
         assert!(body.contains("and 3 more"), "{body}");
         assert!(body.contains("Removed: `old`"), "{body}");
-        assert!(body.contains("This PR vs base: 3 changed, 1 removed since #10, across 2 builds · 1 not approved yet"));
+        assert!(body.contains("\n\nThis PR vs base: 3 changed, 1 removed since #10, across 2 builds · 1 not approved yet"));
+        assert!(body.contains("| `api.json` (changed) | text | text, see the build |"), "{body}");
     }
 }
