@@ -4,6 +4,7 @@ import {
   ArrowBendDownRightIcon,
   CheckIcon,
   FileTextIcon,
+  GearSixIcon,
   GitBranchIcon,
   GitCommitIcon,
   GitPullRequestIcon,
@@ -43,6 +44,7 @@ export function BuildPage() {
   const byState = useMemo(() => {
     const m = new Map<SnapshotState, SnapshotRow[]>()
     for (const s of q.data?.snapshots ?? []) {
+      if (isConfigItem(s)) continue
       const list = m.get(s.state) ?? []
       list.push(s)
       m.set(s.state, list)
@@ -56,7 +58,16 @@ export function BuildPage() {
   const repo = projectQ.data?.project.github_repo ?? null
   const canReviewBuild = build.mode === 'ci' && build.review_state === 'pending'
   const unchanged = byState.get('unchanged') ?? []
-  const pendingReview = q.data.snapshots.filter((s) => reviewable(build, s) && s.review == null).length
+  const configItems = q.data.snapshots.filter(isConfigItem)
+  const pending = q.data.snapshots.filter((s) => reviewable(build, s) && s.review == null)
+  const pendingConfig = pending.filter(isConfigItem).length
+  const pendingSnapshots = pending.length - pendingConfig
+  const pendingWhat = [
+    pendingSnapshots > 0 ? plural(pendingSnapshots, 'snapshot') : null,
+    pendingConfig > 0 ? plural(pendingConfig, 'config change') : null,
+  ]
+    .filter(Boolean)
+    .join(' and ')
 
   return (
     <div className="page page-wide">
@@ -131,17 +142,48 @@ export function BuildPage() {
             <span>unchanged</span>
           </a>
         )}
+        {configItems.length > 0 && (
+          <a href="#group-config" className="stat-cell" data-tone="changed">
+            <b className="mono">{n(configItems.length)}</b>
+            <span>{configItems.length === 1 ? 'config change' : 'config changes'}</span>
+          </a>
+        )}
         <span className="stat-cell stat-total">
           <b className="mono">{n(build.stats.total)}</b>
           <span>total</span>
         </span>
       </nav>
 
-      {canReviewBuild && pendingReview > 0 && (
+      {canReviewBuild && pending.length > 0 && (
         <p className="muted review-hint">
-          {plural(pendingReview, 'snapshot')} to review. Approving makes them the baseline for later builds on{' '}
-          <span className="mono">{build.branch}</span>.
+          {pendingWhat} to review. Approving makes {pending.length === 1 ? 'it' : 'them'} the baseline for later
+          builds on <span className="mono">{build.branch}</span>.
         </p>
+      )}
+
+      {configItems.length > 0 && (
+        <section id="group-config" className="snap-group">
+          <h2 className="group-title">
+            Config change <span className="muted mono">{configItems.length}</span>
+          </h2>
+          <p className="muted settings-note">
+            This build&rsquo;s visualci.yml could hide changes its base build would show: a new or wider ignore rule,
+            or a higher threshold. Approve it like any change.
+          </p>
+          <ul className="snap-list">
+            {configItems.map((s) => (
+              <SnapshotItem
+                key={s.id}
+                org={org}
+                project={project}
+                build={build}
+                s={s}
+                onExpired={onExpired}
+                review={review}
+              />
+            ))}
+          </ul>
+        </section>
       )}
 
       {groups.map((g) => {
@@ -275,6 +317,9 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
 
 const kindIcon = { document: FileTextIcon, image: ImageIcon, text: TextAaIcon }
 
+/** The build's "visualci.yml" item: its settings could hide changes, so it's reviewed like one. */
+const isConfigItem = (s: Pick<SnapshotRow, 'platform'>) => s.platform === 'visualci'
+
 const formatGlyph = { json: '{ }', html: '</>', text: 'Aa' } as const
 export const formatLabel = { json: 'JSON', html: 'HTML', text: 'text' } as const
 
@@ -312,7 +357,11 @@ function SnapshotItem({
         params={{ org, project, number: build.number, id: s.id }}
         className="snap-link"
       >
-        {s.kind === 'text' ? (
+        {isConfigItem(s) ? (
+          <span className="thumb thumb-text thumb-lg" aria-hidden>
+            <GearSixIcon size={22} />
+          </span>
+        ) : s.kind === 'text' ? (
           <TextThumb s={s} large />
         ) : (
           <span className="thumb thumb-lg">
@@ -322,8 +371,16 @@ function SnapshotItem({
         <span className="snap-body">
           <span className="snap-name mono">{s.name}</span>
           <span className="snap-sub muted">
-            <KindIcon size={13} aria-hidden /> {s.kind === 'text' ? formatLabel[s.format ?? 'text'] : s.kind}
-            {s.platform && <span className="mono"> {s.platform}</span>}
+            {isConfigItem(s) ? (
+              <>
+                <GearSixIcon size={13} aria-hidden /> Config change
+              </>
+            ) : (
+              <>
+                <KindIcon size={13} aria-hidden /> {s.kind === 'text' ? formatLabel[s.format ?? 'text'] : s.kind}
+                {s.platform && <span className="mono"> {s.platform}</span>}
+              </>
+            )}
             {s.kind === 'document' && (
               <span>
                 {' '}

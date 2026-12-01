@@ -54,6 +54,8 @@ export type Stats = {
   ignored: number
   failed: number
   pending: number
+  /** The build's "visualci.yml" item (its settings could hide changes); not counted in `total`. */
+  config: number
 }
 
 export type BuildSummary = {

@@ -72,6 +72,7 @@ export function BuildResult({ build }: { build: BuildSummary }) {
 }
 
 const statOrder: { key: keyof Stats; label: string; tone: Tone }[] = [
+  { key: 'config', label: 'config change', tone: 'changed' },
   { key: 'changed', label: 'changed', tone: 'changed' },
   { key: 'added', label: 'added', tone: 'added' },
   { key: 'removed', label: 'removed', tone: 'removed' },
