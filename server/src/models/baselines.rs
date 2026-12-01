@@ -101,16 +101,73 @@ fn ancestry(build: &builds::Model) -> Vec<String> {
     commits
 }
 
-/// Each snapshot's approved state in the anchor build, keyed by (name, platform). Left out when it was removed (or
-/// added and not approved).
+/// What a build says about one snapshot's approved state.
+enum Said {
+    /// This version is the approved one.
+    Is(Box<snapshots::Model>),
+    /// Its removal was approved: it isn't expected any more.
+    Removed,
+    /// Nothing approved here: it was added and not approved. Its approved state is whatever this build was compared
+    /// against, so look in the build's own base.
+    LookFurther,
+}
+
+/// Each snapshot's approved state in the anchor build, keyed by (name, platform). An unapproved addition in a pending
+/// build says nothing, so those snapshots are looked up in the anchor's own base build, and so on back: a chain of
+/// unreviewed builds never hides an older approval. Left out when its removal was approved, or when nothing back
+/// there ever approved it.
 async fn effective(
     db: &impl ConnectionTrait,
     anchor: &builds::Model,
 ) -> ModelResult<HashMap<(String, String), snapshots::Model>> {
+    let mut out = HashMap::new();
+    let mut pending: Option<std::collections::HashSet<(String, String)>> = None;
+    let mut seen = std::collections::HashSet::new();
+    let mut build = anchor.clone();
+    for _ in 0..50 {
+        if !seen.insert(build.id) {
+            break;
+        }
+        let mut still = std::collections::HashSet::new();
+        for (key, said) in effective_one(db, &build).await? {
+            if pending.as_ref().is_some_and(|p| !p.contains(&key)) {
+                continue;
+            }
+            match said {
+                Said::Is(s) => {
+                    out.insert(key, *s);
+                }
+                Said::Removed => {}
+                Said::LookFurther => {
+                    still.insert(key);
+                }
+            }
+        }
+        // Snapshots this build didn't have at all stay unresolved too.
+        if let Some(p) = &pending {
+            for key in p {
+                if !out.contains_key(key) && !still.contains(key) {
+                    still.insert(key.clone());
+                }
+            }
+        }
+        if still.is_empty() {
+            break;
+        }
+        let Some(base_id) = build.base_build_id else { break };
+        let Ok(base) = builds::Model::find_by_id(db, base_id).await else { break };
+        build = base;
+        pending = Some(still);
+    }
+    Ok(out)
+}
+
+/// What one build says about each of its snapshots.
+async fn effective_one(db: &impl ConnectionTrait, build: &builds::Model) -> ModelResult<Vec<((String, String), Said)>> {
     use snapshots::snapshots::Column as S;
-    let all_approved = matches!(anchor.review_state.as_str(), "approved" | "auto_approved");
+    let all_approved = matches!(build.review_state.as_str(), "approved" | "auto_approved");
     let list = snapshots::Entity::find()
-        .filter(S::BuildId.eq(anchor.id))
+        .filter(S::BuildId.eq(build.id))
         .filter(S::Platform.ne(snapshots::CONFIG_PLATFORM))
         .all(db)
         .await?;
@@ -121,21 +178,24 @@ async fn effective(
     };
     let base_ids: Vec<i64> = list.iter().filter(|s| stands_for_base(s)).filter_map(|s| s.base_snapshot_id).collect();
     let bases = load(db, &base_ids).await?;
-    let mut out = HashMap::new();
-    for s in list {
-        let key = (s.name.clone(), s.platform.clone());
-        let pick = if stands_for_base(&s) {
-            s.base_snapshot_id.and_then(|id| bases.get(&id).cloned())
-        } else if (s.state == "removed" && approved(&s)) || (s.state == "added" && !approved(&s)) {
-            None
-        } else {
-            Some(s)
-        };
-        if let Some(p) = pick {
-            out.insert(key, p);
-        }
-    }
-    Ok(out)
+    Ok(list
+        .into_iter()
+        .map(|s| {
+            let key = (s.name.clone(), s.platform.clone());
+            let said = if stands_for_base(&s) {
+                s.base_snapshot_id
+                    .and_then(|id| bases.get(&id).cloned())
+                    .map_or(Said::LookFurther, |b| Said::Is(Box::new(b)))
+            } else if s.state == "removed" && approved(&s) {
+                Said::Removed
+            } else if s.state == "added" && !approved(&s) {
+                Said::LookFurther
+            } else {
+                Said::Is(Box::new(s))
+            };
+            (key, said)
+        })
+        .collect())
 }
 
 async fn load(db: &impl ConnectionTrait, ids: &[i64]) -> ModelResult<HashMap<i64, snapshots::Model>> {

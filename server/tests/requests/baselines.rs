@@ -232,3 +232,54 @@ async fn local_approvals_count_on_their_own_branch_only() {
     })
     .await;
 }
+
+#[tokio::test]
+#[serial]
+async fn a_chain_of_unreviewed_builds_never_hides_the_last_approval() {
+    request::<App, _, _>(|_request, ctx| async move {
+        use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
+        let Some(w) = world(&ctx).await else { return };
+        let files = || vec![("x", File::Image(RED)), ("t", File::Text("one\n"))];
+        let a = w.build("A", "main", &[], "ci", &files()).await;
+        assert_eq!(a.review_state, "auto_approved");
+        // B is left pending with every snapshot "added" (what a build without a usable anchor looked like).
+        let b = w.build("B", "main", &["A"], "ci", &files()).await;
+        for s in snapshots::Model::for_build(w.db, b.id).await.unwrap() {
+            let mut active = s.into_active_model();
+            active.state = Set("added".to_string());
+            active.review = Set(None);
+            active.update(w.db).await.unwrap();
+        }
+        let mut active = b.into_active_model();
+        active.review_state = Set("pending".to_string());
+        active.conclusion = Set(Some("changes".to_string()));
+        active.update(w.db).await.unwrap();
+        // The next builds look past B to A's approval.
+        let c = w.build("C", "main", &["B", "A"], "ci", &files()).await;
+        assert_eq!(w.states(&c).await, st(&[("t", "unchanged"), ("x", "unchanged")]));
+        let d = w.build("D", "main", &["C", "B", "A"], "ci", &files()).await;
+        assert_eq!(w.states(&d).await, st(&[("t", "unchanged"), ("x", "unchanged")]));
+        // A snapshot that was added and never approved is still new.
+        let e = w
+            .build(
+                "E",
+                "main",
+                &["D", "C", "B", "A"],
+                "ci",
+                &[("x", File::Image(RED)), ("t", File::Text("one\n")), ("n", File::Image(BLUE))],
+            )
+            .await;
+        assert_eq!(w.states(&e).await, st(&[("n", "added"), ("t", "unchanged"), ("x", "unchanged")]));
+        let f = w
+            .build(
+                "F",
+                "main",
+                &["E", "D", "C", "B", "A"],
+                "ci",
+                &[("x", File::Image(RED)), ("t", File::Text("one\n")), ("n", File::Image(BLUE))],
+            )
+            .await;
+        assert_eq!(w.states(&f).await, st(&[("n", "added"), ("t", "unchanged"), ("x", "unchanged")]));
+    })
+    .await;
+}
