@@ -107,6 +107,7 @@ impl Hooks for App {
     fn register_tasks(tasks: &mut Tasks) {
         // tasks-inject (do not remove)
         tasks.register(tasks::feedback_notify::FeedbackNotify);
+        tasks.register(tasks::builds_expire::BuildsExpire);
         tasks.register(tasks::builds_supersede::BuildsSupersede);
         tasks.register(tasks::forge_sync::ForgeSync);
         tasks.register(tasks::org_add_member::OrgAddMember);

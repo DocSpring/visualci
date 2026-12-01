@@ -21,7 +21,10 @@ async fn status(State(ctx): State<AppContext>) -> Result<Response> {
                COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(created_at)) FROM feedback WHERE notified_at IS NULL), 0)::BIGINT AS oldest_unnotified_feedback_seconds, \
                COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(created_at) - interval '10 minutes') FROM users \
                  WHERE signup_notified_at IS NULL AND created_at < now() - interval '10 minutes'), 0)::BIGINT AS oldest_unnotified_signup_seconds, \
-               COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(synced_at)) FROM memberships WHERE synced_at IS NOT NULL), 0)::BIGINT AS oldest_forge_sync_seconds"
+               COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(synced_at)) FROM memberships WHERE synced_at IS NOT NULL), 0)::BIGINT AS oldest_forge_sync_seconds, \
+               COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(GREATEST(b.updated_at, COALESCE((SELECT MAX(s.updated_at) \
+                 FROM snapshots s WHERE s.build_id = b.id), b.created_at)))) FROM builds b WHERE b.state = 'receiving'), 0)::BIGINT \
+                 AS oldest_receiving_seconds"
                 .to_string(),
         ))
         .await?
@@ -41,6 +44,9 @@ async fn status(State(ctx): State<AppContext>) -> Result<Response> {
         "oldest_unnotified_signup_seconds": if email { get("oldest_unnotified_signup_seconds")? } else { 0 },
         // The longest any forge-derived membership has gone unchecked; the hourly forge:sync keeps it under an hour.
         "oldest_forge_sync_seconds": get("oldest_forge_sync_seconds")?,
+        // A build left receiving: builds:expire fails it after an hour without uploads, so past two hours the sweep
+        // has stopped.
+        "oldest_receiving_seconds": get("oldest_receiving_seconds")?,
     }))
 }
 

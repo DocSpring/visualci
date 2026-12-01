@@ -147,6 +147,11 @@ async fn create_build(
     Json(params): Json<builds::CreateParams>,
 ) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
+    // The project's earlier builds that stopped arriving are given up on now (also every few minutes by
+    // `builds:expire`), so they don't sit "receiving" beside this one.
+    for id in builds::Model::expire_abandoned(&ctx.db, Some(project.id)).await? {
+        crate::workers::build_changed(&ctx, id).await?;
+    }
     let build = builds::Model::create(&ctx.db, &project, &params).await.map_err(model_error)?;
     let slug = org_slug(&ctx, &project).await?;
     format::json(BuildResponse::new(&build, &project, &slug, &settings))

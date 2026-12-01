@@ -164,3 +164,65 @@ async fn registers_snapshots_and_asks_for_new_files() {
     })
     .await;
 }
+
+/// A build that stopped receiving (its CI job died before finalizing) is failed after an hour without uploads, with
+/// an error that says what happened, and its check says so too. Recent ones are left alone.
+#[tokio::test]
+#[serial]
+async fn a_build_nothing_arrives_for_is_failed_after_an_hour() {
+    request::<App, _, _>(|request, ctx| async move {
+        use sea_orm::{ConnectionTrait, DbBackend, Statement};
+        use visualci_server::models::builds;
+        let token = project_token(&ctx).await;
+        let create = || {
+            request
+                .post("/api/v1/builds")
+                .add_header("authorization", format!("Bearer {token}"))
+                .json(&build_params(None))
+        };
+        let old: serde_json::Value = create().await.json();
+        let old = builds::Model::find_by_pid(&ctx.db, uuid::Uuid::parse_str(old["id"].as_str().unwrap()).unwrap())
+            .await
+            .unwrap();
+        // Two hours without anything arriving.
+        ctx.db
+            .execute_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE builds SET created_at = now() - interval '2 hours', updated_at = now() - interval '2 hours' \
+                 WHERE id = $1",
+                [old.id.into()],
+            ))
+            .await
+            .unwrap();
+        let status: serde_json::Value = request.get("/status").await.json();
+        assert!(status["oldest_receiving_seconds"].as_i64().unwrap() >= 7000, "{status}");
+
+        // The sweep leaves a build that's still arriving, and fails the abandoned one.
+        let fresh: serde_json::Value = create().await.json();
+        let fresh = builds::Model::find_by_pid(&ctx.db, uuid::Uuid::parse_str(fresh["id"].as_str().unwrap()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(fresh.state, "receiving");
+        let old = builds::Model::find_by_id(&ctx.db, old.id).await.unwrap();
+        assert_eq!(
+            (old.state.as_str(), old.conclusion.as_deref()),
+            ("failed", Some("failed")),
+            "creating a build expires the project's abandoned ones"
+        );
+        assert_eq!(old.error.as_deref(), Some(builds::ABANDONED));
+        assert_eq!(
+            builds::Model::expire_abandoned(&ctx.db, None).await.unwrap(),
+            Vec::<i64>::new(),
+            "nothing else is old"
+        );
+
+        // Its check concludes with the reason, not "1 snapshots failed".
+        let project = visualci_server::models::projects::Model::find_by_id(&ctx.db, old.project_id).await.unwrap();
+        let (status, conclusion, title) = visualci_server::workers::forge_check::check_state(&old, &project, None);
+        assert_eq!((status.as_str(), conclusion.as_deref()), ("completed", Some("failure")));
+        assert_eq!(title, "Nothing arrived for this build for an hour");
+        let s: serde_json::Value = request.get("/status").await.json();
+        assert!(s["oldest_receiving_seconds"].as_i64().unwrap() < 60, "{s}");
+    })
+    .await;
+}

@@ -82,9 +82,13 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
 ## Monitoring
 
 - Gatus on `https://api.visualci.com/status`: `[STATUS] == 200`, `[BODY].oldest_render_seconds < 900`,
-  `[BODY].oldest_processing_seconds < 1800`, `[BODY].oldest_unnotified_feedback_seconds < 3600` (feedback not yet emailed to support; 0 without email), `[BODY].oldest_unnotified_signup_seconds < 3600` (a new sign-up the team wasn't told about; the email goes when the person answers "How did you hear" or ten minutes after sign-up), `[BODY].oldest_forge_sync_seconds < 7200` (a GitHub-derived membership not rechecked by the hourly `forge:sync`). A stuck renderer shows as an old queued render; a stuck worker as a build
+  `[BODY].oldest_processing_seconds < 1800`, `[BODY].oldest_unnotified_feedback_seconds < 3600` (feedback not yet emailed to support; 0 without email), `[BODY].oldest_unnotified_signup_seconds < 3600` (a new sign-up the team wasn't told about; the email goes when the person answers "How did you hear" or ten minutes after sign-up), `[BODY].oldest_forge_sync_seconds < 7200`, `[BODY].oldest_receiving_seconds < 7200` (a GitHub-derived membership not rechecked by the hourly `forge:sync`). A stuck renderer shows as an old queued render; a stuck worker as a build
   stuck processing. Alerts go where the cluster's go, with an agent listening.
 - The CNPG backup heartbeat, as Talira's.
+- Abandoned builds (`builds:expire`, a CronJob every 10 minutes) fail builds that have received nothing for an hour
+  and conclude their checks; it pushes "VisualCI / Abandoned builds" (`VISUALCI_BUILDS_EXPIRE_HEARTBEAT_URL` and
+  `_TOKEN`), and `oldest_receiving_seconds` on `/status` stays under two hours while it runs. A project's new build
+  also expires its own abandoned ones.
 - Forge access (`forge:sync`, the hourly CronJob visualci/forge-sync) rechecks every GitHub-derived membership and
   pushes its result to the Gatus external endpoint "VisualCI / Forge access sync" (`VISUALCI_FORGE_SYNC_HEARTBEAT_URL`
   and `_TOKEN`), which alerts on a failed run (someone GitHub couldn't check) and on two hours with none. The job

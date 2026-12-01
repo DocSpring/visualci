@@ -1002,6 +1002,38 @@ impl Model {
     }
 }
 
+/// How long a build may wait for its next upload or shard before it's given up on.
+pub const ABANDON_AFTER_MINUTES: i32 = 60;
+
+/// The error an abandoned build carries.
+pub const ABANDONED: &str = "Nothing arrived for this build for an hour, so VisualCI gave up on it: the CI job most \
+likely stopped (or failed) before `visualci build finalize`. Re-run the job to send a new build.";
+
+impl Model {
+    /// Fail every build (of one project, or all) that's still receiving with nothing new for
+    /// `ABANDON_AFTER_MINUTES`: no snapshot registered, no shard finalized, no change at all. Returns their ids, so
+    /// their checks can say so (`workers::build_changed`).
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn expire_abandoned(db: &impl ConnectionTrait, project_id: Option<i64>) -> ModelResult<Vec<i64>> {
+        let rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE builds b SET state = 'failed', conclusion = 'failed', review_state = 'none', error = $1, \
+                   completed_at = now(), updated_at = now() \
+                 WHERE b.state = 'receiving' AND ($2::BIGINT IS NULL OR b.project_id = $2) \
+                   AND GREATEST(b.updated_at, \
+                     COALESCE((SELECT MAX(s.updated_at) FROM snapshots s WHERE s.build_id = b.id), b.created_at)) \
+                     < now() - make_interval(mins => $3) \
+                 RETURNING b.id",
+                [ABANDONED.into(), project_id.into(), ABANDON_AFTER_MINUTES.into()],
+            ))
+            .await?;
+        Ok(rows.iter().filter_map(|r| r.try_get::<i64>("", "id").ok()).collect())
+    }
+}
+
 /// 1000000 → "1,000,000".
 fn thousands(n: i64) -> String {
     let digits = n.unsigned_abs().to_string();

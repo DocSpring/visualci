@@ -31,8 +31,14 @@ pub fn check_state(
     let changes = stats.changes();
     let done = |c: &str, t: String| ("completed".to_string(), Some(c.to_string()), t);
     match (build.state.as_str(), build.conclusion.as_deref(), build.review_state.as_str()) {
+        // A build that failed as a whole (abandoned, out of credits, nothing sent) says why in its first sentence.
+        ("failed", _, _) | (_, Some("failed"), _) if stats.failed == 0 && build.error.is_some() => {
+            let why = build.error.as_deref().and_then(|e| e.split(", so ").next()).unwrap_or("Build failed");
+            done("failure", why.chars().take(120).collect())
+        }
         ("failed", _, _) | (_, Some("failed"), _) => {
-            done("failure", format!("{} snapshots failed", stats.failed.max(1)))
+            let n = stats.failed.max(1);
+            done("failure", format!("{n} {} failed", if n == 1 { "snapshot" } else { "snapshots" }))
         }
         ("completed", Some("unchanged"), _) => done("success", format!("{} snapshots unchanged", stats.total)),
         ("completed", _, "approved" | "auto_approved") => done("success", format!("{changes} changes approved")),
