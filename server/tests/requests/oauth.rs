@@ -119,11 +119,35 @@ async fn someone_new_signs_up_and_connects_a_client_in_one_flow() {
             .collect();
         let refused = request.post("/oauth/authorize").add_header("cookie", jar.clone()).form(&bad).await;
         assert_eq!(refused.status_code(), 403);
+        assert!(refused.text().contains("different sign-in"), "{}", refused.text());
 
         fields.push(("csrf".into(), csrf));
         fields.push(("decision".into(), "approve".into()));
         let pairs: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        let approved = request.post("/oauth/authorize").add_header("cookie", jar.clone()).form(&pairs).await;
+        // What browsers send: a form from another site is refused; the app's own origin, or `null` (the page's
+        // referrer policy hides it), goes through to the CSRF check.
+        let foreign = request
+            .post("/oauth/authorize")
+            .add_header("cookie", jar.clone())
+            .add_header("origin", "https://evil.example")
+            .form(&pairs)
+            .await;
+        assert_eq!(foreign.status_code(), 403);
+        assert!(foreign.text().contains("another site"), "{}", foreign.text());
+        let app_origin = visualci_server::settings::Settings::from_context(&ctx).unwrap().app_url().to_string();
+        let approved_null = request
+            .post("/oauth/authorize")
+            .add_header("cookie", jar.clone())
+            .add_header("origin", "null")
+            .form(&pairs)
+            .await;
+        assert_eq!(approved_null.status_code(), 303, "Origin: null: {}", approved_null.text());
+        let approved = request
+            .post("/oauth/authorize")
+            .add_header("cookie", jar.clone())
+            .add_header("origin", app_origin.as_str())
+            .form(&pairs)
+            .await;
         assert_eq!(approved.status_code(), 303, "{}", approved.text());
         let location = approved.headers()["location"].to_str().unwrap().to_string();
         assert!(location.starts_with("cursor://anysphere/cb?code="), "{location}");

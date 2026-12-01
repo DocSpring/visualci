@@ -209,25 +209,52 @@ impl AuthorizeApp for Pages {
     }
 
     async fn decision(&self, parts: &mut Parts, form: &HashMap<String, String>) -> Decision {
-        let forbidden = || {
-            Decision::Respond(
-                (StatusCode::FORBIDDEN, "That form is too old. Connect from the app again.").into_response(),
-            )
+        let refuse = |status: StatusCode, message: &'static str| {
+            Decision::Respond((status, [(header::CACHE_CONTROL, "no-store")], message).into_response())
         };
-        let Ok(settings) = Settings::from_context(&self.ctx) else { return forbidden() };
-        // A form from another site never reaches the decision (the CSRF token is the check; this is a second one).
-        if let Some(origin) = parts.headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())
-            && origin.trim_end_matches('/') != settings.app_url()
+        let settings = match Settings::from_context(&self.ctx) {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::error!(error = %e, "oauth consent: settings unreadable");
+                return refuse(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong on our side. Try again.");
+            }
+        };
+        // A second check besides the CSRF token: a form posted from another site. A browser sends `Origin: null` when
+        // the page's referrer policy hides it, so `null` says nothing either way and the CSRF token decides.
+        let origin = parts.headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()).map(|o| o.trim_end_matches('/'));
+        if let Some(origin) = origin
+            && origin != "null"
+            && origin != settings.app_url()
         {
-            return forbidden();
+            tracing::warn!(origin, expected = settings.app_url(), "oauth consent: form posted from another origin");
+            return refuse(StatusCode::FORBIDDEN, "This form came from another site, so it wasn't accepted.");
         }
         let Ok(CurrentUser(user)) = CurrentUser::from_request_parts(parts, &self.ctx).await else {
-            return Decision::Respond((StatusCode::SEE_OTHER, [(header::LOCATION, "/")]).into_response());
+            // Signed out since the page loaded: back to the request, which offers sign-in again.
+            tracing::info!("oauth consent: no session on the decision");
+            let mut q = url::form_urlencoded::Serializer::new(String::new());
+            for k in oauth_provider::provider::AUTHORIZE_PARAMS {
+                if let Some(v) = form.get(k) {
+                    q.append_pair(k, v);
+                }
+            }
+            let to = format!("/oauth/authorize?{}", q.finish());
+            return Decision::Respond((StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response());
         };
         let pid = user.pid.to_string();
-        let Ok(expected) = csrf_token(&self.ctx, &pid) else { return forbidden() };
+        let expected = match csrf_token(&self.ctx, &pid) {
+            Ok(t) => t,
+            Err(e) => {
+                tracing::error!(error = %e, "oauth consent: couldn't compute the CSRF token");
+                return refuse(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong on our side. Try again.");
+            }
+        };
         if !form.get("csrf").is_some_and(|c| oauth_provider::token::digests_match(c, &expected)) {
-            return forbidden();
+            tracing::warn!(user = %pid, sent = form.contains_key("csrf"), "oauth consent: CSRF token didn't match");
+            return refuse(
+                StatusCode::FORBIDDEN,
+                "This page was opened for a different sign-in. Reload it and approve again.",
+            );
         }
         match form.get("decision").map(String::as_str) {
             Some("approve") => Decision::Approve { subject: pid, scopes: None },
