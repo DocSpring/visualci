@@ -10,6 +10,9 @@ use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
 use crate::settings::StorageSettings;
 
 const URL_TTL: Duration = Duration::from_secs(3600);
+/// Images embedded where VisualCI can't refresh the URL (a pull request comment, an agent's own comment): a week, the
+/// longest a presigned URL can last.
+const EMBED_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 
 #[derive(Clone)]
 pub struct BlobStore {
@@ -51,6 +54,12 @@ impl BlobStore {
     /// A URL a browser or renderer can GET the blob from.
     pub fn download_url(&self, sha256: &str) -> String {
         self.public_bucket.get_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL).to_string()
+    }
+
+    /// A URL that keeps working for a week, for images embedded in a pull request comment or anywhere else VisualCI
+    /// can't hand out a fresh one.
+    pub fn embed_url(&self, sha256: &str) -> String {
+        self.public_bucket.get_object(Some(&self.credentials), &key(sha256)).sign(EMBED_TTL).to_string()
     }
 
     /// Whether the blob is in the bucket.

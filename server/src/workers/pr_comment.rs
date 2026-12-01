@@ -1,0 +1,303 @@
+//! VisualCI's comment on a pull request: one per project and pull request, edited in place as its builds change.
+//! It gives each suite's newest build for the pull request: counts, the review state, before/after images of the
+//! changed screenshots and pages (week-long signed URLs, since the forge shows them long after VisualCI could refresh
+//! them), what was removed, and a link to the build. Posted through the forge interface (`Forge::upsert_pr_comment`).
+
+use loco_rs::prelude::*;
+use serde::{Deserialize, Serialize};
+use sha2::Digest;
+
+use crate::{
+    blobstore::BlobStore,
+    controllers::api::BuildResponse,
+    forge::{Forge, Repository},
+    models::{
+        _entities::{blobs, organizations, pr_comments, snapshot_pages},
+        builds, projects, snapshots,
+    },
+    settings::Settings,
+};
+
+pub struct PrCommentWorker {
+    pub ctx: AppContext,
+}
+
+#[derive(Deserialize, Debug, Serialize)]
+pub struct PrCommentWorkerArgs {
+    pub build_id: i64,
+}
+
+/// The comment's first line, so a person (or an agent) sees whose it is.
+pub const MARKER: &str = "<!-- visualci:pr-comment -->";
+/// At most this many changed snapshots get images; the rest are counted.
+pub const MAX_IMAGES: usize = 8;
+/// At most this many removed snapshots are named.
+pub const MAX_REMOVED: usize = 20;
+
+/// One changed snapshot, with its before and after images when it has them.
+#[derive(Debug, Clone, Default)]
+pub struct Change {
+    pub name: String,
+    pub state: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+/// One suite's newest build for the pull request.
+#[derive(Debug, Clone, Default)]
+pub struct Suite {
+    pub project: String,
+    pub name: String,
+    pub number: i32,
+    pub url: String,
+    pub state: String,
+    pub review_state: String,
+    pub stats: builds::Stats,
+    pub error: Option<String>,
+    pub changes: Vec<Change>,
+    pub more_changes: usize,
+    pub removed: Vec<String>,
+    pub more_removed: usize,
+}
+
+fn status_line(s: &Suite) -> String {
+    match (s.state.as_str(), s.review_state.as_str()) {
+        ("failed", _) => format!("failed: {}", s.error.as_deref().unwrap_or("see the build")),
+        ("receiving" | "processing", _) => "comparing…".to_string(),
+        (_, "pending") => "waiting for review".to_string(),
+        (_, "approved" | "auto_approved") if s.stats.changes() > 0 => "approved".to_string(),
+        (_, "rejected") => "rejected".to_string(),
+        (_, "superseded") => "superseded by a newer build".to_string(),
+        _ if s.stats.changes() == 0 => "no changes".to_string(),
+        _ => s.review_state.replace('_', " "),
+    }
+}
+
+fn counts(stats: &builds::Stats) -> String {
+    let parts: Vec<String> = [
+        (stats.changed, "changed"),
+        (stats.added, "added"),
+        (stats.removed, "removed"),
+        (stats.failed, "failed"),
+        (stats.unchanged, "unchanged"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, label)| format!("{n} {label}"))
+    .collect();
+    if parts.is_empty() { "nothing sent".to_string() } else { parts.join(", ") }
+}
+
+/// The comment's Markdown.
+#[must_use]
+pub fn render(suites: &[Suite]) -> String {
+    let mut out = vec![MARKER.to_string(), "### VisualCI".to_string(), String::new()];
+    for s in suites {
+        let suite = if s.name == "default" { String::new() } else { format!(" · {}", s.name) };
+        out.push(format!(
+            "**{}**{suite} · [build #{}]({}) · {} · {}",
+            s.project,
+            s.number,
+            s.url,
+            counts(&s.stats),
+            status_line(s)
+        ));
+        out.push(String::new());
+        if !s.changes.is_empty() {
+            out.push("| Snapshot | Before | After |".to_string());
+            out.push("| --- | --- | --- |".to_string());
+            let img = |u: &Option<String>| {
+                u.as_ref().map_or_else(|| "–".to_string(), |u| format!("<img src=\"{u}\" width=\"280\">"))
+            };
+            for c in &s.changes {
+                out.push(format!(
+                    "| `{}` ({}) | {} | {} |",
+                    c.name.replace('|', "\\|"),
+                    c.state,
+                    img(&c.before),
+                    img(&c.after)
+                ));
+            }
+            if s.more_changes > 0 {
+                out.push(format!("| and {} more in [the build]({}) | | |", s.more_changes, s.url));
+            }
+            out.push(String::new());
+        }
+        if !s.removed.is_empty() {
+            let mut names: Vec<String> = s.removed.iter().map(|n| format!("`{n}`")).collect();
+            if s.more_removed > 0 {
+                names.push(format!("and {} more", s.more_removed));
+            }
+            out.push(format!("Removed: {}", names.join(", ")));
+            out.push(String::new());
+        }
+    }
+    out.push("<sub>Updated as builds change. Agents can review with VisualCI's MCP tools.</sub>".to_string());
+    out.join("\n")
+}
+
+/// A week-long URL for an image, unless retention has deleted it.
+async fn embed(db: &DatabaseConnection, store: &BlobStore, sha: Option<&String>) -> Result<Option<String>> {
+    let Some(sha) = sha else { return Ok(None) };
+    Ok(blobs::Entity::find_by_id(sha.clone()).one(db).await?.map(|_| store.embed_url(sha)))
+}
+
+/// Each suite's newest build for this pull request, ready to render.
+async fn suites(ctx: &AppContext, project: &projects::Model, org: &str, pr_number: i32) -> Result<Vec<Suite>> {
+    use crate::models::_entities::builds::Column as B;
+    let db = &ctx.db;
+    let settings = Settings::from_context(ctx)?;
+    let store = BlobStore::from_context(ctx)?;
+    let all = crate::models::_entities::builds::Entity::find()
+        .filter(B::ProjectId.eq(project.id))
+        .filter(B::PrNumber.eq(pr_number))
+        .filter(B::Mode.eq("ci"))
+        .order_by_desc(B::Id)
+        .all(db)
+        .await?;
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for build in all.into_iter().filter(|b| seen.insert(b.name.clone())) {
+        let list = snapshots::Model::for_build(db, build.id).await?;
+        let changed: Vec<&snapshots::Model> =
+            list.iter().filter(|s| matches!(s.state.as_str(), "changed" | "added" | "failed")).collect();
+        let mut changes = Vec::new();
+        for s in changed.iter().take(MAX_IMAGES) {
+            let pages = snapshot_pages::Entity::find()
+                .filter(snapshot_pages::Column::SnapshotId.eq(s.id))
+                .order_by_asc(snapshot_pages::Column::Position)
+                .all(db)
+                .await?;
+            let page = pages.iter().find(|p| p.state == "changed").or(pages.first());
+            changes.push(Change {
+                name: s.name.clone(),
+                state: s.state.clone(),
+                before: embed(db, &store, page.and_then(|p| p.base_image.as_ref())).await?,
+                after: embed(db, &store, page.and_then(|p| p.head_image.as_ref())).await?,
+            });
+        }
+        let removed: Vec<String> = list.iter().filter(|s| s.state == "removed").map(|s| s.name.clone()).collect();
+        out.push(Suite {
+            project: format!("{org}/{}", project.slug),
+            name: build.name.clone(),
+            number: build.number,
+            url: BuildResponse::new(&build, project, org, &settings).url,
+            state: build.state.clone(),
+            review_state: build.review_state.clone(),
+            stats: build.stats(),
+            error: build.error.clone(),
+            more_changes: changed.len().saturating_sub(MAX_IMAGES),
+            changes,
+            more_removed: removed.len().saturating_sub(MAX_REMOVED),
+            removed: removed.into_iter().take(MAX_REMOVED).collect(),
+        });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
+#[async_trait]
+impl BackgroundWorker<PrCommentWorkerArgs> for PrCommentWorker {
+    fn build(ctx: &AppContext) -> Self {
+        Self { ctx: ctx.clone() }
+    }
+
+    async fn perform(&self, args: PrCommentWorkerArgs) -> Result<()> {
+        let db = &self.ctx.db;
+        let build = builds::Model::find_by_id(db, args.build_id).await?;
+        let Some(pr_number) = build.pr_number.filter(|_| build.mode == "ci") else { return Ok(()) };
+        let project = projects::Model::find_by_id(db, build.project_id).await?;
+        let (Some(repository), Some(installation)) = (Repository::of(&project), project.forge_installation.clone())
+        else {
+            return Ok(());
+        };
+        let settings = Settings::from_context(&self.ctx)?;
+        let Some(forge) = Forge::configured(&settings, repository.forge) else { return Ok(()) };
+        let org = organizations::Entity::find_by_id(project.organization_id).one(db).await?.ok_or(Error::NotFound)?;
+        let body = render(&suites(&self.ctx, &project, &org.slug, pr_number).await?);
+        let hash = hex::encode(sha2::Sha256::digest(body.as_bytes()));
+        let existing = pr_comments::Entity::find()
+            .filter(pr_comments::Column::ProjectId.eq(project.id))
+            .filter(pr_comments::Column::PrNumber.eq(pr_number))
+            .one(db)
+            .await?;
+        if existing.as_ref().and_then(|e| e.body_sha256.as_deref()) == Some(hash.as_str()) {
+            return Ok(());
+        }
+        let posted = forge
+            .upsert_pr_comment(
+                &repository,
+                &installation,
+                pr_number,
+                existing.as_ref().map(|e| e.forge_comment_id.as_str()),
+                &body,
+            )
+            .await;
+        // The App without permission to comment (403) isn't worth retrying: it waits for the installation's owner.
+        let id = match posted {
+            Ok(id) => id,
+            Err(e) if e.to_string().contains("HTTP 403") => {
+                tracing::warn!(build_id = build.id, error = %e, "no permission to comment on the pull request");
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
+        match existing {
+            Some(e) => {
+                let mut a = e.into_active_model();
+                a.forge_comment_id = Set(id);
+                a.body_sha256 = Set(Some(hash));
+                a.update(db).await?;
+            }
+            None => {
+                pr_comments::ActiveModel {
+                    project_id: Set(project.id),
+                    pr_number: Set(pr_number),
+                    forge_comment_id: Set(id),
+                    body_sha256: Set(Some(hash)),
+                    ..Default::default()
+                }
+                .insert(db)
+                .await?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_counts_images_and_removals() {
+        let suite = Suite {
+            project: "acme/web".into(),
+            name: "default".into(),
+            number: 12,
+            url: "https://app.visualci.com/acme/web/builds/12".into(),
+            state: "completed".into(),
+            review_state: "pending".into(),
+            stats: builds::Stats { changed: 2, removed: 1, unchanged: 40, total: 43, ..Default::default() },
+            changes: vec![
+                Change {
+                    name: "home|1440".into(),
+                    state: "changed".into(),
+                    before: Some("https://b".into()),
+                    after: Some("https://a".into()),
+                },
+                Change { name: "cart".into(), state: "added".into(), before: None, after: Some("https://c".into()) },
+            ],
+            more_changes: 3,
+            removed: vec!["old".into()],
+            ..Default::default()
+        };
+        let body = render(&[suite]);
+        assert!(body.starts_with(MARKER), "{body}");
+        assert!(body.contains("**acme/web** · [build #12](https://app.visualci.com/acme/web/builds/12) · 2 changed, 1 removed, 40 unchanged · waiting for review"), "{body}");
+        assert!(body.contains("| `home\\|1440` (changed) | <img src=\"https://b\" width=\"280\"> | <img src=\"https://a\" width=\"280\"> |"), "{body}");
+        assert!(body.contains("| `cart` (added) | – | <img src=\"https://c\" width=\"280\"> |"), "{body}");
+        assert!(body.contains("and 3 more"), "{body}");
+        assert!(body.contains("Removed: `old`"), "{body}");
+    }
+}

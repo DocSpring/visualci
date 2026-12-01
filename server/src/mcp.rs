@@ -1359,7 +1359,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied).",
+        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied).",
         annotations(title = "Get snapshot", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_snapshot(
@@ -1440,6 +1440,11 @@ impl VisualCi {
                     "text_diff": p.text_diff.iter().map(|l| format!("{}{}", l.tag, l.text)).collect::<Vec<_>>(),
                     "images_included": wanted.contains(&p.position) && which != "none" && !p.expired,
                     "expired": p.expired,
+                    // Week-long links to the page's images, for putting them in a pull request comment or a report.
+                    "embed_url": (!p.expired).then(|| {
+                        let url = |sha: &Option<String>| sha.as_ref().map(|s| store.embed_url(s));
+                        json!({ "base": url(&p.base_image), "head": url(&p.head_image), "diff": url(&p.overlay_image) })
+                    }),
                 })
             })
             .collect();

@@ -99,6 +99,7 @@ impl Hooks for App {
         queue.register(ProcessBuildWorker::build(ctx)).await?;
         queue.register(CheckWorker::build(ctx)).await?;
         queue.register(crate::workers::gallery_purge::GalleryPurgeWorker::build(ctx)).await?;
+        queue.register(crate::workers::pr_comment::PrCommentWorker::build(ctx)).await?;
         queue.register(crate::workers::notify_feedback::NotifyFeedbackWorker::build(ctx)).await?;
         Ok(())
     }

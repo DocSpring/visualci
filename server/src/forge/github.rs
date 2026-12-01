@@ -1,7 +1,8 @@
 //! GitHub, through the VisualCI GitHub App: sign-in with the App's OAuth (user-to-server tokens), repository
 //! permission and check runs through the App's installations, and the App's webhook.
 //!
-//! The App needs Checks (write), Metadata, Pull requests and Email addresses (read) on repositories and Members (read)
+//! The App needs Checks and Pull requests (write: its PR comment), Metadata and Email addresses (read) on repositories
+//! and Members (read)
 //! on organizations, and subscribes to `pull_request`, `member`, `membership`, `organization` and `team`.
 
 use hmac::{Hmac, Mac};
@@ -384,6 +385,45 @@ pub async fn report_check(
     }
     let created: Value = response.json().await.map_err(err)?;
     created["id"].as_i64().map(|i| i.to_string()).ok_or_else(|| err("a check run without an id"))
+}
+
+/// Create or edit the App's comment on a pull request (an issue comment). A comment someone deleted is made again.
+///
+/// # Errors
+/// When GitHub refuses the request.
+pub async fn upsert_pr_comment(
+    settings: &GithubSettings,
+    repo: &str,
+    installation: &str,
+    pr_number: i32,
+    existing: Option<&str>,
+    body: &str,
+) -> Result<String> {
+    let token = installation_token(settings, installation).await?;
+    let send = |request: reqwest::RequestBuilder| {
+        request
+            .bearer_auth(&token)
+            .header("accept", "application/vnd.github+json")
+            .json(&serde_json::json!({ "body": body }))
+            .send()
+    };
+    if let Some(id) = existing {
+        let response = send(http().patch(format!("{API}/repos/{repo}/issues/comments/{id}"))).await.map_err(err)?;
+        if response.status().is_success() {
+            return Ok(id.to_string());
+        }
+        if response.status() != reqwest::StatusCode::NOT_FOUND {
+            return Err(err(format!("PR comment: HTTP {}", response.status())));
+        }
+    }
+    let response = send(http().post(format!("{API}/repos/{repo}/issues/{pr_number}/comments"))).await.map_err(err)?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        return Err(err(format!("PR comment: HTTP {status}: {}", text.chars().take(300).collect::<String>())));
+    }
+    let created: Value = response.json().await.map_err(err)?;
+    created["id"].as_i64().map(|i| i.to_string()).ok_or_else(|| err("a comment without an id"))
 }
 
 #[cfg(test)]

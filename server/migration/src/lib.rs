@@ -25,6 +25,7 @@ mod m20261201_000016_superseded;
 mod m20261201_000017_forges;
 mod m20261201_000018_device_logins;
 mod m20261201_000019_gallery;
+mod m20261201_000020_pr_comments;
 
 pub struct Migrator;
 
@@ -56,6 +57,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261201_000017_forges::Migration),
             Box::new(m20261201_000018_device_logins::Migration),
             Box::new(m20261201_000019_gallery::Migration),
+            Box::new(m20261201_000020_pr_comments::Migration),
             // inject-above (do not remove this comment)
         ]
     }

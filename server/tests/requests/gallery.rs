@@ -149,7 +149,11 @@ async fn only_approved_default_branch_screenshots_in_a_group_are_served() {
             assert_eq!(request.get(&format!("{base}/{path}")).await.status_code(), 404, "{path}");
         }
         assert_eq!(request.get(&format!("{base}/web/home.png?width=10")).await.status_code(), 404);
-        assert_eq!(request.get(&format!("{base}/private/x.png")).await.header("cache-control"), "no-store", "a 404 is never cached");
+        assert_eq!(
+            request.get(&format!("{base}/private/x.png")).await.header("cache-control"),
+            "no-store",
+            "a 404 is never cached"
+        );
         assert_eq!(request.get(&format!("/g/{}/nope.json", w.org.slug)).await.status_code(), 404);
         assert_eq!(w.gallery_credits().await, 1);
 

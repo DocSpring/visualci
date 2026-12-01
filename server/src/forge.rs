@@ -256,6 +256,26 @@ impl Forge {
         }
     }
 
+    /// Create or update VisualCI's comment on a pull request (`existing` is the one it made before; when that's gone it
+    /// makes a new one). Returns the comment's ID.
+    ///
+    /// # Errors
+    /// When the forge refuses it.
+    pub async fn upsert_pr_comment(
+        &self,
+        repository: &Repository,
+        installation: &str,
+        pr_number: i32,
+        existing: Option<&str>,
+        body: &str,
+    ) -> Result<String> {
+        match self {
+            Self::Github(s) => {
+                github::upsert_pr_comment(s, &repository.path, installation, pr_number, existing, body).await
+            }
+        }
+    }
+
     /// Create or update a check on a commit; returns its ID for the next update.
     ///
     /// # Errors

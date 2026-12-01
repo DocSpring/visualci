@@ -45,6 +45,8 @@ claude mcp add --transport http visualci https://mcp.visualci.com/mcp \
    - **A bug:** it fixes the code and pushes again. The next build is compared with the same baseline.
 5. `snapshot_history` shows one snapshot across recent builds, which helps find when a page started changing.
 
+On GitHub, VisualCI keeps one comment on each pull request up to date: each suite's newest build, its counts and review state, before and after images of the changed snapshots, and what was removed. To show images in a comment of your own, use the `embed_url` links `get_snapshot` gives for each page: they work for a week.
+
 Every review is recorded on the build, with the user and the app that made it. A review made with a project token is recorded without a user.
 
 Pages that legitimately render two ways can be accepted as a variant with `review_page` and `variant`. A change that should never count again can be ignored with `review_page` and `ignore`.

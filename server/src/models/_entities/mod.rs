@@ -13,6 +13,7 @@ pub mod ignored_changes;
 pub mod invitations;
 pub mod memberships;
 pub mod organizations;
+pub mod pr_comments;
 pub mod project_tokens;
 pub mod projects;
 pub mod renders;
