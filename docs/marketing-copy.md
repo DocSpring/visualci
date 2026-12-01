@@ -185,7 +185,7 @@ so "the only one with MCP" is never true.
 | Percy (BrowserStack) | Hosted visual testing for browser screenshots | PDFs rendered server-side and text snapshots; changes don't fail CI; open source |
 | Chromatic | Visual testing for Storybook, Playwright and Cypress, with an MCP server | PDFs and JSON, HTML and text snapshots; open source and self-hostable; Team is $29 a month |
 | Argos | Visual testing for screenshots, open source | PDFs rendered server-side, page matching by content, text diffs per page, MCP review |
-| Applitools | Visual AI testing for web, mobile, desktop and PDF, with an MCP server | Open source and self-hostable; text snapshots; public prices from free, where Applitools starts at an annual enterprise contract |
+| Applitools | Visual AI testing for web, mobile, desktop and PDF, with an MCP server | Open source and self-hostable; text snapshots; a free plan, where Applitools has a free trial and annual plans |
 | Happo, Lost Pixel, Meticulous | Screenshot testing services | PDFs and data snapshots; agent review over MCP |
 | BackstopJS, reg-suit, jest-image-snapshot, Playwright `toHaveScreenshot` | Libraries that compare screenshots in the test run | Snapshots are reviewed outside the build, with a recorded approval, instead of failing the test |
 | diff-pdf, pdf-visual-diff | Local PDF comparison tools | Pinned rendering in CI, baselines per branch, review and history |
