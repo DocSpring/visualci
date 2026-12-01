@@ -31,7 +31,15 @@ export default defineConfig(({ mode, isSsrBuild }) => {
       // Hostnames besides localhost the dev server answers to, e.g. VITE_ALLOWED_HOSTS=docspring-dev.hs for a shared
       // dev machine.
       allowedHosts: env.VITE_ALLOWED_HOSTS ? env.VITE_ALLOWED_HOSTS.split(',') : undefined,
-      proxy: { '/api': backend, '/auth': backend, '/status': backend, '/g/': backend },
+      proxy: {
+        '/api': backend,
+        '/auth': backend,
+        '/status': backend,
+        '/g/': backend,
+        // Images from MinIO for a browser on another machine (the server's S3_PUBLIC_ENDPOINT is this origin): the
+        // bucket's path goes to MinIO with the Host header kept, since presigned URLs are signed for this host.
+        [`/${env.S3_BUCKET || 'visualci-development'}/`]: { target: env.S3_ENDPOINT || 'http://127.0.0.1:59000', changeOrigin: false },
+      },
     },
   }
 })

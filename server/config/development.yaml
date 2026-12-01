@@ -136,6 +136,11 @@ settings:
   dev_login: true
   storage:
     endpoint: <%= get_env(name="S3_ENDPOINT", default="http://127.0.0.1:59000") %>
+<% if get_env(name="S3_PUBLIC_ENDPOINT", default="") != "" %>
+    # Where browsers load images from, when MinIO isn't reachable from them (a dev server on another machine): the
+    # Vite dev server's origin, which proxies the bucket's path to MinIO (frontend/vite.config.ts).
+    public_endpoint: <%= get_env(name="S3_PUBLIC_ENDPOINT") %>
+<% endif %>
     bucket: <%= get_env(name="S3_BUCKET", default="visualci-development") %>
     access_key_id: <%= get_env(name="S3_ACCESS_KEY_ID", default="visualci") %>
     secret_access_key: <%= get_env(name="S3_SECRET_ACCESS_KEY", default="visualci-dev-secret") %>
