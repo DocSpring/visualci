@@ -10,6 +10,8 @@ use crate::{github, models::_entities::users, settings::Settings};
 
 pub const SESSION_COOKIE: &str = "vci_session";
 const STATE_COOKIE: &str = "vci_oauth_state";
+/// Where to go after GitHub sign-in: a path on this site (an MCP client's authorization request, for one).
+const RETURN_COOKIE: &str = "vci_return_to";
 const SESSION_SECONDS: u64 = 30 * 24 * 3600;
 
 /// The signed-in user.
@@ -63,8 +65,24 @@ fn redirect_with(jar: CookieJar, to: &str) -> Result<Response> {
     Ok((jar, [(header::LOCATION, to.to_string())], axum::http::StatusCode::SEE_OTHER).into_response())
 }
 
+/// A path on this site to return to: starts with one `/`, no backslashes, not too long. Anything else is ignored, so
+/// sign-in never sends someone to another site.
+fn safe_return(to: &str) -> Option<String> {
+    (to.starts_with('/') && !to.starts_with("//") && !to.contains('\\') && to.len() <= 4000 && !to.chars().any(char::is_control))
+        .then(|| to.to_string())
+}
+
+#[derive(Deserialize)]
+struct StartParams {
+    return_to: Option<String>,
+}
+
 #[debug_handler]
-async fn github_start(State(ctx): State<AppContext>, jar: CookieJar) -> Result<Response> {
+async fn github_start(
+    State(ctx): State<AppContext>,
+    jar: CookieJar,
+    Query(params): Query<StartParams>,
+) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
     let Some(gh) = settings.github.as_ref() else {
         return bad_request("GitHub sign-in isn't configured");
@@ -80,6 +98,18 @@ async fn github_start(State(ctx): State<AppContext>, jar: CookieJar) -> Result<R
             .max_age(time_seconds(600))
             .build(),
     );
+    let jar = match params.return_to.as_deref().and_then(safe_return) {
+        Some(to) => jar.add(
+            Cookie::build((RETURN_COOKIE, to))
+                .path("/")
+                .http_only(true)
+                .secure(ctx.environment == Environment::Production)
+                .same_site(SameSite::Lax)
+                .max_age(time_seconds(600))
+                .build(),
+        ),
+        None => jar.remove(Cookie::from(RETURN_COOKIE)),
+    };
     redirect_with(jar, &github::authorize_url(gh, &redirect_uri, &state))
 }
 
@@ -103,17 +133,39 @@ async fn github_callback(
         return bad_request("sign-in expired; try again");
     }
     let gh_user = github::user_from_code(gh, &params.code).await?;
-    let user = upsert_github_user(&ctx, &gh_user).await?;
-    let jar = jar.remove(Cookie::from(STATE_COOKIE)).add(session_cookie(&ctx, &user)?);
-    redirect_with(jar, "/")
+    let (user, created) = upsert_github_user(&ctx, &gh_user).await?;
+    let return_to = jar.get(RETURN_COOKIE).and_then(|c| safe_return(c.value()));
+    let jar = jar.remove(Cookie::from(STATE_COOKIE)).remove(Cookie::from(RETURN_COOKIE));
+    let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref()).await?;
+    redirect_with(jar, return_to.as_deref().unwrap_or("/"))
 }
 
-async fn upsert_github_user(ctx: &AppContext, gh: &github::GithubUser) -> Result<users::Model> {
+/// Starts a session. A new account gets its own organization and project, and when it was made inside an MCP client's
+/// authorization, the marker that lets the consent page say so (`oauth::SIGNED_UP_COOKIE`).
+async fn signed_in(
+    ctx: &AppContext,
+    jar: CookieJar,
+    user: &users::Model,
+    created: bool,
+    return_to: Option<&str>,
+) -> Result<CookieJar> {
+    let mut jar = jar.add(session_cookie(ctx, user)?);
+    if created {
+        crate::models::organizations::Model::create_personal(&ctx.db, user).await?;
+        if let Some(client_id) = return_to.and_then(crate::oauth::connecting_client) {
+            jar = jar.add(crate::oauth::signed_up_cookie(&client_id, ctx.environment == Environment::Production));
+        }
+    }
+    Ok(jar)
+}
+
+/// The user for a GitHub account, and whether it was created just now.
+async fn upsert_github_user(ctx: &AppContext, gh: &github::GithubUser) -> Result<(users::Model, bool)> {
     if let Some(user) = users::Entity::find().filter(users::Column::GithubId.eq(gh.id)).one(&ctx.db).await? {
         let mut active = user.into_active_model();
         active.github_login = Set(Some(gh.login.clone()));
         active.avatar_url = Set(gh.avatar_url.clone());
-        return Ok(active.update(&ctx.db).await?);
+        return Ok((active.update(&ctx.db).await?, false));
     }
     // An account created for any of the GitHub account's verified addresses (by an invitation, a task or an email
     // sign-in) is this person's, not just one for the primary address.
@@ -132,9 +184,9 @@ async fn upsert_github_user(ctx: &AppContext, gh: &github::GithubUser) -> Result
         active.github_id = Set(Some(gh.id));
         active.github_login = Set(Some(gh.login.clone()));
         active.avatar_url = Set(gh.avatar_url.clone());
-        return Ok(active.update(&ctx.db).await?);
+        return Ok((active.update(&ctx.db).await?, false));
     }
-    Ok(users::ActiveModel {
+    let user = users::ActiveModel {
         pid: Set(Uuid::new_v4()),
         email: Set(email),
         password: Set(String::new()),
@@ -147,12 +199,16 @@ async fn upsert_github_user(ctx: &AppContext, gh: &github::GithubUser) -> Result
         ..Default::default()
     }
     .insert(&ctx.db)
-    .await?)
+    .await?;
+    Ok((user, true))
 }
 
 #[derive(Deserialize)]
 struct DevLoginParams {
     email: String,
+    /// Where the sign-in page goes next (an MCP client's authorization request), for the new-account marker.
+    #[serde(default)]
+    return_to: Option<String>,
 }
 
 /// Development and tests only (`settings.dev_login`): sign in as anyone.
@@ -166,10 +222,10 @@ async fn dev_login(
     if !settings.dev_login || ctx.environment == Environment::Production {
         return not_found();
     }
-    let user = match users::Entity::find().filter(users::Column::Email.eq(&params.email)).one(&ctx.db).await? {
-        Some(user) => user,
+    let (user, created) = match users::Entity::find().filter(users::Column::Email.eq(&params.email)).one(&ctx.db).await? {
+        Some(user) => (user, false),
         None => {
-            users::ActiveModel {
+            let user = users::ActiveModel {
                 pid: Set(Uuid::new_v4()),
                 email: Set(params.email.clone()),
                 password: Set(String::new()),
@@ -178,10 +234,12 @@ async fn dev_login(
                 ..Default::default()
             }
             .insert(&ctx.db)
-            .await?
+            .await?;
+            (user, true)
         }
     };
-    let jar = jar.add(session_cookie(&ctx, &user)?);
+    let return_to = params.return_to.as_deref().and_then(safe_return);
+    let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref()).await?;
     Ok((jar, Json(serde_json::json!({ "ok": true }))).into_response())
 }
 

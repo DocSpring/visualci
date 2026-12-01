@@ -74,6 +74,14 @@ fn under(path: &str, prefix: &str) -> bool {
     path == prefix || path.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// The OAuth paths an MCP client calls itself (oauth-provider's JSON endpoints), on the MCP host. The authorization
+/// endpoint, `/oauth/authorize`, is the app's.
+fn is_oauth_server_path(path: &str) -> bool {
+    under(path, "/.well-known/oauth-authorization-server")
+        || under(path, "/.well-known/oauth-protected-resource")
+        || matches!(path, "/oauth/register" | "/oauth/token" | "/oauth/revoke" | "/oauth/introspect")
+}
+
 fn is_site_path(path: &str) -> bool {
     path == "/" || under(path, "/docs") || matches!(path, "/llms.txt" | "/llms-full.txt" | "/install.sh")
 }
@@ -84,12 +92,13 @@ fn serves(host: Host, path: &str) -> bool {
     match host {
         Host::Site => false,
         Host::Api => health || under(path, "/api/v1") || under(path, "/webhooks") || path == "/status",
-        Host::Mcp => health || under(path, "/mcp"),
+        Host::Mcp => health || under(path, "/mcp") || is_oauth_server_path(path),
         // The app's client-side routes (`/account`, `/<org>/...`) can be any path, so the app serves everything that
         // isn't another host's.
         Host::App => {
             path == "/"
                 || !(is_site_path(path)
+                    || is_oauth_server_path(path)
                     || under(path, "/api/v1")
                     || under(path, "/webhooks")
                     || under(path, "/internal")

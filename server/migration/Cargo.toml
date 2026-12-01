@@ -10,6 +10,7 @@ path = "src/lib.rs"
 
 [dependencies]
 loco-rs = { workspace = true }
+oauth-provider-postgres = { workspace = true }
 
 
 [dependencies.sea-orm-migration]

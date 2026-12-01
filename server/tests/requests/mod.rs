@@ -5,4 +5,5 @@ mod billing;
 mod hosts;
 mod json_snapshots;
 mod mcp;
+mod oauth;
 mod prepare_data;

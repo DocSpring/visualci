@@ -97,4 +97,10 @@ impl Settings {
     pub fn app_url(&self) -> &str {
         self.hosts.as_ref().map_or(self.public_url.as_str(), |h| h.app_url.as_str()).trim_end_matches('/')
     }
+
+    /// The MCP server's base URL: the OAuth issuer, and `<mcp_url>/mcp` is the resource its tokens are for.
+    #[must_use]
+    pub fn mcp_url(&self) -> &str {
+        self.hosts.as_ref().map_or(self.public_url.as_str(), |h| h.mcp_url.as_str()).trim_end_matches('/')
+    }
 }

@@ -1502,30 +1502,54 @@ pub fn service(ctx: &AppContext) -> StreamableHttpService<VisualCi, LocalSession
 /// Every MCP request needs a personal access token or a project token; who sent it goes into the request's extensions
 /// for the tools.
 pub async fn auth(State(ctx): State<AppContext>, mut request: Request, next: Next) -> Response {
-    let token = request
-        .headers()
-        .get(axum::http::header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .map(str::trim)
-        .unwrap_or_default()
-        .to_string();
-    let principal = if token.starts_with(user_tokens::PREFIX) {
-        user_tokens::Model::authenticate(&ctx.db, &token).await.ok().map(Principal::User)
-    } else {
-        project_tokens::Model::authenticate(&ctx.db, &token).await.ok().map(Principal::Project)
+    use oauth_provider::{Refusal, token::Kind};
+    let header = request.headers().get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok());
+    let token = oauth_provider::bearer(header).map(str::to_string);
+    let (Ok(provider), Ok(settings)) = (crate::oauth::provider(&ctx), crate::settings::Settings::from_context(&ctx))
+    else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    match principal {
-        Some(principal) => {
-            request.extensions_mut().insert(principal);
-            next.run(request).await
+    let resource = crate::oauth::resource(&settings);
+    let refusal = match token.as_deref() {
+        None => Refusal::Missing,
+        Some(t) if provider.config().prefixes.kind(t) != Kind::Other => match provider.verify(t, &resource).await {
+            Ok(Ok(grant)) => match users::Model::find_by_pid(&ctx.db, &grant.subject).await {
+                Ok(user) => {
+                    request.extensions_mut().insert(crate::oauth::OAuthClient { client_id: grant.client_id });
+                    request.extensions_mut().insert(Principal::User(user));
+                    return next.run(request).await;
+                }
+                Err(_) => Refusal::Invalid("The token's user no longer exists.".into()),
+            },
+            Ok(Err(refusal)) => refusal,
+            Err(e) => {
+                tracing::error!(error = %e, "checking an OAuth access token");
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+        },
+        Some(t) => {
+            let principal = if t.starts_with(user_tokens::PREFIX) {
+                user_tokens::Model::authenticate(&ctx.db, t).await.ok().map(Principal::User)
+            } else {
+                project_tokens::Model::authenticate(&ctx.db, t).await.ok().map(Principal::Project)
+            };
+            match principal {
+                Some(principal) => {
+                    request.extensions_mut().insert(principal);
+                    return next.run(request).await;
+                }
+                None => Refusal::Invalid("The token is unknown or revoked.".into()),
+            }
         }
-        None => (
-            StatusCode::UNAUTHORIZED,
-            [(axum::http::header::WWW_AUTHENTICATE, "Bearer")],
-            "a VisualCI token is required: Authorization: Bearer vcu_... (a personal access token, from your account \
-             page) or vci_... (a project token)",
-        )
-            .into_response(),
-    }
+    };
+    // The challenge names the resource's metadata, which is how an MCP client finds the OAuth server.
+    let challenge = provider.challenge(&resource, &refusal);
+    let message = match refusal {
+        Refusal::Missing => "Connect with OAuth (your MCP client opens VisualCI's sign-in), or send a personal (vcu_...) \
+                             or project (vci_...) token as Authorization: Bearer <token>."
+            .to_string(),
+        Refusal::Invalid(why) => format!("{why} Connect again, or send a live token."),
+        _ => "The token isn't accepted here.".to_string(),
+    };
+    (StatusCode::UNAUTHORIZED, [(axum::http::header::WWW_AUTHENTICATE, challenge)], message).into_response()
 }

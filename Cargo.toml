@@ -10,6 +10,12 @@ repository = "https://github.com/DocSpring/visualci"
 
 [workspace.dependencies]
 anyhow = "1"
+# OAuth for the MCP server: our own crates (github.com/DocSpring/oauth-provider-rs), pinned to a commit until they're
+# on crates.io.
+oauth-provider = { git = "https://github.com/DocSpring/oauth-provider-rs", rev = "a31cb00e86735e0986206b3940fa1fb008bcbae3" }
+oauth-provider-axum = { git = "https://github.com/DocSpring/oauth-provider-rs", rev = "a31cb00e86735e0986206b3940fa1fb008bcbae3" }
+oauth-provider-mcp = { git = "https://github.com/DocSpring/oauth-provider-rs", rev = "a31cb00e86735e0986206b3940fa1fb008bcbae3" }
+oauth-provider-postgres = { git = "https://github.com/DocSpring/oauth-provider-rs", rev = "a31cb00e86735e0986206b3940fa1fb008bcbae3" }
 clap = { version = "4", features = ["derive"] }
 globset = "0.4"
 hex = "0.4"

@@ -17,6 +17,10 @@ tokio = { version = "1.45", default-features = false, features = [
 ] }
 async-trait = { version = "0.1" }
 axum = { version = "0.8" }
+oauth-provider = { workspace = true }
+oauth-provider-axum = { workspace = true }
+oauth-provider-mcp = { workspace = true }
+oauth-provider-postgres = { workspace = true }
 tracing = { version = "0.1" }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 regex = { version = "1.11" }

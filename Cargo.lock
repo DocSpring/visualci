@@ -2536,6 +2536,7 @@ name = "migration"
 version = "0.1.0"
 dependencies = [
  "loco-rs",
+ "oauth-provider-postgres",
  "sea-orm-migration",
 ]
 
@@ -2737,6 +2738,63 @@ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
  "libm",
+]
+
+[[package]]
+name = "oauth-provider"
+version = "0.1.0"
+source = "git+https://github.com/DocSpring/oauth-provider-rs?rev=a31cb00e86735e0986206b3940fa1fb008bcbae3#a31cb00e86735e0986206b3940fa1fb008bcbae3"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "chrono",
+ "hex",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "tracing",
+ "unicode-normalization",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "oauth-provider-axum"
+version = "0.1.0"
+source = "git+https://github.com/DocSpring/oauth-provider-rs?rev=a31cb00e86735e0986206b3940fa1fb008bcbae3#a31cb00e86735e0986206b3940fa1fb008bcbae3"
+dependencies = [
+ "async-trait",
+ "axum",
+ "oauth-provider",
+ "serde_json",
+ "url",
+]
+
+[[package]]
+name = "oauth-provider-mcp"
+version = "0.1.0"
+source = "git+https://github.com/DocSpring/oauth-provider-rs?rev=a31cb00e86735e0986206b3940fa1fb008bcbae3#a31cb00e86735e0986206b3940fa1fb008bcbae3"
+dependencies = [
+ "async-trait",
+ "oauth-provider",
+ "reqwest",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "oauth-provider-postgres"
+version = "0.1.0"
+source = "git+https://github.com/DocSpring/oauth-provider-rs?rev=a31cb00e86735e0986206b3940fa1fb008bcbae3#a31cb00e86735e0986206b3940fa1fb008bcbae3"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "oauth-provider",
+ "sqlx",
 ]
 
 [[package]]
@@ -5025,6 +5083,10 @@ dependencies = [
  "jsonwebtoken",
  "loco-rs",
  "migration",
+ "oauth-provider",
+ "oauth-provider-axum",
+ "oauth-provider-mcp",
+ "oauth-provider-postgres",
  "rand 0.9.5",
  "regex",
  "reqwest",

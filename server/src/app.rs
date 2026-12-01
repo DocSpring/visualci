@@ -52,17 +52,21 @@ impl Hooks for App {
             tracing::warn!(error = %e, "couldn't create the storage bucket");
         }
         ctx.shared_store.insert(store);
+        crate::oauth::install(&ctx)?;
         Ok(ctx)
     }
 
     async fn after_routes(router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
-        // The MCP server is outside Loco's routes: rmcp's service, behind a project-token check.
+        // The MCP server is outside Loco's routes: rmcp's service, behind a token check (OAuth, personal or project).
         let mcp = axum::Router::new()
             .nest_service("/mcp", crate::mcp::service(ctx))
-            .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::mcp::auth));
+            // `route_layer`: the token check guards `/mcp` only, not the router's fallback, so other paths aren't
+            // answered with the MCP server's 401.
+            .route_layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::mcp::auth));
         let hosts = Settings::from_context(ctx)?.hosts.as_ref().and_then(crate::hosts::Hosts::new);
         Ok(router
             .merge(mcp)
+            .merge(crate::oauth::routes(ctx)?)
             .layer(axum::middleware::from_fn(missing_files_are_not_found))
             .layer(axum::middleware::from_fn_with_state(hosts, crate::hosts::route_by_host)))
     }

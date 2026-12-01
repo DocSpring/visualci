@@ -6,7 +6,47 @@ use super::_entities::{credit_transactions, memberships};
 
 impl ActiveModelBehavior for ActiveModel {}
 
+/// A slug from a GitHub login or an email address's local part: lowercase letters, digits and single dashes.
+fn slug_from(name: &str) -> String {
+    let mut slug = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            slug.push(c);
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    let slug: String = slug.trim_matches('-').chars().take(50).collect();
+    let slug = slug.trim_end_matches('-').to_string();
+    if valid_slug(&slug) { slug } else { "me".to_string() }
+}
+
 impl Model {
+    /// A new account's own organization (on Free, named after them) and a project in it, so someone who signs up from
+    /// an MCP client can send a build straight away. The slug is their GitHub login (or email name), with `-2`, `-3`
+    /// and so on when it's taken.
+    ///
+    /// # Errors
+    /// On a database error, or when no free slug is found.
+    pub async fn create_personal(
+        db: &DatabaseConnection,
+        user: &super::_entities::users::Model,
+    ) -> ModelResult<(Self, super::projects::Model)> {
+        let base = slug_from(user.github_login.as_deref().unwrap_or_else(|| user.email.split('@').next().unwrap_or("")));
+        for n in 1..=100 {
+            let slug = if n == 1 { base.clone() } else { format!("{base}-{n}") };
+            match Self::create_with_owner(db, &slug, &user.name, user.id).await {
+                Ok(org) => {
+                    let project = super::projects::Model::create(db, org.id, "default", "Default").await?;
+                    return Ok((org, project));
+                }
+                Err(ModelError::EntityAlreadyExists) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Err(ModelError::Message("no free organization slug".into()))
+    }
+
     /// # Errors
     /// `EntityNotFound` when there's no such organization.
     pub async fn find_by_slug(db: &impl ConnectionTrait, slug: &str) -> ModelResult<Self> {
@@ -388,5 +428,20 @@ impl Model {
     /// `EntityNotFound` when there's no such organization.
     pub async fn find_by_id(db: &impl ConnectionTrait, id: i64) -> ModelResult<Self> {
         Entity::find_by_id(id).one(db).await?.ok_or(ModelError::EntityNotFound)
+    }
+}
+
+#[cfg(test)]
+mod personal_tests {
+    use super::slug_from;
+
+    #[test]
+    fn personal_slugs_come_from_logins() {
+        assert_eq!(slug_from("ndbroadbent"), "ndbroadbent");
+        assert_eq!(slug_from("Ada.Lovelace_99"), "ada-lovelace-99");
+        assert_eq!(slug_from("--x--"), "x");
+        assert_eq!(slug_from("api"), "me", "a reserved word");
+        assert_eq!(slug_from("___"), "me");
+        assert_eq!(slug_from(&"a".repeat(80)).len(), 50);
     }
 }

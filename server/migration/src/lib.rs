@@ -12,6 +12,7 @@ mod m20261201_000003_build_warnings;
 mod m20261201_000004_baselines;
 mod m20261201_000005_baseline_provenance;
 mod m20261201_000006_billing_problems;
+mod m20261201_000007_oauth;
 
 pub struct Migrator;
 
@@ -30,6 +31,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261201_000004_baselines::Migration),
             Box::new(m20261201_000005_baseline_provenance::Migration),
             Box::new(m20261201_000006_billing_problems::Migration),
+            Box::new(m20261201_000007_oauth::Migration),
             // inject-above (do not remove this comment)
         ]
     }

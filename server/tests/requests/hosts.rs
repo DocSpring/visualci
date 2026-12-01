@@ -89,8 +89,10 @@ async fn the_apps_home_page_sends_visitors_without_a_session_to_the_landing_page
 async fn the_app_serves_its_page_at_home_for_a_session() {
     request::<App, _, _>(|request, _ctx| async move {
         let home = request.get("/").add_header("host", APP).add_header("cookie", "vci_session=x").await;
-        assert_ne!(home.status_code(), 404);
+        // The page itself is the static app shell, which the test config doesn't serve: what matters is that the app
+        // host neither redirects a session to the landing page nor answers with its "nothing here" page.
         assert!(home.maybe_header("location").is_none());
+        assert!(!home.text().contains("There's nothing here"), "{}", home.text());
     })
     .await;
 }
