@@ -104,6 +104,20 @@ async function settle(page) {
   )
 }
 
+/** A full-page shot stitches the page as if the viewport were the whole page tall, so a sticky bar (the settings page's
+ * Save bar, the review bar) is drawn wherever the first viewport ended, over the content there. Sticky elements become
+ * static (they stay in the flow, at their own place in the page) and fixed ones absolute, so nothing covers anything. */
+async function unstick(page) {
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll('body *')) {
+      const pos = getComputedStyle(el).position
+      if (pos === 'sticky') el.style.setProperty('position', 'static', 'important')
+      else if (pos === 'fixed') el.style.setProperty('position', 'absolute', 'important')
+    }
+  })
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+}
+
 async function main() {
   const opts = args()
   // Software rasterising on one thread, one colour profile and greyscale text: with the GPU and partial raster, small SVG
@@ -179,6 +193,7 @@ async function main() {
       const response = await page.goto(path, { waitUntil: 'load' })
       if (!response || response.status() >= 400) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
       await settle(page)
+      await unstick(page)
       const file = join(opts.out, `${name}/${variant}.png`)
       await mkdir(dirname(file), { recursive: true })
       await page.screenshot({ path: file, fullPage: true, animations: 'disabled', caret: 'hide' })
