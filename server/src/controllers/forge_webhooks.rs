@@ -31,7 +31,13 @@ async fn webhook(
     let Some(event) = forge.parse_webhook(&headers, &body)? else {
         return not_found();
     };
-    format::json(access::handle_event(&ctx, &forge, event).await?)
+    // Which delivery this is, so the logs show what a forge sent (GitHub: X-GitHub-Event and X-GitHub-Delivery).
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let kind = header("x-github-event");
+    let delivery = header("x-github-delivery");
+    let outcome = access::handle_event(&ctx, &forge, event).await?;
+    tracing::info!(forge = name, kind, delivery, outcome = %outcome, "webhook");
+    format::json(outcome)
 }
 
 pub fn routes() -> Routes {
