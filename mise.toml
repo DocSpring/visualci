@@ -1,0 +1,4 @@
+# Tool versions for the frontend and scripts (mise). scripts/on-dev loads them on docspring-dev, where mise has no
+# global default node.
+[tools]
+node = "24.21.0"

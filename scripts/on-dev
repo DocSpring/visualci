@@ -35,7 +35,10 @@ run() {
   printf -v quoted '%q ' "$@"
   local status
   set +e
-  ssh "$host" "cd '$remote' && export PATH=\$HOME/.cargo/bin:\$PATH && nice -n 10 taskset -c 0-23 $quoted" 2>&1 |
+  # mise.toml pins node (mise has no global default there, so a plain `node` or `pnpm` fails with "No version is set
+  # for shim"): trust the checkout's copy and load its environment.
+  local mise_env='command -v mise >/dev/null && { mise trust -q mise.toml >/dev/null 2>&1; eval "$(mise env -s bash 2>/dev/null)"; }'
+  ssh "$host" "cd '$remote' && export PATH=\$HOME/.cargo/bin:\$PATH && { $mise_env; } ; nice -n 10 taskset -c 0-23 $quoted" 2>&1 |
     grep --line-buffered -v setlocale
   status=${PIPESTATUS[0]}
   set -e
