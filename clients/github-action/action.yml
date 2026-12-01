@@ -1,0 +1,142 @@
+name: VisualCI
+description: Send screenshots, PDFs and snapshot files to VisualCI, where a change waits for review instead of failing CI.
+author: DocSpring
+branding:
+  icon: eye
+  color: blue
+
+inputs:
+  token:
+    description: A VisualCI project token (secrets.VISUALCI_TOKEN). Empty on pull requests from forks, which are skipped with a notice.
+    required: false
+    default: ""
+  upload:
+    description: >
+      What to send: one `visualci upload` per line, as its arguments (paths and options such as --from, --prefix,
+      --platform, --format). Empty sends the `uploads` in visualci.yml.
+    required: false
+    default: ""
+  name:
+    description: The build's name, one per suite (each gets its own GitHub check).
+    required: false
+    default: default
+  finalize:
+    description: Finish the build after uploading. false leaves it open for other jobs; finish it with `finalize-only`.
+    required: false
+    default: "true"
+  finalize-only:
+    description: Only finish the build other jobs uploaded to (with the same name), for a job that `needs` them.
+    required: false
+    default: "false"
+  wait:
+    description: Wait for the result and fail the step when the project's CI mode says CI should fail.
+    required: false
+    default: "false"
+  allow-empty:
+    description: The build may have no snapshots on purpose. Without it, uploading nothing is an error.
+    required: false
+    default: "false"
+  version:
+    description: The visualci CLI release to install. Pin it, so a new release never changes a build.
+    required: false
+    default: "0.2.1"
+  cli:
+    description: A visualci binary to use instead of installing a release (VisualCI's own CI tests its latest CLI).
+    required: false
+    default: ""
+  api-url:
+    description: VisualCI's API, for a self-hosted install.
+    required: false
+    default: ""
+
+outputs:
+  build-id:
+    description: The build's id (empty when skipped).
+    value: ${{ steps.build.outputs.id }}
+  skipped:
+    description: true when there was no token (a fork's pull request).
+    value: ${{ steps.token.outputs.skipped }}
+
+runs:
+  using: composite
+  steps:
+    - id: token
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+      run: |
+        if [ -z "$TOKEN" ]; then
+          echo "::notice title=VisualCI skipped::No VisualCI token (secrets aren't passed to pull requests from forks)."
+          echo "skipped=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "skipped=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - if: steps.token.outputs.skipped == 'false'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        CLI: ${{ inputs.cli }}
+      run: |
+        if [ -n "$CLI" ]; then
+          dir="$RUNNER_TEMP/visualci-given"
+          mkdir -p "$dir" && cp "$CLI" "$dir/visualci" && chmod +x "$dir/visualci"
+          echo "$dir" >> "$GITHUB_PATH"
+          exit 0
+        fi
+        dir="$RUNNER_TEMP/visualci-$VERSION"
+        if [ ! -x "$dir/visualci" ]; then
+          curl -fsSL --retry 3 https://visualci.com/install.sh | VISUALCI_VERSION="$VERSION" VISUALCI_INSTALL_DIR="$dir" sh
+        fi
+        echo "$dir" >> "$GITHUB_PATH"
+
+    # Every job of a workflow run that uses the same name joins one build (the nonce), so matrix and split jobs share it.
+    - id: build
+      if: steps.token.outputs.skipped == 'false'
+      shell: bash
+      env:
+        VISUALCI_TOKEN: ${{ inputs.token }}
+        VISUALCI_API_URL: ${{ inputs.api-url }}
+        NAME: ${{ inputs.name }}
+      run: |
+        [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
+        id=$(visualci build create --name "$NAME" --nonce "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$NAME")
+        echo "id=$id" >> "$GITHUB_OUTPUT"
+
+    - if: steps.token.outputs.skipped == 'false' && inputs.finalize-only != 'true'
+      shell: bash
+      env:
+        VISUALCI_TOKEN: ${{ inputs.token }}
+        VISUALCI_API_URL: ${{ inputs.api-url }}
+        VISUALCI_BUILD_ID: ${{ steps.build.outputs.id }}
+        UPLOAD: ${{ inputs.upload }}
+        ALLOW_EMPTY: ${{ inputs.allow-empty }}
+      run: |
+        [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
+        extra=()
+        [ "$ALLOW_EMPTY" = true ] && extra+=(--allow-empty)
+        if [ -z "${UPLOAD//[[:space:]]/}" ]; then
+          visualci upload "${extra[@]}"
+          exit 0
+        fi
+        # One upload per line; arguments split on spaces (paths with spaces aren't supported here).
+        while IFS= read -r line; do
+          [ -z "${line//[[:space:]]/}" ] && continue
+          read -ra args <<< "$line"
+          visualci upload "${args[@]}" "${extra[@]}"
+        done <<< "$UPLOAD"
+
+    - if: steps.token.outputs.skipped == 'false' && (inputs.finalize == 'true' || inputs.finalize-only == 'true')
+      shell: bash
+      env:
+        VISUALCI_TOKEN: ${{ inputs.token }}
+        VISUALCI_API_URL: ${{ inputs.api-url }}
+        VISUALCI_BUILD_ID: ${{ steps.build.outputs.id }}
+        WAIT: ${{ inputs.wait }}
+        ALLOW_EMPTY: ${{ inputs.allow-empty }}
+      run: |
+        [ -n "$VISUALCI_API_URL" ] || unset VISUALCI_API_URL
+        args=()
+        [ "$WAIT" = true ] && args+=(--wait)
+        [ "$ALLOW_EMPTY" = true ] && args+=(--allow-empty)
+        visualci build finalize "${args[@]}"

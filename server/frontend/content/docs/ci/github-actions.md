@@ -32,6 +32,8 @@ jobs:
           visualci build finalize
 ```
 
+A VisualCI action for the GitHub Marketplace is coming. It will turn these steps into one `uses:` with the paths to send. Until it's published, use the steps above.
+
 ## Commit, branch and pull request
 
 On a `pull_request` event, `GITHUB_SHA` is a merge commit GitHub made. The CLI reads the branch's own commit and the pull request number from the event payload (`GITHUB_EVENT_PATH`) instead, so the check lands on the branch's commit. On other events it reads `GITHUB_SHA`. The branch comes from `GITHUB_HEAD_REF` on pull requests and `GITHUB_REF_NAME` otherwise.

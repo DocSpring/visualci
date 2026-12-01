@@ -95,9 +95,6 @@ jobs:
           POSTGRES_DB: visualci_screenshots
         ports: ["55433:5432"]
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
-      VISUAL_JSON_DIR: ${{ github.workspace }}/tmp/json-snapshots
     steps:
       - uses: actions/checkout@v4
         with:
@@ -129,8 +126,17 @@ jobs:
         with:
           name: json-snapshots
           path: tmp/json-snapshots
-      - if: env.VISUALCI_TOKEN != ''
-        run: scripts/ci/visual.sh upload
+      # VisualCI's own GitHub Action (clients/github-action), with the CLI this commit built.
+      - uses: ./clients/github-action
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          cli: target/debug/visualci
+          upload: |
+            tmp/visual/screenshots --prefix screenshots/ --platform chrome-linux
+            tmp/visual/site --prefix site/
+            tmp/visual/site/docs/quick-start.md --prefix site/docs/ --format text
+            server/frontend/src --from vitest --prefix components/
+            tmp/json-snapshots --prefix json/ --format json
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
