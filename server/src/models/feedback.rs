@@ -9,8 +9,9 @@ use serde::Deserialize;
 
 pub use super::_entities::feedback::{self, ActiveModel, Entity, Model};
 
+/// `request` comes from people, through the setup page's "What do you need from VisualCI?" and "Ask for something".
 pub const KINDS: &[&str] =
-    &["bug", "crash", "wrong_result", "confusing", "missing_feature", "docs", "question", "other"];
+    &["bug", "crash", "wrong_result", "confusing", "missing_feature", "docs", "question", "request", "other"];
 pub const IMPACTS: &[&str] = &["blocked", "worked_around", "friction"];
 /// Pieces of feedback per account per day.
 pub const DAILY_LIMIT: u64 = 50;

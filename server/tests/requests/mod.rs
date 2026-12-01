@@ -8,6 +8,7 @@ mod hosts;
 mod json_snapshots;
 mod mcp;
 mod oauth;
+mod onboarding;
 mod prepare_data;
 mod render_metrics;
 mod staff;

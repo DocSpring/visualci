@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { PlusIcon } from '@phosphor-icons/react'
-import { useCreateProject, useOrg } from '../api/hooks'
+import { useCreateProject, useMe, useOrg, useUpdateSetup } from '../api/hooks'
 import { CreateForm } from '../components/CreateForm'
+import { HeardAboutCard } from '../components/HeardAboutCard'
+import { SetupChecklist } from '../components/SetupChecklist'
 import { QueryState } from '../components/QueryState'
 import { BuildResult, Button, Empty, StatCounts } from '../components/ui'
 import { n, timeAgo } from '../lib/format'
@@ -15,10 +17,13 @@ export function OrgPage() {
   const create = useCreateProject(org)
   const navigate = useNavigate()
   const [creating, setCreating] = useState(false)
+  const me = useMe()
+  const reopen = useUpdateSetup(org)
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const o = q.data
   const canCreate = o.role === 'owner' || o.role === 'admin'
+  const showSetup = !o.setup.complete && !o.setup.dismissed
 
   return (
     <div className="page">
@@ -29,6 +34,11 @@ export function OrgPage() {
             <span className="mono">{o.slug}</span> · your role: {o.role}
           </p>
         </div>
+        {!o.setup.complete && o.setup.dismissed && (
+          <Button size="sm" variant="ghost" loading={reopen.isPending} onClick={() => reopen.mutate(false)}>
+            Set up VisualCI
+          </Button>
+        )}
         <Link to="/$org/billing" params={{ org }} className="balance-chip" title="Plan, usage and billing">
           <span className="muted">{o.usage.plan.name}</span>
           <span className="mono balance-chip-num">
@@ -37,6 +47,10 @@ export function OrgPage() {
           <span className="muted">credits this month</span>
         </Link>
       </div>
+
+      {me.data?.heard_about_pending && me.data.heard_about_options && <HeardAboutCard options={me.data.heard_about_options} />}
+
+      {showSetup && <SetupChecklist org={org} data={o} onCreateProject={canCreate ? () => setCreating(true) : undefined} />}
 
       <section>
         <div className="section-head">

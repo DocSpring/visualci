@@ -8,7 +8,7 @@ use crate::{
     blobstore::BlobStore,
     models::{
         _entities::{credit_transactions, organizations as org_entity, snapshot_pages},
-        builds, organizations, project_tokens, projects, snapshots, user_tokens,
+        builds, feedback, heard_about, organizations, project_tokens, projects, setup, snapshots, user_tokens,
     },
     workers::github_check::{GithubCheckWorker, GithubCheckWorkerArgs},
 };
@@ -65,7 +65,33 @@ async fn me(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Re
         "user": { "name": user.name, "email": user.email, "github_login": user.github_login, "avatar_url": user.avatar_url },
         "organizations": orgs,
         "staff": staff,
+        // Ask "How did you hear about VisualCI?" (once, after sign-up), with these choices.
+        "heard_about_pending": user.heard_about_pending,
+        "heard_about_options": heard_about::OPTIONS,
     }))
+}
+
+/// Staff only: the newest sign-ups, with how they heard about VisualCI.
+#[debug_handler]
+async fn staff_signups(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Result<Response> {
+    if !user.is_staff(&ctx.db).await? {
+        return not_found();
+    }
+    let users = crate::models::_entities::users::Entity::find()
+        .order_by_desc(crate::models::_entities::users::Column::Id)
+        .limit(100)
+        .all(&ctx.db)
+        .await?;
+    let list: Vec<serde_json::Value> = users
+        .into_iter()
+        .map(|u| {
+            serde_json::json!({
+                "name": u.name, "email": u.email, "github_login": u.github_login, "created_at": u.created_at.to_rfc3339(),
+                "heard_about": heard_about::summary(u.heard_about_source.as_deref(), u.heard_about_detail.as_deref()),
+            })
+        })
+        .collect();
+    format::json(serde_json::json!({ "signups": list }))
 }
 
 /// Staff only: customers' feedback, newest first (`?before=<id>` for the next page), with who sent it.
@@ -180,7 +206,111 @@ async fn show_org(
         "slug": org.slug, "name": org.name, "role": role, "usage": usage,
         "subscribed": org.stripe_subscription_id.is_some(),
         "projects": list, "history": transactions,
+        "setup": setup::state(&ctx.db, &org, Some(user.pid)).await?,
     }))
+}
+
+#[derive(Deserialize)]
+struct SetupParams {
+    dismissed: bool,
+}
+
+/// Close the setup checklist, or open it again.
+#[debug_handler]
+async fn update_setup(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(org): Path<String>,
+    Json(p): Json<SetupParams>,
+) -> Result<Response> {
+    let (org, _) = member_org(&ctx, user.id, &org).await?;
+    let mut active = org.into_active_model();
+    active.setup_dismissed_at = Set(p.dismissed.then(|| chrono::Utc::now().into()));
+    let org = active.update(&ctx.db).await?;
+    format::json(setup::state(&ctx.db, &org, Some(user.pid)).await?)
+}
+
+#[derive(Deserialize)]
+struct HeardAboutParams {
+    #[serde(default)]
+    source: Option<serde_json::Value>,
+    #[serde(default)]
+    detail: Option<serde_json::Value>,
+    #[serde(default)]
+    skip: bool,
+}
+
+/// "How did you hear about VisualCI?": an answer, or Skip. Either way it isn't asked again. Anything we don't offer
+/// is dropped, never refused.
+#[debug_handler]
+async fn heard_about_answer(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Json(p): Json<HeardAboutParams>,
+) -> Result<Response> {
+    let (source, detail) = if p.skip {
+        (None, None)
+    } else {
+        heard_about::clean(
+            p.source.as_ref().and_then(serde_json::Value::as_str),
+            p.detail.as_ref().and_then(serde_json::Value::as_str),
+        )
+    };
+    let mut active = user.into_active_model();
+    active.heard_about_pending = Set(false);
+    if source.is_some() {
+        active.heard_about_source = Set(source);
+        active.heard_about_detail = Set(detail);
+    }
+    active.update(&ctx.db).await?;
+    format::json(serde_json::json!({ "ok": true }))
+}
+
+#[derive(Deserialize)]
+struct RequestParams {
+    text: String,
+}
+
+/// "What do you need from VisualCI?": saved as feedback of kind `request` and emailed to the team, who reply by email.
+#[debug_handler]
+async fn create_request(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Json(p): Json<RequestParams>,
+) -> Result<Response> {
+    let text = p.text.trim();
+    if text.is_empty() {
+        return Err(Error::BadRequest("write what you need".into()));
+    }
+    let first_line = text.lines().next().unwrap_or(text);
+    let mut title: String = first_line.chars().take(120).collect();
+    if title.chars().count() < 3 {
+        title = format!("Request: {title}");
+    }
+    let report = feedback::Report {
+        title: Some(title),
+        kind: Some("request".into()),
+        description: Some(text.chars().take(4000).collect()),
+        source: Some("user".into()),
+        ..Default::default()
+    };
+    let sender = feedback::Sender {
+        user_id: Some(user.id),
+        project_id: None,
+        account: format!("user:{}", user.id),
+        channel: "web",
+        client: None,
+    };
+    match feedback::record(&ctx.db, sender, report).await {
+        Ok((row, duplicate)) => {
+            if !duplicate {
+                crate::workers::notify_feedback::notify_later(&ctx, row.id).await?;
+            }
+            format::json(serde_json::json!({ "ok": true, "email": user.email }))
+        }
+        Err(feedback::FeedbackError::Invalid(m) | feedback::FeedbackError::RateLimited(m)) => Err(Error::BadRequest(m)),
+        Err(feedback::FeedbackError::Model(e)) => Err(e.into()),
+    }
 }
 
 #[derive(Deserialize)]
@@ -534,12 +664,16 @@ pub fn routes() -> Routes {
         .prefix("/api/ui")
         .add("/me", get(me))
         .add("/staff/feedback", get(staff_feedback))
+        .add("/staff/signups", get(staff_signups))
+        .add("/me/heard-about", post(heard_about_answer))
+        .add("/requests", post(create_request))
         .add("/me/tokens", get(list_user_tokens))
         .add("/me/tokens", post(create_user_token))
         .add("/me/tokens/{id}", delete(delete_user_token))
         .add("/orgs", post(create_org))
         .add("/org-exists/{slug}", get(org_exists))
         .add("/orgs/{org}", get(show_org))
+        .add("/orgs/{org}/setup", post(update_setup))
         .add("/orgs/{org}/projects", post(create_project))
         .add("/orgs/{org}/projects/{project}", get(show_project))
         .add("/orgs/{org}/projects/{project}", patch(update_project))

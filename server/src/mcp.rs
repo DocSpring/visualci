@@ -719,7 +719,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Who this token belongs to (a person or a project), the organizations and projects it can reach, and the newest builds whose changes wait for a review (`waiting_for_review`, at most 10).",
+        description = "Who this token belongs to (a person or a project), the organizations and projects it can reach with each organization's setup checklist (`setup`: steps done and the next one), and the newest builds whose changes wait for a review (`waiting_for_review`, at most 10).",
         annotations(title = "Who am I", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn whoami(
@@ -739,7 +739,8 @@ impl VisualCi {
                         .into_iter()
                         .map(|p| format!("{}/{}", org.slug, p.slug))
                         .collect();
-                    orgs.push(json!({ "slug": org.slug, "name": org.name, "role": role, "projects": projects }));
+                    let setup = crate::models::setup::state(&self.ctx.db, &org, Some(u.pid)).await.map_err(internal)?;
+                    orgs.push(json!({ "slug": org.slug, "name": org.name, "role": role, "projects": projects, "setup": setup }));
                     reachable.extend(projects::Model::for_organization(&self.ctx.db, org.id).await.map_err(internal)?);
                 }
                 let waiting = self.waiting_for_review(&reachable).await?;
@@ -849,9 +850,14 @@ impl VisualCi {
             .map(|t| json!({ "credits": -t.amount, "kind": t.kind, "reference": t.reference, "created_at": t.created_at.to_rfc3339() }))
             .collect();
         let url = format!("{}/{}/billing", self.settings()?.app_url(), org.slug);
+        let user_pid = match principal_of(&rc) {
+            Some(Principal::User(u)) => Some(u.pid),
+            _ => None,
+        };
+        let setup = crate::models::setup::state(&self.ctx.db, &org, user_pid).await.map_err(internal)?;
         Ok(CallToolResult::structured(json!({
             "slug": org.slug, "name": org.name, "role": role, "usage": usage,
-            "billing_url": url, "projects": list, "usage_history": history,
+            "billing_url": url, "projects": list, "usage_history": history, "setup": setup,
         })))
     }
 
