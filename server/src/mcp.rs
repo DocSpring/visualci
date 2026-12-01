@@ -159,7 +159,7 @@ pub struct BuildArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
     /// The build number (as in the build's URL) or its id.
-    pub build: String,
+    pub build: BuildRef,
     /// Also list unchanged snapshots (by default they're only counted).
     #[serde(default)]
     pub include_unchanged: bool,
@@ -170,14 +170,59 @@ pub struct BuildArgs {
     pub limit: Option<u32>,
 }
 
+/// A build, by number (`12`, `"12"` or `"#12"`) or id: agents send either a number or a string.
+#[derive(Debug, Clone)]
+pub struct BuildRef(String);
+
+impl<'de> Deserialize<'de> for BuildRef {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        match serde_json::Value::deserialize(d)? {
+            serde_json::Value::String(s) => Ok(Self(s)),
+            serde_json::Value::Number(n) => Ok(Self(n.to_string())),
+            other => Err(serde::de::Error::custom(format!("build must be a number or a string, not {other}"))),
+        }
+    }
+}
+
+impl JsonSchema for BuildRef {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "BuildRef".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({ "type": ["integer", "string"] })
+    }
+}
+
+impl std::ops::Deref for BuildRef {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for BuildRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct SnapshotArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
     /// The build number or id.
-    pub build: String,
-    /// The snapshot's name, as `get_build` lists it.
+    pub build: BuildRef,
+    /// The snapshot's name, as `get_build` lists it, or its `id` from `get_build`.
+    #[serde(default)]
     pub name: String,
+    /// The snapshot's id, as `get_build` lists it: instead of `name` and `platform`.
+    pub id: Option<String>,
     /// The snapshot's platform. Optional when the name is on one platform only.
     #[serde(default)]
     pub platform: String,
@@ -197,7 +242,7 @@ pub struct ContactSheetArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
     /// The build number or id.
-    pub build: String,
+    pub build: BuildRef,
     /// Which snapshots, by state: comma-separated, from `changed`, `added`, `removed`, `unchanged`, `ignored`
     /// (default `changed,added`).
     pub states: Option<String>,
@@ -226,7 +271,7 @@ pub struct HistoryArgs {
 pub struct ReviewArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
-    pub build: String,
+    pub build: BuildRef,
     /// `approve` or `reject`.
     pub action: String,
     /// Snapshot names to review; all changed snapshots when left out.
@@ -237,7 +282,7 @@ pub struct ReviewArgs {
 pub struct ReviewPageArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
-    pub build: String,
+    pub build: BuildRef,
     pub name: String,
     #[serde(default)]
     pub platform: String,
@@ -309,7 +354,7 @@ pub struct UploadFile {
 pub struct UploadArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
-    pub build: String,
+    pub build: BuildRef,
     pub files: Vec<UploadFile>,
 }
 
@@ -317,7 +362,7 @@ pub struct UploadArgs {
 pub struct FinalizeArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
-    pub build: String,
+    pub build: BuildRef,
     /// The shard that finished, when the build has several.
     pub shard: Option<i32>,
     /// True when the build may have no snapshots on purpose. Otherwise a build that was sent none fails.
@@ -549,6 +594,16 @@ impl VisualCi {
         name: &str,
         platform: &str,
     ) -> Result<snapshots::Model, String> {
+        // An id from `get_build` names one snapshot of the build.
+        if let Ok(pid) = uuid::Uuid::parse_str(name) {
+            return snapshots::Entity::find()
+                .filter(snapshots::snapshots::Column::BuildId.eq(build.id))
+                .filter(snapshots::snapshots::Column::Pid.eq(pid))
+                .one(&self.ctx.db)
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("no snapshot {name} in build {}", build.number));
+        }
         let all = snapshots::Entity::find()
             .filter(snapshots::snapshots::Column::BuildId.eq(build.id))
             .filter(snapshots::snapshots::Column::Name.eq(name))
@@ -1161,7 +1216,11 @@ impl VisualCi {
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
-        let snapshot = match self.find_snapshot(&build, &args.name, &args.platform).await {
+        let key = args.id.as_deref().unwrap_or(&args.name);
+        if key.is_empty() {
+            return Ok(tool_error("pass the snapshot's name (or its id from get_build)"));
+        }
+        let snapshot = match self.find_snapshot(&build, key, &args.platform).await {
             Ok(s) => s,
             Err(e) => return Ok(tool_error(e)),
         };
