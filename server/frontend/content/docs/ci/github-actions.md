@@ -76,6 +76,71 @@ The checkout step above checks out that same commit, so the history the CLI send
 
 `fetch-depth: 0` gives the CLI the commit's history, which it sends so VisualCI can find the nearest approved ancestor.
 
+## Make the check required
+
+VisualCI's check stays pending until someone, or an agent, approves the build's changes. To stop pull requests
+merging before that:
+
+1. Let one pull request run VisualCI first, so GitHub has seen the check.
+2. In the repository, open **Settings → Rules → Rulesets** and choose **New ruleset → New branch ruleset**.
+3. Name it, set **Enforcement status** to **Active**, and under **Target branches** add the default branch.
+4. Tick **Require status checks to pass**, choose **Add checks**, and pick `VisualCI` (or `VisualCI: <name>` for
+   each named suite). Set its source to the VisualCI app, so a workflow can't post a check with the same name.
+5. Choose **Create**.
+
+The older **Settings → Branches → Branch protection rules** page works the same way: **Require status checks to pass
+before merging**, then search for the check by name.
+
+## Skipping the tests on some pull requests
+
+A required check that never arrives blocks the pull request forever. So don't use `paths:` on the workflow's
+trigger to skip VisualCI: when the workflow doesn't run, the check never appears. Run the workflow on every pull
+request, decide inside it whether the visual tests need to run, and when they don't, send an empty build that
+carries the baseline forward:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: dorny/paths-filter@v3
+        id: changes
+        with:
+          filters: |
+            visual:
+              - 'src/**'
+              - 'templates/**'
+      - name: Install VisualCI
+        run: |
+          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.3 VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Start a VisualCI build
+        # A skipped run sends nothing: --subset carries every snapshot forward.
+        run: echo "VISUALCI_BUILD_ID=$(visualci build create ${{ steps.changes.outputs.visual != 'true' && '--subset' || '' }})" >> "$GITHUB_ENV"
+      - if: steps.changes.outputs.visual == 'true'
+        run: npm test -- -u
+      - name: Send snapshots
+        if: always()
+        run: |
+          if [ "${{ steps.changes.outputs.visual }}" = true ]; then
+            visualci upload --from auto src tests
+            visualci build finalize
+          else
+            visualci build finalize --allow-empty
+          fi
+```
+
+When the tests are skipped, the build is created with `--subset`, so the snapshots it wasn't sent are carried
+forward instead of counted as removed, and it's finalized with `--allow-empty`, so a build with no snapshots passes.
+Its check passes as unchanged. A run that does test sends every snapshot, so one that disappears still shows as
+removed, and an upload that finds nothing still fails.
+
 ## Blacksmith, Depot and other runners
 
 Blacksmith, Depot and other GitHub Actions runner providers run the same workflow with a different `runs-on`. Nothing else changes.
@@ -142,4 +207,4 @@ jobs:
           visualci build finalize
 ```
 
-When the tests are skipped on purpose but the commit should still get a check, finalize with `--allow-empty`.
+When the tests are skipped on purpose but the commit should still get a check, create the build with `--subset` and finalize it with `--allow-empty` (see [Skipping the tests on some pull requests](#skipping-the-tests-on-some-pull-requests)).

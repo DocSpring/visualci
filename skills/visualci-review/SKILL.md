@@ -57,6 +57,35 @@ Every review is recorded on the build, with the user and the app that made it. A
 
 Pages that legitimately render two ways can be accepted as a variant with `review_page` and `variant`. A change that should never count again can be ignored with `review_page` and `ignore`.
 
+## Keeping approval with people
+
+Some teams want agents to read builds and fix code, but leave approving changes to a person. Take the two review
+tools away from the agent in its client:
+
+- **Claude Code:** deny them in `.claude/settings.json`, which the whole team shares through the repository:
+
+  ```json
+  {
+    "permissions": {
+      "deny": ["mcp__visualci__review", "mcp__visualci__review_page"]
+    }
+  }
+  ```
+
+  If you installed VisualCI's plugin instead of adding the server yourself, the names are
+  `mcp__plugin_visualci_visualci__review` and `mcp__plugin_visualci_visualci__review_page`.
+
+- **Codex:** list them in `disabled_tools` in `~/.codex/config.toml`:
+
+  ```toml
+  [mcp_servers.visualci]
+  url = "https://mcp.visualci.com/mcp"
+  disabled_tools = ["review", "review_page"]
+  ```
+
+These settings live on the agent's machine. To enforce it on VisualCI's side, give the agent its own VisualCI
+account with the Read role, which can see builds but can't approve them (see [Access](https://visualci.com/docs/reference/access.md)).
+
 ## Repositories without pull requests
 
 Where agents push straight to the default branch, there's no pull request for a pending check to hold up, so
