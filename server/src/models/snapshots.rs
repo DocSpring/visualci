@@ -508,6 +508,27 @@ impl Model {
     pub fn is_change(&self) -> bool {
         matches!(self.state.as_str(), "changed" | "added" | "removed")
     }
+
+    /// The snapshots a review's `only` picks in a build: `added` (new snapshots) or `changed` (changed ones, not
+    /// added or removed). The build's visualci.yml change is never picked: it's reviewed on its own.
+    ///
+    /// # Errors
+    /// When `only` is something else, when the build has no such snapshots, or on a database error.
+    pub async fn picked_by(db: &DatabaseConnection, build_id: i64, only: &str) -> ModelResult<Vec<i64>> {
+        if !matches!(only, "added" | "changed") {
+            return Err(ModelError::Message(format!("only must be added or changed, not {only:?}")));
+        }
+        let ids: Vec<i64> = Self::for_build(db, build_id)
+            .await?
+            .into_iter()
+            .filter(|s| s.state == only && !s.is_config_item())
+            .map(|s| s.id)
+            .collect();
+        if ids.is_empty() {
+            return Err(ModelError::Message(format!("this build has no {only} snapshots")));
+        }
+        Ok(ids)
+    }
 }
 
 /// Conditions on a baseline row `bl` for exact-match passes: the same suite as the snapshot's build ($5), a CI

@@ -89,6 +89,8 @@ export function BuildPage() {
   const canReviewBuild = build.review_state === 'pending' && q.data.can_review !== false
   const unchanged = byState.get('unchanged') ?? []
   const configItems = q.data.snapshots.filter(isConfigItem)
+  // Approving one kind of change at a time only helps when the build has more than one kind.
+  const kindsOfChange = (['changed', 'added', 'removed'] as const).filter((k) => byState.get(k)?.length).length
 
   return (
     <div className="page page-wide">
@@ -104,14 +106,14 @@ export function BuildPage() {
           <div className="build-actions">
             <Button
               variant="danger"
-              loading={review.isPending && review.variables?.action === 'reject' && !review.variables.snapshot_ids}
+              loading={review.isPending && review.variables?.action === 'reject' && !review.variables.snapshot_ids && !review.variables.only}
               onClick={() => review.mutate({ action: 'reject' })}
             >
               <XIcon size={15} weight="bold" /> Reject
             </Button>
             <Button
               variant="approve"
-              loading={review.isPending && review.variables?.action === 'approve' && !review.variables.snapshot_ids}
+              loading={review.isPending && review.variables?.action === 'approve' && !review.variables.snapshot_ids && !review.variables.only}
               onClick={() => review.mutate({ action: 'approve' })}
             >
               <CheckIcon size={15} weight="bold" /> Approve all
@@ -193,18 +195,30 @@ export function BuildPage() {
         if (!list?.length) return null
         return (
           <section key={g.state} id={`group-${g.state}`} className="snap-group">
-            <h2 className="group-title">
-              {g.title} <span className="muted mono">{list.length}</span>
-              {g.state === 'changed' && list.length > 1 && (
-                <span className="seg seg-sm group-order" role="radiogroup" aria-label="Order">
-                  {REVIEW_ORDERS.map((o) => (
-                    <button key={o} type="button" role="radio" aria-checked={order === o} className="seg-btn" onClick={() => setOrder(o)}>
-                      {o === 'change' ? 'Largest first' : 'Name'}
-                    </button>
-                  ))}
-                </span>
+            <div className="group-head">
+              <h2 className="group-title">
+                {g.title} <span className="muted mono">{list.length}</span>
+                {g.state === 'changed' && list.length > 1 && (
+                  <span className="seg seg-sm group-order" role="radiogroup" aria-label="Order">
+                    {REVIEW_ORDERS.map((o) => (
+                      <button key={o} type="button" role="radio" aria-checked={order === o} className="seg-btn" onClick={() => setOrder(o)}>
+                        {o === 'change' ? 'Largest first' : 'Name'}
+                      </button>
+                    ))}
+                  </span>
+                )}
+              </h2>
+              {canReviewBuild && kindsOfChange > 1 && (g.state === 'changed' || g.state === 'added') && list.some((s) => !s.review) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  loading={review.isPending && review.variables?.only === g.state}
+                  onClick={() => review.mutate({ action: 'approve', only: g.state as 'changed' | 'added' })}
+                >
+                  <CheckIcon size={14} weight="bold" /> Approve all {g.state}
+                </Button>
               )}
-            </h2>
+            </div>
             <ul className="snap-list">
               {list.map((s) => (
                 <SnapshotItem

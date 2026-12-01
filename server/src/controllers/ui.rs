@@ -932,6 +932,8 @@ async fn show_snapshot(
 struct ReviewParams {
     action: String,
     snapshot_ids: Option<Vec<Uuid>>,
+    /// `added` or `changed`: only the build's new, or only its changed, snapshots.
+    only: Option<String>,
 }
 
 #[debug_handler]
@@ -945,12 +947,14 @@ async fn review(
     need(role, Role::Member, "review builds")?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
     let build = build.wait_until_reviewable(&ctx.db, std::time::Duration::from_secs(60)).await.map_err(model_error)?;
-    let ids = match p.snapshot_ids {
-        Some(pids) => {
+    let ids = match (p.snapshot_ids, p.only.as_deref()) {
+        (Some(_), Some(_)) => return Err(Error::BadRequest("pass snapshot_ids or only, not both".into())),
+        (Some(pids), None) => {
             let all = snapshots::Model::for_build(&ctx.db, build.id).await?;
             Some(all.into_iter().filter(|s| pids.contains(&s.pid)).map(|s| s.id).collect())
         }
-        None => None,
+        (None, Some(only)) => Some(snapshots::Model::picked_by(&ctx.db, build.id, only).await.map_err(model_error)?),
+        (None, None) => None,
     };
     let build =
         build.review(&ctx.db, Some(user.id), &builds::Via::default(), &p.action, ids).await.map_err(model_error)?;

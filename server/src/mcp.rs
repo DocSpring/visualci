@@ -307,6 +307,8 @@ pub struct ReviewArgs {
     pub action: String,
     /// Snapshot names to review; all changed snapshots when left out.
     pub snapshots: Option<Vec<String>>,
+    /// Only the build's `added` (new) snapshots, or only its `changed` ones, in one call. Not with `snapshots`.
+    pub only: Option<String>,
     /// With `reject`: why, as a comment thread on each rejected snapshot (Markdown), so the next person or agent sees
     /// what's wrong. Approving a snapshot with an open thread is refused until the thread is resolved.
     pub comment: Option<String>,
@@ -1874,7 +1876,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Approve or reject a build's changes, or some snapshots' changes. Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to a minute.",
+        description = "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to a minute.",
         annotations(title = "Review build", read_only_hint = false, destructive_hint = true, open_world_hint = false)
     )]
     async fn review(
@@ -1894,8 +1896,9 @@ impl VisualCi {
             Ok(b) => b,
             Err(e) => return Ok(tool_error(e.to_string())),
         };
-        let ids = match &args.snapshots {
-            Some(names) => Some(
+        let ids = match (&args.snapshots, args.only.as_deref()) {
+            (Some(_), Some(_)) => return Ok(tool_error("pass `snapshots` or `only`, not both")),
+            (Some(names), None) => Some(
                 snapshots::Model::for_build(&self.ctx.db, build.id)
                     .await
                     .map_err(internal)?
@@ -1904,7 +1907,11 @@ impl VisualCi {
                     .map(|s| s.id)
                     .collect(),
             ),
-            None => None,
+            (None, Some(only)) => match snapshots::Model::picked_by(&self.ctx.db, build.id, only).await {
+                Ok(ids) => Some(ids),
+                Err(e) => return Ok(tool_error(e.to_string())),
+            },
+            (None, None) => None,
         };
         if args.comment.is_some() && args.action != "reject" {
             return Ok(tool_error("a comment goes with `reject`; to comment otherwise, use post_comment"));

@@ -268,7 +268,7 @@ function useBuildAction<V>(org: string, project: string, n: number, fn: (v: V) =
 }
 
 export function useReview(org: string, project: string, n: number) {
-  return useBuildAction(org, project, n, (v: { action: 'approve' | 'reject'; snapshot_ids?: string[] }) =>
+  return useBuildAction(org, project, n, (v: { action: 'approve' | 'reject'; snapshot_ids?: string[]; only?: 'added' | 'changed' }) =>
     post<BuildSummary>(`${buildPath(org, project, n)}/review`, v),
   )
 }

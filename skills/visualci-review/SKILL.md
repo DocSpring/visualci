@@ -121,7 +121,7 @@ failing in the repository instead of sending them.
 
 **Reviews**
 
-- `review`: approve or reject a build's changes, or some snapshots' changes.
+- `review`: approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only: "added"` or `"changed"`).
 - `review_page`: accept one page as a variant, or ignore one exact change in later builds too.
 
 **Running a comparison**

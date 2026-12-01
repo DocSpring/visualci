@@ -1,5 +1,5 @@
 //! Comment threads: an open thread blocks approving its snapshot until it's resolved (rejecting still works), and
-//! threads follow the branch to its newer builds.
+//! threads follow the branch to its newer builds. Also reviewing only a build's added, or only its changed, snapshots.
 //!
 //! These need the S3-compatible blob store (MinIO on the dev box). Where it can't be reached (CI has none), they print
 //! why and pass without running.
@@ -378,6 +378,41 @@ async fn a_build_that_runs_out_of_credits_while_processing_stops() {
         let render =
             visualci_server::models::renders::Model::find_by_id(w.db, snapshot.render_id.unwrap()).await.unwrap();
         assert_eq!(render.state, "failed", "its queued render isn't drawn");
+    })
+    .await;
+}
+
+/// `only` picks a build's added, or its changed, snapshots, and a review of them leaves the others waiting.
+#[tokio::test]
+#[serial]
+async fn a_review_can_take_only_the_added_or_only_the_changed_snapshots() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let a = w.build("A", "main", None, &[], &[("x", png(RED)), ("y", png(GREEN))]).await;
+        a.review(w.db, None, &builds::Via::default(), "approve", None).await.unwrap();
+        let b = w.build("B", "main", None, &["A"], &[("x", png(BLUE)), ("y", png(GREEN)), ("z", png(RED))]).await;
+        let name_of = |ids: Vec<i64>| async move {
+            let all = snapshots::Model::for_build(w.db, b.id).await.unwrap();
+            all.into_iter().filter(|s| ids.contains(&s.id)).map(|s| s.name).collect::<Vec<_>>()
+        };
+        let added = snapshots::Model::picked_by(w.db, b.id, "added").await.unwrap();
+        assert_eq!(name_of(added.clone()).await, vec!["z"]);
+        let changed = snapshots::Model::picked_by(w.db, b.id, "changed").await.unwrap();
+        assert_eq!(name_of(changed).await, vec!["x"]);
+        let e = snapshots::Model::picked_by(w.db, b.id, "removed").await.unwrap_err();
+        assert!(e.to_string().contains("added or changed"), "{e}");
+
+        b.clone().review(w.db, None, &builds::Via::default(), "approve", Some(added)).await.unwrap();
+        let review_of = |name: &'static str| async move {
+            let all = snapshots::Model::for_build(w.db, b.id).await.unwrap();
+            all.into_iter().find(|s| s.name == name).unwrap().review
+        };
+        assert_eq!(review_of("z").await.as_deref(), Some("approved"));
+        assert_eq!(review_of("x").await, None, "the changed snapshot still waits");
+
+        let c = w.build("C", "main", None, &["B"], &[("x", png(PURPLE)), ("y", png(GREEN))]).await;
+        let e = snapshots::Model::picked_by(w.db, c.id, "added").await.unwrap_err();
+        assert!(e.to_string().contains("no added snapshots"), "{e}");
     })
     .await;
 }

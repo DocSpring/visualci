@@ -2011,6 +2011,15 @@ a.stat-cell:hover {
   font-weight: 400;
 }
 
+/* A group's title, with its "Approve all added" or "Approve all changed" at the end. */
+.group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
 .snap-list {
   list-style: none;
   margin: 0;
