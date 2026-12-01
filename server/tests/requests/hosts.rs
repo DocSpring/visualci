@@ -83,3 +83,14 @@ async fn the_apps_home_page_sends_visitors_without_a_session_to_the_landing_page
     })
     .await;
 }
+
+#[tokio::test]
+#[serial]
+async fn the_app_serves_its_page_at_home_for_a_session() {
+    request::<App, _, _>(|request, _ctx| async move {
+        let home = request.get("/").add_header("host", APP).add_header("cookie", "vci_session=x").await;
+        assert_ne!(home.status_code(), 404);
+        assert!(home.maybe_header("location").is_none());
+    })
+    .await;
+}

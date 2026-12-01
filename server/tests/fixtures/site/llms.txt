@@ -1,3 +1,0 @@
-# VisualCI
-
-> Visual and snapshot testing for AI agents → docs below.

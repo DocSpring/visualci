@@ -54,10 +54,15 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
 
 ## Network
 
+- visualci.com: the Cloudflare Worker `visualci-site` (DocSpring Products account) with static assets, on the zone
+  route `visualci.com/*` (`server/frontend/site/wrangler.jsonc`). CI's site job deploys it on main, before the server,
+  with the repo secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` (1Password
+  `nathans-ai-agents/visualci-cloudflare-workers-ci-token`). A request with `Accept: text/markdown` for a docs page is
+  rewritten to its `.md` by a URL rewrite rule on the zone (talira-ai/infra).
 - Ingress: the `products-cluster` Cloudflare tunnel (DocSpring Products account) → Contour → web:5150, for
-  `visualci.com`, `app.visualci.com`, `api.visualci.com`, `mcp.visualci.com` and `www.visualci.com` (redirect to the
-  apex). The server routes by `Host` (`settings.hosts`, overridable with `SITE_URL`, `APP_URL`, `API_URL` and
-  `MCP_URL`); any other host, like the renderers' `web.visualci.svc`, gets every path.
+  `app.visualci.com`, `api.visualci.com` and `mcp.visualci.com`. The server routes by `Host` (`settings.hosts`,
+  overridable with `SITE_URL`, `APP_URL`, `API_URL` and `MCP_URL`); any other host, like the renderers'
+  `web.visualci.svc`, gets every path.
 - GitHub sign-in: the GitHub App's callback is `https://app.visualci.com/auth/github/callback`.
 - web egress: Postgres, R2 (HTTPS), api.github.com and github.com, api.anthropic.com, api.stripe.com.
 - worker egress: Postgres, R2, api.github.com, api.anthropic.com.

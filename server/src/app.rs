@@ -60,11 +60,9 @@ impl Hooks for App {
         let mcp = axum::Router::new()
             .nest_service("/mcp", crate::mcp::service(ctx))
             .layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::mcp::auth));
-        let docs_home = axum::Router::new().route("/docs/", axum::routing::get(controllers::docs::docs_home));
         let hosts = Settings::from_context(ctx)?.hosts.as_ref().and_then(crate::hosts::Hosts::new);
         Ok(router
             .merge(mcp)
-            .merge(docs_home)
             .layer(axum::middleware::from_fn(missing_files_are_not_found))
             .layer(axum::middleware::from_fn_with_state(hosts, crate::hosts::route_by_host)))
     }
@@ -82,8 +80,6 @@ impl Hooks for App {
             .add_route(controllers::ui::routes())
             .add_route(controllers::billing::routes())
             .add_route(controllers::status::routes())
-            .add_route(controllers::docs::routes())
-            .add_route(controllers::landing::routes())
     }
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
         queue.register(ProcessBuildWorker::build(ctx)).await?;

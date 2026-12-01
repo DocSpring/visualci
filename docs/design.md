@@ -254,11 +254,11 @@ review, and scoped agent tokens for MCP.
 - Workers: the Rust diff worker on products-1, and the renderer images (PDFBox/mutool, Chromium) on render-1 with
   gVisor.
 - Storage: R2 bucket `visualci` in the DocSpring Products account, presigned uploads straight from CI.
-- Ingress: the `products-cluster` tunnel (DocSpring Products account) → Contour → visualci. One server answers
-  for four hostnames and routes by `Host` (`server/src/hosts.rs`): `visualci.com` (landing page, docs, llms.txt,
-  install.sh, CLI downloads), `app.visualci.com` (the web app and sign-in; the session cookie is host-only there),
-  `api.visualci.com` (`/api/v1`, the CLI's default) and `mcp.visualci.com` (`/mcp`). Each serves only its own paths;
-  anything else is a 404.
+- Hosts: `visualci.com` (landing page, docs, llms.txt, install.sh) is a static site, a Cloudflare Worker with static
+  assets (`server/frontend/site`), deployed by CI. `app.visualci.com` (the web app and sign-in; the session cookie is
+  host-only there), `api.visualci.com` (`/api/v1`, the CLI's default) and `mcp.visualci.com` (`/mcp`) go through the
+  `products-cluster` tunnel (DocSpring Products account) → Contour → visualci, one server that routes by `Host`
+  (`server/src/hosts.rs`). Each host serves only its own paths; anything else is a 404.
 - Deploys: GitOps (ArgoCD) from the cluster's infra repo, images on ghcr.
 - Monitoring: health checks on the web and API, a worker heartbeat that checks work is being done (the oldest queued
   job's age, the last completed render), and alerts on queue depth. An agent listens for the alerts and fixes them.
