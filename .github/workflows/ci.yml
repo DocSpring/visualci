@@ -82,11 +82,12 @@ jobs:
         with:
           # The CLI sends parent commits, so the build finds its baseline.
           fetch-depth: 101
-      # MinIO needs a command, which a service container can't take.
+      # S3 storage for the seeded blobs: RustFS (Apache-2.0), since MinIO's images are no longer public. A step rather
+      # than a service, so the job doesn't wait on a health check the image doesn't define.
       - run: |
-          docker run -d --name minio -p 59000:9000 \
-            -e MINIO_ROOT_USER=visualci -e MINIO_ROOT_PASSWORD=visualci-dev-secret \
-            docspringcom/ci:minio-RELEASE.2025-09-07T16-13-09Z server /data
+          docker run -d --name s3 -p 59000:9000 \
+            -e RUSTFS_ACCESS_KEY=visualci -e RUSTFS_SECRET_KEY=visualci-dev-secret rustfs/rustfs:1.0.6
+          for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:59000/ && break; sleep 1; done
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked -p visualci_server -p visualci-cli
       - uses: pnpm/action-setup@v4
