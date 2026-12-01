@@ -44,6 +44,24 @@ export function AccountPage() {
       </div>
 
       <div className="tokens">
+        <section>
+          <div className="section-head">
+            <h2>Connect a coding agent</h2>
+          </div>
+          <p className="muted">
+            <span className="mono">{mcpUrl()}</span>{' '}
+            <Help>Add this URL to any MCP client. It opens VisualCI’s sign-in. Tokens are for CI and scripts.</Help>
+          </p>
+          <CodeBlock code={mcpSnippet(created ?? undefined)} />
+        </section>
+
+        <section>
+          <div className="section-head">
+            <h2>Connected apps</h2>
+          </div>
+          <ConnectedApps />
+        </section>
+
         <section className="panel">
           <h2>
             Create a personal access token{' '}
@@ -88,24 +106,6 @@ export function AccountPage() {
               </div>
             </div>
           )}
-        </section>
-
-        <section>
-          <div className="section-head">
-            <h2>Connect a coding agent</h2>
-          </div>
-          <p className="muted">
-            <span className="mono">{mcpUrl()}</span>{' '}
-            <Help>Add this URL to any MCP client. It opens VisualCI’s sign-in. Tokens are for CI and scripts.</Help>
-          </p>
-          <CodeBlock code={mcpSnippet(created ?? undefined)} />
-        </section>
-
-        <section>
-          <div className="section-head">
-            <h2>Connected apps</h2>
-          </div>
-          <ConnectedApps />
         </section>
 
         <section>
