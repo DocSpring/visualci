@@ -108,10 +108,12 @@ export function BuildPage() {
 
       {build.mode === 'local' && (
         <p className="notice" data-tone="accent">
-          A local run{build.environment_info?.machine ? ` on ${build.environment_info.machine}` : ''}. It has no GitHub
-          check. Approving a change makes it the baseline for <span className="mono">{build.branch}</span>: for
-          screenshots on {environmentLabel(build.environment)} only, and for documents and text everywhere, so CI
-          matches it when you push.
+          <span>
+            Local run on {localWhere(build)} ({environmentLabel(build.environment)}), branch{' '}
+            <span className="mono">{build.branch}</span>. Approving a screenshot sets the baseline for{' '}
+            {environmentLabel(build.environment)} runs on <span className="mono">{build.branch}</span>; approving a PDF or
+            text change sets it for <span className="mono">{build.branch}</span> everywhere, CI included.
+          </span>
         </p>
       )}
       {build.error && (
@@ -452,4 +454,11 @@ function environmentTitle(build: BuildDetail) {
   const info = build.environment_info ?? {}
   if (build.environment === 'ci') return info.job_url ? `CI job: ${info.job_url}` : 'CI'
   return [info.user, info.machine].filter(Boolean).join(' on ') || build.environment
+}
+
+/** "nathan@macbook", "macbook" or "a laptop", for a local build. */
+function localWhere(build: BuildDetail) {
+  const info = build.environment_info ?? {}
+  if (info.user && info.machine) return `${info.user}@${info.machine}`
+  return info.machine || info.user || 'a laptop'
 }

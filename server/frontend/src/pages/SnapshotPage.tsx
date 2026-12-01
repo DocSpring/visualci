@@ -286,8 +286,11 @@ export function SnapshotPage() {
       )}
       {build?.mode === 'local' && (
         <p className="notice review-notice" data-tone="accent">
-          A local run. Approving sets the baseline for <span className="mono">{build.branch}</span>
-          {snapshot.kind === 'image' ? ' in this environment only.' : ', for every environment.'}
+          <span>
+            Local run, branch <span className="mono">{build.branch}</span>. Approving sets the baseline for{' '}
+            {snapshot.kind === 'image' ? 'this environment\'s runs' : 'every run'} on{' '}
+            <span className="mono">{build.branch}</span>.
+          </span>
         </p>
       )}
 
