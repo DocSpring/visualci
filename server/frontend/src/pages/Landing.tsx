@@ -303,7 +303,7 @@ export function Landing() {
               </div>
               <div>
                 <dt>Matching</dt>
-                <dd>Exact by default for documents. Perceptual thresholds are there for browsers.</dd>
+                <dd>Exact by default for documents. A colour threshold is there for screenshots.</dd>
               </div>
             </dl>
           </div>
@@ -381,7 +381,7 @@ export function Landing() {
             <a href="#snapshots">Snapshot tests</a>
             <a href="#pages">Page diffs</a>
             <a href="#pricing">Pricing</a>
-            <a href="#self-host">Self-hosting</a>
+            <a href="/docs/self-hosting/">Self-hosting</a>
           </nav>
         </div>
       </footer>
