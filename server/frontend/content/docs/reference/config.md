@@ -44,17 +44,17 @@ The build's page shows the file it was sent, and `get_build` returns it as `conf
 | --- | --- |
 | `project` | `organization/project`. The token decides the project; the CLI warns when this names a different one. |
 | `ignore` | Values in text snapshots that change on every run. A list of rules; see below. When the file has `ignore`, the project's own rules aren't used. |
-| `threshold` | 0 compares exactly; above 0 it's a colour threshold. One number for every snapshot, or a map of snapshot globs to thresholds. When several globs match, the longest one wins. |
+| `threshold` | 0 compares exactly; above 0 it's a colour threshold. One number for every snapshot, or a map of snapshot globs to thresholds. When several globs match, the longest glob (by its length in characters) wins. |
 | `pdf.engine` | `pdfbox` or `mutool`. |
 | `pdf.dpi` | Render resolution, 36 to 600. |
-| `ci_mode` | `review`, `strict` or `wait`. See [GitLab CI](/docs/ci/gitlab/#reviewing-without-a-github-check). |
+| `ci_mode` | `review`, `wait` or `strict`. The file can only make the project's mode stricter (in that order); a looser value is ignored, with a warning on the build. See [GitLab CI](/docs/ci/gitlab/#reviewing-without-a-github-check). |
 | `uploads` | What a bare `visualci upload` sends: a list of `path` (relative to the file), with optional `from` (`jest`, `vitest`, `insta`, `syrupy`, `rspec` or `auto`), `prefix` and `format`. |
 
 Unknown fields are errors, so a misspelt field doesn't pass unnoticed.
 
 ## Ignore rules
 
-Each rule names the snapshots it applies to with `snapshots`, a glob over snapshot names. There are no global rules: a rule without `snapshots` is an error. Use `"**"` when a rule really is for every snapshot.
+Each rule names the snapshots it applies to with `snapshots`, a glob over snapshot names as VisualCI shows them. Those names leave out the directory you uploaded: `visualci upload api` (or `uploads: [{path: api}]`) sends `api/invoices/show.json` as `invoices/show`, so its rule is `snapshots: "invoices/**"`, not `"api/invoices/**"`. `visualci config check` warns about a rule that matches none of the files under `uploads`, and a build lists any rule that matched none of its snapshots. There are no global rules: a rule without `snapshots` is an error. Use `"**"` when a rule really is for every snapshot.
 
 - `*` matches within one segment of the name and `**` across segments: `api/*/log.json` matches `api/users/log.json`, and `api/**` matches everything under `api/`.
 - `json_paths` replace values in JSON snapshots: `$.generated_at`, `$.items[*].id`, `$..request_id` (that key at any depth), `$["odd key"]`.
@@ -63,6 +63,10 @@ Each rule names the snapshots it applies to with `snapshots`, a glob over snapsh
 Matching values become `[ignored]` on both sides before comparing. A new rule takes effect on the next build, without approving the baseline again.
 
 Rules can also be set next to the assertion, for one snapshot only. The [Ruby helpers](/docs/screenshots/#ruby-and-rspec) take `ignore:`, and an upload manifest entry takes `"ignore": {"json_paths": [...], "text_patterns": [...]}`.
+
+## Changes to the file are reviewed
+
+The file can change what counts as a change, so a pull request can't use it to let changes through unseen. When a build's ignore rules or thresholds could hide something its base build's would show (a new or wider rule, a higher threshold), the build gets a `visualci.yml` item next to its snapshots. It shows the rules and thresholds before and after, and it has to be approved like any other change. Removing rules or lowering a threshold needs no review.
 
 ## Checking the file
 

@@ -28,6 +28,8 @@ pub struct Build {
     pub review_state: String,
     pub conclusion: Option<String>,
     pub ci_mode: String,
+    #[serde(default)]
+    pub warnings: Vec<String>,
     pub passed: Option<bool>,
     pub stats: serde_json::Value,
     pub summary: Option<String>,

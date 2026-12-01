@@ -16,17 +16,24 @@ ALTER TABLE builds ADD COLUMN config JSONB;
 -- {json_paths: [...], text_patterns: [...]} set next to the assertion; they apply to this snapshot only.
 ALTER TABLE snapshots ADD COLUMN ignore_rules JSONB NOT NULL DEFAULT '{}';
 -- [{snapshots, json_paths, text_patterns}]
+-- Anything that isn't an array (missing, null, a string) counts as no rules.
 UPDATE projects SET ignore_rules = CASE
-  WHEN jsonb_array_length(COALESCE(ignore_rules->'json_paths', '[]')) = 0
-   AND jsonb_array_length(COALESCE(ignore_rules->'text_patterns', '[]')) = 0 THEN '[]'::jsonb
+  WHEN jsonb_typeof(ignore_rules) <> 'object' THEN '[]'::jsonb
+  WHEN (CASE WHEN jsonb_typeof(ignore_rules->'json_paths') = 'array'
+             THEN jsonb_array_length(ignore_rules->'json_paths') ELSE 0 END) = 0
+   AND (CASE WHEN jsonb_typeof(ignore_rules->'text_patterns') = 'array'
+             THEN jsonb_array_length(ignore_rules->'text_patterns') ELSE 0 END) = 0 THEN '[]'::jsonb
   ELSE jsonb_build_array(jsonb_build_object(
     'snapshots', '**',
-    'json_paths', COALESCE(ignore_rules->'json_paths', '[]'),
-    'text_patterns', COALESCE(ignore_rules->'text_patterns', '[]')))
+    'json_paths', CASE WHEN jsonb_typeof(ignore_rules->'json_paths') = 'array'
+                       THEN ignore_rules->'json_paths' ELSE '[]'::jsonb END,
+    'text_patterns', CASE WHEN jsonb_typeof(ignore_rules->'text_patterns') = 'array'
+                          THEN ignore_rules->'text_patterns' ELSE '[]'::jsonb END))
   END;
 ALTER TABLE projects ALTER COLUMN ignore_rules SET DEFAULT '[]';
 ";
 
+// Down merges every scoped rule back into one global set, so a rule scoped to `api/**` applies to every snapshot again.
 const DOWN: &str = r"
 UPDATE projects SET ignore_rules = jsonb_build_object(
   'json_paths', COALESCE((SELECT jsonb_agg(p) FROM jsonb_array_elements(ignore_rules) r,

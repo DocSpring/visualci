@@ -1,8 +1,13 @@
 //! The settings one build runs with: its `visualci.yml` where the file sets a field, the project's settings
 //! otherwise, and a snapshot's own overrides (from the test or the upload) on top.
+//!
+//! The file may change settings, but not quietly loosen review: its `ci_mode` can only tighten the project's, and a
+//! file that hides more than its base build's did (new or wider ignore rules, a higher threshold) makes the build
+//! show a "visualci.yml" change that has to be approved (see `hides_more_than`).
 
+use globset::GlobMatcher;
 use serde::Serialize;
-use visualci_core::config::{Config, ScopedIgnoreRule};
+use visualci_core::config::{self, Config, ScopedIgnoreRule, Threshold};
 use visualci_core::snapshot_text::{CompiledRules, IgnoreRules};
 
 use super::{builds, projects, snapshots};
@@ -11,6 +16,11 @@ pub struct BuildSettings<'a> {
     pub project: &'a projects::Model,
     /// The build's `visualci.yml`, when it was sent one.
     pub config: Option<Config>,
+    /// Where the ignore rules come from, and each with its glob compiled once.
+    source: Source,
+    rules: Vec<(Option<GlobMatcher>, ScopedIgnoreRule)>,
+    /// The file's thresholds by glob (one number is the glob `**`).
+    thresholds: Vec<(GlobMatcher, String, f64)>,
 }
 
 /// Where a setting or rule came from.
@@ -35,6 +45,12 @@ pub struct AppliedRule {
     pub text_patterns: Vec<String>,
 }
 
+const MODES: &[&str] = &["review", "wait", "strict"];
+
+fn strictness(mode: &str) -> usize {
+    MODES.iter().position(|m| *m == mode).unwrap_or(0)
+}
+
 impl<'a> BuildSettings<'a> {
     pub fn new(project: &'a projects::Model, build: &builds::Model) -> Self {
         // The config was validated when the build was created; one that no longer parses (a later, stricter version)
@@ -44,28 +60,38 @@ impl<'a> BuildSettings<'a> {
                 .inspect_err(|e| tracing::warn!(build = build.id, error = %e, "stored config no longer validates"))
                 .ok()
         });
-        Self { project, config }
+        let (source, scoped) = match config.as_ref().and_then(|c| c.ignore.clone()) {
+            Some(rules) => (Source::File, rules),
+            None => (Source::Project, project.ignore_rules()),
+        };
+        let rules = scoped.into_iter().map(|r| (config::glob(&r.snapshots).ok(), r)).collect();
+        let thresholds = match config.as_ref().and_then(|c| c.threshold.clone()) {
+            Some(Threshold::All(t)) => vec![("**".to_string(), t)],
+            Some(Threshold::ByGlob(map)) => map.into_iter().collect(),
+            None => vec![],
+        }
+        .into_iter()
+        .filter_map(|(g, t)| config::glob(&g).ok().map(|m| (m, g, t)))
+        .collect();
+        Self { project, config, source, rules, thresholds }
     }
 
     /// The scoped ignore rules in force: the file's when it has `ignore`, else the project's.
     pub fn scoped_rules(&self) -> (Source, Vec<ScopedIgnoreRule>) {
-        match self.config.as_ref().and_then(|c| c.ignore.clone()) {
-            Some(rules) => (Source::File, rules),
-            None => (Source::Project, self.project.ignore_rules()),
-        }
+        (self.source, self.rules.iter().map(|(_, r)| r.clone()).collect())
     }
 
     /// Every ignore rule that applies to a snapshot, with its source.
     pub fn applied_rules(&self, snapshot: &snapshots::Model) -> Vec<AppliedRule> {
-        let (source, rules) = self.scoped_rules();
-        let mut out: Vec<AppliedRule> = rules
-            .into_iter()
-            .filter(|r| r.applies_to(&snapshot.name))
-            .map(|r| AppliedRule {
-                source,
-                snapshots: Some(r.snapshots),
-                json_paths: r.json_paths,
-                text_patterns: r.text_patterns,
+        let mut out: Vec<AppliedRule> = self
+            .rules
+            .iter()
+            .filter(|(m, _)| m.as_ref().is_some_and(|m| m.is_match(&snapshot.name)))
+            .map(|(_, r)| AppliedRule {
+                source: self.source,
+                snapshots: Some(r.snapshots.clone()),
+                json_paths: r.json_paths.clone(),
+                text_patterns: r.text_patterns.clone(),
             })
             .collect();
         let own = snapshot.own_ignore_rules();
@@ -80,24 +106,31 @@ impl<'a> BuildSettings<'a> {
         out
     }
 
-    /// The ignore rules for a snapshot, merged and parsed. They're applied to both sides of the comparison, so a newly
-    /// ignored value stops showing as a change without approving the baseline again.
+    /// The ignore rules for a snapshot, parsed. They're applied to both sides of the comparison, so a newly ignored
+    /// value stops showing as a change without approving the baseline again. Each rule is parsed on its own, so a
+    /// rule that no longer parses is skipped (and logged) without dropping the others.
     pub fn compiled_rules(&self, snapshot: &snapshots::Model) -> CompiledRules {
-        let mut merged = IgnoreRules::default();
+        let mut out = CompiledRules::default();
         for r in self.applied_rules(snapshot) {
-            merged.json_paths.extend(r.json_paths);
-            merged.text_patterns.extend(r.text_patterns);
+            let rules = IgnoreRules { json_paths: r.json_paths, text_patterns: r.text_patterns };
+            match rules.compile() {
+                Ok(c) => out.extend(c),
+                Err(e) => {
+                    tracing::warn!(snapshot = snapshot.id, rule = ?r.snapshots, error = %e, "skipping an invalid ignore rule")
+                }
+            }
         }
-        merged.compile().unwrap_or_else(|e| {
-            tracing::warn!(snapshot = snapshot.id, error = %e, "invalid ignore rules");
-            CompiledRules::default()
-        })
+        out
+    }
+
+    /// The file's threshold for a snapshot name: the longest matching glob's.
+    fn file_threshold(&self, name: &str) -> Option<f64> {
+        self.thresholds.iter().filter(|(m, _, _)| m.is_match(name)).max_by_key(|(_, g, _)| g.len()).map(|(_, _, t)| *t)
     }
 
     /// Diff options for a snapshot: its own threshold, else the file's for its name, else the project's.
     pub fn diff_options(&self, snapshot: &snapshots::Model) -> visualci_core::diff::DiffOptions {
-        let threshold =
-            snapshot.threshold.or_else(|| self.config.as_ref().and_then(|c| c.threshold_for(&snapshot.name)));
+        let threshold = snapshot.threshold.or_else(|| self.file_threshold(&snapshot.name));
         self.project.diff_options(threshold, snapshot.ignore_anti_aliasing)
     }
 
@@ -113,9 +146,87 @@ impl<'a> BuildSettings<'a> {
         projects::renderer_key(&engine, dpi, renderer_version)
     }
 
-    /// The CI mode: the file's, else the project's.
+    /// The CI mode: the file's when it's stricter than the project's (review, then wait, then strict), else the
+    /// project's. The file can't loosen it.
     pub fn ci_mode(&self) -> &str {
-        self.config.as_ref().and_then(|c| c.ci_mode).map_or(self.project.ci_mode.as_str(), |m| m.as_str())
+        match self.config.as_ref().and_then(|c| c.ci_mode) {
+            Some(m) if strictness(m.as_str()) >= strictness(&self.project.ci_mode) => m.as_str(),
+            _ => self.project.ci_mode.as_str(),
+        }
+    }
+
+    /// Warnings about the file that don't stop the build.
+    pub fn config_warnings(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(m) = self.config.as_ref().and_then(|c| c.ci_mode)
+            && strictness(m.as_str()) < strictness(&self.project.ci_mode)
+        {
+            out.push(format!(
+                "visualci.yml sets ci_mode: {}, but the project's mode is {}. The file can only make the mode \
+                 stricter, so {} applies.",
+                m.as_str(),
+                self.project.ci_mode,
+                self.project.ci_mode
+            ));
+        }
+        out
+    }
+
+    /// The scoped ignore rules whose globs matched none of these snapshot names.
+    pub fn unmatched_rules<'n>(&self, names: impl IntoIterator<Item = &'n str> + Clone) -> Vec<&ScopedIgnoreRule> {
+        self.rules
+            .iter()
+            .filter(|(m, _)| !names.clone().into_iter().any(|n| m.as_ref().is_some_and(|m| m.is_match(n))))
+            .map(|(_, r)| r)
+            .collect()
+    }
+
+    /// The settings that decide what counts as a change, as JSON: the ignore rules and thresholds in force. Shown as
+    /// the "visualci.yml" item when they hide more than the base build's.
+    pub fn review_settings(&self) -> serde_json::Value {
+        let threshold: serde_json::Value = if self.thresholds.is_empty() {
+            serde_json::json!(self.project.threshold)
+        } else {
+            self.thresholds
+                .iter()
+                .map(|(_, g, t)| (g.clone(), serde_json::json!(t)))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        };
+        serde_json::json!({
+            "ignore": self.rules.iter().map(|(_, r)| r).collect::<Vec<_>>(),
+            "ignore_from": self.source,
+            "threshold": threshold,
+        })
+    }
+
+    /// Whether these settings could hide a change the base build's settings would show: an ignore rule (glob and path
+    /// or pattern) the base didn't have, or a higher threshold for some glob.
+    pub fn hides_more_than(&self, base: &BuildSettings<'_>) -> bool {
+        let pairs = |s: &BuildSettings<'_>| -> std::collections::HashSet<(String, String)> {
+            s.rules
+                .iter()
+                .flat_map(|(_, r)| {
+                    r.json_paths
+                        .iter()
+                        .map(|p| (r.snapshots.clone(), format!("json:{p}")))
+                        .chain(r.text_patterns.iter().map(|p| (r.snapshots.clone(), format!("text:{p}"))))
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        let base_pairs = pairs(base);
+        if pairs(self).iter().any(|p| !base_pairs.contains(p)) {
+            return true;
+        }
+        let base_threshold = |glob: &str| {
+            base.thresholds
+                .iter()
+                .find(|(_, g, _)| g == glob)
+                .or_else(|| base.thresholds.iter().find(|(_, g, _)| g == "**"))
+                .map_or(base.project.threshold, |(_, _, t)| *t)
+        };
+        self.thresholds.iter().any(|(_, g, t)| *t > base_threshold(g) + f64::EPSILON)
     }
 }
 

@@ -102,6 +102,11 @@ export function BuildPage() {
           <strong>Build error:</strong> {build.error}
         </p>
       )}
+      {build.warnings?.map((w) => (
+        <p className="notice" key={w}>
+          <strong>visualci.yml:</strong> {w}
+        </p>
+      ))}
       {build.summary && (
         <section className="ai-summary">
           <h2>Summary</h2>

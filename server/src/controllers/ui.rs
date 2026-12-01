@@ -328,6 +328,7 @@ async fn show_build(
     let settings = build.settings(&project);
     summary["ci_mode"] = serde_json::json!(settings.ci_mode());
     summary["config"] = serde_json::json!(build.config);
+    summary["warnings"] = build.warnings.clone();
     summary["error"] = serde_json::json!(build.error);
     format::json(serde_json::json!({ "build": summary, "snapshots": rows }))
 }

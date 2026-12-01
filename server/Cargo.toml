@@ -39,6 +39,7 @@ visualci-core = { workspace = true }
 image = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
+globset = { workspace = true }
 # Presigned S3 URLs for R2 and MinIO, without the AWS SDK (BSD-2-Clause).
 rusty-s3 = "0.12"
 url = "2"

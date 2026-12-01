@@ -178,6 +178,28 @@ impl ScopedIgnoreRule {
     }
 }
 
+/// Whether a relative path stays inside its root: not absolute, and no `..` that climbs above it.
+fn stays_inside(path: &str) -> bool {
+    let path = path.replace('\\', "/");
+    if path.starts_with('/') || path.as_bytes().get(1) == Some(&b':') {
+        return false;
+    }
+    let mut depth = 0i32;
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ => depth += 1,
+        }
+    }
+    true
+}
+
 /// Validate a list of scoped ignore rules.
 ///
 /// # Errors
@@ -261,6 +283,9 @@ impl Config {
             if u.path.trim().is_empty() {
                 return Err(format!("uploads[{i}]: path is required"));
             }
+            if !stays_inside(&u.path) {
+                return Err(format!("uploads[{i}]: path {:?} must be relative and stay inside the repository", u.path));
+            }
             if let Some(f) = &u.from
                 && f != "auto"
                 && crate::adapters::Framework::parse(f).is_none()
@@ -313,12 +338,12 @@ mod tests {
             "threshold": {"screenshots/**": 0.1, "pdfs/**": 0},
             "pdf": {"engine": "pdfbox", "dpi": 140},
             "ci_mode": "review",
-            "uploads": [{"path": "spec/artifacts"}, {"from": "auto", "path": "src"}]
+            "uploads": [{"path": "spec/artifacts"}, {"from": "auto", "path": "src"}, {"path": "./a/../b"}]
         }))
         .unwrap();
         assert_eq!(c.ci_mode, Some(CiMode::Review));
         assert_eq!(c.pdf.unwrap().engine, Some(PdfEngine::Pdfbox));
-        assert_eq!(c.uploads.len(), 2);
+        assert_eq!(c.uploads.len(), 3);
     }
 
     #[test]
@@ -343,6 +368,10 @@ mod tests {
             (json!({"uploads": [{"path": "x", "from": "nope"}]}), "framework"),
             (json!({"thresold": 0.1}), "unknown field"),
             (json!({"project": "just-one"}), "organization/project"),
+            (json!({"uploads": [{"path": "/etc"}]}), "inside the repository"),
+            (json!({"uploads": [{"path": "a/../../b"}]}), "inside the repository"),
+            (json!({"ignore": [{"snapshots": "a/**", "text_patterns": [""]}]}), "can't be empty"),
+            (json!({"ignore": [{"snapshots": "a/**", "json_paths": ["$.a"], "paths": ["$.b"]}]}), "unknown field"),
         ] {
             let e = Config::from_json(&value).unwrap_err();
             assert!(e.contains(needle), "{value}: {e}");

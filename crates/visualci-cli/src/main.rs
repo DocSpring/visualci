@@ -252,6 +252,7 @@ fn run() -> Result<()> {
                 Ok(config) => {
                     eprintln!("{} is valid", path.display());
                     println!("{}", serde_json::to_string_pretty(&config)?);
+                    warn_unmatched_rules(&config_file::Found { path, config });
                 }
                 Err(e) => {
                     eprintln!("visualci: {e:#}");
@@ -328,6 +329,9 @@ fn create_build(client: &Client, options: &BuildOptions) -> Result<client::Build
         params["config"] = serde_json::to_value(&found.config)?;
     }
     let build = client.create_build(&params)?;
+    for w in &build.warnings {
+        eprintln!("visualci: warning: {w}");
+    }
     if let Some(p) = found.as_ref().and_then(|f| f.config.project.as_deref())
         && p != build.project
     {
@@ -340,6 +344,10 @@ fn create_build(client: &Client, options: &BuildOptions) -> Result<client::Build
 fn configured_uploads(options: &SnapshotOptions) -> Result<Vec<Snapshot>> {
     let found = config_file::discover()?
         .context("pass files or directories to upload, or list them under `uploads` in visualci.yml")?;
+    uploads_of(&found, options)
+}
+
+fn uploads_of(found: &config_file::Found, options: &SnapshotOptions) -> Result<Vec<Snapshot>> {
     if found.config.uploads.is_empty() {
         bail!("{} has no `uploads`; pass files or directories to upload", found.path.display());
     }
@@ -355,6 +363,46 @@ fn configured_uploads(options: &SnapshotOptions) -> Result<Vec<Snapshot>> {
         out.extend(snapshots_for(&[path], &options).with_context(|| format!("uploads: {}", upload.path))?);
     }
     Ok(out)
+}
+
+/// Warn about ignore rules whose globs match none of the snapshots the file's `uploads` would send. Globs match the
+/// names VisualCI shows, which leave out the uploaded directory itself (`uploads: [{path: api}]` sends
+/// `invoices/show`, not `api/invoices/show`).
+fn warn_unmatched_rules(found: &config_file::Found) {
+    let Some(rules) = found.config.ignore.as_deref().filter(|r| !r.is_empty()) else { return };
+    if found.config.uploads.is_empty() {
+        eprintln!(
+            "note: ignore globs match snapshot names as VisualCI shows them; add `uploads` to check them against \
+             your files here"
+        );
+        return;
+    }
+    let options = SnapshotOptions {
+        prefix: String::new(),
+        platform: String::new(),
+        threshold: None,
+        engine: None,
+        format: None,
+        from: None,
+    };
+    let names: Vec<String> = match uploads_of(found, &options) {
+        Ok(snapshots) => snapshots.into_iter().map(|s| s.name).collect(),
+        Err(e) => {
+            eprintln!("note: couldn't list the files under `uploads` to check the ignore globs: {e:#}");
+            return;
+        }
+    };
+    for rule in rules {
+        if !names.iter().any(|n| rule.applies_to(n)) {
+            let example = names.first().map(|n| format!(" (for example {n:?})")).unwrap_or_default();
+            eprintln!(
+                "warning: the ignore rule for {:?} matches none of the {} snapshots under `uploads`{example}. Globs \
+                 match snapshot names as VisualCI shows them, without the uploaded directory itself.",
+                rule.snapshots,
+                names.len()
+            );
+        }
+    }
 }
 
 fn build_id(arg: Option<String>) -> Result<String> {
@@ -474,6 +522,9 @@ fn print_build(client: &Client, build: &client::Build) -> Result<()> {
     );
     if let Some(summary) = &build.summary {
         eprintln!("{summary}");
+    }
+    for w in &build.warnings {
+        eprintln!("warning: {w}");
     }
     if build.conclusion.as_deref() == Some("changes") || build.conclusion.as_deref() == Some("failed") {
         let list = client.snapshots(&build.id, "changes")?;

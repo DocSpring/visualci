@@ -862,6 +862,7 @@ impl VisualCi {
         }
         // The visualci.yml the build was sent (null without one), and the CI mode it ran under.
         out["config"] = json!(build.config);
+        out["warnings"] = build.warnings.clone();
         out["ci_mode"] = json!(build.settings(&project).ci_mode());
         out["snapshots"] = json!(items);
         Ok(CallToolResult::structured(out))

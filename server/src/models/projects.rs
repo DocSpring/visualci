@@ -68,7 +68,21 @@ impl Model {
     /// The project's default ignore rules for text snapshots, each scoped to a snapshot glob. A build's
     /// `visualci.yml` replaces them when it has `ignore`.
     pub fn ignore_rules(&self) -> Vec<ScopedIgnoreRule> {
-        serde_json::from_value(self.ignore_rules.clone()).unwrap_or_default()
+        // Rules are checked when they're saved; one that no longer reads is skipped on its own, not the whole list.
+        let items = match &self.ignore_rules {
+            serde_json::Value::Array(items) => items.clone(),
+            _ => return vec![],
+        };
+        items
+            .into_iter()
+            .filter_map(|v| {
+                serde_json::from_value::<ScopedIgnoreRule>(v.clone())
+                    .inspect_err(
+                        |e| tracing::warn!(project = self.id, rule = %v, error = %e, "skipping a stored ignore rule"),
+                    )
+                    .ok()
+            })
+            .collect()
     }
 
     /// Diff options for a snapshot, from its own overrides or the project's defaults.
