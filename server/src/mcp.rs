@@ -7,6 +7,7 @@
 //! every organization they belong to) or a project token (`vci_...`, that one project).
 
 pub mod admin;
+pub mod schema;
 
 use std::sync::Arc;
 
@@ -485,7 +486,9 @@ fn classify(filename: Option<&str>, bytes: &[u8]) -> Result<(&'static str, Strin
 
 impl VisualCi {
     pub fn new(ctx: AppContext) -> Self {
-        Self { ctx, tool_router: Self::tool_router() }
+        let mut tool_router = Self::tool_router();
+        schema::normalize_router(&mut tool_router);
+        Self { ctx, tool_router }
     }
 
     fn settings(&self) -> Result<Settings, ErrorData> {

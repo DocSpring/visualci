@@ -207,6 +207,14 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited() {
 
         let listed = rpc(&request, "/mcp/admin", &token, "tools/list", serde_json::json!({})).await;
         assert_eq!(listed.status_code(), 200, "{}", listed.text());
+        let body: serde_json::Value = listed.json();
+        for tool in body["result"]["tools"].as_array().unwrap() {
+            for key in ["inputSchema", "outputSchema"] {
+                if let Some(schema) = tool.get(key) {
+                    super::mcp::check_schema(&format!("admin {} {key}", tool["name"]), schema);
+                }
+            }
+        }
         let names = tool_names(&listed.json());
         for t in ["list_feedback", "find_org", "get_org", "set_plan", "get_build", "get_snapshot"] {
             assert!(names.contains(&t.to_string()), "{t} in {names:?}");

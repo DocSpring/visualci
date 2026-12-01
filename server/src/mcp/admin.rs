@@ -161,7 +161,9 @@ fn staff_user(rc: &RequestContext<RoleServer>) -> Option<users::Model> {
 #[tool_router]
 impl VisualCiAdmin {
     pub fn new(ctx: AppContext) -> Self {
-        Self { inner: VisualCi::new(ctx.clone()), ctx, tool_router: Self::tool_router() }
+        let mut tool_router = Self::tool_router();
+        super::schema::normalize_router(&mut tool_router);
+        Self { inner: VisualCi::new(ctx.clone()), ctx, tool_router }
     }
 
     #[tool(

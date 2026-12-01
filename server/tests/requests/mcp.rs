@@ -85,6 +85,23 @@ async fn rejects_requests_without_a_valid_token() {
 }
 
 /// What an agent sees first: every tool, its description and input schema, for each kind of token.
+/// What directories and strict clients need from a tool schema: no `$ref`, `$defs`, `oneOf` or `anyOf` anywhere, and
+/// a `type` on every property, nested ones too.
+pub fn check_schema(path: &str, schema: &serde_json::Value) {
+    for key in ["$ref", "$defs", "definitions", "oneOf", "anyOf"] {
+        assert!(schema.get(key).is_none(), "{path} has {key}: {schema}");
+    }
+    for (name, property) in schema["properties"].as_object().into_iter().flatten() {
+        assert!(property.is_object(), "{path}.{name} is {property}");
+        assert!(property.get("type").is_some(), "{path}.{name} has no type: {property}");
+        check_schema(&format!("{path}.{name}"), property);
+    }
+    if let Some(items) = schema.get("items") {
+        assert!(items.get("type").is_some(), "{path}[] has no type: {items}");
+        check_schema(&format!("{path}[]"), items);
+    }
+}
+
 #[tokio::test]
 #[serial]
 async fn lists_the_tools_each_kind_of_token_can_use() {
@@ -107,9 +124,7 @@ async fn lists_the_tools_each_kind_of_token_can_use() {
                 for key in ["inputSchema", "outputSchema"] {
                     let Some(schema) = tool.get(key) else { continue };
                     assert_eq!(schema["type"], "object", "{} {key}", tool["name"]);
-                    for (name, property) in schema["properties"].as_object().into_iter().flatten() {
-                        assert!(property.is_object(), "{} {key}.properties.{name} is {property}", tool["name"]);
-                    }
+                    check_schema(&format!("{} {key}", tool["name"]), schema);
                 }
             }
             super::json_snapshots::record("mcp", &format!("tools-list-{kind}-token"), &body["result"]);
