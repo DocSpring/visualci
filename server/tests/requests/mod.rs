@@ -9,3 +9,4 @@ mod mcp;
 mod oauth;
 mod prepare_data;
 mod render_metrics;
+mod staff;

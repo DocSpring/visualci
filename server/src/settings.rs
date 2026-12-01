@@ -21,6 +21,9 @@ pub struct Settings {
     pub github: Option<GithubSettings>,
     #[serde(default)]
     pub stripe: Option<StripeSettings>,
+    /// Transactional email through Postmark. Without it nothing is sent.
+    #[serde(default)]
+    pub email: Option<EmailSettings>,
     /// Lets `/auth/dev-login` sign anyone in. Development and tests only.
     #[serde(default)]
     pub dev_login: bool,
@@ -61,6 +64,17 @@ pub struct GithubSettings {
     pub client_secret: String,
     #[serde(default)]
     pub webhook_secret: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct EmailSettings {
+    pub postmark_server_token: String,
+    /// `VisualCI <notifications@visualci.com>`
+    pub from: String,
+    /// Where replies go: `support@visualci.com`.
+    pub reply_to: String,
+    /// Where the team's notifications (new feedback) go: `support@visualci.com`, which lands in DocSpring's Intercom.
+    pub team: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]

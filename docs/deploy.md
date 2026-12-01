@@ -46,6 +46,7 @@ web and worker tolerate `talira.ai/products=true:NoSchedule` and select `talira.
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | an R2 token scoped to that bucket |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | the VisualCI GitHub App (optional: without them there's no GitHub sign-in or checks) |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | optional: payments. The webhook endpoint is `https://api.visualci.com/webhooks/stripe` with `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed` |
+| `VISUALCI_POSTMARK_SERVER_TOKEN` | optional: transactional email through the "VisualCI" Postmark server (1Password `talira-cluster/visualci-postmark`), from notifications@visualci.com. Each new piece of feedback is emailed to support@visualci.com, which forwards to DocSpring's Intercom; `cargo loco task feedback:notify` sends any left behind |
 
 `RENDERER_VERSION` is baked into both images from `docker/renderer.version`; don't set it.
 
@@ -70,7 +71,7 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
 ## Monitoring
 
 - Gatus on `https://api.visualci.com/status`: `[STATUS] == 200`, `[BODY].oldest_render_seconds < 900`,
-  `[BODY].oldest_processing_seconds < 1800`. A stuck renderer shows as an old queued render; a stuck worker as a build
+  `[BODY].oldest_processing_seconds < 1800`, `[BODY].oldest_unnotified_feedback_seconds < 3600` (feedback not yet emailed to support; 0 without email). A stuck renderer shows as an old queued render; a stuck worker as a build
   stuck processing. Alerts go where the cluster's go, with an agent listening.
 - The CNPG backup heartbeat, as Talira's.
 - Renderer liveness restarts a renderer that stopped polling.

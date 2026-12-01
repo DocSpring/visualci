@@ -43,6 +43,30 @@ export type OrgSummary = { slug: string; name: string; role: Role; usage: Usage 
 export type Me = {
   user: { name: string; email: string; github_login: string | null; avatar_url: string | null }
   organizations: OrgSummary[]
+  /** A member of a Staff-plan organization: can read customers' feedback. */
+  staff?: boolean
+}
+
+/** One piece of feedback an agent sent about VisualCI (support_send or the API), for staff. */
+export type StaffFeedback = {
+  id: number
+  title: string
+  kind: string
+  description: string
+  impact: string | null
+  task: string | null
+  tool: string | null
+  error: string | null
+  suggestion: string | null
+  session: string | null
+  channel: string
+  client: string | null
+  request_ids: string[] | null
+  agent: unknown
+  user: { email: string; name: string | null } | null
+  project: string | null
+  created_at: string
+  notified_at: string | null
 }
 
 export type BuildState = 'receiving' | 'processing' | 'completed' | 'failed'

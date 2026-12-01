@@ -1517,6 +1517,9 @@ impl VisualCi {
         };
         match feedback::record(&self.ctx.db, sender, report).await {
             Ok((row, duplicate)) => {
+                if !duplicate {
+                    crate::workers::notify_feedback::notify_later(&self.ctx, row.id).await.map_err(internal)?;
+                }
                 let out = feedback::result(&row, duplicate);
                 Ok(CallToolResult::structured(out))
             }

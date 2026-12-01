@@ -60,10 +60,63 @@ async fn me(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Re
         let usage = org.usage(&ctx.db).await?;
         orgs.push(OrgSummary { slug: org.slug, name: org.name, role, usage });
     }
+    let staff = user.is_staff(&ctx.db).await?;
     format::json(serde_json::json!({
         "user": { "name": user.name, "email": user.email, "github_login": user.github_login, "avatar_url": user.avatar_url },
         "organizations": orgs,
+        "staff": staff,
     }))
+}
+
+/// Staff only: customers' feedback, newest first (`?before=<id>` for the next page), with who sent it.
+#[debug_handler]
+async fn staff_feedback(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Query(q): Query<StaffFeedbackQuery>,
+) -> Result<Response> {
+    if !user.is_staff(&ctx.db).await? {
+        return not_found();
+    }
+    let rows = ctx
+        .db
+        .query_all_raw(sea_orm::Statement::from_sql_and_values(
+            sea_orm::DbBackend::Postgres,
+            "SELECT f.id, f.pid::TEXT AS pid, f.title, f.kind, f.description, f.impact, f.task, f.tool, f.error, \
+               f.suggestion, f.session, f.channel, f.client, f.request_ids, f.agent, f.created_at, f.notified_at, \
+               u.email AS user_email, u.name AS user_name, \
+               CASE WHEN p.id IS NULL THEN NULL ELSE o.slug || '/' || p.slug END AS project \
+             FROM feedback f LEFT JOIN users u ON u.id = f.user_id \
+               LEFT JOIN projects p ON p.id = f.project_id LEFT JOIN organizations o ON o.id = p.organization_id \
+             WHERE ($1::BIGINT IS NULL OR f.id < $1) ORDER BY f.id DESC LIMIT 100",
+            [q.before.into()],
+        ))
+        .await?;
+    let items: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|r| {
+            let text = |k: &str| r.try_get::<Option<String>>("", k).ok().flatten();
+            let json = |k: &str| r.try_get::<Option<serde_json::Value>>("", k).ok().flatten();
+            let time = |k: &str| {
+                r.try_get::<Option<chrono::DateTime<chrono::FixedOffset>>>("", k).ok().flatten().map(|t| t.to_rfc3339())
+            };
+            serde_json::json!({
+                "id": r.try_get::<i64>("", "id").unwrap_or_default(),
+                "pid": text("pid"), "title": text("title"), "kind": text("kind"), "description": text("description"),
+                "impact": text("impact"), "task": text("task"), "tool": text("tool"), "error": text("error"),
+                "suggestion": text("suggestion"), "session": text("session"), "channel": text("channel"),
+                "client": text("client"), "request_ids": json("request_ids"), "agent": json("agent"),
+                "user": text("user_email").map(|e| serde_json::json!({ "email": e, "name": text("user_name") })),
+                "project": text("project"), "created_at": time("created_at"), "notified_at": time("notified_at"),
+            })
+        })
+        .collect();
+    format::json(serde_json::json!({ "feedback": items }))
+}
+
+#[derive(Deserialize)]
+struct StaffFeedbackQuery {
+    before: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -512,6 +565,7 @@ pub fn routes() -> Routes {
     Routes::new()
         .prefix("/api/ui")
         .add("/me", get(me))
+        .add("/staff/feedback", get(staff_feedback))
         .add("/me/tokens", get(list_user_tokens))
         .add("/me/tokens", post(create_user_token))
         .add("/me/tokens/{id}", delete(delete_user_token))

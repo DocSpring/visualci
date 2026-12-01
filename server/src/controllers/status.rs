@@ -6,6 +6,7 @@ use sea_orm::{DbBackend, Statement};
 
 #[debug_handler]
 async fn status(State(ctx): State<AppContext>) -> Result<Response> {
+    let email = crate::settings::Settings::from_context(&ctx)?.email.is_some();
     let row = ctx
         .db
         .query_one_raw(Statement::from_string(
@@ -15,7 +16,8 @@ async fn status(State(ctx): State<AppContext>) -> Result<Response> {
                COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(created_at)) FROM renders WHERE state IN ('queued', 'rendering')), 0)::BIGINT AS oldest_render_seconds, \
                (SELECT COUNT(*) FROM builds WHERE state = 'processing')::BIGINT AS builds_processing, \
                COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(finalized_at)) FROM builds WHERE state = 'processing'), 0)::BIGINT AS oldest_processing_seconds, \
-               COALESCE((SELECT EXTRACT(EPOCH FROM now() - MAX(updated_at)) FROM renders WHERE state = 'done'), -1)::BIGINT AS last_render_seconds_ago"
+               COALESCE((SELECT EXTRACT(EPOCH FROM now() - MAX(updated_at)) FROM renders WHERE state = 'done'), -1)::BIGINT AS last_render_seconds_ago, \
+               COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(created_at)) FROM feedback WHERE notified_at IS NULL), 0)::BIGINT AS oldest_unnotified_feedback_seconds"
                 .to_string(),
         ))
         .await?
@@ -28,6 +30,8 @@ async fn status(State(ctx): State<AppContext>) -> Result<Response> {
         "builds_processing": get("builds_processing")?,
         "oldest_processing_seconds": get("oldest_processing_seconds")?,
         "last_render_seconds_ago": get("last_render_seconds_ago")?,
+        // Feedback the team hasn't been emailed about yet; 0 when email isn't set up, since then nothing is sent.
+        "oldest_unnotified_feedback_seconds": if email { get("oldest_unnotified_feedback_seconds")? } else { 0 },
     }))
 }
 

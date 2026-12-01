@@ -87,12 +87,14 @@ impl Hooks for App {
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
         queue.register(ProcessBuildWorker::build(ctx)).await?;
         queue.register(GithubCheckWorker::build(ctx)).await?;
+        queue.register(crate::workers::notify_feedback::NotifyFeedbackWorker::build(ctx)).await?;
         Ok(())
     }
 
     #[allow(unused_variables)]
     fn register_tasks(tasks: &mut Tasks) {
         // tasks-inject (do not remove)
+        tasks.register(tasks::feedback_notify::FeedbackNotify);
         tasks.register(tasks::org_add_member::OrgAddMember);
         tasks.register(tasks::org_set_plan::OrgSetPlan);
         tasks.register(tasks::project_create::ProjectCreate);

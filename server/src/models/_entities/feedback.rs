@@ -46,6 +46,7 @@ pub struct Model {
     pub channel: String,
     #[sea_orm(column_type = "Text", nullable)]
     pub client: Option<String>,
+    pub notified_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

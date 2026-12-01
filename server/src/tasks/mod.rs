@@ -1,3 +1,4 @@
+pub mod feedback_notify;
 pub mod org_add_member;
 pub mod org_set_plan;
 pub mod project_create;

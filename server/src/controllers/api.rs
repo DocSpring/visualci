@@ -339,7 +339,12 @@ async fn support_feedback(
         .map(|s| s.chars().take(200).collect());
     let sender = feedback::Sender { user_id, project_id, account, channel: "api", client };
     match feedback::record(&ctx.db, sender, report).await {
-        Ok((row, duplicate)) => format::json(feedback::result(&row, duplicate)),
+        Ok((row, duplicate)) => {
+            if !duplicate {
+                crate::workers::notify_feedback::notify_later(&ctx, row.id).await?;
+            }
+            format::json(feedback::result(&row, duplicate))
+        }
         Err(feedback::FeedbackError::Invalid(m)) => bad_request(m),
         Err(feedback::FeedbackError::RateLimited(m)) => {
             Ok((axum::http::StatusCode::TOO_MANY_REQUESTS, Json(serde_json::json!({ "error": m }))).into_response())

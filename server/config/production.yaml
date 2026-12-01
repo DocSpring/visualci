@@ -150,6 +150,13 @@ settings:
     webhook_secret: <%= get_env(name="GITHUB_WEBHOOK_SECRET") %>
 <% endif %>
 <% endif %>
+<% if get_env(name="VISUALCI_POSTMARK_SERVER_TOKEN", default="") != "" %>
+  email:
+    postmark_server_token: <%= get_env(name="VISUALCI_POSTMARK_SERVER_TOKEN") %>
+    from: "VisualCI <notifications@visualci.com>"
+    reply_to: support@visualci.com
+    team: support@visualci.com
+<% endif %>
 <% if get_env(name="STRIPE_SECRET_KEY", default="") != "" %>
   stripe:
     secret_key: <%= get_env(name="STRIPE_SECRET_KEY") %>

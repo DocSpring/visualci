@@ -4,6 +4,7 @@ pub mod blobstore;
 pub mod controllers;
 pub mod data;
 pub mod dtos;
+pub mod email;
 pub mod github;
 pub mod hosts;
 pub mod initializers;

@@ -11,6 +11,7 @@ import type {
   ProjectSettings,
   Providers,
   SnapshotData,
+  StaffFeedback,
 } from './types'
 
 const enc = encodeURIComponent
@@ -30,6 +31,13 @@ export const keys = {
 }
 
 /** The signed-in user, or null when signed out (401). */
+export function useStaffFeedback() {
+  return useQuery({
+    queryKey: ['staff', 'feedback'],
+    queryFn: () => get<{ feedback: StaffFeedback[] }>('/api/ui/staff/feedback'),
+  })
+}
+
 export function useMe() {
   return useQuery({
     queryKey: keys.me,

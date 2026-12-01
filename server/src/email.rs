@@ -1,0 +1,41 @@
+//! Transactional email through Postmark (`settings.email`). Without settings, nothing is sent.
+
+use loco_rs::prelude::*;
+use serde_json::json;
+
+use crate::settings::EmailSettings;
+
+/// One plain-text email.
+pub struct Message<'a> {
+    pub to: &'a str,
+    pub subject: &'a str,
+    pub text: &'a str,
+}
+
+/// Send `m` through Postmark's API.
+///
+/// # Errors
+/// When Postmark can't be reached or refuses the message.
+pub async fn send(settings: &EmailSettings, m: &Message<'_>) -> Result<()> {
+    let response = reqwest::Client::new()
+        .post("https://api.postmarkapp.com/email")
+        .header("X-Postmark-Server-Token", &settings.postmark_server_token)
+        .header("Accept", "application/json")
+        .json(&json!({
+            "From": settings.from,
+            "To": m.to,
+            "ReplyTo": settings.reply_to,
+            "Subject": m.subject,
+            "TextBody": m.text,
+            "MessageStream": "outbound",
+        }))
+        .send()
+        .await
+        .map_err(|e| Error::string(&format!("Postmark: {e}")))?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let body: serde_json::Value = response.json().await.unwrap_or_default();
+        return Err(Error::string(&format!("Postmark: HTTP {status}: {}", body["Message"])));
+    }
+    Ok(())
+}

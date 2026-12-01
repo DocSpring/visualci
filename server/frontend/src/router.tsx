@@ -8,6 +8,7 @@ import { ProjectPage, type ProjectTab } from './pages/ProjectPage'
 import { BuildPage } from './pages/BuildPage'
 import { SnapshotPage } from './pages/SnapshotPage'
 import { AccountPage } from './pages/AccountPage'
+import { StaffFeedbackPage } from './pages/StaffFeedbackPage'
 import { AuthorizePage } from './pages/AuthorizePage'
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -26,6 +27,9 @@ const appRoute = createRoute({ getParentRoute: () => rootRoute, id: '_app', comp
 
 // `account` is a reserved organization slug, so this static route never hides an organization.
 const accountRoute = createRoute({ getParentRoute: () => appRoute, path: 'account', component: AccountPage })
+
+// `staff` is reserved too. The API answers 404 to anyone who isn't staff.
+const staffFeedbackRoute = createRoute({ getParentRoute: () => appRoute, path: 'staff/feedback', component: StaffFeedbackPage })
 
 const orgRoute = createRoute({ getParentRoute: () => appRoute, path: '$org', component: OrgPage })
 
@@ -62,7 +66,7 @@ const snapshotRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   authorizeRoute,
-  appRoute.addChildren([accountRoute, orgRoute, billingRoute, projectRoute, buildRoute, snapshotRoute]),
+  appRoute.addChildren([accountRoute, staffFeedbackRoute, orgRoute, billingRoute, projectRoute, buildRoute, snapshotRoute]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {
