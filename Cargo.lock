@@ -2743,7 +2743,8 @@ dependencies = [
 [[package]]
 name = "oauth-provider"
 version = "0.1.0"
-source = "git+https://github.com/DocSpring/oauth-provider-rs?rev=a31cb00e86735e0986206b3940fa1fb008bcbae3#a31cb00e86735e0986206b3940fa1fb008bcbae3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a172b2392bc7fd1f0aae3d5cfc289daecda5370967674a7e42dee333070b6f0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2764,7 +2765,8 @@ dependencies = [
 [[package]]
 name = "oauth-provider-axum"
 version = "0.1.0"
-source = "git+https://github.com/DocSpring/oauth-provider-rs?rev=a31cb00e86735e0986206b3940fa1fb008bcbae3#a31cb00e86735e0986206b3940fa1fb008bcbae3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b500b774832f918e0ff14d098d89cf7fc20101df9a44bc3647845e53535bae10"
 dependencies = [
  "async-trait",
  "axum",
@@ -2776,7 +2778,8 @@ dependencies = [
 [[package]]
 name = "oauth-provider-mcp"
 version = "0.1.0"
-source = "git+https://github.com/DocSpring/oauth-provider-rs?rev=a31cb00e86735e0986206b3940fa1fb008bcbae3#a31cb00e86735e0986206b3940fa1fb008bcbae3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a298625130b346daa27cacb8f66d4731bfa47af38783563387f1a425de554c0"
 dependencies = [
  "async-trait",
  "oauth-provider",
@@ -2789,7 +2792,8 @@ dependencies = [
 [[package]]
 name = "oauth-provider-postgres"
 version = "0.1.0"
-source = "git+https://github.com/DocSpring/oauth-provider-rs?rev=a31cb00e86735e0986206b3940fa1fb008bcbae3#a31cb00e86735e0986206b3940fa1fb008bcbae3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02e0f3f3a3e7270a4f385343363f20d46f0ca18c76b186007a55bf4d69c3ba89"
 dependencies = [
  "async-trait",
  "chrono",
