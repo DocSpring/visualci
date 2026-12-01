@@ -16,6 +16,8 @@ Sign in at [app.visualci.com](https://app.visualci.com) with GitHub, create an o
 
 A coding agent can do this step for you over MCP, with `create_organization`, `create_project` and `create_project_token`. See [Coding agents](https://visualci.com/docs/agents.md).
 
+A new account already has its own organization and a project called `default`, with no builds. Use it for the first suite: rename it to the repository's name with `update_project` (`slug` and `name`) rather than creating a second project beside it.
+
 To get a GitHub check on pull requests, install the VisualCI GitHub App on the repository, then link the project to it on the project's **Settings** tab. Your teammates then get access from their permission on the repository when they sign in with GitHub. See [Members and access](https://visualci.com/docs/reference/access.md).
 
 ## 2. Install the CLI
