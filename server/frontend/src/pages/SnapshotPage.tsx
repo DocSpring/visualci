@@ -14,7 +14,7 @@ import type { AppliedIgnoreRule, BuildDetail, MovedLine, PageRow, SnapshotData, 
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
-import { Button, Kbd, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
+import { Button, Help, Kbd, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
 import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
 import { reviewable } from './BuildPage'
@@ -629,8 +629,11 @@ function PageImages({
   if (p.expired) {
     return (
       <div className="frames frames-one">
-        <Frame label={p.op === 'unchanged' ? 'Unchanged' : 'Images deleted'}>
-          <Missing text="Images are kept for 90 days, apart from current baselines. This page's images have been deleted." />
+        <Frame label={p.op === 'unchanged' ? 'Unchanged' : 'Changed'}>
+          <div className="missing">
+            Images deleted{' '}
+            <Help label="Why were these deleted?">Images are kept for 90 days, apart from current baselines.</Help>
+          </div>
         </Frame>
       </div>
     )

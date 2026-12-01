@@ -17,5 +17,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   before writing markup or CSS.
 - Every background process (workers, renderers, scheduled jobs) ships with a health check or heartbeat that checks
   the work is done, not just that the process is up, in the same change.
+- Production reads its secrets from 1Password through the cluster's ExternalSecrets (talira-ai/infra,
+  k3s/resources/visualci/secrets.yaml). Before moving, renaming or deleting one of those items, or changing a field
+  name, tell the `talira infra@agents-talira` session so the ExternalSecret changes first: a missing item fails
+  every deploy until it does (1 Dec 2026, a vault move held back three releases).
 - Renderers handle untrusted input: they run only on the render node, under gVisor, with no network and no
   service-account token.
