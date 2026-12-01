@@ -357,7 +357,26 @@ impl Model {
         options: visualci_core::diff::DiffOptions,
     ) -> Result<(&'static str, Option<i64>, Option<String>)> {
         if self.kind == "text" {
-            return Ok((if base.text == head.text { "unchanged" } else { "changed" }, None, None));
+            if base.text == head.text {
+                return Ok(("unchanged", None, None));
+            }
+            // Exactly this text was approved for this snapshot elsewhere in the project (a squash-merged pull
+            // request's branch): it passes, as an image would.
+            let approved = db
+                .query_one_raw(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "SELECT 1 AS found FROM baselines bl JOIN snapshots s ON s.id = bl.snapshot_id \
+                     WHERE bl.project_id = $1 AND bl.name = $2 AND bl.platform = $3 AND s.source_fingerprint = $4 \
+                     LIMIT 1",
+                    [
+                        project.id.into(),
+                        self.name.clone().into(),
+                        self.platform.clone().into(),
+                        self.source_fingerprint.clone().into(),
+                    ],
+                ))
+                .await?;
+            return Ok((if approved.is_some() { "variant" } else { "changed" }, None, None));
         }
         if base.image == head.image
             || (!head.image_fingerprint.is_empty() && base.image_fingerprint == head.image_fingerprint)
