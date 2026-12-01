@@ -17,6 +17,10 @@ require_relative 'visualci/version'
 module VisualCI
   class Error < StandardError; end
 
+  # Raised at the end of a test (or at the first change with VISUALCI_FAIL_FAST) in a local run, listing every
+  # snapshot the test changed.
+  class Changed < StandardError; end
+
   Snapshot = Struct.new(:name, :path, :platform, :threshold, :engine, :format, :ignore, keyword_init: true)
   FORMATS = %w[text json html].freeze
 
@@ -68,22 +72,60 @@ module VisualCI
       true
     end
 
-    # Upload the queued snapshots and finalize this shard. Returns the build id, or nil when nothing was queued.
+    # Upload the queued snapshots and finalize this shard. Returns the build id, or nil when nothing was sent.
     def flush
-      snapshots = mutex.synchronize { queue.dup.tap { queue.clear } }
-      return nil if snapshots.empty?
+      upload_queued
+      return nil unless @uploaded
 
       build = build_id
-      manifest = Tempfile.new(['visualci-manifest', '.json'])
-      manifest.write(JSON.generate(snapshots.map { |s| s.to_h.compact }))
-      manifest.close
-      run!(cli, 'upload', '--manifest', manifest.path, '--build', build)
       finalize_args = [cli, 'build', 'finalize', '--build', build]
       finalize_args += ['--shard', shard_index.to_s] if shard_index
       run!(*finalize_args)
       build
-    ensure
-      manifest&.unlink
+    end
+
+    # A local run (no VISUALCI_BUILD_ID from CI): each test's snapshots are compared as it ends.
+    def local?
+      ENV['VISUALCI_BUILD_ID'].to_s.empty?
+    end
+
+    # Upload the snapshots queued so far, compare them now, and return a line for each one that changed or is new
+    # ("invoice_typical (local-mac) changed: https://…"). Empty when nothing changed, nothing was queued, or this
+    # isn't a local run.
+    def check_queued
+      return [] unless enabled? && local?
+
+      sent = upload_queued
+      return [] if sent.empty?
+
+      sent.group_by(&:platform).flat_map do |platform, list|
+        cmd = [cli, 'compare', '--wait', '--build', build_id, '--platform', platform.to_s, *list.map(&:name)]
+        out, err, status = Open3.capture3(*cmd)
+        warn(err) unless err.strip.empty?
+        case status.exitstatus
+        when 0 then []
+        when 1 then out.lines.map(&:strip).reject(&:empty?)
+        when 3
+          warn('visualci: some snapshots were still rendering; the build will compare them when it finishes')
+          []
+        else raise Error, "visualci compare failed: #{err.strip}"
+        end
+      end
+    end
+
+    # Raise VisualCI::Changed listing every changed snapshot (for an RSpec `after` hook).
+    def check_queued!
+      failures = check_queued
+      return if failures.empty?
+
+      count = failures.size == 1 ? '1 snapshot' : "#{failures.size} snapshots"
+      raise Changed, "VisualCI: #{count} changed in this test. Approve on VisualCI if the change is right:\n" \
+                     "#{failures.map { |f| "  #{f}" }.join("\n")}"
+    end
+
+    # Fail at the first changed snapshot, as the test runner normally would, instead of at the end of the test.
+    def fail_fast?
+      !ENV['VISUALCI_FAIL_FAST'].to_s.empty?
     end
 
     # `{json_paths:, text_patterns:}` from an Array or Hash of rules, or nil for none.
@@ -111,6 +153,7 @@ module VisualCI
     def reset!
       @queue = []
       @build_id = nil
+      @uploaded = false
     end
 
     private
@@ -130,6 +173,21 @@ module VisualCI
     def shard_index
       index = ENV['VISUALCI_SHARD'] || ENV.fetch('CIRCLE_NODE_INDEX', nil)
       index&.to_i
+    end
+
+    # Upload the queued snapshots to the build and return them.
+    def upload_queued
+      snapshots = mutex.synchronize { queue.dup.tap { queue.clear } }
+      return [] if snapshots.empty?
+
+      manifest = Tempfile.new(['visualci-manifest', '.json'])
+      manifest.write(JSON.generate(snapshots.map { |s| s.to_h.compact }))
+      manifest.close
+      run!(cli, 'upload', '--manifest', manifest.path, '--build', build_id)
+      @uploaded = true
+      snapshots
+    ensure
+      manifest&.unlink
     end
 
     def create_local_build

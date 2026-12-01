@@ -136,6 +136,27 @@ enum Command {
         #[command(flatten)]
         connection: Connection,
     },
+    /// Compare some snapshots of a build now, before it's finalized: a local run checks each test's snapshots as the
+    /// test makes them. Prints each changed or new snapshot with its link and exits 1 when there's any; with --wait,
+    /// asks again while PDFs render (exit 3 when it times out).
+    Compare {
+        /// Snapshot names, as uploaded.
+        names: Vec<String>,
+        #[arg(long, default_value = "")]
+        platform: String,
+        #[arg(long)]
+        build: Option<String>,
+        #[arg(long)]
+        wait: bool,
+        /// Seconds to wait.
+        #[arg(long, default_value_t = 120)]
+        timeout: u64,
+        /// Print every snapshot's result as JSON Lines instead.
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        connection: Connection,
+    },
     /// One-shot local check: create a local build, upload, wait, and print what changed. Renders happen on the
     /// server, so a laptop gets the same pixels as CI.
     Check {
@@ -281,6 +302,50 @@ fn run() -> Result<()> {
             }
             let (registered, uploaded) = client.add_snapshots(&build_id(build)?, &snapshots)?;
             eprintln!("{registered} snapshots, {uploaded} uploaded");
+        }
+        Command::Compare { names, platform, build, wait, timeout, json, connection } => {
+            let client = Client::from_env(connection.api_url, connection.token)?;
+            let id = build_id(build)?;
+            let wanted: Vec<(String, String)> = names.into_iter().map(|n| (n, platform.clone())).collect();
+            let deadline = std::time::Instant::now() + Duration::from_secs(timeout);
+            let results = loop {
+                let results = client.compare(&id, &wanted)?;
+                let pending = results.iter().any(|r| r["state"] == "pending");
+                if !wait || !pending || std::time::Instant::now() >= deadline {
+                    break results;
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            };
+            let mut failed = false;
+            for r in &results {
+                let state = r["state"].as_str().unwrap_or("");
+                if json {
+                    println!("{}", serde_json::to_string(r)?);
+                }
+                if matches!(state, "changed" | "added" | "failed") {
+                    failed = true;
+                    if !json {
+                        let env = r["environment"].as_str().filter(|e| !e.is_empty());
+                        let env = env.map(|e| format!(" ({e})")).unwrap_or_default();
+                        println!(
+                            "{}{env} {state}: {}",
+                            r["name"].as_str().unwrap_or(""),
+                            r["url"].as_str().unwrap_or("")
+                        );
+                    }
+                }
+            }
+            if results.len() < wanted.len() {
+                eprintln!("visualci: {} of the names aren't in the build", wanted.len() - results.len());
+            }
+            let pending = results.iter().any(|r| r["state"] == "pending");
+            std::process::exit(if failed {
+                1
+            } else if pending {
+                3
+            } else {
+                0
+            });
         }
         Command::Snapshot { name, file, build, snapshot, connection } => {
             let client = Client::from_env(connection.api_url, connection.token)?;

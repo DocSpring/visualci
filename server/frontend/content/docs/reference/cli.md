@@ -40,6 +40,19 @@ Adds files or directories of them to a build: PDFs, PNG, JPEG and WebP images, a
 
 `visualci snapshot <name> <file>` adds one file under the given name. It takes the same options as `upload`, except `--manifest`.
 
+## visualci compare
+
+`visualci compare <names...>` compares some snapshots of a build before it's finalized, so a local test run can check each test's snapshots as the test makes them. It prints each changed or new snapshot with its environment and link, such as `invoice_typical (local-mac) changed: https://app.visualci.com/…`, and exits 1 when there's any.
+
+| Option | Meaning |
+| --- | --- |
+| `--build <id>` | Default `$VISUALCI_BUILD_ID`. |
+| `--platform <tag>` | The snapshots' platform. Default none. |
+| `--wait` | Ask again while files arrive and PDFs render. It exits 3 when it times out (`--timeout`, default 120 seconds). |
+| `--json` | Print every snapshot's result as JSON Lines. |
+
+Finalizing the build compares everything again.
+
 ## visualci config
 
 `visualci config check [file]` checks `visualci.yml` (the nearest one from the working directory up, `$VISUALCI_CONFIG`, or the file given) and prints what it sets. It exits 1 when the file is invalid. `visualci config schema` prints the file's JSON Schema. See [visualci.yml](/docs/reference/config/).

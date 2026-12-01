@@ -92,6 +92,15 @@ impl Client {
         Ok(serde_json::from_value(self.post(&format!("/api/v1/builds/{id}/finalize"), &json!({ "shard": shard }))?)?)
     }
 
+    /// Compare some of a receiving build's snapshots now. Each comes back with its state (`pending` until its file
+    /// and render are ready).
+    pub fn compare(&self, id: &str, snapshots: &[(String, String)]) -> Result<Vec<serde_json::Value>> {
+        let targets: Vec<_> =
+            snapshots.iter().map(|(name, platform)| json!({ "name": name, "platform": platform })).collect();
+        let response = self.post(&format!("/api/v1/builds/{id}/compare"), &json!({ "snapshots": targets }))?;
+        Ok(response["snapshots"].as_array().cloned().unwrap_or_default())
+    }
+
     pub fn snapshots(&self, id: &str, state: &str) -> Result<serde_json::Value> {
         self.get(&format!("/api/v1/builds/{id}/snapshots?state={state}"))
     }

@@ -194,6 +194,51 @@ async fn finalize(
     format::json(BuildResponse::new(&build, &project, &slug, &settings))
 }
 
+#[derive(Debug, Deserialize)]
+struct CompareParams {
+    /// The snapshots to compare now, by name (and platform).
+    snapshots: Vec<CompareTarget>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CompareTarget {
+    name: String,
+    #[serde(default)]
+    platform: String,
+}
+
+/// Compare some snapshots of a build that's still receiving, for a local run that checks each test as it goes.
+/// Each comes back with its state: `pending` while its file is missing or its PDF is rendering (ask again),
+/// `unchanged`, `changed`, `added`, `ignored` or `failed`.
+async fn compare(
+    ProjectAuth(project): ProjectAuth,
+    State(ctx): State<AppContext>,
+    Path(pid): Path<Uuid>,
+    Json(params): Json<CompareParams>,
+) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    let store = crate::blobstore::BlobStore::from_context(&ctx)?;
+    let build = own_build(&ctx, &project, pid).await?;
+    if params.snapshots.len() > 1000 {
+        return Err(Error::BadRequest("at most 1,000 snapshots per request".into()));
+    }
+    let wanted: Vec<(String, String)> = params.snapshots.into_iter().map(|t| (t.name, t.platform)).collect();
+    let compared = build.compare_now(&ctx.db, &store, &settings.renderer_version, &wanted).await?;
+    let slug = org_slug(&ctx, &project).await?;
+    let build_url = format!("{}/{slug}/{}/builds/{}", settings.app_url(), project.slug, build.number);
+    let list: Vec<serde_json::Value> = compared
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "name": s.name, "platform": s.platform, "state": s.state, "environment": s.environment,
+                "matched_environment": s.matched_environment, "error": s.error,
+                "url": format!("{build_url}/snapshots/{}", s.pid),
+            })
+        })
+        .collect();
+    format::json(serde_json::json!({ "snapshots": list }))
+}
+
 #[debug_handler]
 async fn show_build(
     ProjectAuth(project): ProjectAuth,
@@ -298,4 +343,5 @@ pub fn routes() -> Routes {
         .add("/builds/{pid}/snapshots", post(add_snapshots))
         .add("/builds/{pid}/snapshots", get(list_snapshots))
         .add("/builds/{pid}/finalize", post(finalize))
+        .add("/builds/{pid}/compare", post(compare))
 }

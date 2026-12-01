@@ -16,6 +16,13 @@ class VisualCITest < Minitest::Test
       case "$1 $2" in
         "build create") echo build-123 ;;
         "upload --manifest") cp "$3" #{@dir}/manifest.json ;;
+        "compare --wait")
+          shift 6
+          status=0
+          for name in "$@"; do
+            case "$name" in *changed*) echo "$name (local-mac) changed: https://app.visualci.com/x"; status=1 ;; esac
+          done
+          exit $status ;;
       esac
     SH
     File.chmod(0o755, @cli)
@@ -55,6 +62,31 @@ class VisualCITest < Minitest::Test
     assert_equal({ 'json_paths' => ['$.generated_at'], 'text_patterns' => ['\d{4}-\d{2}', 'Sent .*'] }, manifest[0]['ignore'])
     assert_equal({ 'json_paths' => [], 'text_patterns' => ['id="\d+"'] }, manifest[1]['ignore'])
     refute manifest[2].key?('ignore')
+  end
+
+  def test_a_local_run_checks_each_tests_snapshots_and_lists_every_change
+    VisualCI.text_snapshot('fine', 'a')
+    VisualCI.text_snapshot('first_changed', 'b')
+    VisualCI.text_snapshot('second_changed', 'c')
+    error = assert_raises(VisualCI::Changed) { VisualCI.check_queued! }
+    assert_match(/2 snapshots changed in this test/, error.message)
+    assert_match(%r{first_changed \(local-mac\) changed: https://app.visualci.com/x}, error.message)
+    assert_match(/second_changed/, error.message)
+    assert_empty VisualCI.check_queued, 'nothing left to check'
+    VisualCI.text_snapshot('fine2', 'd')
+    VisualCI.check_queued!
+    assert_equal 'build-123', VisualCI.flush
+    calls = File.readlines(@log, chomp: true)
+    assert_equal 1, calls.count { |c| c.start_with?('build create') }
+    assert_equal 'build finalize --build build-123 --shard 2', calls.last
+  end
+
+  def test_ci_runs_dont_check_per_test
+    ENV['VISUALCI_BUILD_ID'] = 'ci-build'
+    VisualCI.text_snapshot('first_changed', 'b')
+    assert_empty VisualCI.check_queued
+  ensure
+    ENV.delete('VISUALCI_BUILD_ID')
   end
 
   def test_queues_text_and_json_snapshots_with_their_format

@@ -248,6 +248,68 @@ impl Model {
         Ok(out)
     }
 
+    /// Compare some of the build's snapshots now, before it's finalized: a local run checks each test's snapshots
+    /// as the test makes them. Snapshots whose files haven't arrived or whose PDFs are still rendering come back
+    /// `pending`; ask again. Finalizing compares everything again, so these results are never the final word.
+    ///
+    /// # Errors
+    /// On a database or storage error.
+    pub async fn compare_now(
+        &self,
+        db: &DatabaseConnection,
+        store: &BlobStore,
+        renderer_version: &str,
+        wanted: &[(String, String)],
+    ) -> Result<Vec<snapshots::Model>> {
+        let project = projects::Model::find_by_id(db, self.project_id).await?;
+        let settings = self.settings(&project);
+        let mut snapshots: Vec<snapshots::Model> = snapshots::Model::for_build(db, self.id)
+            .await?
+            .into_iter()
+            .filter(|s| wanted.iter().any(|(n, p)| *n == s.name && *p == s.platform))
+            .collect();
+        if self.state != "receiving" {
+            return Ok(snapshots);
+        }
+        let needed: Vec<String> =
+            snapshots.iter().filter(|s| s.render_id.is_none()).filter_map(|s| s.source_blob.clone()).collect();
+        let missing = blobs::Model::confirm_uploads(db, store, &needed).await?;
+        let resolved = super::baselines::resolve(db, self, &project).await?;
+        let mut out = Vec::with_capacity(snapshots.len());
+        for mut snapshot in snapshots.drain(..) {
+            if snapshot.source_blob.as_ref().is_some_and(|b| missing.contains(b)) {
+                out.push(snapshot);
+                continue;
+            }
+            if snapshot.kind == "document" {
+                if snapshot.render_id.is_none() {
+                    let blob = snapshot.source_blob.clone().unwrap_or_default();
+                    let key = settings.renderer_key(snapshot.engine.as_deref(), renderer_version);
+                    let render = renders::Model::find_or_queue(db, &snapshot.source_fingerprint, &key, &blob).await?;
+                    let mut active = snapshot.clone().into_active_model();
+                    active.render_id = Set(Some(render.id));
+                    snapshot = active.update(db).await?;
+                }
+                let render = renders::Model::find_by_id(db, snapshot.render_id.unwrap_or_default()).await?;
+                if render.state != "done" {
+                    out.push(snapshot);
+                    continue;
+                }
+            }
+            let base =
+                resolved.get(&(snapshot.name.clone(), snapshot.platform.clone())).and_then(|r| r.snapshot.clone());
+            let id = snapshot.id;
+            match snapshot.clone().compare(db, store, &settings, base.as_ref()).await {
+                Ok(compared) => out.push(compared),
+                Err(e) => {
+                    tracing::warn!(build = self.id, snapshot = id, error = %e, "comparing a snapshot early failed");
+                    out.push(snapshot);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Mark a shard finished. Returns the build, now `processing` when every shard has finished.
     ///
     /// # Errors
