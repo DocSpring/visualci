@@ -4,10 +4,30 @@ import { useDevLogin, useProviders } from '../api/hooks'
 import { errorMessage } from '../api/client'
 import { Button, Skeleton } from './ui'
 import { appUrl } from '../lib/hosts'
+import { openAppHref, useAppSession, type AppSession } from '../lib/appSession'
+
+/** "Open app" in place of a Sign in button, for a browser signed in to app.visualci.com. */
+export function OpenAppButton({ session, large }: { session: AppSession; large?: boolean }) {
+  return (
+    <a className={`btn btn-primary site-auth${large ? ' btn-lg' : ''}`} href={openAppHref(session)}>
+      {session.avatar_url && <img className="site-auth-avatar" src={session.avatar_url} alt="" width={16} height={16} />}
+      Open app
+    </a>
+  )
+}
 
 /** Sign-in with GitHub, on the app. A production build fetches nothing: the landing page and docs are a static site,
  * and GitHub is the only sign-in. The development build asks the server, which can also offer an email-only dev login. */
 export function SignIn({ compact }: { compact?: boolean }) {
+  // Signed in on the app already: the site's sign-in becomes "Open app".
+  const session = useAppSession()
+  if (session?.signed_in) {
+    return (
+      <div className={compact ? 'signin signin-compact' : 'signin'}>
+        <OpenAppButton session={session} large />
+      </div>
+    )
+  }
   if (import.meta.env.PROD) {
     return (
       <div className={compact ? 'signin signin-compact' : 'signin'}>
@@ -20,7 +40,7 @@ export function SignIn({ compact }: { compact?: boolean }) {
 
 function GithubButton() {
   return (
-    <a className="btn btn-primary btn-lg" href={appUrl('/auth/github')}>
+    <a className="btn btn-primary btn-lg site-auth" href={appUrl('/auth/github')}>
       <GithubLogoIcon size={18} weight="fill" aria-hidden />
       Sign in with GitHub
     </a>

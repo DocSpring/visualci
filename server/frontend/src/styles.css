@@ -4094,3 +4094,21 @@ a.stat-cell:hover {
   align-items: center;
   gap: var(--space-2);
 }
+
+/* The site's Sign in buttons and the "Open app" that replaces them once app.visualci.com says this browser is signed
+   in: one width, so the swap doesn't move anything. */
+.site-auth {
+  min-width: 7.5rem;
+  justify-content: center;
+}
+
+.btn-lg.site-auth {
+  min-width: 13rem;
+}
+
+.site-auth-avatar {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  flex: none;
+}

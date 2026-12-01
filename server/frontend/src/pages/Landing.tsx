@@ -3,10 +3,11 @@ import { useProviders } from '../api/hooks'
 import { ThemeToggle } from '../components/AppShell'
 import { CiStrip } from '../components/CiStrip'
 import { Logo } from '../components/Logo'
-import { SignIn } from '../components/SignIn'
+import { OpenAppButton, SignIn } from '../components/SignIn'
 import reviewLight from '../assets/review-light.png'
 import reviewDark from '../assets/review-dark.png'
 import { appUrl, siteUrl } from '../lib/hosts'
+import { useAppSession } from '../lib/appSession'
 import { SiteFooter } from '../components/SiteFooter'
 
 function Terminal() {
@@ -95,17 +96,20 @@ function AgentSession() {
 }
 
 export function SignInButton({ fallback = '#start' }: { fallback?: string }) {
-  // A production build fetches nothing (the landing page and docs are a static site): GitHub, on the app.
+  // A production build asks the app only whether this browser is signed in (the landing page and docs are a static
+  // site): GitHub, on the app.
   const providers = useProviders(!import.meta.env.PROD).data
+  const session = useAppSession()
+  if (session?.signed_in) return <OpenAppButton session={session} />
   if (import.meta.env.PROD || providers?.github) {
     return (
-      <a className="btn btn-primary" href={appUrl('/auth/github')}>
+      <a className="btn btn-primary site-auth" href={appUrl('/auth/github')}>
         <GithubLogoIcon size={16} weight="fill" aria-hidden /> Sign in
       </a>
     )
   }
   return (
-    <a className="btn btn-primary" href={fallback}>
+    <a className="btn btn-primary site-auth" href={fallback}>
       Sign in
     </a>
   )
