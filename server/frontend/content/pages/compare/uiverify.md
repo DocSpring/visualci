@@ -75,7 +75,7 @@ labels it. It never accepts a change itself. VisualCI leaves that reading to you
 in its context.
 
 **Does UI Verify test PDFs or JSON snapshots?**
-Not on any page we found. Its site covers browser, Storybook and uploaded app screenshots.
+No. UI Verify covers browser, Storybook and uploaded app screenshots.
 
 **Is either one open source?**
 VisualCI's server, CLI and fingerprint library are Apache-2.0 and can be self-hosted. UI Verify's client tools are

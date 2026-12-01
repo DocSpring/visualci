@@ -29,8 +29,6 @@ does more, the page says so.
 
 ## What sets VisualCI apart
 
-Most of these products now let a coding agent approve changes over MCP. These are the differences that hold up:
-
 - **PDFs.** VisualCI renders every page in one pinned environment, matches pages by content, and gives each page a
   text diff. Of the products above, only Applitools also checks PDFs.
 - **Snapshot files.** Existing Jest, Vitest, insta, syrupy and rspec-snapshot files upload as they are.
