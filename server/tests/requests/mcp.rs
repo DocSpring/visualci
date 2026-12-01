@@ -336,6 +336,37 @@ async fn a_free_organization_over_its_allowance_gets_a_failed_build_that_says_wh
 
 #[tokio::test]
 #[serial]
+async fn staff_plan_records_usage_but_never_runs_out() {
+    request::<App, _, _>(|request, ctx| async move {
+        use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
+        let f = fixture(&ctx).await;
+        let org = organizations::Model::find_by_slug(&ctx.db, &f.org).await.unwrap();
+        let mut staff = org.clone().into_active_model();
+        staff.plan = Set("staff".to_string());
+        staff.update(&ctx.db).await.unwrap();
+
+        // Far past any allowance: pack credits untouched, usage still recorded, never out of credits.
+        organizations::Model::spend(&ctx.db, org.id, 50_000_000, "build", None).await.unwrap();
+        let o = organizations::Model::find_by_id(&ctx.db, org.id).await.unwrap();
+        assert_eq!(o.credits_balance, 0);
+        assert_eq!(o.credits_this_month(&ctx.db).await.unwrap(), 50_000_000);
+        assert!(!o.out_of_credits(&ctx.db).await.unwrap());
+        let usage = o.usage(&ctx.db).await.unwrap();
+        assert_eq!(usage["unlimited"], true);
+        assert_eq!(usage["out_of_credits"], false);
+        assert_eq!(usage["plan"]["id"], "staff", "{usage}");
+
+        // Builds still finish.
+        let t = &f.project_token;
+        call(&request, t, "create_build", serde_json::json!({ "commit": "abc", "branch": "main" })).await;
+        let (_, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "1" })).await;
+        assert_ne!(done["state"], "failed", "{done}");
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
 async fn team_uses_its_allowance_first_then_pack_credits_and_stops_when_both_run_out() {
     request::<App, _, _>(|request, ctx| async move {
         use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};

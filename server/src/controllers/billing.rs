@@ -60,6 +60,9 @@ async fn checkout(
     if org.plan == TEAM.id {
         return bad_request("this organization is already on Team");
     }
+    if org.plan().unlimited {
+        return bad_request("this organization is on the Staff plan, which has no limits");
+    }
     let base = format!("{}/{}/billing", settings.app_url(), org.slug);
     let mut form = vec![
         ("mode", "subscription".to_string()),

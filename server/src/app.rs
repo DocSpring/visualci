@@ -96,6 +96,7 @@ impl Hooks for App {
     fn register_tasks(tasks: &mut Tasks) {
         // tasks-inject (do not remove)
         tasks.register(tasks::org_add_member::OrgAddMember);
+        tasks.register(tasks::org_set_plan::OrgSetPlan);
         tasks.register(tasks::project_create::ProjectCreate);
         tasks.register(tasks::user_create::UserCreate);
         tasks.register(tasks::user_delete::UserDelete);

@@ -139,11 +139,29 @@ pub struct Plan {
     /// Whether the organization can buy credit packs for builds past the allowance. Without them, builds stop
     /// until the month renews.
     pub credit_packs: bool,
+    /// No allowance or limit at all: builds never stop for credits. Usage is still recorded.
+    pub unlimited: bool,
 }
 
-pub const FREE: Plan = Plan { id: "free", name: "Free", price_cents: 0, included_credits: 25_000, credit_packs: false };
-pub const TEAM: Plan =
-    Plan { id: "team", name: "Team", price_cents: 2_900, included_credits: 1_000_000, credit_packs: true };
+pub const FREE: Plan =
+    Plan { id: "free", name: "Free", price_cents: 0, included_credits: 25_000, credit_packs: false, unlimited: false };
+pub const TEAM: Plan = Plan {
+    id: "team",
+    name: "Team",
+    price_cents: 2_900,
+    included_credits: 1_000_000,
+    credit_packs: true,
+    unlimited: false,
+};
+/// DocSpring's own organizations: unlimited, free, and never offered. Set with `cargo loco task org:set-plan`.
+pub const STAFF: Plan =
+    Plan { id: "staff", name: "Staff", price_cents: 0, included_credits: 0, credit_packs: false, unlimited: true };
+
+/// The plan with this id (an organization's `plan` column). Anything unknown is Free.
+#[must_use]
+pub fn plan_by_id(id: &str) -> Plan {
+    [TEAM, STAFF].into_iter().find(|p| p.id == id).unwrap_or(FREE)
+}
 
 /// A prepaid credit pack, used after the month's allowance. Pack credits don't expire.
 #[derive(Debug, Clone, Copy, serde::Serialize)]
@@ -158,6 +176,7 @@ pub const CREDIT_PACK: CreditPack = CreditPack { credits: 500_000, price_cents: 
 /// Most automatic reloads an organization can allow in a month.
 pub const MAX_AUTO_RELOAD_PACKS: i32 = 50;
 
+/// The plans anyone can choose (Staff isn't one of them).
 pub const PLANS: &[Plan] = &[FREE, TEAM];
 
 /// What each thing costs in credits, for the billing page and the MCP server.
@@ -185,7 +204,7 @@ pub fn month_start() -> chrono::DateTime<chrono::Utc> {
 impl Model {
     #[must_use]
     pub fn plan(&self) -> Plan {
-        if self.plan == TEAM.id { TEAM } else { FREE }
+        plan_by_id(&self.plan)
     }
 
     /// Credits used since the start of this month.
@@ -202,6 +221,9 @@ impl Model {
     /// On a database error.
     pub async fn credits_left(&self, db: &impl ConnectionTrait) -> ModelResult<i64> {
         let used = self.credits_this_month(db).await?;
+        if self.plan().unlimited {
+            return Ok(i64::MAX);
+        }
         Ok((self.plan().included_credits - used).max(0) + self.credits_balance.max(0))
     }
 
@@ -242,7 +264,8 @@ impl Model {
             "reloads_this_month": self.reloads_this_month(db).await?,
             "rates": credit_rates(),
             "renews_at": renews_at,
-            "out_of_credits": used >= plan.included_credits && self.credits_balance <= 0,
+            "out_of_credits": !plan.unlimited && used >= plan.included_credits && self.credits_balance <= 0,
+            "unlimited": plan.unlimited,
         }))
     }
 
@@ -252,6 +275,9 @@ impl Model {
     /// # Errors
     /// On a database error.
     pub async fn out_of_credits(&self, db: &impl ConnectionTrait) -> ModelResult<bool> {
+        if self.plan().unlimited {
+            return Ok(false);
+        }
         Ok(self.credits_balance <= 0 && self.credits_this_month(db).await? >= self.plan().included_credits)
     }
 
@@ -277,9 +303,14 @@ impl Model {
             .await?
             .ok_or(ModelError::EntityNotFound)?;
         let plan: String = row.try_get("", "plan")?;
-        let included = if plan == TEAM.id { TEAM.included_credits } else { FREE.included_credits };
-        let allowance_left = (included - used_this_month(&txn, organization_id).await?).max(0);
-        let from_packs = (credits - allowance_left).clamp(0, credits.max(0));
+        let plan = plan_by_id(&plan);
+        // Unlimited plans never touch pack credits; the transaction still records what was used.
+        let from_packs = if plan.unlimited {
+            0
+        } else {
+            let allowance_left = (plan.included_credits - used_this_month(&txn, organization_id).await?).max(0);
+            (credits - allowance_left).clamp(0, credits.max(0))
+        };
         let row = txn
             .query_one_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,

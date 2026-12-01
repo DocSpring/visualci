@@ -30,6 +30,8 @@ export type Usage = {
   rates: CreditRates
   renews_at: string | null
   out_of_credits: boolean
+  /** The Staff plan: no allowance or limit. */
+  unlimited?: boolean
 }
 
 export type OrgSummary = { slug: string; name: string; role: Role; usage: Usage }

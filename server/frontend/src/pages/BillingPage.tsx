@@ -61,9 +61,14 @@ export function BillingPage() {
         <section className="panel usage-panel">
           <div className="muted">This month</div>
           <div className="balance-big mono">{n(u.credits_this_month)}</div>
-          <div className="muted">
-            of {n(u.included_credits)} credits on {u.plan.name}
-          </div>
+          {u.unlimited ? (
+            <div className="muted">credits used on the {u.plan.name} plan, which has no limit</div>
+          ) : (
+            <div className="muted">
+              of {n(u.included_credits)} credits on {u.plan.name}
+            </div>
+          )}
+          {!u.unlimited && (
           <div
             className="meter"
             role="meter"
@@ -75,6 +80,7 @@ export function BillingPage() {
           >
             <span style={{ width: `${share * 100}%` }} />
           </div>
+          )}
           <div className="muted hint">Renews {shortDate(u.renews_at)}</div>
           {(u.plan.credit_packs || u.pack_credits > 0) && (
             <div className="muted">
