@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.visualci/mcp",
+  "title": "VisualCI",
+  "description": "Visual and snapshot testing for AI agents: review PDF, screenshot and snapshot diffs.",
+  "version": "0.1.1",
+  "websiteUrl": "https://visualci.com/docs/agents/",
+  "repository": { "url": "https://github.com/DocSpring/visualci", "source": "github" },
+  "icons": [
+    { "src": "https://visualci.com/web-app-manifest-512x512.png", "mimeType": "image/png", "sizes": ["512x512"] }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.visualci.com/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer token: a VisualCI personal access token (vcu_...) or project token (vci_...)",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
