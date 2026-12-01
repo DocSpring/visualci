@@ -3,7 +3,7 @@ import { getRouteApi } from '@tanstack/react-router'
 import { useBillingPortal, useBuyPacks, useCheckout, useOrg, usePlans, useSetAutoReload } from '../api/hooks'
 import type { Org, Plan, PlansData } from '../api/types'
 import { QueryState } from '../components/QueryState'
-import { Button, ErrorBox, Pill, Skeleton } from '../components/ui'
+import { Button, ErrorBox, Help, Pill, Skeleton } from '../components/ui'
 import { errorMessage } from '../api/client'
 import { fullDate, money, n } from '../lib/format'
 
@@ -49,11 +49,9 @@ export function BillingPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>Billing</h1>
-          <p className="muted page-intro-wide">
-            Builds use credits for the work they need: a snapshot check is the cheapest, and drawing a PDF page costs the
-            most.
-          </p>
+          <h1>
+            Billing <Help>Builds use credits for their work: a snapshot check costs least, a drawn PDF page most.</Help>
+          </h1>
         </div>
       </div>
 
@@ -233,8 +231,8 @@ function CreditPacks({ org, plans, canPay }: { org: Org; plans: PlansData; canPa
         <h2>Credit packs</h2>
       </div>
       <p className="muted">
-        {n(pack.credits)} credits for {money(pack.price_cents)}, paid up front and used once the month’s allowance
-        runs out. Pack credits don’t expire.{!onTeam && ' Packs come with the Team plan.'}
+        {n(pack.credits)} credits for {money(pack.price_cents)}, used after the monthly allowance. They don’t expire.
+        {!onTeam && ' Team plan only.'}
       </p>
       <div className="pack-row">
         <Button

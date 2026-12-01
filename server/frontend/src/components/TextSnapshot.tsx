@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowsInLineVerticalIcon, ArrowsOutLineVerticalIcon } from '@phosphor-icons/react'
 import type { PathChange, SnapshotData, TextLine } from '../api/types'
-import { Button, Pill } from './ui'
+import { Button, Help, Pill } from './ui'
 import { n, plural } from '../lib/format'
 
 /** A run of diff lines with no unchanged lines left out inside it, and how many were left out before it. */
@@ -83,16 +83,16 @@ export function TextSnapshot({ data, hunks, trailing, full, loadingFull, onToggl
       {state === 'removed' ? (
         <div className="empty">
           <h3>Removed</h3>
-          <p className="muted">This snapshot was in the base build and isn’t in this one.</p>
         </div>
       ) : lines.length === 0 ? (
         <div className="empty">
-          <h3>No differences</h3>
-          <p className="muted">After normalizing and the project’s ignore rules, the text matches its baseline.</p>
+          <h3>
+            No differences <Help>Compared after normalizing and the ignore rules.</Help>
+          </h3>
         </div>
       ) : (
         <div className="tdiff" data-new={isNew || undefined}>
-          {isNew && <p className="tdiff-banner muted">New snapshot, with no baseline yet. Approving it makes this the baseline.</p>}
+          {isNew && <p className="tdiff-banner muted">New snapshot</p>}
           {hunks.map((h, i) => (
             <div key={i}>
               {h.gapBefore > 0 && <Fold count={h.gapBefore} onClick={onToggleFull} />}

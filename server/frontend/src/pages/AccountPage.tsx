@@ -4,7 +4,7 @@ import { useCreateUserToken, useDeleteUserToken, useMe, useUserTokens } from '..
 import { errorMessage } from '../api/client'
 import type { Token } from '../api/types'
 import { QueryState } from '../components/QueryState'
-import { Button, CodeBlock, CopyButton } from '../components/ui'
+import { Button, CodeBlock, CopyButton, Help } from '../components/ui'
 import { fullDate, timeAgo } from '../lib/format'
 import { mcpUrl } from '../lib/hosts'
 
@@ -37,12 +37,10 @@ export function AccountPage() {
 
       <div className="tokens">
         <section className="panel">
-          <h2>Create a personal access token</h2>
-          <p className="muted">
-            A personal token lets a coding agent or a script do anything you can do here, in every organization you
-            belong to: look at builds and diffs, approve or reject changes, run comparisons, and manage projects,
-            settings and project tokens. Choosing a plan and paying stay with you.
-          </p>
+          <h2>
+            Create a personal access token{' '}
+            <Help>Lets an agent or script do what you can here, in every organization, except billing.</Help>
+          </h2>
           <form
             className="input-row"
             onSubmit={(e) => {

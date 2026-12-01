@@ -284,15 +284,6 @@ export function SnapshotPage() {
           {errorMessage(review.error ?? pageAction.error)}
         </p>
       )}
-      {build?.mode === 'local' && (
-        <p className="notice review-notice" data-tone="accent">
-          <span>
-            Local run, branch <span className="mono">{build.branch}</span>. Approving sets the baseline for{' '}
-            {snapshot.kind === 'image' ? 'this environment\'s runs' : 'every run'} on{' '}
-            <span className="mono">{build.branch}</span>.
-          </span>
-        </p>
-      )}
 
       {text && q.data ? (
         <div className="review-body review-body-text">
@@ -358,8 +349,7 @@ export function SnapshotPage() {
           {moved_lines.length > 0 && <MovedLines lines={moved_lines} />}
           {pages.length === 0 && !snapshot.error && (
             <div className="empty">
-              <h3>No pages yet</h3>
-              <p className="muted">This snapshot hasn’t been rendered. The page refreshes when it has.</p>
+              <h3>Rendering</h3>
             </div>
           )}
           {pages.map((p, i) => (

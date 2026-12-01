@@ -51,11 +51,6 @@ export function CreateForm({
       <Field
         label="Slug"
         htmlFor={`${idPrefix}-slug`}
-        hint={
-          <>
-            Used in URLs: <span className="mono">{slugPrefix}{effectiveSlug || '…'}</span>
-          </>
-        }
         error={effectiveSlug && !slugValid ? 'Use lowercase letters, digits and dashes.' : null}
       >
         <input
@@ -68,6 +63,10 @@ export function CreateForm({
             setSlug(e.target.value)
           }}
         />
+        <div className="hint mono">
+          {slugPrefix}
+          {effectiveSlug || '…'}
+        </div>
       </Field>
       {error != null && <div className="field-error" role="alert">{errorMessage(error)}</div>}
       <div className="form-actions">
