@@ -1,6 +1,7 @@
 //! JSON snapshots for VisualCI's own CI: with `VISUALCI_JSON_SNAPSHOTS=<dir>` set, the request tests write what the
-//! MCP tools and the REST API answered to `<dir>/<mcp|api>/<test>/<n>-<name>.json`, and CI sends them to VisualCI as
-//! JSON snapshots. Normal runs write nothing.
+//! MCP tools and the REST API answered to `<dir>/<mcp|api>/<test>/<name>.json`, and CI sends them to VisualCI as
+//! JSON snapshots. Normal runs write nothing. A name a test records again gets `-2`, `-3` and so on, so inserting a
+//! step adds one snapshot instead of renaming every later one.
 //!
 //! Values that change every run are test noise, not product output, so they're replaced before writing with
 //! placeholders numbered in order of first appearance in the file: UUIDs (`<uuid:1>`), the tests' random org slugs
@@ -24,22 +25,24 @@ fn test_name() -> String {
     full.rsplit("::").next().unwrap_or(full).to_string()
 }
 
-/// Record a response as `<kind>/<test>/<n>-<name>.json`, when `VISUALCI_JSON_SNAPSHOTS` is set.
+/// Record a response as `<kind>/<test>/<name>.json` (`<name>-2.json` the second time the test records that name), when
+/// `VISUALCI_JSON_SNAPSHOTS` is set.
 pub fn record(kind: &str, name: &str, value: &serde_json::Value) {
     let Ok(dir) = std::env::var("VISUALCI_JSON_SNAPSHOTS") else {
         return;
     };
     let test = test_name();
+    let safe: String =
+        name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
     let n = {
         let mut guard = COUNTERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let counters = guard.get_or_insert_with(HashMap::new);
-        let n = counters.entry(format!("{kind}/{test}")).or_insert(0);
+        let n = counters.entry(format!("{kind}/{test}/{safe}")).or_insert(0);
         *n += 1;
         *n
     };
-    let safe: String =
-        name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
-    let path = PathBuf::from(dir).join(kind).join(&test).join(format!("{n:02}-{safe}.json"));
+    let file = if n == 1 { format!("{safe}.json") } else { format!("{safe}-{n}.json") };
+    let path = PathBuf::from(dir).join(kind).join(&test).join(file);
     std::fs::create_dir_all(path.parent().expect("a file path has a parent")).expect("creating the snapshot folder");
     let mut json = serde_json::to_string_pretty(&normalize(value)).expect("JSON serializes");
     json.push('\n');
