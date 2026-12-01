@@ -143,6 +143,8 @@ jobs:
         with:
           name: dist-site
           path: server/frontend/dist-site
+          # .well-known/agent-skills/ is hidden, and upload-artifact leaves hidden files out by default.
+          include-hidden-files: true
           retention-days: 7
 
   # visualci.com is a Cloudflare Worker with static assets (server/frontend/site/wrangler.jsonc), deployed on main
