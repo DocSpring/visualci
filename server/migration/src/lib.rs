@@ -28,6 +28,8 @@ mod m20261201_000019_gallery;
 mod m20261201_000020_pr_comments;
 mod m20261201_000021_public_projects;
 mod m20261201_000022_comments;
+mod m20261201_000023_gitlab;
+mod m20261201_000024_gitlab_instances;
 
 pub struct Migrator;
 
@@ -62,6 +64,8 @@ impl MigratorTrait for Migrator {
             Box::new(m20261201_000020_pr_comments::Migration),
             Box::new(m20261201_000021_public_projects::Migration),
             Box::new(m20261201_000022_comments::Migration),
+            Box::new(m20261201_000023_gitlab::Migration),
+            Box::new(m20261201_000024_gitlab_instances::Migration),
             // inject-above (do not remove this comment)
         ]
     }

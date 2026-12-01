@@ -10,7 +10,7 @@ use sha2::Digest;
 use crate::{
     blobstore::BlobStore,
     controllers::api::BuildResponse,
-    forge::{Forge, Repository},
+    forge::Forge,
     models::{
         _entities::{blobs, organizations, pr_comments, snapshot_pages},
         builds, projects, snapshots,
@@ -96,9 +96,9 @@ fn builds_word(n: usize) -> String {
     if n == 1 { "1 build".to_string() } else { format!("{n} builds") }
 }
 
-/// The comment's Markdown.
+/// The comment's Markdown. `request` is the forge's short name for a pull request: `PR` (GitHub), `MR` (GitLab).
 #[must_use]
-pub fn render(suites: &[Suite]) -> String {
+pub fn render(suites: &[Suite], request: &str) -> String {
     let mut out = vec![MARKER.to_string(), "### VisualCI".to_string(), String::new()];
     for s in suites {
         let suite = if s.name == "default" { String::new() } else { format!(" · {}", s.name) };
@@ -112,7 +112,7 @@ pub fn render(suites: &[Suite]) -> String {
         ));
         if let Some(line) = &s.pr_vs_base {
             out.push(String::new());
-            out.push(format!("This PR vs base: {line}"));
+            out.push(format!("This {request} vs base: {line}"));
         }
         out.push(String::new());
         if !s.changes.is_empty() {
@@ -241,14 +241,13 @@ impl BackgroundWorker<PrCommentWorkerArgs> for PrCommentWorker {
         let build = builds::Model::find_by_id(db, args.build_id).await?;
         let Some(pr_number) = build.pr_number.filter(|_| build.mode == "ci") else { return Ok(()) };
         let project = projects::Model::find_by_id(db, build.project_id).await?;
-        let (Some(repository), Some(installation)) = (Repository::of(&project), project.forge_installation.clone())
-        else {
+        let settings = Settings::from_context(&self.ctx)?;
+        let Some((forge, repository, installation)) = Forge::for_project(db, &settings, &project).await? else {
             return Ok(());
         };
-        let settings = Settings::from_context(&self.ctx)?;
-        let Some(forge) = Forge::configured(&settings, repository.forge) else { return Ok(()) };
         let org = organizations::Entity::find_by_id(project.organization_id).one(db).await?.ok_or(Error::NotFound)?;
-        let body = render(&suites(&self.ctx, &project, &org.slug, pr_number).await?);
+        let request = if repository.forge == crate::forge::ForgeKind::Gitlab { "MR" } else { "PR" };
+        let body = render(&suites(&self.ctx, &project, &org.slug, pr_number).await?, request);
         let hash = hex::encode(sha2::Sha256::digest(body.as_bytes()));
         let existing = pr_comments::Entity::find()
             .filter(pr_comments::Column::ProjectId.eq(project.id))
@@ -341,7 +340,7 @@ mod tests {
             pr_vs_base: Some("3 changed, 1 removed since #10, across 2 builds · 1 not approved yet".into()),
             ..Default::default()
         };
-        let body = render(&[suite]);
+        let body = render(&[suite], "PR");
         assert!(body.starts_with(MARKER), "{body}");
         assert!(body.contains("**acme/web** · [build #12](https://app.visualci.com/acme/web/builds/12) · 2 changed, 1 removed, 40 unchanged · waiting for review"), "{body}");
         assert!(body.contains("| `home\\|1440` (changed) | <img src=\"https://b\" width=\"280\"> | <img src=\"https://a\" width=\"280\"> |"), "{body}");

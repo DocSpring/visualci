@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { GitBranchIcon, GitPullRequestIcon, TrashIcon } from '@phosphor-icons/react'
-import { useCreateToken, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
+import { useAddGitlabWebhook, useCreateToken, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
 import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery, ScopedIgnoreRule } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
@@ -73,6 +73,7 @@ export function ProjectPage() {
           seenInCi={q.data.repository_seen_in_ci}
           canEdit={q.data.role === 'admin'}
           gallery={q.data.gallery}
+          gitlabWebhook={q.data.gitlab_webhook ?? null}
         />
       )}
       {member && tab === 'tokens' && <Tokens org={org} project={project} data={q.data} canEdit={q.data.role === 'admin'} />}
@@ -220,7 +221,7 @@ const ciModes: { value: CiMode; title: string; body: string }[] = [
 /** An ignore rule as edited: its paths and patterns as text, one per line. */
 type RuleDraft = { snapshots: string; json_paths: string; text_patterns: string }
 
-type Draft = Omit<ProjectSettings, 'forge' | 'forge_app_installed' | 'ignore_rules'> & { rules: RuleDraft[] }
+type Draft = Omit<ProjectSettings, 'forge' | 'forge_app_installed' | 'forge_webhook_at' | 'ignore_rules'> & { rules: RuleDraft[] }
 
 const lines = (text: string) =>
   text
@@ -251,6 +252,71 @@ const toRules = (rules: RuleDraft[]): ScopedIgnoreRule[] =>
     .map((r) => ({ snapshots: r.snapshots.trim(), json_paths: lines(r.json_paths), text_patterns: lines(r.text_patterns) }))
     .filter((r) => r.snapshots || r.json_paths.length || r.text_patterns.length)
 
+/** A GitLab project's webhook: working (a verified delivery, or VisualCI added it), or how to add it. Without it,
+ * merged merge requests don't carry their approvals to the target branch. */
+function GitlabWebhook({
+  org,
+  project,
+  hook,
+  at,
+  canEdit,
+  viaToken,
+}: {
+  org: string
+  project: string
+  hook: { url: string; secret: string | null }
+  at: string | null
+  canEdit: boolean
+  /** A project on the organization's own GitLab, reached with its access token rather than VisualCI's bot. */
+  viaToken: boolean
+}) {
+  const add = useAddGitlabWebhook(org, project)
+  if (at) {
+    return (
+      <p className="hint">
+        Webhook: set up (last confirmed {timeAgo(at)}). Merged merge requests carry their approvals to the target branch.
+      </p>
+    )
+  }
+  return (
+    <div className="webhook-setup">
+      <p className="hint">
+        Add VisualCI’s webhook so merged merge requests carry their approvals to the target branch. In GitLab, open the
+        project’s <strong>Settings → Webhooks → Add new webhook</strong>, then:
+      </p>
+      <dl className="kv">
+        <dt>URL</dt>
+        <dd>
+          <code className="mono">{hook.url}</code> <CopyButton text={hook.url} />
+        </dd>
+        <dt>Secret token</dt>
+        <dd>
+          {hook.secret ? (
+            <>
+              <code className="mono">{hook.secret}</code> <CopyButton text={hook.secret} />
+            </>
+          ) : (
+            <span className="muted">An admin of this project can see it.</span>
+          )}
+        </dd>
+        <dt>Trigger</dt>
+        <dd>Merge request events</dd>
+      </dl>
+      {canEdit && (
+        <p className="hint">
+          {viaToken
+            ? 'Or give the access token the Maintainer role, and VisualCI adds it: '
+            : 'Or make @visualci a Maintainer of the project, and VisualCI adds it: '}
+          <Button type="button" size="sm" variant="secondary" loading={add.isPending} onClick={() => add.mutate()}>
+            Set it up for me
+          </Button>
+        </p>
+      )}
+      {add.isError && <p className="field-error">{errorMessage(add.error)}</p>}
+    </div>
+  )
+}
+
 function Settings({
   org,
   project,
@@ -258,6 +324,7 @@ function Settings({
   seenInCi,
   canEdit,
   gallery,
+  gitlabWebhook,
 }: {
   org: string
   project: string
@@ -265,7 +332,13 @@ function Settings({
   seenInCi: string | null
   canEdit: boolean
   gallery: PublicGallery
+  gitlabWebhook: { url: string; secret: string | null } | null
 }) {
+  const onGitlab = (draft_: Draft) => /^(https:\/\/)?(www\.)?gitlab\.com\//.test(draft_.repository_url ?? '')
+  // A project on the organization's own GitLab: anything that isn't github.com or gitlab.com links with a token.
+  const selfManaged = (draft_: Draft) =>
+    /^https?:\/\//.test(draft_.repository_url ?? '') && !/^https?:\/\/(www\.)?(github|gitlab)\.com\//.test(draft_.repository_url ?? '')
+  const [token, setToken] = useState('')
   const update = useUpdateProject(org, project)
   const navigate = useNavigate()
   const [draft, setDraft] = useState<Draft>(() => toDraft(settings))
@@ -279,10 +352,12 @@ function Settings({
   const rulesChanged = JSON.stringify(toRules(draft.rules)) !== JSON.stringify(toRules(original.rules))
   // An empty repository URL unlinks the project (the server reads null as "unchanged").
   if ('repository_url' in fields && !fields.repository_url) fields.repository_url = ''
-  const changes: Partial<ProjectSettings> = rulesChanged
-    ? { ...fields, ignore_rules: toRules(draft.rules) }
-    : fields
-  const dirty = Object.keys(fields).length > 0 || rulesChanged
+  // A new access token relinks the repository with it, even when the URL is the same.
+  const withToken = token.trim() && selfManaged(draft) ? { repository_url: draft.repository_url ?? '', forge_token: token.trim() } : {}
+  const changes: Partial<ProjectSettings> & { forge_token?: string } = rulesChanged
+    ? { ...fields, ...withToken, ignore_rules: toRules(draft.rules) }
+    : { ...fields, ...withToken }
+  const dirty = Object.keys(fields).length > 0 || rulesChanged || 'forge_token' in withToken
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
     setSaved(false)
     setDraft((d) => ({ ...d, [k]: v }))
@@ -301,6 +376,7 @@ function Settings({
         update.mutate(changes, {
           onSuccess: (s) => {
             setSaved(true)
+            setToken('')
             if (s.slug !== project) {
               navigate({ to: '/$org/$project', params: { org, project: s.slug }, search: { tab: 'settings' }, replace: true })
             }
@@ -341,15 +417,19 @@ function Settings({
           label="Repository"
           htmlFor="s-repo"
           hint={
-            settings.forge_app_installed
-              ? 'The VisualCI GitHub App is installed: pull requests get a check, and people’s access to this organization follows their permission on the repository.'
-              : 'Linking needs the VisualCI GitHub App installed on the repository, and you to be its admin or maintainer on GitHub.'
+            onGitlab(draft)
+              ? settings.forge_app_installed && settings.forge === 'gitlab'
+                ? 'VisualCI’s bot is a member: merge requests get a VisualCI status and comment, and people’s access to this organization follows their role on the project.'
+                : 'Linking needs @visualci invited to the project as a Developer (a Maintainer also lets VisualCI add its webhook), and you to be its Maintainer or Owner on GitLab.'
+              : settings.forge_app_installed
+                ? 'The VisualCI GitHub App is installed: pull requests get a check, and people’s access to this organization follows their permission on the repository.'
+                : 'Linking needs the VisualCI GitHub App installed on the repository, and you to be its admin or maintainer on GitHub.'
           }
         >
           <input
             id="s-repo"
             className="input mono"
-            placeholder="https://github.com/owner/repo"
+            placeholder="https://github.com/owner/repo or https://gitlab.com/group/project"
             value={draft.repository_url ?? ''}
             onChange={(e) => set('repository_url', e.target.value.trim() || null)}
           />
@@ -362,6 +442,40 @@ function Settings({
             </p>
           )}
         </Field>
+        {selfManaged(draft) && (
+          <Field
+            label="Access token"
+            htmlFor="s-token"
+            hint={
+              settings.forge_app_installed && settings.repository_url === draft.repository_url
+                ? 'Linked with a token. Paste a new one to replace it; VisualCI never shows it again.'
+                : 'For a project on your own GitLab (added under the organization’s settings): a project or group access token with the api scope and the Developer role, or Maintainer so VisualCI adds its webhook. Stored encrypted.'
+            }
+          >
+            <input
+              id="s-token"
+              className="input mono"
+              type="password"
+              autoComplete="off"
+              placeholder="glpat-…"
+              value={token}
+              onChange={(e) => {
+                setSaved(false)
+                setToken(e.target.value)
+              }}
+            />
+          </Field>
+        )}
+        {gitlabWebhook && settings.forge === 'gitlab' && (
+          <GitlabWebhook
+            org={org}
+            project={project}
+            hook={gitlabWebhook}
+            at={settings.forge_webhook_at}
+            canEdit={canEdit}
+            viaToken={selfManaged(toDraft(settings))}
+          />
+        )}
       </fieldset>
 
       <fieldset className="settings-group" disabled={!canEdit}>

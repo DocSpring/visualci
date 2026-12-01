@@ -1,12 +1,12 @@
 // Shapes of the `/api/ui` and `/auth` JSON responses. Kept by hand, next to the server's `controllers/ui.rs`.
 
-export type Providers = { github: boolean; dev_login: boolean }
+export type Providers = { forges: string[]; dev_login: boolean }
 
 /** admin: settings, projects, tokens, billing, members · member: send builds, review · read: look only. */
 export type Role = 'admin' | 'member' | 'read'
 
-/** Where a membership came from: a forge (`github`, following repository permission), an invitation, staff, or making the organization. */
-export type MemberSource = 'github' | 'invite' | 'staff' | 'created'
+/** Where a membership came from: a forge (`github`, `gitlab`: following repository permission), an invitation, staff, or making the organization. */
+export type MemberSource = 'github' | 'gitlab' | 'invite' | 'staff' | 'created'
 
 export type Identity = { forge: string; login: string }
 
@@ -160,6 +160,21 @@ export type Org = OrgSummary & {
   members: Member[]
   /** Pending invitations; admins only. */
   invitations: Invitation[]
+  /** The organization's self-managed GitLab instances. */
+  gitlab_instances: GitlabInstance[]
+  /** Whether this server can add them (it has a key to store their secrets with). */
+  gitlab_instances_enabled: boolean
+}
+
+export type GitlabInstance = {
+  id: string
+  base_url: string
+  client_id: string
+  /** Where people sign in with it (a path on the app). */
+  sign_in_url: string
+  /** The callback URL its OAuth application needs. */
+  callback_url: string
+  created_at: string
 }
 
 export type CiMode = 'review' | 'strict' | 'wait'
@@ -173,6 +188,8 @@ export type ProjectSettings = {
   repository_url: string | null
   /** The forge's VisualCI app is installed on it: checks on pull requests, and access follows repository permission. */
   forge_app_installed: boolean
+  /** When the forge's webhook last delivered a verified event, or VisualCI added it (GitLab). */
+  forge_webhook_at: string | null
   /** Whether the screenshots visualci.yml's `gallery` names are public. */
   gallery_enabled: boolean
   default_branch: string
@@ -204,6 +221,8 @@ export type ProjectData = {
   repository_seen_in_ci: string | null
   /** Whether any build has had a PDF (the header shows PDF settings only then). */
   has_documents: boolean
+  /** A GitLab project's webhook: its URL, and its secret for admins (null for others). */
+  gitlab_webhook?: { url: string; secret: string | null } | null
   /** What's public: the gallery's manifest and each published screenshot. */
   gallery: PublicGallery
 }

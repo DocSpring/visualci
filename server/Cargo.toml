@@ -52,6 +52,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 jsonwebtoken = "9"
 rand = "0.9"
 base64 = "0.22"
+aes-gcm = "0.10"
 hmac = "0.12"
 time = "0.3"
 # The MCP server for coding agents (src/mcp.rs). MIT.

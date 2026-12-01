@@ -1,3 +1,4 @@
+import { forgeLabel } from '../lib/forges'
 import { useState } from 'react'
 import { TrashIcon } from '@phosphor-icons/react'
 import {
@@ -16,7 +17,6 @@ import { Button, CodeBlock, CopyButton, Help, Pill } from '../components/ui'
 import { fullDate, timeAgo } from '../lib/format'
 import { mcpUrl } from '../lib/hosts'
 
-const forgeLabel = (forge: string) => ({ github: 'GitHub' })[forge] ?? forge
 
 function mcpSnippet(token?: string) {
   if (!token) return `claude mcp add --transport http visualci ${mcpUrl()}`
@@ -67,11 +67,13 @@ export function AccountPage() {
                   you work with.
                 </Help>
               </h2>
-              {me.forges.includes('github') && (
+              {me.forges.length > 0 && (
                 <div className="section-actions">
-                  <a className="btn btn-sm btn-secondary" href="/auth/github?return_to=%2Faccount">
-                    Link another GitHub account
-                  </a>
+                  {me.forges.map((f) => (
+                    <a key={f} className="btn btn-sm btn-secondary" href={`/auth/${f}?return_to=%2Faccount`}>
+                      Link {me.user.identities.some((i) => i.forge === f) ? 'another' : 'a'} {forgeLabel(f)} account
+                    </a>
+                  ))}
                 </div>
               )}
             </div>

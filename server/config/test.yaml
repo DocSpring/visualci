@@ -126,6 +126,13 @@ settings:
     client_id: test
     client_secret: test
     webhook_secret: github_webhook_test
+  # GitLab webhook tests use secrets derived from secrets_key; nothing in the tests calls GitLab.
+  gitlab:
+    base_url: https://gitlab.com
+    client_id: test
+    client_secret: test
+    bot_token: glpat-test
+  secrets_key: test-secrets-key
   # Webhook tests sign events with this secret; nothing in the tests calls Stripe's API.
   stripe:
     secret_key: sk_test_not_used_by_tests

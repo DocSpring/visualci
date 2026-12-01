@@ -10,6 +10,7 @@ pub mod device_logins;
 pub mod diffs;
 pub mod feedback;
 pub mod gallery;
+pub mod gitlab_instances;
 pub mod heard_about;
 pub mod identities;
 pub mod ignored_changes;

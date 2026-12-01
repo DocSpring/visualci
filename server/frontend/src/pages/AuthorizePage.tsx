@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { CheckIcon, GithubLogoIcon, WarningIcon } from '@phosphor-icons/react'
+import { CheckIcon, GithubLogoIcon, GitlabLogoIcon, WarningIcon } from '@phosphor-icons/react'
+import { forgeLabel, isForge } from '../lib/forges'
 import { get, post, errorMessage } from '../api/client'
 import { Avatar, Button, ErrorBox, Help, Pill, Spinner } from '../components/ui'
 import { Logo } from '../components/Logo'
@@ -21,7 +22,7 @@ type App = {
 
 type Step =
   | { status: 'error'; message: string }
-  | { status: 'sign_in'; app: App; return_to: string; github: boolean; dev_login: boolean }
+  | { status: 'sign_in'; app: App; return_to: string; forges: string[]; dev_login: boolean }
   | {
       status: 'consent'
       app: App
@@ -67,19 +68,21 @@ function Heading({ app }: { app: App }) {
 }
 
 function SignInStep({ step }: { step: Extract<Step, { status: 'sign_in' }> }) {
-  const github = `/auth/github?return_to=${encodeURIComponent(step.return_to)}`
   return (
     <>
       <Heading app={step.app} />
       {step.app.verdict === 'lookalike' && <Warning of={step.app.lookalike_of} />}
       <div className="signin">
-        {step.github && (
-          <a className="btn btn-primary btn-lg" href={github}>
-            <GithubLogoIcon size={18} weight="fill" aria-hidden />
-            Continue with GitHub
-          </a>
-        )}
-        {step.dev_login && <DevLogin returnTo={step.return_to} primary={!step.github} />}
+        {step.forges.filter(isForge).map((f) => {
+          const Icon = f === 'gitlab' ? GitlabLogoIcon : GithubLogoIcon
+          return (
+            <a key={f} className="btn btn-primary btn-lg" href={`/auth/${f}?return_to=${encodeURIComponent(step.return_to)}`}>
+              <Icon size={18} weight="fill" aria-hidden />
+              Continue with {forgeLabel(f)}
+            </a>
+          )
+        })}
+        {step.dev_login && <DevLogin returnTo={step.return_to} primary={step.forges.length === 0} />}
       </div>
     </>
   )

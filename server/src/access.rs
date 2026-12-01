@@ -32,8 +32,62 @@ async fn installed_projects(
     Ok(q.all(db).await?)
 }
 
+/// The site a linked project is on: '' for github.com and VisualCI's own GitLab (gitlab.com), a self-managed
+/// instance's base URL otherwise. `None` when it isn't linked.
+fn site_of(settings: &Settings, project: &projects::Model) -> Option<String> {
+    let repository = Repository::of(project)?;
+    if repository.forge != ForgeKind::Gitlab {
+        return Some(String::new());
+    }
+    let site = repository.site_url().to_ascii_lowercase();
+    let own = settings.gitlab.as_ref().map(|g| g.base_url.trim_end_matches('/').to_ascii_lowercase());
+    Some(if own.as_deref() == Some(site.as_str()) { String::new() } else { site })
+}
+
+/// Projects linked to a repository on `forge` at one site, whose app (or token) reaches it.
+async fn site_projects(
+    db: &impl ConnectionTrait,
+    settings: &Settings,
+    forge: ForgeKind,
+    site: &str,
+    installation: Option<&str>,
+) -> Result<Vec<projects::Model>> {
+    Ok(installed_projects(db, forge, installation)
+        .await?
+        .into_iter()
+        .filter(|p| site_of(settings, p).as_deref() == Some(site))
+        .collect())
+}
+
+/// Where a sign-in or sync on one site may change someone's memberships from `forge`: everywhere (`None`) unless some
+/// organizations have this forge's projects on another site (gitlab.com and a self-managed GitLab), whose memberships
+/// that site decides.
+async fn site_scope(
+    db: &impl ConnectionTrait,
+    settings: &Settings,
+    user_id: i64,
+    forge: ForgeKind,
+    site: &str,
+) -> Result<Option<Vec<i64>>> {
+    let elsewhere: HashSet<i64> = installed_projects(db, forge, None)
+        .await?
+        .iter()
+        .filter(|p| site_of(settings, p).as_deref().is_some_and(|s| s != site))
+        .map(|p| p.organization_id)
+        .collect();
+    if elsewhere.is_empty() {
+        return Ok(None);
+    }
+    let mine = memberships::Entity::find()
+        .filter(memberships::memberships::Column::UserId.eq(user_id))
+        .filter(memberships::memberships::Column::Source.eq(forge.as_str()))
+        .all(db)
+        .await?;
+    Ok(Some(mine.into_iter().map(|m| m.organization_id).filter(|o| !elsewhere.contains(o)).collect()))
+}
+
 /// Projects linked to one repository.
-async fn linked(db: &impl ConnectionTrait, repository: &Repository) -> Result<Vec<projects::Model>> {
+pub async fn linked(db: &impl ConnectionTrait, repository: &Repository) -> Result<Vec<projects::Model>> {
     Ok(projects::Entity::find()
         .filter(projects::Column::Forge.eq(repository.forge.as_str()))
         .filter(sea_orm::sea_query::Expr::cust_with_values(
@@ -74,6 +128,7 @@ pub async fn user_for_sign_in(
     let id = &sign_in.identity;
     let existing = identities::Entity::find()
         .filter(identities::Column::Forge.eq(id.forge.as_str()))
+        .filter(identities::Column::Site.eq(&id.site))
         .filter(identities::Column::ForgeUserId.eq(&id.id))
         .one(db)
         .await?;
@@ -134,6 +189,7 @@ pub async fn user_for_sign_in(
         forge: Set(id.forge.as_str().to_string()),
         forge_user_id: Set(id.id.clone()),
         login: Set(id.login.clone()),
+        site: Set(id.site.clone()),
         ..Default::default()
     }
     .insert(db)
@@ -146,13 +202,19 @@ pub async fn user_for_sign_in(
 ///
 /// # Errors
 /// On a database error.
-pub async fn after_sign_in(db: &DatabaseConnection, user: &users::Model, sign_in: &SignIn) -> Result<usize> {
-    let forge = sign_in.identity.forge;
+pub async fn after_sign_in(
+    db: &DatabaseConnection,
+    settings: &Settings,
+    user: &users::Model,
+    sign_in: &SignIn,
+) -> Result<usize> {
+    let (forge, site) = (sign_in.identity.forge, sign_in.identity.site.as_str());
     let permissions: HashMap<String, Permission> =
         sign_in.repositories.iter().map(|(r, p)| (r.url.to_lowercase(), *p)).collect();
-    let projects = installed_projects(db, forge, None).await?;
+    let projects = site_projects(db, settings, forge, site, None).await?;
     let grants = grants_from(&projects, &permissions);
-    let changed = memberships::Model::apply_forge(db, user.id, forge, &grants, None).await?;
+    let scope = site_scope(db, settings, user.id, forge, site).await?;
+    let changed = memberships::Model::apply_forge(db, user.id, forge, &grants, scope.as_deref()).await?;
     let accepted = accept_invitations(db, user, &sign_in.identity.verified_emails).await?;
     Ok(changed + accepted)
 }
@@ -179,7 +241,12 @@ pub async fn accept_invitations(
         let by_login = invitation.login.as_deref().is_some_and(|l| {
             logins
                 .iter()
-                .any(|i| Some(i.forge.as_str()) == invitation.forge.as_deref() && i.login.eq_ignore_ascii_case(l))
+                // An invitation by login is for github.com or gitlab.com: a self-managed instance's logins are its own.
+                .any(|i| {
+                    i.site.is_empty()
+                        && Some(i.forge.as_str()) == invitation.forge.as_deref()
+                        && i.login.eq_ignore_ascii_case(l)
+                })
         });
         if !(by_email || by_login) {
             continue;
@@ -211,6 +278,7 @@ pub async fn accept_existing(db: &DatabaseConnection, invitee: &crate::models::i
         }
         Invitee::Login(f, l) => match identities::Entity::find()
             .filter(identities::Column::Forge.eq(f.as_str()))
+            .filter(identities::Column::Site.eq(""))
             .filter(sea_orm::sea_query::Expr::cust_with_values("lower(login) = $1", [l.to_lowercase()]))
             .one(db)
             .await?
@@ -232,34 +300,40 @@ pub async fn accept_existing(db: &DatabaseConnection, invitee: &crate::models::i
 /// When the forge can't be reached, or on a database error.
 pub async fn resync_user(
     db: &DatabaseConnection,
+    settings: &Settings,
     forge: &Forge,
     user_id: i64,
     installation: Option<&str>,
 ) -> Result<usize> {
-    let kind = forge.kind();
+    let (kind, site) = (forge.kind(), forge.site());
     let Some(identity) = identities::Entity::find()
         .filter(identities::Column::UserId.eq(user_id))
         .filter(identities::Column::Forge.eq(kind.as_str()))
+        .filter(identities::Column::Site.eq(site))
         .one(db)
         .await?
     else {
         return Ok(0);
     };
-    let projects = installed_projects(db, kind, installation).await?;
+    let projects = site_projects(db, settings, kind, site, installation).await?;
     let mut permissions: HashMap<String, Permission> = HashMap::new();
     let mut asked: HashSet<String> = HashSet::new();
     for p in &projects {
-        let (Some(repository), Some(inst)) = (Repository::of(p), p.forge_installation.as_deref()) else { continue };
+        // Each project through its own forge: a self-managed GitLab project with its own access token.
+        let Some((project_forge, repository, inst)) = Forge::for_project(db, settings, p).await? else { continue };
         let key = repository.url.to_lowercase();
         if !asked.insert(key.clone()) {
             continue;
         }
-        if let Some(permission) = forge.permission(&repository, inst, &identity.login).await? {
+        if let Some(permission) = project_forge.permission(&repository, &inst, &identity.login).await? {
             permissions.insert(key, permission);
         }
     }
     let grants = grants_from(&projects, &permissions);
-    let scope: Option<Vec<i64>> = installation.map(|_| projects.iter().map(|p| p.organization_id).collect());
+    let scope: Option<Vec<i64>> = match installation {
+        Some(_) => Some(projects.iter().map(|p| p.organization_id).collect()),
+        None => site_scope(db, settings, user_id, kind, site).await?,
+    };
     Ok(memberships::Model::apply_forge(db, user_id, kind, &grants, scope.as_deref()).await?)
 }
 
@@ -268,11 +342,15 @@ pub async fn resync_user(
 ///
 /// # Errors
 /// On a database error.
-pub async fn sync_all(db: &DatabaseConnection, forge: &Forge) -> Result<(usize, usize, usize)> {
-    let people = identities::Entity::find().filter(identities::Column::Forge.eq(forge.kind().as_str())).all(db).await?;
+pub async fn sync_all(db: &DatabaseConnection, settings: &Settings, forge: &Forge) -> Result<(usize, usize, usize)> {
+    let people = identities::Entity::find()
+        .filter(identities::Column::Forge.eq(forge.kind().as_str()))
+        .filter(identities::Column::Site.eq(forge.site()))
+        .all(db)
+        .await?;
     let (mut changed, mut failed) = (0, 0);
     for identity in &people {
-        match resync_user(db, forge, identity.user_id, None).await {
+        match resync_user(db, settings, forge, identity.user_id, None).await {
             Ok(n) => changed += n,
             Err(e) => {
                 failed += 1;
@@ -294,35 +372,69 @@ pub async fn link_repository(
     project: projects::Model,
     user: &users::Model,
     url: &str,
+    token: Option<&str>,
 ) -> Result<projects::Model> {
+    let organization_id = project.organization_id;
     let mut a = project.into_active_model();
     if url.trim().is_empty() {
         a.forge = Set(None);
         a.repository_url = Set(None);
         a.forge_installation = Set(None);
+        a.forge_token_enc = Set(None);
+        a.forge_webhook_at = Set(None);
         return Ok(a.update(&ctx.db).await?);
     }
-    let repository = Repository::parse(url).ok_or_else(|| {
-        Error::BadRequest(format!("{url:?} isn't a repository URL VisualCI knows (https://github.com/owner/name)"))
-    })?;
     let settings = Settings::from_context(ctx)?;
-    let forge = Forge::configured(&settings, repository.forge)
-        .ok_or_else(|| Error::BadRequest(format!("{} isn't set up on this server", repository.forge.label())))?;
+    // A repository on github.com or gitlab.com, else a project on one of the organization's GitLab instances.
+    let (repository, forge, site) = match Repository::parse(url) {
+        Some(repository) => {
+            let forge = Forge::configured(&settings, repository.forge).ok_or_else(|| {
+                Error::BadRequest(format!("{} isn't set up on this server", repository.forge.label()))
+            })?;
+            (repository, forge, String::new())
+        }
+        None => {
+            let unknown = || {
+                Error::BadRequest(format!(
+                    "{url:?} isn't a repository URL VisualCI knows: https://github.com/owner/name, \
+                     https://gitlab.com/group/project, or a project on a GitLab instance this organization added"
+                ))
+            };
+            let repository = Repository::parse_gitlab(url).ok_or_else(unknown)?;
+            let instance = crate::models::gitlab_instances::for_site(&ctx.db, organization_id, repository.site_url())
+                .await?
+                .ok_or_else(unknown)?;
+            let token = token.map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| {
+                Error::BadRequest(format!(
+                    "add an access token for {} (a project or group access token with the api scope and the Developer \
+                     role, or Maintainer to let VisualCI add its webhook)",
+                    repository.path
+                ))
+            })?;
+            let secret = crate::secrets::decrypt(&settings, &instance.client_secret_enc)
+                .ok_or_else(|| Error::BadRequest("this server can't read the instance's secrets".into()))?;
+            let forge = Forge::gitlab_instance(&instance, secret, Some(token.to_string()));
+            (repository, forge, instance.base_url)
+        }
+    };
     let label = repository.forge.label();
     let Some(installation) = forge.installation_for(&repository).await? else {
-        return Err(Error::BadRequest(format!(
-            "the VisualCI {label} app isn't installed on {}: install it at {}, then link the repository",
-            repository.path,
-            forge.install_url()
-        )));
+        let hint = if site.is_empty() {
+            forge.install_hint(&repository)
+        } else {
+            "the access token needs the api scope and at least the Developer role on the project".to_string()
+        };
+        return Err(Error::BadRequest(format!("VisualCI can't reach {} on {label} yet: {hint}", repository.path)));
     };
     let identity = identities::Entity::find()
         .filter(identities::Column::UserId.eq(user.id))
         .filter(identities::Column::Forge.eq(repository.forge.as_str()))
+        .filter(identities::Column::Site.eq(&site))
         .one(&ctx.db)
         .await?
         .ok_or_else(|| {
-            Error::BadRequest(format!("sign in with {label} first, to show you can manage {}", repository.path))
+            let at = if site.is_empty() { label.to_string() } else { site.clone() };
+            Error::BadRequest(format!("sign in with {at} first, to show you can manage {}", repository.path))
         })?;
     let permission = forge.permission(&repository, &installation, &identity.login).await?;
     if !permission.is_some_and(|p| p >= Permission::Maintain) {
@@ -333,9 +445,56 @@ pub async fn link_repository(
         )));
     }
     a.forge = Set(Some(repository.forge.as_str().to_string()));
-    a.repository_url = Set(Some(repository.url));
-    a.forge_installation = Set(Some(installation));
-    Ok(a.update(&ctx.db).await?)
+    a.repository_url = Set(Some(repository.url.clone()));
+    a.forge_webhook_at = Set(None);
+    if site.is_empty() {
+        a.forge_installation = Set(Some(installation));
+        a.forge_token_enc = Set(None);
+    } else {
+        let stored = token.and_then(|t| crate::secrets::encrypt(&settings, t.trim()));
+        a.forge_installation = Set(Some(crate::forge::gitlab::TOKEN.to_string()));
+        a.forge_token_enc = Set(stored);
+    }
+    let project = a.update(&ctx.db).await?;
+    // GitLab: VisualCI adds the project's webhook when it may (a Maintainer); otherwise the project page shows the URL
+    // and secret to add.
+    match add_gitlab_webhook(&ctx.db, &settings, project.clone()).await {
+        Ok((project, _)) => Ok(project),
+        Err(e) => {
+            tracing::warn!(repo = repository.path, error = %e, "adding the GitLab webhook");
+            Ok(project)
+        }
+    }
+}
+
+/// Add a GitLab project's webhook through VisualCI's bot, when the project has none working yet. Returns the project
+/// and whether the hook was added (`false`: it had one, it isn't a GitLab project, or the bot is a Developer rather
+/// than a Maintainer and can't manage hooks).
+///
+/// # Errors
+/// When GitLab can't be reached; database errors.
+pub async fn add_gitlab_webhook(
+    db: &DatabaseConnection,
+    settings: &Settings,
+    project: projects::Model,
+) -> Result<(projects::Model, bool)> {
+    let Some((Forge::Gitlab(s), repository, installation)) = Forge::for_project(db, settings, &project).await? else {
+        return Ok((project, false));
+    };
+    let Some(secret) = crate::secrets::webhook_secret(settings, &project.pid) else {
+        return Ok((project, false));
+    };
+    if project.forge_webhook_at.is_some() {
+        return Ok((project, false));
+    }
+    let url = format!("{}/webhooks/gitlab", settings.api_url());
+    let token = crate::forge::gitlab::token(&s, &installation)?;
+    if !crate::forge::gitlab::ensure_hook(&s, &repository.path, token, &url, &secret).await? {
+        return Ok((project, false));
+    }
+    let mut a = project.into_active_model();
+    a.forge_webhook_at = Set(Some(chrono::Utc::now().into()));
+    Ok((a.update(db).await?, true))
 }
 
 /// Act on a webhook delivery. Access changes are recomputed in the background (the forge waits only seconds for an
@@ -426,8 +585,9 @@ fn spawn_resync(ctx: AppContext, forge: Forge, users: Vec<i64>, installation: Op
         return;
     }
     tokio::spawn(async move {
+        let Ok(settings) = Settings::from_context(&ctx) else { return };
         for user in users {
-            if let Err(e) = resync_user(&ctx.db, &forge, user, installation.as_deref()).await {
+            if let Err(e) = resync_user(&ctx.db, &settings, &forge, user, installation.as_deref()).await {
                 tracing::warn!(user, error = %e, "forge access recheck failed");
             }
         }
@@ -435,8 +595,9 @@ fn spawn_resync(ctx: AppContext, forge: Forge, users: Vec<i64>, installation: Op
 }
 
 async fn resync_all(ctx: &AppContext, forge: &Forge, users: Vec<i64>) {
+    let Ok(settings) = Settings::from_context(ctx) else { return };
     for user in users {
-        if let Err(e) = resync_user(&ctx.db, forge, user, None).await {
+        if let Err(e) = resync_user(&ctx.db, &settings, forge, user, None).await {
             tracing::warn!(user, error = %e, "forge access recheck failed");
         }
     }

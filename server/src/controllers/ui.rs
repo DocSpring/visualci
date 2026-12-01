@@ -262,7 +262,64 @@ async fn show_org(
         "projects": list, "history": transactions,
         "members": members, "invitations": invitations,
         "setup": setup::state(&ctx.db, &org, Some(user.pid)).await?,
+        "gitlab_instances": gitlab_instances_json(&ctx, org.id).await?,
+        // Self-managed GitLab needs somewhere to keep its secrets: without VISUALCI_SECRETS_KEY the section is hidden.
+        "gitlab_instances_enabled": crate::settings::Settings::from_context(&ctx)?
+            .secrets_key
+            .as_deref()
+            .is_some_and(|k| !k.trim().is_empty()),
     }))
+}
+
+/// The organization's self-managed GitLab instances: where people sign in, and the callback URL its OAuth application
+/// needs.
+async fn gitlab_instances_json(ctx: &AppContext, organization_id: i64) -> Result<Vec<serde_json::Value>> {
+    let settings = crate::settings::Settings::from_context(ctx)?;
+    Ok(crate::models::gitlab_instances::for_organization(&ctx.db, organization_id)
+        .await?
+        .iter()
+        .map(|i| {
+            serde_json::json!({
+                "id": i.pid, "base_url": i.base_url, "client_id": i.client_id,
+                "sign_in_url": format!("/auth/gitlab-{}", i.pid),
+                "callback_url": format!("{}/auth/gitlab-{}/callback", settings.app_url(), i.pid),
+                "created_at": i.created_at.to_rfc3339(),
+            })
+        })
+        .collect())
+}
+
+/// Add a self-managed GitLab instance (admins): its URL and the OAuth application made there. The application's
+/// callback URL is only known afterwards, so its admin registers the instance with any callback, then edits it.
+#[debug_handler]
+async fn add_gitlab_instance(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(org): Path<String>,
+    Json(p): Json<crate::models::gitlab_instances::NewInstance>,
+) -> Result<Response> {
+    let (org, role) = member_org(&ctx, user.id, &org).await?;
+    need(role, Role::Admin, "add a GitLab instance")?;
+    let settings = crate::settings::Settings::from_context(&ctx)?;
+    let allow_http = ctx.environment != loco_rs::environment::Environment::Production;
+    crate::models::gitlab_instances::upsert(&ctx.db, &settings, org.id, &p, user.id, allow_http)
+        .await
+        .map_err(model_error)?;
+    format::json(serde_json::json!({ "gitlab_instances": gitlab_instances_json(&ctx, org.id).await? }))
+}
+
+/// Remove a self-managed GitLab instance (admins). Its projects stay linked but stop reaching it.
+#[debug_handler]
+async fn remove_gitlab_instance(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path((org, pid)): Path<(String, Uuid)>,
+) -> Result<Response> {
+    use crate::models::gitlab_instances::{Entity, gitlab_instances::Column};
+    let (org, role) = member_org(&ctx, user.id, &org).await?;
+    need(role, Role::Admin, "remove a GitLab instance")?;
+    Entity::delete_many().filter(Column::OrganizationId.eq(org.id)).filter(Column::Pid.eq(pid)).exec(&ctx.db).await?;
+    format::json(serde_json::json!({ "gitlab_instances": gitlab_instances_json(&ctx, org.id).await? }))
 }
 
 #[derive(Deserialize)]
@@ -457,8 +514,34 @@ async fn show_project(
         "repository_seen_in_ci": if member { project.repository_seen_in_ci(&ctx.db).await? } else { None },
         // PDF settings mean nothing to a project that has only ever had screenshots and text.
         "has_documents": project.has_documents(&ctx.db).await?,
+        // A GitLab project's webhook (merge events): its URL and, for admins, its secret, to add it by hand when
+        // VisualCI's bot is a Developer rather than a Maintainer.
+        "gitlab_webhook": (project.forge.as_deref() == Some("gitlab")).then(|| serde_json::json!({
+            "url": format!("{}/webhooks/gitlab", settings.api_url()),
+            "secret": if role == Role::Admin { crate::secrets::webhook_secret(&settings, &project.pid) } else { None },
+        })),
         "gallery": crate::models::gallery::public_list(&ctx.db, settings.app_url(), &org, &project).await?,
     }))
+}
+
+/// Add a GitLab project's webhook now (VisualCI's bot must be a Maintainer). Says what's missing when it can't.
+#[debug_handler]
+async fn add_gitlab_webhook(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path((org, project)): Path<(String, String)>,
+) -> Result<Response> {
+    let (_, project, role) = member_project(&ctx, user.id, &org, &project).await?;
+    need(role, Role::Admin, "add the project's webhook")?;
+    let settings = crate::settings::Settings::from_context(&ctx)?;
+    let (project, added) = access::add_gitlab_webhook(&ctx.db, &settings, project).await?;
+    if !added && project.forge_webhook_at.is_none() {
+        return bad_request(
+            "VisualCI can't add webhooks to this project: make @visualci (on your own GitLab, the access token) a \
+             Maintainer, or add the webhook yourself with the URL and secret token shown",
+        );
+    }
+    format::json(projects::Settings::from(&project))
 }
 
 #[debug_handler]
@@ -474,7 +557,7 @@ async fn update_project(
     if let Some(url) = p.repository_url.take()
         && Some(url.trim()) != project.repository_url.as_deref()
     {
-        project = access::link_repository(&ctx, project, &user, &url).await?;
+        project = access::link_repository(&ctx, project, &user, &url, p.forge_token.as_deref()).await?;
     }
     if p.gallery_enabled == Some(false) && project.gallery_enabled {
         crate::workers::gallery_purge::purge_project_later(&ctx, &project).await?;
@@ -1065,12 +1148,15 @@ pub fn routes() -> Routes {
         .add("/orgs/{org}", get(show_org))
         .add("/orgs/{org}/setup", post(update_setup))
         .add("/orgs/{org}/invitations", post(invite))
+        .add("/orgs/{org}/gitlab-instances", post(add_gitlab_instance))
+        .add("/orgs/{org}/gitlab-instances/{id}", delete(remove_gitlab_instance))
         .add("/orgs/{org}/invitations/{id}", delete(delete_invitation))
         .add("/orgs/{org}/members/{pid}", patch(update_member))
         .add("/orgs/{org}/members/{pid}", delete(delete_member))
         .add("/orgs/{org}/projects", post(create_project))
         .add("/orgs/{org}/projects/{project}", get(show_project))
         .add("/orgs/{org}/projects/{project}", patch(update_project))
+        .add("/orgs/{org}/projects/{project}/gitlab-webhook", post(add_gitlab_webhook))
         .add("/orgs/{org}/projects/{project}/tokens", post(create_token))
         .add("/orgs/{org}/projects/{project}/tokens/{id}", delete(delete_token))
         .add("/orgs/{org}/projects/{project}/builds/{number}", get(show_build))

@@ -1,4 +1,5 @@
-import { GithubLogoIcon } from '@phosphor-icons/react'
+import { GithubLogoIcon, GitlabLogoIcon } from '@phosphor-icons/react'
+import { PRODUCTION_FORGES } from '../lib/forges'
 import { useProviders } from '../api/hooks'
 import { ThemeToggle } from '../components/AppShell'
 import { CiStrip } from '../components/CiStrip'
@@ -116,14 +117,20 @@ function AgentSession() {
 
 export function SignInButton({ fallback = '#start' }: { fallback?: string }) {
   // A production build asks the app only whether this browser is signed in (the landing page and docs are a static
-  // site): GitHub, on the app.
+  // site). With one forge, Sign in goes straight to it; with several, to the sign-in section that offers each.
   const providers = useProviders(!import.meta.env.PROD).data
   const session = useAppSession()
   if (session?.signed_in) return <OpenAppButton session={session} />
-  if (import.meta.env.PROD || providers?.github) {
+  const forges = import.meta.env.PROD ? PRODUCTION_FORGES : (providers?.forges ?? [])
+  if (forges.length === 1) {
     return (
-      <a className="btn btn-primary site-auth" href={appUrl('/auth/github')}>
-        <GithubLogoIcon size={16} weight="fill" aria-hidden /> Sign in
+      <a className="btn btn-primary site-auth" href={appUrl(`/auth/${forges[0]}`)}>
+        {forges[0] === 'gitlab' ? (
+          <GitlabLogoIcon size={16} weight="fill" aria-hidden />
+        ) : (
+          <GithubLogoIcon size={16} weight="fill" aria-hidden />
+        )}{' '}
+        Sign in
       </a>
     )
   }

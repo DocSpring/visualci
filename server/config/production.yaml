@@ -134,6 +134,22 @@ settings:
   # Baked into both images from docker/renderer.version, so the server and the renderers always agree.
   renderer_version: "<%= get_env(name="RENDERER_VERSION") %>"
   dev_login: false
+<% if get_env(name="VISUALCI_GITLAB_CLIENT_ID", default="") != "" %>
+  # GitLab sign-in (VisualCI's OAuth application) and the VisualCI bot user's token (statuses, MR notes, access).
+  gitlab:
+    base_url: <%= get_env(name="VISUALCI_GITLAB_URL", default="https://gitlab.com") %>
+    client_id: <%= get_env(name="VISUALCI_GITLAB_CLIENT_ID") %>
+    client_secret: <%= get_env(name="VISUALCI_GITLAB_CLIENT_SECRET") %>
+<% if get_env(name="VISUALCI_GITLAB_BOT_TOKEN", default="") != "" %>
+    bot_token: <%= get_env(name="VISUALCI_GITLAB_BOT_TOKEN") %>
+<% endif %>
+<% if get_env(name="VISUALCI_GITLAB_BOT_USERNAME", default="") != "" %>
+    bot_username: <%= get_env(name="VISUALCI_GITLAB_BOT_USERNAME") %>
+<% endif %>
+<% endif %>
+<% if get_env(name="VISUALCI_SECRETS_KEY", default="") != "" %>
+  secrets_key: <%= get_env(name="VISUALCI_SECRETS_KEY") %>
+<% endif %>
   storage:
     endpoint: <%= get_env(name="S3_ENDPOINT") %>
     bucket: <%= get_env(name="S3_BUCKET", default="visualci") %>

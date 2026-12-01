@@ -16,6 +16,9 @@ pub struct Model {
     pub forge_user_id: String,
     #[sea_orm(column_type = "Text")]
     pub login: String,
+    /// Where the account lives: '' for github.com and gitlab.com, a self-managed GitLab's base URL otherwise.
+    #[sea_orm(column_type = "Text")]
+    pub site: String,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

@@ -56,6 +56,10 @@ impl Hooks for App {
         }
         ctx.shared_store.insert(store);
         crate::oauth::install(&ctx)?;
+        // Repository URLs on the configured GitLab instance (when it isn't gitlab.com) parse as GitLab projects.
+        if let Some(gitlab) = &settings.gitlab {
+            crate::forge::register_gitlab_instance(&gitlab.base_url);
+        }
         Ok(ctx)
     }
 

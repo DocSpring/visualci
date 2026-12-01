@@ -1257,11 +1257,14 @@ impl VisualCi {
                     ));
                 }
             };
-            project = match crate::access::link_repository(&self.ctx, project, &user, &url).await {
-                Ok(p) => p,
-                Err(loco_rs::Error::BadRequest(m)) => return Ok(tool_error(m)),
-                Err(e) => return Err(internal(e)),
-            };
+            project =
+                match crate::access::link_repository(&self.ctx, project, &user, &url, change.forge_token.as_deref())
+                    .await
+                {
+                    Ok(p) => p,
+                    Err(loco_rs::Error::BadRequest(m)) => return Ok(tool_error(m)),
+                    Err(e) => return Err(internal(e)),
+                };
         }
         if change.gallery_enabled == Some(false) && project.gallery_enabled {
             crate::workers::gallery_purge::purge_project_later(&self.ctx, &project).await.map_err(internal)?;

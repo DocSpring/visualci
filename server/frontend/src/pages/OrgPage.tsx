@@ -4,6 +4,7 @@ import { PlusIcon } from '@phosphor-icons/react'
 import { useCreateProject, useMe, useOrg, useUpdateSetup } from '../api/hooks'
 import { CreateForm } from '../components/CreateForm'
 import { HeardAboutCard } from '../components/HeardAboutCard'
+import { GitlabInstances } from '../components/GitlabInstances'
 import { Members } from '../components/Members'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { QueryState } from '../components/QueryState'
@@ -153,6 +154,9 @@ export function OrgPage() {
       </section>
 
       <Members org={org} members={o.members} invitations={o.invitations} isAdmin={o.role === 'admin'} />
+      {(o.gitlab_instances_enabled || (o.gitlab_instances ?? []).length > 0) && (
+        <GitlabInstances org={org} instances={o.gitlab_instances ?? []} isAdmin={o.role === 'admin' && o.gitlab_instances_enabled} />
+      )}
     </div>
   )
 }

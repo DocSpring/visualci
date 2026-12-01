@@ -330,9 +330,9 @@ async fn page_data(State(ctx): State<AppContext>, RawQuery(raw): RawQuery, mut p
     });
     let Ok(CurrentUser(user)) = CurrentUser::from_request_parts(&mut parts, &ctx).await else {
         let return_to = req.return_to(&format!("{}/oauth/authorize", settings.app_url()));
-        let github = settings.github.is_some();
+        let forges: Vec<&str> = crate::forge::Forge::all(&settings).iter().map(|f| f.kind().as_str()).collect();
         let dev_login = settings.dev_login && ctx.environment != Environment::Production;
-        return format::json(json!({ "status": "sign_in", "app": app, "return_to": return_to, "github": github,
+        return format::json(json!({ "status": "sign_in", "app": app, "return_to": return_to, "forges": forges,
             "dev_login": dev_login }));
     };
     let scopes = match granted_scopes(&settings, Some(req.resource.as_str()), user.staff) {

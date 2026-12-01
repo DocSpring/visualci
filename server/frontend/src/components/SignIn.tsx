@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
-import { GithubLogoIcon } from '@phosphor-icons/react'
+import { GithubLogoIcon, GitlabLogoIcon } from '@phosphor-icons/react'
+import { FORGE_LABELS, PRODUCTION_FORGES, isForge, type ForgeName } from '../lib/forges'
 import { useDevLogin, useProviders } from '../api/hooks'
 import { errorMessage } from '../api/client'
 import { Button, Skeleton } from './ui'
@@ -16,9 +17,9 @@ export function OpenAppButton({ session, large }: { session: AppSession; large?:
   )
 }
 
-/** Sign-in with GitHub, on the app. A production build fetches nothing: the landing page and docs are a static site,
- * and GitHub is the only sign-in. The development build asks the server, which can also offer an email-only dev login. */
-/** `returnTo`: where to land after a GitHub sign-in (a path on the app), such as the /device page with its code. */
+/** Sign-in with a forge, on the app. A production build fetches nothing: the landing page and docs are a static site,
+ * offering `PRODUCTION_FORGES`. The development build asks the server, which can also offer an email-only dev login.
+ * `returnTo`: where to land after signing in (a path on the app), such as the /device page with its code. */
 export function SignIn({ compact, returnTo }: { compact?: boolean; returnTo?: string }) {
   // Signed in on the app already: the site's sign-in becomes "Open app".
   const session = useAppSession()
@@ -32,18 +33,22 @@ export function SignIn({ compact, returnTo }: { compact?: boolean; returnTo?: st
   if (import.meta.env.PROD) {
     return (
       <div className={compact ? 'signin signin-compact' : 'signin'}>
-        <GithubButton returnTo={returnTo} />
+        {PRODUCTION_FORGES.map((f) => (
+          <ForgeButton key={f} forge={f} returnTo={returnTo} />
+        ))}
       </div>
     )
   }
   return <DevSignIn compact={compact} returnTo={returnTo} />
 }
 
-function GithubButton({ returnTo }: { returnTo?: string }) {
+function ForgeButton({ forge, returnTo }: { forge: ForgeName; returnTo?: string }) {
+  const Icon = forge === 'gitlab' ? GitlabLogoIcon : GithubLogoIcon
+  const path = `/auth/${forge}`
   return (
-    <a className="btn btn-primary btn-lg site-auth" href={appUrl(returnTo ? `/auth/github?return_to=${encodeURIComponent(returnTo)}` : '/auth/github')}>
-      <GithubLogoIcon size={18} weight="fill" aria-hidden />
-      Sign in with GitHub
+    <a className="btn btn-primary btn-lg site-auth" href={appUrl(returnTo ? `${path}?return_to=${encodeURIComponent(returnTo)}` : path)}>
+      <Icon size={18} weight="fill" aria-hidden />
+      Sign in with {FORGE_LABELS[forge]}
     </a>
   )
 }
@@ -57,10 +62,12 @@ function DevSignIn({ compact, returnTo }: { compact?: boolean; returnTo?: string
   if (providers.isPending) return <Skeleton lines={2} height={36} />
   if (providers.isError) return <p className="field-error">Couldn't reach the server to sign in. Is it running?</p>
 
-  const { github, dev_login } = providers.data
+  const { forges, dev_login } = providers.data
   return (
     <div className={compact ? 'signin signin-compact' : 'signin'}>
-      {github && <GithubButton returnTo={returnTo} />}
+      {forges.filter(isForge).map((f) => (
+        <ForgeButton key={f} forge={f} returnTo={returnTo} />
+      ))}
       {dev_login && (
         <form
           className="devlogin"
@@ -80,15 +87,15 @@ function DevSignIn({ compact, returnTo }: { compact?: boolean; returnTo?: string
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
-            <Button type="submit" variant={github ? 'secondary' : 'primary'} loading={devLogin.isPending}>
+            <Button type="submit" variant={forges.length ? 'secondary' : 'primary'} loading={devLogin.isPending}>
               Sign in
             </Button>
           </div>
           {devLogin.isError && <div className="field-error">{errorMessage(devLogin.error)}</div>}
         </form>
       )}
-      {!github && !dev_login && (
-        <p className="muted">No sign-in method is configured on this server. Set up a GitHub app to sign in.</p>
+      {!forges.length && !dev_login && (
+        <p className="muted">No sign-in method is configured on this server. Set up GitHub or GitLab sign-in.</p>
       )}
     </div>
   )

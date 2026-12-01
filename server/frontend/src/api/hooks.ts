@@ -162,12 +162,40 @@ export function useCreateProject(org: string) {
 export function useUpdateProject(org: string, project: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: Partial<ProjectSettings>) => patch<ProjectSettings>(projectPath(org, project), v),
+    mutationFn: (v: Partial<ProjectSettings> & { forge_token?: string }) => patch<ProjectSettings>(projectPath(org, project), v),
     onSuccess: (settings) => {
       qc.setQueryData<ProjectData>(keys.project(org, project), (d) => (d ? { ...d, project: settings } : d))
       qc.invalidateQueries({ queryKey: keys.org(org) })
     },
   })
+}
+
+/** Have VisualCI's GitLab bot add the project's webhook (it must be a Maintainer). */
+export function useAddGitlabWebhook(org: string, project: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => post<ProjectSettings>(`${projectPath(org, project)}/gitlab-webhook`, {}),
+    onSuccess: (settings) => {
+      qc.setQueryData<ProjectData>(keys.project(org, project), (d) => (d ? { ...d, project: settings } : d))
+    },
+  })
+}
+
+/** Add (or update) a self-managed GitLab instance, or remove one. */
+export function useGitlabInstances(org: string) {
+  const qc = useQueryClient()
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.org(org) })
+  return {
+    add: useMutation({
+      mutationFn: (v: { base_url: string; client_id: string; client_secret: string }) =>
+        post(`${orgPath(org)}/gitlab-instances`, v),
+      onSuccess: refresh,
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => del(`${orgPath(org)}/gitlab-instances/${encodeURIComponent(id)}`),
+      onSuccess: refresh,
+    }),
+  }
 }
 
 export function useInvite(org: string) {

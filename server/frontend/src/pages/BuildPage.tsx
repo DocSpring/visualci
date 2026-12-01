@@ -1,3 +1,4 @@
+import { forgeLinks } from '../lib/forges'
 import { useMemo } from 'react'
 import { Link, getRouteApi } from '@tanstack/react-router'
 import {
@@ -59,8 +60,8 @@ export function BuildPage() {
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const { build } = q.data
-  // GitHub's URLs for pull requests and commits; other forges link once they're supported.
-  const repo = projectQ.data?.project.forge === 'github' ? projectQ.data.project.repository_url : null
+  // The forge's pages for the pull (merge) request and commit.
+  const repo = forgeLinks(projectQ.data?.project.forge, projectQ.data?.project.repository_url)
   const canReviewBuild = build.review_state === 'pending' && q.data.can_review !== false
   const unchanged = byState.get('unchanged') ?? []
   const configItems = q.data.snapshots.filter(isConfigItem)
@@ -263,7 +264,7 @@ function Reviews({ reviews }: { reviews: BuildReview[] }) {
   )
 }
 
-function BuildMeta({ org, project, build, repo }: { org: string; project: string; build: BuildDetail; repo: string | null }) {
+function BuildMeta({ org, project, build, repo }: { org: string; project: string; build: BuildDetail; repo: ReturnType<typeof forgeLinks> }) {
   return (
     <div className="build-meta">
       <span className="meta-item">
@@ -282,8 +283,8 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
             #{build.pr_number}
           </Link>
           {repo && (
-            <a href={`${repo}/pull/${build.pr_number}`} target="_blank" rel="noreferrer" className="muted">
-              on GitHub
+            <a href={repo.pr(build.pr_number)} target="_blank" rel="noreferrer" className="muted">
+              on {repo.label}
             </a>
           )}
         </span>
@@ -291,7 +292,7 @@ function BuildMeta({ org, project, build, repo }: { org: string; project: string
       <span className="meta-item">
         <GitCommitIcon size={15} aria-hidden />
         {repo ? (
-          <a href={`${repo}/commit/${build.commit_sha}`} target="_blank" rel="noreferrer" className="mono">
+          <a href={repo.commit(build.commit_sha)} target="_blank" rel="noreferrer" className="mono">
             {shortSha(build.commit_sha)}
           </a>
         ) : (

@@ -40,6 +40,11 @@ pub struct Model {
     #[sea_orm(column_type = "JsonBinary")]
     pub ignore_rules: Json,
     pub public: bool,
+    /// When the forge's webhook last delivered a verified event, or VisualCI created it (GitLab).
+    pub forge_webhook_at: Option<DateTimeWithTimeZone>,
+    /// A self-managed GitLab project's access token, pasted by its admin, encrypted (`secrets::encrypt`).
+    #[serde(skip_serializing)]
+    pub forge_token_enc: Option<String>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

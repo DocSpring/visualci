@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     controllers::api::BuildResponse,
-    forge::{Check, Forge, Repository},
+    forge::{Check, Forge},
     models::{_entities::organizations, builds, projects},
     settings::Settings,
 };
@@ -67,11 +67,7 @@ impl BackgroundWorker<CheckWorkerArgs> for CheckWorker {
         let settings = Settings::from_context(&self.ctx)?;
         let build = builds::Model::find_by_id(db, args.build_id).await?;
         let project = projects::Model::find_by_id(db, build.project_id).await?;
-        let (Some(repository), Some(installation)) = (Repository::of(&project), project.forge_installation.clone())
-        else {
-            return Ok(());
-        };
-        let Some(forge) = Forge::configured(&settings, repository.forge) else {
+        let Some((forge, repository, installation)) = Forge::for_project(db, &settings, &project).await? else {
             return Ok(());
         };
         if build.mode != "ci" {

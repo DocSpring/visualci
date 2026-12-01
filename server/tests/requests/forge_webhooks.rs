@@ -154,7 +154,7 @@ async fn membership_events_recheck_the_people_they_name_and_other_forges_404() {
         assert_eq!(r.json::<serde_json::Value>()["rechecking"], 0);
         let r = send(&request, "push", serde_json::json!({})).await;
         assert_eq!(r.json::<serde_json::Value>()["ignored"], true);
-        let r = request.post("/webhooks/gitlab").text("{}").await;
+        let r = request.post("/webhooks/bitbucket").text("{}").await;
         assert_eq!(r.status_code(), 404);
     })
     .await;

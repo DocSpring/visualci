@@ -229,6 +229,7 @@ pub async fn sign_in(settings: &GithubSettings, code: &str) -> Result<SignIn> {
             name: user["name"].as_str().map(str::to_string),
             avatar_url: user["avatar_url"].as_str().map(str::to_string),
             verified_emails: emails.into_iter().map(|e| e.email.to_lowercase()).collect(),
+            site: String::new(),
         },
         repositories,
     })

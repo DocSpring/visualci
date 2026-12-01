@@ -45,6 +45,9 @@ web and worker tolerate `talira.ai/products=true:NoSchedule` and select `talira.
 | `S3_BUCKET` | `visualci` |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | an R2 token scoped to that bucket |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | the VisualCI GitHub App (optional: without them there's no GitHub sign-in or checks) |
+| `VISUALCI_GITLAB_CLIENT_ID`, `VISUALCI_GITLAB_CLIENT_SECRET` | optional: GitLab sign-in, VisualCI's OAuth application on gitlab.com (scopes `read_user read_api`, redirect `https://app.visualci.com/auth/gitlab/callback`), owned by the bot account (1Password `visualci/visualci-gitlab-oauth-app`, fields `client_id` and `credential`). Without them there's no GitLab |
+| `VISUALCI_GITLAB_BOT_TOKEN` | the VisualCI bot user's personal access token on gitlab.com (`api` scope; 1Password `visualci/visualci-gitlab-bot-token`, field `credential`). Customers invite the bot to a project as a Developer (statuses, merge request notes, access checks) or a Maintainer (VisualCI also adds the webhook). It lasts at most a year: `forge:sync`'s heartbeat fails 30 days before it expires |
+| `VISUALCI_SECRETS_KEY` | 32 random bytes, base64 (1Password `visualci/visualci-secrets-key`, field `credential`): derives each project's GitLab webhook secret. Generated in 1Password, never in the cluster, so a rebuilt cluster derives the same secrets |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | optional: payments. The webhook endpoint is `https://api.visualci.com/webhooks/stripe` with `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed` |
 | `VISUALCI_POSTMARK_SERVER_TOKEN` | optional: transactional email through the "VisualCI" Postmark server (1Password `talira-cluster/visualci-postmark`), from notifications@visualci.com. Each new piece of feedback is emailed to support@visualci.com, which forwards to DocSpring's Intercom; `cargo loco task feedback:notify` sends any left behind |
 
@@ -67,8 +70,8 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
   Checks and Pull requests (write: VisualCI's PR comment), Metadata and Email addresses (read) on repositories and Members (read) on
   organizations, and subscribes to `pull_request`, `member`, `membership`, `organization` and `team` (access follows
   repository permission; see "Access and forges" in design.md). Its webhook is `https://api.visualci.com/webhooks/github`.
-- web egress: Postgres, R2 (HTTPS), api.github.com and github.com, api.stripe.com.
-- worker egress: Postgres, R2, api.github.com, api.cloudflare.com (gallery purges).
+- web egress: Postgres, R2 (HTTPS), api.github.com and github.com, gitlab.com, api.stripe.com.
+- worker egress: Postgres, R2, api.github.com, gitlab.com, api.cloudflare.com (gallery purges).
 - renderer egress: web:5150 and R2 only. No Tailscale, no cluster DNS beyond web, no metadata service.
 
 ## Public galleries

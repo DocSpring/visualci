@@ -285,22 +285,53 @@ review, and scoped agent tokens for MCP.
 
 ## Access and forges
 
-A **forge** is where a project's repository lives: GitHub today, GitLab (sc-8515), Bitbucket (sc-8516), Azure DevOps
-(sc-8517) and Gitea/Forgejo (sc-8518) later. `server/src/forge.rs` is the one interface the rest of the server uses,
-as an enum (`Forge::Github`, one variant per forge) with:
+A **forge** is where a project's repository lives: GitHub and GitLab (gitlab.com; self-managed instances next, sc-8515),
+Bitbucket (sc-8516), Azure DevOps (sc-8517) and Gitea/Forgejo (sc-8518) later. `server/src/forge.rs` is the one
+interface the rest of the server uses, as an enum (`Forge::Github`, `Forge::Gitlab`, one variant per forge) with:
 
 - **sign-in**: the authorization URL and the code exchange, giving the forge identity, its verified emails and the
   repositories the person can reach with their permission on each;
 - **repository permission** for one identity on one repository, from the forge's app or installation credentials;
-- **webhooks**: one verified endpoint per forge (`/webhooks/github`), normalised into merges, installation changes
-  and membership changes;
-- **the PR check** (GitHub's check runs; a commit status elsewhere);
+- **webhooks**: one verified endpoint per forge (`/webhooks/github`, `/webhooks/gitlab`), normalised into merges,
+  installation changes and membership changes;
+- **the PR check** (GitHub's check runs; a commit status named `VisualCI` on GitLab: pending, running, success or
+  failed, a neutral result counting as success);
 - **the repository from CI**: the CLI sends the repository URL its CI names (`GITHUB_SERVER_URL`/`GITHUB_REPOSITORY`,
   `CI_PROJECT_URL`, `BITBUCKET_GIT_HTTP_ORIGIN`, `BUILD_REPOSITORY_URI`, …), and a project with no repository yet is
   linked to it on its first build.
 
 A project links to a forge plus a repository URL (`projects.forge`, `projects.repository_url`,
 `projects.forge_installation`), never to a forge-specific field.
+
+**GitLab.** GitLab has no app installations, so VisualCI acts through a bot user on gitlab.com (`@visualci`, its
+personal access token in `settings.gitlab.bot_token`). A project's `forge_installation` is `bot` once the bot is a
+member: a Developer can post the commit status and the merge request note (one per MR, edited in place) and check
+people's access (`/projects/:id/members/all/:user_id`, inherited group access included); a Maintainer also lets
+VisualCI add the project's webhook. GitLab sends a hook's secret as a plain `X-Gitlab-Token`, so each project has its
+own (`secrets::webhook_secret`: an HMAC of the project's ID under `VISUALCI_SECRETS_KEY`, stored nowhere); a delivery
+is accepted only with the secret of a project linked to the repository it names, which records `forge_webhook_at`
+(the project page shows the hook as working, or the URL and secret to add by hand, with "Set it up for me" for a
+Maintainer bot). The hourly sync adds missing hooks once the bot can, and fails its heartbeat 30 days before the bot's
+token expires. Sign-in uses VisualCI's OAuth application (`read_user read_api`): the confirmed primary email counts as
+verified, and `/projects?membership=true` gives each project's access level. Access levels map onto the same
+permissions: Owner → admin, Maintainer → maintain, Developer → write, Reporter → read; Guests and Planners get nothing,
+since they can't read a private project's code. Group membership webhooks are a Premium feature on gitlab.com, so
+GitLab access changes reach VisualCI through sign-in and the hourly sync. Repository URLs: gitlab.com projects with
+nested groups (`group/sub/project`).
+
+**Self-managed GitLab** (`models::gitlab_instances`). An organization's admin adds its instance: the base URL (at
+the root of its host) and an OAuth application made there, whose secret is stored encrypted (`secrets::encrypt`:
+AES-256-GCM under a key derived from `VISUALCI_SECRETS_KEY`, which lives only in 1Password). People sign in at
+`/auth/gitlab-<instance id>` (its callback is `/auth/gitlab-<instance id>/callback`); their identity records its site
+(the instance's base URL; '' for github.com and gitlab.com), since user IDs and logins repeat across instances, and
+invitations by login are for github.com and gitlab.com only. A project there links with an access token its admin
+pastes (a project or group access token with `api` and Developer, or Maintainer so VisualCI adds its webhook), stored
+encrypted in `projects.forge_token_enc` with installation `token`; every call for it goes through
+`Forge::for_project`, which builds the instance's forge with that token. Sign-in and the hourly sync (which goes
+through each instance too) change memberships only in organizations without this forge's projects on another site,
+so gitlab.com and an instance never undo each other's grants; an organization with projects on both keeps the higher
+role either gives until the next sign-in. Webhooks work as on gitlab.com, and `/webhooks/gitlab` needs no GitLab
+configured. Instances at a relative URL root (`https://example.com/gitlab`) aren't supported.
 
 **People.** A user has one or more forge identities (`identities`: forge, the forge's user ID, login). Signing in with
 a forge finds the user by that identity, else by any of its verified emails, else creates one. Signing in with another
@@ -310,7 +341,7 @@ forge identity while signed in links it to the same user.
 build needs: uploads, review and approval) or `read` (sees builds and snapshots, changes nothing). Each membership
 records its **source**:
 
-- `github` (one per forge): derived from repository permission, kept in step with the forge. A person's role is the
+- `github`, `gitlab` (one per forge): derived from repository permission, kept in step with the forge. A person's role is the
   highest their permission gives them on any repository the organization's projects link to: admin or maintain →
   admin, write → member, triage or read → read. GitHub organization members get whatever their base permission
   gives, and owners are admins of every repository, so membership of the GitHub organization that installed the App

@@ -109,6 +109,8 @@ pub struct Settings {
     /// Whether the forge's app is installed on the repository, so pull requests get VisualCI's check and people's
     /// access follows their permission on it.
     pub forge_app_installed: bool,
+    /// When the forge's webhook last delivered a verified event, or VisualCI added it (GitLab).
+    pub forge_webhook_at: Option<String>,
     /// Whether the screenshots visualci.yml's `gallery` names are public.
     pub gallery_enabled: bool,
     pub default_branch: String,
@@ -128,6 +130,7 @@ impl From<&Model> for Settings {
             forge: p.forge.clone(),
             repository_url: p.repository_url.clone(),
             forge_app_installed: p.forge_installation.is_some(),
+            forge_webhook_at: p.forge_webhook_at.map(|d| d.to_rfc3339()),
             gallery_enabled: p.gallery_enabled,
             default_branch: p.default_branch.clone(),
             ci_mode: p.ci_mode.clone(),
@@ -153,6 +156,10 @@ pub struct SettingsChange {
     /// it there. Its pull requests then get VisualCI's check, and people's access to this organization follows their
     /// permission on it.
     pub repository_url: Option<String>,
+    /// A project on your organization's own GitLab instance: an access token for it (a project or group access token
+    /// with the `api` scope and the Developer role, or Maintainer to let VisualCI add its webhook), sent with
+    /// `repository_url`. Stored encrypted; never shown again.
+    pub forge_token: Option<String>,
     /// `false` takes the public gallery down (visualci.yml's `gallery` decides what's in it); `true` puts it back.
     pub gallery_enabled: Option<bool>,
     /// The branch whose builds become the baseline automatically.

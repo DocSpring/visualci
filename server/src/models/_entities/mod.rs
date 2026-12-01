@@ -10,6 +10,7 @@ pub mod comments;
 pub mod credit_transactions;
 pub mod diffs;
 pub mod feedback;
+pub mod gitlab_instances;
 pub mod identities;
 pub mod ignored_changes;
 pub mod invitations;

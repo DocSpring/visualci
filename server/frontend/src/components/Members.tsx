@@ -1,3 +1,4 @@
+import { isForge } from '../lib/forges'
 import { useState } from 'react'
 import { errorMessage } from '../api/client'
 import { useInvite, useRemoveMember, useUpdateMember, useWithdrawInvitation } from '../api/hooks'
@@ -13,13 +14,14 @@ const ROLES: { value: Role; label: string; body: string }[] = [
 
 const SOURCE: Record<MemberSource, string> = {
   github: 'GitHub',
+  gitlab: 'GitLab',
   invite: 'Invited',
   staff: 'Added by support',
   created: 'Created the organization',
 }
 
 function sourceTitle(m: Member) {
-  if (m.source === 'github') {
+  if (isForge(m.source)) {
     const checked = m.synced_at ? `, checked ${timeAgo(m.synced_at)}` : ''
     return `Follows their permission on the linked repositories${checked}`
   }
@@ -76,7 +78,7 @@ export function Members({
           </thead>
           <tbody>
             {members.map((m) => {
-              const fromForge = m.source === 'github'
+              const fromForge = isForge(m.source)
               const lastAdmin = m.role === 'admin' && admins === 1
               return (
                 <tr key={m.id}>

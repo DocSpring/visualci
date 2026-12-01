@@ -98,11 +98,20 @@ struct StartParams {
     return_to: Option<String>,
 }
 
-/// The configured forge named in the path (`/auth/github`).
-fn forge_named(settings: &Settings, name: &str) -> Result<Forge> {
-    ForgeKind::parse(name)
-        .and_then(|k| Forge::configured(settings, k))
-        .ok_or_else(|| Error::BadRequest(format!("sign-in with {name} isn't configured")))
+/// The forge named in the path: a configured one (`/auth/github`, `/auth/gitlab`), or an organization's self-managed
+/// GitLab instance (`/auth/gitlab-<instance id>`).
+async fn forge_named(ctx: &AppContext, settings: &Settings, name: &str) -> Result<Forge> {
+    let missing = || Error::BadRequest(format!("sign-in with {name} isn't configured"));
+    if let Some(pid) = name.strip_prefix("gitlab-").and_then(|p| Uuid::parse_str(p).ok()) {
+        use crate::models::gitlab_instances;
+        let instance = gitlab_instances::Entity::find()
+            .filter(gitlab_instances::gitlab_instances::Column::Pid.eq(pid))
+            .one(&ctx.db)
+            .await?
+            .ok_or_else(missing)?;
+        return gitlab_instances::forge(settings, &instance).ok_or_else(missing);
+    }
+    ForgeKind::parse(name).and_then(|k| Forge::configured(settings, k)).ok_or_else(missing)
 }
 
 #[debug_handler]
@@ -113,9 +122,9 @@ async fn forge_start(
     Query(params): Query<StartParams>,
 ) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
-    let forge = forge_named(&settings, &name)?;
+    let forge = forge_named(&ctx, &settings, &name).await?;
     let state = Uuid::new_v4().to_string();
-    let redirect_uri = format!("{}/auth/{}/callback", settings.app_url(), forge.kind().as_str());
+    let redirect_uri = format!("{}/auth/{name}/callback", settings.app_url());
     let jar = jar.add(
         Cookie::build((STATE_COOKIE, state.clone()))
             .path("/")
@@ -157,7 +166,7 @@ async fn forge_callback(
     Query(params): Query<CallbackParams>,
 ) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
-    let forge = forge_named(&settings, &name)?;
+    let forge = forge_named(&ctx, &settings, &name).await?;
     if jar.get(STATE_COOKIE).map(|c| c.value()) != Some(params.state.as_str()) {
         return bad_request("sign-in expired; try again");
     }
@@ -165,9 +174,10 @@ async fn forge_callback(
         Some(_) => user_from_jar(&ctx, &jar).await.ok(),
         None => None,
     };
-    let sign_in = forge.sign_in(&params.code).await?;
+    let redirect_uri = format!("{}/auth/{name}/callback", settings.app_url());
+    let sign_in = forge.sign_in(&params.code, &redirect_uri).await?;
     let (user, created) = access::user_for_sign_in(&ctx.db, &sign_in, current.as_ref()).await?;
-    access::after_sign_in(&ctx.db, &user, &sign_in).await?;
+    access::after_sign_in(&ctx.db, &settings, &user, &sign_in).await?;
     let return_to = jar.get(RETURN_COOKIE).and_then(|c| safe_return(c.value()));
     let jar = jar.remove(Cookie::from(STATE_COOKIE)).remove(Cookie::from(RETURN_COOKIE));
     let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref(), forge.kind().as_str()).await?;
@@ -242,6 +252,7 @@ impl DevForgeSignIn {
                 login: self.login,
                 avatar_url: None,
                 verified_emails: vec![email.to_lowercase()],
+                site: String::new(),
             },
             repositories: self
                 .repositories
@@ -267,7 +278,7 @@ async fn dev_login(
         let sign_in = forge.sign_in(&params.email);
         let current = user_from_jar(&ctx, &jar).await.ok();
         let (user, created) = access::user_for_sign_in(&ctx.db, &sign_in, current.as_ref()).await?;
-        access::after_sign_in(&ctx.db, &user, &sign_in).await?;
+        access::after_sign_in(&ctx.db, &settings, &user, &sign_in).await?;
         let return_to = params.return_to.as_deref().and_then(safe_return);
         let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref(), "dev").await?;
         return Ok((jar, Json(serde_json::json!({ "ok": true }))).into_response());
@@ -343,7 +354,6 @@ async fn providers(State(ctx): State<AppContext>) -> Result<Response> {
     let forges: Vec<&str> = Forge::all(&settings).iter().map(|f| f.kind().as_str()).collect();
     format::json(serde_json::json!({
         "forges": forges,
-        "github": settings.github.is_some(),
         "dev_login": settings.dev_login && ctx.environment != Environment::Production,
     }))
 }
