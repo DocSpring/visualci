@@ -4,5 +4,6 @@ pub mod project_create;
 pub mod project_prune_suite;
 pub mod project_rename_suite;
 pub mod screenshots_seed;
+pub mod stripe_setup;
 pub mod user_create;
 pub mod user_delete;

@@ -92,6 +92,11 @@ export function BillingPage() {
                 : 'This month’s free credits are used up, so new builds aren’t compared until it renews. Team includes 1,000,000 a month.'}
             </p>
           )}
+          {u.billing_problem && (
+            <p className="notice" data-tone="removed">
+              {u.billing_problem}
+            </p>
+          )}
         </section>
 
         <section className="plans">
@@ -273,13 +278,18 @@ function CreditPacks({ org, plans, canPay }: { org: Org; plans: PlansData; canPa
           <Button
             type="submit"
             size="sm"
-            disabled={!onTeam || !canPay || !valid || parsed === u.auto_reload_packs}
+            disabled={!onTeam || !canPay || !valid || (parsed === u.auto_reload_packs && !u.reloads_paused)}
             loading={save.isPending}
           >
             Save
           </Button>
         </span>
       </form>
+      {onTeam && u.reloads_paused && (
+        <p className="muted hint">
+          Automatic reloads are paused after a failed payment. Once the card is fixed, save the limit to turn them back on.
+        </p>
+      )}
       {onTeam && (
         <p className="muted hint">
           {u.reloads_this_month === 0

@@ -267,6 +267,15 @@ review, and scoped agent tokens for MCP.
   pitch is "you pay when something changed", which the hash-first design makes affordable.
 - A free monthly allowance for small and open-source projects. Prices to be set once real render costs on the
   cluster are measured.
+- Stripe (VisualCI's own account; `server/src/billing.rs`): Team ($29/month) and the credit pack ($15) are Products
+  and Prices, created on first use or by `cargo loco task stripe:setup` (fixed product IDs, prices found by lookup
+  key), with the tax code for SaaS for business use. Every payment has an invoice: the subscription invoices itself
+  (flexible billing mode), pack Checkout creates one, and an automatic reload is an invoice finalized and paid
+  off-session. Stripe Tax is on for all of them, with billing addresses and tax IDs collected; it adds tax only where
+  VisualCI registers, and threshold monitoring says when. The customer portal (its own configuration) updates the
+  card, address and tax ID, lists invoices and cancels at the end of the period. A failed payment (a declined
+  reload, `invoice.payment_failed`, a past-due subscription) shows on the billing page and pauses automatic reloads
+  until an owner saves the reload limit again; a declined reload's invoice is voided, so nothing retries it.
 
 ## Stack and hosting
 

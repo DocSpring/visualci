@@ -270,6 +270,8 @@ impl Model {
             "renews_at": renews_at,
             "out_of_credits": !plan.unlimited && used >= plan.included_credits && self.credits_balance <= 0,
             "unlimited": plan.unlimited,
+            "billing_problem": self.billing_problem,
+            "reloads_paused": self.reloads_paused_at.is_some(),
         }))
     }
 

@@ -139,3 +139,9 @@ settings:
     bucket: <%= get_env(name="S3_BUCKET", default="visualci-development") %>
     access_key_id: <%= get_env(name="S3_ACCESS_KEY_ID", default="visualci") %>
     secret_access_key: <%= get_env(name="S3_SECRET_ACCESS_KEY", default="visualci-dev-secret") %>
+# Stripe's sandbox only, with `stripe listen --forward-to localhost:<port>/webhooks/stripe` giving the webhook secret.
+<% if get_env(name="STRIPE_SECRET_KEY", default="") != "" %>
+  stripe:
+    secret_key: <%= get_env(name="STRIPE_SECRET_KEY") %>
+    webhook_secret: <%= get_env(name="STRIPE_WEBHOOK_SECRET") %>
+<% endif %>

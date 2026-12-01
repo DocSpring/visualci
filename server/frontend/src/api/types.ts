@@ -32,6 +32,10 @@ export type Usage = {
   out_of_credits: boolean
   /** The Staff plan: no allowance or limit. */
   unlimited?: boolean
+  /** A failed payment, to fix in Stripe's portal. */
+  billing_problem?: string | null
+  /** Automatic reloads stopped after a failed payment, until an owner saves the limit again. */
+  reloads_paused?: boolean
 }
 
 export type OrgSummary = { slug: string; name: string; role: Role; usage: Usage }

@@ -46,7 +46,7 @@ web and worker tolerate `talira.ai/products=true:NoSchedule` and select `talira.
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | an R2 token scoped to that bucket |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | the VisualCI GitHub App (optional: without them there's no GitHub sign-in or checks) |
 | `ANTHROPIC_API_KEY` (`ANTHROPIC_MODEL`) | optional: AI summaries |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | optional: credit purchases |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | optional: payments. The webhook endpoint is `https://api.visualci.com/webhooks/stripe` with `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed` |
 
 `RENDERER_VERSION` is baked into both images from `docker/renderer.version`; don't set it.
 

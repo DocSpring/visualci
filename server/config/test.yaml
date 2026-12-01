@@ -119,6 +119,10 @@ settings:
   renderer_token: <%= get_env(name="RENDERER_TOKEN", default="dev-renderer-token") %>
   renderer_version: <%= get_env(name="RENDERER_VERSION", default="dev") %>
   dev_login: true
+  # Webhook tests sign events with this secret; nothing in the tests calls Stripe's API.
+  stripe:
+    secret_key: sk_test_not_used_by_tests
+    webhook_secret: whsec_visualci_test
   storage:
     endpoint: <%= get_env(name="S3_ENDPOINT", default="http://127.0.0.1:59000") %>
     bucket: <%= get_env(name="S3_BUCKET", default="visualci-test") %>

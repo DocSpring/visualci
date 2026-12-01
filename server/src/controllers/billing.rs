@@ -10,8 +10,11 @@ use sha2::Sha256;
 
 use super::session::CurrentUser;
 use crate::{
-    billing::stripe_post,
-    models::organizations::{self, CREDIT_PACK, MAX_AUTO_RELOAD_PACKS, PLANS, TEAM},
+    billing::{self, catalog, checkout_tax_fields, ensure_customer, stripe_post},
+    models::{
+        _entities::organizations as org_entity,
+        organizations::{self, CREDIT_PACK, MAX_AUTO_RELOAD_PACKS, PLANS, TEAM},
+    },
     settings::Settings,
 };
 
@@ -41,7 +44,7 @@ struct CheckoutParams {
     plan: String,
 }
 
-/// Stripe Checkout for the Team subscription, priced inline (no Stripe product to set up first).
+/// Stripe Checkout for the Team subscription (the Team Price, flexible billing mode, Stripe Tax).
 #[debug_handler]
 async fn checkout(
     CurrentUser(user): CurrentUser,
@@ -63,24 +66,22 @@ async fn checkout(
     if org.plan().unlimited {
         return bad_request("this organization is on the Staff plan, which has no limits");
     }
+    let catalog = catalog(stripe).await?;
+    let customer = ensure_customer(&ctx, stripe, &org, &user.email).await?;
     let base = format!("{}/{}/billing", settings.app_url(), org.slug);
     let mut form = vec![
         ("mode", "subscription".to_string()),
+        ("customer", customer),
         ("success_url", format!("{base}?checkout=success")),
         ("cancel_url", format!("{base}?checkout=cancelled")),
         ("client_reference_id", org.id.to_string()),
+        ("line_items[0][price]", catalog.team_price.clone()),
         ("line_items[0][quantity]", "1".to_string()),
-        ("line_items[0][price_data][currency]", "usd".to_string()),
-        ("line_items[0][price_data][unit_amount]", TEAM.price_cents.to_string()),
-        ("line_items[0][price_data][recurring][interval]", "month".to_string()),
-        ("line_items[0][price_data][product_data][name]", "VisualCI Team".to_string()),
         ("metadata[organization_id]", org.id.to_string()),
         ("subscription_data[metadata][organization_id]", org.id.to_string()),
+        ("subscription_data[billing_mode][type]", "flexible".to_string()),
     ];
-    match &org.stripe_customer_id {
-        Some(customer) => form.push(("customer", customer.clone())),
-        None => form.push(("customer_email", user.email.clone())),
-    }
+    form.extend(checkout_tax_fields());
     let body = stripe_post(stripe, "checkout/sessions", &form).await?;
     format::json(serde_json::json!({ "url": body["url"] }))
 }
@@ -95,7 +96,7 @@ const fn one() -> i64 {
     1
 }
 
-/// Stripe Checkout for credit packs (one-off payment), on Team.
+/// Stripe Checkout for credit packs (one-off payment, with an invoice and Stripe Tax), on Team.
 #[debug_handler]
 async fn buy_packs(
     CurrentUser(user): CurrentUser,
@@ -114,24 +115,22 @@ async fn buy_packs(
     let Some(customer) = org.stripe_customer_id.clone().filter(|_| org.plan().credit_packs) else {
         return bad_request("credit packs come with the Team plan");
     };
+    let catalog = catalog(stripe).await?;
     let base = format!("{}/{}/billing", settings.app_url(), org.slug);
-    let form = vec![
+    let mut form = vec![
         ("mode", "payment".to_string()),
         ("customer", customer),
         ("success_url", format!("{base}?packs=success")),
         ("cancel_url", format!("{base}?packs=cancelled")),
         ("client_reference_id", org.id.to_string()),
+        ("line_items[0][price]", catalog.pack_price.clone()),
         ("line_items[0][quantity]", p.packs.to_string()),
-        ("line_items[0][price_data][currency]", "usd".to_string()),
-        ("line_items[0][price_data][unit_amount]", CREDIT_PACK.price_cents.to_string()),
-        (
-            "line_items[0][price_data][product_data][name]",
-            format!("VisualCI credit pack: {} credits", CREDIT_PACK.credits),
-        ),
+        ("invoice_creation[enabled]", "true".to_string()),
         ("metadata[organization_id]", org.id.to_string()),
         ("metadata[kind]", "credit_pack".to_string()),
         ("metadata[packs]", p.packs.to_string()),
     ];
+    form.extend(checkout_tax_fields());
     let body = stripe_post(stripe, "checkout/sessions", &form).await?;
     format::json(serde_json::json!({ "url": body["url"] }))
 }
@@ -141,7 +140,8 @@ struct AutoReloadParams {
     packs: i32,
 }
 
-/// How many packs automatic reloads may buy in a month (0 turns them off).
+/// How many packs automatic reloads may buy in a month (0 turns them off). Setting it also resumes reloads that a
+/// failed payment paused: the owner says the card is fixed.
 #[debug_handler]
 async fn set_auto_reload(
     CurrentUser(user): CurrentUser,
@@ -155,11 +155,13 @@ async fn set_auto_reload(
     let org = billing_org(&ctx, user.id, &org).await?;
     let mut a = org.into_active_model();
     a.auto_reload_packs = Set(p.packs);
+    a.reloads_paused_at = Set(None);
+    a.billing_problem = Set(None);
     let org = a.update(&ctx.db).await?;
     format::json(serde_json::json!({ "usage": org.usage(&ctx.db).await? }))
 }
 
-/// Stripe's customer portal: change the card, see invoices, cancel.
+/// Stripe's customer portal: change the card, name, address and tax ID, see invoices, cancel at the end of the period.
 #[debug_handler]
 async fn portal(
     CurrentUser(user): CurrentUser,
@@ -174,7 +176,12 @@ async fn portal(
     let Some(customer) = org.stripe_customer_id.clone() else {
         return bad_request("this organization has no subscription");
     };
-    let form = [("customer", customer), ("return_url", format!("{}/{}/billing", settings.app_url(), org.slug))];
+    let catalog = catalog(stripe).await?;
+    let form = [
+        ("customer", customer),
+        ("configuration", catalog.portal_configuration.clone()),
+        ("return_url", format!("{}/{}/billing", settings.app_url(), org.slug)),
+    ];
     let body = stripe_post(stripe, "billing_portal/sessions", &form).await?;
     format::json(serde_json::json!({ "url": body["url"] }))
 }
@@ -200,8 +207,39 @@ async fn set_plan(
     Ok(())
 }
 
-/// Stripe's webhook: a paid Checkout session moves the organization to Team; a subscription that ends moves it back
-/// to Free. Repeated events change nothing more.
+/// The organization a Stripe object belongs to: its `metadata[organization_id]`, else its customer's organization.
+async fn org_for(ctx: &AppContext, object: &serde_json::Value) -> Result<Option<i64>> {
+    if let Some(id) = object["metadata"]["organization_id"].as_str().and_then(|s| s.parse().ok()) {
+        return Ok(Some(id));
+    }
+    let customer = object["customer"].as_str().or_else(|| object["customer"]["id"].as_str());
+    let Some(customer) = customer else { return Ok(None) };
+    Ok(org_entity::Entity::find()
+        .filter(org_entity::Column::StripeCustomerId.eq(customer))
+        .one(&ctx.db)
+        .await?
+        .map(|o| o.id))
+}
+
+async fn clear_problem(ctx: &AppContext, org_id: i64) -> Result<()> {
+    if let Some(org) = org_entity::Entity::find_by_id(org_id).one(&ctx.db).await?
+        && org.billing_problem.is_some()
+    {
+        let mut a = org.into_active_model();
+        a.billing_problem = Set(None);
+        a.update(&ctx.db).await?;
+    }
+    Ok(())
+}
+
+/// Stripe's webhook. Every event is safe to receive twice.
+///
+/// - `checkout.session.completed`: a subscription moves the organization to Team; a paid pack adds its credits.
+/// - `customer.subscription.updated`: active keeps it on Team; past due or unpaid shows a billing problem.
+/// - `customer.subscription.deleted`: back to Free.
+/// - `invoice.paid`: an automatic reload's credits (if the reload itself didn't record them), and any billing problem
+///   is over.
+/// - `invoice.payment_failed`: shows the problem and pauses automatic reloads.
 #[debug_handler]
 async fn webhook(
     State(ctx): State<AppContext>,
@@ -218,35 +256,61 @@ async fn webhook(
     }
     let event: serde_json::Value = serde_json::from_slice(&body).map_err(|e| Error::BadRequest(e.to_string()))?;
     let object = &event["data"]["object"];
-    let org_id = |o: &serde_json::Value| -> i64 {
-        o["metadata"]["organization_id"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0)
-    };
     let text = |v: &serde_json::Value| v.as_str().map(str::to_string);
-    match event["type"].as_str().unwrap_or_default() {
+    let kind = event["type"].as_str().unwrap_or_default();
+    let Some(org_id) = org_for(&ctx, object).await? else {
+        return format::json(serde_json::json!({ "ignored": "not a VisualCI organization's" }));
+    };
+    match kind {
         "checkout.session.completed" if object["mode"] == "subscription" => {
-            let id = org_id(object);
-            if id == 0 {
-                return bad_request("session without VisualCI metadata");
-            }
-            set_plan(&ctx, id, TEAM.id, text(&object["customer"]), text(&object["subscription"])).await?;
+            set_plan(&ctx, org_id, TEAM.id, text(&object["customer"]), text(&object["subscription"])).await?;
         }
         "checkout.session.completed" if object["mode"] == "payment" && object["metadata"]["kind"] == "credit_pack" => {
-            let id = org_id(object);
             let packs: i64 = object["metadata"]["packs"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0);
-            if id == 0 || packs == 0 {
+            if packs == 0 {
                 return bad_request("session without VisualCI metadata");
             }
             if object["payment_status"] != "paid" {
                 return format::json(serde_json::json!({ "ignored": "not paid" }));
             }
             let reference = format!("packs: {}", object["id"].as_str().unwrap_or_default());
-            organizations::Model::add_purchased_credits(&ctx.db, id, packs * CREDIT_PACK.credits, &reference).await?;
+            organizations::Model::add_purchased_credits(&ctx.db, org_id, packs * CREDIT_PACK.credits, &reference)
+                .await?;
         }
-        "customer.subscription.deleted" => {
-            let id = org_id(object);
-            if id != 0 {
-                set_plan(&ctx, id, organizations::FREE.id, None, None).await?;
+        "customer.subscription.updated" => match object["status"].as_str().unwrap_or_default() {
+            "active" | "trialing" => {
+                set_plan(&ctx, org_id, TEAM.id, text(&object["customer"]), text(&object["id"])).await?;
             }
+            "past_due" | "unpaid" => {
+                billing::record_payment_problem(
+                    &ctx,
+                    org_id,
+                    "The Team subscription's last payment failed. Update the card in Manage billing.",
+                )
+                .await?;
+            }
+            _ => {}
+        },
+        "customer.subscription.deleted" => {
+            set_plan(&ctx, org_id, organizations::FREE.id, None, None).await?;
+        }
+        "invoice.paid" => {
+            if object["metadata"]["kind"] == "auto_reload"
+                && let Some(invoice) = object["id"].as_str()
+            {
+                let reference = format!("auto-reload: {invoice}");
+                organizations::Model::add_purchased_credits(&ctx.db, org_id, CREDIT_PACK.credits, &reference).await?;
+            }
+            clear_problem(&ctx, org_id).await?;
+        }
+        "invoice.payment_failed" => {
+            let number = object["number"].as_str().unwrap_or("an invoice");
+            billing::record_payment_problem(
+                &ctx,
+                org_id,
+                &format!("Payment for {number} failed. Update the card in Manage billing, then turn reloads back on."),
+            )
+            .await?;
         }
         _ => return format::json(serde_json::json!({ "ignored": true })),
     }

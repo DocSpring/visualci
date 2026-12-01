@@ -23,6 +23,9 @@ pub struct Model {
     pub stripe_subscription_id: Option<String>,
     pub auto_reload_packs: i32,
     pub reload_started_at: Option<DateTimeWithTimeZone>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub billing_problem: Option<String>,
+    pub reloads_paused_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }
