@@ -11,10 +11,10 @@ repository = "https://github.com/DocSpring/visualci"
 [workspace.dependencies]
 anyhow = "1"
 # OAuth for the MCP server: our own crates (github.com/DocSpring/oauth-provider-rs).
-oauth-provider = "0.1"
-oauth-provider-axum = "0.1"
-oauth-provider-mcp = "0.1"
-oauth-provider-postgres = "0.1"
+oauth-provider = "0.1.2"
+oauth-provider-axum = "0.1.2"
+oauth-provider-mcp = "0.1.2"
+oauth-provider-postgres = "0.1.2"
 clap = { version = "4", features = ["derive"] }
 globset = "0.4"
 hex = "0.4"

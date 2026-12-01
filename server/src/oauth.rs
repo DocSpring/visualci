@@ -66,7 +66,10 @@ pub fn install(ctx: &AppContext) -> Result<()> {
             .with_prefixes(prefixes())
             // `admin` is for the staff-only endpoint at `/mcp/admin` (`crate::mcp::admin`); `mcp` stays the default.
             .with_scopes(&["mcp", crate::mcp::admin::SCOPE])
-            .with_resource(&crate::mcp::admin::resource(&settings));
+            .with_resource(&crate::mcp::admin::resource(&settings))
+            // Each endpoint's metadata names only its own scope, so clients never ask everyone for `admin`.
+            .with_resource_scopes(&format!("{}/mcp", settings.mcp_url()), &["mcp"])
+            .with_resource_scopes(&crate::mcp::admin::resource(&settings), &[crate::mcp::admin::SCOPE]);
     if let Some(site) = settings.hosts.as_ref().map(|h| h.site_url.trim_end_matches('/').to_string()) {
         config = config.with_service_documentation(&format!("{site}/docs/agents/"));
     }

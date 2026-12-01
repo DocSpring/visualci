@@ -46,6 +46,10 @@ async fn discovery_points_mcp_clients_at_the_oauth_server() {
         let resource: serde_json::Value = request.get("/.well-known/oauth-protected-resource/mcp").await.json();
         assert_eq!(resource["resource"], format!("{issuer}/mcp"));
         assert_eq!(resource["authorization_servers"], serde_json::json!([issuer]));
+        // Each endpoint names only its own scope: the public one never advertises the staff-only `admin`.
+        assert_eq!(resource["scopes_supported"], serde_json::json!(["mcp"]), "{resource}");
+        let admin: serde_json::Value = request.get("/.well-known/oauth-protected-resource/mcp/admin").await.json();
+        assert_eq!(admin["scopes_supported"], serde_json::json!(["admin"]), "{admin}");
 
         let response =
             request.post("/mcp").json(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).await;

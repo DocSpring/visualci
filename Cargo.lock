@@ -866,7 +866,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1378,7 +1378,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2715,7 +2715,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2774,9 +2774,9 @@ dependencies = [
 
 [[package]]
 name = "oauth-provider"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9842b6d4387d26c1577077eece17064550619792b491987f091646e13b4d8757"
+checksum = "c777cae543efa434682b9c44bf0453a48a43274b09923d36f2f54ccad3cefa15"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2796,9 +2796,9 @@ dependencies = [
 
 [[package]]
 name = "oauth-provider-axum"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "39b3e7f5cefbd1a5387c5505520afe0db75d45fdfbacb1b42d66d9ef029d7a44"
+checksum = "2aa24f22a374af11e3b8a5584c4c2434ec1971e15fedfa0d480ade642aecc05f"
 dependencies = [
  "async-trait",
  "axum",
@@ -2809,9 +2809,9 @@ dependencies = [
 
 [[package]]
 name = "oauth-provider-mcp"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14349440e84684ddac639c5529e5b131a0aab64c02f66a6c5b42dd256afb0fa0"
+checksum = "ab216fbc4286e47a20b3ffd157dc1fff65f3ace9c57aa90037c9b029e99b91be"
 dependencies = [
  "async-trait",
  "oauth-provider",
@@ -2823,9 +2823,9 @@ dependencies = [
 
 [[package]]
 name = "oauth-provider-postgres"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a2944db94c193a43384cc43d22bbca77937fb92f40bd3203b2fbb8c11e844e7"
+checksum = "912f097ad64ed2f07d673b244a4eef1844e288d5f12b5c7d7265b1848e6c9cdb"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2889,7 +2889,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3189,7 +3189,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3539,7 +3539,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4495,7 +4495,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5334,7 +5334,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
