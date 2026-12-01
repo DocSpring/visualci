@@ -172,7 +172,8 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   on that branch, and for the base branch once merged (or once the base branch's own build runs).
 - Partial approval per snapshot. "Accept as variant" adds the image to the name's variants without replacing the
   baseline. "Ignore this change" stores the diff fingerprint.
-- GitHub App: check run per project (`pending` while there are unreviewed changes, `success` once approved,
+- GitHub App: check run per project and build name, named `VisualCI` (default build name) or `VisualCI: <name>`, so a
+  repository with several suites (one project per repository) gets one check each (`pending` while there are unreviewed changes, `success` once approved,
   `failure` if rejected). A PR comment with counts, thumbnails and a link.
 - Garbage collection: blobs referenced by no baseline, variant or build younger than the retention period go to trash
   (kept 30 days, then deleted).

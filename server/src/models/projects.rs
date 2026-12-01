@@ -20,16 +20,40 @@ impl Model {
         Entity::find_by_id(id).one(db).await?.ok_or(ModelError::EntityNotFound)
     }
 
+    /// The project with this slug in the organization, or the project that was renamed from it.
+    ///
     /// # Errors
     /// `EntityNotFound` when there's no such project.
     pub async fn find_by_slugs(db: &impl ConnectionTrait, org_slug: &str, slug: &str) -> ModelResult<Self> {
         let org = organizations::Model::find_by_slug(db, org_slug).await?;
-        Entity::find()
+        if let Some(p) = Entity::find()
             .filter(projects::Column::OrganizationId.eq(org.id))
             .filter(projects::Column::Slug.eq(slug))
             .one(db)
             .await?
-            .ok_or(ModelError::EntityNotFound)
+        {
+            return Ok(p);
+        }
+        let row = db
+            .query_one_raw(sea_orm::Statement::from_sql_and_values(
+                sea_orm::DbBackend::Postgres,
+                "SELECT project_id FROM project_slug_redirects WHERE organization_id = $1 AND old_slug = $2",
+                [org.id.into(), slug.into()],
+            ))
+            .await?
+            .ok_or(ModelError::EntityNotFound)?;
+        Self::find_by_id(db, row.try_get("", "project_id")?).await
+    }
+
+    /// Drop a redirect from `slug` in the organization: a project now has that slug for real.
+    async fn release_slug(db: &impl ConnectionTrait, organization_id: i64, slug: &str) -> ModelResult<()> {
+        db.execute_raw(sea_orm::Statement::from_sql_and_values(
+            sea_orm::DbBackend::Postgres,
+            "DELETE FROM project_slug_redirects WHERE organization_id = $1 AND old_slug = $2",
+            [organization_id.into(), slug.into()],
+        ))
+        .await?;
+        Ok(())
     }
 
     /// # Errors
@@ -54,6 +78,7 @@ impl Model {
         {
             return Err(ModelError::EntityAlreadyExists {});
         }
+        Self::release_slug(db, organization_id, slug).await?;
         Ok(ActiveModel {
             pid: Set(Uuid::new_v4()),
             organization_id: Set(organization_id),
@@ -137,6 +162,9 @@ impl From<&Model> for Settings {
 /// Changes to a project's settings; fields left out stay as they are.
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 pub struct SettingsChange {
+    /// A new slug, renaming the project (`acme/old` → `acme/new`): lowercase letters, digits and dashes. Its builds,
+    /// baselines and tokens stay; the old URLs and `acme/old` keep working.
+    pub slug: Option<String>,
     /// The project's display name.
     pub name: Option<String>,
     /// The GitHub repository whose pull requests get VisualCI's check, as `owner/repo`; an empty string unlinks it.
@@ -179,6 +207,23 @@ impl Model {
     /// # Errors
     /// `ModelError::Message` for an invalid value, or a database error.
     pub async fn change_settings(self, db: &DatabaseConnection, p: SettingsChange) -> ModelResult<Self> {
+        let new_slug = p.slug.as_deref().map(str::trim).filter(|s| *s != self.slug).map(str::to_string);
+        if let Some(slug) = &new_slug {
+            if !valid_slug(slug) {
+                return Err(ModelError::Message(
+                    "slug must be lowercase letters, digits and dashes, at most 60 characters".into(),
+                ));
+            }
+            let taken = Entity::find()
+                .filter(projects::Column::OrganizationId.eq(self.organization_id))
+                .filter(projects::Column::Slug.eq(slug.as_str()))
+                .one(db)
+                .await?
+                .is_some();
+            if taken {
+                return Err(ModelError::Message(format!("the organization already has a project called {slug}")));
+            }
+        }
         if let Some(m) = &p.ci_mode
             && !["review", "strict", "wait"].contains(&m.as_str())
         {
@@ -205,9 +250,22 @@ impl Model {
             }
             None => None,
         };
+        let (organization_id, old_slug, project_id) = (self.organization_id, self.slug.clone(), self.id);
         let mut a = self.into_active_model();
         if let Some(rules) = ignore_rules {
             a.ignore_rules = Set(serde_json::to_value(rules).unwrap_or_default());
+        }
+        if let Some(slug) = new_slug {
+            // The old slug points here from now on; a redirect someone else's old name left on the new slug goes.
+            Self::release_slug(db, organization_id, &slug).await?;
+            db.execute_raw(sea_orm::Statement::from_sql_and_values(
+                sea_orm::DbBackend::Postgres,
+                "INSERT INTO project_slug_redirects (organization_id, old_slug, project_id) VALUES ($1, $2, $3) \
+                 ON CONFLICT (organization_id, old_slug) DO UPDATE SET project_id = EXCLUDED.project_id",
+                [organization_id.into(), old_slug.into(), project_id.into()],
+            ))
+            .await?;
+            a.slug = Set(slug);
         }
         if let Some(v) = p.name {
             a.name = Set(v);

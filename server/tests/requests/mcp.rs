@@ -175,6 +175,45 @@ async fn a_personal_token_manages_organizations_projects_and_tokens() {
 
 #[tokio::test]
 #[serial]
+async fn renaming_a_project_keeps_its_old_name_working() {
+    request::<App, _, _>(|request, ctx| async move {
+        let f = fixture(&ctx).await;
+        let old = format!("{}/pdfs", f.org);
+        let (err, s) =
+            call(&request, &f.user_token, "update_project", serde_json::json!({ "project": old, "slug": "monorepo" }))
+                .await;
+        assert!(!err, "{s}");
+        assert_eq!(s["settings"]["slug"], "monorepo");
+        // The old reference still finds it.
+        let (err, got) = call(&request, &f.user_token, "get_project", serde_json::json!({ "project": old })).await;
+        assert!(!err, "{got}");
+        assert_eq!(got["settings"]["slug"], "monorepo", "{got}");
+        // Taken or invalid slugs are refused.
+        let renamed = format!("{}/monorepo", f.org);
+        for (slug, needle) in [("shots", "already has"), ("Not OK", "lowercase")] {
+            let (err, e) = call(
+                &request,
+                &f.user_token,
+                "update_project",
+                serde_json::json!({ "project": renamed, "slug": slug }),
+            )
+            .await;
+            assert!(err, "{e}");
+            assert!(e.to_string().contains(needle), "{needle}: {e}");
+        }
+        // A new project can take the old slug; the old name then means the new project.
+        let org = organizations::Model::find_by_slug(&ctx.db, &f.org).await.unwrap();
+        let fresh = projects::Model::create(&ctx.db, org.id, "pdfs", "New PDFs").await.unwrap();
+        assert_eq!(projects::Model::find_by_slugs(&ctx.db, &f.org, "pdfs").await.unwrap().id, fresh.id);
+        assert_eq!(projects::Model::find_by_slugs(&ctx.db, &f.org, "monorepo").await.unwrap().name, "PDFs");
+        assert_eq!(visualci_server::workers::github_check::check_name("default"), "VisualCI");
+        assert_eq!(visualci_server::workers::github_check::check_name("pdf"), "VisualCI: pdf");
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
 async fn a_project_token_reaches_only_its_project() {
     request::<App, _, _>(|request, ctx| async move {
         let f = fixture(&ctx).await;

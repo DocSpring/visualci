@@ -7,6 +7,7 @@ mod m20261130_000001_tokens_and_feedback;
 mod m20261130_000002_credit_packs;
 mod m20261130_000003_snapshot_formats;
 mod m20261201_000002_staff_plan;
+mod m20261201_000010_project_slug_redirects;
 
 pub struct Migrator;
 
@@ -20,6 +21,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261130_000002_credit_packs::Migration),
             Box::new(m20261130_000003_snapshot_formats::Migration),
             Box::new(m20261201_000002_staff_plan::Migration),
+            Box::new(m20261201_000010_project_slug_redirects::Migration),
             // inject-above (do not remove this comment)
         ]
     }
