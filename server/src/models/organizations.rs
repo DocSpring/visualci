@@ -84,7 +84,7 @@ impl Model {
     }
 
     /// Add (or, with a negative amount, take away) pack credits, recording the transaction. Returns the new balance.
-    /// Builds and summaries use `spend`, which takes from the month's allowance first.
+    /// Builds use `spend`, which takes from the month's allowance first.
     ///
     /// # Errors
     /// On a database error.
@@ -408,13 +408,13 @@ impl Model {
     }
 }
 
-/// Credits used since the start of this month: builds, renders and AI summaries.
+/// Credits used since the start of this month: builds and renders.
 async fn used_this_month(db: &impl ConnectionTrait, organization_id: i64) -> ModelResult<i64> {
     let row = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "SELECT COALESCE(-SUM(amount), 0)::BIGINT AS used FROM credit_transactions \
-             WHERE organization_id = $1 AND kind IN ('build', 'render', 'summary') AND created_at >= $2",
+             WHERE organization_id = $1 AND kind IN ('build', 'render') AND created_at >= $2",
             [organization_id.into(), month_start().into()],
         ))
         .await?;

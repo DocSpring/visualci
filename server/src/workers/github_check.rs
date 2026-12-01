@@ -80,8 +80,9 @@ impl BackgroundWorker<GithubCheckWorkerArgs> for GithubCheckWorker {
             build.number,
             response.url
         );
-        if let Some(ai) = &build.summary {
-            summary = format!("{ai}\n\n{summary}");
+        // What changed, computed from the comparison.
+        if let Some(line) = crate::summary::summary_line(db, &build).await? {
+            summary = format!("{line}\n\n{summary}");
         }
         let check = CheckRun {
             // One check per suite: "VisualCI" for the default build name, "VisualCI: pdf" for `--name pdf`.

@@ -186,14 +186,7 @@ impl Seeder<'_> {
             Item::Text { name: "cli/help.txt", content_type: "text/plain", text: help_text(true) },
         ];
         let c3 = "c3d4e5f60718293a4b5c6d7e8f9012345678901a";
-        let pr = self.build(web, c3, "checkout-redesign", Some(42), &[c2], changed).await?;
-        self.sql(&format!(
-            "UPDATE builds SET summary = 'The checkout button is green instead of blue, the receipt has a new tax page, \
-             and orders.json adds a currency field. The signup screen was removed and a checkout screen added.' \
-             WHERE id = {}",
-            pr.id
-        ))
-        .await?;
+        let _pr = self.build(web, c3, "checkout-redesign", Some(42), &[c2], changed).await?;
 
         // A branch whose changes are approved.
         let mut footer = base();

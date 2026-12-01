@@ -14,7 +14,7 @@ pub mod models;
 pub mod oauth;
 pub mod settings;
 pub mod skills;
-pub mod summaries;
+pub mod summary;
 pub mod tasks;
 pub mod views;
 pub mod workers;

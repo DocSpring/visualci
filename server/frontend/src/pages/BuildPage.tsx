@@ -108,12 +108,7 @@ export function BuildPage() {
           <strong>visualci.yml:</strong> {w}
         </p>
       ))}
-      {build.summary && (
-        <section className="ai-summary">
-          <h2>Summary</h2>
-          <p>{build.summary}</p>
-        </section>
-      )}
+      {build.summary && <p className="build-summary">{build.summary}</p>}
 
       <nav className="stat-strip" aria-label="Snapshots by state">
         {groups.map((g) => {
@@ -425,7 +420,6 @@ function SnapshotItem({
               <span className="muted">lines</span>
             </span>
           ) : null}
-          {s.summary && <span className="snap-summary">{s.summary}</span>}
           {s.error && <span className="snap-error">{s.error}</span>}
         </span>
       </Link>

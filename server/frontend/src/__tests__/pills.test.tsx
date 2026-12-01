@@ -19,7 +19,6 @@ const build = (b: Partial<BuildSummary>): BuildSummary => ({
   review_state: 'none',
   conclusion: 'unchanged',
   stats: stats({ total: 4, unchanged: 4 }),
-  summary: null,
   created_at: '2026-11-20T09:00:00Z',
   ...b,
 })

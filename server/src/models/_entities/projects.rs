@@ -29,7 +29,6 @@ pub struct Model {
     #[sea_orm(column_type = "Double")]
     pub threshold: f64,
     pub ignore_anti_aliasing: bool,
-    pub ai_summaries: bool,
     #[sea_orm(column_type = "JsonBinary")]
     pub ignore_rules: Json,
     pub created_at: DateTimeWithTimeZone,

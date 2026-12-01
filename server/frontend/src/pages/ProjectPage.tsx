@@ -176,7 +176,6 @@ const toDraft = (s: ProjectSettings): Draft => ({
   dpi: s.dpi,
   threshold: s.threshold,
   ignore_anti_aliasing: s.ignore_anti_aliasing,
-  ai_summaries: s.ai_summaries,
   rules: s.ignore_rules.map((r) => ({
     snapshots: r.snapshots,
     json_paths: r.json_paths.join('\n'),

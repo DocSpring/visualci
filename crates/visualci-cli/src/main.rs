@@ -598,9 +598,6 @@ fn print_build(client: &Client, build: &client::Build) -> Result<()> {
         build.conclusion.as_deref().unwrap_or(""),
         if build.review_state == "pending" { ", waiting for review" } else { "" }
     );
-    if let Some(summary) = &build.summary {
-        eprintln!("{summary}");
-    }
     for w in &build.warnings {
         eprintln!("warning: {w}");
     }

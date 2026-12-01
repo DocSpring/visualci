@@ -17,7 +17,7 @@ self-hostable version.
   tests (179 page images), a page design library (17 designs, typical and long data), ironpress's parity suite
   against Chrome (about 1,725 cases), plus browser and iOS simulator screenshots.
 - The original idea (2024) covered: upload screenshots or PDFs, a `pending/ok/fail` CI status API, variants for
-  flaky images, SHA256 dedup with a hash check before upload, AI summaries of diffs, pausing CI instead of failing,
+  flaky images, SHA256 dedup with a hash check before upload, pausing CI instead of failing,
   per-key thresholds, test-name context, renderer version tags, credit pricing, an open-source self-hostable version
   plus a hosted SaaS, and trash and garbage collection.
 - Argos (MIT) was evaluated in November 2026: its review model (SHA256-addressed uploads, diffs skipped for
@@ -39,7 +39,7 @@ self-hostable version.
 4. **Pages are first-class.** Page counts, inserted or removed pages lined up, and a text diff per page.
 5. **Never fail CI on a reviewable change.** The CI job passes; a GitHub check stays `pending` until a person
    approves (Argos's model).
-6. **Agents are first-class users.** CLI and MCP, with machine-readable diffs and summaries.
+6. **Agents are first-class users.** CLI and MCP, with machine-readable diffs.
 
 ## Concepts
 
@@ -205,8 +205,9 @@ fixing: `list_builds`, `get_build` (the changed snapshots), `get_snapshot` (per 
 and regions, the text diff, lines that moved page, and the base, head and diff images as image content) and `review`.
 An agent that broke a page looks at the images itself, in the session that broke it.
 
-AI summaries written on the server are off (Nathan, 26 Nov 2026): a model call for every changed build costs money
-for little gain when agents read the diffs themselves. The code stays dormant behind an empty `ANTHROPIC_API_KEY`.
+VisualCI never runs a model (Nathan, 1 Dec 2026: "the whole point is that the AI model under the customer's own
+subscription is doing this work already"). It gives the customer's agent the evidence over MCP (regions, crops, text
+and JSON diffs, contact sheets), and the build's summary line is computed from the comparison (`server/src/summary.rs`).
 
 ## Clients and CI behaviour
 

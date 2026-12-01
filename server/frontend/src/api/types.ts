@@ -77,7 +77,6 @@ export type BuildSummary = {
   review_state: ReviewState
   conclusion: Conclusion
   stats: Stats
-  summary: string | null
   created_at: string
 }
 
@@ -108,7 +107,6 @@ export type ProjectSettings = {
   dpi: number
   threshold: number
   ignore_anti_aliasing: boolean
-  ai_summaries: boolean
   ignore_rules: ScopedIgnoreRule[]
 }
 
@@ -144,7 +142,6 @@ export type SnapshotRow = {
   lines_removed: number | null
   state: SnapshotState
   review: SnapshotReview
-  summary: string | null
   error: string | null
   pages: number
   changed_pages: number
@@ -152,6 +149,8 @@ export type SnapshotRow = {
 }
 
 export type BuildDetail = BuildSummary & {
+  /** What changed, computed from the comparison ("invoice: page 1 changed (2 regions); 3 added"). */
+  summary: string | null
   base_build_number: number | null
   ci_mode: CiMode
   error: string | null
@@ -231,8 +230,7 @@ export type SnapshotData = {
     format: TextFormat | null
     state: SnapshotState
     review: SnapshotReview
-    summary: string | null
-    error: string | null
+      error: string | null
     meta: Record<string, unknown>
     /** Text snapshots: the ignore rules applied to both sides, and where each came from. */
     ignore_rules?: AppliedIgnoreRule[] | null

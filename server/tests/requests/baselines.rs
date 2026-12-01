@@ -346,3 +346,24 @@ async fn pruning_a_suite_drops_imported_builds_and_what_they_carried_forward() {
     })
     .await;
 }
+
+#[tokio::test]
+#[serial]
+async fn a_builds_summary_line_says_what_changed_without_a_model() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        w.build("A", "main", &[], "ci", &[("x", File::Image(RED)), ("t", File::Text("one\ntwo\n"))]).await;
+        let b = w
+            .build(
+                "B",
+                "main",
+                &["A"],
+                "ci",
+                &[("x", File::Image(BLUE)), ("t", File::Text("one\nthree\n")), ("n", File::Image(GREEN))],
+            )
+            .await;
+        let line = visualci_server::summary::summary_line(w.db, &b).await.unwrap().unwrap();
+        assert_eq!(line, "t: +1 −1 lines; x: changed (1 region); 1 added");
+    })
+    .await;
+}

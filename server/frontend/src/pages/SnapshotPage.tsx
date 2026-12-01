@@ -335,12 +335,6 @@ export function SnapshotPage() {
         </aside>
 
         <div className="pages">
-          {snapshot.summary && (
-            <section className="ai-summary">
-              <h2>Summary</h2>
-              <p>{snapshot.summary}</p>
-            </section>
-          )}
           {snapshot.error && (
             <p className="notice" data-tone="removed">
               <strong>Couldn’t process this snapshot:</strong> {snapshot.error}

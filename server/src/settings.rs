@@ -20,8 +20,6 @@ pub struct Settings {
     #[serde(default)]
     pub github: Option<GithubSettings>,
     #[serde(default)]
-    pub anthropic: Option<AnthropicSettings>,
-    #[serde(default)]
     pub stripe: Option<StripeSettings>,
     /// Lets `/auth/dev-login` sign anyone in. Development and tests only.
     #[serde(default)]
@@ -63,12 +61,6 @@ pub struct GithubSettings {
     pub client_secret: String,
     #[serde(default)]
     pub webhook_secret: Option<String>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct AnthropicSettings {
-    pub api_key: String,
-    pub model: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]

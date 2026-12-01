@@ -111,7 +111,6 @@ pub struct Settings {
     pub dpi: i32,
     pub threshold: f64,
     pub ignore_anti_aliasing: bool,
-    pub ai_summaries: bool,
     pub ignore_rules: Vec<ScopedIgnoreRule>,
 }
 
@@ -128,7 +127,6 @@ impl From<&Model> for Settings {
             dpi: p.dpi,
             threshold: p.threshold,
             ignore_anti_aliasing: p.ignore_anti_aliasing,
-            ai_summaries: p.ai_summaries,
             ignore_rules: p.ignore_rules(),
         }
     }
@@ -159,8 +157,6 @@ pub struct SettingsChange {
     pub threshold: Option<f64>,
     /// Ignore anti-aliasing differences in images.
     pub ignore_anti_aliasing: Option<bool>,
-    /// AI summaries of changes (switched off on visualci.com).
-    pub ai_summaries: Option<bool>,
     /// Values in text snapshots that change on every run, ignored when comparing. Replaces the project's rules. Each
     /// rule names the snapshots it applies to with a glob (`api/invoices/**`; `**` for every snapshot). A build's
     /// `visualci.yml` replaces these rules when it has `ignore`.
@@ -257,9 +253,6 @@ impl Model {
         }
         if let Some(v) = p.ignore_anti_aliasing {
             a.ignore_anti_aliasing = Set(v);
-        }
-        if let Some(v) = p.ai_summaries {
-            a.ai_summaries = Set(v);
         }
         Ok(a.update(db).await?)
     }

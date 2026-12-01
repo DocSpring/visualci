@@ -8,10 +8,7 @@ use crate::{
     blobstore::BlobStore,
     models::{builds, projects},
     settings::Settings,
-    workers::{
-        github_check::{GithubCheckWorker, GithubCheckWorkerArgs},
-        summarize_build::{SummarizeBuildWorker, SummarizeBuildWorkerArgs},
-    },
+    workers::github_check::{GithubCheckWorker, GithubCheckWorkerArgs},
 };
 
 pub struct ProcessBuildWorker {
@@ -44,13 +41,6 @@ impl BackgroundWorker<ProcessBuildWorkerArgs> for ProcessBuildWorker {
             Ok(true) => {
                 crate::billing::reload_quietly(&self.ctx, project.organization_id).await;
                 GithubCheckWorker::perform_later(&self.ctx, GithubCheckWorkerArgs { build_id }).await?;
-                let build = builds::Model::find_by_id(db, build_id).await?;
-                if build.conclusion.as_deref() == Some("changes")
-                    && project.ai_summaries
-                    && settings.anthropic.is_some()
-                {
-                    SummarizeBuildWorker::perform_later(&self.ctx, SummarizeBuildWorkerArgs { build_id }).await?;
-                }
             }
             Ok(false) => tracing::debug!(build_id, "build waiting for renders"),
             Err(e) => {

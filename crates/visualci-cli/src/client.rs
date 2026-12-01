@@ -32,7 +32,6 @@ pub struct Build {
     pub warnings: Vec<String>,
     pub passed: Option<bool>,
     pub stats: serde_json::Value,
-    pub summary: Option<String>,
     pub error: Option<String>,
     pub url: String,
 }

@@ -109,7 +109,6 @@ struct BuildSummary {
     review_state: String,
     conclusion: Option<String>,
     stats: builds::Stats,
-    summary: Option<String>,
     created_at: String,
 }
 
@@ -128,7 +127,6 @@ impl From<&builds::Model> for BuildSummary {
             review_state: b.review_state.clone(),
             conclusion: b.conclusion.clone(),
             stats: b.stats(),
-            summary: b.summary.clone(),
             created_at: b.created_at.to_rfc3339(),
         }
     }
@@ -270,7 +268,6 @@ struct SnapshotRow {
     lines_removed: Option<usize>,
     state: String,
     review: Option<String>,
-    summary: Option<String>,
     error: Option<String>,
     pages: usize,
     changed_pages: usize,
@@ -332,7 +329,6 @@ async fn show_build(
             matched_environment: s.matched_environment,
             state: s.state,
             review: s.review,
-            summary: s.summary,
             error: s.error,
             pages: pages.len(),
             changed_pages: changed.len(),
@@ -346,6 +342,8 @@ async fn show_build(
     summary["config"] = serde_json::json!(build.config);
     summary["warnings"] = build.warnings.clone();
     summary["error"] = serde_json::json!(build.error);
+    // What changed, computed from the comparison.
+    summary["summary"] = serde_json::json!(crate::summary::summary_line(&ctx.db, &build).await?);
     format::json(
         serde_json::json!({ "build": summary, "snapshots": rows, "reviews": reviews_of(&ctx, build.id).await? }),
     )
@@ -405,7 +403,7 @@ async fn show_snapshot(
         "snapshot": {
             "id": snapshot.pid, "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind,
             "format": snapshot.text_format().map(|f| f.as_str()),
-            "state": snapshot.state, "review": snapshot.review, "summary": snapshot.summary, "error": snapshot.error,
+            "state": snapshot.state, "review": snapshot.review, "error": snapshot.error,
             "meta": snapshot.meta,
             "ignore_rules": (snapshot.kind == "text").then(|| build.settings(&project).applied_rules(&snapshot)),
         },

@@ -12,7 +12,6 @@ const route = getRouteApi('/_app/$org/billing')
 const kindLabel: Record<string, string> = {
   build: 'Build',
   render: 'Build',
-  summary: 'AI summary',
   purchase: 'Credit pack',
 }
 

@@ -1834,26 +1834,6 @@ textarea.input {
   color: var(--color-faint);
 }
 
-.ai-summary {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-4) var(--space-5);
-  border-left: 3px solid var(--color-accent);
-  background: var(--color-accent-soft);
-  border-radius: 0 var(--radius) var(--radius) 0;
-}
-
-.ai-summary h2 {
-  font-size: var(--text-xs);
-  color: var(--color-accent-text);
-  font-weight: 600;
-}
-
-.ai-summary p {
-  color: var(--color-ink);
-  max-width: 90ch;
-}
-
 .stat-strip {
   display: flex;
   flex-wrap: wrap;
@@ -1989,12 +1969,6 @@ a.stat-cell:hover {
   flex-wrap: wrap;
   gap: 4px;
   font-size: var(--text-sm);
-}
-
-.snap-summary {
-  color: var(--color-ink-2);
-  font-size: var(--text-sm);
-  max-width: 80ch;
 }
 
 .snap-error {
@@ -2594,6 +2568,13 @@ a.stat-cell:hover {
 }
 
 /* The visualci.yml a build was sent: a link-like toggle in the build's meta row, full width when open. */
+.build-summary {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-2);
+  max-width: 90ch;
+}
+
 .build-config > summary {
   cursor: pointer;
   color: var(--color-ink-2);

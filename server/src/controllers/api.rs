@@ -48,7 +48,6 @@ pub struct BuildResponse {
     /// mode).
     pub passed: Option<bool>,
     pub stats: builds::Stats,
-    pub summary: Option<String>,
     pub error: Option<String>,
     pub url: String,
     /// Things to point out about the build's settings: a ci_mode visualci.yml can't loosen, ignore rules that
@@ -70,7 +69,6 @@ impl BuildResponse {
             ci_mode: build.settings(project).ci_mode().to_string(),
             passed: build.passed(build.settings(project).ci_mode()),
             stats: build.stats(),
-            summary: build.summary.clone(),
             error: build.error.clone(),
             url: format!("{}/{org_slug}/{}/builds/{}", settings.app_url(), project.slug, build.number),
             warnings: serde_json::from_value(build.warnings.clone()).unwrap_or_default(),
@@ -277,7 +275,6 @@ struct SnapshotSummary {
     kind: String,
     state: String,
     review: Option<String>,
-    summary: Option<String>,
     error: Option<String>,
 }
 
@@ -305,7 +302,6 @@ async fn list_snapshots(
             kind: s.kind,
             state: s.state,
             review: s.review,
-            summary: s.summary,
             error: s.error,
         })
         .collect();

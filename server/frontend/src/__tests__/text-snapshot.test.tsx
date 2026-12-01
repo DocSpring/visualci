@@ -13,7 +13,6 @@ function data(over: { state?: SnapshotData['snapshot']['state']; lines: TextLine
       format: 'json',
       state: over.state ?? 'changed',
       review: null,
-      summary: null,
       error: null,
       meta: {},
     },

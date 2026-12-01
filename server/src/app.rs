@@ -19,9 +19,7 @@ use crate::{
     models::_entities::users,
     settings::Settings,
     tasks,
-    workers::{
-        github_check::GithubCheckWorker, process_build::ProcessBuildWorker, summarize_build::SummarizeBuildWorker,
-    },
+    workers::{github_check::GithubCheckWorker, process_build::ProcessBuildWorker},
 };
 
 pub struct App;
@@ -88,7 +86,6 @@ impl Hooks for App {
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
         queue.register(ProcessBuildWorker::build(ctx)).await?;
         queue.register(GithubCheckWorker::build(ctx)).await?;
-        queue.register(SummarizeBuildWorker::build(ctx)).await?;
         Ok(())
     }
 

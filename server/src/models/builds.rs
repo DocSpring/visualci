@@ -25,7 +25,6 @@ pub const CREDITS_PER_SNAPSHOT_CHECK: i64 = 1;
 pub const CREDITS_PER_TEXT_DIFF: i64 = 5;
 pub const CREDITS_PER_IMAGE_DIFF: i64 = 10;
 pub const CREDITS_PER_RENDERED_PAGE: i64 = 20;
-pub const CREDITS_PER_SUMMARY: i64 = 100;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct CreateParams {

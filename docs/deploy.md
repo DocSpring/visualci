@@ -45,7 +45,6 @@ web and worker tolerate `talira.ai/products=true:NoSchedule` and select `talira.
 | `S3_BUCKET` | `visualci` |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | an R2 token scoped to that bucket |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | the VisualCI GitHub App (optional: without them there's no GitHub sign-in or checks) |
-| `ANTHROPIC_API_KEY` (`ANTHROPIC_MODEL`) | optional: AI summaries |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | optional: payments. The webhook endpoint is `https://api.visualci.com/webhooks/stripe` with `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed` |
 
 `RENDERER_VERSION` is baked into both images from `docker/renderer.version`; don't set it.
@@ -64,8 +63,8 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
   overridable with `SITE_URL`, `APP_URL`, `API_URL` and `MCP_URL`); any other host, like the renderers'
   `web.visualci.svc`, gets every path.
 - GitHub sign-in: the GitHub App's callback is `https://app.visualci.com/auth/github/callback`.
-- web egress: Postgres, R2 (HTTPS), api.github.com and github.com, api.anthropic.com, api.stripe.com.
-- worker egress: Postgres, R2, api.github.com, api.anthropic.com.
+- web egress: Postgres, R2 (HTTPS), api.github.com and github.com, api.stripe.com.
+- worker egress: Postgres, R2, api.github.com.
 - renderer egress: web:5150 and R2 only. No Tailscale, no cluster DNS beyond web, no metadata service.
 
 ## Monitoring

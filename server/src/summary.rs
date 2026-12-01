@@ -1,0 +1,138 @@
+//! A build's summary line, computed from its comparison: what changed and by how much, with no model call.
+//! "invoice_typical: page 1 changed (2 regions); api/invoice.json: 3 JSON fields changed; 1 added". VisualCI never
+//! runs a model: the customer's own agent reads the evidence over MCP.
+
+use loco_rs::prelude::*;
+use visualci_core::snapshot_text;
+
+use crate::models::{
+    _entities::snapshot_pages,
+    builds, diffs,
+    snapshots::{self, CONFIG_PLATFORM},
+};
+
+/// At most this many changed snapshots are described one by one; the rest are counted.
+const DESCRIBED: usize = 5;
+
+/// The build's summary line, or `None` while it's still comparing or when nothing needs a look.
+///
+/// # Errors
+/// On a database error.
+pub async fn summary_line(db: &DatabaseConnection, build: &builds::Model) -> Result<Option<String>> {
+    if build.state != "completed" {
+        return Ok(None);
+    }
+    let all = snapshots::Model::for_build(db, build.id).await?;
+    let mut parts = Vec::new();
+    if all.iter().any(|s| s.platform == CONFIG_PLATFORM && s.is_change()) {
+        parts.push("visualci.yml could hide changes".to_string());
+    }
+    let changed: Vec<&snapshots::Model> =
+        all.iter().filter(|s| s.state == "changed" && s.platform != CONFIG_PLATFORM).collect();
+    for s in changed.iter().take(DESCRIBED) {
+        parts.push(format!("{}: {}", display_name(s), describe(db, s).await?));
+    }
+    if changed.len() > DESCRIBED {
+        parts.push(format!("{} more changed", changed.len() - DESCRIBED));
+    }
+    let count = |state: &str| all.iter().filter(|s| s.state == state && s.platform != CONFIG_PLATFORM).count();
+    for (state, n) in [("added", count("added")), ("removed", count("removed")), ("failed", count("failed"))] {
+        if n > 0 {
+            parts.push(format!("{n} {state}"));
+        }
+    }
+    Ok((!parts.is_empty()).then(|| parts.join("; ")))
+}
+
+fn display_name(s: &snapshots::Model) -> String {
+    if s.platform.is_empty() { s.name.clone() } else { format!("{} ({})", s.name, s.platform) }
+}
+
+/// What changed in one snapshot: its pages and regions, its JSON fields, or its lines.
+async fn describe(db: &DatabaseConnection, s: &snapshots::Model) -> Result<String> {
+    let pages = snapshot_pages::Entity::find()
+        .filter(snapshot_pages::Column::SnapshotId.eq(s.id))
+        .order_by_asc(snapshot_pages::Column::Position)
+        .all(db)
+        .await?;
+    if s.kind == "text" {
+        let page = pages.first();
+        let base = page.and_then(|p| p.base_text.as_deref()).unwrap_or("");
+        let head = page.and_then(|p| p.head_text.as_deref()).unwrap_or("");
+        if s.text_format() == Some(snapshot_text::Format::Json)
+            && let (Ok(b), Ok(h)) = (serde_json::from_str(base), serde_json::from_str(head))
+        {
+            let (changes, more) = snapshot_text::json_changes(&b, &h, 1000);
+            let n = changes.len();
+            return Ok(format!("{n}{} JSON {} changed", if more { "+" } else { "" }, plural(n, "field", "fields")));
+        }
+        let lines = visualci_core::text::page_diff(base, head, 0);
+        let added = lines.iter().filter(|l| l.tag == "+").count();
+        let removed = lines.iter().filter(|l| l.tag == "-").count();
+        return Ok(format!("+{added} −{removed} lines"));
+    }
+    let mut changed_pages = Vec::new();
+    let mut regions = 0usize;
+    let (mut inserted, mut deleted) = (0usize, 0usize);
+    for p in &pages {
+        match (p.op.as_str(), p.state.as_str()) {
+            ("inserted", _) => inserted += 1,
+            ("removed", _) => deleted += 1,
+            (_, "changed") => {
+                changed_pages.push(p.head_index.or(p.base_index).map_or(0, |i| i + 1));
+                if let Some(id) = p.diff_id
+                    && let Ok(d) = diffs::Model::find_by_id(db, id).await
+                {
+                    regions += d.result().map_or(0, |r| r.regions.len());
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    if !changed_pages.is_empty() {
+        let which = if s.kind == "image" {
+            "changed".to_string()
+        } else {
+            let list = changed_pages.iter().map(ToString::to_string).collect::<Vec<_>>();
+            format!("{} {} changed", plural(changed_pages.len(), "page", "pages"), join_and(&list))
+        };
+        out.push(if regions > 0 {
+            format!("{which} ({regions} {})", plural(regions, "region", "regions"))
+        } else {
+            which
+        });
+    }
+    if inserted > 0 {
+        out.push(format!("{inserted} {} added", plural(inserted, "page", "pages")));
+    }
+    if deleted > 0 {
+        out.push(format!("{deleted} {} removed", plural(deleted, "page", "pages")));
+    }
+    Ok(if out.is_empty() { "changed".to_string() } else { out.join(", ") })
+}
+
+const fn plural<'a>(n: usize, one: &'a str, many: &'a str) -> &'a str {
+    if n == 1 { one } else { many }
+}
+
+/// "1", "1 and 3", "1, 3 and 5".
+fn join_and(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_read_naturally() {
+        assert_eq!(join_and(&["1".into()]), "1");
+        assert_eq!(join_and(&["1".into(), "3".into()]), "1 and 3");
+        assert_eq!(join_and(&["1".into(), "3".into(), "5".into()]), "1, 3 and 5");
+    }
+}
