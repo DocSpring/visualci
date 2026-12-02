@@ -1,0 +1,24 @@
+//! The schedule (`laravel schedule:run` every minute, in production a CronJob): the builds sweep every five minutes,
+//! each run pushing its result to a heartbeat so a sweep that failed or stopped running alerts.
+
+use laravel::schedule::{self, Schedule};
+
+// The heartbeat every scheduled task pushes to (`crate::heartbeat`).
+pub use crate::heartbeat;
+
+#[schedule::tasks]
+fn schedule(schedule: &mut Schedule) {
+    schedule.call(sweep_builds).name("builds-sweep").every_five_minutes().without_overlapping().on_one_runner();
+}
+
+/// [`crate::domain::processing::sweep`], with its heartbeat (`VISUALCI_BUILDS_SWEEP_HEARTBEAT_URL` and `_TOKEN`).
+/// `/status` reports `oldest_processing_seconds` and `oldest_receiving_seconds`, which stay low while it runs.
+async fn sweep_builds() -> laravel::Result<()> {
+    let outcome = crate::domain::processing::sweep().await;
+    match &outcome {
+        Ok(swept) => tracing::info!(?swept, "builds swept"),
+        Err(e) => tracing::error!(error = %e, "sweeping builds failed"),
+    }
+    heartbeat::push("VISUALCI_BUILDS_SWEEP_HEARTBEAT", outcome.as_ref().map(|_| ()).map_err(ToString::to_string)).await;
+    outcome.map(|_| ())
+}

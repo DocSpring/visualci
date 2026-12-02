@@ -209,6 +209,26 @@ pub async fn register(
     Ok(Ok(Registration { snapshot, needs_upload }))
 }
 
+/// Every snapshot of a build, its own and those it reads from earlier builds (`effective_snapshots`), by name and
+/// platform. A row read from another build is `sourced`: unchanged, compared with itself, never reviewed, and its
+/// id and pid are the holder's.
+///
+/// # Errors
+/// On a database error.
+pub async fn of_build(build_id: i64) -> laravel::Result<Vec<Snapshot>> {
+    db::query!("SELECT * FROM effective_snapshots WHERE build_id = {build_id} ORDER BY name, platform")
+        .select_as()
+        .await
+}
+
+/// A build's snapshot by pid: one of its own, or one it reads from another build.
+///
+/// # Errors
+/// On a database error.
+pub async fn in_build(build_id: i64, pid: laravel::str::Uuid) -> laravel::Result<Option<Snapshot>> {
+    db::query!("SELECT * FROM effective_snapshots WHERE build_id = {build_id} AND pid = {pid}").select_one_as().await
+}
+
 /// A text snapshot's format (`None` for documents and images). Plain text when none was stored.
 #[must_use]
 pub fn text_format(snapshot: &Snapshot) -> Option<Format> {
