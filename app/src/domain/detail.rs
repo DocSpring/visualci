@@ -85,7 +85,11 @@ pub async fn review_detail(snapshot: &Snapshot, store: &BlobStore, context: usiz
 ///
 /// # Errors
 /// On a database error.
-pub async fn earlier(snapshot: &Snapshot, build: &Build, number: Option<i32>) -> laravel::Result<Option<(Build, Snapshot)>> {
+pub async fn earlier(
+    snapshot: &Snapshot,
+    build: &Build,
+    number: Option<i32>,
+) -> laravel::Result<Option<(Build, Snapshot)>> {
     let (project_id, branch, before) = (build.project_id, build.branch.as_str(), build.number);
     let (name, platform) = (snapshot.name.as_str(), snapshot.platform.as_str());
     let found: Option<Snapshot> = db::query!(
@@ -122,7 +126,8 @@ pub async fn review_detail_against(
     };
     let (old, new) = (heads(earlier).await?, heads(snapshot).await?);
     let key = |r: &Page| r.head_image.clone().or_else(|| r.head_text.clone()).unwrap_or_default();
-    let text = |rows: &[Page]| -> Vec<String> { rows.iter().map(|r| r.head_text.clone().unwrap_or_default()).collect() };
+    let text =
+        |rows: &[Page]| -> Vec<String> { rows.iter().map(|r| r.head_text.clone().unwrap_or_default()).collect() };
     let (old_text, new_text) = (text(&old), text(&new));
     let has_text = old_text.iter().chain(&new_text).any(|t| !t.is_empty());
     let ops = align_pages(
@@ -146,7 +151,9 @@ pub async fn review_detail_against(
     let mut rows = Vec::new();
     for (position, op) in ops.iter().enumerate() {
         rows.push(match *op {
-            PageOp::Unchanged { base: b, head: h } => row(position, "unchanged", "unchanged", Some(&old[b]), Some(&new[h]), None),
+            PageOp::Unchanged { base: b, head: h } => {
+                row(position, "unchanged", "unchanged", Some(&old[b]), Some(&new[h]), None)
+            }
             PageOp::Inserted { head: h } => row(position, "inserted", "changed", None, Some(&new[h]), None),
             PageOp::Removed { base: b } => row(position, "removed", "changed", Some(&old[b]), None, None),
             PageOp::Changed { base: b, head: h } => {
@@ -168,7 +175,12 @@ pub async fn review_detail_against(
     detail_of(snapshot, store, context, &rows).await
 }
 
-async fn detail_of(snapshot: &Snapshot, store: &BlobStore, context: usize, rows: &[Page]) -> laravel::Result<ReviewDetail> {
+async fn detail_of(
+    snapshot: &Snapshot,
+    store: &BlobStore,
+    context: usize,
+    rows: &[Page],
+) -> laravel::Result<ReviewDetail> {
     let mut pages = Vec::new();
     let (mut base_texts, mut head_texts) = (Vec::new(), Vec::new());
     // The images that still exist (retention deletes some), with their sizes where known.
@@ -194,7 +206,11 @@ async fn detail_of(snapshot: &Snapshot, store: &BlobStore, context: usize, rows:
         let text_diff = if row.state == "unchanged" {
             Vec::new()
         } else {
-            visualci_core::text::page_diff(row.base_text.as_deref().unwrap_or(""), row.head_text.as_deref().unwrap_or(""), context)
+            visualci_core::text::page_diff(
+                row.base_text.as_deref().unwrap_or(""),
+                row.head_text.as_deref().unwrap_or(""),
+                context,
+            )
         };
         let expired = [&row.head_image, &row.base_image].into_iter().flatten().any(|s| !stored.contains_key(s));
         let overlay = diff.as_ref().and_then(|d| d.overlay_blob.clone()).filter(|_| !expired);
@@ -231,8 +247,11 @@ async fn detail_of(snapshot: &Snapshot, store: &BlobStore, context: usize, rows:
         detail.head = row.and_then(|r| r.head_text.clone()).filter(|_| snapshot.state != "removed");
         detail
     });
-    let moved =
-        if text.is_some() { Vec::new() } else { visualci_core::text::moved_lines(&ordered(base_texts), &ordered(head_texts)) };
+    let moved = if text.is_some() {
+        Vec::new()
+    } else {
+        visualci_core::text::moved_lines(&ordered(base_texts), &ordered(head_texts))
+    };
     Ok(ReviewDetail { pages, moved, text })
 }
 
@@ -248,10 +267,15 @@ pub fn text_detail(format: Format, base: &str, head: &str, has_base: bool) -> Te
                 (Format::Json, changes, more, None)
             }
             (Ok(_), None) => (Format::Json, Vec::new(), false, None),
-            (Ok(_), Some(Err(_))) => {
-                (Format::Json, Vec::new(), false, Some("the base wasn't valid JSON, so there are no changes by path".into()))
+            (Ok(_), Some(Err(_))) => (
+                Format::Json,
+                Vec::new(),
+                false,
+                Some("the base wasn't valid JSON, so there are no changes by path".into()),
+            ),
+            (Err(e), _) => {
+                (Format::Text, Vec::new(), false, Some(format!("not valid JSON ({e}), compared as plain text")))
             }
-            (Err(e), _) => (Format::Text, Vec::new(), false, Some(format!("not valid JSON ({e}), compared as plain text"))),
         },
         other => (other, Vec::new(), false, None),
     };
@@ -305,7 +329,10 @@ pub async fn change_sizes(build_id: i64) -> laravel::Result<HashMap<i64, ChangeS
     .select()
     .await?;
     for r in pixels {
-        sizes.insert(r.try_get::<i64>("snapshot_id")?, ChangeSize { fraction: r.try_get("fraction")?, amount: r.try_get("amount")? });
+        sizes.insert(
+            r.try_get::<i64>("snapshot_id")?,
+            ChangeSize { fraction: r.try_get("fraction")?, amount: r.try_get("amount")? },
+        );
     }
     let texts = db::query!(
         "SELECT p.snapshot_id, bt.body AS base_text, ht.body AS head_text FROM snapshot_pages p \
@@ -352,7 +379,8 @@ pub fn sort_for_review(list: &mut [Snapshot], sizes: &HashMap<i64, ChangeSize>, 
     match order {
         ReviewOrder::Name => list.sort_by(by_name),
         ReviewOrder::Change => list.sort_by(|a, b| {
-            let (sa, sb) = (sizes.get(&a.id).copied().unwrap_or_default(), sizes.get(&b.id).copied().unwrap_or_default());
+            let (sa, sb) =
+                (sizes.get(&a.id).copied().unwrap_or_default(), sizes.get(&b.id).copied().unwrap_or_default());
             state_rank(&a.state)
                 .cmp(&state_rank(&b.state))
                 .then_with(|| sb.fraction.total_cmp(&sa.fraction))
@@ -369,7 +397,8 @@ pub const FLAKY_WINDOW: i64 = 8;
 #[must_use]
 pub fn flips(versions: &[String]) -> bool {
     let changes = versions.windows(2).filter(|w| w[0] != w[1]).count();
-    let returned = versions.iter().enumerate().skip(1).any(|(i, v)| versions[i - 1] != *v && versions[..i - 1].contains(v));
+    let returned =
+        versions.iter().enumerate().skip(1).any(|(i, v)| versions[i - 1] != *v && versions[..i - 1].contains(v));
     changes >= 3 && returned
 }
 
@@ -427,7 +456,10 @@ mod tests {
     fn json_detail_lists_changes_by_path() {
         let d = text_detail(Format::Json, "{\"price\": 10, \"x\": 1}", "{\"price\": 12, \"x\": 1}", true);
         assert_eq!(d.format, "json");
-        assert_eq!(d.json_changes.iter().map(snapshot_text::PathChange::line).collect::<Vec<_>>(), vec!["price: 10 → 12"]);
+        assert_eq!(
+            d.json_changes.iter().map(snapshot_text::PathChange::line).collect::<Vec<_>>(),
+            vec!["price: 10 → 12"]
+        );
         assert!(d.unified.contains("@@"));
         let bad = text_detail(Format::Json, "", "{oops", false);
         assert_eq!(bad.format, "text");
