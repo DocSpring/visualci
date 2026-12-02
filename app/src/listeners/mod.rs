@@ -29,3 +29,29 @@ pub async fn purge_the_gallery(event: Event<crate::events::BuildChanged>) -> lar
         .await?;
     Ok(())
 }
+
+/// A pull request merged: its approvals become the base branch's at the merge commit. A delivery the forge sends twice
+/// records nothing new the second time.
+#[listener]
+pub async fn record_merged_approvals(event: Event<crate::forge::events::PullRequestMerged>) -> laravel::Result<()> {
+    let recorded =
+        crate::domain::baselines::record_merge(event.project_id, &event.head, &event.base, &event.merge_commit).await?;
+    tracing::info!(project = event.project_id, head = %event.head, base = %event.base, recorded, "pull request merged");
+    Ok(())
+}
+
+/// A pull request closed without merging, or its branch deleted: the branch's builds waiting for review stop waiting.
+#[listener]
+pub async fn close_the_branchs_builds(event: Event<crate::forge::events::BranchClosed>) -> laravel::Result<()> {
+    let closed = crate::domain::builds::close_branch(event.project_id, &event.branch, &event.why).await?;
+    tracing::info!(project = event.project_id, branch = %event.branch, why = %event.why, closed, "branch closed");
+    Ok(())
+}
+
+/// A closed pull request reopened: its branch's newest closed build waits for review again.
+#[listener]
+pub async fn reopen_the_branchs_builds(event: Event<crate::forge::events::BranchReopened>) -> laravel::Result<()> {
+    let reopened = crate::domain::builds::reopen_branch(event.project_id, &event.branch).await?;
+    tracing::info!(project = event.project_id, branch = %event.branch, reopened, "branch reopened");
+    Ok(())
+}
