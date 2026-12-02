@@ -33,3 +33,13 @@ pub struct Renderer {
     #[env("METRICS_TOKEN", default = "")]
     pub metrics_token: String,
 }
+
+/// Cloudflare, for purging public gallery URLs after a change (`jobs::purge_gallery`). Empty in development: nothing is
+/// purged.
+#[derive(Clone, Debug, Section)]
+pub struct Cloudflare {
+    #[env("VISUALCI_CLOUDFLARE_ZONE_ID", default = "")]
+    pub zone_id: String,
+    #[env("VISUALCI_CLOUDFLARE_PURGE_TOKEN", default = "")]
+    pub purge_token: String,
+}

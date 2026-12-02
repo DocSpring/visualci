@@ -69,6 +69,7 @@ pub fn configure() -> ApplicationBuilder {
                     route.any("/mcp", mcp::handle);
                 })
                 .routes(http::renderer::routes)
+                .routes(http::gallery::routes)
                 .health("/up");
         })
 }
