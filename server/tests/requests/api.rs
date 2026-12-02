@@ -91,6 +91,36 @@ async fn the_api_refuses_fields_it_does_not_take() {
     .await;
 }
 
+/// The API reads numbers sent as strings ("2" for `shard_total`), and still refuses a string that isn't one (sc-8845).
+#[tokio::test]
+#[serial]
+async fn the_api_reads_numbers_sent_as_strings() {
+    request::<App, _, _>(|request, ctx| async move {
+        let auth = format!("Bearer {}", project_token(&ctx).await);
+        let mut params = build_params(None);
+        params["shard_total"] = serde_json::json!("2");
+        params["pr_number"] = serde_json::json!("12");
+        let r = request.post("/api/v1/builds").add_header("authorization", auth.clone()).json(&params).await;
+        assert_eq!(r.status_code(), 200, "{}", r.text());
+        let pid: uuid::Uuid = r.json::<serde_json::Value>()["id"].as_str().unwrap().parse().unwrap();
+        let saved = {
+            use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+            visualci_server::models::_entities::builds::Entity::find()
+                .filter(visualci_server::models::_entities::builds::Column::Pid.eq(pid))
+                .one(&ctx.db)
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!((saved.pr_number, saved.shard_total), (Some(12), 2));
+        params["shard_total"] = serde_json::json!("two");
+        let r = request.post("/api/v1/builds").add_header("authorization", auth).json(&params).await;
+        assert_eq!(r.status_code(), 422, "{}", r.text());
+        assert!(r.text().contains("isn't a number"), "{}", r.text());
+    })
+    .await;
+}
+
 #[tokio::test]
 #[serial]
 async fn shards_with_the_same_nonce_share_a_build() {

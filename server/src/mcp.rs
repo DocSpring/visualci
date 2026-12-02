@@ -2502,6 +2502,10 @@ impl ServerHandler for VisualCi {
         if let Some(refused) = tool.as_ref().and_then(|t| unknown_arguments(t, request.arguments.as_ref())) {
             return Ok(refused);
         }
+        let mut request = request;
+        if let Some(t) = &tool {
+            coerce_numbers(t, request.arguments.as_mut());
+        }
         let result =
             self.tool_router.call(rmcp::handler::server::tool::ToolCallContext::new(self, request, context)).await;
         explain_arguments(tool.as_ref(), result)
@@ -2556,6 +2560,68 @@ pub(crate) fn unknown_arguments(
     let list = unknown.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ");
     let message = format!("{} doesn't take {list}.\n\n{}", tool.name, arguments_help(tool));
     Some(rmcp::model::CallToolResponse::Complete(CallToolResult::error(vec![Content::text(message)])))
+}
+
+/// Numbers sent as strings (`"500"` for an integer argument) are read as numbers: an agent whose copy of the tool's
+/// schema is older, or that quotes everything, would otherwise get "expected u32" and have to try again. Only for
+/// arguments whose schema says integer or number (and not also string), and only strings that are numbers; anything
+/// else is left for the usual error naming the argument.
+pub(crate) fn coerce_numbers(
+    tool: &rmcp::model::Tool,
+    arguments: Option<&mut serde_json::Map<String, serde_json::Value>>,
+) {
+    let Some(arguments) = arguments else { return };
+    let empty = serde_json::Map::new();
+    let properties = tool.input_schema.get("properties").and_then(|p| p.as_object()).unwrap_or(&empty);
+    for (name, value) in arguments.iter_mut() {
+        let Some(schema) = properties.get(name) else { continue };
+        if let Some(kind) = numeric(schema) {
+            if let Some(n) = value.as_str().and_then(|s| parse_number(s, kind)) {
+                *value = n;
+            }
+        } else if schema_types(schema).contains(&"array")
+            && let Some(kind) = schema.get("items").and_then(numeric)
+            && let Some(items) = value.as_array_mut()
+        {
+            for item in items {
+                if let Some(n) = item.as_str().and_then(|s| parse_number(s, kind)) {
+                    *item = n;
+                }
+            }
+        }
+    }
+}
+
+fn schema_types(schema: &serde_json::Value) -> Vec<&str> {
+    match schema.get("type") {
+        Some(serde_json::Value::String(t)) => vec![t.as_str()],
+        Some(serde_json::Value::Array(ts)) => ts.iter().filter_map(serde_json::Value::as_str).collect(),
+        _ => vec![],
+    }
+}
+
+/// `integer` or `number`, when that's what the argument is (an argument that also takes a string reads it itself).
+fn numeric(schema: &serde_json::Value) -> Option<&'static str> {
+    let types = schema_types(schema);
+    if types.contains(&"string") {
+        return None;
+    }
+    if types.contains(&"integer") {
+        Some("integer")
+    } else if types.contains(&"number") {
+        Some("number")
+    } else {
+        None
+    }
+}
+
+fn parse_number(s: &str, kind: &str) -> Option<serde_json::Value> {
+    let s = s.trim();
+    if kind == "integer" {
+        s.parse::<i64>().ok().map(serde_json::Value::from)
+    } else {
+        s.parse::<f64>().ok().filter(|f| f.is_finite()).map(serde_json::Value::from)
+    }
 }
 
 /// "get_snapshot takes: build (required; integer or string): The build number…" and an example call with the

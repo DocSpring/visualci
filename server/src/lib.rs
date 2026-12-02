@@ -10,6 +10,7 @@ pub mod forge;
 pub mod heartbeat;
 pub mod hosts;
 pub mod initializers;
+pub mod lenient;
 pub mod mailers;
 pub mod mcp;
 pub mod mcp_images;

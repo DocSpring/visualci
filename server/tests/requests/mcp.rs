@@ -179,6 +179,23 @@ async fn every_tool_refuses_arguments_it_does_not_take() {
     .await;
 }
 
+/// Numbers sent as strings are read as numbers ("2" for an integer argument), so an agent with an older copy of a
+/// tool's schema doesn't have to try again; a string that isn't a number still gets the error naming the argument
+/// (sc-8845).
+#[tokio::test]
+#[serial]
+async fn numbers_sent_as_strings_are_read_as_numbers() {
+    request::<App, _, _>(|request, ctx| async move {
+        let f = fixture(&ctx).await;
+        let t = &f.project_token;
+        let (err, r) = call(&request, t, "list_builds", serde_json::json!({ "limit": "2" })).await;
+        assert!(!err, "{r}");
+        let (err, r) = call(&request, t, "list_builds", serde_json::json!({ "limit": "lots" })).await;
+        assert!(err && r.as_str().unwrap().contains("list_builds takes:"), "{r}");
+    })
+    .await;
+}
+
 #[tokio::test]
 #[serial]
 async fn a_personal_token_manages_organizations_projects_and_tokens() {

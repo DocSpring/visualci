@@ -42,8 +42,10 @@ pub struct SnapshotParams {
     pub fingerprint: String,
     /// SHA-256 of the file's bytes.
     pub sha256: String,
+    #[serde(deserialize_with = "crate::lenient::number")]
     pub size: i64,
     pub content_type: String,
+    #[serde(default, deserialize_with = "crate::lenient::optional")]
     pub threshold: Option<f64>,
     pub ignore_anti_aliasing: Option<bool>,
     /// Documents: the render engine (`pdfbox` or `mutool`), overriding the project's.
