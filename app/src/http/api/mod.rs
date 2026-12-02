@@ -45,6 +45,14 @@ impl ApiError {
     }
 
     #[must_use]
+    pub fn too_many_requests(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            body: json!({ "error": "too_many_requests", "description": message.into() }),
+        }
+    }
+
+    #[must_use]
     pub fn unauthorized(message: impl Into<String>) -> Self {
         Self {
             status: StatusCode::UNAUTHORIZED,

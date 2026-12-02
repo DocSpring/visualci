@@ -185,3 +185,51 @@ async fn another_projects_token_can_not_download_a_build(app: Application) -> la
     r.assert_status(404);
     Ok(())
 }
+
+/// A project builds at most three downloads at once, and a download is built once even when its job runs twice.
+#[laravel::test]
+async fn downloads_are_limited_per_project_and_built_once(app: Application) -> laravel::Result<()> {
+    Box::pin(limited_and_once(app)).await
+}
+
+async fn limited_and_once(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let auth = format!("Bearer {token}");
+    let b = build(&app, &token, "A", &[], &[("web/a", RED)]).await;
+    let number = b["number"].clone();
+
+    // Ready now (the job runs inline): building it again does nothing.
+    let first = app
+        .post(format!("/api/v1/builds/{number}/downloads"))
+        .header("authorization", &auth)
+        .json(json!({ "state": "all" }))
+        .await;
+    assert_eq!(first.json()["state"], "ready");
+    let pid: laravel::str::Uuid = first.json()["id"].as_str().unwrap().parse().unwrap();
+    let mut d = Download::query().filter(Download::pid.eq(pid)).first().await?.unwrap();
+    d.state = "pending".to_string();
+    downloads::build(d, &app::storage::BlobStore::current().await?).await?;
+    let again = Download::query().filter(Download::pid.eq(pid)).first().await?.unwrap();
+    assert_eq!((again.state.as_str(), again.files), ("ready", first.json()["files"].as_i64().unwrap() as i32));
+
+    // Three still building: a fourth waits.
+    let build_id = Download::query().filter(Download::pid.eq(pid)).first().await?.unwrap().build_id;
+    for i in 0..3 {
+        let key = format!("busy-{i}");
+        db::query!(
+            "INSERT INTO downloads (pid, build_id, filter, filter_key, state) \
+             VALUES (gen_random_uuid(), {build_id}, '{{}}', {key}, 'building')"
+        )
+        .insert()
+        .await?;
+    }
+    let r = app
+        .post(format!("/api/v1/builds/{number}/downloads"))
+        .header("authorization", &auth)
+        .json(json!({ "state": "added" }))
+        .await;
+    r.assert_status(429);
+    assert!(r.text().contains("at most 3 at once"), "{}", r.text());
+    Ok(())
+}
