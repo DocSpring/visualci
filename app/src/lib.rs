@@ -28,6 +28,15 @@ pub fn configure() -> ApplicationBuilder {
                 url: config.section::<forge::gitlab::GitlabConfig>().url.clone(),
             });
         })
+        .booted(async |app| {
+            let config = app.config();
+            auth::oauth::check(
+                config.section::<oauth_provider_laravel::OAuthConfig>(),
+                config.section::<http::hosts::HostUrls>(),
+                config.app.env.is_production(),
+            )?;
+            Ok(())
+        })
         .with_middleware(|middleware, _| {
             middleware.prepend(http::hosts::route_by_host);
         })
