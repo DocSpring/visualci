@@ -205,6 +205,10 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   PR's build changed and approved (the same box, the same old and new pixels) points at that build
   (`snapshots.matches_build_id`, `models::matching`, found while processing): "matches PR #8's approved change", a hint
   that approves nothing; `review` with `only: "matching"` approves those (sc-8785).
+- A pull request build compared on top of an unreviewed default-branch build shows that build's changes again. Those
+  that are exactly the base build's unreviewed change (the same snapshot and new content) are marked
+  (`models::inherited`, `on_main_unreviewed`) and the build says "N changes are already on main and unreviewed (build
+  #X)", linking there. Approval and the check still go by approved baselines (sc-8770).
 - Partial approval per snapshot. "Accept as variant" adds the image to the name's variants without replacing the
   baseline. "Ignore this change" stores the diff fingerprint.
 - GitHub App: check run per project and build name, named `VisualCI` (default build name) or `VisualCI: <name>`, so a

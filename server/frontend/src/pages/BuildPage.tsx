@@ -136,6 +136,14 @@ export function BuildPage() {
           <strong>visualci.yml:</strong> {w}
         </p>
       ))}
+      {build.inherited && (
+        <p className="notice">
+          <strong>Not this pull request&rsquo;s:</strong> {build.inherited.note}.{' '}
+          <Link to="/$org/$project/builds/$number" params={{ org, project, number: build.inherited.build }}>
+            Review them on #{build.inherited.build}
+          </Link>
+        </p>
+      )}
       {build.summary && <p className="build-summary">{build.summary}</p>}
 
       <nav className="stat-strip" aria-label="Snapshots by state">
@@ -450,6 +458,7 @@ function SnapshotItem({
             <span className="snap-sub muted">matched {environmentLabel(s.matched_environment)}</span>
           )}
           {s.baseline_note && <span className="snap-sub muted">Baseline {s.baseline_note}</span>}
+          {s.on_main_unreviewed && <span className="snap-sub muted">Already on {build.inherited?.branch ?? 'main'}, unreviewed</span>}
           {s.matches && (
             <span className="snap-sub snap-elsewhere">
               <CheckIcon size={13} weight="bold" aria-hidden /> {s.matches.label[0].toUpperCase() + s.matches.label.slice(1)}

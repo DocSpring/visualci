@@ -312,6 +312,8 @@ export type SnapshotRow = {
   approved_elsewhere: ApprovedElsewhere | null
   /** Every changed region is exactly a change a merged pull request approved: "matches PR #8's approved change". */
   matches?: { build: number; branch: string; pr_number: number | null; label: string } | null
+  /** This pull request build's change is the default branch's own unreviewed change: review it on main's build. */
+  on_main_unreviewed?: boolean
   thumbnail_url: string | null
   /** Its content flipped back and forth over the branch's recent builds: a hint only. */
   flaky: boolean
@@ -320,6 +322,8 @@ export type SnapshotRow = {
 export type BuildDetail = BuildSummary & {
   /** What changed, computed from the comparison ("invoice: page 1 changed (2 regions); 3 added"). */
   summary: string | null
+  /** A pull request build's changes that are the default branch's own unreviewed ones ("3 changes are already on main and unreviewed (build #77)"). */
+  inherited?: { build: number; branch: string; count: number; note: string } | null
   base_build_number: number | null
   ci_mode: CiMode
   error: string | null

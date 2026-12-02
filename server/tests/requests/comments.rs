@@ -549,6 +549,36 @@ async fn a_change_made_of_another_prs_approved_change_says_so() {
     .await;
 }
 
+/// A pull request built on top of an unreviewed main build shows main's changes too. Those that are exactly main's
+/// unreviewed change are marked as main's, with "N changes are already on main and unreviewed (build #N)"; the pull
+/// request's own changes aren't (sc-8770).
+#[tokio::test]
+#[serial]
+async fn a_pr_build_says_which_changes_are_mains_unreviewed_ones() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let a = w.build("A", "main", None, &[], &[("x", png(RED)), ("y", png(RED))]).await;
+        a.review(w.db, None, &builds::Via::default(), "approve", None, None).await.unwrap();
+        // Main changes x, and nobody reviews it.
+        let m = w.build("M", "main", None, &["A"], &[("x", png(BLUE)), ("y", png(RED))]).await;
+        assert_eq!(m.review_state, "pending");
+        // A pull request on top of it changes y.
+        let p = w.build("P", "feat", Some(9), &["M", "A"], &[("x", png(BLUE)), ("y", png(GREEN))]).await;
+        let list = snapshots::Model::for_build(w.db, p.id).await.unwrap();
+        let id = |n: &str| list.iter().find(|s| s.name == n).unwrap().id;
+        assert!(list.iter().all(|s| s.state == "changed"), "both show as changed against the approved baseline");
+        let i = visualci_server::models::inherited::of_build(w.db, &p, &w.project).await.unwrap().expect("inherited");
+        assert_eq!(i.build, m.number);
+        assert!(i.snapshot_ids.contains(&id("x")) && !i.snapshot_ids.contains(&id("y")), "{i:?}");
+        assert_eq!(i.note(), format!("1 change is already on main and unreviewed (build #{})", m.number));
+
+        // Once main's build is reviewed, nothing is inherited any more.
+        m.review(w.db, None, &builds::Via::default(), "approve", None, None).await.unwrap();
+        assert!(visualci_server::models::inherited::of_build(w.db, &p, &w.project).await.unwrap().is_none());
+    })
+    .await;
+}
+
 fn png_color(v: u8) -> [u8; 3] {
     [v, v, v]
 }
