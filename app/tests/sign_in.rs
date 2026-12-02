@@ -124,3 +124,21 @@ async fn with_sign_ups_closed_someone_with_an_account_still_signs_in(app: Applic
     assert_eq!(db::query!("SELECT count(*) FROM waitlist").scalar::<i64>().await?, Some(0));
     Ok(())
 }
+
+#[laravel::test]
+async fn signing_out_from_another_site_is_refused(app: Application) -> laravel::Result<()> {
+    let _github = github();
+    let _social = social::fake().with(Provider::GITHUB, ada());
+    let signed_in = app.get("/auth/github/callback").await;
+    // A form on another site posting to /auth/logout: no same-origin Sec-Fetch-Site and no CSRF token
+    app.post("/auth/logout")
+        .with_cookies_from(&signed_in)
+        .header("sec-fetch-site", "cross-site")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .await
+        .assert_status(419);
+    app.get("/auth/session").with_cookies_from(&signed_in).await.assert_json_path("signed_in", true);
+    // From the app itself it works
+    app.post("/auth/logout").with_cookies_from(&signed_in).header("sec-fetch-site", "same-origin").await.assert_ok();
+    Ok(())
+}

@@ -190,9 +190,11 @@ async fn user_for_sign_in(id: &Identity, link_to: Option<&User>) -> laravel::Res
             ));
         }
         let user = User::find(owner).await?.ok_or_else(|| laravel::abort(404))?;
-        let (login, user_id, forge_id) = (id.login.as_str(), owner, id.id.as_str());
+        // The same identity identity_owner found: a GitHub and a GitLab account can have the same number for an ID
+        let (login, forge, site, forge_id) = (id.login.as_str(), id.forge.as_str(), id.site.as_str(), id.id.as_str());
         db::query!(
-            "UPDATE identities SET login = {login}, updated_at = now() WHERE user_id = {user_id} AND forge_user_id = {forge_id}"
+            "UPDATE identities SET login = {login}, updated_at = now() \
+             WHERE forge = {forge} AND site = {site} AND forge_user_id = {forge_id}"
         )
         .update()
         .await?;
