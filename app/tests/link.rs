@@ -1,0 +1,174 @@
+//! Linking a project to its repository: only a maintainer of it may, VisualCI must reach it (the GitHub App
+//! installed, the GitLab bot a Developer), a repository belongs to one organization (moving it tells the other one),
+//! and an empty URL unlinks.
+
+use app::forge::link::link_repository;
+use app::models::{Project, User};
+use app::testing::fixtures;
+use laravel::db;
+use laravel::http::client;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+/// A GitHub App key made once per run (base64 of its PEM).
+fn app_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        use base64::Engine;
+        use rsa::pkcs1::EncodeRsaPrivateKey;
+        let key = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).expect("a key");
+        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
+        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
+    })
+}
+
+/// The GitHub App and the gitlab.com bot both set up.
+fn forges() -> Application {
+    app::testing::configure()
+        .with_env("GITHUB_APP_ID", "1")
+        .with_env("GITHUB_APP_PRIVATE_KEY_BASE64", app_key())
+        .with_env("VISUALCI_GITLAB_BOT_TOKEN", "bot-token")
+        .create()
+}
+
+/// Ada, with a GitHub identity (1001) and a gitlab.com one (2002), admin of `acme` and its project `web`.
+async fn ada_and_web() -> laravel::Result<(User, Project)> {
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let id = ada.id;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({id}, 'github', '', '1001', 'ada', now(), now()), ({id}, 'gitlab', '', '2002', 'ada', now(), now())"
+    )
+    .insert()
+    .await?;
+    let org = fixtures::organization("acme").await?;
+    fixtures::member(&org, &ada, "admin").await?;
+    let web = fixtures::project(&org, "web").await?;
+    Ok((ada, web))
+}
+
+/// GitHub's answers for acme/web: the App installed (7), and Ada's role on it.
+fn github(role: &str) -> client::HttpFake {
+    client::fake()
+        .with("api.github.com/repos/acme/web/installation", json!({ "id": 7 }))
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
+        .with("api.github.com/repos/acme/web/collaborators/ada", client::response().status(204))
+        .with("api.github.com/repos/acme/web/collaborators/ada/permission", json!({ "role_name": role }))
+        .with("api.github.com/repositories/42", json!({ "full_name": "acme/web" }))
+        .with("api.github.com/repos/acme/web", json!({ "id": 42, "private": false, "license": { "spdx_id": "MIT" } }))
+}
+
+#[laravel::test(app = forges)]
+async fn a_maintainer_links_a_github_repository(_app: Application) -> laravel::Result<()> {
+    let (ada, web) = ada_and_web().await?;
+    let _github = github("maintain");
+    let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
+    assert_eq!(linked.forge.as_deref(), Some("github"));
+    assert_eq!(linked.repository_url.as_deref(), Some("https://github.com/acme/web"));
+    assert_eq!(linked.repository_id.as_deref(), Some("42"));
+    assert_eq!(linked.forge_installation.as_deref(), Some("7"));
+    assert_eq!(linked.linked_by, Some(ada.id));
+    assert!(linked.repository_public, "linking checks the repository at once");
+
+    let unlinked = link_repository(linked, &ada, "", None, false).await?;
+    assert_eq!((unlinked.forge, unlinked.repository_url, unlinked.forge_installation), (None, None, None));
+    Ok(())
+}
+
+#[laravel::test(app = forges)]
+async fn a_writer_cannot_link_it(_app: Application) -> laravel::Result<()> {
+    let (ada, web) = ada_and_web().await?;
+    let _github = github("write");
+    let e = link_repository(web, &ada, "https://github.com/acme/web", None, false).await.unwrap_err();
+    assert!(
+        e.to_string().contains("only an admin or maintainer of acme/web on GitHub can link it (you're write)"),
+        "{e}"
+    );
+    Ok(())
+}
+
+#[laravel::test(app = forges)]
+async fn the_app_must_be_installed_first(_app: Application) -> laravel::Result<()> {
+    let (ada, web) = ada_and_web().await?;
+    let _github = client::fake()
+        .with("api.github.com/repos/acme/web/installation", client::response().status(404).json(json!({})));
+    let e = link_repository(web, &ada, "https://github.com/acme/web", None, false).await.unwrap_err();
+    assert!(e.to_string().contains("install the VisualCI GitHub App on it"), "{e}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_forge_this_server_has_no_app_for_is_refused(_app: Application) -> laravel::Result<()> {
+    let (ada, web) = ada_and_web().await?;
+    let e = link_repository(web.clone(), &ada, "https://github.com/acme/web", None, false).await.unwrap_err();
+    assert!(e.to_string().contains("GitHub isn't set up on this server"), "{e}");
+    let e = link_repository(web, &ada, "https://example.com/acme/web", None, false).await.unwrap_err();
+    assert!(e.to_string().contains("isn't a repository URL VisualCI knows"), "{e}");
+    Ok(())
+}
+
+#[laravel::test(app = forges)]
+async fn a_repository_belongs_to_one_organization(_app: Application) -> laravel::Result<()> {
+    let (ada, web) = ada_and_web().await?;
+    let other = fixtures::organization("other").await?;
+    let bob = create!(User { pid: laravel::str::uuid7(), name: "Bob", email: "bob@example.com", staff: false }).await?;
+    fixtures::member(&other, &bob, "admin").await?;
+    let theirs = fixtures::project(&other, "site").await?;
+    let theirs_id = theirs.id;
+    db::query!(
+        "UPDATE projects SET forge = 'github', repository_url = 'https://github.com/acme/web', repository_id = '42', \
+           forge_installation = '7' WHERE id = {theirs_id}"
+    )
+    .update()
+    .await?;
+    let _github = github("admin");
+
+    let e = link_repository(web.clone(), &ada, "https://github.com/acme/web", None, false).await.unwrap_err();
+    assert!(e.to_string().contains("acme/web is linked to other (other) on VisualCI"), "{e}");
+
+    let linked = link_repository(web, &ada, "https://github.com/acme/web", None, true).await?;
+    assert_eq!(linked.forge_installation.as_deref(), Some("7"));
+    let theirs = Project::find(theirs_id).await?.unwrap();
+    assert_eq!(theirs.repository_url, None);
+    assert!(
+        theirs.notice.as_deref().is_some_and(|n| n.starts_with("Ada moved acme/web to acme")),
+        "{:?}",
+        theirs.notice
+    );
+    let told: Option<i64> = db::query!("SELECT count(*) FROM emails WHERE kind = 'repository_moved'").scalar().await?;
+    assert_eq!(
+        told,
+        Some(1),
+        "the other organization's admins hear about it (it has none here, so the outbox has one)"
+    );
+    Ok(())
+}
+
+#[laravel::test(app = forges)]
+async fn a_maintainer_links_a_gitlab_project_through_the_bot(_app: Application) -> laravel::Result<()> {
+    let (ada, web) = ada_and_web().await?;
+    let _gitlab = client::fake()
+        .with(
+            "gitlab.com/api/v4/projects/acme%2Fweb",
+            json!({ "id": 9, "permissions": { "project_access": { "access_level": 30 } } }),
+        )
+        .with("gitlab.com/api/v4/projects/acme%2Fweb/members/all/2002", json!({ "access_level": 40 }));
+    let linked = link_repository(web, &ada, "https://gitlab.com/acme/web", None, false).await?;
+    assert_eq!(linked.forge.as_deref(), Some("gitlab"));
+    assert_eq!(linked.forge_installation.as_deref(), Some("bot"));
+    assert_eq!(linked.repository_id.as_deref(), Some("9"));
+    Ok(())
+}
+
+#[laravel::test(app = forges)]
+async fn the_bot_must_be_a_developer(_app: Application) -> laravel::Result<()> {
+    let (ada, web) = ada_and_web().await?;
+    let _gitlab = client::fake().with(
+        "gitlab.com/api/v4/projects/acme%2Fweb",
+        json!({ "id": 9, "permissions": { "project_access": { "access_level": 20 } } }),
+    );
+    let e = link_repository(web, &ada, "https://gitlab.com/acme/web", None, false).await.unwrap_err();
+    assert!(e.to_string().contains("invite @visualci to acme/web as a Developer"), "{e}");
+    Ok(())
+}

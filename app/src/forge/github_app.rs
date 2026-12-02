@@ -91,6 +91,26 @@ pub async fn installation_exists(app: &GithubApp, id: &str) -> laravel::Result<b
     Ok(get(&app_jwt(app)?, &format!("/app/installations/{id}")).await?.is_some())
 }
 
+/// Where people install the App on their repositories.
+pub const INSTALL_URL: &str = "https://github.com/apps/visualci-com/installations/new";
+
+/// The App's installation that reaches a repository (`owner/name`), if it's installed there.
+///
+/// # Errors
+/// When the App isn't configured, or GitHub can't be reached or refuses.
+pub async fn installation_for(app: &GithubApp, repo: &str) -> laravel::Result<Option<String>> {
+    Ok(get(&app_jwt(app)?, &format!("/repos/{repo}/installation"))
+        .await?
+        .and_then(|v| v["id"].as_i64())
+        .map(|i| i.to_string()))
+}
+
+/// Whether the App is configured (its ID and private key).
+#[must_use]
+pub fn configured(app: &GithubApp) -> bool {
+    app.app_id.is_some() && app.private_key_base64.is_some()
+}
+
 /// Below this many API calls left in the hour, a recheck stops instead of using up what webhooks and checks need.
 pub const RATE_LIMIT_RESERVE: i64 = 500;
 
