@@ -23,13 +23,14 @@ env:
 jobs:
   lint:
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares once KACHE_BUCKET is set,
-      # else the GitHub Actions cache. Only main writes it; pull requests read (with a read-only key), so a pull
-      # request can't put artifacts into main's builds.
-      - uses: kunobi-ninja/kache-action@v1
+      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
+      # GitHub Actions cache. Only main writes it: the read-write key is a secret of the kache-write environment,
+      # which only main may use, so a pull request (whatever its ci.yml says) gets the read-only key.
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
         with:
           version: "2.4.0"
           cache-key-prefix: kache-${{ github.job }}
@@ -50,6 +51,7 @@ jobs:
   # The Laravel Rust app (app/, sc-8900): its own workspace until it replaces server/ at cutover. Not deployed yet.
   app:
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}
     timeout-minutes: 40
     services:
       postgres:
@@ -70,10 +72,10 @@ jobs:
           docker run -d --name s3 -p 59000:9000 \
             -e RUSTFS_ACCESS_KEY=visualci -e RUSTFS_SECRET_KEY=visualci-dev-secret rustfs/rustfs:1.0.6
           for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:59000/ && break; sleep 1; done
-      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares once KACHE_BUCKET is set,
-      # else the GitHub Actions cache. Only main writes it; pull requests read (with a read-only key), so a pull
-      # request can't put artifacts into main's builds.
-      - uses: kunobi-ninja/kache-action@v1
+      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
+      # GitHub Actions cache. Only main writes it: the read-write key is a secret of the kache-write environment,
+      # which only main may use, so a pull request (whatever its ci.yml says) gets the read-only key.
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
         with:
           version: "2.4.0"
           cache-key-prefix: kache-${{ github.job }}
@@ -113,6 +115,7 @@ jobs:
 
   test:
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}
     timeout-minutes: 40
     services:
       postgres:
@@ -125,10 +128,10 @@ jobs:
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares once KACHE_BUCKET is set,
-      # else the GitHub Actions cache. Only main writes it; pull requests read (with a read-only key), so a pull
-      # request can't put artifacts into main's builds.
-      - uses: kunobi-ninja/kache-action@v1
+      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
+      # GitHub Actions cache. Only main writes it: the read-write key is a secret of the kache-write environment,
+      # which only main may use, so a pull request (whatever its ci.yml says) gets the read-only key.
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
         with:
           version: "2.4.0"
           cache-key-prefix: kache-${{ github.job }}
@@ -160,6 +163,7 @@ jobs:
   visual:
     needs: [test]
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}
     timeout-minutes: 30
     services:
       postgres:
@@ -181,10 +185,10 @@ jobs:
           docker run -d --name s3 -p 59000:9000 \
             -e RUSTFS_ACCESS_KEY=visualci -e RUSTFS_SECRET_KEY=visualci-dev-secret rustfs/rustfs:1.0.6
           for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:59000/ && break; sleep 1; done
-      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares once KACHE_BUCKET is set,
-      # else the GitHub Actions cache. Only main writes it; pull requests read (with a read-only key), so a pull
-      # request can't put artifacts into main's builds.
-      - uses: kunobi-ninja/kache-action@v1
+      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
+      # GitHub Actions cache. Only main writes it: the read-write key is a secret of the kache-write environment,
+      # which only main may use, so a pull request (whatever its ci.yml says) gets the read-only key.
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
         with:
           version: "2.4.0"
           cache-key-prefix: kache-${{ github.job }}
@@ -236,6 +240,7 @@ jobs:
 
   clients:
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -252,10 +257,10 @@ jobs:
           node-version: "24"
       # The Compare two PDFs page runs crates/visualci-wasm in the browser (scripts/wasm.mjs builds it).
       - run: rustup target add wasm32-unknown-unknown
-      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares once KACHE_BUCKET is set,
-      # else the GitHub Actions cache. Only main writes it; pull requests read (with a read-only key), so a pull
-      # request can't put artifacts into main's builds.
-      - uses: kunobi-ninja/kache-action@v1
+      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
+      # GitHub Actions cache. Only main writes it: the read-write key is a secret of the kache-write environment,
+      # which only main may use, so a pull request (whatever its ci.yml says) gets the read-only key.
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
         with:
           version: "2.4.0"
           cache-key-prefix: kache-${{ github.job }}
