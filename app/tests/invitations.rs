@@ -88,6 +88,17 @@ async fn an_invitation_waits_for_its_invitee_to_accept(app: Application) -> lara
         .assert_ok()
         .assert_json_path("slug", "acme");
     assert_eq!(role_of(acme, &ada).await?.as_deref(), Some("member"));
+    let added: Option<i64> =
+        db::query!("SELECT count(*) FROM emails WHERE kind = 'added_to_org' AND recipient = 'ada@example.com'")
+            .scalar()
+            .await?;
+    assert_eq!(added, Some(1), "she's told she joined");
+    // A second click finds nothing to accept.
+    app.post(format!("/api/ui/invitations/{id}/accept"))
+        .acting_as(&ada)
+        .header("sec-fetch-site", "same-origin")
+        .await
+        .assert_status(404);
     app.get("/api/ui/invitations").acting_as(&ada).await.assert_json_path("invitations", json!([]));
     let members = app.get("/api/ui/orgs/acme/members").acting_as(&ada).await;
     members.assert_ok().assert_json_path("members.0.name", "Grace").assert_json_path("members.1.name", "Ada");
@@ -231,5 +242,24 @@ async fn invitation_emails_are_limited_per_recipient(app: Application) -> larave
         .json(json!({ "invitee": "not an address", "role": "member" }))
         .await
         .assert_status(422);
+    Ok(())
+}
+
+#[laravel::test]
+async fn staff_are_no_admins_of_organizations_they_are_not_in(app: Application) -> laravel::Result<()> {
+    let acme = org("acme").await?;
+    let admin = person("Grace", "grace@example.com").await?;
+    join(acme, &admin, "admin", "created").await?;
+    let staff = person("Sam", "sam@example.com").await?;
+    let staff_id = staff.id;
+    db::query!("UPDATE users SET staff = true WHERE id = {staff_id}").update().await?;
+    let staff = User::find_or_fail(staff_id).await?;
+    app.get("/api/ui/orgs/acme/members").acting_as(&staff).await.assert_status(404);
+    app.post("/api/ui/orgs/acme/invitations")
+        .acting_as(&staff)
+        .header("sec-fetch-site", "same-origin")
+        .json(json!({ "invitee": "eve@example.com", "role": "admin" }))
+        .await
+        .assert_status(404);
     Ok(())
 }
