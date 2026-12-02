@@ -78,6 +78,10 @@ pub fn configure() -> ApplicationBuilder {
                     route
                         .post("/webhooks/github", forge::webhooks::github)
                         .middleware(laravel::http::middleware::LimitBody::megabytes(25));
+                    // Each GitLab project's hook has its own URL and secret
+                    route
+                        .post("/webhooks/gitlab/{project}", forge::gitlab_hooks::delivery)
+                        .middleware(laravel::http::middleware::LimitBody::megabytes(25));
                 })
                 .routes(http::renderer::routes)
                 .routes(http::gallery::routes)

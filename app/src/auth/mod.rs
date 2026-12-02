@@ -274,6 +274,7 @@ pub fn routes(route: &mut laravel::prelude::Router) {
     device::routes(route);
     staff::routes(route);
     crate::forge::instances::routes(route);
+    crate::forge::gitlab_hooks::routes(route);
     route.get("/auth/{forge}", sign_in::start);
     route.post("/auth/{forge}/link", sign_in::link);
     route.get("/auth/{forge}/callback", sign_in::callback);

@@ -204,6 +204,12 @@ pub struct SyncForges;
 #[job]
 impl SyncForges {
     async fn handle(self, app: laravel::config::Section<GithubApp>) -> laravel::Result<()> {
+        // GitLab projects whose webhook isn't working yet, whether or not GitHub is set up here
+        match super::gitlab_hooks::add_waiting().await {
+            Ok(0) => {}
+            Ok(added) => tracing::info!(added, "GitLab webhooks added"),
+            Err(e) => tracing::warn!(error = %e, "adding GitLab webhooks"),
+        }
         if app.app_id.as_deref().is_none_or(str::is_empty) {
             let health = Err("the GitHub App isn't configured (GITHUB_APP_ID), so nobody's access is rechecked".into());
             crate::heartbeat::push("VISUALCI_FORGE_SYNC_HEARTBEAT", health).await;
