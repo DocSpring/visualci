@@ -374,12 +374,9 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent> {
     Ok(match (kind, action) {
         ("pull_request", "closed") if event["pull_request"]["merged"] == true => {
             let pr = &event["pull_request"];
-            let (Some(repository), Some(head), Some(base), Some(merge)) = (
-                repository(event),
-                pr_branch(event),
-                pr["base"]["ref"].as_str(),
-                pr["merge_commit_sha"].as_str(),
-            ) else {
+            let (Some(repository), Some(head), Some(base), Some(merge)) =
+                (repository(event), pr_branch(event), pr["base"]["ref"].as_str(), pr["merge_commit_sha"].as_str())
+            else {
                 return Err(Error::BadRequest("a merged pull request without its branches or merge commit".into()));
             };
             ForgeEvent::Merged {
@@ -389,15 +386,13 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent> {
                 merge_commit: merge.to_string(),
             }
         }
-        ("pull_request", "closed" | "reopened") => {
-            match (repository(event), pr_branch(event)) {
-                (Some(repository), Some(branch)) if action == "closed" => {
-                    ForgeEvent::Closed { repository, branch: branch.to_string(), why: "pull_request" }
-                }
-                (Some(repository), Some(branch)) => ForgeEvent::Reopened { repository, branch: branch.to_string() },
-                _ => ForgeEvent::Ignored,
+        ("pull_request", "closed" | "reopened") => match (repository(event), pr_branch(event)) {
+            (Some(repository), Some(branch)) if action == "closed" => {
+                ForgeEvent::Closed { repository, branch: branch.to_string(), why: "pull_request" }
             }
-        }
+            (Some(repository), Some(branch)) => ForgeEvent::Reopened { repository, branch: branch.to_string() },
+            _ => ForgeEvent::Ignored,
+        },
         // A branch deleted: GitHub sends `delete` (ref_type branch) and a `push` with `deleted: true`.
         ("delete", _) if event["ref_type"] == "branch" => deleted_branch(event, event["ref"].as_str()),
         ("push", _) if event["deleted"] == true => {
