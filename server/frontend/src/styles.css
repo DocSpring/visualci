@@ -4669,6 +4669,12 @@ html.vci-signed-in .site-auth-out {
 }
 
 .threads-elsewhere li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 /* ---------- GitLab webhook setup (sc-8515) ---------- */
 .webhook-setup {
   display: grid;
@@ -4724,6 +4730,8 @@ html.vci-signed-in .site-auth-out {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+}
+
 .kv code {
   overflow-wrap: anywhere;
   min-width: 0;
@@ -4768,6 +4776,7 @@ html.vci-signed-in .site-auth-out {
   display: grid;
   gap: var(--space-3);
   max-width: 560px;
+}
 
 /* Staff: page-head actions side by side. */
 .row-actions {
@@ -4914,6 +4923,9 @@ html.vci-signed-in .site-auth-out {
 
 .shots-lightbox-list figure {
   margin: 0;
+  display: grid;
+  gap: var(--space-2);
+}
 
 /* ---------- Compare two PDFs (visualci.com/tools/compare-pdfs/) ---------- */
 .pdf-compare {
@@ -5004,6 +5016,7 @@ html.vci-signed-in .site-auth-out {
   height: auto;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius);
+}
 
 @media (max-width: 640px) {
   .pdf-drops {
