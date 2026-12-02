@@ -18,17 +18,10 @@ fn database() -> String {
 async fn a_committed_notification_reaches_subscribers() {
     let url = database();
     let mut rx = app::live::subscribe(&url);
+    assert!(app::live::ready(&url, Duration::from_secs(10)).await, "the listener LISTENs");
+    // Connecting tells subscribers to re-read everything, since anything sent before is gone
+    assert!(app::live::arrives(&mut rx, app::live::EVERYTHING, Duration::from_secs(5)).await);
     let mut other = sqlx::PgConnection::connect(&url).await.expect("the test database");
-    // Give the listener a moment to LISTEN before anything is sent
-    let mut tries = 0;
-    loop {
-        sqlx::query("SELECT pg_notify($1, 'probe:ready')").bind(app::live::CHANNEL).execute(&mut other).await.unwrap();
-        if app::live::arrives(&mut rx, "probe:ready", Duration::from_millis(500)).await {
-            break;
-        }
-        tries += 1;
-        assert!(tries < 20, "the listener never started");
-    }
 
     // Inside a transaction: nothing until it commits
     let mut tx = other.begin().await.unwrap();
