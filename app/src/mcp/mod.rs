@@ -1,0 +1,1652 @@
+//! The MCP server at `/mcp` (Streamable HTTP, stateless), for coding agents. It can do everything the web app and
+//! the CI API can, except buy credits (a person adds a card and decides what to spend): organizations, projects and
+//! their settings, project tokens, builds (create, upload, finalize), the comparison of each snapshot page by page
+//! (base, head and diff images, regions, text diffs), snapshot history, and reviews, down to single pages.
+//!
+//! Who a request acts for is an [`auth::Principal`](crate::auth::Principal): a person (an MCP client's OAuth token, or
+//! a personal access token `vcu_...`) or a project token (`vci_...`, that one project).
+
+pub mod args;
+pub mod context;
+pub mod images;
+pub mod schema;
+
+use std::sync::OnceLock;
+
+use axum::response::{IntoResponse, Response};
+use base64::Engine;
+use rmcp::{
+    ErrorData, ServerHandler,
+    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
+    model::{CallToolResult, ContentBlock as Content, Implementation, ServerCapabilities, ServerConfig},
+    service::{RequestContext, RoleServer},
+    tool, tool_handler, tool_router,
+    transport::streamable_http_server::{
+        StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+    },
+};
+use serde_json::json;
+use tower::ServiceExt;
+
+use self::args::*;
+use crate::auth::{Principal, Role};
+use crate::domain::{self, build_settings::BuildSettings, builds::Invalid, comments, detail, snapshots as snaps};
+use crate::http::api::builds::{BuildResponse, app_url, renderer_version};
+use crate::models::{Build, Organization, Project, Snapshot};
+use crate::storage::BlobStore;
+
+const INSTRUCTIONS: &str = "VisualCI compares the PDFs, screenshots and images a test suite produces with approved \
+baselines, page by page. After a CI run: `list_builds`, then `get_build` for the changed snapshots, then \
+`get_snapshot` to look at a changed snapshot's pages (base, head and diff images, the changed regions, and the page's \
+text diff). Fix the code when a change is a regression. Approve with `review` (or `review_page` for one page) only \
+when the person you work for asked for the change. You can also run a comparison yourself (`create_build`, \
+`upload_snapshots`, `finalize_build`), manage organizations, projects, settings and tokens, and read each organization's plan and usage. \
+To set VisualCI up in a CI provider or test tool, or write visualci.yml, read the matching skill with `get_skill` first. Choosing a plan and paying are left to a person. Projects are named `org/project`; with a project token you can leave `project` out. \
+`whoami` lists the newest builds waiting for a review (`list_builds` with `waiting_for_review` lists a project's): \
+on a repository that pushes straight to main, review your push's build there. \
+When something about VisualCI got in your way (a confusing error, a missing feature, a bug you worked around), send it \
+with support_send, action feedback.";
+
+/// At most this many pages' images go into one `get_snapshot` answer, unless pages are named.
+const DEFAULT_IMAGE_PAGES: usize = 3;
+/// At most this many bytes of files in one `upload_snapshots` call (after base64 decoding).
+const MAX_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
+
+#[derive(Clone)]
+pub struct VisualCi {
+    tool_router: ToolRouter<Self>,
+}
+
+impl Default for VisualCi {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// An enum's snake_case name, as the spec spells the choices.
+fn choice<T: serde::Serialize>(v: Option<&T>) -> Option<String> {
+    v.and_then(|v| serde_json::to_value(v).ok()).and_then(|v| v.as_str().map(str::to_string))
+}
+
+fn tool_error(message: impl Into<String>) -> CallToolResult {
+    CallToolResult::error(vec![Content::text(message.into())])
+}
+
+fn internal(e: impl std::fmt::Display) -> ErrorData {
+    ErrorData::internal_error(e.to_string(), None)
+}
+
+/// A JSON value with every object's keys in order. This app's JSON maps keep insertion order, and agents (and the
+/// golden files) read the answers as they've always been: keys sorted.
+fn sorted(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut entries: Vec<(String, serde_json::Value)> = map.into_iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            serde_json::Value::Object(entries.into_iter().map(|(k, v)| (k, sorted(v))).collect())
+        }
+        serde_json::Value::Array(items) => serde_json::Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
+    }
+}
+
+/// A tool's structured answer, keys sorted ([`sorted`]).
+fn structured(value: serde_json::Value) -> CallToolResult {
+    CallToolResult::structured(sorted(value))
+}
+
+/// A domain call's client mistake as a tool error, the server's as an internal error.
+fn outcome<T>(r: domain::builds::Outcome<T>) -> Result<Result<T, CallToolResult>, ErrorData> {
+    match r {
+        Ok(v) => Ok(Ok(v)),
+        Err(Ok(Invalid::Message(m) | Invalid::Conflict(m))) => Ok(Err(tool_error(m))),
+        Err(Err(e)) => Err(internal(e)),
+    }
+}
+
+/// Who sent the request (the handler put it in the HTTP request's extensions).
+fn principal_of(rc: &RequestContext<RoleServer>) -> Option<Principal> {
+    rc.extensions.get::<axum::http::request::Parts>().and_then(|p| p.extensions.get::<Principal>().cloned())
+}
+
+fn user_id(rc: &RequestContext<RoleServer>) -> Option<i64> {
+    principal_of(rc).and_then(|p| p.user().map(|u| u.id))
+}
+
+/// Kind, fingerprint and content type of an uploaded file, as the CLI works them out.
+fn classify(filename: Option<&str>, bytes: &[u8]) -> Result<(&'static str, String, &'static str), String> {
+    if bytes.starts_with(b"%PDF") {
+        return Ok(("document", visualci_core::pdf::fingerprint_bytes(bytes).document, "application/pdf"));
+    }
+    let ext = filename.and_then(|f| f.rsplit('.').next()).unwrap_or("").to_ascii_lowercase();
+    let image_type = match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        _ if bytes.starts_with(b"\x89PNG") => Some("image/png"),
+        _ if bytes.starts_with(b"\xff\xd8\xff") => Some("image/jpeg"),
+        _ => None,
+    };
+    if let Some(content_type) = image_type {
+        let fp = visualci_core::image_hash::fingerprint_bytes(bytes).map_err(|e| format!("decoding the image: {e}"))?;
+        return Ok(("image", fp, content_type));
+    }
+    let format = visualci_core::snapshot_text::Format::detect(None, None, filename);
+    Ok(("text", visualci_core::sha256_hex(bytes), format.content_type()))
+}
+
+/// `let Some(x) = ... else return tool_error` for the `Result<Result<T, String>, ErrorData>` helpers.
+macro_rules! need {
+    ($e:expr) => {
+        match $e.await? {
+            Ok(v) => v,
+            Err(message) => return Ok(tool_error(message)),
+        }
+    };
+}
+
+/// `?` for a domain call that answers `Ok(Err(message))` for the caller's mistake.
+macro_rules! refuse {
+    ($e:expr) => {
+        match $e.await.map_err(internal)? {
+            Ok(v) => v,
+            Err(message) => return Ok(tool_error(message)),
+        }
+    };
+}
+
+impl VisualCi {
+    #[must_use]
+    pub fn new() -> Self {
+        let mut tool_router = Self::tool_router();
+        schema::normalize_router(&mut tool_router);
+        Self { tool_router }
+    }
+
+    async fn organization_of(project: &Project) -> Result<Organization, ErrorData> {
+        Organization::find_or_fail(project.organization_id).await.map_err(internal)
+    }
+
+    /// The caller's role in a project's organization: a person's membership; a project token acts for its own project
+    /// as a member would (sends builds, reviews, comments), never as an admin (no tokens, settings or members: a CI
+    /// secret that leaks must not mint itself new tokens or loosen the project's checks).
+    async fn role_in(rc: &RequestContext<RoleServer>, project: &Project) -> Result<Option<Role>, ErrorData> {
+        match principal_of(rc) {
+            Some(p) => p.role_in(project).await.map_err(internal),
+            None => Ok(None),
+        }
+    }
+
+    /// `Err(message)` unless the caller's role is at least `needed`.
+    async fn need_role(
+        rc: &RequestContext<RoleServer>,
+        project: &Project,
+        needed: Role,
+        what: &str,
+    ) -> Result<Result<(), String>, ErrorData> {
+        let role = Self::role_in(rc, project).await?;
+        if role.is_some_and(|r| r >= needed) {
+            return Ok(Ok(()));
+        }
+        let who = match needed {
+            Role::Admin => "an admin",
+            Role::Member => "a member (not read-only)",
+            Role::Read => "a member",
+        };
+        Ok(Err(format!(
+            "only {who} of the organization can {what}; you're {}",
+            role.map_or("not a member", Role::as_str)
+        )))
+    }
+
+    /// Why a project token can't approve in this project (its `tokens_can_approve` is off), else `None`.
+    fn tokens_may_not_approve(rc: &RequestContext<RoleServer>, project: &Project) -> Option<String> {
+        (matches!(principal_of(rc), Some(Principal::Project { .. })) && !project.tokens_can_approve).then(|| {
+            "this project keeps approving with people: a project token can't approve, accept a variant or ignore a \
+             change (rejecting and commenting still work); a person approves in the web app, or with their own \
+             token"
+                .to_string()
+        })
+    }
+
+    /// The project a tool works on: `org/project`, or the project token's own project.
+    async fn project(rc: &RequestContext<RoleServer>, arg: Option<&str>) -> Result<Result<Project, String>, ErrorData> {
+        let Some(principal) = principal_of(rc) else { return Ok(Err("missing token".into())) };
+        match principal {
+            Principal::Project { project_id, .. } => {
+                let p = Project::find_or_fail(project_id).await.map_err(internal)?;
+                if let Some(arg) = arg {
+                    let own = format!("{}/{}", Self::organization_of(&p).await?.slug, p.slug);
+                    if arg != own && arg != p.slug {
+                        return Ok(Err(format!("this project token is for {own}, not {arg}")));
+                    }
+                }
+                Ok(Ok(p))
+            }
+            Principal::User { .. } => {
+                let Some(arg) = arg else {
+                    return Ok(Err("name the project as `org/project` (list_organizations lists them)".into()));
+                };
+                let Some((org_slug, project_slug)) = arg.split_once('/') else {
+                    return Ok(Err(format!("name the project as `org/project`, not {arg:?}")));
+                };
+                let not_found = || Err(format!("no project {arg} that you can see"));
+                let Some(p) = crate::http::api::project_by_slugs(org_slug, project_slug).await.map_err(internal)?
+                else {
+                    return Ok(not_found());
+                };
+                // A public project (the demo) can be read by anyone; writes still need a role (`need_role`).
+                if !p.public && principal.role_in(&p).await.map_err(internal)?.is_none() {
+                    return Ok(not_found());
+                }
+                Ok(Ok(p))
+            }
+        }
+    }
+
+    /// How a review was made besides its person, for "Approved by Claude Code for Ada".
+    fn via(rc: &RequestContext<RoleServer>) -> domain::reviews::Via {
+        let parts = rc.extensions.get::<axum::http::request::Parts>();
+        let header = parts
+            .and_then(|p| p.headers.get("x-agent"))
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.trim().chars().take(100).collect::<String>())
+            .filter(|v| !v.is_empty());
+        let peer = rc.peer.peer_info().map(|i| {
+            let c = &i.client_info;
+            format!("{} {}", c.name, c.version).trim().chars().take(100).collect::<String>()
+        });
+        let agent = header.or(peer).filter(|a| !a.is_empty());
+        match principal_of(rc) {
+            Some(Principal::User { via: crate::auth::Via::OAuth { client_id }, .. }) => {
+                let client = parts.and_then(|p| p.extensions.get::<ClientName>()).map(|c| c.0.clone());
+                domain::reviews::Via { source: "oauth", client: client.or(Some(client_id)), agent, token: None }
+            }
+            Some(Principal::User { via: crate::auth::Via::Token { name, .. }, .. }) => {
+                domain::reviews::Via { source: "personal_token", client: None, agent, token: Some(name) }
+            }
+            Some(Principal::Project { token_name, .. }) => {
+                domain::reviews::Via { source: "project_token", client: None, agent, token: Some(token_name) }
+            }
+            _ => domain::reviews::Via { source: "personal_token", client: None, agent, token: None },
+        }
+    }
+
+    /// Who's commenting: an agent (an MCP call), acting for its person or project token.
+    fn author(rc: &RequestContext<RoleServer>) -> comments::Author {
+        let via = Self::via(rc);
+        comments::Author {
+            user_id: user_id(rc),
+            agent: Some(via.agent.or(via.client).unwrap_or_else(|| "an agent".to_string())),
+        }
+    }
+
+    #[expect(dead_code, reason = "whoami, once the organization tools land (subdomains' #70)")]
+    /// Each project's branches with open comment threads: `[{project, branch, open}]`.
+    async fn open_threads(projects: &[Project]) -> Result<Vec<serde_json::Value>, ErrorData> {
+        let mut out = Vec::new();
+        for p in projects {
+            let org = Self::organization_of(p).await?.slug;
+            for (branch, open) in comments::open_by_branch(p.id).await.map_err(internal)? {
+                out.push(json!({ "project": format!("{org}/{}", p.slug), "branch": branch, "open": open }));
+            }
+        }
+        Ok(out)
+    }
+
+    async fn find_build(project: &Project, build: &str) -> Result<Option<Build>, ErrorData> {
+        domain::builds::find_by_ref(project.id, build).await.map_err(internal)
+    }
+
+    /// The build's snapshot with this name: on the given platform, or on its only platform when none is given. The
+    /// error says which platforms the name has when it's ambiguous or the platform is wrong. Snapshots the build reads
+    /// from an earlier build count.
+    async fn find_snapshot(build: &Build, name: &str, platform: &str) -> Result<Result<Snapshot, String>, ErrorData> {
+        // An id from `get_build` names one snapshot of the build.
+        if let Ok(pid) = laravel::str::Uuid::parse_str(name) {
+            return Ok(snaps::in_build(build.id, pid)
+                .await
+                .map_err(internal)?
+                .ok_or_else(|| format!("no snapshot {name} in build {}", build.number)));
+        }
+        let all = snaps::named_in_build(build.id, name).await.map_err(internal)?;
+        if let Some(s) = all.iter().find(|s| s.platform == platform) {
+            return Ok(Ok(s.clone()));
+        }
+        let platforms: Vec<&str> = all.iter().map(|s| s.platform.as_str()).collect();
+        Ok(match (platform.is_empty(), platforms.as_slice()) {
+            (_, []) => Err(format!("no snapshot {name:?} in build {}", build.number)),
+            (true, [_]) => Ok(all[0].clone()),
+            (true, many) => Err(format!(
+                "{name:?} is in build {} on several platforms ({}): pass platform",
+                build.number,
+                many.join(", ")
+            )),
+            (false, found) => Err(format!(
+                "{name:?} isn't in build {} on platform {platform:?}; it is on {}",
+                build.number,
+                found
+                    .iter()
+                    .map(|p| if p.is_empty() { "no platform".to_string() } else { format!("{p:?}") })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        })
+    }
+
+    /// A build as the tools show it. `member` is false for someone outside the organization reading a public
+    /// project, who doesn't see where a local build ran.
+    async fn build_json(project: &Project, build: &Build, member: bool) -> Result<serde_json::Value, ErrorData> {
+        let organization = Self::organization_of(project).await?;
+        let response = BuildResponse::new(build, project, &organization)
+            .with_blocked(build, project, &organization)
+            .await
+            .map_err(internal)?;
+        let mut v = serde_json::to_value(response).map_err(internal)?;
+        v["name"] = json!(build.name);
+        v["branch"] = json!(build.branch);
+        v["commit"] = json!(build.commit_sha);
+        v["pr_number"] = json!(build.pr_number);
+        v["mode"] = json!(build.mode);
+        // Whether `review` can act on it now (it has finished comparing; review also waits up to a minute).
+        v["reviewable"] = json!(domain::builds::reviewable(build));
+        v["environment"] = json!(build.environment);
+        v["environment_info"] = domain::builds::environment_info_for(build, member);
+        v["created_at"] = json!(build.created_at.to_string());
+        // Who reviewed it and how: a person in the web app, or an agent for its person, or a project token.
+        v["reviews"] = json!(domain::reviews::shown(build.id, 10).await.map_err(internal)?);
+        // A large suite's groups (sc-8868): which matched their baselines and were carried forward unchanged.
+        if let Some(groups) = domain::groups::summary(build).await.map_err(internal)? {
+            v["groups"] = groups;
+        }
+        Ok(v)
+    }
+
+    #[expect(dead_code, reason = "whoami, once the organization tools land (subdomains' #70)")]
+    /// The newest builds of these projects whose changes wait for a review, at most 10: on a repository that pushes
+    /// straight to the default branch, nothing else would remind the agent that pushed.
+    /// A local build waits only for the person whose run it was (`user`; a project token sees none).
+    async fn waiting_for_review(reachable: &[Project], user: Option<i64>) -> Result<Vec<serde_json::Value>, ErrorData> {
+        let ids: Vec<i64> = reachable.iter().map(|p| p.id).collect();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let pending: Vec<Build> = Build::query()
+            .filter(Build::project_id.is_in(ids) & Build::review_state.eq("pending"))
+            .order_by(Build::id.desc())
+            .limit(100)
+            .get()
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .filter(|b| domain::builds::waits_for(b, user))
+            .take(10)
+            .collect();
+        let mut out = Vec::new();
+        for b in pending {
+            let Some(project) = reachable.iter().find(|p| p.id == b.project_id) else { continue };
+            let org = Self::organization_of(project).await?.slug;
+            out.push(json!({
+                "project": format!("{org}/{}", project.slug), "build": b.number, "branch": b.branch,
+                "commit": b.commit_sha,
+                "url": format!("{}/{org}/{}/builds/{}", app_url(), project.slug, b.number),
+            }));
+        }
+        Ok(out)
+    }
+
+    /// The build changed: its forge check, PR comment and live updates follow; and the older builds a review
+    /// superseded.
+    async fn changed(build: &Build) -> Result<Vec<i64>, ErrorData> {
+        crate::events::BuildChanged { build_id: build.id }.dispatch().await.map_err(internal)?;
+        let superseded = domain::reviews::supersede_older(build).await.map_err(internal)?;
+        for id in &superseded {
+            crate::events::BuildChanged { build_id: *id }.dispatch().await.map_err(internal)?;
+        }
+        Ok(superseded)
+    }
+}
+
+/// The OAuth client's display name, when the request came through one (for "Approved by Claude Code for Ada").
+#[derive(Clone, Debug)]
+pub struct ClientName(pub String);
+
+#[tool_router]
+impl VisualCi {
+    #[tool(
+        description = "VisualCI's agent skills: setting VisualCI up in each CI provider and test tool, reviewing builds, local runs and visualci.yml. Without `name`, lists them; with it, returns that skill's SKILL.md.",
+        annotations(title = "Get a skill", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn get_skill(&self, Parameters(args): Parameters<SkillArgs>) -> Result<CallToolResult, ErrorData> {
+        let Some(name) = args.name else {
+            let list: Vec<_> = crate::skills::all()
+                .into_iter()
+                .map(|s| json!({ "name": s.name, "description": s.description }))
+                .collect();
+            return Ok(structured(json!({ "skills": list })));
+        };
+        match crate::skills::get(&name) {
+            Some(skill) => Ok(CallToolResult::success(vec![Content::text(skill.text)])),
+            None => Ok(tool_error(format!("no skill {name}; call get_skill without a name to list them"))),
+        }
+    }
+
+    #[tool(
+        description = "List a project's builds, newest first: number, name, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, counts and URL. waiting_for_review: only builds whose changes wait for a review.",
+        annotations(title = "List builds", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn list_builds(
+        &self,
+        Parameters(args): Parameters<ListBuildsArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let member = Self::role_in(&rc, &project).await?.is_some();
+        let limit = usize::try_from(args.limit.unwrap_or(20).clamp(1, 100)).unwrap_or(20);
+        let mut list = Vec::new();
+        let waiting = args.waiting_for_review == Some(true);
+        // Waiting builds include local ones that wait only for their own person: read a few more than asked for.
+        let scan = if waiting { 1000 } else { limit as u64 };
+        for b in domain::builds::recent(project.id, args.branch.as_deref(), waiting, scan).await.map_err(internal)? {
+            if waiting && !domain::builds::waits_for(&b, user_id(&rc)) {
+                continue;
+            }
+            list.push(Self::build_json(&project, &b, member).await?);
+            if list.len() >= limit {
+                break;
+            }
+        }
+        Ok(structured(json!({ "builds": list })))
+    }
+
+    #[tool(
+        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved on another branch (a hint: it approves nothing). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content flipped back and forth over the branch's recent builds: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`.",
+        annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn get_build(
+        &self,
+        Parameters(args): Parameters<BuildArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let store = BlobStore::current().await.map_err(internal)?;
+        let org = Self::organization_of(&project).await?.slug;
+        let project_url = format!("{}/{org}/{}", app_url(), project.slug);
+        let build_url = format!("{project_url}/builds/{}", build.number);
+        let mut listed: Vec<Snapshot> = snaps::of_build(build.id)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .filter(|s| args.include_unchanged || snaps::is_change(s) || s.state == "failed")
+            .collect();
+        let sizes = detail::change_sizes(build.id).await.map_err(internal)?;
+        detail::sort_for_review(&mut listed, &sizes, args.order);
+        let elsewhere = domain::baselines::approved_elsewhere(build.id).await.map_err(internal)?;
+        let matching = domain::matching::of_build(build.id).await.map_err(internal)?;
+        let inherited = domain::inherited::of_build(&build, &project).await.map_err(internal)?;
+        let snapshot_url = |e: &domain::baselines::ApprovedElsewhere| {
+            format!("{project_url}/builds/{}/snapshots/{}", e.build, e.snapshot_id)
+        };
+        // Long lists: a page of them (details only for those), with every listed snapshot grouped by state and the
+        // start of its name ("added: screenshots/landing/ ×110").
+        let total = listed.len();
+        let offset = args.offset.unwrap_or(0) as usize;
+        let limit = args.limit.unwrap_or(30).clamp(1, 200) as usize;
+        let paged = total > limit || offset > 0;
+        let mut groups: std::collections::BTreeMap<(String, String), usize> = std::collections::BTreeMap::new();
+        if paged {
+            for s in &listed {
+                let prefix = s.name.rfind('/').map_or_else(String::new, |i| s.name[..=i].to_string());
+                *groups.entry((s.state.clone(), prefix)).or_default() += 1;
+            }
+        }
+        let flaky = detail::flaky_in(&build).await.map_err(internal)?;
+        let mut items = Vec::new();
+        for s in listed.into_iter().skip(offset).take(limit) {
+            let attention = snaps::is_change(&s) || s.state == "failed";
+            let review_detail = if attention {
+                Some(detail::review_detail(&s, &store, detail::DEFAULT_CONTEXT).await.map_err(internal)?)
+            } else {
+                None
+            };
+            let pages = review_detail.as_ref().map(|d| &d.pages);
+            let mut item = json!({
+                "id": s.pid, "url": format!("{build_url}/snapshots/{}", s.pid),
+                "name": s.name, "platform": s.platform, "kind": s.kind, "state": s.state, "review": s.review,
+                "environment": s.environment, "matched_environment": s.matched_environment,
+                "error": s.error,
+                // How big the change is: the largest share of a page (or of the lines) that changed, and how many
+                // pixels (or lines). The list puts the biggest first.
+                "change": sizes.get(&s.id),
+                // The same new version was already approved on another branch: a hint, it approves nothing here.
+                "approved_elsewhere": elsewhere.get(&s.id).map(|e| {
+                    let mut v = json!(e);
+                    v["url"] = json!(snapshot_url(e));
+                    v
+                }),
+                "pages": pages.map(Vec::len),
+                "changed_pages": pages.map(|p| p.iter().filter(|p| p.state == "changed").count()),
+                "moved_lines": review_detail.as_ref().map_or(0, |d| d.moved.len()),
+            });
+            if inherited.as_ref().is_some_and(|i| i.snapshot_ids.contains(&s.id)) {
+                // Not this pull request's change: the base build on the default branch has it too, unreviewed.
+                item["on_main_unreviewed"] = json!(true);
+            }
+            if let Some(m) = matching.get(&s.id) {
+                // Every changed region is exactly a change a merged pull request approved: `review` with
+                // `only: "matching"` approves these. A hint: it approves nothing by itself.
+                item["matches"] = json!(m);
+            }
+            if snaps::is_change(&s) && flaky.contains(&(s.name.clone(), s.platform.clone())) {
+                // Its content flipped back and forth over the branch's recent builds: a hint, not a verdict.
+                item["flaky"] = json!(true);
+            }
+            if let Some(format) = snaps::text_format(&s) {
+                item["format"] = json!(format.as_str());
+                if let Some(text) = review_detail.as_ref().and_then(|d| d.text.as_ref()) {
+                    let lines = pages.and_then(|p| p.first()).map(|p| &p.text_diff);
+                    item["lines_added"] = json!(lines.map_or(0, |l| l.iter().filter(|l| l.tag == "+").count()));
+                    item["lines_removed"] = json!(lines.map_or(0, |l| l.iter().filter(|l| l.tag == "-").count()));
+                    if text.format == "json" {
+                        item["json_changes"] = json!(text.json_changes.len());
+                    }
+                }
+            }
+            items.push(item);
+        }
+        let mut out = Self::build_json(&project, &build, Self::role_in(&rc, &project).await?.is_some()).await?;
+        if let Some(base) = build.base_build_id {
+            out["base_build"] = json!(Build::find(base).await.map_err(internal)?.map(|b| b.number));
+        }
+        // The visualci.yml the build was sent (null without one), and the CI mode it ran under.
+        out["config"] = json!(build.config);
+        // What changed, computed from the comparison ("invoice: page 1 changed (2 regions); 3 added").
+        out["summary"] = json!(domain::summary::summary_line(&build).await.map_err(internal)?);
+        out["warnings"] = build.warnings.clone();
+        out["ci_mode"] = json!(BuildSettings::new(&project, &build).ci_mode());
+        if paged {
+            out["groups"] = json!(
+                groups
+                    .into_iter()
+                    .map(|((state, prefix), count)| json!({ "state": state, "prefix": prefix, "count": count }))
+                    .collect::<Vec<_>>()
+            );
+            out["listed"] = json!(format!("{} to {} of {total}", (offset + 1).min(total), (offset + limit).min(total)));
+            out["next_offset"] = json!((offset + limit < total).then_some(offset + limit));
+        }
+        out["snapshots"] = json!(items);
+        if let Some(i) = &inherited {
+            // "3 changes are already on main and unreviewed (build #77)": they're main's, not this pull request's.
+            out["inherited"] = i.json();
+        }
+        // Open comment threads on this build's branch: each blocks approving its snapshot until it's resolved.
+        let threads = comments::list(project.id, &build.branch, None, false).await.map_err(internal)?;
+        if !threads.is_empty() {
+            out["open_comment_threads"] = json!(threads);
+        }
+        Ok(structured(out))
+    }
+
+    #[tool(
+        description = "Many snapshots of a build at a glance: one image with a grid of thumbnails (each snapshot's first page, the new version, or the old one for a removed snapshot), and the list of what's in it in the same order, left to right and top to bottom, with each one's name, state and link. For checking a build with many added or changed snapshots in a few calls; page through with offset. Text snapshots have no thumbnail: look at them with get_snapshot.",
+        annotations(title = "Contact sheet", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn contact_sheet(
+        &self,
+        Parameters(args): Parameters<ContactSheetArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let states: Vec<String> = args
+            .states
+            .as_deref()
+            .unwrap_or("changed,added")
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let mut all: Vec<Snapshot> = snaps::of_build(build.id)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .filter(|s| s.kind != "text" && !snaps::is_config_item(s) && states.contains(&s.state))
+            .collect();
+        let sizes = detail::change_sizes(build.id).await.map_err(internal)?;
+        detail::sort_for_review(&mut all, &sizes, args.order);
+        let offset = args.offset.unwrap_or(0) as usize;
+        let limit = args.limit.unwrap_or(24).clamp(1, 48) as usize;
+        let page: Vec<&Snapshot> = all.iter().skip(offset).take(limit).collect();
+        let store = BlobStore::current().await.map_err(internal)?;
+        let org = Self::organization_of(&project).await?.slug;
+        let build_url = format!("{}/{org}/{}/builds/{}", app_url(), project.slug, build.number);
+        let pages = domain::pages::of_many(None, &page).await.map_err(internal)?;
+        let mut images = Vec::with_capacity(page.len());
+        let mut list = Vec::with_capacity(page.len());
+        for (i, s) in page.iter().enumerate() {
+            let first = pages.get(&s.id).and_then(|p| p.iter().min_by_key(|p| p.position));
+            let sha = first.and_then(|p| p.head_image.clone().or_else(|| p.base_image.clone()));
+            let bytes = match sha {
+                Some(sha) => store.get(&sha).await.ok(),
+                None => None,
+            };
+            images.push(bytes);
+            list.push(json!({
+                "n": offset + i + 1, "name": s.name, "platform": s.platform, "state": s.state, "review": s.review,
+                "change": sizes.get(&s.id),
+                "url": format!("{build_url}/snapshots/{}", s.pid),
+            }));
+        }
+        let columns = args.columns.unwrap_or(4).clamp(1, 8);
+        let header = json!({
+            "build": build.number,
+            "total": all.len(),
+            "showing": format!("{} to {} of {}", if page.is_empty() { 0 } else { offset + 1 }, offset + page.len(), all.len()),
+            "columns": columns,
+            "next_offset": (offset + page.len() < all.len()).then_some(offset + page.len()),
+            "snapshots": list,
+        });
+        let mut content = vec![Content::text(serde_json::to_string_pretty(&sorted(header)).map_err(internal)?)];
+        if !images.is_empty() {
+            let (bytes, media_type) = images::contact_sheet(&images, columns, 1200);
+            content.push(Content::image(base64::engine::general_purpose::STANDARD.encode(bytes), media_type));
+        }
+        Ok(CallToolResult::success(content))
+    }
+
+    #[tool(
+        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied); `images: head`, `base` or `all` adds that whole version. An unchanged snapshot's images come too (its first pages), so any build's version can be looked at. Also the snapshot's open comment threads, each with the build it was drawn on. `against: \"previous\"` compares with the branch's previous build instead of the baseline, to check a fix against a comment left there.",
+        annotations(title = "Get snapshot", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn get_snapshot(
+        &self,
+        Parameters(args): Parameters<SnapshotArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let key = args.id.as_deref().unwrap_or(&args.name);
+        if key.is_empty() {
+            return Ok(tool_error("pass the snapshot's name (or its id from get_build)"));
+        }
+        let snapshot = need!(Self::find_snapshot(&build, key, &args.platform));
+        let store = BlobStore::current().await.map_err(internal)?;
+        let settings = BuildSettings::new(&project, &build);
+        let earlier = match args.against.as_deref().map(str::trim) {
+            None | Some("" | "baseline") => None,
+            Some(other) => {
+                let number = match other {
+                    "previous" => None,
+                    n => match n.trim_start_matches('#').parse::<i32>() {
+                        Ok(n) => Some(n),
+                        Err(_) => return Ok(tool_error("against is baseline, previous, or an earlier build's number")),
+                    },
+                };
+                match detail::earlier(&snapshot, &build, number).await.map_err(internal)? {
+                    Some(found) => Some(found),
+                    None => {
+                        return Ok(tool_error(format!(
+                            "{} has no {} on branch {} to compare with",
+                            snapshot.name,
+                            number.map_or("earlier build".to_string(), |n| format!("build #{n} before this one")),
+                            build.branch
+                        )));
+                    }
+                }
+            }
+        };
+        let review_detail = match &earlier {
+            Some((_, e)) => {
+                let options = settings.diff_options(&snapshot);
+                detail::review_detail_against(&snapshot, &store, e, options, detail::DEFAULT_CONTEXT).await
+            }
+            None => detail::review_detail(&snapshot, &store, detail::DEFAULT_CONTEXT).await,
+        }
+        .map_err(internal)?;
+        let compared_with = match &earlier {
+            Some((b, _)) => json!({ "build": b.number, "note": "a view: review still compares with the baseline" }),
+            None => json!("baseline"),
+        };
+        // Open threads on this snapshot of the branch, with the build each was drawn on.
+        let open_threads = comments::list(project.id, &build.branch, Some((&snapshot.name, &snapshot.platform)), false)
+            .await
+            .map_err(internal)?;
+        let org = Self::organization_of(&project).await?.slug;
+        let url = format!("{}/{org}/{}/builds/{}/snapshots/{}", app_url(), project.slug, build.number, snapshot.pid);
+        // Text, JSON and HTML: the unified diff and the JSON changes by path, with no images.
+        if let Some(text) = &review_detail.text {
+            let header = json!({
+                "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind, "format": text.format,
+                "state": snapshot.state, "review": snapshot.review, "error": snapshot.error, "build": build.number,
+                "meta": snapshot.meta, "url": url, "note": text.note, "compared_with": compared_with,
+                "open_comment_threads": open_threads,
+                "base_lines": text.base_lines, "head_lines": text.head_lines,
+                "json_changes": (text.format == "json").then(|| text.json_changes.iter().map(visualci_core::snapshot_text::PathChange::line).collect::<Vec<_>>()),
+                "json_changes_truncated": text.json_changes_truncated,
+                // The ignore rules applied to both sides, each with where it came from (file, test or project).
+                "ignore_rules": settings.applied_rules(&snapshot),
+            });
+            let mut content = vec![Content::text(serde_json::to_string_pretty(&sorted(header)).map_err(internal)?)];
+            let added = snapshot.state == "added";
+            if !text.unified.is_empty() && !added {
+                content.push(Content::text(text.unified.clone()));
+            } else if added {
+                let head = review_detail
+                    .pages
+                    .first()
+                    .map(|p| p.text_diff.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n"));
+                content.push(Content::text(format!(
+                    "New snapshot, no baseline. Its content:\n{}",
+                    head.unwrap_or_default()
+                )));
+            }
+            // Either version as it was, on request: `images: head`, `base` or `all` (any snapshot, unchanged too).
+            let asked = args.images.as_deref();
+            let side = |name: &str| asked == Some(name) || asked == Some("all");
+            if side("head")
+                && !added
+                && let Some(head) = &text.head
+            {
+                content.push(Content::text(format!("This build's version:\n{head}")));
+            }
+            if side("base")
+                && let Some(base) = &text.base
+            {
+                content.push(Content::text(format!("The baseline's version:\n{base}")));
+            }
+            return Ok(CallToolResult::success(content));
+        }
+        let (pages, moved) = (review_detail.pages, review_detail.moved);
+
+        // Changed pages first; with none (an unchanged snapshot), the first pages, so any snapshot can be looked at.
+        let wanted: Vec<i32> = match &args.pages {
+            Some(p) => p.clone(),
+            None => {
+                let changed: Vec<i32> = pages
+                    .iter()
+                    .filter(|p| p.state == "changed")
+                    .take(DEFAULT_IMAGE_PAGES)
+                    .map(|p| p.position)
+                    .collect();
+                if changed.is_empty() {
+                    pages.iter().take(DEFAULT_IMAGE_PAGES).map(|p| p.position).collect()
+                } else {
+                    changed
+                }
+            }
+        };
+        let which = args.images.as_deref().unwrap_or("all");
+        let embed = |sha: &Option<String>| sha.as_ref().and_then(|s| store.embed_url(s).ok());
+        let summary: Vec<serde_json::Value> = pages
+            .iter()
+            .map(|p| {
+                json!({
+                    "position": p.position,
+                    "page": if snapshot.kind == "image" { None } else { p.head_index.or(p.base_index).map(|i| i + 1) },
+                    "op": p.op, "state": p.state,
+                    "changed_pixels": p.diff.as_ref().map(|d| d.changed_pixels),
+                    "changed_fraction": p.diff.as_ref().map(|d| d.changed_fraction),
+                    // A resized page or screenshot: the diff covers the larger canvas, both aligned top-left, and the
+                    // extra rows or columns count as changed.
+                    "size_changed": p.diff.as_ref().map(|d| d.size_changed),
+                    "base_size": p.base_size,
+                    "head_size": p.head_size,
+                    "regions": p.diff.as_ref().map(|d| &d.regions),
+                    "text_diff": p.text_diff.iter().map(|l| format!("{}{}", l.tag, l.text)).collect::<Vec<_>>(),
+                    "images_included": wanted.contains(&p.position) && which != "none" && !p.expired,
+                    "expired": p.expired,
+                    // Week-long links to the page's images, for putting them in a pull request comment or a report.
+                    "embed_url": (!p.expired).then(|| {
+                        json!({ "base": embed(&p.base_image), "head": embed(&p.head_image), "diff": embed(&p.overlay_image) })
+                    }),
+                })
+            })
+            .collect();
+        let header = json!({
+            "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind, "state": snapshot.state,
+            "review": snapshot.review, "error": snapshot.error, "build": build.number, "meta": snapshot.meta,
+            "url": url,
+            "compared_with": compared_with,
+            "open_comment_threads": open_threads,
+            "pages": summary,
+            "moved_lines": moved.iter().map(|m| json!({ "text": m.text, "from_page": m.from_page + 1, "to_page": m.to_page + 1 })).collect::<Vec<_>>(),
+        });
+
+        let mut content = vec![Content::text(serde_json::to_string_pretty(&sorted(header)).map_err(internal)?)];
+        if which != "none" {
+            let b64 = base64::engine::general_purpose::STANDARD;
+            for p in pages.iter().filter(|p| wanted.contains(&p.position) && !p.expired) {
+                // A screenshot or image is one picture: "page" is a PDF's word.
+                let label = if snapshot.kind == "image" {
+                    "image".to_string()
+                } else {
+                    p.head_index.or(p.base_index).map_or(String::new(), |i| format!("page {}", i + 1))
+                };
+                let sides: Vec<(&str, &Option<String>)> = match which {
+                    "diff" => vec![("diff", &p.overlay_image)],
+                    "head" => vec![("head", &p.head_image)],
+                    "base" => vec![("base", &p.base_image)],
+                    _ => vec![("base", &p.base_image), ("head", &p.head_image), ("diff", &p.overlay_image)],
+                };
+                let regions = (args.crop.as_deref() == Some("changed"))
+                    .then(|| p.diff.as_ref().map(|d| d.regions.clone()).filter(|r| !r.is_empty()))
+                    .flatten();
+                for (kind, sha) in sides {
+                    let Some(sha) = sha else { continue };
+                    let bytes = store.get(sha).await.map_err(internal)?;
+                    let (bytes, media_type) = images::prepare(
+                        &bytes,
+                        regions.as_deref(),
+                        args.max_width.unwrap_or(images::DEFAULT_MAX_WIDTH).clamp(100, 4000),
+                    );
+                    let cropped = if regions.is_some() { ", cropped to the changes" } else { "" };
+                    content.push(Content::text(format!("{label} ({}), {kind}{cropped}:", p.op)));
+                    content.push(Content::image(b64.encode(bytes), media_type));
+                }
+            }
+        }
+        Ok(CallToolResult::success(content))
+    }
+
+    #[tool(
+        description = "Everything a pull request (or branch) changes, across all of its builds, against the baseline it forked from: each suite's added, changed and removed snapshots, with where review stands for each (approved, here or in an earlier build of the PR; pending; rejected; failed). A per-build diff can hide a change approved in an earlier build; this doesn't. Use it as the final self-check before asking for a merge: nothing should be pending or unexpected.",
+        annotations(
+            title = "Get PR changeset",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn get_pr_changeset(
+        &self,
+        Parameters(args): Parameters<ChangesetArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        use domain::changeset::{Target, changeset, json as changeset_json};
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let target = match (args.pr, args.branch) {
+            (Some(n), _) => Target::Pr(n),
+            (None, Some(b)) => Target::Branch(b),
+            (None, None) => return Ok(tool_error("name the pull request (`pr`) or a `branch`")),
+        };
+        let suites = changeset(&project, &target).await.map_err(internal)?;
+        if suites.is_empty() {
+            return Ok(tool_error("no CI builds for that pull request or branch in this project"));
+        }
+        Ok(structured(changeset_json(&suites)))
+    }
+
+    #[tool(
+        description = "One snapshot across recent builds, newest first: in each build its state (unchanged, changed, added, removed, failed) and review. Use it to find when a page started changing.",
+        annotations(
+            title = "Snapshot history",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn snapshot_history(
+        &self,
+        Parameters(args): Parameters<HistoryArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let limit = usize::try_from(args.limit.unwrap_or(20).clamp(1, 200)).unwrap_or(20);
+        let recent: Vec<Build> =
+            domain::builds::recent(project.id, args.branch.as_deref(), false, limit as u64).await.map_err(internal)?;
+        let ids: Vec<i64> = recent.iter().map(|b| b.id).collect();
+        let (name, platform) = (args.name.as_str(), args.platform.as_str());
+        let found: Vec<Snapshot> = if ids.is_empty() {
+            Vec::new()
+        } else {
+            laravel::db::query!(
+                "SELECT * FROM effective_snapshots WHERE build_id IN ({...ids}) AND name = {name} \
+                 AND platform = {platform}"
+            )
+            .select_as()
+            .await
+            .map_err(internal)?
+        };
+        let history: Vec<serde_json::Value> = recent
+            .iter()
+            .map(|b| {
+                let s = found.iter().find(|s| s.build_id == b.id);
+                json!({
+                    "build": b.number, "branch": b.branch, "commit": b.commit_sha, "created_at": b.created_at.to_string(),
+                    "state": s.map(|s| s.state.clone()), "review": s.and_then(|s| s.review.clone()),
+                })
+            })
+            .collect();
+        Ok(structured(json!({ "name": args.name, "platform": args.platform, "history": history })))
+    }
+
+    #[tool(
+        description = "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to a minute.",
+        annotations(title = "Review build", read_only_hint = false, destructive_hint = true, open_world_hint = false)
+    )]
+    async fn review(
+        &self,
+        Parameters(args): Parameters<ReviewArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Member, "review builds"));
+        if args.action == "approve"
+            && let Some(refused) = Self::tokens_may_not_approve(&rc, &project)
+        {
+            return Ok(tool_error(refused));
+        }
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        // Straight after a run the build may still be comparing: wait for it rather than refusing.
+        let build = refuse!(domain::builds::wait_until_reviewable(build, std::time::Duration::from_secs(60)));
+        let all = snaps::of_build(build.id).await.map_err(internal)?;
+        let ids = match (&args.snapshots, args.only.as_deref()) {
+            (Some(_), Some(_)) => return Ok(tool_error("pass `snapshots` or `only`, not both")),
+            (Some(names), None) => {
+                // A name that isn't in the build is a mistake to say, never an empty review.
+                if let Some(missing) = names.iter().find(|n| !all.iter().any(|s| &s.name == *n)) {
+                    return Ok(tool_error(format!("no snapshot {missing:?} in build {}", build.number)));
+                }
+                Some(all.iter().filter(|s| names.contains(&s.name)).map(|s| s.id).collect())
+            }
+            (None, Some(only)) => Some(refuse!(snaps::picked_by(build.id, only))),
+            (None, None) => None,
+        };
+        if args.comment.is_some() && args.action != "reject" {
+            return Ok(tool_error("a comment goes with `reject`; to comment otherwise, use post_comment"));
+        }
+        // A review with a project token is recorded without a user.
+        let via = Self::via(&rc);
+        let rejected_ids = ids.clone();
+        // Under the build's lock, so two approvals at once can't both record the same baselines.
+        let (user, action, note) = (user_id(&rc), args.action.clone(), args.note.clone());
+        let reviewed = laravel::db::transaction(async |_| {
+            domain::processing::lock(build.id).await?;
+            let fresh = Build::find_or_fail(build.id).await?;
+            domain::reviews::review(fresh, user, &via, &action, ids.clone(), note.as_deref()).await
+        })
+        .await
+        .map_err(internal)?;
+        let build = match reviewed {
+            Ok(b) => b,
+            Err(message) => return Ok(tool_error(message)),
+        };
+        if let Some(body) = &args.comment {
+            let author = Self::author(&rc);
+            let place = comments::Place { page: None, side: "head".into(), anchor: comments::Anchor::Image };
+            for s in all {
+                let named = rejected_ids.as_ref().is_none_or(|ids| ids.contains(&s.id));
+                if named && snaps::is_change(&s) && !s.sourced {
+                    refuse!(comments::start(&build, &s, &place, &author, body));
+                }
+            }
+        }
+        let superseded = Self::changed(&build).await?;
+        let mut out = Self::build_json(&project, &build, true).await?;
+        if !superseded.is_empty() {
+            // The older pending builds this review covered.
+            out["superseded_builds"] = json!(superseded.len());
+        }
+        Ok(structured(out))
+    }
+
+    #[tool(
+        description = "Comment threads on a build's branch: each with the build it was drawn on (`started_in_build`; its pin is on that build's image, and an open one still blocks approving the snapshot in newer builds), its snapshot, page, side (base or head), anchor (point, box or the whole image, in that image's pixels), whether it's resolved, and its comments with their authors (a person, or an agent and its name). Open threads only unless `include_resolved`. An open thread blocks approving its snapshot.",
+        annotations(title = "List comments", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn list_comments(
+        &self,
+        Parameters(args): Parameters<ListCommentsArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let snapshot = match &args.snapshot {
+            Some(key) => Some(need!(Self::find_snapshot(&build, key, &args.platform))),
+            None => None,
+        };
+        let threads = comments::list(
+            project.id,
+            &build.branch,
+            snapshot.as_ref().map(|s| (s.name.as_str(), s.platform.as_str())),
+            args.include_resolved,
+        )
+        .await
+        .map_err(internal)?;
+        Ok(structured(json!({ "branch": build.branch, "threads": threads })))
+    }
+
+    #[tool(
+        description = "Comment on a snapshot: start a thread pinned to a point or a box (in that image's pixels, like get_snapshot's regions) or the whole image of a page's head (new) or base (old) side, or reply in a thread (`thread`). Markdown. Use it to ask about a change you can't judge, or to say why you rejected one; a person's open thread on a snapshot stops `review` from approving it until someone resolves the thread. Replying reopens a resolved thread.",
+        annotations(title = "Post comment", read_only_hint = false, destructive_hint = false, open_world_hint = false)
+    )]
+    async fn post_comment(
+        &self,
+        Parameters(args): Parameters<PostCommentArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        // Members only, as in the web app: an open thread blocks approving its snapshot, and its text reaches the
+        // members' agents, so nobody outside (a public project's visitors) or read-only may start or reopen one.
+        need!(Self::need_role(&rc, &project, Role::Member, "comment"));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let author = Self::author(&rc);
+        if let Some(thread) = &args.thread {
+            let Ok(pid) = laravel::str::Uuid::parse_str(thread) else {
+                return Ok(tool_error("thread is the thread's id"));
+            };
+            let Some(t) = comments::thread(project.id, pid).await.map_err(internal)? else {
+                return Ok(tool_error(format!("no thread {thread} in this project")));
+            };
+            let c = refuse!(comments::reply(t, &author, &args.body));
+            return Ok(structured(json!({ "comment": c.pid, "thread": pid })));
+        }
+        let Some(key) = &args.snapshot else {
+            return Ok(tool_error("name the snapshot to start a thread on, or the `thread` to reply in"));
+        };
+        let snapshot = need!(Self::find_snapshot(&build, key, &args.platform));
+        let place = comments::Place {
+            page: args.page,
+            side: args.side.unwrap_or_else(|| "head".into()),
+            anchor: args.anchor.unwrap_or(comments::Anchor::Image),
+        };
+        let t = refuse!(comments::start(&build, &snapshot, &place, &author, &args.body));
+        Ok(structured(json!({ "thread": t.pid, "snapshot": t.snapshot_name, "branch": t.branch })))
+    }
+
+    #[tool(
+        description = "Edit one of your own comments (`body`, Markdown).",
+        annotations(
+            title = "Update comment",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_comment(
+        &self,
+        Parameters(args): Parameters<CommentIdArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Read, "change comments"));
+        let Some(body) = &args.body else { return Ok(tool_error("give the new `body`")) };
+        let Ok(pid) = laravel::str::Uuid::parse_str(&args.comment) else {
+            return Ok(tool_error("comment is the comment's id"));
+        };
+        let Some((c, _)) = comments::comment(project.id, pid).await.map_err(internal)? else {
+            return Ok(tool_error(format!("no comment {} in this project", args.comment)));
+        };
+        let c = refuse!(comments::edit(c, &Self::author(&rc), body));
+        Ok(structured(json!({ "comment": c.pid, "body": c.body })))
+    }
+
+    #[tool(
+        description = "Resolve a comment thread once its question is answered (or reopen it with `resolved: false`). Resolving the open threads on a snapshot lets `review` approve it.",
+        annotations(
+            title = "Resolve comment",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn resolve_comment(
+        &self,
+        Parameters(args): Parameters<ResolveArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Member, "resolve comment threads"));
+        let Ok(pid) = laravel::str::Uuid::parse_str(&args.thread) else {
+            return Ok(tool_error("thread is the thread's id"));
+        };
+        let Some(t) = comments::thread(project.id, pid).await.map_err(internal)? else {
+            return Ok(tool_error(format!("no thread {} in this project", args.thread)));
+        };
+        let resolved = args.resolved.unwrap_or(true);
+        let t = comments::resolve(t, resolved, user_id(&rc)).await.map_err(internal)?;
+        Ok(structured(json!({ "thread": t.pid, "resolved": t.resolved_at.is_some() })))
+    }
+
+    #[tool(
+        description = "Delete a comment (your own; an organization admin can delete anyone's). A thread left with no comments goes too.",
+        annotations(
+            title = "Delete comment",
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn delete_comment(
+        &self,
+        Parameters(args): Parameters<CommentIdArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Read, "change comments"));
+        let Ok(pid) = laravel::str::Uuid::parse_str(&args.comment) else {
+            return Ok(tool_error("comment is the comment's id"));
+        };
+        let Some((c, _)) = comments::comment(project.id, pid).await.map_err(internal)? else {
+            return Ok(tool_error(format!("no comment {} in this project", args.comment)));
+        };
+        let admin = Self::role_in(&rc, &project).await? == Some(Role::Admin);
+        let thread_gone = refuse!(comments::delete(c, &Self::author(&rc), admin));
+        Ok(structured(json!({ "deleted": pid, "thread_deleted": thread_gone })))
+    }
+
+    #[tool(
+        description = "Review one changed page: `variant` keeps the new page as another accepted baseline next to the old one (both are fine, e.g. a page that legitimately renders two ways); `ignore` ignores this exact change, in this build and later ones.",
+        annotations(title = "Review page", read_only_hint = false, destructive_hint = true, open_world_hint = false)
+    )]
+    async fn review_page(
+        &self,
+        Parameters(args): Parameters<ReviewPageArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Member, "review builds"));
+        if let Some(refused) = Self::tokens_may_not_approve(&rc, &project) {
+            return Ok(tool_error(refused));
+        }
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let snapshot = need!(Self::find_snapshot(&build, &args.name, &args.platform));
+        let build = refuse!(domain::reviews::page_action(
+            snapshot,
+            build,
+            project.id,
+            args.position,
+            &args.action,
+            user_id(&rc)
+        ));
+        let superseded = Self::changed(&build).await?;
+        let mut out = Self::build_json(&project, &build, true).await?;
+        if !superseded.is_empty() {
+            // The older pending builds this review covered.
+            out["superseded_builds"] = json!(superseded.len());
+        }
+        Ok(structured(out))
+    }
+
+    #[tool(
+        description = "Start a build, as CI does: then `upload_snapshots` and `finalize_build`. VisualCI compares it with the baseline from the branch's ancestors (or the default branch).",
+        annotations(title = "Create build", read_only_hint = false, destructive_hint = false, open_world_hint = false)
+    )]
+    async fn create_build(
+        &self,
+        Parameters(args): Parameters<CreateBuildArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Member, "send builds"));
+        let params = domain::builds::CreateParams {
+            commit: args.commit,
+            branch: args.branch,
+            pr_number: args.pr_number,
+            parent_commits: args.parent_commits,
+            mode: args.mode.unwrap_or_else(|| "ci".into()),
+            name: args.name.unwrap_or_else(|| "default".into()),
+            shard_total: args.shard_total.unwrap_or(1),
+            subset: args.subset,
+            nonce: args.nonce,
+            config: args.config,
+            environment: args.environment,
+            environment_info: None,
+        };
+        domain::processing::expire_abandoned(Some(project.id)).await.map_err(internal)?;
+        let build = match outcome(domain::builds::create(&project, &params, user_id(&rc)).await)? {
+            Ok(b) => b,
+            Err(refused) => return Ok(refused),
+        };
+        Ok(structured(Self::build_json(&project, &build, true).await?))
+    }
+
+    #[tool(
+        description = "Add files to a build that's still receiving: PDFs, PNG/JPEG/WebP images, or text snapshots (plain text, JSON, HTML, serialized component trees; `format` or the file name's extension decides), base64. Files VisualCI has seen before aren't stored again. Up to 64 MB per call; call it as often as needed.",
+        annotations(
+            title = "Upload snapshots",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn upload_snapshots(
+        &self,
+        Parameters(args): Parameters<UploadArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Member, "send builds"));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        if args.files.is_empty() || args.files.len() > 1000 {
+            return Ok(tool_error("send 1 to 1000 files per call"));
+        }
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let mut decoded = Vec::with_capacity(args.files.len());
+        let mut total = 0usize;
+        for f in &args.files {
+            let bytes = match b64.decode(f.content_base64.trim()) {
+                Ok(b) => b,
+                Err(e) => return Ok(tool_error(format!("{}: content_base64 isn't base64: {e}", f.name))),
+            };
+            total += bytes.len();
+            if total > MAX_UPLOAD_BYTES {
+                return Ok(tool_error("more than 64 MB of files in one call: split them over several calls"));
+            }
+            let (kind, fingerprint, content_type) = match classify(f.filename.as_deref(), &bytes) {
+                Ok(c) => c,
+                Err(e) => return Ok(tool_error(format!("{}: {e}", f.name))),
+            };
+            decoded.push((bytes, kind, fingerprint, content_type));
+        }
+        let params: Vec<snaps::SnapshotParams> = args
+            .files
+            .iter()
+            .zip(&decoded)
+            .map(|(f, (bytes, kind, fingerprint, content_type))| snaps::SnapshotParams {
+                name: f.name.clone(),
+                platform: f.platform.clone(),
+                kind: (*kind).to_string(),
+                fingerprint: fingerprint.clone(),
+                sha256: visualci_core::sha256_hex(bytes),
+                size: i64::try_from(bytes.len()).unwrap_or(i64::MAX),
+                content_type: (*content_type).to_string(),
+                threshold: f.threshold,
+                ignore_anti_aliasing: None,
+                engine: f.engine.clone(),
+                format: f.format.clone(),
+                meta: f.meta.clone().unwrap_or(serde_json::Value::Null),
+                ignore: f.ignore.clone(),
+            })
+            .collect();
+        if build.state != "receiving" {
+            return Ok(tool_error(format!("build {} is {}, not receiving snapshots", build.number, build.state)));
+        }
+        // Every file is checked before any is written.
+        for p in &params {
+            if let Err(e) = p.validate() {
+                return Ok(tool_error(e));
+            }
+        }
+        let settings = BuildSettings::new(&project, &build);
+        let version = renderer_version();
+        let store = BlobStore::current().await.map_err(internal)?;
+        let mut out = Vec::new();
+        for (p, (bytes, _, _, content_type)) in params.iter().zip(decoded) {
+            let r = refuse!(snaps::register(&build, &settings, &version, p));
+            if r.needs_upload {
+                domain::blobs::put(&store, bytes, content_type).await.map_err(internal)?;
+            }
+            out.push(json!({ "name": r.snapshot.name, "platform": r.snapshot.platform, "stored": r.needs_upload }));
+        }
+        Ok(structured(json!({ "build": build.number, "snapshots": out })))
+    }
+
+    #[tool(
+        description = "Finish a build (or one shard of it): VisualCI renders and compares what was uploaded. Then poll `get_build` until its state is completed. A build that was sent no snapshots fails, unless allow_empty is true or empty_reason says why it has none (\"inputs unchanged\").",
+        annotations(
+            title = "Finalize build",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn finalize_build(
+        &self,
+        Parameters(args): Parameters<FinalizeArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        need!(Self::need_role(&rc, &project, Role::Member, "send builds"));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let was_receiving = build.state == "receiving";
+        let build = match args.empty_reason.as_deref() {
+            Some(reason) => match outcome(domain::builds::allow_empty_because(build, reason).await)? {
+                Ok(b) => b,
+                Err(refused) => return Ok(refused),
+            },
+            None => build,
+        };
+        let allow_empty = args.allow_empty.unwrap_or(false) || args.empty_reason.is_some();
+        let build = match outcome(domain::builds::finalize_shard(build, args.shard, allow_empty).await)? {
+            Ok(b) => b,
+            Err(refused) => return Ok(refused),
+        };
+        let build = if was_receiving {
+            domain::processing::stop_if_out_of_credits(build).await.map_err(internal)?
+        } else {
+            build
+        };
+        if was_receiving && build.state == "processing" {
+            crate::jobs::process_build::ProcessBuild { build_id: build.id }.dispatch().await.map_err(internal)?;
+        } else if was_receiving && build.state == "failed" {
+            crate::events::BuildChanged { build_id: build.id }.dispatch().await.map_err(internal)?;
+        }
+        // The build as finalizing left it (`processing`): agents poll get_build, whether or not the job has run yet.
+        Ok(structured(Self::build_json(&project, &build, true).await?))
+    }
+
+    #[tool(
+        description = "Send something to the VisualCI team. Only about VisualCI itself. Never include secrets, credentials or the user's data. feedback: something got in your way and the work still got done (title, kind, description). Nobody replies. Send it without asking, once per problem, then tell the user what you sent. If a call fails, carry on and don't retry.",
+        annotations(
+            title = "Send to the VisualCI team",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn support_send(
+        &self,
+        Parameters(args): Parameters<SupportSendArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        use domain::feedback::{self, FeedbackError};
+        let SendAction::Feedback = args.action;
+        let Some(principal) = principal_of(&rc) else { return Ok(tool_error("missing token")) };
+        let (user_id, project_id, account) = match &principal {
+            Principal::User { user, .. } => (Some(user.id), None, format!("user:{}", user.id)),
+            Principal::Project { project_id, .. } => (None, Some(*project_id), format!("project:{project_id}")),
+        };
+        let client = rc
+            .extensions
+            .get::<axum::http::request::Parts>()
+            .and_then(|p| p.headers.get(axum::http::header::USER_AGENT))
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.chars().take(200).collect());
+        let sender = feedback::Sender { user_id, project_id, account, channel: "mcp", client };
+        let report = feedback::Report {
+            title: args.title,
+            kind: choice(args.kind.as_ref()),
+            description: args.description,
+            impact: choice(args.impact.as_ref()),
+            task: args.task,
+            request_ids: args.request_ids,
+            tool: args.tool,
+            error: args.error,
+            suggestion: args.suggestion,
+            category: None,
+            source: choice(args.source.as_ref()),
+            session: args.session,
+            agent: args.agent,
+            idempotency_key: args.idempotency_key,
+        };
+        match feedback::record(sender, report).await {
+            Ok((row, duplicate)) => Ok(structured(feedback::result(&row, duplicate))),
+            Err(FeedbackError::Server(e)) => Err(internal(e)),
+            Err(e) => Ok(tool_error(e.to_string())),
+        }
+    }
+}
+
+#[tool_handler(router = self.tool_router)]
+impl ServerHandler for VisualCi {
+    async fn call_tool(
+        &self,
+        request: rmcp::model::CallToolRequestParams,
+        rc: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::CallToolResponse, rmcp::ErrorData> {
+        let tool = self.tool_router.get(&request.name).cloned();
+        if let Some(refused) = tool.as_ref().and_then(|t| unknown_arguments(t, request.arguments.as_ref())) {
+            return Ok(refused);
+        }
+        let mut request = request;
+        if let Some(t) = &tool {
+            coerce_numbers(t, request.arguments.as_mut());
+        }
+        // rmcp runs the tool on a task of its own: run it in the HTTP request's Laravel context.
+        let in_app = context::of(&rc);
+        let call = self.tool_router.call(rmcp::handler::server::tool::ToolCallContext::new(self, request, rc));
+        let result = match in_app {
+            Some(c) => c.scope(call).await,
+            None => Err(internal("no Laravel context for this MCP request")),
+        };
+        explain_arguments(tool.as_ref(), result)
+    }
+
+    fn get_info(&self) -> ServerConfig {
+        let mut capabilities = ServerCapabilities::builder().enable_tools().build();
+        // Standard Support (standardsupport.dev): level 1, feedback only.
+        let mut support = serde_json::Map::new();
+        support.insert("level".into(), json!(1));
+        capabilities.extensions = Some([("dev.standardsupport/support".to_string(), support)].into_iter().collect());
+        ServerConfig::new(capabilities)
+            .with_server_info(Implementation::new("visualci", env!("CARGO_PKG_VERSION")))
+            .with_instructions(INSTRUCTIONS)
+    }
+}
+
+/// rmcp answers arguments it can't read with serde's message alone ("missing field `build`"). Add the tool's real
+/// fields and an example call, so an agent can fix its call without listing the tools again.
+pub(crate) fn explain_arguments(
+    tool: Option<&rmcp::model::Tool>,
+    result: Result<rmcp::model::CallToolResponse, rmcp::ErrorData>,
+) -> Result<rmcp::model::CallToolResponse, rmcp::ErrorData> {
+    let (Some(tool), Ok(rmcp::model::CallToolResponse::Complete(mut r))) = (tool, result.clone()) else {
+        return result;
+    };
+    let Some(message) = r.content.first().and_then(|c| c.as_text()).map(|t| t.text.clone()) else {
+        return result;
+    };
+    if r.is_error != Some(true) || !message.starts_with("failed to deserialize parameters:") {
+        return result;
+    }
+    r.content[0] = Content::text(format!("{message}\n\n{}", arguments_help(tool)));
+    Ok(rmcp::model::CallToolResponse::Complete(r))
+}
+
+/// Arguments the tool doesn't take are refused, never ignored: a misspelled or made-up argument (a `comment` on a tool
+/// that has none) would otherwise do nothing without a word, and the caller would believe it had. The refusal names
+/// them and lists what the tool takes.
+pub(crate) fn unknown_arguments(
+    tool: &rmcp::model::Tool,
+    arguments: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> Option<rmcp::model::CallToolResponse> {
+    let empty = serde_json::Map::new();
+    let properties = tool.input_schema.get("properties").and_then(|p| p.as_object()).unwrap_or(&empty);
+    let mut unknown: Vec<&str> =
+        arguments?.keys().map(String::as_str).filter(|k| !properties.contains_key(*k)).collect();
+    if unknown.is_empty() {
+        return None;
+    }
+    unknown.sort_unstable();
+    let list = unknown.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ");
+    let message = format!("{} doesn't take {list}.\n\n{}", tool.name, arguments_help(tool));
+    Some(rmcp::model::CallToolResponse::Complete(CallToolResult::error(vec![Content::text(message)])))
+}
+
+/// Numbers sent as strings (`"500"` for an integer argument) are read as numbers: an agent whose copy of the tool's
+/// schema is older, or that quotes everything, would otherwise get "expected u32" and have to try again. Only for
+/// arguments whose schema says integer or number (and not also string), and only strings that are numbers; anything
+/// else is left for the usual error naming the argument.
+pub(crate) fn coerce_numbers(
+    tool: &rmcp::model::Tool,
+    arguments: Option<&mut serde_json::Map<String, serde_json::Value>>,
+) {
+    let Some(arguments) = arguments else { return };
+    let empty = serde_json::Map::new();
+    let properties = tool.input_schema.get("properties").and_then(|p| p.as_object()).unwrap_or(&empty);
+    for (name, value) in arguments.iter_mut() {
+        let Some(schema) = properties.get(name) else { continue };
+        if let Some(kind) = numeric(schema) {
+            if let Some(n) = value.as_str().and_then(|s| parse_number(s, kind)) {
+                *value = n;
+            }
+        } else if schema_types(schema).contains(&"array")
+            && let Some(kind) = schema.get("items").and_then(numeric)
+            && let Some(items) = value.as_array_mut()
+        {
+            for item in items {
+                if let Some(n) = item.as_str().and_then(|s| parse_number(s, kind)) {
+                    *item = n;
+                }
+            }
+        }
+    }
+}
+
+fn schema_types(schema: &serde_json::Value) -> Vec<&str> {
+    match schema.get("type") {
+        Some(serde_json::Value::String(t)) => vec![t.as_str()],
+        Some(serde_json::Value::Array(ts)) => ts.iter().filter_map(serde_json::Value::as_str).collect(),
+        _ => vec![],
+    }
+}
+
+/// `integer` or `number`, when that's what the argument is (an argument that also takes a string reads it itself).
+fn numeric(schema: &serde_json::Value) -> Option<&'static str> {
+    let types = schema_types(schema);
+    if types.contains(&"string") {
+        return None;
+    }
+    if types.contains(&"integer") {
+        Some("integer")
+    } else if types.contains(&"number") {
+        Some("number")
+    } else {
+        None
+    }
+}
+
+fn parse_number(s: &str, kind: &str) -> Option<serde_json::Value> {
+    let s = s.trim();
+    if kind == "integer" {
+        s.parse::<i64>().ok().map(serde_json::Value::from)
+    } else {
+        s.parse::<f64>().ok().filter(|f| f.is_finite()).map(serde_json::Value::from)
+    }
+}
+
+/// "get_snapshot takes: build (required; integer or string): The build number…" and an example call with the
+/// required fields.
+fn arguments_help(tool: &rmcp::model::Tool) -> String {
+    let schema = &tool.input_schema;
+    let required: Vec<&str> = schema
+        .get("required")
+        .and_then(|r| r.as_array())
+        .map(|r| r.iter().filter_map(|v| v.as_str()).collect())
+        .unwrap_or_default();
+    let empty = serde_json::Map::new();
+    let properties = schema.get("properties").and_then(|p| p.as_object()).unwrap_or(&empty);
+    let mut lines = vec![format!("{} takes:", tool.name)];
+    let mut example = serde_json::Map::new();
+    let mut fields: Vec<(&String, &serde_json::Value)> = properties.iter().collect();
+    // Required first, then by name (the JSON map keeps the schema's own order).
+    fields.sort_by_key(|(name, _)| (!required.contains(&name.as_str()), name.as_str()));
+    for (name, property) in fields {
+        let kind = property_kind(property);
+        let needed = required.contains(&name.as_str());
+        let description = property
+            .get("description")
+            .and_then(|d| d.as_str())
+            .map(|d| format!(": {}", d.split_whitespace().collect::<Vec<_>>().join(" ")))
+            .unwrap_or_default();
+        lines.push(format!("- {name} ({}{kind}){description}", if needed { "required; " } else { "" }));
+        if needed {
+            example.insert(name.clone(), example_value(name, &kind));
+        }
+    }
+    if properties.is_empty() {
+        lines.push("- no arguments".to_string());
+    }
+    lines.push(format!("Example: {}", serde_json::Value::Object(example)));
+    lines.join("\n")
+}
+
+/// A property's JSON type in words: "string", "integer or string", "array", or "object" when the schema names a
+/// definition.
+fn property_kind(property: &serde_json::Value) -> String {
+    let types: Vec<String> = match property.get("type") {
+        Some(serde_json::Value::String(t)) => vec![t.clone()],
+        Some(serde_json::Value::Array(ts)) => ts.iter().filter_map(|t| t.as_str()).map(str::to_string).collect(),
+        _ => vec![],
+    };
+    let types: Vec<String> = types.into_iter().filter(|t| t != "null").collect();
+    if types.is_empty() { "object".to_string() } else { types.join(" or ") }
+}
+
+fn example_value(name: &str, kind: &str) -> serde_json::Value {
+    match kind.split(" or ").next().unwrap_or_default() {
+        "integer" | "number" => json!(8),
+        "boolean" => json!(true),
+        "array" => json!([]),
+        "string" => json!(format!("<{name}>")),
+        _ => json!({}),
+    }
+}
+
+type Service = StreamableHttpService<VisualCi, LocalSessionManager>;
+
+/// The MCP endpoint as a service: stateless, so any web process can answer any request. It answers only for our own
+/// hosts (DNS rebinding protection): the app's host and localhost for development.
+fn service() -> Service {
+    static SERVICE: OnceLock<Service> = OnceLock::new();
+    SERVICE
+        .get_or_init(|| {
+            let mut hosts = vec!["localhost".to_string(), "127.0.0.1".to_string()];
+            for url in [app_url(), laravel::config().app.url.clone()] {
+                if let Some(host) = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string)) {
+                    hosts.push(host);
+                }
+            }
+            if let Ok(extra) = std::env::var("VISUALCI_MCP_HOSTS") {
+                hosts.extend(extra.split(',').map(str::trim).filter(|h| !h.is_empty()).map(str::to_string));
+            }
+            hosts.sort();
+            hosts.dedup();
+            StreamableHttpService::new(
+                || Ok(VisualCi::new()),
+                std::sync::Arc::new(LocalSessionManager::default()),
+                StreamableHttpServerConfig::default()
+                    .with_legacy_session_mode(false)
+                    .with_json_response(true)
+                    .with_allowed_hosts(hosts),
+            )
+        })
+        .clone()
+}
+
+/// `/mcp`, any method: who the request acts for goes into its extensions, with the Laravel context, and rmcp's
+/// service answers it.
+pub async fn handle(principal: Result<Principal, laravel::Error>, request: axum::extract::Request) -> Response {
+    let Ok(principal) = principal else { return unauthorized() };
+    let mut request = request;
+    request.extensions_mut().insert(principal);
+    context::carry(&mut request);
+    match service().oneshot(request).await {
+        Ok(response) => response.into_response(),
+        Err(never) => match never {},
+    }
+}
+
+/// No token, or one we don't know.
+fn unauthorized() -> Response {
+    (
+        axum::http::StatusCode::UNAUTHORIZED,
+        [(axum::http::header::WWW_AUTHENTICATE, "Bearer".to_string())],
+        "Connect with OAuth (your MCP client opens VisualCI's sign-in), or send a personal (vcu_...) or project \
+         (vci_...) token as Authorization: Bearer <token>.",
+    )
+        .into_response()
+}

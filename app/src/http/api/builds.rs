@@ -83,6 +83,36 @@ impl BuildResponse {
     }
 }
 
+impl BuildResponse {
+    /// The response with `blocked` filled in: for a build stopped for credits, and for one still receiving files while
+    /// its organization has none. A stopped build whose organization has credits again says so.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn with_blocked(
+        mut self,
+        build: &Build,
+        project: &Project,
+        organization: &Organization,
+    ) -> laravel::Result<Self> {
+        use crate::domain::{credits, processing::OUT_OF_CREDITS};
+        let stopped = build.error_code.as_deref() == Some(OUT_OF_CREDITS);
+        if !stopped && build.state != "receiving" {
+            return Ok(self);
+        }
+        self.blocked = match credits::blocked(organization, &app_url(), Some(credits::Spender::of(project))).await? {
+            Some(b) => Some(b),
+            None if stopped => Some(serde_json::json!({
+                "reason": OUT_OF_CREDITS,
+                "resolved": true,
+                "message": format!("{} has VisualCI credits again. Run CI again to compare this commit.", organization.name),
+            })),
+            None => None,
+        };
+        Ok(self)
+    }
+}
+
 fn respond<T: Serialize>(result: Result<T, ApiError>) -> Response {
     match result {
         Ok(body) => axum::response::IntoResponse::into_response(axum::Json(body)),
@@ -113,7 +143,9 @@ pub async fn create(auth: Result<ApiProject, ApiError>, Body(params): Body<Creat
             // task), so they don't sit "receiving" beside this one.
             crate::domain::processing::expire_abandoned(Some(project.id)).await?;
             let build = domain::create(&project, &params, creator).await.map_err(ApiError::from)?;
-            Ok(BuildResponse::new(&build, &project, &organization))
+            Ok(BuildResponse::new(&build, &project, &organization)
+                .with_blocked(&build, &project, &organization)
+                .await?)
         }
         .await,
     )
@@ -125,7 +157,9 @@ pub async fn show(auth: Result<ApiProject, ApiError>, Params(pid): Params<Uuid>)
         async {
             let ApiProject { project, organization, .. } = auth?;
             let build = own_build(&project, pid).await?;
-            Ok(BuildResponse::new(&build, &project, &organization))
+            Ok(BuildResponse::new(&build, &project, &organization)
+                .with_blocked(&build, &project, &organization)
+                .await?)
         }
         .await,
     )
@@ -239,7 +273,9 @@ pub async fn finalize(
             }
             // The job may have run already (a synchronous queue): answer with the build as it is now.
             let build = Build::find(build.id).await?.unwrap_or(build);
-            Ok(BuildResponse::new(&build, &project, &organization))
+            Ok(BuildResponse::new(&build, &project, &organization)
+                .with_blocked(&build, &project, &organization)
+                .await?)
         }
         .await,
     )

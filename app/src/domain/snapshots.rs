@@ -252,3 +252,41 @@ pub fn is_change(snapshot: &Snapshot) -> bool {
 pub fn own_ignore_rules(snapshot: &Snapshot) -> IgnoreRules {
     serde_json::from_value(snapshot.ignore_rules.clone()).unwrap_or_default()
 }
+
+/// The build's snapshots that `review`'s `only` picks: its `added` or `changed` ones, or the `matching` changes (made
+/// only of changes a merged pull request approved). The visualci.yml item is never picked.
+///
+/// # Errors
+/// `Ok(Err(message))` for another `only`, or when nothing is picked; `Err` on a database error.
+pub async fn picked_by(build_id: i64, only: &str) -> laravel::Result<Result<Vec<i64>, String>> {
+    if !matches!(only, "added" | "changed" | "matching") {
+        return Ok(Err(format!("only must be added, changed or matching, not {only:?}")));
+    }
+    let ids: Vec<i64> = of_build(build_id)
+        .await?
+        .into_iter()
+        .filter(|s| !is_config_item(s) && !s.sourced)
+        .filter(
+            |s| if only == "matching" { s.state == "changed" && s.matches_build_id.is_some() } else { s.state == only },
+        )
+        .map(|s| s.id)
+        .collect();
+    if ids.is_empty() {
+        return Ok(Err(if only == "matching" {
+            "this build has no changes that match another pull request's approved change".to_string()
+        } else {
+            format!("this build has no {only} snapshots")
+        }));
+    }
+    Ok(Ok(ids))
+}
+
+/// A build's snapshots with this name (one per platform), its own and those it reads from earlier builds.
+///
+/// # Errors
+/// On a database error.
+pub async fn named_in_build(build_id: i64, name: &str) -> laravel::Result<Vec<Snapshot>> {
+    db::query!("SELECT * FROM effective_snapshots WHERE build_id = {build_id} AND name = {name} ORDER BY platform")
+        .select_as()
+        .await
+}

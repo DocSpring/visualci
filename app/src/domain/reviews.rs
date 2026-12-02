@@ -1,0 +1,328 @@
+//! Reviews: approving or rejecting a build's changes, who did it, and what follows (baselines, superseded builds).
+
+use laravel::db::{self, Json};
+use laravel::model::{create, update};
+
+use super::snapshots::is_change;
+use crate::models::{Build, Review, Snapshot, User};
+
+/// How a review was made besides its person, for "Approved by Claude Code for Ada": where it came from (`web`, `oauth`,
+/// `personal_token` or `project_token`), the OAuth app, the agent that sent it and the token's name. A review in the web
+/// app is `Via::default()`: a person, nothing else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Via {
+    pub source: &'static str,
+    /// The OAuth app's name.
+    pub client: Option<String>,
+    /// The agent: an `X-Agent` header, or the MCP client's name and version.
+    pub agent: Option<String>,
+    /// The personal or project token's name.
+    pub token: Option<String>,
+}
+
+impl Default for Via {
+    fn default() -> Self {
+        Self { source: "web", client: None, agent: None, token: None }
+    }
+}
+
+/// Who made a review, as people read it after "Approved by": the person in the web app ("Ada Lovelace"), the agent for
+/// its person ("Claude Code for Ada Lovelace"), or a project token ("a project token (GitHub Actions)"). VisualCI is
+/// mostly used by agents, so an agent's review never reads as the person's own.
+#[must_use]
+pub fn by(
+    source: &str,
+    client: Option<&str>,
+    agent: Option<&str>,
+    token: Option<&str>,
+    person: Option<&str>,
+) -> String {
+    let person = person.unwrap_or("someone");
+    let agent_name = client.or(agent).map(str::trim).filter(|a| !a.is_empty());
+    match source {
+        "web" => person.to_string(),
+        "oauth" => format!("{} for {person}", agent_name.unwrap_or("an agent")),
+        // A token's name is what its person called it ("Claude Code on the laptop"): it says more than the MCP
+        // client's library name ("rmcp 3.12.0"), so it comes first.
+        "personal_token" => format!("{} for {person}", token.or(agent_name).unwrap_or("an agent")),
+        _ => match token {
+            Some(t) => format!("a project token ({t})"),
+            None => "a project token".to_string(),
+        },
+    }
+}
+
+/// One review as it's shown: what, by whom ([`by`]), the reviewer's note, how many snapshots and when.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Shown {
+    pub action: String,
+    pub by: String,
+    pub note: Option<String>,
+    pub snapshots: usize,
+    pub created_at: String,
+}
+
+impl Shown {
+    /// "approved by Claude Code for Ada Lovelace", for a status line.
+    #[must_use]
+    pub fn line(&self) -> String {
+        let done = if self.action == "reject" { "rejected" } else { "approved" };
+        format!("{done} by {}", self.by)
+    }
+}
+
+/// A build's reviews, newest first, at most `limit`.
+///
+/// # Errors
+/// On a database error.
+pub async fn shown(build_id: i64, limit: i64) -> laravel::Result<Vec<Shown>> {
+    let reviews: Vec<Review> =
+        db::query!("SELECT * FROM reviews WHERE build_id = {build_id} ORDER BY id DESC LIMIT {limit}")
+            .select_as()
+            .await?;
+    let user_ids: Vec<i64> = reviews.iter().filter_map(|r| r.user_id).collect();
+    let people: std::collections::HashMap<i64, String> = if user_ids.is_empty() {
+        std::collections::HashMap::new()
+    } else {
+        User::query().filter(User::id.is_in(user_ids)).get().await?.into_iter().map(|u| (u.id, u.name)).collect()
+    };
+    Ok(reviews
+        .into_iter()
+        .map(|r| {
+            let person = r.user_id.and_then(|id| people.get(&id)).map(String::as_str);
+            Shown {
+                by: by(&r.source, r.client_name.as_deref(), r.agent.as_deref(), r.token_name.as_deref(), person),
+                action: r.action,
+                note: r.note,
+                snapshots: r.snapshot_ids.len(),
+                created_at: r.created_at.to_string(),
+            }
+        })
+        .collect())
+}
+
+/// The note on a build approved with uncommitted changes.
+pub const DIRTY_APPROVAL: &str = "This build ran with uncommitted changes, so approving it set baselines for its own \
+environment's screenshots only: approved documents and text weren't made baselines. Commit, run again and approve that \
+build.";
+
+/// Approve or reject the build, or some of its changed snapshots (by id). Approving every change approves the build.
+/// Only the build's own rows are ever written: a snapshot it reads from an earlier build is unchanged, so it's never a
+/// target.
+///
+/// # Errors
+/// `Ok(Err(message))` when the build can't be reviewed (not completed, a bad action, an open comment thread on an
+/// approval); `Err` on a database error.
+pub async fn review(
+    mut build: Build,
+    user_id: Option<i64>,
+    via: &Via,
+    action: &str,
+    snapshot_ids: Option<Vec<i64>>,
+    note: Option<&str>,
+) -> laravel::Result<Result<Build, String>> {
+    if build.state != "completed" {
+        return Ok(Err("only completed builds can be reviewed".into()));
+    }
+    let verdict = match action {
+        "approve" => "approved",
+        "reject" => "rejected",
+        _ => return Ok(Err("action must be approve or reject".into())),
+    };
+    let snapshots = super::snapshots::of_build(build.id).await?;
+    let targets: Vec<&Snapshot> = snapshots
+        .iter()
+        .filter(|s| is_change(s) && !s.sourced)
+        .filter(|s| snapshot_ids.as_ref().is_none_or(|ids| ids.contains(&s.id)))
+        .collect();
+    // An open comment thread blocks approving its snapshot: someone asked something, and it needs an answer first.
+    // Rejecting still works.
+    if verdict == "approved" {
+        let keys: Vec<(String, String)> = targets.iter().map(|s| (s.name.clone(), s.platform.clone())).collect();
+        let open = super::comments::open_on(build.project_id, &build.branch, &keys).await?;
+        if let Some(t) = open.first() {
+            let line = super::comments::first_line(t.id).await?;
+            let more =
+                if open.len() > 1 { format!(" (and {} more open threads)", open.len() - 1) } else { String::new() };
+            let on = match t.build_id {
+                Some(id) if id != build.id => {
+                    format!(" on build #{}", Build::find(id).await?.map(|b| b.number).unwrap_or_default())
+                }
+                _ => String::new(),
+            };
+            return Ok(Err(format!(
+                "{} has an open comment thread{on} ({}): \"{line}\"{more}. Answer it and resolve it (resolve_comment) \
+                 before approving, or reject.",
+                t.snapshot_name, t.pid
+            )));
+        }
+    }
+    let ids: Vec<i64> = targets.iter().map(|s| s.id).collect();
+    if !ids.is_empty() {
+        db::query!("UPDATE snapshots SET review = {verdict}, updated_at = now() WHERE id IN ({...ids})")
+            .update()
+            .await?;
+    }
+    let note = note.map(str::trim).filter(|n| !n.is_empty()).map(|n| n.chars().take(2000).collect::<String>());
+    let review = create!(Review {
+        build_id: build.id,
+        user_id: user_id,
+        action: action,
+        snapshot_ids: Json(ids.clone()),
+        client_name: via.client.clone(),
+        agent: via.agent.clone(),
+        source: via.source,
+        token_name: via.token.clone(),
+        note: note,
+    })
+    .await?;
+    let mut skipped = 0;
+    if verdict == "approved" {
+        // Each approved snapshot is a baseline for this branch (and environment, for screenshots) from now on.
+        let fresh: Vec<&Snapshot> =
+            targets.iter().filter(|s| s.review.as_deref() != Some("approved")).copied().collect();
+        skipped = super::baselines::record(&build, &fresh, user_id, Some(review.id), "review").await?;
+    } else {
+        // Rejecting what was approved withdraws the baselines that approval made.
+        let was_approved: Vec<&Snapshot> =
+            targets.iter().filter(|s| s.review.as_deref() == Some("approved")).copied().collect();
+        super::baselines::withdraw(&build, &was_approved).await?;
+    }
+
+    let snapshots = super::snapshots::of_build(build.id).await?;
+    let changes: Vec<&Snapshot> = snapshots.iter().filter(|s| is_change(s)).collect();
+    let review_state = if changes.iter().any(|s| s.review.as_deref() == Some("rejected")) {
+        "rejected"
+    } else if changes.iter().all(|s| s.review.as_deref() == Some("approved")) {
+        "approved"
+    } else {
+        "pending"
+    };
+    let mut warnings: Vec<String> = serde_json::from_value(build.warnings.clone()).unwrap_or_default();
+    if skipped > 0 && !warnings.iter().any(|w| w == DIRTY_APPROVAL) {
+        warnings.push(DIRTY_APPROVAL.to_string());
+    }
+    let warnings = serde_json::json!(warnings);
+    let review_state = review_state.to_string();
+    update!(build { review_state, warnings }).await?;
+    Ok(Ok(build))
+}
+
+/// Once this build is approved or rejected, the older pending builds it covers are superseded: the same project, build
+/// name and environment, finished, and on this build's history (their commit is among its ancestors). Returns their ids,
+/// for their checks.
+///
+/// # Errors
+/// On a database error.
+pub async fn supersede_older(build: &Build) -> laravel::Result<Vec<i64>> {
+    if !matches!(build.review_state.as_str(), "approved" | "rejected") || build.parent_commits.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (id, project_id, name, environment) =
+        (build.id, build.project_id, build.name.as_str(), build.environment.as_str());
+    let parents: Vec<String> = build.parent_commits.to_vec();
+    let rows = db::query!(
+        "UPDATE builds SET review_state = 'superseded', superseded_by_build_id = {id}, updated_at = now() \
+         WHERE project_id = {project_id} AND name = {name} AND environment = {environment} AND id < {id} \
+           AND state = 'completed' AND review_state = 'pending' AND commit_sha IN ({...parents}) \
+         RETURNING id"
+    )
+    .select()
+    .await?;
+    Ok(rows.iter().filter_map(|r| r.try_get::<i64>("id").ok()).collect())
+}
+
+/// Accept a changed page as a variant (an alternative baseline image for that page: both versions are fine), or ignore
+/// its change (this exact diff, by fingerprint, in every later build). The snapshot stops being changed when none of
+/// its pages are. Returns the build, recounted. A snapshot the build reads from an earlier build is unchanged there,
+/// and its rows are that build's: it's refused.
+///
+/// # Errors
+/// `Ok(Err(message))` when the page isn't a changed page or the action is unknown; `Err` on a database error.
+pub async fn page_action(
+    snapshot: Snapshot,
+    build: Build,
+    project_id: i64,
+    position: i32,
+    action: &str,
+    user_id: Option<i64>,
+) -> laravel::Result<Result<Build, String>> {
+    use crate::models::{IgnoredChange, SnapshotPage, Variant};
+    let refused = || Ok(Err("only a changed page can be accepted as a variant or ignored".to_string()));
+    if snapshot.sourced {
+        return refused();
+    }
+    let Some(mut page) = SnapshotPage::query()
+        .filter(SnapshotPage::snapshot_id.eq(snapshot.id) & SnapshotPage::position.eq(position))
+        .first()
+        .await?
+    else {
+        return refused();
+    };
+    if page.state != "changed" || page.op != "changed" {
+        return refused();
+    }
+    let new_state = match action {
+        "variant" => {
+            let Some(image) = page.head_image.clone() else { return Ok(Err("the page has no image".into())) };
+            create!(Variant {
+                project_id: project_id,
+                name: snapshot.name.as_str(),
+                platform: snapshot.platform.as_str(),
+                page_index: page.head_index.unwrap_or(0),
+                image: image,
+                created_by: user_id,
+            })
+            .await?;
+            "variant"
+        }
+        "ignore" => {
+            let Some(diff_id) = page.diff_id else { return Ok(Err("the page has no diff to ignore".into())) };
+            let Some(fingerprint) = crate::models::Diff::find_or_fail(diff_id).await?.fingerprint else {
+                return Ok(Err("the diff has no fingerprint".into()));
+            };
+            create!(IgnoredChange {
+                project_id: project_id,
+                name: snapshot.name.as_str(),
+                platform: snapshot.platform.as_str(),
+                fingerprint: fingerprint,
+                created_by: user_id,
+            })
+            .await?;
+            "ignored"
+        }
+        _ => return Ok(Err("action must be variant or ignore".into())),
+    };
+    update!(page { state: new_state }).await?;
+    let id = snapshot.id;
+    let remaining = SnapshotPage::query()
+        .filter(SnapshotPage::snapshot_id.eq(id) & SnapshotPage::state.eq("changed"))
+        .count()
+        .await?;
+    if remaining == 0 && snapshot.state == "changed" {
+        let ignored = SnapshotPage::query()
+            .filter(SnapshotPage::snapshot_id.eq(id) & SnapshotPage::state.eq("ignored"))
+            .count()
+            .await?;
+        let state = if ignored > 0 { "ignored" } else { "unchanged" };
+        db::query!("UPDATE snapshots SET state = {state}, updated_at = now() WHERE id = {id}").update().await?;
+    }
+    Ok(Ok(super::processing::recount(build).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::by;
+
+    #[test]
+    fn says_who_and_through_what() {
+        assert_eq!(by("web", None, None, None, Some("Ada")), "Ada");
+        assert_eq!(by("oauth", Some("Claude Code"), Some("claude-code 2.1"), None, Some("Ada")), "Claude Code for Ada");
+        let named = by("personal_token", None, Some("rmcp 3.12.0"), Some("Claude Code on the laptop"), Some("Ada"));
+        assert_eq!(named, "Claude Code on the laptop for Ada");
+        assert_eq!(by("personal_token", None, Some("codex 1.0"), None, Some("Ada")), "codex 1.0 for Ada");
+        assert_eq!(by("personal_token", None, None, None, Some("Ada")), "an agent for Ada");
+        assert_eq!(by("project_token", None, None, Some("GitHub Actions"), None), "a project token (GitHub Actions)");
+        assert_eq!(by("project_token", None, Some("claude-code 2.1"), Some("CI"), None), "a project token (CI)");
+    }
+}

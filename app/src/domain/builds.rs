@@ -363,3 +363,80 @@ pub async fn finalize_shard(build: Build, shard: Option<i32>, allow_empty: bool)
     .await;
     result.or_else(server)
 }
+
+/// Where the build ran, as someone outside the organization may see it on a public project: the CI provider and the
+/// links to the job and the repository, never a local run's user name or machine.
+#[must_use]
+pub fn environment_info_for(build: &Build, member: bool) -> serde_json::Value {
+    let info = build.environment_info.clone();
+    if member {
+        return info;
+    }
+    let keep = ["provider", "job_url", "repository_url"];
+    match info {
+        serde_json::Value::Object(map) => {
+            serde_json::Value::Object(map.into_iter().filter(|(k, _)| keep.contains(&k.as_str())).collect())
+        }
+        _ => serde_json::Value::Null,
+    }
+}
+
+/// A project's build by number (`8` or `#8`) or id.
+///
+/// # Errors
+/// On a database error.
+pub async fn find_by_ref(project_id: i64, reference: &str) -> laravel::Result<Option<Build>> {
+    if let Ok(number) = reference.trim_start_matches('#').parse::<i32>() {
+        return Build::query().filter(Build::project_id.eq(project_id) & Build::number.eq(number)).first().await;
+    }
+    let Ok(pid) = laravel::str::Uuid::parse_str(reference) else { return Ok(None) };
+    Build::query().filter(Build::project_id.eq(project_id) & Build::pid.eq(pid)).first().await
+}
+
+/// A project's newest builds, newest first: of one branch, and only those waiting for a review, when asked.
+///
+/// # Errors
+/// On a database error.
+pub async fn recent(project_id: i64, branch: Option<&str>, waiting: bool, limit: u64) -> laravel::Result<Vec<Build>> {
+    let mut q = Build::query().filter(Build::project_id.eq(project_id));
+    if let Some(branch) = branch {
+        q = q.filter(Build::branch.eq(branch));
+    }
+    if waiting {
+        q = q.filter(Build::review_state.eq("pending"));
+    }
+    q.order_by(Build::id.desc()).limit(limit).get().await
+}
+
+/// The build once it can be reviewed: straight after a run it may still be comparing, so it's waited for up to
+/// `timeout`.
+///
+/// # Errors
+/// `Ok(Err(message))` for a build that isn't finalized, failed, or is still comparing at the deadline; `Err` on a
+/// database error.
+pub async fn wait_until_reviewable(
+    build: Build,
+    timeout: std::time::Duration,
+) -> laravel::Result<Result<Build, String>> {
+    let deadline = std::time::Instant::now() + timeout;
+    let mut build = build;
+    loop {
+        match build.state.as_str() {
+            "completed" => return Ok(Ok(build)),
+            "receiving" => {
+                return Ok(Err(format!(
+                    "build {} isn't finalized yet: run `visualci build finalize` first",
+                    build.number
+                )));
+            }
+            "failed" => return Ok(Err(format!("build {} failed, so it can't be reviewed", build.number))),
+            _ if std::time::Instant::now() >= deadline => {
+                return Ok(Err(format!("build {} is still comparing; try again in a moment", build.number)));
+            }
+            _ => {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                build = Build::find_or_fail(build.id).await?;
+            }
+        }
+    }
+}
