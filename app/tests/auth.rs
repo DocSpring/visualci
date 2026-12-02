@@ -7,7 +7,7 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 
 async fn user(email: &str) -> laravel::Result<User> {
-    create!(User { pid: laravel::str::uuid7(), name: "Ada", email: email, password: "", staff: false }).await
+    create!(User { pid: laravel::str::uuid7(), name: "Ada", email: email, staff: false }).await
 }
 
 /// The memberships table belongs to the domain migrations (sc-8900); until they land, the test makes a stand-in.

@@ -1,7 +1,7 @@
 use laravel::db::AnyTransaction;
 
-/// People, and their sessions. Everyone signs in through a forge (GitHub or GitLab): `password` stays empty, and the
-/// forge accounts are in `identities`.
+/// People, and their sessions. Everyone signs in through a forge (GitHub or GitLab), whose accounts are in
+/// `identities`: no passwords, no "remember me" tokens.
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("users", |table| {
@@ -10,8 +10,6 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.string("name");
             table.string("email").unique();
             table.timestamp("email_verified_at").nullable();
-            table.string("password").default("");
-            table.remember_token();
             table.text("avatar_url").nullable();
             // VisualCI's own team: the admin MCP endpoint and staff pages
             table.boolean("staff").default(false);
