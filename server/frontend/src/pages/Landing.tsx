@@ -435,7 +435,8 @@ export function Landing() {
             <div className="lp-stack">
               <h2>Open source and self-hostable</h2>
               <p>
-                The server, the CLI and the fingerprint library are open source under Apache-2.0, in one repository. Self-hosting needs
+                The server, the CLI and the fingerprint library are open source under Apache-2.0, in one repository. The server is
+                written in <a href="https://laravel.com/rust">Laravel Rust</a>. Self-hosting needs
                 Postgres, an S3-compatible bucket, and a machine for the renderers, which run sandboxed with no network
                 access.
               </p>
