@@ -105,7 +105,7 @@ case $cmd in
     sync
     run cargo clippy -q --locked -j 24 --workspace --all-targets --fix --allow-dirty --allow-no-vcs "$@" || true
     run cargo fmt --all
-    rsync -a --no-owner --no-group --include='*/' --include='*.rs' --exclude='*' --exclude=target "$host:$remote/" "$dir/"
+    rsync -a --no-owner --no-group --exclude=target --include='*/' --include='*.rs' --exclude='*' "$host:$remote/" "$dir/"
     ;;
   lock) sync; run cargo generate-lockfile; rsync -a "$host:$remote/Cargo.lock" "$dir/Cargo.lock" ;;
   clean) ssh "$host" "rm -rf '$remote'" ;;
