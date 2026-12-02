@@ -412,6 +412,7 @@ pub async fn record(
     build: &builds::Model,
     approved: &[&snapshots::Model],
     approved_by: Option<i64>,
+    review_id: Option<i64>,
     approval: &str,
 ) -> ModelResult<usize> {
     let changes: Vec<&snapshots::Model> = approved
@@ -434,6 +435,7 @@ pub async fn record(
             build_id: Set(build.id),
             snapshot_id: Set((s.state != "removed").then_some(s.id)),
             approved_by: Set(approved_by),
+            review_id: Set(review_id),
             approval: Set(approval.to_string()),
             mode: Set(build.mode.clone()),
             ..Default::default()
@@ -463,8 +465,8 @@ pub async fn record_merge(
         .execute_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "INSERT INTO baselines (project_id, build_name, name, platform, environment, branch, commit_sha, build_id, \
-               snapshot_id, approved_by, approval, mode, created_at) \
-             SELECT project_id, build_name, name, platform, environment, $3, $4, build_id, snapshot_id, approved_by, \
+               snapshot_id, approved_by, review_id, approval, mode, created_at) \
+             SELECT project_id, build_name, name, platform, environment, $3, $4, build_id, snapshot_id, approved_by, review_id, \
                'merged', 'ci', now() \
              FROM (SELECT DISTINCT ON (build_name, name, platform, environment) * FROM baselines \
                    WHERE project_id = $1 AND branch = $2 AND mode = 'ci' \
@@ -525,6 +527,7 @@ pub struct ApprovedElsewhere {
     /// The build it was approved in, and the snapshot there.
     pub build: i32,
     pub snapshot_id: Uuid,
+    /// Who approved it, as [`super::reviews::by`] says it: "Claude Code for Ada Lovelace".
     pub approved_by: Option<String>,
     pub approved_at: String,
 }
@@ -542,7 +545,7 @@ pub async fn approved_elsewhere(
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "SELECT DISTINCT ON (s.id) s.id AS snapshot_id, bl.branch, b2.pr_number, b2.number, s2.pid AS other, \
-               u.name AS approver, bl.created_at \
+               u.name AS approver, r.source, r.client_name, r.agent, r.token_name, bl.created_at \
              FROM snapshots s \
              JOIN builds b ON b.id = s.build_id \
              JOIN baselines bl ON bl.project_id = b.project_id AND bl.name = s.name AND bl.platform = s.platform \
@@ -550,6 +553,7 @@ pub async fn approved_elsewhere(
              JOIN snapshots s2 ON s2.id = bl.snapshot_id AND s2.source_fingerprint = s.source_fingerprint \
              JOIN builds b2 ON b2.id = bl.build_id \
              LEFT JOIN users u ON u.id = bl.approved_by \
+             LEFT JOIN reviews r ON r.id = bl.review_id \
              WHERE s.build_id = $1 AND (s.state IN ('changed', 'added') \
                OR EXISTS (SELECT 1 FROM snapshot_pages p WHERE p.snapshot_id = s.id AND p.state = 'variant')) \
              ORDER BY s.id, bl.created_at DESC",
@@ -566,7 +570,19 @@ pub async fn approved_elsewhere(
                 pr_number: r.try_get("", "pr_number")?,
                 build: r.try_get("", "number")?,
                 snapshot_id: r.try_get("", "other")?,
-                approved_by: r.try_get("", "approver")?,
+                approved_by: {
+                    let person: Option<String> = r.try_get("", "approver")?;
+                    match r.try_get::<Option<String>>("", "source")? {
+                        Some(source) => Some(super::reviews::by(
+                            &source,
+                            r.try_get::<Option<String>>("", "client_name")?.as_deref(),
+                            r.try_get::<Option<String>>("", "agent")?.as_deref(),
+                            r.try_get::<Option<String>>("", "token_name")?.as_deref(),
+                            person.as_deref(),
+                        )),
+                        None => person,
+                    }
+                },
                 approved_at: at.to_rfc3339(),
             },
         );

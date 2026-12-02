@@ -285,27 +285,16 @@ function Reviews({ reviews }: { reviews: BuildReview[] }) {
     <section className="snap-group">
       <h2 className="group-title">Reviews</h2>
       <ul className="build-reviews">
-        {reviews.map((r, i) => {
-          const person = r.user ? (r.user.login ? `@${r.user.login}` : r.user.name) : 'a project token'
-          const by = r.agent ?? r.client
-          return (
-            <li key={i}>
-              <strong>{actionLabel[r.action] ?? r.action}</strong>
-              <span className="muted">
-                {by ? (
-                  <>
-                    {by} (agent) via {person}
-                  </>
-                ) : (
-                  person
-                )}
-              </span>
-              <span className="muted" title={fullDate(r.created_at)}>
-                {timeAgo(r.created_at)}
-              </span>
-            </li>
-          )
-        })}
+        {reviews.map((r, i) => (
+          <li key={i}>
+            <strong>{actionLabel[r.action] ?? r.action}</strong>
+            <span className="muted">by {r.by}</span>
+            <span className="muted" title={fullDate(r.created_at)}>
+              {timeAgo(r.created_at)}
+            </span>
+            {r.note && <q className="review-note">{r.note}</q>}
+          </li>
+        ))}
       </ul>
     </section>
   )

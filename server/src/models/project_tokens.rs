@@ -41,7 +41,7 @@ impl Model {
     ///
     /// # Errors
     /// `EntityNotFound` for an unknown token.
-    pub async fn authenticate(db: &DatabaseConnection, token: &str) -> ModelResult<projects::Model> {
+    pub async fn authenticate(db: &DatabaseConnection, token: &str) -> ModelResult<(projects::Model, String)> {
         if !token.starts_with(PREFIX) {
             return Err(ModelError::EntityNotFound);
         }
@@ -51,10 +51,11 @@ impl Model {
             .await?
             .ok_or(ModelError::EntityNotFound)?;
         let project = projects::Model::find_by_id(db, row.project_id).await?;
+        let name = row.name.clone();
         let mut active = row.into_active_model();
         active.last_used_at = Set(Some(chrono::Utc::now().into()));
         active.update(db).await?;
-        Ok(project)
+        Ok((project, name))
     }
 
     /// # Errors

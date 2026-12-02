@@ -62,6 +62,8 @@ pub struct Suite {
     pub more_removed: usize,
     /// "This PR vs base", across all the PR's builds of the suite (`models::changeset`).
     pub pr_vs_base: Option<String>,
+    /// The latest review: who made it ("Claude Code for Ada") and their note.
+    pub review: Option<crate::models::reviews::Shown>,
 }
 
 fn status_line(s: &Suite) -> String {
@@ -69,6 +71,9 @@ fn status_line(s: &Suite) -> String {
         ("failed", _) => format!("failed: {}", s.error.as_deref().unwrap_or("see the build")),
         ("receiving" | "processing", _) => "comparing…".to_string(),
         (_, "pending") => "waiting for review".to_string(),
+        (_, "approved" | "rejected") if s.review.is_some() && s.stats.changes() > 0 => {
+            s.review.as_ref().map(crate::models::reviews::Shown::line).unwrap_or_default()
+        }
         (_, "approved" | "auto_approved") if s.stats.changes() > 0 => "approved".to_string(),
         (_, "rejected") => "rejected".to_string(),
         (_, "superseded") => "superseded by a newer build".to_string(),
@@ -110,6 +115,10 @@ pub fn render(suites: &[Suite], request: &str) -> String {
             counts(&s.stats),
             status_line(s)
         ));
+        if let Some(note) = s.review.as_ref().and_then(|r| r.note.as_deref()) {
+            out.push(String::new());
+            out.push(format!("> {}", note.replace('\n', " ")));
+        }
         if let Some(line) = &s.pr_vs_base {
             out.push(String::new());
             out.push(format!("This {request} vs base: {line}"));
@@ -224,6 +233,7 @@ async fn suites(ctx: &AppContext, project: &projects::Model, org: &str, pr_numbe
             more_removed: removed.len().saturating_sub(MAX_REMOVED),
             removed: removed.into_iter().take(MAX_REMOVED).collect(),
             pr_vs_base: pr_vs_base(&build.name),
+            review: crate::models::reviews::shown(db, build.id, 1).await?.into_iter().next(),
         });
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -351,5 +361,30 @@ mod tests {
             body.contains("\n\nThis PR vs base: 3 changed, 1 removed since #10, across 2 builds · 1 not approved yet")
         );
         assert!(body.contains("| `api.json` (changed) | text | text, see the build |"), "{body}");
+    }
+
+    /// An agent's approval says it was the agent, for its person, never the person alone (Nathan, 2 Dec 2026).
+    #[test]
+    fn says_who_approved_and_why() {
+        let suite = Suite {
+            project: "acme/web".into(),
+            name: "default".into(),
+            number: 12,
+            url: "https://app.visualci.com/acme/web/builds/12".into(),
+            state: "completed".into(),
+            review_state: "approved".into(),
+            stats: builds::Stats { changed: 2, total: 2, ..Default::default() },
+            review: Some(crate::models::reviews::Shown {
+                action: "approve".into(),
+                by: "Claude Code for Ada Lovelace".into(),
+                note: Some("The new header, as asked.".into()),
+                snapshots: 2,
+                created_at: String::new(),
+            }),
+            ..Default::default()
+        };
+        let body = render(&[suite], "PR");
+        assert!(body.contains("2 changed · approved by Claude Code for Ada Lovelace"), "{body}");
+        assert!(body.contains("\n\n> The new header, as asked."), "{body}");
     }
 }

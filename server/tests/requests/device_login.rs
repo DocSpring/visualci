@@ -59,7 +59,7 @@ async fn the_cli_gets_a_token_once_the_person_approves_its_code() {
         let got = poll(device.clone()).await;
         assert_eq!(got["status"], "approved", "{got}");
         let token = got["token"].as_str().unwrap();
-        let user = user_tokens::Model::authenticate(&ctx.db, token).await.unwrap();
+        let (user, _) = user_tokens::Model::authenticate(&ctx.db, token).await.unwrap();
         assert_eq!(user.email, email, "the token is the approver's");
         assert_eq!(poll(device).await["status"], "expired", "a device code gives one token");
 

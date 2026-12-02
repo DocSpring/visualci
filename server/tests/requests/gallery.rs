@@ -71,7 +71,7 @@ impl World<'_> {
     }
 
     async fn review(&self, build: builds::Model, action: &str) -> builds::Model {
-        build.review(self.db, None, &builds::Via::default(), action, None).await.unwrap()
+        build.review(self.db, None, &builds::Via::default(), action, None, None).await.unwrap()
     }
 
     async fn gallery_credits(&self) -> usize {

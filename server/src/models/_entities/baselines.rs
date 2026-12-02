@@ -24,6 +24,8 @@ pub struct Model {
     pub build_id: i64,
     pub snapshot_id: Option<i64>,
     pub approved_by: Option<i64>,
+    /// The review that approved it (none for automatic baselines).
+    pub review_id: Option<i64>,
     #[sea_orm(column_type = "Text")]
     pub approval: String,
     #[sea_orm(column_type = "Text")]

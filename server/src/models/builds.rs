@@ -69,14 +69,24 @@ const fn default_shards() -> i32 {
     1
 }
 
-/// What a review came through besides its user, for "approved by Claude Code (agent) via Ada": the OAuth app and the
-/// agent that sent it. Both empty for a review in the web app.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// How a review was made besides its user, for "Approved by Claude Code for Ada": where it came from (`web`, `oauth`,
+/// `personal_token` or `project_token`), the OAuth app, the agent that sent it and the token's name. A review in the web
+/// app is `Via::default()`: a person, nothing else.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Via {
+    pub source: &'static str,
     /// The OAuth app's name.
     pub client: Option<String>,
     /// The agent: an `X-Agent` header, or the MCP client's name and version.
     pub agent: Option<String>,
+    /// The personal or project token's name.
+    pub token: Option<String>,
+}
+
+impl Default for Via {
+    fn default() -> Self {
+        Self { source: "web", client: None, agent: None, token: None }
+    }
 }
 
 /// Why a build that was sent no snapshots failed.
@@ -683,7 +693,7 @@ impl Model {
             // Nothing to review (or the project's first build): its changes are the baselines now.
             let snapshots = snapshots::Model::for_build(db, build.id).await?;
             let changes: Vec<&snapshots::Model> = snapshots.iter().filter(|s| !s.is_config_item()).collect();
-            super::baselines::record(db, &build, &changes, None, "auto").await?;
+            super::baselines::record(db, &build, &changes, None, None, "auto").await?;
         }
         build.charge(db).await?;
         Ok(true)
@@ -866,6 +876,7 @@ impl Model {
         via: &Via,
         action: &str,
         snapshot_ids: Option<Vec<i64>>,
+        note: Option<&str>,
     ) -> ModelResult<Self> {
         if self.state != "completed" {
             return Err(ModelError::Message("only completed builds can be reviewed".into()));
@@ -908,29 +919,32 @@ impl Model {
             active.review = Set(Some(verdict.to_string()));
             active.update(db).await?;
         }
-        let mut skipped = 0;
-        if verdict == "approved" {
-            // Each approved snapshot is a baseline for this branch (and environment, for screenshots) from now on.
-            let fresh: Vec<&snapshots::Model> =
-                targets.iter().filter(|s| s.review.as_deref() != Some("approved")).copied().collect();
-            skipped = super::baselines::record(db, &self, &fresh, user_id, "review").await?;
-        } else {
-            // Rejecting what was approved withdraws the baselines that approval made.
-            let was_approved: Vec<&snapshots::Model> =
-                targets.iter().filter(|s| s.review.as_deref() == Some("approved")).copied().collect();
-            super::baselines::withdraw(db, &self, &was_approved).await?;
-        }
-        reviews::ActiveModel {
+        let review = reviews::ActiveModel {
             build_id: Set(self.id),
             user_id: Set(user_id),
             action: Set(action.to_string()),
             snapshot_ids: Set(targets.iter().map(|s| s.id).collect()),
             client_name: Set(via.client.clone()),
             agent: Set(via.agent.clone()),
+            source: Set(via.source.to_string()),
+            token_name: Set(via.token.clone()),
+            note: Set(note.map(str::trim).filter(|n| !n.is_empty()).map(|n| n.chars().take(2000).collect())),
             ..Default::default()
         }
         .insert(db)
         .await?;
+        let mut skipped = 0;
+        if verdict == "approved" {
+            // Each approved snapshot is a baseline for this branch (and environment, for screenshots) from now on.
+            let fresh: Vec<&snapshots::Model> =
+                targets.iter().filter(|s| s.review.as_deref() != Some("approved")).copied().collect();
+            skipped = super::baselines::record(db, &self, &fresh, user_id, Some(review.id), "review").await?;
+        } else {
+            // Rejecting what was approved withdraws the baselines that approval made.
+            let was_approved: Vec<&snapshots::Model> =
+                targets.iter().filter(|s| s.review.as_deref() == Some("approved")).copied().collect();
+            super::baselines::withdraw(db, &self, &was_approved).await?;
+        }
 
         let snapshots = snapshots::Model::for_build(db, self.id).await?;
         let changes: Vec<&snapshots::Model> = snapshots.iter().filter(|s| s.is_change()).collect();

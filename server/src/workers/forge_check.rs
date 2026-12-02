@@ -96,6 +96,17 @@ impl BackgroundWorker<CheckWorkerArgs> for CheckWorker {
             build.number,
             response.url
         );
+        // Who reviewed it: an agent for its person reads as the agent, never as the person's own review.
+        if let Some(r) = crate::models::reviews::shown(db, build.id, 1).await?.into_iter().next() {
+            let mut line = r.line();
+            if let Some(c) = line.get_mut(..1) {
+                c.make_ascii_uppercase();
+            }
+            summary.push_str(&format!("\n\n{line}."));
+            if let Some(note) = &r.note {
+                summary.push_str(&format!(" {note}"));
+            }
+        }
         // What changed, computed from the comparison.
         if let Some(line) = crate::summary::summary_line(db, &build).await? {
             summary = format!("{line}\n\n{summary}");

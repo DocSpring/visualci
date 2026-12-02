@@ -120,7 +120,10 @@ impl World<'_> {
             .filter(|s| names.is_empty() || names.contains(&s.name.as_str()))
             .map(|s| s.id)
             .collect();
-        build.review(self.db, None, &visualci_server::models::builds::Via::default(), action, Some(ids)).await.unwrap()
+        build
+            .review(self.db, None, &visualci_server::models::builds::Via::default(), action, Some(ids), None)
+            .await
+            .unwrap()
     }
 }
 

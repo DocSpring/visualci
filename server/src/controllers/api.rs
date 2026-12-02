@@ -55,7 +55,7 @@ impl axum::extract::FromRequestParts<AppContext> for ProjectAuth {
             .ok_or_else(|| Error::Unauthorized("missing project token".into()))?
             .trim();
         if token.starts_with(user_tokens::PREFIX) {
-            let user = user_tokens::Model::authenticate(&ctx.db, token)
+            let (user, _) = user_tokens::Model::authenticate(&ctx.db, token)
                 .await
                 .map_err(|e| token_error(e, "invalid personal access token"))?;
             let named = parts.headers.get(PROJECT_HEADER).and_then(|v| v.to_str().ok()).ok_or_else(|| {
@@ -77,7 +77,7 @@ impl axum::extract::FromRequestParts<AppContext> for ProjectAuth {
                 None => Err(Error::NotFound),
             };
         }
-        let project = project_tokens::Model::authenticate(&ctx.db, token)
+        let (project, _) = project_tokens::Model::authenticate(&ctx.db, token)
             .await
             .map_err(|e| token_error(e, "invalid project token"))?;
         Ok(Self(project))
@@ -449,11 +449,11 @@ async fn support_feedback(
         .map(str::trim)
         .unwrap_or_default();
     let (user_id, project_id, account) = if token.starts_with(user_tokens::PREFIX) {
-        let user =
+        let (user, _) =
             user_tokens::Model::authenticate(&ctx.db, token).await.map_err(|e| token_error(e, "invalid token"))?;
         (Some(user.id), None, format!("user:{}", user.id))
     } else {
-        let project = project_tokens::Model::authenticate(&ctx.db, token)
+        let (project, _) = project_tokens::Model::authenticate(&ctx.db, token)
             .await
             .map_err(|e| token_error(e, "a personal access token or a project token is required"))?;
         (None, Some(project.id), format!("project:{}", project.id))
