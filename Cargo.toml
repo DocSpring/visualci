@@ -32,3 +32,4 @@ sha2 = "0.10"
 similar = "2"
 thiserror = "2"
 visualci-core = { path = "crates/visualci-core" }
+snapshot-diff = { path = "crates/snapshot-diff", version = "0.1.0" }

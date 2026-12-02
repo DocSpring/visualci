@@ -11,10 +11,10 @@ globset.workspace = true
 hex.workspace = true
 image.workspace = true
 lopdf.workspace = true
-regex.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 similar.workspace = true
+snapshot-diff = { workspace = true, features = ["schemars"] }
 thiserror.workspace = true

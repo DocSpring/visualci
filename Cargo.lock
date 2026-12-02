@@ -4261,6 +4261,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "snapshot-diff"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "schemars",
+ "serde",
+ "serde_json",
+ "similar",
+]
+
+[[package]]
 name = "socket2"
 version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5218,12 +5229,12 @@ dependencies = [
  "hex",
  "image",
  "lopdf",
- "regex",
  "schemars",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "similar",
+ "snapshot-diff",
  "thiserror 2.0.21",
 ]
 

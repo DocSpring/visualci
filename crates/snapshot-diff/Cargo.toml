@@ -1,0 +1,25 @@
+[package]
+name = "snapshot-diff"
+description = "Normalized diffs for text, JSON and HTML snapshots: canonical forms, ignore rules for volatile values, JSON changes by path, and unified diffs"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/snapshot-diff"
+readme = "README.md"
+keywords = ["snapshot", "testing", "diff", "json", "html"]
+categories = ["development-tools::testing", "text-processing"]
+
+[features]
+# `IgnoreRules` derives schemars' JsonSchema, for configuration files that embed it.
+schemars = ["dep:schemars"]
+
+[dependencies]
+regex.workspace = true
+schemars = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+similar.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
