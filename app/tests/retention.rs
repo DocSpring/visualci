@@ -79,6 +79,7 @@ async fn age(build: &Build) -> laravel::Result<()> {
     )
     .update()
     .await?;
+    db::query!("UPDATE snapshots SET updated_at = now() - interval '200 days' WHERE build_id = {id}").update().await?;
     db::query!("DELETE FROM baselines WHERE project_id = {project_id}").delete().await?;
     Ok(())
 }
@@ -188,5 +189,24 @@ async fn the_nightly_check_finds_groups_that_resolve_to_no_rows(app: Application
     // Retention's command: a dry run counts, and fewer than 30 days is refused.
     app.command("retention:prune --dry-run").await.assert_successful().assert_output_contains("would delete");
     app.command("retention:prune --days 7").await.assert_failed();
+    Ok(())
+}
+
+/// A build registering snapshots while a prune runs isn't in the prune's keep sets: what a snapshot touched in the last
+/// day names stays, its file and its render alike.
+#[laravel::test]
+async fn retention_keeps_what_a_snapshot_registered_now_names(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let old = build(&app, &token, "old", [10, 20, 30]).await;
+    age(&old).await?;
+    // The same file, just registered again by a build the keep sets don't know about yet (here: the old build's own
+    // row, touched now).
+    let id = old.id;
+    db::query!("UPDATE snapshots SET updated_at = now() WHERE build_id = {id}").update().await?;
+    retention::prune(None, retention::RETENTION_DAYS, false).await?;
+    let snapshot = Snapshot::query().filter(Snapshot::build_id.eq(id)).first().await?.expect("the snapshot");
+    assert!(snapshot.source_blob.is_some(), "its file is still named");
+    assert!(blob_of(&old).await.is_some(), "and still there");
     Ok(())
 }
