@@ -27,7 +27,18 @@ Set these environment variables:
 | `APP_KEY` | The server's secret key, for encryption and signing. |
 | `RENDERER_TOKEN` | A secret the renderers send with every request. |
 | `RENDERER_VERSION` | The renderer image's version (`docker/renderer.version`). It's part of every render cache key. |
-| `VISUALCI_SITE_URL`, `VISUALCI_APP_URL`, `VISUALCI_API_URL`, `VISUALCI_MCP_URL` | The addresses of the site, the web app, the API and the MCP server, such as `https://app.visualci.example.com`. Set all four, each on its own host, or none: without all four, every host serves every path. |
+| `APP_URL` | The server's address, such as `https://visualci.example.com`. |
+
+### One host or four
+
+The simple setup is one host: set `APP_URL` and none of the four host URLs below, and that address serves the web app, the API and the MCP server.
+
+visualci.com runs on four hosts instead: the site, the web app, the API and the MCP server each have their own. For that, set all four, each with `https://` and a different host name. In production the server won't start with only some of them set.
+
+| Variable | What it is |
+| --- | --- |
+| `VISUALCI_SITE_URL`, `VISUALCI_APP_URL`, `VISUALCI_API_URL`, `VISUALCI_MCP_URL` | The addresses of the site, the web app, the API and the MCP server. |
+| `OAUTH_ISSUER`, `OAUTH_AUTHORIZATION_ENDPOINT` | Sign-in for MCP clients: `OAUTH_ISSUER` is `VISUALCI_MCP_URL`, and the authorization endpoint is `<VISUALCI_APP_URL>/oauth/authorize`. In production the server won't start when they don't match. |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Sign-in with GitHub. |
 | `GITHUB_APP_ID` | Optional: a GitHub App of your own, for checks on pull requests. |
 
