@@ -171,3 +171,41 @@ async fn gitlab_sign_in_reads_a_confirmed_address_and_the_projects(app: Applicat
     assert_eq!(login.as_deref(), Some("grace"));
     Ok(())
 }
+
+#[laravel::test]
+async fn an_unconfirmed_gitlab_address_matches_no_account(app: Application) -> laravel::Result<()> {
+    let _gitlab = client::fake().with("gitlab.com/api/v4/projects*", json!([]));
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let _social = social::fake().with(
+        "gitlab",
+        social::User::fake("gl-8").name("Not Ada").raw(json!({ "username": "notada", "email": "ada@example.com" })),
+    );
+    app.get("/auth/gitlab/callback").await.assert_redirect_to("/");
+    let ada_id = ada.id;
+    let linked: Option<i64> = db::query!("SELECT count(*) FROM identities WHERE user_id = {ada_id}").scalar().await?;
+    assert_eq!(linked, Some(0), "an address GitLab hasn't confirmed never signs in as its owner");
+    Ok(())
+}
+
+fn self_managed() -> Application {
+    app::testing::configure().with_env("VISUALCI_GITLAB_URL", "https://gitlab.example.com").create()
+}
+
+#[laravel::test(app = self_managed)]
+async fn a_self_managed_gitlabs_addresses_match_no_account(app: Application) -> laravel::Result<()> {
+    let _gitlab = client::fake().with("gitlab.example.com/api/v4/projects*", json!([]));
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let _social = social::fake().with(
+        "gitlab",
+        social::User::fake("gl-9").name("Not Ada").raw(json!({
+            "username": "notada", "email": "ada@example.com", "confirmed_at": "2020-01-01T00:00:00Z",
+        })),
+    );
+    app.get("/auth/gitlab/callback").await.assert_redirect_to("/");
+    let ada_id = ada.id;
+    let linked: Option<i64> = db::query!("SELECT count(*) FROM identities WHERE user_id = {ada_id}").scalar().await?;
+    assert_eq!(linked, Some(0), "its admins can set any address");
+    let site: Option<String> = db::query!("SELECT site FROM identities WHERE forge_user_id = 'gl-9'").scalar().await?;
+    assert_eq!(site.as_deref(), Some("https://gitlab.example.com"));
+    Ok(())
+}

@@ -99,11 +99,19 @@ pub async fn sign_in(base: &str, profile: &social::User) -> laravel::Result<Sign
             name: profile.name.clone(),
             avatar_url: profile.avatar.clone(),
             verified_emails,
-            // gitlab.com and the server's own GitLab are trusted: their accounts' addresses count
-            site: String::new(),
+            site: site_of(base),
         },
         repositories,
     })
+}
+
+/// An identity's `site`: empty for gitlab.com, whose confirmed addresses are trusted to match an account by email,
+/// and the base URL for any other instance, whose addresses its own admins can set, so they never match an account
+/// (`Identity::trusted_emails`).
+#[must_use]
+pub fn site_of(base: &str) -> String {
+    let base = base.trim().trim_end_matches('/').to_ascii_lowercase();
+    if base == "https://gitlab.com" { String::new() } else { base }
 }
 
 /// Every item of a paged API list, 100 a page, up to 50 pages.
