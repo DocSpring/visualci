@@ -86,7 +86,7 @@ async fn subscriptions_move_the_plan_and_older_events_change_nothing(app: Applic
     )
     .await
     .assert_ok()
-    .assert_json_path("ignored", "another subscription, or an older event");
+    .assert_json_path("ignored", "an older event");
     assert_eq!(plan().await?.as_deref(), Some("free"));
     Ok(())
 }
@@ -148,5 +148,60 @@ async fn only_admins_check_out_and_get_a_stripe_url(app: Application) -> laravel
         .await?
         .flatten();
     assert_eq!(customer.as_deref(), Some("cs_1"), "the Stripe customer is kept on the organization");
+    Ok(())
+}
+
+#[test]
+fn production_never_runs_on_a_test_key() {
+    let stripe = |key: &str| app::billing::Stripe { secret_key: Some(key.into()), webhook_secret: None };
+    assert!(app::billing::check(&stripe("sk_test_x"), true).is_err());
+    assert!(app::billing::check(&stripe("rk_test_x"), true).is_err());
+    assert!(app::billing::check(&stripe("rk_live_x"), true).is_ok());
+    assert!(app::billing::check(&stripe("sk_test_x"), false).is_ok());
+}
+
+fn stripe_test_key() -> Application {
+    app::testing::configure()
+        .with_envs([("STRIPE_WEBHOOK_SECRET", SECRET), ("STRIPE_SECRET_KEY", "sk_test_x")])
+        .create()
+}
+
+#[laravel::test(app = stripe_test_key)]
+async fn an_event_from_the_other_mode_is_refused(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let event = |livemode: bool| {
+        json!({
+            "type": "customer.subscription.deleted", "created": 1_800_000_000, "livemode": livemode,
+            "data": { "object": { "id": "sub_1", "metadata": { "organization_id": org.to_string() } } },
+        })
+    };
+    post(&app, event(true)).await.assert_status(400);
+    post(&app, event(false)).await.assert_ok();
+    Ok(())
+}
+
+#[laravel::test(app = stripe)]
+async fn a_paid_invoice_keeps_the_two_subscriptions_notice(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let notice = "This organization has two Team subscriptions. Cancel one in Manage billing.";
+    db::query!("UPDATE organizations SET billing_problem = {notice} WHERE id = {org}").update().await?;
+    let paid = json!({
+        "type": "invoice.paid", "created": 1_800_000_000,
+        "data": { "object": { "id": "in_1", "metadata": { "organization_id": org.to_string() } } },
+    });
+    post(&app, paid.clone()).await.assert_ok();
+    let problem: Option<String> = db::query!("SELECT billing_problem FROM organizations WHERE id = {org}")
+        .scalar::<Option<String>>()
+        .await?
+        .flatten();
+    assert_eq!(problem.as_deref(), Some(notice));
+    let failed = "Payment for INV-1 failed.";
+    db::query!("UPDATE organizations SET billing_problem = {failed} WHERE id = {org}").update().await?;
+    post(&app, paid).await.assert_ok();
+    let problem: Option<String> = db::query!("SELECT billing_problem FROM organizations WHERE id = {org}")
+        .scalar::<Option<String>>()
+        .await?
+        .flatten();
+    assert_eq!(problem, None);
     Ok(())
 }

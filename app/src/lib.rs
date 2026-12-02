@@ -40,6 +40,9 @@ pub fn configure() -> ApplicationBuilder {
                 config.app.env.is_production(),
             )?;
             http::hosts::check(config.section::<http::hosts::HostUrls>(), config.app.env.is_production())?;
+        .booted(async |app| {
+            let config = app.config();
+            billing::check(config.section::<billing::Stripe>(), config.app.env.is_production())?;
             Ok(())
         })
         .with_middleware(|middleware, _| {

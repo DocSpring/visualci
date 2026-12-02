@@ -33,6 +33,12 @@ pub async fn handle(
         return Err(laravel::abort_with(401, "bad signature"));
     }
     let event: Value = serde_json::from_slice(&body).map_err(|e| laravel::abort_with(400, e.to_string()))?;
+    // A test-mode event never changes a live account's plans or credits, nor a live event a test one's.
+    if let Some(live) = stripe.live()
+        && event["livemode"].as_bool() != Some(live)
+    {
+        return Err(laravel::abort_with(400, "the event's livemode doesn't match the Stripe key"));
+    }
     let object = &event["data"]["object"];
     let text = |v: &Value| v.as_str().map(str::to_string);
     let kind = event["type"].as_str().unwrap_or_default();
@@ -46,16 +52,12 @@ pub async fn handle(
             match which_subscription(org_id, subscription.as_deref()).await? {
                 // A second checkout finished while the first is active (two tabs): keep the first, and say so
                 Which::Other => {
-                    record_payment_problem(
-                        org_id,
-                        "This organization has two Team subscriptions. Cancel one in Manage billing.",
-                    )
-                    .await?;
+                    record_payment_problem(org_id, TWO_SUBSCRIPTIONS).await?;
                 }
-                Which::Current if fresh_subscription_event(org_id, created).await? => {
-                    set_plan(org_id, TEAM.id, text(&object["customer"]), subscription).await?;
+                Which::Current => {
+                    let change = Change::Plan { plan: TEAM.id, customer: text(&object["customer"]), subscription };
+                    subscription_event(org_id, created, change).await?;
                 }
-                Which::Current => {}
             }
         }
         "checkout.session.completed" if object["mode"] == "payment" && object["metadata"]["kind"] == "credit_pack" => {
@@ -70,32 +72,43 @@ pub async fn handle(
             add_purchased_credits(org_id, packs * CREDIT_PACK.credits, &reference).await?;
         }
         "customer.subscription.updated" | "customer.subscription.deleted"
-            if matches!(which_subscription(org_id, object["id"].as_str()).await?, Which::Other)
-                || !fresh_subscription_event(org_id, created).await? =>
+            if matches!(which_subscription(org_id, object["id"].as_str()).await?, Which::Other) =>
         {
-            return Ok(Json(json!({ "ignored": "another subscription, or an older event" })));
+            return Ok(Json(json!({ "ignored": "another subscription" })));
         }
-        "customer.subscription.updated" => match object["status"].as_str().unwrap_or_default() {
-            "active" | "trialing" => set_plan(org_id, TEAM.id, text(&object["customer"]), text(&object["id"])).await?,
-            "past_due" | "unpaid" => {
-                record_payment_problem(
-                    org_id,
-                    "The Team subscription's last payment failed. Update the card in Manage billing.",
-                )
-                .await?;
+        "customer.subscription.updated" => {
+            let change = match object["status"].as_str().unwrap_or_default() {
+                "active" | "trialing" => Change::Plan {
+                    plan: TEAM.id,
+                    customer: text(&object["customer"]),
+                    subscription: text(&object["id"]),
+                },
+                "past_due" | "unpaid" => Change::Problem(PAYMENT_FAILED),
+                _ => Change::Nothing,
+            };
+            if !subscription_event(org_id, created, change).await? {
+                return Ok(Json(json!({ "ignored": "an older event" })));
             }
-            _ => {}
-        },
-        "customer.subscription.deleted" => set_plan(org_id, FREE.id, None, None).await?,
+        }
+        "customer.subscription.deleted" => {
+            let change = Change::Plan { plan: FREE.id, customer: None, subscription: None };
+            if !subscription_event(org_id, created, change).await? {
+                return Ok(Json(json!({ "ignored": "an older event" })));
+            }
+        }
         "invoice.paid" => {
             if object["metadata"]["kind"] == "auto_reload"
                 && let Some(invoice) = object["id"].as_str()
             {
                 add_purchased_credits(org_id, CREDIT_PACK.credits, &format!("auto-reload: {invoice}")).await?;
             }
-            db::query!("UPDATE organizations SET billing_problem = NULL, updated_at = now() WHERE id = {org_id}")
-                .update()
-                .await?;
+            // A paid invoice settles a payment problem, not a second subscription.
+            db::query!(
+                "UPDATE organizations SET billing_problem = NULL, updated_at = now() \
+                 WHERE id = {org_id} AND billing_problem IS DISTINCT FROM {TWO_SUBSCRIPTIONS}"
+            )
+            .update()
+            .await?;
         }
         "invoice.payment_failed" => {
             let number = object["number"].as_str().unwrap_or("an invoice");
@@ -122,16 +135,89 @@ async fn org_for(object: &Value) -> laravel::Result<Option<i64>> {
     db::query!("SELECT id FROM organizations WHERE stripe_customer_id = {customer}").scalar().await
 }
 
-/// Whether a subscription event created at `created` (Unix seconds) is newer than the last one applied, recording it
-/// if so: an older one would undo a newer state (a late "active" after a cancellation).
-async fn fresh_subscription_event(org_id: i64, created: i64) -> laravel::Result<bool> {
-    let row: Option<i64> = db::query!(
-        "UPDATE organizations SET stripe_event_at = to_timestamp({created}) \
-         WHERE id = {org_id} AND (stripe_event_at IS NULL OR stripe_event_at <= to_timestamp({created})) RETURNING id"
-    )
-    .scalar()
+const TWO_SUBSCRIPTIONS: &str = "This organization has two Team subscriptions. Cancel one in Manage billing.";
+const PAYMENT_FAILED: &str = "The Team subscription's last payment failed. Update the card in Manage billing.";
+
+/// What a subscription event does.
+enum Change {
+    /// Move to a plan, with the Stripe customer and subscription.
+    Plan {
+        plan: &'static str,
+        customer: Option<String>,
+        subscription: Option<String>,
+    },
+    /// Show a billing problem and pause automatic reloads.
+    Problem(&'static str),
+    Nothing,
+}
+
+/// Apply a subscription event created at `created` (Unix seconds) when it's newer than the last one applied: an older
+/// one would undo a newer state (a late "active" after a cancellation). The check and the change happen in one
+/// transaction with the organization's row locked, so two deliveries handled at once can't interleave. `false` when
+/// it was older. A plan change emails the billing contact afterwards.
+async fn subscription_event(org_id: i64, created: i64, change: Change) -> laravel::Result<bool> {
+    let changed = db::transaction(async |tx| {
+        let Some(row) = db::query!(
+            tx,
+            "SELECT plan, (stripe_event_at IS NULL OR stripe_event_at <= to_timestamp({created})) AS fresh \
+             FROM organizations WHERE id = {org_id} FOR UPDATE"
+        )
+        .select_one()
+        .await?
+        else {
+            return Ok(None);
+        };
+        if !row.try_get::<bool>("fresh")? {
+            return Ok(None);
+        }
+        let before: String = row.try_get("plan")?;
+        db::query!(tx, "UPDATE organizations SET stripe_event_at = to_timestamp({created}) WHERE id = {org_id}")
+            .update()
+            .await?;
+        match &change {
+            Change::Plan { plan, customer, subscription } => {
+                let plan: &str = plan;
+                db::query!(
+                    tx,
+                    "UPDATE organizations SET plan = {plan}, \
+                       stripe_customer_id = COALESCE({customer}, stripe_customer_id), \
+                       stripe_subscription_id = {subscription}, updated_at = now() WHERE id = {org_id}"
+                )
+                .update()
+                .await?;
+            }
+            Change::Problem(message) => {
+                let message: &str = message;
+                db::query!(
+                    tx,
+                    "UPDATE organizations SET billing_problem = {message}, reloads_paused_at = now(), \
+                       updated_at = now() WHERE id = {org_id}"
+                )
+                .update()
+                .await?;
+            }
+            Change::Nothing => {}
+        }
+        Ok(Some(before))
+    })
     .await?;
-    Ok(row.is_some())
+    let Some(before) = changed else { return Ok(false) };
+    match change {
+        Change::Plan { plan, .. } => {
+            tracing::info!(org_id, plan, "plan changed");
+            if before != plan {
+                let kind = Kind::PlanChanged {
+                    from: plan_by_id(&before).name.to_string(),
+                    to: plan_by_id(plan).name.to_string(),
+                };
+                notify::queue(&kind, To::Billing(org_id), None, &format!("plan_changed:{org_id}:{plan}:{created}"))
+                    .await?;
+            }
+        }
+        Change::Problem(message) => tracing::warn!(org_id, message, "billing problem"),
+        Change::Nothing => {}
+    }
+    Ok(true)
 }
 
 /// What an event about subscription `id` may do: `Current` when it's the organization's subscription (or it has
@@ -164,33 +250,6 @@ pub async fn record_payment_problem(org_id: i64, message: &str) -> laravel::Resu
     .update()
     .await?;
     tracing::warn!(org_id, message, "billing problem");
-    Ok(())
-}
-
-/// Move the organization to a plan, with its Stripe customer and subscription; a change emails the billing contact.
-async fn set_plan(
-    org_id: i64,
-    plan: &str,
-    customer: Option<String>,
-    subscription: Option<String>,
-) -> laravel::Result<()> {
-    let Some(before) = db::query!("SELECT plan FROM organizations WHERE id = {org_id}").scalar::<String>().await?
-    else {
-        return Ok(());
-    };
-    db::query!(
-        "UPDATE organizations SET plan = {plan}, stripe_customer_id = COALESCE({customer}, stripe_customer_id), \
-         stripe_subscription_id = {subscription}, updated_at = now() WHERE id = {org_id}"
-    )
-    .update()
-    .await?;
-    tracing::info!(org_id, plan, "plan changed");
-    if before != plan {
-        let kind =
-            Kind::PlanChanged { from: plan_by_id(&before).name.to_string(), to: plan_by_id(plan).name.to_string() };
-        let key = format!("plan_changed:{org_id}:{plan}:{}", laravel::now().timestamp().as_second());
-        notify::queue(&kind, To::Billing(org_id), None, &key).await?;
-    }
     Ok(())
 }
 
