@@ -104,11 +104,10 @@ Each line stands alone, for forms with a features list.
 
 - **Free:** 25,000 credits a month.
 - **Team:** $29 a month for 1,000,000 credits. More credits cost $15 for 500,000.
-- **Open source:** 1,000,000 credits a month for public open source projects, on any plan (a public GitHub or GitLab repository
-  with an OSI-approved licence, and a public project on VisualCI). Nobody applies.
 - **Open source:** 1,000,000 credits a month for public open source projects, on any plan. Automatic: VisualCI checks
-  with GitHub that the repository is public with an OSI-approved licence. Their builds are public. Use this line in open
-  source directories (awesome lists, OpenAlternative): "Free for open source: 1,000,000 credits a month for public open source projects, on any plan."
+  with GitHub or GitLab that the repository is public with an OSI-approved licence, and the project must be public on
+  VisualCI, so its builds are public. Nobody applies. Use this line in open source directories (awesome lists,
+  OpenAlternative): "Free for open source: 1,000,000 credits a month for public open source projects, on any plan."
 - Credits: 1 per snapshot checked, 5 per text diff, 10 per image diff, 20 per PDF page drawn. Work VisualCI has done
   before costs nothing.
 
