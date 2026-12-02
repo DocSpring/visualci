@@ -70,7 +70,6 @@ pub fn configure() -> ApplicationBuilder {
                     // MCP clients: a person's OAuth token (the guard joins with the OAuth server, #57) or a personal
                     // or project token.
                     route.any("/mcp", mcp::handle);
-                    route.post("/webhooks/github", forge::webhooks::github);
                     // GitHub sends deliveries of up to 25 MB
                     route
                         .post("/webhooks/github", forge::webhooks::github)
