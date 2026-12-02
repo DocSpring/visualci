@@ -21,11 +21,13 @@ pub struct User {
     pub updated_at: Timestamp,
 }
 
+/// People are known outside the database by their pid (a UUID), never by their row ID: the session holds it, and so
+/// does every OAuth token an MCP client gets (its subject), as today's server does.
 impl Authenticatable for User {
-    type Id = i64;
+    type Id = Uuid;
 
-    fn auth_id(&self) -> i64 {
-        self.id
+    fn auth_id(&self) -> Uuid {
+        self.pid
     }
 
     fn auth_password(&self) -> Option<&PasswordHash> {
@@ -37,7 +39,7 @@ impl Authenticatable for User {
     }
 }
 
-/// The session guard's users: found by ID. There's no password login, so nothing is ever found by a login name, and
+/// The session guard's users: found by pid. There's no password login, so nothing is ever found by a login name, and
 /// passwords and "remember me" tokens are never stored.
 #[laravel::container::singleton]
 pub struct Users;
@@ -45,8 +47,8 @@ pub struct Users;
 impl laravel::auth::UserProvider for Users {
     type User = User;
 
-    async fn find(&self, id: &i64) -> laravel::Result<Option<User>> {
-        User::find(*id).await
+    async fn find(&self, pid: &Uuid) -> laravel::Result<Option<User>> {
+        User::first_where(User::pid.eq(*pid)).await
     }
 
     async fn find_for_login(&self, _login: &str) -> laravel::Result<Option<User>> {

@@ -2822,9 +2822,9 @@ dependencies = [
 
 [[package]]
 name = "oauth-provider-laravel"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef48df94542f862f18f6cb65afc7e208d6f7b198e7488a45a606934bbf69b27a"
+checksum = "dd8b9a71814d8f022adafed725f98a7f766e81ee555137d350b5254a9a68e353"
 dependencies = [
  "async-trait",
  "axum",
@@ -4538,6 +4538,7 @@ dependencies = [
  "hex",
  "image",
  "laravel-rust",
+ "oauth-provider",
  "oauth-provider-laravel",
  "regex",
  "reqwest 0.12.28",

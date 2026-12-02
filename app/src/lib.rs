@@ -18,6 +18,9 @@ use laravel::foundation::ApplicationBuilder;
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(laravel::db::migrations!("database/migrations"))
+        .with_providers(|providers| {
+            providers.add(auth::oauth::provider());
+        })
         .with_auth(|auth, _| {
             auth.session::<models::Users>();
         })
@@ -25,6 +28,15 @@ pub fn configure() -> ApplicationBuilder {
             app.social().extend("gitlab", |config| forge::gitlab::Driver {
                 url: config.section::<forge::gitlab::GitlabConfig>().url.clone(),
             });
+        })
+        .booted(async |app| {
+            let config = app.config();
+            auth::oauth::check(
+                config.section::<oauth_provider_laravel::OAuthConfig>(),
+                config.section::<http::hosts::HostUrls>(),
+                config.app.env.is_production(),
+            )?;
+            Ok(())
         })
         .with_middleware(|middleware, _| {
             middleware.prepend(http::hosts::route_by_host);
