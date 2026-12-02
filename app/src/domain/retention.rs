@@ -370,11 +370,14 @@ async fn delete_marked(store: Option<&BlobStore>, sha256: &str) -> laravel::Resu
         if locked.is_none() {
             return Ok(Deleted::KeptForNow);
         }
-        // Named since it was marked (a snapshot or diff committed after a registration that found it uploaded): it stays.
+        // Named since it was marked (a snapshot or diff committed after a registration that found it uploaded, or a page
+        // image of a render reused since): it stays.
         let named: Option<i64> = db::query!(
             "SELECT 1::BIGINT WHERE EXISTS (SELECT 1 FROM snapshots WHERE source_blob = {sha256}) \
                OR EXISTS (SELECT 1 FROM renders WHERE source_blob = {sha256}) \
-               OR EXISTS (SELECT 1 FROM diffs WHERE overlay_blob = {sha256})"
+               OR EXISTS (SELECT 1 FROM diffs WHERE overlay_blob = {sha256}) \
+               OR EXISTS (SELECT 1 FROM renders r, jsonb_array_elements(r.pages) pg \
+                 WHERE r.used_at >= now() - interval '24 hours' AND pg->>'image' = {sha256})"
         )
         .scalar()
         .await?;
