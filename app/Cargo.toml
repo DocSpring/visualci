@@ -39,6 +39,10 @@ rusty-s3 = "0.12"
 globset = "0.4"
 schemars = "1"
 tracing = "0.1"
+include_dir = "0.7"
+rmcp = { version = "3.12", features = ["server", "transport-streamable-http-server", "macros"] }
+base64 = "0.22"
+tower = { version = "0.5", features = ["util"] }
 # VisualCI's own crates, shared with the CLI.
 visualci-core = { path = "../crates/visualci-core" }
 snapshot-diff = { path = "../crates/snapshot-diff" }
