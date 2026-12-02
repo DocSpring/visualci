@@ -1433,7 +1433,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved on another branch (a hint: it approves nothing). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied).",
+        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved on another branch (a hint: it approves nothing). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content flipped back and forth over the branch's recent builds: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic.",
         annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_build(
@@ -1474,6 +1474,7 @@ impl VisualCi {
                 *groups.entry((s.state.clone(), prefix)).or_default() += 1;
             }
         }
+        let flaky = snapshots::Model::flaky_in(&self.ctx.db, &build).await.map_err(internal)?;
         let mut items = Vec::new();
         for s in listed.into_iter().skip(offset).take(limit) {
             let attention = s.is_change() || s.state == "failed";
@@ -1501,6 +1502,10 @@ impl VisualCi {
                 "changed_pages": pages.map(|p| p.iter().filter(|p| p.state == "changed").count()),
                 "moved_lines": detail.as_ref().map_or(0, |d| d.moved.len()),
             });
+            if s.is_change() && flaky.contains(&(s.name.clone(), s.platform.clone())) {
+                // Its content flipped back and forth over the branch's recent builds: a hint, not a verdict.
+                item["flaky"] = json!(true);
+            }
             if let Some(format) = s.text_format() {
                 item["format"] = json!(format.as_str());
                 if let Some(text) = detail.as_ref().and_then(|d| d.text.as_ref()) {

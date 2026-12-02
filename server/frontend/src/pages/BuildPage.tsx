@@ -484,6 +484,11 @@ function SnapshotItem({
         </span>
       </Link>
       <span className="snap-side">
+        {s.flaky && (
+          <Pill tone="neutral" title="Its content flipped back and forth over this branch's recent builds. It may differ from run to run (the time, an animation, a late font) rather than have really changed: check before approving.">
+            flaky?
+          </Pill>
+        )}
         <StatePill state={s.state} />
         <ReviewPill review={s.review} />
         {reviewable(build, s) && (
