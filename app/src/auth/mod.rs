@@ -259,6 +259,7 @@ pub async fn whoami(principal: Principal) -> laravel::Result<axum::Json<serde_js
 /// The sign-in routes, on the `web` group (they need the session).
 pub fn routes(route: &mut laravel::prelude::Router) {
     route.get("/login", sign_in::login_page);
+    crate::billing::routes::routes(route);
     route.get("/auth/{forge}", sign_in::start);
     route.post("/auth/{forge}/link", sign_in::link);
     route.get("/auth/{forge}/callback", sign_in::callback);
