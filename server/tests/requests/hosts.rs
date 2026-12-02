@@ -96,3 +96,22 @@ async fn the_app_serves_its_page_at_home_for_a_session() {
     })
     .await;
 }
+
+/// Every response carries the security headers: `nosniff`, no framing, a referrer policy and a Content-Security-Policy
+/// that runs only VisualCI's own scripts, on any host and any status; and nothing says what the server runs on.
+#[tokio::test]
+#[serial]
+async fn every_response_has_the_security_headers() {
+    request::<App, _, _>(|request, _ctx| async move {
+        for (host, path) in [(APP, "/api/ui/me"), (API, "/status"), (SITE, "/account"), (MCP, "/nope")] {
+            let r = request.get(path).add_header("host", host).await;
+            assert_eq!(r.header("x-content-type-options"), "nosniff", "{host}{path}");
+            assert_eq!(r.header("x-frame-options"), "DENY", "{host}{path}");
+            assert_eq!(r.header("referrer-policy"), "strict-origin-when-cross-origin", "{host}{path}");
+            let csp = r.header("content-security-policy").to_str().unwrap().to_string();
+            assert!(csp.contains("script-src 'self'") && csp.contains("frame-ancestors 'none'"), "{host}{path}: {csp}");
+            assert!(r.maybe_header("x-powered-by").is_none(), "{host}{path}");
+        }
+    })
+    .await;
+}

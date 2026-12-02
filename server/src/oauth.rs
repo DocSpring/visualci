@@ -218,12 +218,10 @@ impl AuthorizeApp for Pages {
     }
 
     async fn consent_page(&self, _parts: &mut Parts, _page: ConsentPage) -> Response {
-        let mut res = app_shell();
-        // No `form-action`: Chrome applies it to every redirect after the form posts, and a client's callback may
-        // redirect again (Executor's loopback relay sends the code on to its server), which it would block. The CSRF
-        // token and the Origin check guard the form.
-        res.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("frame-ancestors 'none'"));
-        res
+        // The app-wide policy (`security_headers`) applies, with no `form-action`: Chrome applies it to every redirect
+        // after the form posts, and a client's callback may redirect again (Executor's loopback relay sends the code on
+        // to its server), which it would block. The CSRF token and the Origin check guard the form.
+        app_shell()
     }
 
     async fn error_page(&self, _parts: &mut Parts, status: StatusCode, _message: &str) -> Response {

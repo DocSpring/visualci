@@ -74,13 +74,17 @@ impl Hooks for App {
             // `route_layer`: the token check guards `/mcp` only, not the router's fallback, so other paths aren't
             // answered with the MCP server's 401.
             .route_layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::mcp::auth));
-        let hosts = Settings::from_context(ctx)?.hosts.as_ref().and_then(crate::hosts::Hosts::new);
+        let settings = Settings::from_context(ctx)?;
+        let hosts = settings.hosts.as_ref().and_then(crate::hosts::Hosts::new);
+        crate::security_headers::init(settings.storage.public_endpoint.as_deref());
         Ok(router
             .merge(admin)
             .merge(mcp)
             .merge(crate::oauth::routes(ctx)?)
             .layer(axum::middleware::from_fn(missing_files_are_not_found))
-            .layer(axum::middleware::from_fn_with_state(hosts, crate::hosts::route_by_host)))
+            .layer(axum::middleware::from_fn_with_state(hosts, crate::hosts::route_by_host))
+            // Outermost, so every response gets them, static files and other hosts' 404s included.
+            .layer(axum::middleware::from_fn(crate::security_headers::add)))
     }
 
     async fn initializers(_ctx: &AppContext) -> Result<Vec<Box<dyn Initializer>>> {

@@ -109,8 +109,11 @@ async fn someone_new_signs_up_and_connects_a_client_in_one_flow() {
         let shell = request.get(&format!("/oauth/authorize?{query}")).add_header("cookie", jar.clone()).await;
         assert_eq!(shell.status_code(), 200, "{}", shell.text());
         assert_eq!(shell.headers()["referrer-policy"], "same-origin");
-        // No form-action: a client's callback may redirect again, and Chrome would block that hop.
-        assert_eq!(shell.headers()["content-security-policy"], "frame-ancestors 'none'");
+        // The app's policy, with no form-action: a client's callback may redirect again, and Chrome would block that
+        // hop.
+        let csp = shell.headers()["content-security-policy"].to_str().unwrap().to_string();
+        assert!(csp.contains("frame-ancestors 'none'") && csp.contains("script-src 'self'"), "{csp}");
+        assert!(!csp.contains("form-action"), "{csp}");
         let data: serde_json::Value =
             request.get(&format!("/api/ui/oauth/authorize?{query}")).add_header("cookie", jar.clone()).await.json();
         assert_eq!(data["status"], "consent", "{data}");

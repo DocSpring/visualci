@@ -18,6 +18,7 @@ pub mod notify;
 pub mod oauth;
 pub mod open_source;
 pub mod secrets;
+pub mod security_headers;
 pub mod settings;
 pub mod skills;
 pub mod summary;
