@@ -92,7 +92,8 @@ branch before starting the next task" (see [Repositories without pull requests](
 
 ### Make the check block merges
 
-On GitHub, require the `VisualCI` check on the default branch. A repository admin can add the ruleset with the
+On GitHub, require the `VisualCI` check on the default branch. This needs the VisualCI GitHub App on the repository:
+without it there's no check to require. A repository admin can add the ruleset with the
 [GitHub CLI](https://cli.github.com):
 
 ```sh
@@ -117,6 +118,15 @@ EOF
 each (`VisualCI: pdf`). To do it in GitHub's settings instead, see
 [Make the check required](/docs/ci/github-actions/#make-the-check-required). The rule also refuses pushes straight to
 the default branch, so changes go through pull requests.
+
+Two cases where a ruleset isn't the answer:
+
+- **A private repository on GitHub Free** can't have rulesets or branch protection (`gh api` answers "Upgrade to GitHub
+  Pro or make this repository public"). They need GitHub Pro, Team or Enterprise. Without them, set `ci_mode: wait` or
+  `strict`, so CI itself waits for the review or fails, and a merge needs CI to pass.
+- **A repository that pushes straight to the default branch** shouldn't require the check: the rule would refuse every
+  push, since a commit's check only exists after it's pushed. Its agents review the build of each push instead (see
+  [Repositories without pull requests](#repositories-without-pull-requests)).
 
 On GitLab and other providers, set `ci_mode: wait` or `strict` (see
 [Repositories without pull requests](#repositories-without-pull-requests)): the pipeline then waits, or fails, until
@@ -171,7 +181,8 @@ account with the Read role, which can see builds but can't approve them (see [Ac
 Where agents push straight to the default branch, there's no pull request for a pending check to hold up, so
 unreviewed changes can pile up on main without anyone noticing. Three things keep them in view:
 
-- The commit's VisualCI check stays pending until the build is reviewed, as on a pull request.
+- The commit's VisualCI check stays pending until the build is reviewed, as on a pull request (with the VisualCI
+  GitHub App installed on the repository; without it there's no check).
 - `whoami` lists the newest builds waiting for a review, and `list_builds` with `waiting_for_review: true` lists a
   project's. A pull request closed without merging, or a deleted branch, takes its builds off those lists: they
   become `closed` (reopening the pull request puts its newest build back). Add a line to your agents' instructions: after a push, review its VisualCI build.

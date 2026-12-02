@@ -58,12 +58,19 @@ Follow https://visualci.com/ci.md. Snapshot tests must write their snapshots ins
 ## 6. First build
 
 Run the tests, then `visualci check <paths>` locally, or push and let CI send the first build. The first build becomes
-the baseline. Ask the person to install the VisualCI GitHub App on the repository
-(https://github.com/apps/visualci-com/installations/new) for a check on each pull request.
+the baseline.
+
+Then ask the person to install the VisualCI GitHub App on the repository
+(https://github.com/apps/visualci-com/installations/new; installing it on an organization's repositories takes an owner
+of that organization). Don't skip this: without it VisualCI can't post a check at all, on pull requests or on commits
+pushed straight to the default branch, so nothing shows that a build is waiting for review. Once it's installed,
+`get_project` shows `forge_app_installed: true`, and the next push gets a `VisualCI` check.
 
 ## 7. Make the check block merges
 
-A pending check only holds up a merge when the repository requires it. On GitHub, once a pull request has run
+A pending check only holds up a merge when the repository requires it. Skip this step when the repository's changes are
+pushed straight to the default branch (requiring the check would refuse those pushes): its agents review each push's
+build instead (step 8). On GitHub, once a pull request has run
 VisualCI, ask the person (a repository admin) to require the `VisualCI` check on the default branch, or run the
 `gh api` command at https://visualci.com/docs/agents/#make-the-check-block-merges with their go-ahead. Other
 providers: set `ci_mode: wait` or `strict` in visualci.yml.

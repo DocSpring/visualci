@@ -136,8 +136,9 @@ The checkout step above checks out that same commit, so the history the CLI send
 
 ## Make the check required
 
-VisualCI's check stays pending until someone, or an agent, approves the build's changes. To stop pull requests
-merging before that:
+VisualCI's check stays pending until someone, or an agent, approves the build's changes. The check needs the VisualCI
+GitHub App on the repository, and a required check needs GitHub Pro, Team or Enterprise for a private repository. To
+stop pull requests merging before the review:
 
 1. Let one pull request run VisualCI first, so GitHub has seen the check.
 2. In the repository, open **Settings → Rules → Rulesets** and choose **New ruleset → New branch ruleset**.
