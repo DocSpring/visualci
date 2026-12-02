@@ -75,6 +75,13 @@ impl ApiError {
 
     #[must_use]
     pub fn server(e: &laravel::Error) -> Self {
+        if super::busy(e) {
+            tracing::warn!("API request: every database connection is busy");
+            return Self {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                body: json!({ "error": "busy", "description": "VisualCI is busy right now: retry in a few seconds." }),
+            };
+        }
         tracing::error!(error = %e, "API request failed");
         Self {
             status: StatusCode::INTERNAL_SERVER_ERROR,
@@ -101,7 +108,11 @@ impl From<Result<crate::domain::builds::Invalid, laravel::Error>> for ApiError {
 
 impl axum::response::IntoResponse for ApiError {
     fn into_response(self) -> axum::response::Response {
-        axum::response::IntoResponse::into_response((self.status, axum::Json(self.body)))
+        let mut response = axum::response::IntoResponse::into_response((self.status, axum::Json(self.body)));
+        if self.status == StatusCode::SERVICE_UNAVAILABLE {
+            response.headers_mut().insert(axum::http::header::RETRY_AFTER, super::RETRY_AFTER_SECONDS.into());
+        }
+        response
     }
 }
 

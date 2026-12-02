@@ -12,7 +12,25 @@ pub const COMMIT: &str = match option_env!("BUILD_SHA") {
     None => "dev",
 };
 
-pub async fn status() -> laravel::Result<Json<Value>> {
+pub async fn status() -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match numbers().await {
+        Ok(body) => body.into_response(),
+        // Every connection busy, or the database down: a fast 503 that Gatus alerts on, never a hang.
+        Err(e) => {
+            tracing::error!(error = %e, "status: the database didn't answer");
+            let mut response = (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "ok": false, "commit": COMMIT, "database": if super::busy(&e) { "busy" } else { "error" } })),
+            )
+                .into_response();
+            response.headers_mut().insert(axum::http::header::RETRY_AFTER, super::RETRY_AFTER_SECONDS.into());
+            response
+        }
+    }
+}
+
+async fn numbers() -> laravel::Result<Json<Value>> {
     let row = db::query!(
         "SELECT \
            (SELECT COUNT(*) FROM renders WHERE state = 'queued')::BIGINT AS renders_queued, \
