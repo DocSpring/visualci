@@ -63,6 +63,19 @@ fn safe_return(to: &str) -> Option<String> {
     .then(|| to.to_string())
 }
 
+/// `GET /login`: where a page that needs a signed-in person (an MCP client's consent page) sends someone who isn't,
+/// and where they come back from afterwards (sign-in returns to the page they were sent from). One line per forge.
+#[laravel::auth::page(login)]
+pub async fn login_page() -> laravel::http::Response {
+    let page = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
+                content=\"width=device-width, initial-scale=1\"><title>Sign in · VisualCI</title><style>body{font:16px/1.5 \
+                system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;color:#1a1a1a;\
+                background:#fff}@media (prefers-color-scheme:dark){body{color:#eee;background:#111}a{color:#9cf}}\
+                p{margin:0 0 8px}</style></head><body><main><p><a href=\"/auth/github\">Sign in with GitHub</a></p>\
+                <p><a href=\"/auth/gitlab\">Sign in with GitLab</a></p></main></body></html>";
+    laravel::http::Response::new(laravel::view::Html::raw(page))
+}
+
 /// `GET /auth/{forge}`: off to the forge.
 pub async fn start(
     Params(forge): Params<String>,
@@ -137,7 +150,15 @@ pub async fn callback(
     .dispatch()
     .await?;
     auth.login(&user).await?;
-    Ok(laravel::http::Response::new(Redirect::to(return_to.as_deref().unwrap_or("/"))))
+    // Back where they started: the return address they came with, else the page that sent them to sign in (an MCP
+    // client's consent page), else the app
+    let back = match return_to {
+        Some(to) => Redirect::to(to),
+        // Laravel's `Authenticate` keeps the page it sent them from under this key (`Redirect::intended`, which
+        // needs a route for its fallback)
+        None => Redirect::to(session.pull::<String>("url.intended").unwrap_or_else(|| "/".to_string())),
+    };
+    Ok(laravel::http::Response::new(back))
 }
 
 /// `GET /auth/session`: whether this browser is signed in, for visualci.com's static pages ("Open app" instead of

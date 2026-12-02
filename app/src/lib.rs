@@ -17,6 +17,9 @@ use laravel::foundation::ApplicationBuilder;
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(laravel::db::migrations!("database/migrations"))
+        .with_providers(|providers| {
+            providers.add(auth::oauth::provider());
+        })
         .with_auth(|auth, _| {
             auth.session::<models::Users>();
         })

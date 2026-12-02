@@ -4537,6 +4537,7 @@ dependencies = [
  "hex",
  "image",
  "laravel-rust",
+ "oauth-provider",
  "oauth-provider-laravel",
  "reqwest 0.12.28",
  "rusty-s3",
