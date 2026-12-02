@@ -21,6 +21,8 @@ pub struct Model {
     pub role: String,
     pub invited_by: Option<i64>,
     pub accepted_by: Option<i64>,
+    /// The account it's for, once known; it waits for them to accept.
+    pub for_user_id: Option<i64>,
     pub accepted_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,

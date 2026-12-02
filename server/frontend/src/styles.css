@@ -4408,6 +4408,29 @@ html.vci-signed-in .site-auth-out {
 }
 
 /* The public demo's banner, under the top bar. */
+/* Invitations waiting for the signed-in person: one line each, with Accept and Decline. */
+.invitations-banner {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-6);
+  background: var(--color-accent-soft);
+  border-bottom: 1px solid var(--color-rule);
+  font-size: var(--text-sm);
+}
+
+.invitation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.invitation-actions {
+  display: inline-flex;
+  gap: var(--space-2);
+}
+
 .demo-banner {
   display: flex;
   flex-wrap: wrap;

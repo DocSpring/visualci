@@ -179,11 +179,16 @@ impl Model {
     }
 
     /// Everyone in the organization with their role, where it came from (`created`, `invite`, `staff`, or a forge
-    /// such as `github`), and their forge identities, admins first.
+    /// such as `github`), and their forge identities, admins first. Their email addresses only `with_emails` (for
+    /// admins and staff); everyone else sees names and logins.
     ///
     /// # Errors
     /// On a database error.
-    pub async fn members_json(&self, db: &impl ConnectionTrait) -> ModelResult<Vec<serde_json::Value>> {
+    pub async fn members_json(
+        &self,
+        db: &impl ConnectionTrait,
+        with_emails: bool,
+    ) -> ModelResult<Vec<serde_json::Value>> {
         let rows = memberships::Entity::find()
             .filter(memberships::Column::OrganizationId.eq(self.id))
             .find_also_related(super::_entities::users::Entity)
@@ -199,7 +204,7 @@ impl Model {
                 Some((
                     m.role(),
                     serde_json::json!({
-                        "id": u.pid, "name": u.name, "email": u.email, "avatar_url": u.avatar_url,
+                        "id": u.pid, "name": u.name, "email": with_emails.then_some(u.email), "avatar_url": u.avatar_url,
                         "login": ids.first().map(|i| i.login.clone()),
                         "identities": super::identities::json(ids),
                         "role": m.role, "source": m.source,

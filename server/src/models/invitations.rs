@@ -1,6 +1,6 @@
 //! Invitations to an organization by email or forge login, for people the forge doesn't give access (see "Access
-//! and forges" in docs/design.md). A pending invitation is accepted when someone signs in with that verified email or
-//! forge login (`access::accept_invitations`).
+//! and forges" in docs/design.md). An invitation waits for its invitee to accept or decline it in the app, whether or
+//! not they already have an account: nobody joins an organization, or shows up among its members, without saying so.
 
 use loco_rs::prelude::*;
 
@@ -168,6 +168,38 @@ impl Model {
         }
         .insert(db)
         .await?)
+    }
+
+    /// The pending invitations for `user`: recorded for them (`for_user_id`), or to their verified email, or to one of
+    /// their logins on github.com or gitlab.com (a self-managed instance's logins are its own). Newest first.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn pending_for(
+        db: &impl ConnectionTrait,
+        user: &super::_entities::users::Model,
+        logins: &[super::_entities::identities::Model],
+    ) -> ModelResult<Vec<Self>> {
+        let email = user.email_verified_at.is_some().then(|| user.email.to_lowercase());
+        let all = Entity::find()
+            .filter(invitations::Column::AcceptedAt.is_null())
+            .order_by_desc(invitations::Column::Id)
+            .all(db)
+            .await?;
+        Ok(all
+            .into_iter()
+            .filter(|i| {
+                i.for_user_id == Some(user.id)
+                    || i.email.as_deref().is_some_and(|e| Some(e.to_lowercase()) == email)
+                    || i.login.as_deref().is_some_and(|l| {
+                        logins.iter().any(|id| {
+                            id.site.is_empty()
+                                && Some(id.forge.as_str()) == i.forge.as_deref()
+                                && id.login.eq_ignore_ascii_case(l)
+                        })
+                    })
+            })
+            .collect())
     }
 
     /// An organization's pending invitations, newest first.

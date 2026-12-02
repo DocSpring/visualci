@@ -109,6 +109,21 @@ async fn me(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Re
     }
     let staff = user.staff;
     let ids = identities::for_users(&ctx.db, &[user.id]).await?.remove(&user.id).unwrap_or_default();
+    // Invitations waiting for them to accept or decline, with the organization and who invited them.
+    let logins =
+        identities::Entity::find().filter(identities::identities::Column::UserId.eq(user.id)).all(&ctx.db).await?;
+    let mut invited = Vec::new();
+    for i in invitations::Model::pending_for(&ctx.db, &user, &logins).await? {
+        let Some(org) = org_entity::Entity::find_by_id(i.organization_id).one(&ctx.db).await? else { continue };
+        let by = match i.invited_by {
+            Some(id) => crate::models::_entities::users::Entity::find_by_id(id).one(&ctx.db).await?.map(|u| u.name),
+            None => None,
+        };
+        invited.push(serde_json::json!({
+            "id": i.pid, "organization": { "slug": org.slug, "name": org.name }, "role": i.role,
+            "invited_by": by, "created_at": i.created_at.to_rfc3339(),
+        }));
+    }
     format::json(serde_json::json!({
         "user": {
             "name": user.name, "email": user.email, "avatar_url": user.avatar_url,
@@ -117,6 +132,7 @@ async fn me(CurrentUser(user): CurrentUser, State(ctx): State<AppContext>) -> Re
         "forges": crate::forge::Forge::all(&crate::settings::Settings::from_context(&ctx)?)
             .iter().map(|f| f.kind().as_str()).collect::<Vec<_>>(),
         "organizations": orgs,
+        "invitations": invited,
         "staff": staff,
         // Ask "How did you hear about VisualCI?" (once, after sign-up), with these choices.
         "heard_about_pending": user.heard_about_pending,
@@ -368,7 +384,7 @@ async fn show_org(
         .map(|t| serde_json::json!({ "credits": -t.amount, "kind": t.kind, "reference": t.reference, "created_at": t.created_at.to_rfc3339() }))
         .collect();
     let usage = org.usage(&ctx.db).await?;
-    let members = org.members_json(&ctx.db).await?;
+    let members = org.members_json(&ctx.db, role.is_admin()).await?;
     let invitations: Vec<serde_json::Value> = if role.is_admin() {
         invitations::Model::pending(&ctx.db, org.id).await?.iter().map(invitations::Model::json).collect()
     } else {
@@ -1058,11 +1074,34 @@ async fn invite(
         }
     }
     let invitation = invitations::Model::invite(&ctx.db, org.id, &invitee, p.role, user.id).await?;
-    // Someone already signed up with that address or login joins now; anyone else gets an email.
-    access::accept_existing(&ctx.db, &invitee).await?;
+    // It waits for them to accept, whether or not they have an account; they get an email either way.
+    let invitation = access::for_invitee(&ctx.db, invitation, &invitee).await?;
     crate::notify::invited(&ctx, &org, &user, &invitation).await?;
     crate::notify::deliver_soon(&ctx);
     format::json(invitation.json())
+}
+
+/// Accept an invitation for the signed-in person: they join with its role. Returns the organization's slug.
+#[debug_handler]
+async fn accept_invitation(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(pid): Path<Uuid>,
+) -> Result<Response> {
+    let org_id = access::accept_invitation(&ctx.db, &user, pid).await?;
+    let org = org_entity::Entity::find_by_id(org_id).one(&ctx.db).await?.ok_or(Error::NotFound)?;
+    format::json(serde_json::json!({ "slug": org.slug }))
+}
+
+/// Decline an invitation for the signed-in person: it's withdrawn.
+#[debug_handler]
+async fn decline_invitation(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(pid): Path<Uuid>,
+) -> Result<Response> {
+    access::decline_invitation(&ctx.db, &user, pid).await?;
+    format::json(serde_json::json!({ "ok": true }))
 }
 
 /// Withdraw a pending invitation (admins).
@@ -1139,7 +1178,7 @@ async fn update_member(
     let mut a = membership.into_active_model();
     a.role = Set(p.role.as_str().to_string());
     a.update(&ctx.db).await?;
-    format::json(serde_json::json!({ "members": org.members_json(&ctx.db).await? }))
+    format::json(serde_json::json!({ "members": org.members_json(&ctx.db, true).await? }))
 }
 
 /// Remove someone (admins; not forge-derived access).
@@ -1160,7 +1199,7 @@ async fn delete_member(
         crate::notify::member_changed(&ctx.db, org.id, removed, None).await?;
         crate::notify::deliver_soon(&ctx);
     }
-    format::json(serde_json::json!({ "members": org.members_json(&ctx.db).await? }))
+    format::json(serde_json::json!({ "members": org.members_json(&ctx.db, true).await? }))
 }
 
 /// A pull request's changeset across all its builds (`models::changeset`).
@@ -1296,6 +1335,8 @@ pub fn routes() -> Routes {
     Routes::new()
         .prefix("/api/ui")
         .add("/me", get(me))
+        .add("/invitations/{id}/accept", post(accept_invitation))
+        .add("/invitations/{id}/decline", post(decline_invitation))
         .add("/staff/feedback", get(staff_feedback))
         .add("/staff/signups", get(staff_signups))
         .add("/staff/emails", get(staff_emails))

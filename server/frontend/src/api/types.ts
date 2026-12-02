@@ -71,6 +71,8 @@ export type Me = {
   /** Forges this server can sign in with (`github`). */
   forges: string[]
   organizations: OrgSummary[]
+  /** Invitations waiting for this person to accept or decline. */
+  invitations?: PendingInvitation[]
   /** Staff (users.staff): can read customers' feedback. */
   staff?: boolean
   /** Ask "How did you hear about VisualCI?" (once, after sign-up). */
@@ -78,6 +80,15 @@ export type Me = {
   heard_about_options?: HeardAboutOption[]
   /** Emails this person can turn off. */
   notifications: Notifications
+}
+
+/** An invitation to an organization, waiting for the signed-in person's answer. */
+export type PendingInvitation = {
+  id: string
+  organization: { slug: string; name: string }
+  role: 'admin' | 'member' | 'read'
+  invited_by: string | null
+  created_at: string
 }
 
 /** Emails people can turn off; security emails, billing problems and running out of credits always go. */

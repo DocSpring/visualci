@@ -356,7 +356,9 @@ records its **source**:
   gives, and owners are admins of every repository, so membership of the GitHub organization that installed the App
   carries over without a separate rule. Losing every such permission removes the membership.
 - `invite`: an admin invited them by email or forge login (for people the forge doesn't cover, or organizations with
-  no linked repository). A pending invitation is accepted when someone signs in with that verified email or login.
+  no linked repository). An invitation waits for its invitee to accept or decline it in the app, whether or not they
+  have an account (`invitations.for_user_id` records the account once known); they're emailed either way. Members'
+  email addresses are shown to admins only.
 - `staff`: DocSpring support ran `org:add-member`.
 - `created`: they made the organization.
 
