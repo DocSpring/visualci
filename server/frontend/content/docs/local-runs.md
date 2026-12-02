@@ -23,9 +23,9 @@ visualci test -- npx jest
 visualci test -- pytest -n auto
 ```
 
-It creates the build, runs the command with `VISUALCI_BUILD_ID` set, and finalizes the build when the command ends, even when tests fail or you press Ctrl-C. Then it prints what changed, with links. Every process the command starts adds to that build: each `tests/*.rs` binary of `cargo test`, nextest's processes, pytest-xdist and Jest workers. Without it, each process would make a build of its own. A local run is a subset, so a filtered run (`cargo test signup`) doesn't count the snapshots it skipped as removed. It exits with the tests' status when they failed, otherwise as `visualci build finalize --wait` does: in the default `review` mode, changes don't fail the run; they wait for review, and the helpers below fail the tests that made them. `--upload` also sends visualci.yml's `uploads` after the command, for test runners that write snapshot files.
+It creates the build, runs the command with `VISUALCI_BUILD_ID` and `VISUALCI_MODE` (`local` here, `ci` in CI) set, and finalizes the build when the command ends, even when tests fail or you press Ctrl-C. Then it prints what changed, with links. Every process the command starts adds to that build: each `tests/*.rs` binary of `cargo test`, nextest's processes, pytest-xdist and Jest workers. Without it, each process would make a build of its own. A local run is a subset, so a filtered run (`cargo test signup`) doesn't count the snapshots it skipped as removed. It exits with the tests' status when they failed, otherwise as `visualci build finalize --wait` does: in the default `review` mode, changes don't fail the run; they wait for review, and the helpers below fail the tests that made them. `--upload` also sends visualci.yml's `uploads` after the command, for test runners that write snapshot files.
 
-The helpers below then only send and compare: `visualci test` creates and finalizes the build around them.
+The helpers below then only send and compare: `visualci test` creates and finalizes the build around them. A helper that fails tests on their changes should do so when `VISUALCI_MODE` is `local`, and leave changes for review when it's `ci`.
 
 ## Environments
 
