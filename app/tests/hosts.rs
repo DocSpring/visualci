@@ -25,3 +25,20 @@ async fn each_host_serves_only_its_own_paths(app: Application) {
     // Any other host (a pod's own address) gets every path
     app.get("/api/v1/version").header("host", "10.0.0.7").await.assert_ok();
 }
+
+#[laravel::test(app = hosts)]
+async fn every_response_carries_the_security_headers(app: Application) {
+    let response = app.get("/api/v1/version").header("host", "api.visualci.test").await;
+    response
+        .assert_ok()
+        .assert_header("x-content-type-options", "nosniff")
+        .assert_header("x-frame-options", "DENY")
+        .assert_header("referrer-policy", "strict-origin-when-cross-origin")
+        .assert_header_contains("content-security-policy", "frame-ancestors 'none'");
+    // A 404 from the host check too
+    app.get("/mcp")
+        .header("host", "app.visualci.test")
+        .await
+        .assert_status(404)
+        .assert_header("x-frame-options", "DENY");
+}

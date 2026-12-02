@@ -22,6 +22,8 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_middleware(|middleware, _| {
             middleware.prepend(http::hosts::route_by_host);
+            // Outermost, so every response gets the security headers, the host check's 404s included
+            middleware.prepend(http::security::security_headers);
         })
         .with_routing(|routing, _| {
             routing.web(auth::routes).api(http::api::routes).health("/up");
