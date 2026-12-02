@@ -1,50 +1,124 @@
-//! The hourly forge sync (sc-8900, the forge side), ported from today's `forge:sync` for GitHub: everyone with a
-//! GitHub identity is rechecked through the App, so access lost without a webhook goes within the hour. People GitHub
-//! can't answer for are left as they were (their memberships' `synced_at` ages) and fail the run's heartbeat,
-//! `VISUALCI_FORGE_SYNC_HEARTBEAT`, as does a run that can't read the database. Self-managed GitLab instances, their
-//! webhooks and the bot token's expiry come with sc-8634; rechecking repositories' visibility and closing deleted
-//! branches' builds are the domain's.
+//! The hourly forge sync (sc-8900, the forge side), ported from today's `forge:sync` for GitHub:
+//!
+//! - links made before VisualCI stored GitHub's repository ID get it;
+//! - every linked repository's collaborators are listed once ([`webhooks::reach`]) and everyone with a GitHub identity
+//!   is rechecked from that, so access lost without a webhook goes within the hour;
+//! - a project whose linker no longer maintains its repository (or whose repository the App can't see) is unlinked, so
+//!   someone who lost access doesn't keep posting checks and comments through the App.
+//!
+//! Nothing changes unless GitHub answered for every repository. When its rate limit runs low the run stops and the
+//! next one picks up; that isn't a failure. `VISUALCI_FORGE_SYNC_HEARTBEAT` fails when GitHub or the database can't
+//! answer, and when the App isn't configured. Self-managed GitLab (sc-8634), the daily open-source recheck and closing
+//! deleted branches' builds follow in their own PRs.
 
 use laravel::db;
 use laravel::queue::{Queueable, job};
 use laravel::schedule::{self, Schedule};
 
-use super::github_app::GithubApp;
-use super::webhooks::recheck;
+use super::Permission;
+use super::github_app::{self, GithubApp};
+use super::webhooks::{self, Reach};
 
 /// What a run did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Synced {
     pub people: usize,
     pub changed: usize,
-    pub failed: usize,
+    pub unlinked: usize,
+    /// GitHub's rate limit ran low: nothing changed, the next run tries again.
+    pub deferred: bool,
 }
 
-/// Recheck everyone with a GitHub identity.
+/// Run the sync for GitHub.
 ///
 /// # Errors
-/// When the database can't be read; one person GitHub can't answer for is counted in `failed` instead.
+/// When GitHub can't answer for some repository (other than a low rate limit), or on a database error.
 pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
+    let unseen = match backfill_ids(app).await {
+        Ok(unseen) => unseen,
+        Err(e) if github_app::rate_limited(&e) => return Ok(Synced { deferred: true, ..Synced::default() }),
+        Err(e) => return Err(e),
+    };
+    let reach = match webhooks::reach(app).await {
+        Ok(reach) => reach,
+        Err(e) if github_app::rate_limited(&e) => return Ok(Synced { deferred: true, ..Synced::default() }),
+        Err(e) => return Err(e),
+    };
     let people: Vec<i64> = db::query!("SELECT DISTINCT user_id FROM identities WHERE forge = 'github' AND site = ''")
         .select()
         .await?
         .iter()
         .map(|r| r.try_get("user_id"))
         .collect::<Result<_, _>>()?;
-    let mut synced = Synced { people: people.len(), ..Synced::default() };
-    for user_id in people {
-        match recheck(app, user_id).await {
-            Ok(n) => synced.changed += n,
-            Err(e) => {
-                synced.failed += 1;
-                tracing::warn!(user_id, error = %e, "forge sync failed for one person");
-            }
-        }
-    }
-    Ok(synced)
+    let changed = webhooks::apply_reach(&reach, &people).await?;
+    let unlinked = recheck_links(&reach, &unseen).await?;
+    Ok(Synced { people: people.len(), changed, unlinked, deferred: false })
 }
 
-/// The hourly run. Without the GitHub App configured there's nothing to check, and the heartbeat says so plainly.
+/// Give links without GitHub's repository ID their ID. Returns the projects whose repository the App can't see.
+async fn backfill_ids(app: &GithubApp) -> laravel::Result<Vec<i64>> {
+    let rows = db::query!(
+        "SELECT id, repository_url, forge_installation FROM projects \
+         WHERE forge = 'github' AND repository_id IS NULL AND repository_url IS NOT NULL \
+           AND forge_installation IS NOT NULL"
+    )
+    .select()
+    .await?;
+    let mut unseen = Vec::new();
+    for r in rows {
+        let (id, url, installation): (i64, String, String) =
+            (r.try_get("id")?, r.try_get("repository_url")?, r.try_get("forge_installation")?);
+        let Some(repository) = super::Repository::parse(&url) else { continue };
+        let token = github_app::installation_token(app, &installation).await?;
+        match github_app::repository_id(&token, &repository.path).await? {
+            Some(repository_id) => {
+                db::query!("UPDATE projects SET repository_id = {repository_id}, updated_at = now() WHERE id = {id}")
+                    .update()
+                    .await?;
+            }
+            None => unseen.push(id),
+        }
+    }
+    Ok(unseen)
+}
+
+/// Unlink projects whose linker no longer has Maintain or Admin on the repository, or whose repository the App can't
+/// see. Returns how many.
+async fn recheck_links(reach: &Reach, unseen: &[i64]) -> laravel::Result<usize> {
+    let rows = db::query!(
+        "SELECT p.id, p.repository_id, i.forge_user_id FROM projects p \
+         LEFT JOIN identities i ON i.user_id = p.linked_by AND i.forge = 'github' AND i.site = '' \
+         WHERE p.forge = 'github' AND p.forge_installation IS NOT NULL AND p.linked_by IS NOT NULL"
+    )
+    .select()
+    .await?;
+    let mut lost: Vec<i64> = unseen.to_vec();
+    for r in rows {
+        let (id, repository_id, linker): (i64, Option<String>, Option<String>) =
+            (r.try_get("id")?, r.try_get("repository_id")?, r.try_get("forge_user_id")?);
+        let Some(repository_id) = repository_id else { continue };
+        let permission = linker
+            .as_ref()
+            .and_then(|linker| reach.repositories.get(&repository_id).and_then(|people| people.get(linker)));
+        if !permission.is_some_and(|p| *p >= Permission::Maintain) {
+            lost.push(id);
+        }
+    }
+    lost.sort_unstable();
+    lost.dedup();
+    for &id in &lost {
+        tracing::info!(project_id = id, "unlinked: its linker lost access, or the App can't see the repository");
+        db::query!(
+            "UPDATE projects SET forge_installation = NULL, forge_token_enc = NULL, forge_webhook_at = NULL, \
+               linked_by = NULL, updated_at = now() WHERE id = {id}"
+        )
+        .update()
+        .await?;
+    }
+    Ok(lost.len())
+}
+
+/// The hourly run.
 #[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SyncForges;
 
@@ -52,16 +126,21 @@ pub struct SyncForges;
 impl SyncForges {
     async fn handle(self, app: laravel::config::Section<GithubApp>) -> laravel::Result<()> {
         if app.app_id.as_deref().is_none_or(str::is_empty) {
+            let health = Err("the GitHub App isn't configured (GITHUB_APP_ID), so nobody's access is rechecked".into());
+            crate::heartbeat::push("VISUALCI_FORGE_SYNC_HEARTBEAT", health).await;
             return Ok(());
         }
         let result = sync_github(&app).await;
         let health = match &result {
             Err(e) => Err(e.to_string()),
-            Ok(s) if s.failed > 0 => {
-                Err(format!("{} of {} people couldn't be checked; see the log", s.failed, s.people))
-            }
             Ok(s) => {
-                tracing::info!(people = s.people, changed = s.changed, "forge sync");
+                tracing::info!(
+                    people = s.people,
+                    changed = s.changed,
+                    unlinked = s.unlinked,
+                    deferred = s.deferred,
+                    "forge sync"
+                );
                 Ok(())
             }
         };

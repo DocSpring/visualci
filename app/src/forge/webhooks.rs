@@ -399,29 +399,23 @@ impl RecheckAccess {
     }
 }
 
-/// Recheck people's memberships: each linked repository's collaborators are listed once (one installation token per
-/// installation, its path looked up by GitHub's ID so a rename can't mislead it), and each person's permission on each
-/// decides their role in its organization, as a sign-in does (`auth::memberships::apply`). Nobody's memberships change
-/// unless every repository was read: a list that failed part-way would drop people. Returns how many changed.
+/// Who can reach each linked GitHub repository, from one listing of its collaborators.
+#[derive(Debug, Default)]
+pub struct Reach {
+    /// GitHub user ID -> the repositories they're a collaborator on, with their permission.
+    pub people: HashMap<String, Vec<(Repository, Permission)>>,
+    /// GitHub repository ID -> GitHub user ID -> permission. A repository the App can't see any more has no entry.
+    pub repositories: HashMap<String, HashMap<String, Permission>>,
+}
+
+/// List every linked repository's collaborators once: one installation token per installation, each repository's
+/// path looked up by GitHub's ID so a rename can't mislead it. A repository the installation can't see any more
+/// gives nobody anything.
 ///
 /// # Errors
-/// When GitHub can't answer for some repository (or its rate limit is low), or on a database error.
-pub async fn recheck(app: &GithubApp, user_ids: &[i64]) -> laravel::Result<usize> {
-    let mut github_ids: HashMap<i64, String> = HashMap::new();
-    for &user_id in user_ids {
-        if let Some(id) = db::query!(
-            "SELECT forge_user_id FROM identities WHERE user_id = {user_id} AND forge = 'github' AND site = '' \
-             ORDER BY id LIMIT 1"
-        )
-        .scalar::<String>()
-        .await?
-        {
-            github_ids.insert(user_id, id);
-        }
-    }
-    if github_ids.is_empty() {
-        return Ok(0);
-    }
+/// When GitHub can't answer for some repository (a partial answer would drop people), when its rate limit is low, or
+/// on a database error.
+pub async fn reach(app: &GithubApp) -> laravel::Result<Reach> {
     let rows = db::query!(
         "SELECT DISTINCT repository_id, forge_installation FROM projects \
          WHERE forge = 'github' AND repository_id IS NOT NULL AND forge_installation IS NOT NULL"
@@ -429,8 +423,7 @@ pub async fn recheck(app: &GithubApp, user_ids: &[i64]) -> laravel::Result<usize
     .select()
     .await?;
     let mut tokens: HashMap<String, String> = HashMap::new();
-    // GitHub user ID -> [(repository, permission)]
-    let mut reach: HashMap<String, Vec<(Repository, Permission)>> = HashMap::new();
+    let mut reach = Reach::default();
     for r in rows {
         let (repository_id, installation): (String, String) =
             (r.try_get("repository_id")?, r.try_get("forge_installation")?);
@@ -442,18 +435,58 @@ pub async fn recheck(app: &GithubApp, user_ids: &[i64]) -> laravel::Result<usize
                 t
             }
         };
-        // The installation can't see it any more: it grants nobody anything
         let Some(path) = github_app::repository_path(&token, &repository_id).await? else { continue };
         let Some(repository) = Repository::parse(&path) else { continue };
-        let repository = repository.with_id(Some(repository_id));
+        let repository = repository.with_id(Some(repository_id.clone()));
+        let people = reach.repositories.entry(repository_id).or_default();
         for (person, permission) in github_app::collaborators(&token, &path).await? {
-            reach.entry(person).or_default().push((repository.clone(), permission));
+            people.insert(person.clone(), permission);
+            reach.people.entry(person).or_default().push((repository.clone(), permission));
         }
     }
+    Ok(reach)
+}
+
+/// GitHub user IDs of these people, where they have one.
+async fn github_ids(user_ids: &[i64]) -> laravel::Result<HashMap<i64, String>> {
+    let mut ids = HashMap::new();
+    for &user_id in user_ids {
+        if let Some(id) = db::query!(
+            "SELECT forge_user_id FROM identities WHERE user_id = {user_id} AND forge = 'github' AND site = '' \
+             ORDER BY id LIMIT 1"
+        )
+        .scalar::<String>()
+        .await?
+        {
+            ids.insert(user_id, id);
+        }
+    }
+    Ok(ids)
+}
+
+/// Apply what `reach` found to these people's memberships, as a sign-in does (`auth::memberships::apply`). Returns
+/// how many changed.
+///
+/// # Errors
+/// On a database error.
+pub async fn apply_reach(reach: &Reach, user_ids: &[i64]) -> laravel::Result<usize> {
     let mut changed = 0;
-    for (user_id, github_id) in github_ids {
-        let list = reach.remove(&github_id).unwrap_or_default();
+    for (user_id, github_id) in github_ids(user_ids).await? {
+        let list = reach.people.get(&github_id).cloned().unwrap_or_default();
         changed += crate::auth::memberships::apply(user_id, ForgeKind::Github, "", &list).await?;
     }
     Ok(changed)
+}
+
+/// Recheck people's memberships from GitHub through the App: [`reach`], then [`apply_reach`]. Nobody's memberships
+/// change unless every repository was read. Returns how many changed.
+///
+/// # Errors
+/// When GitHub can't answer for some repository (or its rate limit is low), or on a database error.
+pub async fn recheck(app: &GithubApp, user_ids: &[i64]) -> laravel::Result<usize> {
+    if github_ids(user_ids).await?.is_empty() {
+        return Ok(0);
+    }
+    let reach = reach(app).await?;
+    apply_reach(&reach, user_ids).await
 }

@@ -160,6 +160,20 @@ pub async fn repository_path(token: &str, id: &str) -> laravel::Result<Option<St
     Ok(get(token, &format!("/repositories/{id}")).await?.and_then(|v| v["full_name"].as_str().map(str::to_string)))
 }
 
+/// A repository's permanent ID, by its path (`None` when the installation can't see it).
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub async fn repository_id(token: &str, repo: &str) -> laravel::Result<Option<String>> {
+    Ok(get(token, &format!("/repos/{repo}")).await?.and_then(|v| v["id"].as_i64().map(|i| i.to_string())))
+}
+
+/// Whether an error is GitHub's rate limit running low ([`collaborators`]): the work waits for the next run.
+#[must_use]
+pub fn rate_limited(e: &laravel::Error) -> bool {
+    e.to_string().contains("the rate limit is down")
+}
+
 /// GitHub's role name for a collaborator (`admin`, `maintain`, `write`, `triage`, `read`).
 fn permission_from(role: &str) -> Option<Permission> {
     match role {
