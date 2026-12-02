@@ -1044,9 +1044,14 @@ async fn comments_when_nothing_changed_are_off_until_turned_on(app: Application)
     let project = format!("{}/pdfs", f.org);
     let (err, s) = call(&app, TEST, &f.user_token, "get_project", json!({ "project": project })).await;
     assert!(!err && s["settings"]["comment_when_unchanged"] == false, "off by default: {s}");
-    let (err, s) =
-        call(&app, TEST, &f.user_token, "update_project", json!({ "project": project, "comment_when_unchanged": true }))
-            .await;
+    let (err, s) = call(
+        &app,
+        TEST,
+        &f.user_token,
+        "update_project",
+        json!({ "project": project, "comment_when_unchanged": true }),
+    )
+    .await;
     assert!(!err && s["settings"]["comment_when_unchanged"] == true, "{s}");
     Ok(())
 }
