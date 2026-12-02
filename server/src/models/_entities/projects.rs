@@ -27,6 +27,8 @@ pub struct Model {
     pub forge_installation: Option<String>,
     /// Whether the gallery (visualci.yml's `gallery`) is public. On by default; nothing is public without a gallery.
     pub gallery_enabled: bool,
+    /// Whether project tokens may approve changes over MCP (CI's agents); off keeps approving with people.
+    pub tokens_can_approve: bool,
     #[sea_orm(column_type = "Text")]
     pub default_branch: String,
     #[sea_orm(column_type = "Text")]

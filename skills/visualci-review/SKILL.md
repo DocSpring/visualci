@@ -63,8 +63,11 @@ Pages that legitimately render two ways can be accepted as a variant with `revie
 
 ## Keeping approval with people
 
-Some teams want agents to read builds and fix code, but leave approving changes to a person. Take the two review
-tools away from the agent in its client:
+Some teams want agents to read builds and fix code, but leave approving changes to a person. For agents in CI,
+which use the project's token, turn off **Project tokens can approve** in the project's settings (or `update_project`
+with `tokens_can_approve: false`): a project token can then still reject changes and comment, but approving, accepting
+a variant or ignoring a change takes a person. For agents on people's machines, which use their own token, take the
+two review tools away in the agent's client:
 
 - **Claude Code:** deny them in `.claude/settings.json`, which the whole team shares through the repository:
 

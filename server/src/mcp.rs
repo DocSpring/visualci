@@ -656,6 +656,16 @@ impl VisualCi {
         )))
     }
 
+    /// Why a project token can't approve in this project (its `tokens_can_approve` is off), else `None`.
+    fn tokens_may_not_approve(&self, rc: &RequestContext<RoleServer>, project: &projects::Model) -> Option<String> {
+        (matches!(principal_of(rc), Some(Principal::Project(_))) && !project.tokens_can_approve).then(|| {
+            "this project keeps approving with people: a project token can't approve, accept a variant or ignore a \
+             change (rejecting and commenting still work); a person approves in the web app, or with their own \
+             token"
+                .to_string()
+        })
+    }
+
     /// The project a tool works on: `org/project`, or the project token's own project.
     async fn project(
         &self,
@@ -1896,6 +1906,11 @@ impl VisualCi {
         if let Err(e) = self.need_role(&rc, &project, Role::Member, "review builds").await? {
             return Ok(tool_error(e));
         }
+        if args.action == "approve"
+            && let Some(refused) = self.tokens_may_not_approve(&rc, &project)
+        {
+            return Ok(tool_error(refused));
+        }
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
@@ -2150,6 +2165,9 @@ impl VisualCi {
         let project = need!(self.project(&rc, args.project.as_deref()));
         if let Err(e) = self.need_role(&rc, &project, Role::Member, "review builds").await? {
             return Ok(tool_error(e));
+        }
+        if let Some(refused) = self.tokens_may_not_approve(&rc, &project) {
+            return Ok(tool_error(refused));
         }
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
