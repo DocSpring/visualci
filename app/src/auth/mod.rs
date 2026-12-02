@@ -280,4 +280,6 @@ pub fn routes(route: &mut laravel::prelude::Router) {
     route.get("/auth/providers", sign_in::providers);
     route.post("/auth/logout", sign_in::logout);
     setup::routes(route);
+    // Anything else on the web group is a page of the React app
+    route.fallback(crate::http::app_shell::app_shell);
 }
