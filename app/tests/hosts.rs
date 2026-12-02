@@ -43,6 +43,8 @@ fn in_production() -> laravel::foundation::ApplicationBuilder {
         ("S3_BUCKET", "visualci-test"),
         ("S3_ACCESS_KEY_ID", "visualci"),
         ("S3_SECRET_ACCESS_KEY", "visualci-dev-secret"),
+        ("RENDERER_TOKEN", "renderer-test-token"),
+        ("RENDERER_VERSION", "1"),
     ])
 }
 
