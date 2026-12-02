@@ -47,9 +47,17 @@ snapshot-diff = { path = "../crates/snapshot-diff" }
 
 [dev-dependencies]
 regex = "1"
+# A GitHub App key made at test time, so no private key is committed
+rsa = { version = "0.9", features = ["pem"] }
 
 [profile.dev]
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# Generating the tests' RSA key is slow unoptimised
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+[profile.dev.package.rsa]
+opt-level = 3

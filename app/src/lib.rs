@@ -66,7 +66,10 @@ pub fn configure() -> ApplicationBuilder {
                 .api(http::api::routes)
                 .routes(|route| {
                     route.post("/webhooks/stripe", billing::webhook::handle);
-                    route.post("/webhooks/github", forge::webhooks::github);
+                    // GitHub sends deliveries of up to 25 MB
+                    route
+                        .post("/webhooks/github", forge::webhooks::github)
+                        .middleware(laravel::http::middleware::LimitBody::megabytes(25));
                 })
                 .health("/up");
         })
