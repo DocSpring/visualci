@@ -886,7 +886,7 @@ function PageImages({
       <Frame label={old} tone={p.op === 'removed' ? 'removed' : undefined}>
         {base}
       </Frame>
-      <Frame label={p.op === 'inserted' ? 'Head, inserted' : 'Head'} tone={p.op === 'inserted' ? 'added' : 'accent'}>
+      <Frame label={p.op === 'inserted' ? 'This build, inserted' : 'This build'} tone={p.op === 'inserted' ? 'added' : 'accent'}>
         {head}
       </Frame>
     </div>

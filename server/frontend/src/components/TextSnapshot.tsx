@@ -51,12 +51,18 @@ export function TextSnapshot({ data, hunks, trailing, full, loadingFull, onToggl
   const removed = lines.filter((l) => l.tag === '-').length
   const isNew = state === 'added'
   const folded = hunks.some((h) => h.gapBefore > 0) || trailing > 0
-  const noChanges = state !== 'added' && state !== 'removed' && lines.length === 0
-  // Which views make sense: a diff only when there is one; each version only when the snapshot has it.
+  const isRemoved = state === 'removed'
+  const noChanges = !isNew && !isRemoved && lines.length === 0
+  // Each whole version: the server's, else rebuilt from the diff's lines (which hold every line of an added or a
+  // removed snapshot).
+  const head = isRemoved ? null : (text.head ?? (lines.length ? lines.filter((l) => l.tag !== '-').map((l) => l.text).join('\n') : null))
+  const base = isNew ? null : (text.base ?? (lines.length ? lines.filter((l) => l.tag !== '+').map((l) => l.text).join('\n') : null))
+  // Which views make sense: a diff only for a changed snapshot; each version only when the snapshot has it (an added
+  // one has no baseline, a removed one no new version).
   const views: TextView[] = [
-    ...(lines.length > 0 && !isNew ? (['diff'] as const) : []),
-    ...(text.head != null && state !== 'removed' ? (['head'] as const) : []),
-    ...(text.base != null && !isNew && !noChanges ? (['base'] as const) : []),
+    ...(lines.length > 0 && !isNew && !isRemoved ? (['diff'] as const) : []),
+    ...(head != null ? (['head'] as const) : []),
+    ...(base != null && !noChanges ? (['base'] as const) : []),
   ]
   const [chosen, setView] = useState<TextView | null>(null)
   // By default: the diff when there is one, else the version there is (unchanged and added: this build; removed: the
@@ -106,7 +112,7 @@ export function TextSnapshot({ data, hunks, trailing, full, loadingFull, onToggl
 
       {view !== 'diff' ? (
         <WholeText
-          text={(view === 'base' ? text.base : text.head) ?? ''}
+          text={(view === 'base' ? base : head) ?? ''}
           label={
             view === 'base'
               ? state === 'removed'
