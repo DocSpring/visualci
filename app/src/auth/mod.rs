@@ -8,8 +8,8 @@
 //!
 //! Nobody found: `401`.
 
-pub mod oauth;
 pub mod memberships;
+pub mod oauth;
 pub mod sign_in;
 
 use axum::extract::FromRequestParts;
