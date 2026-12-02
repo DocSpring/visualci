@@ -363,3 +363,20 @@ pub async fn finalize_shard(build: Build, shard: Option<i32>, allow_empty: bool)
     .await;
     result.or_else(server)
 }
+
+/// Where the build ran, as someone outside the organization may see it on a public project: the CI provider and the
+/// links to the job and the repository, never a local run's user name or machine.
+#[must_use]
+pub fn environment_info_for(build: &Build, member: bool) -> serde_json::Value {
+    let info = build.environment_info.clone();
+    if member {
+        return info;
+    }
+    let keep = ["provider", "job_url", "repository_url"];
+    match info {
+        serde_json::Value::Object(map) => {
+            serde_json::Value::Object(map.into_iter().filter(|(k, _)| keep.contains(&k.as_str())).collect())
+        }
+        _ => serde_json::Value::Null,
+    }
+}
