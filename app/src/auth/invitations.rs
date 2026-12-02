@@ -134,8 +134,8 @@ pub async fn may_send(org_id: i64, address: Option<&str>) -> laravel::Result<Res
     Ok(Ok(()))
 }
 
-/// The organization by slug and the person's role there; a 404 when they aren't a member (staff see every one as an
-/// admin would).
+/// The organization by slug and the person's role there; a 404 when they aren't a member. Staff are no exception:
+/// their tools are the admin MCP's, with its audit log, never the customer pages.
 async fn org_role(user: &User, slug: &str) -> laravel::Result<(i64, String, Role)> {
     let user_id = user.id;
     let row = db::query!(
@@ -148,7 +148,6 @@ async fn org_role(user: &User, slug: &str) -> laravel::Result<(i64, String, Role
     let role = row.try_get::<Option<String>>("role")?.as_deref().and_then(Role::parse);
     let role = match role {
         Some(r) => r,
-        None if user.staff => Role::Admin,
         None => return Err(laravel::abort(404)),
     };
     Ok((row.try_get("id")?, row.try_get("name")?, role))
@@ -354,14 +353,24 @@ pub async fn accept(
 ) -> laravel::Result<Json<Value>> {
     let (invitation, org_id, role) = theirs(&user, &id).await?;
     let (user_id, role_name) = (user.id, role.as_str());
-    db::transaction(async |tx| {
+    let joined = db::transaction(async |tx| {
+        // Still pending? Withdrawn meanwhile, or accepted by a double click: nothing to do.
+        let pending: Option<i64> = db::query!(
+            tx,
+            "SELECT id FROM invitations WHERE id = {invitation} AND accepted_at IS NULL FOR UPDATE"
+        )
+        .scalar()
+        .await?;
+        if pending.is_none() {
+            return Ok(None);
+        }
         let current: Option<String> = db::query!(
             tx,
             "SELECT role FROM memberships WHERE organization_id = {org_id} AND user_id = {user_id} FOR UPDATE"
         )
         .scalar()
         .await?;
-        match current.as_deref().and_then(Role::parse) {
+        let joined = match current.as_deref().and_then(Role::parse) {
             None => {
                 db::query!(
                     tx,
@@ -370,6 +379,7 @@ pub async fn accept(
                 )
                 .insert()
                 .await?;
+                true
             }
             Some(r) if r < role => {
                 db::query!(
@@ -379,9 +389,10 @@ pub async fn accept(
                 )
                 .update()
                 .await?;
+                true
             }
-            Some(_) => {}
-        }
+            Some(_) => false,
+        };
         db::query!(
             tx,
             "UPDATE invitations SET accepted_by = {user_id}, accepted_at = now(), updated_at = now() \
@@ -389,9 +400,14 @@ pub async fn accept(
         )
         .update()
         .await?;
-        Ok(())
+        Ok(Some(joined))
     })
     .await?;
+    let Some(joined) = joined else { return Err(laravel::abort(404)) };
+    // They're told, as today's grant does, once the membership is there.
+    if joined {
+        MembershipChanged::now(org_id, user_id, Some(role)).dispatch().await?;
+    }
     let slug: Option<String> = db::query!("SELECT slug FROM organizations WHERE id = {org_id}").scalar().await?;
     Ok(Json(json!({ "slug": slug })))
 }
@@ -443,13 +459,41 @@ async fn managed(user: &User, org: &str, pid: &str) -> laravel::Result<(i64, i64
     Ok((org_id, row.try_get("user_id")?))
 }
 
-async fn other_admins(org_id: i64, except: i64) -> laravel::Result<i64> {
-    Ok(db::query!(
-        "SELECT count(*) FROM memberships WHERE organization_id = {org_id} AND role = 'admin' AND user_id <> {except}"
-    )
-    .scalar()
-    .await?
-    .unwrap_or(0))
+/// Change (`Some(role)`) or remove (`None`) a membership, unless that would leave the organization without an admin.
+/// The admin memberships are locked first, so two admins demoting or removing each other at once can't both succeed.
+/// `false` when it would leave no admin.
+async fn change_member(org_id: i64, member: i64, role: Option<Role>) -> laravel::Result<bool> {
+    db::transaction(async |tx| {
+        let admins = db::query!(
+            tx,
+            "SELECT user_id FROM memberships WHERE organization_id = {org_id} AND role = 'admin' FOR UPDATE"
+        )
+        .select()
+        .await?;
+        let others = admins.iter().filter(|r| r.try_get::<i64>("user_id").is_ok_and(|id| id != member)).count();
+        if role != Some(Role::Admin) && others == 0 {
+            return Ok(false);
+        }
+        match role {
+            Some(role) => {
+                let role_name = role.as_str();
+                db::query!(
+                    tx,
+                    "UPDATE memberships SET role = {role_name}, updated_at = now() \
+                     WHERE organization_id = {org_id} AND user_id = {member}"
+                )
+                .update()
+                .await?;
+            }
+            None => {
+                db::query!(tx, "DELETE FROM memberships WHERE organization_id = {org_id} AND user_id = {member}")
+                    .delete()
+                    .await?;
+            }
+        }
+        Ok(true)
+    })
+    .await
 }
 
 #[laravel::input]
@@ -467,16 +511,9 @@ pub async fn update_member(
 ) -> laravel::Result<Json<Value>> {
     let role = Role::parse(&p.role).ok_or_else(|| laravel::abort_with(422, "role is admin, member or read"))?;
     let (org_id, member) = managed(&user, &org, &id).await?;
-    if role != Role::Admin && other_admins(org_id, member).await? == 0 {
+    if !change_member(org_id, member, Some(role)).await? {
         return Err(laravel::abort_with(422, "the organization needs another admin first"));
     }
-    let role_name = role.as_str();
-    db::query!(
-        "UPDATE memberships SET role = {role_name}, updated_at = now() \
-         WHERE organization_id = {org_id} AND user_id = {member}"
-    )
-    .update()
-    .await?;
     Ok(Json(json!({ "members": members_json(org_id, true).await? })))
 }
 
@@ -487,12 +524,11 @@ pub async fn remove_member(
     Params((org, id)): Params<(String, String)>,
 ) -> laravel::Result<Json<Value>> {
     let (org_id, member) = managed(&user, &org, &id).await?;
-    if other_admins(org_id, member).await? == 0 {
+    if !change_member(org_id, member, None).await? {
         return Err(laravel::abort_with(422, "the organization needs another admin first"));
     }
-    db::query!("DELETE FROM memberships WHERE organization_id = {org_id} AND user_id = {member}").delete().await?;
     if member != user.id {
-        MembershipChanged { organization_id: org_id, user_id: member, role: None }.dispatch().await?;
+        MembershipChanged::now(org_id, member, None).dispatch().await?;
     }
     Ok(Json(json!({ "members": members_json(org_id, true).await? })))
 }
