@@ -165,8 +165,7 @@ GitHub App on the repository.
 
 **What does it cost?**
 Free: 25,000 credits a month. Team: $29 a month for 1,000,000 credits. More credits cost $15 for 500,000.
-Public open source projects get 1,000,000 credits a month free, on any plan. Free for
-open source: 1,000,000 credits a month for public open source projects, on any plan.
+Public open source projects get 1,000,000 credits a month free, on any plan.
 
 **Is it open source?**
 Yes. The server, CLI and fingerprint library are Apache-2.0, in https://github.com/DocSpring/visualci. Self-hosting
