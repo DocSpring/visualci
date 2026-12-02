@@ -750,6 +750,8 @@ struct SnapshotRow {
     approved_elsewhere: Option<crate::models::baselines::ApprovedElsewhere>,
     /// A thumbnail: the first changed page (else the first page).
     thumbnail_url: Option<String>,
+    /// A change whose content flipped back and forth over the branch's recent builds (`flaky_in`): a hint only.
+    flaky: bool,
 }
 
 #[debug_handler]
@@ -774,6 +776,7 @@ async fn show_build(
     let mut elsewhere = crate::models::baselines::approved_elsewhere(&ctx.db, build.id).await?;
     let ids: Vec<i64> = list.iter().filter_map(|s| s.baseline_id).collect();
     let notes = crate::models::baselines::local_notes(&ctx.db, &ids).await?;
+    let flaky = snapshots::Model::flaky_in(&ctx.db, &build).await?;
     for s in list {
         let pages = snapshot_pages::Entity::find()
             .filter(snapshot_pages::Column::SnapshotId.eq(s.id))
@@ -801,6 +804,7 @@ async fn show_build(
                 (d.iter().filter(|l| l.tag == "+").count(), d.iter().filter(|l| l.tag == "-").count())
             })
         });
+        let is_flaky = s.is_change() && flaky.contains(&(s.name.clone(), s.platform.clone()));
         rows.push(SnapshotRow {
             format: s.text_format().map(|f| f.as_str().to_string()),
             lines_added: text_stats.map(|t| t.0),
@@ -821,6 +825,7 @@ async fn show_build(
             change: sizes.get(&s.id).copied(),
             approved_elsewhere: elsewhere.remove(&s.id),
             thumbnail_url: thumb,
+            flaky: is_flaky,
         });
     }
     let mut summary = serde_json::to_value(BuildSummary::for_viewer(&build, member)).unwrap_or_default();

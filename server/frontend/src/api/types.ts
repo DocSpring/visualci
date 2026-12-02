@@ -298,6 +298,8 @@ export type SnapshotRow = {
   /** The same new version was already approved on another branch. A hint: it approves nothing here. */
   approved_elsewhere: ApprovedElsewhere | null
   thumbnail_url: string | null
+  /** Its content flipped back and forth over the branch's recent builds: a hint only. */
+  flaky: boolean
 }
 
 export type BuildDetail = BuildSummary & {

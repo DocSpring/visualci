@@ -529,6 +529,87 @@ impl Model {
         }
         Ok(ids)
     }
+
+    /// The snapshots of this build that look flaky, by name and platform: over the newest builds of its suite on its
+    /// branch, up to this one ([`FLAKY_WINDOW`]), the snapshot's content changed at least three times and came back
+    /// to a version it had before (A, B, A, B). Commits on one branch rarely flip a page back and forth, so this
+    /// usually means something that differs from run to run: the time, an animation, a font that loads late. Only a
+    /// hint for whoever reviews: nothing is ignored or approved because of it.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn flaky_in(
+        db: &DatabaseConnection,
+        build: &builds::Model,
+    ) -> ModelResult<std::collections::HashSet<(String, String)>> {
+        use super::_entities::builds as b;
+        let recent: Vec<i64> = b::Entity::find()
+            .select_only()
+            .column(b::Column::Id)
+            .filter(b::Column::ProjectId.eq(build.project_id))
+            .filter(b::Column::Name.eq(&build.name))
+            .filter(b::Column::Branch.eq(&build.branch))
+            .filter(b::Column::Id.lte(build.id))
+            .order_by_desc(b::Column::Id)
+            .limit(FLAKY_WINDOW)
+            .into_tuple()
+            .all(db)
+            .await?;
+        // Three changes need at least four builds.
+        if recent.len() < 4 {
+            return Ok(std::collections::HashSet::new());
+        }
+        let rows: Vec<(i64, String, String, String)> = Entity::find()
+            .select_only()
+            .columns([snapshots::Column::BuildId, snapshots::Column::Name, snapshots::Column::Platform])
+            .column(snapshots::Column::SourceFingerprint)
+            .filter(snapshots::Column::BuildId.is_in(recent))
+            .filter(snapshots::Column::SourceFingerprint.ne(""))
+            .order_by_asc(snapshots::Column::BuildId)
+            .into_tuple()
+            .all(db)
+            .await?;
+        let mut history: std::collections::HashMap<(String, String), Vec<String>> = std::collections::HashMap::new();
+        for (_, name, platform, fingerprint) in rows {
+            history.entry((name, platform)).or_default().push(fingerprint);
+        }
+        Ok(history.into_iter().filter(|(_, versions)| flips(versions)).map(|(key, _)| key).collect())
+    }
+}
+
+/// How many of a branch's newest builds the flaky hint looks at.
+pub const FLAKY_WINDOW: u64 = 8;
+
+/// Whether a run of versions, oldest first, changed at least three times and came back to an earlier version.
+fn flips(versions: &[String]) -> bool {
+    let changes = versions.windows(2).filter(|w| w[0] != w[1]).count();
+    let returned =
+        versions.iter().enumerate().skip(1).any(|(i, v)| versions[i - 1] != *v && versions[..i - 1].contains(v));
+    changes >= 3 && returned
+}
+
+#[cfg(test)]
+mod flaky_tests {
+    use super::flips;
+
+    fn run(s: &str) -> Vec<String> {
+        s.chars().map(String::from).collect()
+    }
+
+    #[test]
+    fn flipping_back_and_forth_is_flaky() {
+        assert!(flips(&run("ABAB")));
+        assert!(flips(&run("AABBAAB")));
+        assert!(flips(&run("ABCA")));
+    }
+
+    #[test]
+    fn steady_changes_and_one_revert_are_not() {
+        assert!(!flips(&run("AAAA")));
+        assert!(!flips(&run("ABCD")), "changed every build but never came back");
+        assert!(!flips(&run("ABA")), "one revert is two changes");
+        assert!(!flips(&run("AABBA")), "a change and its revert");
+    }
 }
 
 /// Conditions on a baseline row `bl` for exact-match passes: the same suite as the snapshot's build ($5), a CI

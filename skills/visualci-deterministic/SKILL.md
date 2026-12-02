@@ -47,6 +47,10 @@ diff <(cd run1 && find . -name '*.png' | sort | xargs sha256sum) \
 
 Run it in CI's image, since that's where the baselines come from.
 
+VisualCI points at likely suspects too: a change whose content flipped back and forth over its branch's recent builds
+(A, B, A, B) is marked **flaky?** on the build page and `flaky: true` in `get_build`. It's only a hint: nothing is
+ignored or approved because of it.
+
 ## Fonts
 
 Text is most of a screenshot, and fonts are the most common difference between machines.

@@ -1,5 +1,6 @@
 //! Comment threads: an open thread blocks approving its snapshot until it's resolved (rejecting still works), and
-//! threads follow the branch to its newer builds. Also reviewing only a build's added, or only its changed, snapshots.
+//! threads follow the branch to its newer builds. Also reviewing only a build's added, or only its changed, snapshots,
+//! and the flaky hint, for a snapshot that flips back and forth.
 //!
 //! These need the S3-compatible blob store (MinIO on the dev box). Where it can't be reached (CI has none), they print
 //! why and pass without running.
@@ -333,6 +334,33 @@ async fn a_blob_is_confirmed_with_its_real_size() {
     .await;
 }
 
+/// A snapshot whose image flips back and forth over a branch's builds is flagged flaky; one that changes steadily,
+/// or flips on another branch, isn't.
+#[tokio::test]
+#[serial]
+async fn a_snapshot_that_flips_back_and_forth_is_flagged_flaky() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        w.build("A", "main", None, &[], &[("x", png(RED)), ("y", png(RED))]).await;
+        let flips = [RED, BLUE, RED, BLUE];
+        let steady = [GREEN, BLUE, PURPLE, png_color(10)];
+        let mut last = None;
+        for (i, (f, s)) in flips.iter().zip(steady.iter()).enumerate() {
+            let commit = format!("F{i}");
+            last = Some(w.build(&commit, "feat", Some(5), &["A"], &[("x", png(*f)), ("y", png(*s))]).await);
+        }
+        let last = last.unwrap();
+        let flaky = snapshots::Model::flaky_in(w.db, &last).await.unwrap();
+        assert!(flaky.contains(&("x".to_string(), String::new())), "x went red, blue, red, blue: {flaky:?}");
+        assert!(!flaky.contains(&("y".to_string(), String::new())), "y changed every build but never came back");
+
+        // main has only one build: nothing to go on.
+        let main = w.build("B", "main", None, &["A"], &[("x", png(BLUE)), ("y", png(RED))]).await;
+        assert!(snapshots::Model::flaky_in(w.db, &main).await.unwrap().is_empty());
+    })
+    .await;
+}
+
 /// A build that runs its organization out of credits while it processes stops there: it fails with the
 /// out-of-credits reason, and the renders it queued that nothing else needs are dropped, instead of drawing every page
 /// of a large build on credit the organization doesn't have.
@@ -415,4 +443,8 @@ async fn a_review_can_take_only_the_added_or_only_the_changed_snapshots() {
         assert!(e.to_string().contains("no added snapshots"), "{e}");
     })
     .await;
+}
+
+fn png_color(v: u8) -> [u8; 3] {
+    [v, v, v]
 }
