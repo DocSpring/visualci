@@ -38,6 +38,7 @@ pub async fn send(
     let response = client::post("https://api.postmarkapp.com/email")
         .header("X-Postmark-Server-Token", token)
         .accept_json()
+        .timeout(std::time::Duration::from_secs(10))
         .json(&body)
         .await?;
     if !response.successful() {

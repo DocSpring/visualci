@@ -98,8 +98,8 @@ pub async fn queue(kind: &Kind, to: To, org_id: Option<i64>, dedupe_key: &str) -
     Ok(queued)
 }
 
-/// Send pending emails, up to 50 a run. Each is claimed first, so two runs never send one twice; a failure leaves it
-/// pending for the next run, and after five attempts it's marked failed. Without a Postmark token nothing is sent.
+/// Send pending emails, up to 50 a run. Each is claimed just before it's sent, so two runs never send one twice; a
+/// failure leaves it pending for the next run, and after five attempts it's marked failed. Without a Postmark token nothing is sent.
 #[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct DeliverEmails;
 
@@ -142,23 +142,42 @@ fn schedule(schedule: &mut Schedule) {
     schedule.job(DeliverEmails).every_five_minutes().without_overlapping();
 }
 
+/// How long a claimed email waits before another run may take it: far longer than one send can take.
+pub const RECLAIM_MINUTES: i64 = 30;
+/// How long a failed send waits before it's tried again.
+pub const RETRY_MINUTES: i64 = 5;
+
 /// Send what's pending. Returns how many were sent.
 ///
 /// # Errors
 /// On a database error.
 pub async fn deliver(config: &Postmark, app_url: &str) -> laravel::Result<usize> {
     let Some(token) = config.token.as_deref().filter(|t| !t.is_empty()) else { return Ok(0) };
-    let rows = db::query!(
-        "UPDATE emails SET claimed_at = now(), attempts = attempts + 1 WHERE id IN ( \
-           SELECT id FROM emails WHERE state = 'pending' \
-             AND (claimed_at IS NULL OR claimed_at < now() - interval '5 minutes') \
-           ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED) \
-         RETURNING id, recipient, data, organization_id, attempts"
+    // Anything a crashed run left claimed after its fifth attempt has had its tries.
+    let window = RECLAIM_MINUTES;
+    db::query!(
+        "UPDATE emails SET state = 'failed', claimed_at = NULL, \
+           last_error = COALESCE(last_error, 'no result after five attempts'), updated_at = now() \
+         WHERE state = 'pending' AND attempts >= 5 AND claimed_at < now() - make_interval(mins => {window}::int)"
     )
-    .select()
+    .update()
     .await?;
     let mut sent = 0;
-    for r in rows {
+    // One at a time, each claimed just before it's sent: a claim only lapses after RECLAIM_MINUTES, far longer than one
+    // send can take, so a slow run's later emails are never taken by the next run while it's still sending.
+    for _ in 0..50 {
+        let Some(r) = db::query!(
+            "UPDATE emails SET claimed_at = now(), attempts = attempts + 1 WHERE id = ( \
+               SELECT id FROM emails WHERE state = 'pending' AND attempts < 5 \
+                 AND (claimed_at IS NULL OR claimed_at < now() - make_interval(mins => {window}::int)) \
+               ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) \
+             RETURNING id, recipient, data, organization_id, attempts"
+        )
+        .select_one()
+        .await?
+        else {
+            break;
+        };
         let id: i64 = r.try_get("id")?;
         let to: String = r.try_get("recipient")?;
         let attempts: i32 = r.try_get("attempts")?;
@@ -201,8 +220,12 @@ pub async fn deliver(config: &Postmark, app_url: &str) -> laravel::Result<usize>
             Err(e) => {
                 let state = if attempts >= 5 { "failed" } else { "pending" };
                 let error = e.to_string();
+                // Its claim lapses in RETRY_MINUTES, so the next run tries again, never this one.
+                let hold = RECLAIM_MINUTES - RETRY_MINUTES;
                 db::query!(
-                    "UPDATE emails SET state = {state}, claimed_at = NULL, last_error = {error}, updated_at = now() WHERE id = {id}"
+                    "UPDATE emails SET state = {state}, last_error = {error}, updated_at = now(), \
+                     claimed_at = CASE WHEN {state} = 'failed' THEN NULL \
+                       ELSE now() - make_interval(mins => {hold}::int) END WHERE id = {id}"
                 )
                 .update()
                 .await?;

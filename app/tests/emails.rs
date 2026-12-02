@@ -83,3 +83,35 @@ async fn a_failed_send_stays_pending_for_the_next_run(_app: Application) -> lara
     assert_eq!(outbox::failed_unresolved_count().await?, 0, "pending, not failed, after one attempt");
     Ok(())
 }
+
+#[laravel::test(app = postmark)]
+async fn claims_are_per_email_and_attempts_end_at_five(_app: Application) -> laravel::Result<()> {
+    let postmark = client::fake().with("api.postmarkapp.com/*", json!({ "MessageID": "x" }));
+    // A run that crashed during its fifth attempt, half an hour ago: failed, not sent a sixth time.
+    db::query!(
+        "INSERT INTO emails (kind, dedupe_key, recipient, data, attempts, claimed_at) \
+         VALUES ('removed_from_org', 'crashed', 'ada@example.com', '\"RemovedFromOrg\"', 5, now() - interval '31 minutes')"
+    )
+    .insert()
+    .await?;
+    // Another run is sending this one right now: left alone.
+    db::query!(
+        "INSERT INTO emails (kind, dedupe_key, recipient, data, attempts, claimed_at) \
+         VALUES ('removed_from_org', 'in-flight', 'bea@example.com', '\"RemovedFromOrg\"', 1, now() - interval '6 minutes')"
+    )
+    .insert()
+    .await?;
+    let config = app::notify::postmark::Postmark {
+        token: Some("test-token".into()),
+        from: "VisualCI <support@visualci.com>".into(),
+        reply_to: "support@visualci.com".into(),
+    };
+    assert_eq!(outbox::deliver(&config, "https://app.visualci.com").await?, 0);
+    postmark.assert_nothing_sent();
+    let state = |key: &'static str| async move {
+        db::query!("SELECT state FROM emails WHERE dedupe_key = {key}").scalar::<String>().await
+    };
+    assert_eq!(state("crashed").await?.as_deref(), Some("failed"));
+    assert_eq!(state("in-flight").await?.as_deref(), Some("pending"));
+    Ok(())
+}

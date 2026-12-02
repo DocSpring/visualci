@@ -24,13 +24,7 @@ pub async fn membership_changed(event: Event<MembershipChanged>) -> laravel::Res
         Some(role) => Kind::AddedToOrg { role: role.as_str().to_string() },
         None => Kind::RemovedFromOrg,
     };
-    let key = format!(
-        "{}:{}:{}:{}",
-        kind.name(),
-        event.organization_id,
-        event.user_id,
-        laravel::now().timestamp().as_millisecond()
-    );
+    let key = format!("{}:{}:{}:{}", kind.name(), event.organization_id, event.user_id, event.changed_at);
     queue(&kind, To::User(event.user_id), Some(event.organization_id), &key).await?;
     Ok(())
 }
