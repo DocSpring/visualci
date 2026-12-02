@@ -30,6 +30,9 @@ const CLOUDFLARE_REPORT: &str = "https://cloudflareinsights.com";
 
 static POLICY: OnceLock<HeaderValue> = OnceLock::new();
 
+const CROSS_ORIGIN_RESOURCE_POLICY: header::HeaderName =
+    header::HeaderName::from_static("cross-origin-resource-policy");
+
 /// `'sha256-…'` for each inline `<script>` (one without `src`) in `html`.
 #[must_use]
 pub fn inline_script_hashes(html: &str) -> Vec<String> {
@@ -83,9 +86,14 @@ pub fn init(storage_endpoint: Option<&str>) {
 
 /// The middleware: adds the headers a response doesn't already have, and drops `x-powered-by`.
 pub async fn add(request: Request, next: Next) -> Response {
+    let gallery = request.uri().path().starts_with("/g/");
     let mut response = next.run(request).await;
     let h = response.headers_mut();
     h.remove("x-powered-by");
+    if gallery {
+        h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+        h.insert(CROSS_ORIGIN_RESOURCE_POLICY, HeaderValue::from_static("cross-origin"));
+    }
     h.entry(header::X_CONTENT_TYPE_OPTIONS).or_insert(HeaderValue::from_static("nosniff"));
     h.entry(header::REFERRER_POLICY).or_insert(HeaderValue::from_static("strict-origin-when-cross-origin"));
     h.entry(header::X_FRAME_OPTIONS).or_insert(HeaderValue::from_static("DENY"));

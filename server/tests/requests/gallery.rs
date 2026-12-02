@@ -122,6 +122,7 @@ async fn only_approved_default_branch_screenshots_in_a_group_are_served() {
         assert_eq!(m.status_code(), 200, "{}", m.text());
         assert_eq!(m.header("cache-control"), "public, max-age=300, s-maxage=86400");
         assert_eq!(m.header("access-control-allow-origin"), "*");
+        assert_eq!(m.header("cross-origin-resource-policy"), "cross-origin");
         let manifest: serde_json::Value = m.json();
         let urls: Vec<String> = manifest["groups"][0]["items"]
             .as_array()
@@ -209,6 +210,8 @@ async fn an_image_is_served_as_its_bytes_never_as_a_declared_html_type() {
         assert_eq!(home.status_code(), 200);
         assert_eq!(home.header("content-type"), "image/png");
         assert_eq!(home.header("x-content-type-options"), "nosniff");
+        assert_eq!(home.header("access-control-allow-origin"), "*");
+        assert_eq!(home.header("cross-origin-resource-policy"), "cross-origin");
         assert!(home.header("content-security-policy").to_str().unwrap().contains("sandbox"));
 
         // And a client can't declare one: an image snapshot is a PNG, JPEG or WebP.

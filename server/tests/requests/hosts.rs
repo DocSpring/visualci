@@ -114,6 +114,25 @@ async fn every_response_has_the_security_headers() {
             // Images from the bucket the browser is sent to: here the endpoint itself (no public endpoint is set).
             let bucket = std::env::var("S3_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:59000".into());
             assert!(csp.contains(&format!("https: {bucket};")), "{host}{path}: {csp}");
+            assert!(r.maybe_header("cross-origin-resource-policy").is_none(), "{host}{path}");
+            assert!(r.maybe_header("access-control-allow-origin").is_none(), "{host}{path}");
+        }
+    })
+    .await;
+}
+
+/// The public gallery is for other sites: any origin may read its responses (canvas use, `fetch`) and embed them, even
+/// on a site with cross-origin isolation (COEP `require-corp`), whatever the answer. Its images' own tests check a 200.
+#[tokio::test]
+#[serial]
+async fn the_gallery_may_be_used_from_any_site() {
+    request::<App, _, _>(|request, _ctx| async move {
+        for path in ["/g/nobody/nothing.json", "/g/nobody/nothing/web/home.png"] {
+            let r = request.get(path).add_header("host", APP).await;
+            assert_eq!(r.status_code(), 404, "{path}");
+            assert_eq!(r.header("cross-origin-resource-policy"), "cross-origin", "{path}");
+            assert_eq!(r.header("access-control-allow-origin"), "*", "{path}");
+            assert_eq!(r.header("x-content-type-options"), "nosniff", "{path}");
         }
     })
     .await;
