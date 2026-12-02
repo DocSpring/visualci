@@ -124,3 +124,48 @@ async fn a_token_names_its_project(app: Application) -> laravel::Result<()> {
     assert!(unknown.text().contains("unknown field `comitt`"), "{}", unknown.text());
     Ok(())
 }
+
+#[laravel::test]
+async fn a_bad_token_or_build_is_refused_saying_why(app: Application) -> laravel::Result<()> {
+    let missing = app.post("/api/v1/builds").json(build_params(None)).await;
+    missing.assert_status(401);
+    assert_eq!(missing.json()["description"], "missing project token");
+    let project = app.post("/api/v1/builds").header("authorization", "Bearer vci_nope").json(build_params(None)).await;
+    assert_eq!(project.json()["description"], "invalid project token");
+    let personal = app.post("/api/v1/builds").header("authorization", "Bearer vcu_nope").json(build_params(None)).await;
+    assert_eq!(personal.json()["description"], "invalid personal access token");
+
+    let (token, _) = project_token("pdfs").await?;
+    let auth = format!("Bearer {token}");
+    for (body, says) in [
+        (json!({ "commit": "not a sha!", "branch": "main" }), "commit must be"),
+        (json!({ "commit": "abc", "branch": "main", "parent_commits": ["../x"] }), "parent_commits"),
+        (json!({ "commit": "abc", "branch": "x".repeat(300) }), "branch must be"),
+        (json!({ "commit": "abc", "branch": "main", "nonce": "" }), "nonce must be"),
+    ] {
+        let refused = app.post("/api/v1/builds").header("authorization", &auth).json(body).await;
+        refused.assert_status(400);
+        assert!(refused.text().contains(says), "{}", refused.text());
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn no_snapshot_is_written_when_any_in_the_request_is_invalid(app: Application) -> laravel::Result<()> {
+    let (token, _) = project_token("pdfs").await?;
+    let auth = format!("Bearer {token}");
+    let build = app.post("/api/v1/builds").header("authorization", &auth).json(build_params(None)).await.json().clone();
+    let id = build["id"].as_str().unwrap().to_string();
+    let good = json!({ "name": "a", "kind": "image", "fingerprint": "b".repeat(64), "sha256": "a".repeat(64),
+        "size": 1, "content_type": "image/png" });
+    let bad = json!({ "name": "b", "kind": "image", "fingerprint": "b".repeat(64), "sha256": "A".repeat(64),
+        "size": 1, "content_type": "image/png" });
+    app.post(format!("/api/v1/builds/{id}/snapshots"))
+        .header("authorization", &auth)
+        .json(json!({ "snapshots": [good, bad] }))
+        .await
+        .assert_status(400);
+    let count: Option<i64> = db::query!("SELECT COUNT(*) FROM snapshots").scalar().await?;
+    assert_eq!(count, Some(0));
+    Ok(())
+}

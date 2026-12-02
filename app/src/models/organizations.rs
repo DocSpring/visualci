@@ -78,7 +78,7 @@ impl Organization {
                 continue;
             }
             let name = user.name.clone();
-            return laravel::db::transaction(async |_| {
+            let made = laravel::db::transaction(async |_| {
                 let org = laravel::model::create!(Self {
                     pid: laravel::str::uuid7(),
                     slug: slug.as_str(),
@@ -102,6 +102,12 @@ impl Organization {
                 Ok((org, project))
             })
             .await;
+            // Another sign-up took the slug between the check and the insert: try the next one.
+            match made {
+                Ok(made) => return Ok(made),
+                Err(e) if laravel::db::is_unique_violation(&e) => {}
+                Err(e) => return Err(e),
+            }
         }
         Err(laravel::Error::msg("no free organization slug"))
     }

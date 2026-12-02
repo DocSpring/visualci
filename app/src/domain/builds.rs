@@ -132,6 +132,22 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
     if params.commit.is_empty() || params.branch.is_empty() {
         return invalid("commit and branch are required");
     }
+    let id_like = |s: &str| (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric());
+    if !id_like(&params.commit) {
+        return invalid("commit must be 1 to 64 letters and digits (a commit SHA)");
+    }
+    if params.parent_commits.iter().any(|c| !id_like(c)) {
+        return invalid("parent_commits must be commit SHAs");
+    }
+    if params.branch.len() > 255 || params.branch.chars().any(char::is_control) {
+        return invalid("branch must be at most 255 characters");
+    }
+    if params.name.trim().is_empty() || params.name.len() > 100 {
+        return invalid("name must be 1 to 100 characters");
+    }
+    if params.nonce.as_ref().is_some_and(|n| n.is_empty() || n.len() > 200) {
+        return invalid("nonce must be 1 to 200 characters");
+    }
     if !(1..=1000).contains(&params.shard_total) {
         return invalid("shard_total must be 1 to 1000");
     }

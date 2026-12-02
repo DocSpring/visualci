@@ -168,8 +168,11 @@ pub async fn add_snapshots(
             let settings = BuildSettings::new(&project, &build);
             let version = renderer_version();
             let mut snapshots = Vec::with_capacity(params.snapshots.len());
+            // Every snapshot is checked before any is written.
             for p in &params.snapshots {
                 p.validate().map_err(ApiError::bad_request)?;
+            }
+            for p in &params.snapshots {
                 let registration = crate::domain::snapshots::register(&build, &settings, &version, p)
                     .await?
                     .map_err(ApiError::conflict)?;
