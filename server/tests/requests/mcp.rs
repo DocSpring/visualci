@@ -963,3 +963,37 @@ async fn a_project_token_acts_as_a_member_not_an_admin() {
     })
     .await;
 }
+
+/// With "Tokens can approve" off, a project token can't approve, accept a variant or ignore a change; it can still
+/// reject. A person's token can turn it off and on.
+#[tokio::test]
+#[serial]
+async fn a_project_can_keep_approving_with_people() {
+    request::<App, _, _>(|request, ctx| async move {
+        let f = fixture(&ctx).await;
+        let project = format!("{}/pdfs", f.org);
+        let (err, s) = call(
+            &request,
+            &f.user_token,
+            "update_project",
+            serde_json::json!({ "project": project, "tokens_can_approve": false }),
+        )
+        .await;
+        assert!(!err && s["settings"]["tokens_can_approve"] == false, "{s}");
+        let t = &f.project_token;
+        let (err, r) = call(&request, t, "review", serde_json::json!({ "build": 1, "action": "approve" })).await;
+        assert!(err && r.to_string().contains("approving with people"), "{r}");
+        let (err, r) = call(
+            &request,
+            t,
+            "review_page",
+            serde_json::json!({ "build": 1, "name": "x", "position": 0, "action": "ignore" }),
+        )
+        .await;
+        assert!(err && r.to_string().contains("approving with people"), "{r}");
+        // Rejecting isn't approving: it reaches the build (there's none here).
+        let (err, r) = call(&request, t, "review", serde_json::json!({ "build": 1, "action": "reject" })).await;
+        assert!(err && r.to_string().contains("no build"), "{r}");
+    })
+    .await;
+}

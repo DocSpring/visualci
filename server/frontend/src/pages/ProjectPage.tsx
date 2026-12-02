@@ -254,6 +254,7 @@ const toDraft = (s: ProjectSettings): Draft => ({
   threshold: s.threshold,
   ignore_anti_aliasing: s.ignore_anti_aliasing,
   gallery_enabled: s.gallery_enabled,
+  tokens_can_approve: s.tokens_can_approve,
   public: s.public,
   rules: s.ignore_rules.map((r) => ({
     snapshots: r.snapshots,
@@ -532,6 +533,23 @@ function Settings({
             </label>
           ))}
         </div>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={draft.tokens_can_approve}
+            onChange={(e) => set('tokens_can_approve', e.target.checked)}
+          />
+          <span>
+            <strong>
+              Project tokens can approve{' '}
+              <Help label="About approving with project tokens">
+                An agent in CI uses a project token. Turn this off to keep approving with people: a project token can
+                then still reject changes and comment, but approving, accepting a variant or ignoring a change takes a
+                person, in the web app or with their own token.
+              </Help>
+            </strong>
+          </span>
+        </label>
       </fieldset>
 
       <fieldset className="settings-group" disabled={!canEdit}>
