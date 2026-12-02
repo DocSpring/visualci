@@ -1,0 +1,380 @@
+//! Public galleries: the screenshots a project publishes (visualci.yml's `gallery`), each at a stable public URL that
+//! always serves its approved version on the default branch. See "Public galleries" in docs/design.md.
+//!
+//! What's published is decided from the newest completed CI build of each suite on the default branch: its
+//! visualci.yml names the groups, and each screenshot's approved state there (what the next default-branch build
+//! would compare with) is the image served. A pending or rejected change keeps the old image, so a review is the
+//! publish step.
+//!
+//! Each image the origin serves costs its organization a credit, added to one row per project and day
+//! ([`super::credits::spend_gallery`]), and kept even when it's out of credits: a customer's page must keep working.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use laravel::db::{self, Json};
+use visualci_core::config::{Config, Gallery};
+
+use crate::models::{Blob, Build, Organization, Project};
+
+/// One published screenshot.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Item {
+    pub group: String,
+    pub name: String,
+    pub platform: String,
+    /// Its path under the project's gallery: `screens/home-dark.png`, with `@<platform>` before the extension when
+    /// the name is published on more than one platform.
+    pub path: String,
+    #[serde(skip)]
+    pub sha256: String,
+    #[serde(skip)]
+    pub content_type: String,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    /// When this version was approved (its snapshot was made): changes only when the image does.
+    pub since: String,
+}
+
+/// A project's published gallery: its groups in order (name, title) and their items.
+#[derive(Debug, Clone, Default)]
+pub struct Published {
+    pub groups: Vec<(String, Option<String>)>,
+    pub items: Vec<Item>,
+}
+
+fn extension(content_type: &str) -> &'static str {
+    match content_type {
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        "image/avif" => "avif",
+        _ => "png",
+    }
+}
+
+/// A time as today's server wrote it (RFC 3339 in UTC, `+00:00`, with milli- or microseconds when there are any).
+fn rfc3339(t: laravel::time::Timestamp) -> String {
+    let micros = t.subsec_microsecond();
+    let fraction = if micros == 0 {
+        String::new()
+    } else if micros % 1000 == 0 {
+        format!(".{:03}", micros / 1000)
+    } else {
+        format!(".{micros:06}")
+    };
+    let utc = t.in_tz("UTC").map(|z| z.strftime("%Y-%m-%dT%H:%M:%S").to_string()).unwrap_or_default();
+    format!("{utc}{fraction}+00:00")
+}
+
+/// The newest completed CI build of each suite on the default branch.
+async fn newest_builds(project: &Project) -> laravel::Result<Vec<Build>> {
+    let (project_id, branch) = (project.id, project.default_branch.clone());
+    let all: Vec<Build> = db::query!(
+        "SELECT * FROM builds WHERE project_id = {project_id} AND branch = {branch} AND mode = 'ci' \
+           AND state = 'completed' ORDER BY id DESC"
+    )
+    .select_as()
+    .await?;
+    let mut seen = HashSet::new();
+    Ok(all.into_iter().filter(|b| seen.insert(b.name.clone())).collect())
+}
+
+/// The gallery a build's visualci.yml asks for, if any.
+fn gallery_of(build: &Build) -> Option<Gallery> {
+    build.config.as_ref().and_then(|c| Config::from_json(c).ok()).and_then(|c| c.gallery)
+}
+
+/// How long a computed gallery is reused when nothing it depends on changed.
+const CACHE_FOR: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// The galleries computed lately, by project pid: what they were computed from, when, and the result.
+type Cache = std::collections::HashMap<laravel::str::Uuid, (Vec<i64>, String, std::time::Instant, Published)>;
+
+/// What a project's gallery depends on that changes when it may: its newest completed CI build and newest baseline (an
+/// approval adds one). A cheap indexed read, so every web process sees a change at once.
+async fn inputs(project: &Project) -> laravel::Result<Vec<i64>> {
+    let id = project.id;
+    let row = db::query!(
+        "SELECT (SELECT COALESCE(MAX(id), 0) FROM builds WHERE project_id = {id} AND mode = 'ci' AND state = 'completed') \
+                  AS build, \
+                (SELECT COALESCE(MAX(id), 0) FROM baselines WHERE project_id = {id}) AS baseline"
+    )
+    .select()
+    .await?;
+    let row = row.first().ok_or_else(|| laravel::Error::msg("no gallery inputs"))?;
+    Ok(vec![row.try_get::<i64>("build")?, row.try_get::<i64>("baseline")?])
+}
+
+/// Everything a project publishes. Empty when its gallery is off or no default-branch build has one. Cached per web
+/// process while its inputs (the newest completed CI build, the newest baseline, the default branch) stay the same,
+/// for at most [`CACHE_FOR`]: computing it resolves baselines, and the gallery is public.
+///
+/// # Errors
+/// On a database error.
+pub async fn published(project: &Project) -> laravel::Result<Published> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
+    if !project.gallery_enabled {
+        return Ok(Published::default());
+    }
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(Cache::new()));
+    let inputs = inputs(project).await?;
+    let hit = cache.lock().ok().and_then(|c| {
+        c.get(&project.pid)
+            .filter(|(i, branch, at, _)| *i == inputs && *branch == project.default_branch && at.elapsed() < CACHE_FOR)
+            .map(|(_, _, _, p)| p.clone())
+    });
+    if let Some(p) = hit {
+        return Ok(p);
+    }
+    let computed = compute(project).await?;
+    if let Ok(mut c) = cache.lock() {
+        if c.len() > 10_000 {
+            c.retain(|_, (_, _, at, _)| at.elapsed() < CACHE_FOR);
+        }
+        c.insert(project.pid, (inputs, project.default_branch.clone(), std::time::Instant::now(), computed.clone()));
+    }
+    Ok(computed)
+}
+
+async fn compute(project: &Project) -> laravel::Result<Published> {
+    let mut out = Published::default();
+    let mut found = Vec::new();
+    for newest in newest_builds(project).await? {
+        let Some(gallery) = gallery_of(&newest) else { continue };
+        for g in &gallery.groups {
+            if !out.groups.iter().any(|(n, _)| n == &g.name) {
+                out.groups.push((g.name.clone(), g.title.clone()));
+            }
+        }
+        // What the next build on the default branch would compare with: resolve as a build just after the newest.
+        let mut next = newest.clone();
+        next.id = i64::MAX;
+        next.parent_commits =
+            Json(std::iter::once(newest.commit_sha.clone()).chain(newest.parent_commits.iter().cloned()).collect());
+        next.environment = "ci".to_string();
+        let (resolved, _) = super::baselines::resolve(&next, project).await?;
+        for ((name, _), r) in resolved {
+            if r.snapshot.kind != "image" || r.snapshot.environment != "ci" {
+                continue;
+            }
+            if let Some(group) = gallery.group_of(&name) {
+                found.push((group.name.clone(), r.snapshot));
+            }
+        }
+    }
+    let shas: Vec<String> = found.iter().filter_map(|(_, s)| s.source_blob.clone()).collect();
+    let mut blobs: HashMap<String, Blob> = HashMap::new();
+    for chunk in shas.chunks(10_000) {
+        for b in Blob::query().filter(Blob::sha256.is_in(chunk.to_vec())).get().await? {
+            blobs.insert(b.sha256.clone(), b);
+        }
+    }
+    let mut platforms: BTreeMap<String, usize> = BTreeMap::new();
+    for (_, s) in &found {
+        *platforms.entry(s.name.clone()).or_default() += 1;
+    }
+    for (group, s) in found {
+        let Some(blob) = s.source_blob.as_ref().and_then(|sha| blobs.get(sha)) else { continue };
+        let ext = extension(&blob.content_type);
+        // A name that already ends in its extension (`home.png`) keeps it once.
+        let stem = s.name.strip_suffix(&format!(".{ext}")).unwrap_or(&s.name);
+        let path = if platforms.get(&s.name).copied().unwrap_or(0) > 1 && !s.platform.is_empty() {
+            format!("{stem}@{}.{ext}", s.platform)
+        } else {
+            format!("{stem}.{ext}")
+        };
+        out.items.push(Item {
+            group,
+            name: s.name.clone(),
+            platform: s.platform.clone(),
+            path,
+            sha256: blob.sha256.clone(),
+            content_type: blob.content_type.clone(),
+            width: blob.width,
+            height: blob.height,
+            since: rfc3339(s.created_at),
+        });
+    }
+    out.items.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(out)
+}
+
+/// The public URL of a project's manifest.
+#[must_use]
+pub fn manifest_url(app_url: &str, org: &str, project: &str) -> String {
+    format!("{app_url}/g/{org}/{project}.json")
+}
+
+/// A path segment as today's server wrote it (the `url` crate's path segment set): controls, non-ASCII bytes, space
+/// and `"#<>`?{}/%` are percent-encoded.
+fn segment(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if !(0x20..0x7F).contains(&b) || b" \"#<>`?{}/%".contains(&b) {
+                format!("%{b:02X}")
+            } else {
+                (b as char).to_string()
+            }
+        })
+        .collect()
+}
+
+/// The public URL of one published screenshot.
+#[must_use]
+pub fn item_url(app_url: &str, org: &str, project: &str, path: &str) -> String {
+    let mut url = format!("{}/g/{}/{}", app_url.trim_end_matches('/'), segment(org), segment(project));
+    for part in path.split('/') {
+        url.push('/');
+        url.push_str(&segment(part));
+    }
+    url
+}
+
+impl Published {
+    /// The manifest: groups in order with their items, and nothing that changes unless the images do.
+    #[must_use]
+    pub fn manifest(&self, app_url: &str, org: &str, project: &str) -> serde_json::Value {
+        let groups: Vec<serde_json::Value> = self
+            .groups
+            .iter()
+            .map(|(name, title)| {
+                let items: Vec<serde_json::Value> = self
+                    .items
+                    .iter()
+                    .filter(|i| &i.group == name)
+                    .map(|i| {
+                        serde_json::json!({
+                            "name": i.name, "platform": i.platform, "url": item_url(app_url, org, project, &i.path),
+                            "width": i.width, "height": i.height, "sha256": i.sha256, "since": i.since,
+                        })
+                    })
+                    .collect();
+                serde_json::json!({ "name": name, "title": title, "items": items })
+            })
+            .collect();
+        serde_json::json!({ "project": format!("{org}/{project}"), "groups": groups })
+    }
+
+    /// The item at a path, if it's published.
+    #[must_use]
+    pub fn find(&self, path: &str) -> Option<&Item> {
+        self.items.iter().find(|i| i.path == path)
+    }
+}
+
+/// What a project makes public, for its settings: the manifest's URL and each published screenshot's.
+///
+/// # Errors
+/// On a database error.
+pub async fn public_list(app_url: &str, org: &str, project: &Project) -> laravel::Result<serde_json::Value> {
+    let published = published(project).await?;
+    let items: Vec<serde_json::Value> = published
+        .groups
+        .iter()
+        .flat_map(|(group, _)| published.items.iter().filter(move |i| &i.group == group))
+        .map(|i| {
+            serde_json::json!({
+                "group": i.group, "name": i.name, "platform": i.platform,
+                "url": item_url(app_url, org, &project.slug, &i.path),
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "enabled": project.gallery_enabled,
+        "manifest_url": (!items.is_empty()).then(|| manifest_url(app_url, org, &project.slug)),
+        "items": items,
+    }))
+}
+
+/// The project at `/g/<org>/<project>`, when its gallery is on.
+///
+/// # Errors
+/// On a database error.
+pub async fn project_by_slugs(org: &str, project: &str) -> laravel::Result<Option<(Organization, Project)>> {
+    let Some(organization) = Organization::query().filter(Organization::slug.eq(org)).first().await? else {
+        return Ok(None);
+    };
+    let found = Project::query()
+        .filter(Project::organization_id.eq(organization.id) & Project::slug.eq(project))
+        .first()
+        .await?
+        .filter(|p| p.gallery_enabled);
+    Ok(found.map(|p| (organization, p)))
+}
+
+/// The URLs a build's change can make stale: its changed, added or removed published screenshots' (an unchanged one's
+/// cached copy is still right, and purging it would only cost a credit), and the manifest. Empty when the build isn't
+/// a CI build on the default branch or the project publishes nothing.
+///
+/// # Errors
+/// On a database error.
+pub async fn stale_urls(app_url: &str, build: &Build) -> laravel::Result<Vec<String>> {
+    let project = Project::find_or_fail(build.project_id).await?;
+    if build.mode != "ci" || build.branch != project.default_branch {
+        return Ok(vec![]);
+    }
+    let published = published(&project).await?;
+    if published.items.is_empty() {
+        return Ok(vec![]);
+    }
+    let org = Organization::find_or_fail(project.organization_id).await?;
+    let names: HashSet<String> = super::snapshots::of_build(build.id)
+        .await?
+        .into_iter()
+        .filter(|s| s.state != "unchanged")
+        .map(|s| s.name)
+        .collect();
+    let mut urls = vec![manifest_url(app_url, &org.slug, &project.slug)];
+    urls.extend(
+        published
+            .items
+            .iter()
+            .filter(|i| names.contains(&i.name))
+            .map(|i| item_url(app_url, &org.slug, &project.slug, &i.path)),
+    );
+    Ok(urls)
+}
+
+/// Purge every gallery URL a project publishes now or published at its last purge, in the background: call it before
+/// the gallery is turned off. Does nothing when purges aren't configured.
+///
+/// # Errors
+/// On a database error, or when the job can't be queued.
+pub async fn purge_project(project_id: i64) -> laravel::Result<()> {
+    if crate::jobs::purge_gallery::configured().is_none() {
+        return Ok(());
+    }
+    let project = Project::find_or_fail(project_id).await?;
+    let urls = all_urls(&crate::http::api::builds::app_url(), &project).await?;
+    crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: Some(project_id), urls }.dispatch().await?;
+    Ok(())
+}
+
+/// Every URL a project publishes now: what to purge before its gallery is turned off.
+///
+/// # Errors
+/// On a database error.
+pub async fn all_urls(app_url: &str, project: &Project) -> laravel::Result<Vec<String>> {
+    let published = published(project).await?;
+    if published.items.is_empty() {
+        return Ok(vec![]);
+    }
+    let org = Organization::find_or_fail(project.organization_id).await?;
+    let mut urls = vec![manifest_url(app_url, &org.slug, &project.slug)];
+    urls.extend(published.items.iter().map(|i| item_url(app_url, &org.slug, &project.slug, &i.path)));
+    Ok(urls)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn item_urls_encode_each_segment() {
+        assert_eq!(
+            item_url("https://app.visualci.com/", "acme", "web", "screens/home page@ios.png"),
+            "https://app.visualci.com/g/acme/web/screens/home%20page@ios.png"
+        );
+        assert_eq!(manifest_url("https://app.visualci.com", "acme", "web"), "https://app.visualci.com/g/acme/web.json");
+    }
+}

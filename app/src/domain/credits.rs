@@ -321,32 +321,7 @@ pub async fn spend(
     build_id: Option<i64>,
 ) -> laravel::Result<()> {
     db::transaction(async |_| {
-        let plan: String = db::query!("SELECT plan FROM organizations WHERE id = {organization_id} FOR UPDATE")
-            .scalar()
-            .await?
-            .ok_or_else(|| laravel::Error::msg(format!("no organization {organization_id}")))?;
-        let plan = plan_by_id(&plan);
-        let from_pool = match spender {
-            Some(s) if s.open_source && credits > 0 => {
-                (OPEN_SOURCE_POOL - pool_used_this_month(organization_id).await?).clamp(0, credits)
-            }
-            _ => 0,
-        };
-        let for_plan = credits - from_pool;
-        // Unlimited plans never touch pack credits; the transaction still records what was used.
-        let from_packs = if plan.unlimited {
-            0
-        } else {
-            let allowance_left = (plan.included_credits - used_this_month(organization_id).await?).max(0);
-            (for_plan - allowance_left).clamp(0, for_plan.max(0))
-        };
-        let balance: i64 = db::query!(
-            "UPDATE organizations SET credits_balance = credits_balance - {from_packs}, updated_at = now() \
-             WHERE id = {organization_id} RETURNING credits_balance"
-        )
-        .scalar()
-        .await?
-        .unwrap_or(0);
+        let (balance, from_pool) = take(organization_id, credits, spender).await?;
         let (amount, project_id) = (-credits, spender.map(|s| s.project_id));
         db::query!(
             "INSERT INTO credit_transactions (organization_id, amount, balance_after, kind, reference, project_id, \
@@ -358,6 +333,81 @@ pub async fn spend(
         Ok(())
     })
     .await
+}
+
+/// Spend credits for gallery images served from VisualCI's own servers, as [`spend`] does, but added to one row per
+/// project and UTC day (`kind = 'gallery'`, `day`), not one row per image: a busy public page would otherwise write a
+/// row for every request. Kept even when the organization is out of credits, so a customer's page keeps working. Past
+/// `daily_cap` credits in the project's day, nothing more is charged (`false`): a customer isn't billed without limit
+/// for a page someone hammers.
+///
+/// # Errors
+/// On a database error.
+pub async fn spend_gallery(project: &crate::models::Project, credits: i64, daily_cap: i64) -> laravel::Result<bool> {
+    let spender = Spender::of(project);
+    let (organization_id, project_id) = (project.organization_id, project.id);
+    // The day as allowances count time (`now`).
+    let day = now().in_tz("UTC").map_err(|e| laravel::Error::msg(e.to_string()))?.date();
+    db::transaction(async |_| {
+        let today: i64 = db::query!(
+            "SELECT -amount FROM credit_transactions \
+             WHERE organization_id = {organization_id} AND project_id = {project_id} AND day = {day} AND kind = 'gallery'"
+        )
+        .scalar()
+        .await?
+        .unwrap_or(0);
+        if today + credits > daily_cap {
+            return Ok(false);
+        }
+        let (balance, from_pool) = take(organization_id, credits, Some(spender)).await?;
+        let amount = -credits;
+        db::query!(
+            "INSERT INTO credit_transactions (organization_id, amount, balance_after, kind, project_id, \
+               open_source_credits, day) \
+             VALUES ({organization_id}, {amount}, {balance}, 'gallery', {project_id}, {from_pool}, {day}) \
+             ON CONFLICT (organization_id, project_id, day) WHERE kind = 'gallery' DO UPDATE SET \
+               amount = credit_transactions.amount + EXCLUDED.amount, balance_after = EXCLUDED.balance_after, \
+               open_source_credits = credit_transactions.open_source_credits + EXCLUDED.open_source_credits, \
+               updated_at = now()"
+        )
+        .insert()
+        .await?;
+        Ok(true)
+    })
+    .await
+}
+
+/// Take credits from the organization, inside the caller's transaction: from the open source pool first (for an open
+/// source project), then this month's allowance, then pack credits. Returns the pack balance after and how many came
+/// from the pool.
+async fn take(organization_id: i64, credits: i64, spender: Option<Spender>) -> laravel::Result<(i64, i64)> {
+    let plan: String = db::query!("SELECT plan FROM organizations WHERE id = {organization_id} FOR UPDATE")
+        .scalar()
+        .await?
+        .ok_or_else(|| laravel::Error::msg(format!("no organization {organization_id}")))?;
+    let plan = plan_by_id(&plan);
+    let from_pool = match spender {
+        Some(s) if s.open_source && credits > 0 => {
+            (OPEN_SOURCE_POOL - pool_used_this_month(organization_id).await?).clamp(0, credits)
+        }
+        _ => 0,
+    };
+    let for_plan = credits - from_pool;
+    // Unlimited plans never touch pack credits; the transaction still records what was used.
+    let from_packs = if plan.unlimited {
+        0
+    } else {
+        let allowance_left = (plan.included_credits - used_this_month(organization_id).await?).max(0);
+        (for_plan - allowance_left).clamp(0, for_plan.max(0))
+    };
+    let balance: i64 = db::query!(
+        "UPDATE organizations SET credits_balance = credits_balance - {from_packs}, updated_at = now() \
+         WHERE id = {organization_id} RETURNING credits_balance"
+    )
+    .scalar()
+    .await?
+    .unwrap_or(0);
+    Ok((balance, from_pool))
 }
 
 /// Automatic reloads (pack purchases) this month.

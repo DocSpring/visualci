@@ -14,4 +14,7 @@ pub struct Blob {
     pub height: Option<i32>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Marked by retention before it deletes the object; registering the hash again clears it.
+    #[default]
+    pub deleting: bool,
 }

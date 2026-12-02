@@ -1,0 +1,275 @@
+//! Public galleries: only the approved default-branch version of a screenshot a `gallery` group includes is served,
+//! at one stable URL each, with a manifest that doesn't change unless the images do. Each image served adds a credit
+//! to its project's row for the day; a 304, a 404 or a URL with a query costs nothing.
+
+use app::domain::{gallery, reviews};
+use app::models::{Build, CreditTransaction, Organization, Project};
+use app::testing::fixtures;
+use laravel::db;
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+
+fn png(rgb: [u8; 3]) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(8, 6, image::Rgb(rgb));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+const RED: [u8; 3] = [255, 0, 0];
+const GREEN: [u8; 3] = [0, 255, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
+const PURPLE: [u8; 3] = [128, 0, 128];
+
+struct World {
+    org: Organization,
+    project: Project,
+    token: String,
+}
+
+async fn world() -> laravel::Result<World> {
+    fixtures::blob_store().await?;
+    let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
+    let project = fixtures::project(&org, "web").await?;
+    let token = format!("vci_{}", laravel::str::uuid7().simple());
+    let (hash, project_id) = (app::models::token_hash(&token), project.id);
+    db::query!(
+        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
+    )
+    .insert()
+    .await?;
+    Ok(World { org, project, token })
+}
+
+impl World {
+    /// A finished CI build of these images, with a visualci.yml that publishes `web/**`.
+    async fn build(
+        &self,
+        app: &Application,
+        commit: &str,
+        branch: &str,
+        parents: &[&str],
+        files: &[(&str, [u8; 3])],
+    ) -> Build {
+        // Boxed: the test's own future would otherwise outgrow a test thread's stack.
+        Box::pin(self.build_inner(app, commit, branch, parents, files)).await
+    }
+
+    async fn build_inner(
+        &self,
+        app: &Application,
+        commit: &str,
+        branch: &str,
+        parents: &[&str],
+        files: &[(&str, [u8; 3])],
+    ) -> Build {
+        let auth = format!("Bearer {}", self.token);
+        let created = app
+            .post("/api/v1/builds")
+            .header("authorization", &auth)
+            .json(json!({
+                "commit": commit, "branch": branch, "parent_commits": parents,
+                "config": { "gallery": { "groups": [{ "name": "Web", "include": ["web/**"] }] } },
+            }))
+            .await;
+        created.assert_ok();
+        let id = created.json()["id"].as_str().unwrap().to_string();
+        let mut list = Vec::new();
+        let mut bodies = Vec::new();
+        for (name, rgb) in files {
+            let bytes = png(*rgb);
+            let sha = visualci_core::sha256_hex(&bytes);
+            list.push(json!({
+                "name": name, "kind": "image", "sha256": sha, "size": bytes.len(), "content_type": "image/png",
+                "fingerprint": visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap(),
+            }));
+            bodies.push(bytes);
+        }
+        let registered = app
+            .post(format!("/api/v1/builds/{id}/snapshots"))
+            .header("authorization", &auth)
+            .json(json!({ "snapshots": list }))
+            .await;
+        registered.assert_ok();
+        for (s, bytes) in registered.json()["snapshots"].as_array().unwrap().iter().zip(bodies) {
+            if let Some(url) = s["upload_url"].as_str() {
+                let r = reqwest::Client::new()
+                    .put(url)
+                    .header("content-type", "image/png")
+                    .body(bytes)
+                    .send()
+                    .await
+                    .unwrap();
+                assert!(r.status().is_success());
+            }
+        }
+        let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await;
+        assert_eq!(done.json()["state"], "completed", "{}", done.text());
+        let pid: laravel::str::Uuid = id.parse().unwrap();
+        Build::query().filter(Build::pid.eq(pid)).first().await.unwrap().unwrap()
+    }
+
+    async fn review(&self, build: Build, action: &str) -> Build {
+        Box::pin(reviews::review(build, None, &reviews::Via::default(), action, None, None)).await.unwrap().unwrap()
+    }
+
+    /// The project's gallery rows: (rows, credits).
+    async fn gallery_credits(&self) -> (usize, i64) {
+        let rows = CreditTransaction::query()
+            .filter(CreditTransaction::organization_id.eq(self.org.id) & CreditTransaction::kind.eq("gallery"))
+            .get()
+            .await
+            .unwrap();
+        (rows.len(), rows.iter().map(|r| -r.amount).sum())
+    }
+}
+
+fn header(r: &laravel::testing::TestResponse, name: &str) -> String {
+    r.header(name).unwrap_or_default().to_string()
+}
+
+/// The ETag an image is served with: its SHA-256.
+fn etag(rgb: [u8; 3]) -> String {
+    format!("\"{}\"", visualci_core::sha256_hex(&png(rgb)))
+}
+
+#[laravel::test]
+async fn only_approved_default_branch_screenshots_in_a_group_are_served(app: Application) -> laravel::Result<()> {
+    // On the heap: this test's future is larger than a test thread's stack.
+    Box::pin(only_approved_served(app)).await
+}
+
+async fn only_approved_served(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let base = format!("/g/{}/web", w.org.slug);
+    w.build(&app, "A", "main", &[], &[("web/home", RED), ("web/about", GREEN), ("private/x", BLUE)]).await;
+
+    // The manifest: the group with its two screenshots, nothing outside the globs, cacheable and readable anywhere.
+    let m = app.get(format!("{base}.json")).await;
+    m.assert_ok();
+    assert_eq!(header(&m, "cache-control"), "public, max-age=300, s-maxage=86400");
+    assert_eq!(header(&m, "access-control-allow-origin"), "*");
+    assert_eq!(header(&m, "cross-origin-resource-policy"), "cross-origin");
+    let manifest: Value = m.json().clone();
+    let urls: Vec<String> = manifest["groups"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["url"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(manifest["groups"][0]["name"], "Web");
+    assert_eq!(manifest["project"], format!("{}/web", w.org.slug));
+    assert_eq!(urls.len(), 2, "{manifest}");
+    assert!(urls.iter().all(|u| u.contains("/web/web/")), "{urls:?}");
+    assert!(manifest["groups"][0]["items"][0]["since"].as_str().unwrap().ends_with("+00:00"), "{manifest}");
+    assert_eq!(app.get(format!("{base}.json")).await.text(), m.text(), "the manifest is stable");
+
+    // An image: its bytes, a credit, and an ETag that answers a revalidation for free.
+    let home = app.get(format!("{base}/web/home.png")).await;
+    home.assert_ok();
+    assert_eq!(header(&home, "etag"), etag(RED));
+    assert_eq!(header(&home, "content-length"), png(RED).len().to_string());
+    assert_eq!(header(&home, "content-type"), "image/png");
+    assert_eq!(w.gallery_credits().await, (1, 1));
+    let again = app.get(format!("{base}/web/home.png")).header("if-none-match", header(&home, "etag")).await;
+    again.assert_status(304);
+
+    // Outside the globs, unknown, or with a query: 404, and free.
+    for path in ["private/x.png", "web/missing.png", "web/home.jpg"] {
+        app.get(format!("{base}/{path}")).await.assert_status(404);
+    }
+    app.get(format!("{base}/web/home.png?width=10")).await.assert_status(404);
+    assert_eq!(header(&app.get(format!("{base}/private/x.png")).await, "cache-control"), "no-store", "never cached");
+    app.get(format!("/g/{}/nope.json", w.org.slug)).await.assert_status(404);
+    assert_eq!(w.gallery_credits().await, (1, 1));
+
+    // More images the same day add to the project's one row for the day.
+    app.get(format!("{base}/web/about.png")).await.assert_ok();
+    app.get(format!("{base}/web/home.png")).await.assert_ok();
+    assert_eq!(w.gallery_credits().await, (1, 3), "one row for the day");
+
+    // A pending change keeps the approved image; approving it publishes the new one.
+    let b = w.build(&app, "B", "main", &["A"], &[("web/home", BLUE), ("web/about", GREEN), ("private/x", BLUE)]).await;
+    assert_eq!(header(&app.get(format!("{base}/web/home.png")).await, "etag"), etag(RED));
+    let b = w.review(b, "approve").await;
+    assert_eq!(header(&app.get(format!("{base}/web/home.png")).await, "etag"), etag(BLUE));
+    // The approval purges exactly the published URLs of its screenshots, and the manifest.
+    let mut stale = gallery::stale_urls("https://app.visualci.com", &b).await?;
+    stale.sort();
+    let at = format!("https://app.visualci.com/g/{}/web", w.org.slug);
+    assert_eq!(stale, vec![format!("{at}.json"), format!("{at}/web/home.png")], "not the unchanged about.png");
+
+    // A rejected change keeps it too, and so does a change on another branch.
+    let c = w
+        .build(&app, "C", "main", &["B", "A"], &[("web/home", PURPLE), ("web/about", GREEN), ("private/x", BLUE)])
+        .await;
+    w.review(c, "reject").await;
+    w.build(&app, "F", "feature", &["B", "A"], &[("web/home", GREEN), ("web/about", GREEN)]).await;
+    assert_eq!(header(&app.get(format!("{base}/web/home.png")).await, "etag"), etag(BLUE));
+
+    // Turned off, nothing is served.
+    let id = w.project.id;
+    db::query!("UPDATE projects SET gallery_enabled = false WHERE id = {id}").update().await?;
+    app.get(format!("{base}.json")).await.assert_status(404);
+    app.get(format!("{base}/web/home.png")).await.assert_status(404);
+    Ok(())
+}
+
+/// The gallery serves from the app's own origin, so an image goes out only as the image its bytes are, never as the
+/// content type a client declared: an image declared as HTML would run script there, as anyone who opens the link.
+#[laravel::test]
+async fn an_image_is_served_as_its_bytes_never_as_a_declared_html_type(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "A", "main", &[], &[("web/home", RED)]).await;
+    let sha = visualci_core::sha256_hex(&png(RED));
+    db::query!("UPDATE blobs SET content_type = 'text/html' WHERE sha256 = {sha}").update().await?;
+    let home = app.get(format!("/g/{}/web/web/home.png", w.org.slug)).await;
+    home.assert_ok();
+    assert_eq!(header(&home, "content-type"), "image/png");
+    assert_eq!(header(&home, "x-content-type-options"), "nosniff");
+    assert_eq!(header(&home, "access-control-allow-origin"), "*");
+    assert!(header(&home, "content-security-policy").contains("sandbox"));
+    Ok(())
+}
+
+/// A project's gallery credits stop at the day's cap; a purge covers what dropped out of the gallery since the last
+/// one; and a purge that used up its tries is counted in `/status`.
+#[laravel::test]
+async fn credits_stop_at_the_cap_and_purges_cover_what_dropped_out(app: Application) -> laravel::Result<()> {
+    Box::pin(cap_and_dropouts(app)).await
+}
+
+async fn cap_and_dropouts(app: Application) -> laravel::Result<()> {
+    use app::jobs::purge_gallery::PurgeGallery;
+    let w = world().await?;
+    w.build(&app, "A", "main", &[], &[("web/home", RED), ("web/about", GREEN)]).await;
+    let project = Project::find_or_fail(w.project.id).await?;
+
+    for _ in 0..3 {
+        assert!(app::domain::credits::spend_gallery(&project, 1, 3).await?);
+    }
+    assert!(!app::domain::credits::spend_gallery(&project, 1, 3).await?, "past the cap: served free");
+    assert_eq!(w.gallery_credits().await, (1, 3));
+
+    // The first purge records what's published: the manifest and two screenshots.
+    let first = PurgeGallery { build_id: None, project_id: Some(project.id), urls: vec![] }.plan().await?;
+    assert_eq!(first.current.len(), 3, "{:?}", first.current);
+    let (id, current) = (project.id, json!(first.current));
+    db::query!("UPDATE projects SET gallery_urls = {current} WHERE id = {id}").update().await?;
+
+    // about.png leaves the gallery (removed, and the removal approved): the next purge includes it.
+    let b = w.build(&app, "B", "main", &["A"], &[("web/home", RED)]).await;
+    let b = w.review(b, "approve").await;
+    let plan = PurgeGallery { build_id: Some(b.id), project_id: None, urls: vec![] }.plan().await?;
+    let about = format!("https://app.visualci.test/g/{}/web/web/about.png", w.org.slug);
+    assert!(plan.urls.contains(&about), "{:?}", plan.urls);
+    assert!(!plan.current.contains(&about), "{:?}", plan.current);
+
+    // A purge that used up its tries.
+    PurgeGallery { build_id: Some(b.id), project_id: None, urls: vec![about] }
+        .record_failure("Cloudflare purge: HTTP 500")
+        .await?;
+    assert_eq!(app.get("/status").await.json()["gallery_purges_failed"], 1);
+    Ok(())
+}

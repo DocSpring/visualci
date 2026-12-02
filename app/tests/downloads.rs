@@ -1,0 +1,235 @@
+//! Bulk downloads (sc-8869): a build's images as one tar.zst, filtered by state, sides and glob, reused within the
+//! hour, deleted by retention after a day, and only for the build's own project.
+
+use app::domain::downloads;
+use app::models::Download;
+use app::testing::fixtures;
+use laravel::db;
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+
+fn png(rgb: [u8; 3]) -> Vec<u8> {
+    // Big enough that the changed square, with the crop's margin, is smaller than the image.
+    let mut img = image::RgbImage::from_pixel(200, 150, image::Rgb([255, 255, 255]));
+    for x in 90..110 {
+        for y in 60..80 {
+            img.put_pixel(x, y, image::Rgb(rgb));
+        }
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+const RED: [u8; 3] = [255, 0, 0];
+const GREEN: [u8; 3] = [0, 255, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
+
+async fn project_token() -> laravel::Result<String> {
+    let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
+    let project = fixtures::project(&org, "web").await?;
+    let token = format!("vci_{}", laravel::str::uuid7().simple());
+    let (hash, project_id) = (app::models::token_hash(&token), project.id);
+    db::query!(
+        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
+    )
+    .insert()
+    .await?;
+    Ok(token)
+}
+
+/// A finished build of these images on main.
+async fn build(app: &Application, token: &str, commit: &str, parents: &[&str], files: &[(&str, [u8; 3])]) -> Value {
+    let auth = format!("Bearer {token}");
+    let created = app
+        .post("/api/v1/builds")
+        .header("authorization", &auth)
+        .json(json!({ "commit": commit, "branch": "main", "parent_commits": parents }))
+        .await
+        .json()
+        .clone();
+    let id = created["id"].as_str().unwrap().to_string();
+    let mut list = Vec::new();
+    let mut bodies = Vec::new();
+    for (name, rgb) in files {
+        let bytes = png(*rgb);
+        let sha = visualci_core::sha256_hex(&bytes);
+        list.push(json!({
+            "name": name, "kind": "image", "sha256": sha, "size": bytes.len(), "content_type": "image/png",
+            "fingerprint": visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap(),
+        }));
+        bodies.push(bytes);
+    }
+    let registered = app
+        .post(format!("/api/v1/builds/{id}/snapshots"))
+        .header("authorization", &auth)
+        .json(json!({ "snapshots": list }))
+        .await;
+    registered.assert_ok();
+    let registered = registered.json().clone();
+    for (s, bytes) in registered["snapshots"].as_array().unwrap().iter().zip(bodies) {
+        if let Some(url) = s["upload_url"].as_str() {
+            let r =
+                reqwest::Client::new().put(url).header("content-type", "image/png").body(bytes).send().await.unwrap();
+            assert!(r.status().is_success());
+        }
+    }
+    let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await.json().clone();
+    assert_eq!(done["state"], "completed", "{done}");
+    done
+}
+
+#[laravel::test]
+async fn a_builds_changed_images_download_as_one_archive(app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let auth = format!("Bearer {token}");
+    build(&app, &token, "A", &[], &[("web/a", RED), ("web/b", BLUE), ("other/c", RED)]).await;
+    let b = build(&app, &token, "B", &["A"], &[("web/a", GREEN), ("web/b", BLUE), ("other/c", BLUE)]).await;
+
+    // The changed snapshots under web/, by build number: the job runs inline in tests.
+    let r = app
+        .post(format!("/api/v1/builds/{}/downloads", b["number"]))
+        .header("authorization", &auth)
+        .json(json!({ "glob": "web/**", "sides": ["head", "regions"] }))
+        .await;
+    r.assert_ok();
+    let first = r.json().clone();
+    assert_eq!(first["state"], "ready", "{first}");
+    assert_eq!(first["summary"]["snapshots"], 1, "only web/a changed under web/: {first}");
+    assert_eq!(first["files"], 3, "head, regions and the manifest: {first}");
+    assert_eq!(first["filter"], json!({ "state": "changed", "sides": ["head", "regions"], "glob": "web/**" }));
+
+    let bytes = reqwest::get(first["url"].as_str().unwrap()).await.unwrap().bytes().await.unwrap();
+    let mut files = std::collections::BTreeMap::new();
+    visualci_core::bundle::for_each_entry(bytes.as_ref(), 64 << 20, |path, bytes| {
+        files.insert(path.to_string(), bytes);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert_eq!(files.keys().collect::<Vec<_>>(), ["manifest.json", "web/a/head.png", "web/a/regions.png"]);
+    assert_eq!(files["web/a/head.png"], png(GREEN));
+    let regions = image::load_from_memory(&files["web/a/regions.png"]).unwrap();
+    assert!(regions.width() < 200 && regions.height() < 150, "cropped to the change");
+    let manifest: Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
+    assert_eq!(manifest["snapshots"][0]["name"], "web/a");
+    assert_eq!(manifest["snapshots"][0]["pages"][0]["files"].as_array().unwrap().len(), 2);
+    assert!(manifest["snapshots"][0]["pages"][0]["changed_fraction"].as_f64().unwrap() > 0.0, "{manifest}");
+
+    // Every unchanged snapshot, by id: base, head and no diff.
+    let unchanged = app
+        .post(format!("/api/v1/builds/{}/downloads", b["id"].as_str().unwrap()))
+        .header("authorization", &auth)
+        .json(json!({ "state": "unchanged" }))
+        .await
+        .json()
+        .clone();
+    assert_eq!(
+        (unchanged["summary"]["snapshots"].clone(), unchanged["files"].clone()),
+        (json!(1), json!(3)),
+        "{unchanged}"
+    );
+
+    // The same filter within the hour: the same download, not built again.
+    let again = app
+        .post(format!("/api/v1/builds/%23{}/downloads", b["number"]))
+        .header("authorization", &auth)
+        .json(json!({ "glob": "web/**", "sides": ["regions", "head"] }))
+        .await
+        .json()
+        .clone();
+    assert_eq!(again["id"], first["id"]);
+    let shown =
+        app.get(format!("/api/v1/downloads/{}", first["id"].as_str().unwrap())).header("authorization", &auth).await;
+    shown.assert_ok();
+    assert_eq!(shown.json()["state"], "ready");
+
+    // A filter it doesn't know is refused, saying why.
+    let r = app
+        .post(format!("/api/v1/builds/{}/downloads", b["number"]))
+        .header("authorization", &auth)
+        .json(json!({ "state": "new" }))
+        .await;
+    r.assert_status(400);
+    assert!(r.text().contains("state must be one of"), "{}", r.text());
+
+    // After a day, retention deletes the download and its archive.
+    let pid: laravel::str::Uuid = first["id"].as_str().unwrap().parse().unwrap();
+    let d = Download::query().filter(Download::pid.eq(pid)).first().await?.unwrap();
+    let (id, key) = (d.id, d.object_key.clone().unwrap());
+    db::query!("UPDATE downloads SET created_at = now() - interval '25 hours' WHERE id = {id}").update().await?;
+    assert_eq!(downloads::prune(Some(&store)).await?, 1);
+    assert_eq!(reqwest::get(store.object_url(&key)).await.unwrap().status().as_u16(), 404);
+    Ok(())
+}
+
+#[laravel::test]
+async fn another_projects_token_can_not_download_a_build(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let b = build(&app, &token, "A", &[], &[("web/a", RED)]).await;
+    let other = project_token().await?;
+    let auth = format!("Bearer {other}");
+    let r = app
+        .post(format!("/api/v1/builds/{}/downloads", b["id"].as_str().unwrap()))
+        .header("authorization", &auth)
+        .json(json!({}))
+        .await;
+    r.assert_status(404);
+    let r = app
+        .post(format!("/api/v1/builds/{}/downloads", b["number"]))
+        .header("authorization", &auth)
+        .json(json!({}))
+        .await;
+    r.assert_status(404);
+    Ok(())
+}
+
+/// A project builds at most three downloads at once, and a download is built once even when its job runs twice.
+#[laravel::test]
+async fn downloads_are_limited_per_project_and_built_once(app: Application) -> laravel::Result<()> {
+    Box::pin(limited_and_once(app)).await
+}
+
+async fn limited_and_once(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let auth = format!("Bearer {token}");
+    let b = build(&app, &token, "A", &[], &[("web/a", RED)]).await;
+    let number = b["number"].clone();
+
+    // Ready now (the job runs inline): building it again does nothing.
+    let first = app
+        .post(format!("/api/v1/builds/{number}/downloads"))
+        .header("authorization", &auth)
+        .json(json!({ "state": "all" }))
+        .await;
+    assert_eq!(first.json()["state"], "ready");
+    let pid: laravel::str::Uuid = first.json()["id"].as_str().unwrap().parse().unwrap();
+    let mut d = Download::query().filter(Download::pid.eq(pid)).first().await?.unwrap();
+    d.state = "pending".to_string();
+    downloads::build(d, &app::storage::BlobStore::current().await?).await?;
+    let again = Download::query().filter(Download::pid.eq(pid)).first().await?.unwrap();
+    assert_eq!((again.state.as_str(), again.files), ("ready", first.json()["files"].as_i64().unwrap() as i32));
+
+    // Three still building: a fourth waits.
+    let build_id = Download::query().filter(Download::pid.eq(pid)).first().await?.unwrap().build_id;
+    for i in 0..3 {
+        let key = format!("busy-{i}");
+        db::query!(
+            "INSERT INTO downloads (pid, build_id, filter, filter_key, state) \
+             VALUES (gen_random_uuid(), {build_id}, '{{}}', {key}, 'building')"
+        )
+        .insert()
+        .await?;
+    }
+    let r = app
+        .post(format!("/api/v1/builds/{number}/downloads"))
+        .header("authorization", &auth)
+        .json(json!({ "state": "added" }))
+        .await;
+    r.assert_status(429);
+    assert!(r.text().contains("at most 3 at once"), "{}", r.text());
+    Ok(())
+}

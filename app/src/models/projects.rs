@@ -48,6 +48,9 @@ pub struct Project {
     #[default]
     pub tokens_can_approve: bool,
     pub repository_id: Option<String>,
+    /// The gallery URLs last purged as published (`jobs::purge_gallery`).
+    #[default]
+    pub gallery_urls: serde_json::Value,
 }
 
 impl crate::auth::InProject for Project {

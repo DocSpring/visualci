@@ -7,14 +7,19 @@ use laravel::model::update;
 use crate::models::Blob;
 use crate::storage::BlobStore;
 
-/// Record a blob a client or renderer is about to upload (or already has). Returns it.
+/// Record a blob a client or renderer is about to upload (or already has). Returns it. A blob retention marked for
+/// deletion loses the mark and counts as not uploaded, so the client uploads it again. Registering also renews
+/// `updated_at` (at most hourly), and retention doesn't mark a blob registered in the last day, so a file a build is
+/// about to name is never deleted under it.
 ///
 /// # Errors
 /// On a database error.
 pub async fn register(sha256: &str, size: i64, content_type: &str) -> laravel::Result<Blob> {
     db::query!(
         "INSERT INTO blobs (sha256, size, content_type) VALUES ({sha256}, {size}, {content_type}) \
-         ON CONFLICT (sha256) DO NOTHING"
+         ON CONFLICT (sha256) DO UPDATE SET deleting = false, updated_at = now(), \
+           uploaded_at = CASE WHEN blobs.deleting THEN NULL ELSE blobs.uploaded_at END \
+         WHERE blobs.deleting OR blobs.updated_at < now() - interval '1 hour'"
     )
     .insert()
     .await?;
@@ -23,7 +28,7 @@ pub async fn register(sha256: &str, size: i64, content_type: &str) -> laravel::R
 
 #[must_use]
 pub fn is_uploaded(blob: &Blob) -> bool {
-    blob.uploaded_at.is_some()
+    blob.uploaded_at.is_some() && !blob.deleting
 }
 
 /// Which of these blobs exist (retention deletes old ones).

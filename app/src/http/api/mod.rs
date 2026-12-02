@@ -3,6 +3,7 @@
 //! is a 422 `{"error": "invalid body: …"}`.
 
 pub mod builds;
+pub mod downloads;
 pub mod support;
 
 use axum::extract::FromRequestParts;
@@ -21,6 +22,7 @@ pub fn routes(route: &mut Router) {
     route.get("/v1/whoami", crate::auth::whoami);
     builds::routes(route);
     route.post("/v1/support/feedback", support::feedback);
+    downloads::routes(route);
     route.fallback(async || laravel::abort(404));
 }
 
@@ -40,6 +42,14 @@ impl ApiError {
     #[must_use]
     pub fn conflict(message: impl Into<String>) -> Self {
         Self { status: StatusCode::CONFLICT, body: json!({ "error": "conflict", "description": message.into() }) }
+    }
+
+    #[must_use]
+    pub fn too_many_requests(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            body: json!({ "error": "too_many_requests", "description": message.into() }),
+        }
     }
 
     #[must_use]

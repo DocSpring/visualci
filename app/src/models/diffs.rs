@@ -16,4 +16,6 @@ pub struct Diff {
     pub overlay_blob: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// When a comparison last reused it (retention leaves its overlay alone for a day after).
+    pub used_at: Option<Timestamp>,
 }

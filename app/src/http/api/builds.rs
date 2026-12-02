@@ -23,10 +23,10 @@ pub fn routes(route: &mut Router) {
     route.get("/v1/builds/{pid}/snapshots", list_snapshots);
 }
 
-/// The renderer version documents are drawn with: part of the render cache key.
+/// The renderer version documents are drawn with: part of the render cache key (`RENDERER_VERSION`, required).
 #[must_use]
 pub fn renderer_version() -> String {
-    std::env::var("RENDERER_VERSION").unwrap_or_else(|_| "1".to_string())
+    laravel::config().section::<crate::config::Renderer>().version.clone()
 }
 
 /// The web app's address, for links (`APP_URL`).
