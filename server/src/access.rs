@@ -133,6 +133,28 @@ pub async fn identity_owner(db: &DatabaseConnection, id: &crate::forge::Identity
         .map(|i| i.user_id))
 }
 
+/// Whether a forge sign-in would make a new account: its identity isn't anyone's, it isn't being linked to the
+/// signed-in user, and none of its trusted emails is an account's. With sign-ups closed, such a person goes on the
+/// waitlist instead (`models::waitlist`).
+///
+/// # Errors
+/// On a database error.
+pub async fn is_new_person(db: &DatabaseConnection, sign_in: &SignIn, link_to: Option<&users::Model>) -> Result<bool> {
+    if link_to.is_some() || identity_owner(db, &sign_in.identity).await?.is_some() {
+        return Ok(false);
+    }
+    for address in sign_in.identity.trusted_emails() {
+        let found = users::Entity::find()
+            .filter(sea_orm::sea_query::Expr::cust_with_values("lower(email) = $1", [address.clone()]))
+            .one(db)
+            .await?;
+        if found.is_some() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// The user a forge sign-in belongs to, and whether it was created just now:
 /// 1. the user with this forge identity;
 /// 2. else the signed-in user, who asked to link it (the caller decides: see `session::may_finish`);

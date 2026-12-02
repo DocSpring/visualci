@@ -21,3 +21,4 @@ mod open_source;
 mod public_projects;
 mod render_metrics;
 mod staff;
+mod waitlist;

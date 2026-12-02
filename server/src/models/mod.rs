@@ -31,3 +31,4 @@ pub mod snapshots;
 pub mod user_tokens;
 pub mod users;
 pub mod variants;
+pub mod waitlist;
