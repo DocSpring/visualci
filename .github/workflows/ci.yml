@@ -26,7 +26,21 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
+      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares once KACHE_BUCKET is set,
+      # else the GitHub Actions cache. Only main writes it; pull requests read (with a read-only key), so a pull
+      # request can't put artifacts into main's builds.
+      - uses: kunobi-ninja/kache-action@v1
+        with:
+          version: "2.4.0"
+          cache-key-prefix: kache-${{ github.job }}
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          pr-comment: false
+          s3-bucket: ${{ vars.KACHE_BUCKET }}
+          s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
+          s3-region: auto
+          s3-prefix: visualci
+          s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: rustup show active-toolchain || rustup toolchain install
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -41,8 +55,8 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: loco
-          POSTGRES_PASSWORD: loco
+          POSTGRES_USER: visualci
+          POSTGRES_PASSWORD: visualci
           POSTGRES_DB: visualci_app_test
         ports: ["55433:5432"]
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
@@ -56,9 +70,21 @@ jobs:
           docker run -d --name s3 -p 59000:9000 \
             -e RUSTFS_ACCESS_KEY=visualci -e RUSTFS_SECRET_KEY=visualci-dev-secret rustfs/rustfs:1.0.6
           for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:59000/ && break; sleep 1; done
-      - uses: Swatinem/rust-cache@v2
+      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares once KACHE_BUCKET is set,
+      # else the GitHub Actions cache. Only main writes it; pull requests read (with a read-only key), so a pull
+      # request can't put artifacts into main's builds.
+      - uses: kunobi-ninja/kache-action@v1
         with:
-          workspaces: app
+          version: "2.4.0"
+          cache-key-prefix: kache-${{ github.job }}
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          pr-comment: false
+          s3-bucket: ${{ vars.KACHE_BUCKET }}
+          s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
+          s3-region: auto
+          s3-prefix: visualci
+          s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: rustup show active-toolchain || rustup toolchain install
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
@@ -99,7 +125,21 @@ jobs:
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
+      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares once KACHE_BUCKET is set,
+      # else the GitHub Actions cache. Only main writes it; pull requests read (with a read-only key), so a pull
+      # request can't put artifacts into main's builds.
+      - uses: kunobi-ninja/kache-action@v1
+        with:
+          version: "2.4.0"
+          cache-key-prefix: kache-${{ github.job }}
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          pr-comment: false
+          s3-bucket: ${{ vars.KACHE_BUCKET }}
+          s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
+          s3-region: auto
+          s3-prefix: visualci
+          s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       # The request tests also write the MCP tools' and REST API's answers as JSON snapshots, for the visual job.
       - run: cargo test --locked --workspace
         env:
@@ -141,7 +181,21 @@ jobs:
           docker run -d --name s3 -p 59000:9000 \
             -e RUSTFS_ACCESS_KEY=visualci -e RUSTFS_SECRET_KEY=visualci-dev-secret rustfs/rustfs:1.0.6
           for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:59000/ && break; sleep 1; done
-      - uses: Swatinem/rust-cache@v2
+      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares once KACHE_BUCKET is set,
+      # else the GitHub Actions cache. Only main writes it; pull requests read (with a read-only key), so a pull
+      # request can't put artifacts into main's builds.
+      - uses: kunobi-ninja/kache-action@v1
+        with:
+          version: "2.4.0"
+          cache-key-prefix: kache-${{ github.job }}
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          pr-comment: false
+          s3-bucket: ${{ vars.KACHE_BUCKET }}
+          s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
+          s3-region: auto
+          s3-prefix: visualci
+          s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: cargo build --locked -p visualci_server -p visualci-cli
       - uses: pnpm/action-setup@v4
         with:
@@ -198,7 +252,21 @@ jobs:
           node-version: "24"
       # The Compare two PDFs page runs crates/visualci-wasm in the browser (scripts/wasm.mjs builds it).
       - run: rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares once KACHE_BUCKET is set,
+      # else the GitHub Actions cache. Only main writes it; pull requests read (with a read-only key), so a pull
+      # request can't put artifacts into main's builds.
+      - uses: kunobi-ninja/kache-action@v1
+        with:
+          version: "2.4.0"
+          cache-key-prefix: kache-${{ github.job }}
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          pr-comment: false
+          s3-bucket: ${{ vars.KACHE_BUCKET }}
+          s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
+          s3-region: auto
+          s3-prefix: visualci
+          s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
         with:
           key: wasm
       # The production site: with the Plausible snippets (analytics.ts) and, required, the WebAssembly.

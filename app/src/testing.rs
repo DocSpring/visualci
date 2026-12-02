@@ -7,7 +7,7 @@
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 
-const CI_DATABASE: &str = "postgres://loco:loco@127.0.0.1:55433/visualci_app_test";
+const CI_DATABASE: &str = "postgres://visualci:visualci@127.0.0.1:55433/visualci_app_test";
 
 pub fn create() -> Application {
     configure().create()
