@@ -30,6 +30,11 @@ pub const REUSE_MINUTES: i32 = 60;
 pub const KEEP_HOURS: i32 = 24;
 /// A download still building after this long has stopped (a worker restart): the next request starts another.
 pub const STALE_MINUTES: i32 = 15;
+/// How many downloads one project may have pending or building at once.
+pub const MAX_BUILDING_PER_PROJECT: i64 = 3;
+/// How long building one archive may take before it fails (an incomplete upload is cleared by the bucket's lifecycle
+/// rule).
+pub const BUILD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(14 * 60);
 /// The bucket's parts: every part but the last must be at least 5 MiB.
 const PART_BYTES: usize = 16 * 1024 * 1024;
 
@@ -87,15 +92,24 @@ impl Filter {
     }
 }
 
+/// Why a download wasn't started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refused {
+    /// The filter isn't valid.
+    Invalid(String),
+    /// The project already has [`MAX_BUILDING_PER_PROJECT`] downloads pending or building.
+    Busy(String),
+}
+
 /// The download for this build and filter: a ready or building one from the last hour, or a new pending one (`true`
-/// when it's new and needs a job).
+/// when it's new and needs a job). A project has at most [`MAX_BUILDING_PER_PROJECT`] building at once.
 ///
 /// # Errors
-/// `Ok(Err(message))` for a filter that isn't valid; `Err` on a database error.
-pub async fn request(build: &Build, filter: &Filter) -> laravel::Result<Result<(Download, bool), String>> {
+/// `Ok(Err(_))` when it's refused; `Err` on a database error.
+pub async fn request(build: &Build, filter: &Filter) -> laravel::Result<Result<(Download, bool), Refused>> {
     let filter = match filter.normalized() {
         Ok(f) => f,
-        Err(m) => return Ok(Err(m)),
+        Err(m) => return Ok(Err(Refused::Invalid(m))),
     };
     let key = filter.key();
     let (build_id, reuse, stale) = (build.id, REUSE_MINUTES, STALE_MINUTES);
@@ -109,6 +123,21 @@ pub async fn request(build: &Build, filter: &Filter) -> laravel::Result<Result<(
     .await?;
     if let Some(d) = recent {
         return Ok(Ok((d, false)));
+    }
+    let project_id = build.project_id;
+    let building: i64 = db::query!(
+        "SELECT COUNT(*) FROM downloads d JOIN builds b ON b.id = d.build_id \
+         WHERE b.project_id = {project_id} AND d.state IN ('pending', 'building') \
+           AND d.updated_at > now() - make_interval(mins => {stale})"
+    )
+    .scalar()
+    .await?
+    .unwrap_or(0);
+    if building >= MAX_BUILDING_PER_PROJECT {
+        return Ok(Err(Refused::Busy(format!(
+            "{building} downloads are being built for this project: wait for one to finish (at most \
+             {MAX_BUILDING_PER_PROJECT} at once)"
+        ))));
     }
     let filter = serde_json::to_value(&filter).unwrap_or_default();
     let created = create!(Download {
@@ -145,13 +174,24 @@ pub fn to_json(download: &Download, store: &BlobStore) -> serde_json::Value {
 /// # Errors
 /// On a database error (a failed build of the archive is recorded on the download, not returned).
 pub async fn build(download: Download, store: &BlobStore) -> laravel::Result<()> {
-    if download.state != "pending" {
+    let id = download.id;
+    // One conditional update: a second job for the same download (a retry, a duplicate dispatch) finds it taken.
+    let taken =
+        db::query!("UPDATE downloads SET state = 'building', updated_at = now() WHERE id = {id} AND state = 'pending'")
+            .update()
+            .await?;
+    if taken == 0 {
         return Ok(());
     }
-    let id = download.id;
-    db::query!("UPDATE downloads SET state = 'building', updated_at = now() WHERE id = {id}").update().await?;
     let key = format!("downloads/{}.tar.zst", download.pid);
-    match write_archive(store, &download, &key).await {
+    let written =
+        tokio::time::timeout(BUILD_TIMEOUT, write_archive(store, &download, &key)).await.unwrap_or_else(|_| {
+            Err(format!(
+                "Building the archive took longer than {} minutes: download part of the build with a narrower glob",
+                BUILD_TIMEOUT.as_secs() / 60
+            ))
+        });
+    match written {
         Ok((files, bytes, summary)) => {
             let bytes = i64::try_from(bytes).unwrap_or(i64::MAX);
             db::query!(
@@ -233,6 +273,15 @@ fn path_part(name: &str) -> String {
         .join("/")
 }
 
+/// A snapshot's directory, suffixed `~2`, `~3`… when another snapshot's name made safe gave the same one (`a:b` and
+/// `a?b` are both `a_b`).
+fn unique_dir(used: &mut std::collections::HashSet<String>, dir: String) -> String {
+    if used.insert(dir.clone()) {
+        return dir;
+    }
+    (2..).map(|n| format!("{dir}~{n}")).find(|d| used.insert(d.clone())).unwrap_or(dir)
+}
+
 fn extension(bytes: &[u8]) -> &'static str {
     match image::guess_format(bytes) {
         Ok(image::ImageFormat::Jpeg) => "jpg",
@@ -295,11 +344,13 @@ async fn write_archive(
     let mut files = 0i32;
     let mut entries = Vec::new();
     let result: Result<(), String> = async {
+        let mut used = std::collections::HashSet::new();
         for s in &chosen {
             let mut dir = path_part(&s.name);
             if !s.platform.is_empty() {
                 dir = format!("{dir}@{}", path_part(&s.platform));
             }
+            dir = unique_dir(&mut used, dir);
             let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
             let several = pages.len() > 1;
             let mut listed = Vec::new();
@@ -402,6 +453,14 @@ mod tests {
         assert_eq!(path_part("v2/pdfjs/invoice page"), "v2/pdfjs/invoice page");
         assert_eq!(path_part("../../etc/passwd"), "_/_/etc/passwd");
         assert_eq!(path_part("/a//b:c"), "a/b_c");
+    }
+
+    #[test]
+    fn names_that_become_the_same_path_get_their_own_directories() {
+        let mut used = std::collections::HashSet::new();
+        let dirs: Vec<String> =
+            ["a:b", "a?b", "a_b", "c"].iter().map(|n| unique_dir(&mut used, path_part(n))).collect();
+        assert_eq!(dirs, ["a_b", "a_b~2", "a_b~3", "c"]);
     }
 
     #[test]

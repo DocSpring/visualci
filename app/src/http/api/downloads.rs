@@ -7,7 +7,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 
 use super::{ApiError, ApiProject, Body};
-use crate::domain::downloads::{self, Filter};
+use crate::domain::downloads::{self, Filter, Refused};
 use crate::jobs::build_download::BuildDownload;
 use crate::models::{Build, Download, Project};
 use crate::storage::BlobStore;
@@ -47,7 +47,10 @@ pub async fn request(
         async {
             let ApiProject { project, .. } = auth?;
             let build = find_build(&project, &build).await?;
-            let (mut download, new) = downloads::request(&build, &filter).await?.map_err(ApiError::bad_request)?;
+            let (mut download, new) = downloads::request(&build, &filter).await?.map_err(|r| match r {
+                Refused::Invalid(m) => ApiError::bad_request(m),
+                Refused::Busy(m) => ApiError::too_many_requests(m),
+            })?;
             if new {
                 BuildDownload { download_id: download.id }.dispatch().await?;
                 // A job that runs inline (or quickly) has already finished it.
