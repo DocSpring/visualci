@@ -97,25 +97,34 @@ jobs:
           gh release create "${{ needs.version.outputs.tag }}" visualci-*.tar.gz* -R "${{ github.repository }}" \
             --target "${{ needs.version.outputs.sha }}" --generate-notes
 
-  # snapshot-diff on crates.io (https://crates.io/crates/snapshot-diff), once per version in its Cargo.toml. Needs the
-  # CARGO_REGISTRY_TOKEN secret (a crates.io token for snapshot-diff, 1Password crates-io-snapshot-diff-token).
+  # snapshot-diff on crates.io (https://crates.io/crates/snapshot-diff), once per version in its Cargo.toml, with
+  # crates.io's trusted publishing: the job trades GitHub's OIDC token for a short-lived crates.io token (configured on
+  # crates.io for DocSpring/visualci's release.yml), so no long-lived token is stored anywhere.
   snapshot-diff:
     if: github.event_name == 'push' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      - id: version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/snapshot-diff/Cargo.toml | head -1)
           code=$(curl -s -o /dev/null -w '%{http_code}' -A 'snapshot-diff release (github.com/DocSpring/visualci)' \
             "https://crates.io/api/v1/crates/snapshot-diff/$version")
           if [ "$code" = 200 ]; then
             echo "snapshot-diff $version is already on crates.io"
-          elif [ -z "$CARGO_REGISTRY_TOKEN" ]; then
-            echo "::warning::snapshot-diff $version isn't on crates.io, and there's no CARGO_REGISTRY_TOKEN secret to publish it with"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
           else
-            cargo publish --locked -p snapshot-diff
+            echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
+      - id: auth
+        if: steps.version.outputs.publish == 'true'
+        uses: rust-lang/crates-io-auth-action@v1
+      - if: steps.version.outputs.publish == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked -p snapshot-diff
