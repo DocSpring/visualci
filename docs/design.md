@@ -497,6 +497,12 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
 - Backend: **Loco (Rust) + Postgres** (its own CNPG cluster: one instance, WAL and base backups to its own R2
   bucket) + **Loco's pg queue**, matching Talira, so the deploy setup, monitoring and playbooks carry over.
 - Frontend: React + TanStack (Router, Query), from the original note, served by the backend or as static assets.
+- Live updates (sc-8897): Postgres LISTEN/NOTIFY on one channel (`app/src/live.rs`), with no WebSockets and no
+  broadcaster service. A change notifies a topic (`build:42`, `project:7`) and every replica passes it on to its
+  server-sent event streams: a project page and a build page each hold one stream (`…/live`) and read their data
+  again when it says `changed`. The streams carry no data of their own, so they show nobody more than the page's own
+  reads do. A page polls only while it has no open stream. LISTEN needs a direct or session-mode connection to
+  Postgres, not a transaction-mode PgBouncer.
 - Workers: the Rust diff worker on products-1, and the renderer images (PDFBox/mutool, Chromium) on render-1 with
   gVisor.
 - Storage: R2 bucket `visualci` in the DocSpring Products account, presigned uploads straight from CI.

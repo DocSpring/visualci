@@ -63,7 +63,10 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_routing(|routing, _| {
             routing
-                .web(auth::routes)
+                .web(|route| {
+                    auth::routes(route);
+                    http::live::routes(route);
+                })
                 .api(http::api::routes)
                 .routes(|route| {
                     route.post("/webhooks/stripe", billing::webhook::handle);

@@ -3,6 +3,7 @@
 pub mod api;
 pub mod gallery;
 pub mod hosts;
+pub mod live;
 pub mod renderer;
 pub mod status;
 

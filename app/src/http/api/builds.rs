@@ -143,6 +143,7 @@ pub async fn create(auth: Result<ApiProject, ApiError>, Body(params): Body<Creat
             // task), so they don't sit "receiving" beside this one.
             crate::domain::processing::expire_abandoned(Some(project.id)).await?;
             let build = domain::create(&project, &params, creator).await.map_err(ApiError::from)?;
+            crate::http::live::tell_pages(project.id, None).await;
             Ok(BuildResponse::new(&build, &project, &organization)
                 .with_blocked(&build, &project, &organization)
                 .await?)
@@ -267,6 +268,7 @@ pub async fn finalize(
             let build =
                 if was_receiving { crate::domain::processing::stop_if_out_of_credits(build).await? } else { build };
             if was_receiving && build.state == "processing" {
+                crate::http::live::tell_pages(project.id, Some(build.id)).await;
                 crate::jobs::process_build::ProcessBuild { build_id: build.id }.dispatch().await?;
             } else if was_receiving && build.state == "failed" {
                 crate::events::BuildChanged { build_id: build.id }.dispatch().await?;

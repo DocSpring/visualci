@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, del, get, patch, post, request } from './client'
+import { useLive } from './live'
 import type {
   EmailPreview,
   FailedEmail,
@@ -79,11 +80,14 @@ export function useOrg(org: string) {
 const live = (state: string | undefined) => state === 'receiving' || state === 'processing'
 
 export function useProject(org: string, project: string, options: { enabled?: boolean } = {}) {
+  const enabled = options.enabled ?? true
+  // The project's stream says when its builds change; without one, poll while a build is in progress.
+  const streaming = useLive(enabled ? `${projectPath(org, project)}/live` : null, [keys.project(org, project)])
   return useQuery({
-    enabled: options.enabled ?? true,
+    enabled,
     queryKey: keys.project(org, project),
     queryFn: () => get<ProjectData>(projectPath(org, project)),
-    refetchInterval: (q) => (q.state.data?.builds.some((b) => live(b.state)) ? 4000 : false),
+    refetchInterval: (q) => (!streaming && q.state.data?.builds.some((b) => live(b.state)) ? 4000 : false),
   })
 }
 
@@ -91,11 +95,18 @@ export function useProject(org: string, project: string, options: { enabled?: bo
 const IMAGE_URL_TTL = 45 * 60_000
 
 export function useBuild(org: string, project: string, n: number) {
+  // The build's stream says when it, its snapshots or its pull request's changes change; without one, poll while
+  // it's in progress.
+  const streaming = useLive(`${buildPath(org, project, n)}/live`, [
+    keys.build(org, project, n),
+    ['snapshot', org, project, n],
+    ['pull', org, project],
+  ])
   return useQuery({
     queryKey: keys.build(org, project, n),
     queryFn: () => get<BuildData>(buildPath(org, project, n)),
     staleTime: 30_000,
-    refetchInterval: (q) => (live(q.state.data?.build.state) ? 3000 : IMAGE_URL_TTL),
+    refetchInterval: (q) => (!streaming && live(q.state.data?.build.state) ? 3000 : IMAGE_URL_TTL),
   })
 }
 
