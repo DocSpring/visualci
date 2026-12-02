@@ -1,9 +1,10 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
-import { Link, Outlet, useParams } from '@tanstack/react-router'
+import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router'
 import { ChatTextIcon, CreditCardIcon, KeyIcon, MonitorIcon, MoonIcon, PaperPlaneTiltIcon, SignOutIcon, SunIcon, UsersIcon } from '@phosphor-icons/react'
-import { useLogout, useMe, useProject, useSnapshot } from '../api/hooks'
+import { useInvitationAnswer, useLogout, useMe, useProject, useSnapshot } from '../api/hooks'
+import { errorMessage } from '../api/client'
 import { useTheme, type ThemePref } from '../lib/theme'
-import { Avatar, ErrorBox, Spinner } from './ui'
+import { Avatar, Button, ErrorBox, Spinner } from './ui'
 import { Logo } from './Logo'
 import { appUrl } from '../lib/hosts'
 import { isDemoPath } from '../lib/demo'
@@ -175,7 +176,59 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       {isDemoPath(window.location.pathname) && <DemoBanner />}
+      <InvitationsBanner />
       <main className="app-main">{children}</main>
+    </div>
+  )
+}
+
+const roleWords: Record<string, string> = { admin: 'an admin', member: 'a member', read: 'a read-only member' }
+
+/** Invitations waiting for the signed-in person: nobody joins an organization without saying so. */
+function InvitationsBanner() {
+  const me = useMe().data
+  const answer = useInvitationAnswer()
+  const navigate = useNavigate()
+  const invitations = me?.invitations ?? []
+  if (!invitations.length) return null
+  return (
+    <div className="invitations-banner" role="region" aria-label="Invitations">
+      {invitations.map((i) => {
+        const busy = answer.isPending && answer.variables?.id === i.id
+        return (
+          <div key={i.id} className="invitation">
+            <span>
+              {i.invited_by ? <strong>{i.invited_by}</strong> : 'Someone'} invited you to join{' '}
+              <strong>{i.organization.name}</strong> as {roleWords[i.role] ?? i.role}.
+            </span>
+            <span className="invitation-actions">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => answer.mutate({ id: i.id, answer: 'decline' })}
+              >
+                Decline
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                loading={busy && answer.variables?.answer === 'accept'}
+                disabled={busy}
+                onClick={() =>
+                  answer.mutate(
+                    { id: i.id, answer: 'accept' },
+                    { onSuccess: () => navigate({ to: '/$org', params: { org: i.organization.slug } }) },
+                  )
+                }
+              >
+                Accept
+              </Button>
+            </span>
+          </div>
+        )
+      })}
+      {answer.isError && <span className="field-error">{errorMessage(answer.error)}</span>}
     </div>
   )
 }

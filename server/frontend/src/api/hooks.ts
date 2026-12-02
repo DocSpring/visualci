@@ -147,6 +147,16 @@ export function useLogout() {
   })
 }
 
+/** Accept or decline an invitation for the signed-in person; either way it leaves their list. */
+export function useInvitationAnswer() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { id: string; answer: 'accept' | 'decline' }) =>
+      post<{ slug?: string }>(`/api/ui/invitations/${enc(v.id)}/${v.answer}`, {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.me }),
+  })
+}
+
 export function useCreateOrg() {
   const qc = useQueryClient()
   return useMutation({

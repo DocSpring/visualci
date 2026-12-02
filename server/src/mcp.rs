@@ -1123,8 +1123,11 @@ impl VisualCi {
             _ => None,
         };
         let setup = crate::models::setup::state(&self.ctx.db, &org, user_pid).await.map_err(internal)?;
-        let members =
-            if only.is_some() { Vec::new() } else { org.members_json(&self.ctx.db).await.map_err(internal)? };
+        let members = if only.is_some() {
+            Vec::new()
+        } else {
+            org.members_json(&self.ctx.db, role == "admin" || role == "staff").await.map_err(internal)?
+        };
         let pending: Vec<serde_json::Value> = if role == "admin" || role == "staff" {
             invitations::Model::pending(&self.ctx.db, org.id)
                 .await
@@ -1142,7 +1145,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Invite someone to an organization by email address or GitHub login (admins, with a personal access token). They join with `role` (admin, member or read) when they next sign in with that verified email or login; someone who already has an account joins now. People with access to a linked repository on GitHub don't need an invitation: their access follows their permission there.",
+        description = "Invite someone to an organization by email address or GitHub login (admins, with a personal access token). They're emailed, and join with `role` (admin, member or read) once they accept it in the web app, whether or not they already have an account. People with access to a linked repository on GitHub don't need an invitation: their access follows their permission there.",
         annotations(
             title = "Invite member",
             read_only_hint = false,
@@ -1175,12 +1178,12 @@ impl VisualCi {
         }
         let invitation =
             invitations::Model::invite(&self.ctx.db, org.id, &invitee, args.role, u.id).await.map_err(internal)?;
-        crate::access::accept_existing(&self.ctx.db, &invitee).await.map_err(internal)?;
+        let invitation = crate::access::for_invitee(&self.ctx.db, invitation, &invitee).await.map_err(internal)?;
         crate::notify::invited(&self.ctx, &org, &u, &invitation).await.map_err(internal)?;
         crate::notify::deliver_soon(&self.ctx);
         Ok(CallToolResult::structured(json!({
             "invitation": invitation.json(),
-            "members": org.members_json(&self.ctx.db).await.map_err(internal)?,
+            "members": org.members_json(&self.ctx.db, true).await.map_err(internal)?,
         })))
     }
 

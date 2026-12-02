@@ -105,7 +105,9 @@ async fn repository_permission_sets_the_role_and_losing_it_removes_the_membershi
         let org: serde_json::Value =
             request.get(&format!("/api/ui/orgs/{}", w.org.slug)).add_header("cookie", bob_jar.clone()).await.json();
         assert_eq!(org["role"], "member");
-        let bob = org["members"].as_array().unwrap().iter().find(|m| m["email"] == email.as_str()).unwrap().clone();
+        // By login: members see each other's names and logins, not email addresses.
+        let bob = org["members"].as_array().unwrap().iter().find(|m| m["login"] == "bob").unwrap().clone();
+        assert!(bob["email"].is_null(), "{bob}");
         assert_eq!((bob["role"].as_str(), bob["source"].as_str()), (Some("member"), Some("github")));
         assert_eq!(bob["identities"][0]["login"], "bob");
         assert_eq!(org["invitations"], serde_json::json!([]), "only admins see invitations");
@@ -209,12 +211,27 @@ async fn invitations_by_email_and_by_login_are_accepted_at_sign_in() {
             request.get(&format!("/api/ui/orgs/{}", w.org.slug)).add_header("cookie", w.admin_jar.clone()).await.json();
         assert_eq!(org["invitations"].as_array().unwrap().len(), 2, "{org}");
 
-        // Carol signs in with that email (any sign-in); Dave with GitHub as that login, under another address.
-        request.post("/auth/dev-login").json(&serde_json::json!({ "email": carol })).await;
+        // Carol signs in with that email (any sign-in); Dave with GitHub as that login, under another address. Neither
+        // joins until they accept: the invitation waits on their side.
+        let carol_jar = cookies(&request.post("/auth/dev-login").json(&serde_json::json!({ "email": carol })).await);
+        assert!(membership(&ctx, w.org.id, &carol).await.is_none(), "not until carol accepts");
+        let accept = |jar: String| {
+            let request = &request;
+            async move {
+                let me: serde_json::Value = request.get("/api/ui/me").add_header("cookie", jar.clone()).await.json();
+                let invitation = me["invitations"][0]["id"].as_str().expect("an invitation waits").to_string();
+                let r =
+                    request.post(&format!("/api/ui/invitations/{invitation}/accept")).add_header("cookie", jar).await;
+                assert_eq!(r.status_code(), 200, "{}", r.text());
+            }
+        };
+        accept(carol_jar).await;
         let m = membership(&ctx, w.org.id, &carol).await.expect("carol joined");
         assert_eq!((m.role(), m.source.as_str()), (Role::Read, "invite"));
         let dave = format!("dave-{tag}@example.com");
-        github_sign_in(&request, None, &dave, &format!("gh-{tag}"), &dave_login, &[]).await;
+        let dave_jar = cookies(&github_sign_in(&request, None, &dave, &format!("gh-{tag}"), &dave_login, &[]).await);
+        assert!(membership(&ctx, w.org.id, &dave).await.is_none(), "not until dave accepts");
+        accept(dave_jar).await;
         let m = membership(&ctx, w.org.id, &dave).await.expect("dave joined");
         assert_eq!((m.role(), m.source.as_str()), (Role::Member, "invite"));
         let org: serde_json::Value =
@@ -408,6 +425,13 @@ async fn an_invitation_never_lowers_a_role() {
             .json(&serde_json::json!({ "invitee": w.admin_email, "role": "read" }))
             .await;
         assert_eq!(r.status_code(), 200, "{}", r.text());
+        let me: serde_json::Value = request.get("/api/ui/me").add_header("cookie", w.admin_jar.clone()).await.json();
+        let invitation = me["invitations"][0]["id"].as_str().unwrap().to_string();
+        let r = request
+            .post(&format!("/api/ui/invitations/{invitation}/accept"))
+            .add_header("cookie", w.admin_jar.clone())
+            .await;
+        assert_eq!(r.status_code(), 200, "{}", r.text());
         assert_eq!(membership(&ctx, w.org.id, &w.admin_email).await.unwrap().role(), Role::Admin);
     })
     .await;
@@ -496,6 +520,76 @@ async fn a_link_whose_linker_lost_access_is_removed() {
         let project = projects::Model::find_by_id(&ctx.db, project.id).await.unwrap();
         assert!(project.forge_installation.is_none(), "unlinked");
         assert!(project.notice.as_deref().is_some_and(|n| n.contains("no longer maintains")), "{:?}", project.notice);
+    })
+    .await;
+}
+
+/// An invitation to someone who already has an account doesn't add them: it waits for them to accept or decline it,
+/// they're emailed, nobody else can accept it, and declining withdraws it. Only admins see members' email addresses.
+#[tokio::test]
+#[serial]
+async fn an_existing_user_accepts_or_declines_an_invitation_and_only_admins_see_emails() {
+    request::<App, _, _>(|request, ctx| async move {
+        let w = world(&request, &ctx).await;
+        let tag = uuid::Uuid::new_v4().to_string();
+        let erin = format!("erin-{tag}@example.com");
+        let erin_jar = cookies(&request.post("/auth/dev-login").json(&serde_json::json!({ "email": erin })).await);
+        let invite = |role: &str| {
+            request
+                .post(&format!("/api/ui/orgs/{}/invitations", w.org.slug))
+                .add_header("cookie", w.admin_jar.clone())
+                .json(&serde_json::json!({ "invitee": erin, "role": role }))
+        };
+        assert_eq!(invite("read").await.status_code(), 200);
+        assert!(membership(&ctx, w.org.id, &erin).await.is_none(), "not added without saying so");
+        let emailed: Vec<String> = {
+            use sea_orm::ConnectionTrait;
+            ctx.db
+                .query_all_raw(sea_orm::Statement::from_sql_and_values(
+                    sea_orm::DbBackend::Postgres,
+                    "SELECT recipient FROM emails WHERE organization_id = $1 AND kind = 'invited'",
+                    [w.org.id.into()],
+                ))
+                .await
+                .unwrap()
+                .iter()
+                .map(|r| r.try_get("", "recipient").unwrap())
+                .collect()
+        };
+        assert!(emailed.contains(&erin), "erin is emailed about it");
+
+        let me: serde_json::Value = request.get("/api/ui/me").add_header("cookie", erin_jar.clone()).await.json();
+        assert_eq!(me["invitations"][0]["organization"]["slug"], w.org.slug, "{me}");
+        let id = me["invitations"][0]["id"].as_str().unwrap().to_string();
+        // Someone else can't accept it.
+        let other = cookies(
+            &request
+                .post("/auth/dev-login")
+                .json(&serde_json::json!({ "email": format!("x-{tag}@example.com") }))
+                .await,
+        );
+        assert_eq!(
+            request.post(&format!("/api/ui/invitations/{id}/accept")).add_header("cookie", other).await.status_code(),
+            404
+        );
+        // Declining withdraws it.
+        let r = request.post(&format!("/api/ui/invitations/{id}/decline")).add_header("cookie", erin_jar.clone()).await;
+        assert_eq!(r.status_code(), 200);
+        let me: serde_json::Value = request.get("/api/ui/me").add_header("cookie", erin_jar.clone()).await.json();
+        assert_eq!(me["invitations"], serde_json::json!([]));
+        assert!(membership(&ctx, w.org.id, &erin).await.is_none());
+
+        // Invited again and accepted: a read-only member sees names and logins, not email addresses; the admin does.
+        assert_eq!(invite("read").await.status_code(), 200);
+        let me: serde_json::Value = request.get("/api/ui/me").add_header("cookie", erin_jar.clone()).await.json();
+        let id = me["invitations"][0]["id"].as_str().unwrap().to_string();
+        request.post(&format!("/api/ui/invitations/{id}/accept")).add_header("cookie", erin_jar.clone()).await;
+        let seen: serde_json::Value =
+            request.get(&format!("/api/ui/orgs/{}", w.org.slug)).add_header("cookie", erin_jar).await.json();
+        assert!(seen["members"].as_array().unwrap().iter().all(|m| m["email"].is_null()), "{seen}");
+        let admin: serde_json::Value =
+            request.get(&format!("/api/ui/orgs/{}", w.org.slug)).add_header("cookie", w.admin_jar.clone()).await.json();
+        assert!(admin["members"].as_array().unwrap().iter().all(|m| m["email"].is_string()), "{admin}");
     })
     .await;
 }

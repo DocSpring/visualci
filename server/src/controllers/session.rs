@@ -418,7 +418,6 @@ async fn dev_login(
                 (user, true)
             }
         };
-    access::accept_invitations(&ctx.db, &user, &[]).await?;
     let return_to = params.return_to.as_deref().and_then(safe_return);
     let jar = signed_in(&ctx, jar, &user, created, return_to.as_deref(), "dev").await?;
     Ok((jar, Json(serde_json::json!({ "ok": true }))).into_response())

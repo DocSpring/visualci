@@ -310,10 +310,10 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
             format!("{inviter} invited you to {org} on VisualCI"),
             vec![format!(
                 "{inviter} invited you to join {org} on VisualCI as {}. Sign in with this email address, or with GitHub, \
-                 to join.",
+                 and accept it there.",
                 article(role)
             )],
-            ("Sign in".into(), about.app_url.to_string()),
+            ("See the invitation".into(), about.app_url.to_string()),
         ),
         Kind::AddedToOrg { role } => (
             format!("You joined {org} on VisualCI"),
@@ -467,11 +467,14 @@ pub async fn invited(
     inviter: &users::Model,
     invitation: &crate::models::_entities::invitations::Model,
 ) -> Result<()> {
-    let Some(address) = invitation.email.as_deref() else { return Ok(()) };
-    let exists = users::Entity::find().filter(users::Column::Email.eq(address)).one(&ctx.db).await?.is_some();
-    if exists {
+    // To the account it's for when there is one (an invitation by login names no address), else the address.
+    let account = match invitation.for_user_id {
+        Some(id) => users::Entity::find_by_id(id).one(&ctx.db).await?,
+        None => None,
+    };
+    let Some(address) = account.as_ref().map(|u| u.email.as_str()).or(invitation.email.as_deref()) else {
         return Ok(());
-    }
+    };
     let kind = Kind::Invited { inviter: inviter.name.clone(), role: invitation.role.clone() };
     let key = format!("invited:{}", invitation.id);
     let data = serde_json::to_value(&kind).map_err(|e| Error::string(&e.to_string()))?;

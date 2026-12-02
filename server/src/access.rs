@@ -234,70 +234,107 @@ pub async fn after_sign_in(
     let grants = grants_from(&projects, &permissions);
     let scope = site_scope(db, settings, user.id, forge, site).await?;
     let changed = memberships::Model::apply_forge(db, user.id, forge, &grants, scope.as_deref()).await?;
-    let accepted = accept_invitations(db, user, sign_in.identity.trusted_emails()).await?;
-    Ok(changed + accepted)
+    note_invitations(db, user, sign_in.identity.trusted_emails()).await?;
+    Ok(changed)
 }
 
-/// Accept the pending invitations for any of the user's verified addresses (their own, when verified, and
-/// `verified_emails` from a forge) or forge logins. Returns how many.
+/// Record that the pending invitations to these verified addresses (a forge's trusted emails at sign-in) are for this
+/// person, so they show on their side even when it isn't their account's address. Nothing is accepted.
 ///
 /// # Errors
 /// On a database error.
-pub async fn accept_invitations(
-    db: &DatabaseConnection,
-    user: &users::Model,
-    verified_emails: &[String],
-) -> Result<usize> {
-    let logins = identities::Entity::find().filter(identities::Column::UserId.eq(user.id)).all(db).await?;
-    let pending = invitations::Entity::find().filter(invitations::Column::AcceptedAt.is_null()).all(db).await?;
-    let mut emails: Vec<String> = verified_emails.iter().map(|e| e.to_lowercase()).collect();
-    if user.email_verified_at.is_some() {
-        emails.push(user.email.to_lowercase());
+pub async fn note_invitations(db: &DatabaseConnection, user: &users::Model, verified_emails: &[String]) -> Result<()> {
+    let emails: Vec<String> = verified_emails.iter().map(|e| e.to_lowercase()).collect();
+    if emails.is_empty() {
+        return Ok(());
     }
-    let mut accepted = 0;
+    let pending = invitations::Entity::find()
+        .filter(invitations::Column::AcceptedAt.is_null())
+        .filter(invitations::Column::ForUserId.is_null())
+        .all(db)
+        .await?;
     for invitation in pending {
-        let by_email = invitation.email.as_deref().is_some_and(|e| emails.contains(&e.to_lowercase()));
-        let by_login = invitation.login.as_deref().is_some_and(|l| {
-            logins
-                .iter()
-                // An invitation by login is for github.com or gitlab.com: a self-managed instance's logins are its own.
-                .any(|i| {
-                    i.site.is_empty()
-                        && Some(i.forge.as_str()) == invitation.forge.as_deref()
-                        && i.login.eq_ignore_ascii_case(l)
-                })
-        });
-        if !(by_email || by_login) {
-            continue;
+        if invitation.email.as_deref().is_some_and(|e| emails.contains(&e.to_lowercase())) {
+            let mut a = invitation.into_active_model();
+            a.for_user_id = Set(Some(user.id));
+            a.update(db).await?;
         }
-        let role = Role::parse(&invitation.role).unwrap_or(Role::Read);
-        // An invitation adds someone or raises their role, never lowers it: otherwise an admin could demote the last
-        // admin (themselves included) or take a forge-derived row out of the forge's hands by inviting downwards.
-        let current = memberships::Entity::find()
-            .filter(memberships::memberships::Column::OrganizationId.eq(invitation.organization_id))
-            .filter(memberships::memberships::Column::UserId.eq(user.id))
-            .one(db)
-            .await?
-            .map(|m| m.role());
-        if current.is_none_or(|r| r < role) {
-            memberships::Model::grant(db, invitation.organization_id, user.id, role, memberships::INVITE).await?;
-        }
-        let mut a = invitation.into_active_model();
-        a.accepted_by = Set(Some(user.id));
-        a.accepted_at = Set(Some(chrono::Utc::now().into()));
-        a.update(db).await?;
-        accepted += 1;
     }
-    Ok(accepted)
+    Ok(())
 }
 
-/// An invitation for someone who already has an account (a verified email, or a forge login) takes effect at once.
+/// The person's pending invitation `pid`, if it's theirs.
+async fn their_invitation(db: &DatabaseConnection, user: &users::Model, pid: Uuid) -> Result<invitations::Model> {
+    let logins = identities::Entity::find().filter(identities::Column::UserId.eq(user.id)).all(db).await?;
+    crate::models::invitations::Model::pending_for(db, user, &logins)
+        .await?
+        .into_iter()
+        .find(|i| i.pid == pid)
+        .ok_or(Error::NotFound)
+}
+
+/// Accept an invitation that's for this person: they join with its role, or keep a higher one they have (an
+/// invitation never lowers a role: otherwise an admin could demote the last admin, themselves included, or take a
+/// forge-derived row out of the forge's hands by inviting downwards). Returns the organization's id.
+///
+/// # Errors
+/// `NotFound` when it isn't a pending invitation for them; database errors.
+pub async fn accept_invitation(db: &DatabaseConnection, user: &users::Model, pid: Uuid) -> Result<i64> {
+    let invitation = their_invitation(db, user, pid).await?;
+    let org = invitation.organization_id;
+    let role = Role::parse(&invitation.role).unwrap_or(Role::Read);
+    let current = memberships::Entity::find()
+        .filter(memberships::memberships::Column::OrganizationId.eq(org))
+        .filter(memberships::memberships::Column::UserId.eq(user.id))
+        .one(db)
+        .await?
+        .map(|m| m.role());
+    if current.is_none_or(|r| r < role) {
+        memberships::Model::grant(db, org, user.id, role, memberships::INVITE).await?;
+    }
+    let mut a = invitation.into_active_model();
+    a.accepted_by = Set(Some(user.id));
+    a.accepted_at = Set(Some(chrono::Utc::now().into()));
+    a.update(db).await?;
+    Ok(org)
+}
+
+/// Decline an invitation that's for this person: it's withdrawn, as if its admin had.
+///
+/// # Errors
+/// `NotFound` when it isn't a pending invitation for them; database errors.
+pub async fn decline_invitation(db: &DatabaseConnection, user: &users::Model, pid: Uuid) -> Result<()> {
+    let invitation = their_invitation(db, user, pid).await?;
+    invitations::Entity::delete_by_id(invitation.id).exec(db).await?;
+    Ok(())
+}
+
+/// The invitation, recorded for its invitee's account when they have one already.
 ///
 /// # Errors
 /// On a database error.
-pub async fn accept_existing(db: &DatabaseConnection, invitee: &crate::models::invitations::Invitee) -> Result<()> {
+pub async fn for_invitee(
+    db: &DatabaseConnection,
+    invitation: invitations::Model,
+    invitee: &crate::models::invitations::Invitee,
+) -> Result<invitations::Model> {
+    let Some(account) = invitee_user(db, invitee).await? else { return Ok(invitation) };
+    let mut a = invitation.into_active_model();
+    a.for_user_id = Set(Some(account.id));
+    Ok(a.update(db).await?)
+}
+
+/// The account an invitation is for, when one exists already: a verified email, or a login on github.com or
+/// gitlab.com.
+///
+/// # Errors
+/// On a database error.
+pub async fn invitee_user(
+    db: &DatabaseConnection,
+    invitee: &crate::models::invitations::Invitee,
+) -> Result<Option<users::Model>> {
     use crate::models::invitations::Invitee;
-    let user = match invitee {
+    Ok(match invitee {
         Invitee::Email(e) => {
             users::Entity::find()
                 .filter(sea_orm::sea_query::Expr::cust_with_values("lower(email) = $1", [e.clone()]))
@@ -315,11 +352,7 @@ pub async fn accept_existing(db: &DatabaseConnection, invitee: &crate::models::i
             Some(i) => users::Entity::find_by_id(i.user_id).one(db).await?,
             None => None,
         },
-    };
-    if let Some(user) = user {
-        accept_invitations(db, &user, &[]).await?;
-    }
-    Ok(())
+    })
 }
 
 /// Recompute one person's memberships from one forge through the projects' installations (`installation` limits it
