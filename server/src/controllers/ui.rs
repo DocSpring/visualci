@@ -770,6 +770,8 @@ struct SnapshotRow {
     flaky: bool,
     /// A change made only of changes a merged pull request approved (`models::matching`): a hint only.
     matches: Option<crate::models::matching::Matches>,
+    /// A pull request build's change that's the default branch's own unreviewed change (`models::inherited`).
+    on_main_unreviewed: bool,
 }
 
 #[debug_handler]
@@ -796,6 +798,7 @@ async fn show_build(
     let notes = crate::models::baselines::local_notes(&ctx.db, &ids).await?;
     let flaky = snapshots::Model::flaky_in(&ctx.db, &build).await?;
     let mut matching = crate::models::matching::of_build(&ctx.db, build.id).await?;
+    let inherited = crate::models::inherited::of_build(&ctx.db, &build, &project).await?;
     for s in list {
         let pages = snapshot_pages::Entity::find()
             .filter(snapshot_pages::Column::SnapshotId.eq(s.id))
@@ -846,6 +849,7 @@ async fn show_build(
             thumbnail_url: thumb,
             flaky: is_flaky,
             matches: matching.remove(&s.id),
+            on_main_unreviewed: inherited.as_ref().is_some_and(|i| i.snapshot_ids.contains(&s.id)),
         });
     }
     let mut summary = serde_json::to_value(BuildSummary::for_viewer(&build, member)).unwrap_or_default();
@@ -857,6 +861,7 @@ async fn show_build(
     summary["error"] = serde_json::json!(build.error);
     // What changed, computed from the comparison.
     summary["summary"] = serde_json::json!(crate::summary::summary_line(&ctx.db, &build).await?);
+    summary["inherited"] = serde_json::json!(inherited.as_ref().map(crate::models::inherited::Inherited::json));
     format::json(serde_json::json!({
         "build": summary, "snapshots": rows, "reviews": reviews_of(&ctx, build.id).await?,
         // Read-only members and visitors to a public project (the demo) see no review buttons.

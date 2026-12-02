@@ -14,6 +14,7 @@ pub mod gitlab_instances;
 pub mod heard_about;
 pub mod identities;
 pub mod ignored_changes;
+pub mod inherited;
 pub mod invitations;
 pub mod matching;
 pub mod memberships;
