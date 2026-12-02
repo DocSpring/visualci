@@ -25,11 +25,12 @@ pub async fn send(
     subject: &str,
     text: &str,
     html: &str,
+    reply_to: Option<&str>,
 ) -> laravel::Result<()> {
     let body = json!({
         "From": config.from,
         "To": to,
-        "ReplyTo": config.reply_to,
+        "ReplyTo": reply_to.unwrap_or(&config.reply_to),
         "Subject": subject,
         "TextBody": text,
         "HtmlBody": html,

@@ -9,6 +9,7 @@
 //! Nobody found: `401`.
 
 pub mod invitations;
+pub mod me;
 pub mod memberships;
 pub mod oauth;
 pub mod orgs;
@@ -267,6 +268,7 @@ pub fn routes(route: &mut laravel::prelude::Router) {
     tokens::routes(route);
     invitations::routes(route);
     orgs::routes(route);
+    me::routes(route);
     route.get("/auth/{forge}", sign_in::start);
     route.post("/auth/{forge}/link", sign_in::link);
     route.get("/auth/{forge}/callback", sign_in::callback);

@@ -379,7 +379,7 @@ async fn new_user(id: &Identity) -> laravel::Result<User> {
         .cloned()
         .unwrap_or_else(|| format!("{}+{}@users.noreply.{}.visualci.com", id.id, id.login, id.forge.as_str()));
     let verified = (!id.trusted_emails().is_empty()).then(laravel::now);
-    create!(User {
+    let user = create!(User {
         pid: laravel::str::uuid7(),
         name: id.name.clone().unwrap_or_else(|| id.login.clone()),
         email: email,
@@ -387,7 +387,11 @@ async fn new_user(id: &Identity) -> laravel::Result<User> {
         avatar_url: id.avatar_url.clone(),
         staff: false,
     })
-    .await
+    .await?;
+    // "How did you hear about VisualCI?" is asked once, after sign-up; the team's email waits for it
+    let user_id = user.id;
+    db::query!("UPDATE users SET heard_about_pending = true WHERE id = {user_id}").update().await?;
+    Ok(user)
 }
 
 async fn record_waitlist(id: &Identity, source: &str) -> laravel::Result<()> {
