@@ -31,6 +31,7 @@ pub async fn expire_abandoned(ctx: &AppContext, project_id: Option<i64>) -> Resu
         }
     }
     Ok(expired.failed.len() + expired.finished.len())
+}
 
 /// A branch's pull request closed without merging, or the branch deleted: its builds waiting for review in this project
 /// stop waiting, and their checks and pull request comment say so. Returns how many.
