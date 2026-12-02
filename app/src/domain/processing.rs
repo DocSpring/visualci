@@ -288,7 +288,7 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
         let Some(g) = manifest::groups(&entries, grouping).into_iter().next() else { continue };
         candidates.insert(group.clone(), Candidate { base_ids: bases.iter().map(|b| b.id).collect(), hash: g.hash });
     }
-    let sourced = groups::holders(&candidates).await?;
+    let sourced = groups::holders(build.project_id, &candidates).await?;
     groups::record_sources(id, &candidates, &sourced).await?;
     for (group, keys) in &carried {
         if sourced.contains_key(group) {

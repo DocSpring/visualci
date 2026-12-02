@@ -286,12 +286,16 @@ struct Wanted {
     base_id: i64,
 }
 
-/// Of these groups, the ones one earlier build holds exactly (the same group key, every baseline its own row, and no
-/// other row of the group there), with that build.
+/// Of these groups, the ones one earlier build of the same project holds exactly (the same group key, every baseline
+/// its own row, and no other row of the group there), with that build. Never another project's build: retention and the
+/// demo reset rely on a group reading only from its own project.
 ///
 /// # Errors
 /// On a database error.
-pub async fn holders(candidates: &BTreeMap<String, Candidate>) -> laravel::Result<BTreeMap<String, i64>> {
+pub async fn holders(
+    project_id: i64,
+    candidates: &BTreeMap<String, Candidate>,
+) -> laravel::Result<BTreeMap<String, i64>> {
     let wanted: Vec<Wanted> = candidates
         .iter()
         .flat_map(|(key, c)| c.base_ids.iter().map(|id| Wanted { key: key.clone(), base_id: *id }))
@@ -315,7 +319,7 @@ pub async fn holders(candidates: &BTreeMap<String, Candidate>) -> laravel::Resul
                    GROUP BY w.key \
                    HAVING bool_and(b.id IS NOT NULL AND b.group_key = w.key AND b.platform <> 'visualci') \
                      AND COUNT(DISTINCT b.build_id) = 1) \
-                 SELECT f.key, f.holder FROM found f \
+                 SELECT f.key, f.holder FROM found f JOIN builds hb ON hb.id = f.holder AND hb.project_id = {project_id} \
                  WHERE (SELECT COUNT(*) FROM snapshots h WHERE h.build_id = f.holder AND h.group_key = f.key \
                           AND h.platform <> 'visualci') = f.n \
                    AND NOT EXISTS (SELECT 1 FROM snapshots h WHERE h.build_id = f.holder AND h.group_key = f.key \
@@ -394,7 +398,7 @@ pub async fn source_unchanged(build: &Build) -> laravel::Result<u64> {
         let base_ids = list.iter().filter_map(|s| s.base_snapshot_id).collect();
         candidates.insert(key, Candidate { base_ids, hash: g.hash });
     }
-    let sources = holders(&candidates).await?;
+    let sources = holders(build.project_id, &candidates).await?;
     if sources.is_empty() {
         return Ok(0);
     }
