@@ -5,6 +5,15 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
 
 ## Rules
 
+- **Never push to `main`; every change goes through a pull request.** A ruleset on `main` requires the CI jobs and
+  the **VisualCI** check, which stays pending until the PR's VisualCI build is reviewed. Before you merge:
+  1. Wait for CI. Then review the PR's build over VisualCI's MCP server (`list_builds` for the branch, `get_build`,
+     `get_snapshot`; `contact_sheet` for many screenshots), the way our customers' agents do.
+  2. Approve changes the PR meant to make (`review`). Fix the code and push again for anything it didn't mean: a
+     page that looks broken is a regression even when CI is green.
+  3. Merge with `gh pr merge --squash --delete-branch` once every check is green. If GitHub refuses because VisualCI
+     is pending, that's the review you skipped. Never bypass the ruleset.
+  (1 Dec 2026, unreviewed builds let a CSS break from three merges reach production.)
 - No backwards compatibility before launch. There are no old setups to keep working: rename, change formats and
   drop old behaviour outright, with no redirects, aliases, fallbacks or shims for the old way (Nathan, 1 Dec 2026).
 - `skills/` is generated from the docs pages with `skill:` front matter. After editing such a page, run
