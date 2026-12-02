@@ -1,3 +1,4 @@
+pub mod build_download;
 pub mod forge_check;
 pub mod gallery_purge;
 pub mod notify_feedback;

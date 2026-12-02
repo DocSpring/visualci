@@ -1,7 +1,8 @@
 //! `cargo loco task retention:prune [days:90] [dry_run:true]`: delete the images, PDFs and render rows nothing needs
-//! any more (see `models::retention` for what's kept). Runs daily in production and pings its heartbeat when it
-//! ends (`VISUALCI_RETENTION_HEARTBEAT_URL`, a Gatus external endpoint, with `VISUALCI_RETENTION_HEARTBEAT_TOKEN`):
-//! Gatus alerts on a failed run and on a day with no run.
+//! any more (see `models::retention` for what's kept), and bulk downloads older than a day (`models::downloads`).
+//! Runs daily in production and pings its heartbeat when it ends (`VISUALCI_RETENTION_HEARTBEAT_URL`, a Gatus
+//! external endpoint, with `VISUALCI_RETENTION_HEARTBEAT_TOKEN`): Gatus alerts on a failed run and on a day with no
+//! run.
 
 use loco_rs::prelude::*;
 
@@ -38,11 +39,17 @@ impl Task for RetentionPrune {
             println!("retention (dry run, {days} days): would delete {}", result?);
             return Ok(());
         }
-        let outcome = match &result {
-            Ok(report) if report.store_errors > 0 => Err(format!("{} store deletes failed", report.store_errors)),
-            Ok(_) => Ok(()),
-            Err(e) => Err(e.to_string()),
+        // Bulk downloads older than a day, and their archives
+        let downloads = crate::models::downloads::Model::prune(&ctx.db, Some(&store)).await;
+        let outcome = match (&result, &downloads) {
+            (Ok(report), _) if report.store_errors > 0 => Err(format!("{} store deletes failed", report.store_errors)),
+            (Err(e), _) => Err(e.to_string()),
+            (_, Err(e)) => Err(format!("pruning downloads: {e}")),
+            _ => Ok(()),
         };
+        if let Ok(n) = &downloads {
+            println!("downloads: deleted {n}");
+        }
         crate::heartbeat::push("VISUALCI_RETENTION_HEARTBEAT", outcome.clone()).await;
         println!("retention ({days} days): deleted {}", result?);
         outcome.map_err(|e| Error::string(&e))

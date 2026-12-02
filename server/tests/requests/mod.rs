@@ -7,6 +7,7 @@ mod changeset;
 mod comments;
 mod demo;
 mod device_login;
+mod downloads;
 mod emails;
 mod forge_webhooks;
 mod gallery;

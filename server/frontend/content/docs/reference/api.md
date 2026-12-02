@@ -77,6 +77,25 @@ A name (with its platform) is one snapshot per build. Registering it again with 
 
 `GET /api/v1/builds/{id}/snapshots` lists the build's snapshots: `id`, `name`, `platform`, `kind`, `state`, `review` and `error`. Add `?state=changes` for the changed, added and removed ones, or any single state.
 
+## Download a build's images
+
+`POST /api/v1/builds/{id or number}/downloads` with a filter (all fields optional) puts the build's images in one
+tar.zst:
+
+| Field | Meaning |
+| --- | --- |
+| `state` | Which snapshots: `changed` (the default), `added`, `removed`, `unchanged` or `all`. |
+| `sides` | Which images of each page: `base`, `head`, `diff`, `regions` (the head cropped to the changed regions). Default: base, head and diff. |
+| `glob` | Only snapshots whose name matches, like `v2/pdfjs/**`. |
+
+The response is the download: `id`, `state` (`pending`, `building`, `ready` or `failed`), and once it's `ready` a
+`url` to the archive (it lasts an hour), `files`, `bytes` and a `summary` (how many snapshots of each state, the first
+names). `GET /api/v1/downloads/{id}` reads it again until it's ready. The same build and filter within the hour
+return the same download. An archive over 2 GB stops with an error that suggests a narrower glob. Downloads are free.
+
+The archive holds `<name>[@platform][/page-N]/{base,head,diff,regions}.png` and `manifest.json`, which lists each
+snapshot's name, platform, state, path and pages (changed fraction, regions and files).
+
 ## Feedback
 
 `POST /api/v1/support/feedback`: see [Support](/docs/support/).

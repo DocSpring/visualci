@@ -9,6 +9,7 @@ pub mod comment_threads;
 pub mod comments;
 pub mod credit_transactions;
 pub mod diffs;
+pub mod downloads;
 pub mod feedback;
 pub mod gitlab_instances;
 pub mod identities;

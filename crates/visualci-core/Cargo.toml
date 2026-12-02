@@ -18,3 +18,12 @@ sha2.workspace = true
 similar.workspace = true
 snapshot-diff = { workspace = true, features = ["schemars"] }
 thiserror.workspace = true
+tar = { workspace = true, optional = true }
+zstd = { workspace = true, optional = true }
+
+[features]
+# Writing and unpacking tar.zst bundles (the CLI and the server; not the wasm build, which can't build zstd's C)
+bundle = ["dep:tar", "dep:zstd"]
+
+[dev-dependencies]
+tempfile.workspace = true

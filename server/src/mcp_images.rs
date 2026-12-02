@@ -45,6 +45,16 @@ pub fn prepare(bytes: &[u8], crop: Option<&[Region]>, max_width: u32) -> (Vec<u8
     encode(&img)
 }
 
+/// The image cropped to its changed regions (with a margin) at full size, as PNG: a bulk download's `regions` file.
+/// `None` when the bytes don't decode or there are no regions.
+pub fn crop_png(bytes: &[u8], regions: &[Region]) -> Option<Vec<u8>> {
+    let img = visualci_core::image_hash::decode(bytes).ok()?;
+    let b = crop_box(regions, img.width(), img.height())?;
+    let mut png = std::io::Cursor::new(Vec::new());
+    img.crop_imm(b.x, b.y, b.width, b.height).write_to(&mut png, ImageFormat::Png).ok()?;
+    Some(png.into_inner())
+}
+
 fn encode(img: &DynamicImage) -> (Vec<u8>, &'static str) {
     let mut png = std::io::Cursor::new(Vec::new());
     if img.write_to(&mut png, ImageFormat::Png).is_ok() && png.get_ref().len() <= PNG_LIMIT {
