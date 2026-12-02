@@ -30,6 +30,7 @@ pub fn configure() -> ApplicationBuilder {
             ("SESSION_DRIVER", "memory"),
             ("WORKFLOW_STORE", "memory"),
             ("DB_CONNECTION", "pgsql"),
+            ("S3_BUCKET", "visualci-test"),
         ])
         .with_env("DATABASE_URL", url)
         .refresh_database()

@@ -32,6 +32,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusty-s3 = "0.12"
+# VisualCI's own crates, shared with the CLI.
+visualci-core = { path = "../crates/visualci-core" }
+snapshot-diff = { path = "../crates/snapshot-diff" }
 
 [dev-dependencies]
 
