@@ -3,7 +3,7 @@ title: CLI reference
 description: Every visualci command and option, and the environment variables the CLI reads.
 ---
 
-Install it on Linux or macOS with `curl -fsSL https://visualci.com/install.sh | sh` (set `VISUALCI_VERSION=0.2.8` to pin a release, and `VISUALCI_INSTALL_DIR` for somewhere other than `/usr/local/bin`), or anywhere with Rust with `cargo install --git https://github.com/DocSpring/visualci visualci-cli`. `visualci --help` and `visualci <command> --help` print the same options.
+Install it on Linux or macOS with `curl -fsSL https://visualci.com/install.sh | sh` (set `VISUALCI_VERSION=0.2.10` to pin a release, and `VISUALCI_INSTALL_DIR` for somewhere other than `/usr/local/bin`), or anywhere with Rust with `cargo install --git https://github.com/DocSpring/visualci visualci-cli`. `visualci --help` and `visualci <command> --help` print the same options.
 
 Every command that talks to the server takes `--token` (default `$VISUALCI_TOKEN`, a project token, else the token `visualci login` kept) and `--api-url` (default `$VISUALCI_API_URL`, else `https://api.visualci.com`). With a personal token, it also needs the project: `--project org/project`, `$VISUALCI_PROJECT`, or `project:` in visualci.yml. Errors exit with status 2.
 
@@ -77,6 +77,30 @@ Prints a build's status as JSON. `--build <id>`, default `$VISUALCI_BUILD_ID`.
 ## visualci check
 
 `visualci check <paths>` is a one-shot local check: it creates a local build, uploads, waits and prints what changed, with a link. The server renders the PDFs, so a laptop gets the same pixels as CI. It takes `upload`'s options, plus `--name` and `--timeout` (default 600). It exits 0 when nothing changed and 1 when something did, or when the paths hold nothing to check.
+
+## visualci test
+
+`visualci test -- <command>` runs a test command inside one build. It creates the build, runs the command with `VISUALCI_BUILD_ID` set, so every test, process and worker adds to it, and finalizes it when the command ends, even when the tests fail or are interrupted. Then it waits for the result and prints what changed. It takes `build create`'s options. A local run is always a subset. Options:
+
+- `--upload` also sends visualci.yml's `uploads` after the command.
+- `--no-wait` finalizes without waiting for the result.
+- `--timeout` sets how long to wait, in seconds (default 900).
+
+It exits with the command's status when that failed. Otherwise, like `build finalize --wait`, it exits 0 when CI should pass, 1 when it shouldn't, 3 when the result didn't come in time, and 4 when the organization is out of credits.
+
+## Reviewing builds
+
+The MCP server's review tools, for agents and scripts without it. They use the token `visualci login` stored (or `$VISUALCI_TOKEN`) and print the same answer the tool gives, as text, or the whole result with `--json`.
+
+- `visualci build list [--waiting] [--branch <b>] [--limit <n>]` lists the project's newest builds, or with `--waiting` those waiting for a review (`list_builds`).
+- `visualci build show <build> [--all] [--offset <n>] [--limit <n>]` shows what a build changed, the largest change first (`get_build`).
+- `visualci build snapshot <build> <name>` shows one snapshot's comparison (`get_snapshot`). Options:
+  - `--crop changed` crops the images to what changed, and `--images all|diff|head|base|none` chooses which images;
+  - `--pages 1,2` picks pages, and `--against previous` compares with the branch's previous build;
+  - `--save-images <dir>` writes the images as files (`02-page-2-changed-diff.png`).
+- `visualci build review <build> approve|reject [--only added|changed] [--snapshot <name>]... [--comment <text>]` approves or rejects a build's changes (`review`).
+
+A refused call (an unknown build, an open comment thread) prints why and exits 1.
 
 ## Local tools
 

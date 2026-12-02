@@ -67,4 +67,10 @@ npx jest -u && visualci check --from jest src
 
 It creates a local build, waits for the result and prints what changed, with a link to the diff. Approving a local change makes it the baseline for your branch, so CI matches it when you push. Screenshots keep a separate set per environment (`ci`, `local-mac`, `local-linux`); text and PDFs share one.
 
+With the snapshot folder listed in visualci.yml's `uploads` (step 3), one command runs the tests inside a build and sends the files when they end, a failing run too:
+
+```sh
+visualci test --upload -- npx jest -u
+```
+
 Pushing straight to main, without pull requests? See [Repositories without pull requests](/docs/agents/#repositories-without-pull-requests).

@@ -13,6 +13,20 @@ Outside CI, `visualci build create` makes a local build. It records the branch, 
 
 Each snapshot is compared with its own baseline: the one approved at the nearest ancestor commit, else your branch's latest, else the default branch's. So a rebased or force-pushed branch still finds the baselines approved on it.
 
+## One build per run: visualci test
+
+`visualci test -- <command>` runs your tests inside one local build:
+
+```sh
+visualci test -- cargo test
+visualci test -- npx jest
+visualci test -- pytest -n auto
+```
+
+It creates the build, runs the command with `VISUALCI_BUILD_ID` set, and finalizes the build when the command ends, even when tests fail or you press Ctrl-C. Then it prints what changed, with links. Every process the command starts adds to that build: each `tests/*.rs` binary of `cargo test`, nextest's processes, pytest-xdist and Jest workers. Without it, each process would make a build of its own. A local run is a subset, so a filtered run (`cargo test signup`) doesn't count the snapshots it skipped as removed. It exits with the tests' status when they failed, otherwise as `visualci build finalize --wait` does: in the default `review` mode, changes don't fail the run; they wait for review, and the helpers below fail the tests that made them. `--upload` also sends visualci.yml's `uploads` after the command, for test runners that write snapshot files.
+
+The helpers below then only send and compare: `visualci test` creates and finalizes the build around them.
+
 ## Environments
 
 Browsers and simulators draw a little differently on a Mac, on Linux and in your CI image, so screenshots keep a baseline set per environment: `ci`, `local-mac` and `local-linux`. The CLI picks the environment itself (`ci` when it finds a CI provider or `CI=true`, otherwise your operating system). `VISUALCI_ENVIRONMENT` sets another.
@@ -68,7 +82,7 @@ afterEach(() => {
 })
 ```
 
-Load it with `setupFiles` (Jest) or `setupFiles` in `vitest.config` (Vitest), and finalize the build after the run with `visualci build finalize`.
+Load it with `setupFiles` (Jest) or `setupFiles` in `vitest.config` (Vitest), and run the tests with `visualci test -- npx jest` (or `npx vitest run`).
 
 ### pytest
 
@@ -125,4 +139,4 @@ impl Drop for Visual {
 }
 ```
 
-Create the build before `cargo test` (`export VISUALCI_BUILD_ID=$(visualci build create --subset)`) and finalize it afterwards.
+Run the tests with `visualci test -- cargo test`: every test binary sends to the same build, which is finalized when `cargo test` ends.

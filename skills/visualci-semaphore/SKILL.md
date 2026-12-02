@@ -28,7 +28,7 @@ blocks:
         - name: Test
           commands:
             - checkout
-            - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.8 VISUALCI_INSTALL_DIR="$HOME/bin" sh
+            - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.10 VISUALCI_INSTALL_DIR="$HOME/bin" sh
             - export PATH="$HOME/bin:$PATH"
             - export VISUALCI_BUILD_ID=$(visualci build create)
             - npm test -- -u # write snapshots instead of failing; see the snapshot guides

@@ -82,7 +82,9 @@ After CI finishes on your push:
    pending or expected, the build is waiting for review: review it. Never bypass the check.
 
 If you don't have VisualCI's tools, ask the person to connect the MCP server (https://visualci.com/docs/agents/)
-and to start a new session: MCP servers load when a session starts.
+and to start a new session: MCP servers load when a session starts. Until then, the CLI does the same review:
+`visualci build list --waiting`, `visualci build show <n>`, `visualci build snapshot <n> <name> --crop changed
+--save-images <dir>` and `visualci build review <n> approve`.
 ```
 
 Where agents push straight to the default branch, replace step 4 with "Review the build of every push to the default
@@ -208,6 +210,10 @@ failing in the repository instead of sending them.
 - `whoami` (who the token belongs to, and the newest builds waiting for a review), `list_organizations`, `get_organization` (projects, plan, credits used this month and pack credits).
 - Out of credits: `whoami` (for each organization) and `get_build` return `blocked`, with what fixes it and a `message` to pass on to your person as it is. Buying credits stays with them.
 - `create_organization`, `create_project`, `get_project`, `update_project` (settings and [ignore rules](/docs/reference/api/#project-settings)), `create_project_token`, `delete_project_token`.
+
+**Without the MCP server**
+
+- The CLI has the review tools as commands, for CI jobs and agents without MCP: `visualci build list`, `build show`, `build snapshot` (with `--save-images`) and `build review`. See [Reviewing builds](/docs/reference/cli/#reviewing-builds).
 
 **Support**
 
