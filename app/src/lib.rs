@@ -17,6 +17,9 @@ pub fn configure() -> ApplicationBuilder {
         .with_auth(|auth, _| {
             auth.session::<models::Users>();
         })
+        .with_middleware(|middleware, _| {
+            middleware.prepend(http::hosts::route_by_host);
+        })
         .with_routing(|routing, _| {
             routing.web(auth::routes).api(http::api::routes).health("/up");
         })
