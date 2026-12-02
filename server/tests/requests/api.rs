@@ -121,6 +121,39 @@ async fn the_api_reads_numbers_sent_as_strings() {
     .await;
 }
 
+/// A finalize that says why the build has no snapshots ("inputs unchanged") lets it be empty and keeps the reason
+/// for its summary (sc-8866).
+#[tokio::test]
+#[serial]
+async fn finalize_takes_a_reason_for_having_no_snapshots() {
+    request::<App, _, _>(|request, ctx| async move {
+        let auth = format!("Bearer {}", project_token(&ctx).await);
+        let mut params = build_params(None);
+        params["subset"] = serde_json::json!(true);
+        let r = request.post("/api/v1/builds").add_header("authorization", auth.clone()).json(&params).await;
+        let id = r.json::<serde_json::Value>()["id"].as_str().unwrap().to_string();
+        let r = request
+            .post(&format!("/api/v1/builds/{id}/finalize"))
+            .add_header("authorization", auth)
+            .json(&serde_json::json!({ "empty_reason": "inputs unchanged" }))
+            .await;
+        assert_eq!(r.status_code(), 200, "{}", r.text());
+        let saved = {
+            use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+            let pid: uuid::Uuid = id.parse().unwrap();
+            visualci_server::models::_entities::builds::Entity::find()
+                .filter(visualci_server::models::_entities::builds::Column::Pid.eq(pid))
+                .one(&ctx.db)
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        assert!(saved.allow_empty);
+        assert_eq!(saved.empty_reason.as_deref(), Some("inputs unchanged"));
+    })
+    .await;
+}
+
 #[tokio::test]
 #[serial]
 async fn shards_with_the_same_nonce_share_a_build() {

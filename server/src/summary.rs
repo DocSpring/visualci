@@ -24,6 +24,12 @@ pub async fn summary_line(db: &DatabaseConnection, build: &builds::Model) -> Res
     }
     let all = snapshots::Model::for_build(db, build.id).await?;
     let mut parts = Vec::new();
+    // Finished with nothing of its own on purpose (a CI run that skipped the suite's jobs): say so, and where its
+    // baseline came from, rather than leave "0 unchanged" to read like something broke
+    let sent = all.iter().any(|s| !s.carried_forward && s.state != "removed" && s.platform != CONFIG_PLATFORM);
+    if build.allow_empty && !sent && build.conclusion.as_deref() != Some("failed") {
+        parts.push(nothing_sent(db, build).await?);
+    }
     if all.iter().any(|s| s.platform == CONFIG_PLATFORM && s.is_change()) {
         parts.push("visualci.yml could hide changes".to_string());
     }
@@ -42,6 +48,17 @@ pub async fn summary_line(db: &DatabaseConnection, build: &builds::Model) -> Res
         }
     }
     Ok((!parts.is_empty()).then(|| parts.join("; ")))
+}
+
+/// "No snapshots this run (inputs unchanged): baseline from #12"
+async fn nothing_sent(db: &DatabaseConnection, build: &builds::Model) -> Result<String> {
+    let reason = build.empty_reason.as_deref().map(|r| format!(" ({r})")).unwrap_or_default();
+    let base = match build.base_build_id {
+        Some(id) => builds::Entity::find_by_id(id).one(db).await?.map(|b| b.number),
+        None => None,
+    };
+    let baseline = base.map_or_else(|| "no baseline yet".to_string(), |n| format!("baseline from #{n}"));
+    Ok(format!("No snapshots this run{reason}: {baseline}"))
 }
 
 fn display_name(s: &snapshots::Model) -> String {

@@ -163,9 +163,19 @@ impl Client {
     }
 
     /// Finalize a shard (or the whole build). `allow_empty`: the build may have no snapshots on purpose; otherwise
-    /// one that was sent none fails.
-    pub fn finalize(&self, id: &str, shard: Option<i32>, allow_empty: bool) -> Result<Build> {
-        let body = json!({ "shard": shard, "allow_empty": allow_empty });
+    /// one that was sent none fails. `empty_reason` says why (and implies `allow_empty`).
+    pub fn finalize(
+        &self,
+        id: &str,
+        shard: Option<i32>,
+        allow_empty: bool,
+        empty_reason: Option<&str>,
+    ) -> Result<Build> {
+        let mut body = json!({ "shard": shard, "allow_empty": allow_empty });
+        // Only when there's one: a server from before empty_reason refuses a field it doesn't know
+        if let Some(reason) = empty_reason {
+            body["empty_reason"] = json!(reason);
+        }
         Ok(serde_json::from_value(self.post(&format!("/api/v1/builds/{id}/finalize"), &body)?)?)
     }
 

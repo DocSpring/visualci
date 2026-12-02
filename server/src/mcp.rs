@@ -471,6 +471,9 @@ pub struct FinalizeArgs {
     pub shard: Option<i32>,
     /// True when the build may have no snapshots on purpose. Otherwise a build that was sent none fails.
     pub allow_empty: Option<bool>,
+    /// Why it has none, like "inputs unchanged" (the CI run skipped the tests): implies allow_empty, and shows in the
+    /// build's summary with the build its baseline came from.
+    pub empty_reason: Option<String>,
 }
 
 // Standard Support level 1 (standardsupport.dev): the schema names every field and its choices, with no field
@@ -2400,7 +2403,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Finish a build (or one shard of it): VisualCI renders and compares what was uploaded. Then poll `get_build` until its state is completed. A build that was sent no snapshots fails, unless allow_empty is true.",
+        description = "Finish a build (or one shard of it): VisualCI renders and compares what was uploaded. Then poll `get_build` until its state is completed. A build that was sent no snapshots fails, unless allow_empty is true or empty_reason says why it has none (\"inputs unchanged\").",
         annotations(
             title = "Finalize build",
             read_only_hint = false,
@@ -2421,7 +2424,15 @@ impl VisualCi {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
         let was_receiving = build.state == "receiving";
-        let build = match build.finalize_shard(&self.ctx.db, args.shard, args.allow_empty.unwrap_or(false)).await {
+        let build = match args.empty_reason.as_deref() {
+            Some(reason) => match build.allow_empty_because(&self.ctx.db, reason).await {
+                Ok(b) => b,
+                Err(e) => return Ok(tool_error(e.to_string())),
+            },
+            None => build,
+        };
+        let allow_empty = args.allow_empty.unwrap_or(false) || args.empty_reason.is_some();
+        let build = match build.finalize_shard(&self.ctx.db, args.shard, allow_empty).await {
             Ok(b) => b,
             Err(e) => return Ok(tool_error(e.to_string())),
         };
