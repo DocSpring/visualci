@@ -144,8 +144,7 @@ pub async fn me(
     .await?
     .ok_or_else(|| laravel::abort(401))?;
     let identities: Value = serde_json::from_str(&row.try_get::<String>("identities")?).unwrap_or_default();
-    let mut organizations: Value =
-        serde_json::from_str(&row.try_get::<String>("organizations")?).unwrap_or_default();
+    let mut organizations: Value = serde_json::from_str(&row.try_get::<String>("organizations")?).unwrap_or_default();
     // Each organization's plan and credits this month, as the domain computes them (OrgsPage reads usage.plan.name)
     if let Some(list) = organizations.as_array_mut() {
         for org in list.iter_mut() {
