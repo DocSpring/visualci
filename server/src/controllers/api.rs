@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     blobstore::BlobStore,
-    models::{builds, feedback, project_tokens, projects, snapshots, user_tokens},
+    models::{builds, downloads, feedback, project_tokens, projects, snapshots, user_tokens},
     settings::Settings,
     workers::process_build::{ProcessBuildWorker, ProcessBuildWorkerArgs},
 };
@@ -433,6 +433,48 @@ async fn show_build(
     )
 }
 
+/// A bulk download of a build's images (sc-8869): `POST /api/v1/builds/{id or number}/downloads` with a filter
+/// (`state`, `sides`, `glob`) returns the download, building or ready; `GET /api/v1/downloads/{id}` polls it. A ready
+/// one has a `url` (an hour) to the tar.zst. Free.
+async fn request_download(
+    ProjectAuth(project): ProjectAuth,
+    State(ctx): State<AppContext>,
+    Path(build): Path<String>,
+    Body(filter): Body<downloads::Filter>,
+) -> Result<Response> {
+    let build = match build.parse::<Uuid>() {
+        Ok(pid) => own_build(&ctx, &project, pid).await?,
+        Err(_) => {
+            let number = build.trim_start_matches('#').parse().map_err(|_| Error::NotFound)?;
+            builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?
+        }
+    };
+    let (mut download, new) = downloads::Model::request(&ctx.db, &build, &filter).await.map_err(model_error)?;
+    if new {
+        crate::workers::build_download::BuildDownloadWorker::perform_later(
+            &ctx,
+            crate::workers::build_download::BuildDownloadWorkerArgs { download_id: download.id },
+        )
+        .await?;
+        // A worker that runs inline (or quickly) has already finished it
+        download = downloads::Model::find_by_pid(&ctx.db, download.pid).await.map_err(model_error)?;
+    }
+    format::json(download.to_json(&BlobStore::from_context(&ctx)?))
+}
+
+async fn show_download(
+    ProjectAuth(project): ProjectAuth,
+    State(ctx): State<AppContext>,
+    Path(pid): Path<Uuid>,
+) -> Result<Response> {
+    let download = downloads::Model::find_by_pid(&ctx.db, pid).await.map_err(|_| Error::NotFound)?;
+    let build = builds::Model::find_by_id(&ctx.db, download.build_id).await.map_err(|_| Error::NotFound)?;
+    if build.project_id != project.id {
+        return Err(Error::NotFound);
+    }
+    format::json(download.to_json(&BlobStore::from_context(&ctx)?))
+}
+
 #[derive(Debug, Serialize)]
 struct SnapshotSummary {
     id: Uuid,
@@ -581,4 +623,6 @@ pub fn routes() -> Routes {
         .add("/builds/{pid}/snapshots", get(list_snapshots))
         .add("/builds/{pid}/finalize", post(finalize))
         .add("/builds/{pid}/compare", post(compare))
+        .add("/builds/{pid}/downloads", post(request_download))
+        .add("/downloads/{pid}", get(show_download))
 }

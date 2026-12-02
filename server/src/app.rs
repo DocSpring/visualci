@@ -107,6 +107,7 @@ impl Hooks for App {
     }
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
         queue.register(ProcessBuildWorker::build(ctx)).await?;
+        queue.register(crate::workers::build_download::BuildDownloadWorker::build(ctx)).await?;
         queue.register(CheckWorker::build(ctx)).await?;
         queue.register(crate::workers::gallery_purge::GalleryPurgeWorker::build(ctx)).await?;
         queue.register(crate::workers::pr_comment::PrCommentWorker::build(ctx)).await?;

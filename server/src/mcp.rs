@@ -41,7 +41,7 @@ use crate::{
     controllers::api::BuildResponse,
     models::{
         _entities::{credit_transactions, organizations as org_entity, snapshot_pages, users},
-        blobs, builds, feedback, identities, invitations,
+        blobs, builds, downloads, feedback, identities, invitations,
         memberships::Role,
         organizations, project_tokens, projects, snapshots, user_tokens,
     },
@@ -460,6 +460,22 @@ pub struct UploadArgs {
     pub project: Option<String>,
     pub build: BuildRef,
     pub files: Vec<UploadFile>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DownloadArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    pub build: BuildRef,
+    /// Which snapshots: `changed` (the default), `added`, `removed`, `unchanged`, or `all`.
+    pub state: Option<String>,
+    /// Which images of each page: `base`, `head`, `diff`, `regions` (the head cropped to the changes). Default: base,
+    /// head and diff.
+    pub sides: Option<Vec<String>>,
+    /// Only snapshots whose name matches this glob, like `v2/pdfjs/**`.
+    pub glob: Option<String>,
+    /// Seconds to wait for the archive (default 50, at most 60). Not ready by then: call again with the same arguments.
+    pub wait: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -2446,6 +2462,46 @@ impl VisualCi {
             self.check_later(&build).await?;
         }
         Ok(CallToolResult::structured(self.build_json(&project, &build, true).await?))
+    }
+
+    #[tool(
+        description = "Download a build's images as one tar.zst, for a close look at a big build or for checks of your own: a URL (it lasts an hour) and a summary, never the images themselves. Filter by `state` (changed by default, added, removed, unchanged, all), `sides` (base, head, diff, regions: the head cropped to the changes) and a `glob` on snapshot names. The archive has `<name>[@platform][/page-N]/{base,head,diff,regions}.png` and `manifest.json` (each snapshot's state, pages, changed fraction, regions and files). It's built in the background: when `state` is `building`, call again with the same arguments. Free.",
+        annotations(
+            title = "Download a build's images",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn download_build(
+        &self,
+        Parameters(args): Parameters<DownloadArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(self.project(&rc, args.project.as_deref()));
+        let Some(build) = self.find_build(&project, &args.build).await else {
+            return Ok(tool_error(format!("no build {} in this project", args.build)));
+        };
+        let filter = downloads::Filter { state: args.state, sides: args.sides, glob: args.glob };
+        let (mut download, new) = match downloads::Model::request(&self.ctx.db, &build, &filter).await {
+            Ok(d) => d,
+            Err(e) => return Ok(tool_error(e.to_string())),
+        };
+        if new {
+            crate::workers::build_download::BuildDownloadWorker::perform_later(
+                &self.ctx,
+                crate::workers::build_download::BuildDownloadWorkerArgs { download_id: download.id },
+            )
+            .await
+            .map_err(internal)?;
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(args.wait.unwrap_or(50).min(60));
+        while matches!(download.state.as_str(), "pending" | "building") && std::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            download = downloads::Model::find_by_pid(&self.ctx.db, download.pid).await.map_err(internal)?;
+        }
+        let store = BlobStore::from_context(&self.ctx).map_err(internal)?;
+        Ok(CallToolResult::structured(download.to_json(&store)))
     }
 
     #[tool(

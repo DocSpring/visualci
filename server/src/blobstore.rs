@@ -174,6 +174,53 @@ impl BlobStore {
         }
     }
 
+    /// A URL a browser or client can GET a stored object other than a blob from (a bulk download), for an hour.
+    pub fn object_url(&self, key: &str) -> String {
+        self.public_bucket.get_object(Some(&self.credentials), key).sign(URL_TTL).to_string()
+    }
+
+    /// Delete a stored object other than a blob. Deleting one that isn't there succeeds.
+    ///
+    /// # Errors
+    /// When the store can't be reached or refuses.
+    pub async fn delete_object(&self, key: &str) -> Result<()> {
+        let url = self.bucket.delete_object(Some(&self.credentials), key).sign(URL_TTL);
+        let response = self.http.delete(url).send().await.map_err(|e| Error::string(&e.to_string()))?;
+        let status = response.status();
+        if status.is_success() || status.as_u16() == 404 {
+            Ok(())
+        } else {
+            Err(Error::string(&format!("deleting {key}: HTTP {status}")))
+        }
+    }
+
+    /// Start a multipart upload to `key`, for an object written in parts as it's made (a bulk download).
+    ///
+    /// # Errors
+    /// When the store can't be reached or refuses.
+    pub async fn start_multipart(&self, key: &str, content_type: &str) -> Result<Multipart> {
+        let url = self.bucket.create_multipart_upload(Some(&self.credentials), key).sign(URL_TTL);
+        let response = self
+            .http
+            .post(url)
+            .header("content-type", content_type)
+            .send()
+            .await
+            .map_err(|e| Error::string(&e.to_string()))?;
+        if !response.status().is_success() {
+            return Err(Error::string(&format!("starting upload of {key}: HTTP {}", response.status())));
+        }
+        let body = response.text().await.map_err(|e| Error::string(&e.to_string()))?;
+        let parsed = rusty_s3::actions::CreateMultipartUpload::parse_response(&body)
+            .map_err(|e| Error::string(&format!("starting upload of {key}: {e}")))?;
+        Ok(Multipart {
+            store: self.clone(),
+            key: key.to_string(),
+            upload_id: parsed.upload_id().to_string(),
+            etags: vec![],
+        })
+    }
+
     /// Create the bucket if it doesn't exist (development and tests; production buckets are made by Terraform).
     ///
     /// # Errors
@@ -195,5 +242,71 @@ impl BlobStore {
     /// When the app wasn't booted through `App`.
     pub fn from_context(ctx: &AppContext) -> Result<Self> {
         ctx.shared_store.get::<Self>().ok_or_else(|| Error::string("BlobStore isn't in the shared store"))
+    }
+}
+
+/// An object being uploaded in parts. Every part but the last must be at least 5 MiB.
+pub struct Multipart {
+    store: BlobStore,
+    key: String,
+    upload_id: String,
+    etags: Vec<String>,
+}
+
+impl Multipart {
+    /// Upload the next part.
+    ///
+    /// # Errors
+    /// When the store can't be reached or refuses.
+    pub async fn part(&mut self, bytes: Vec<u8>) -> Result<()> {
+        let number = u16::try_from(self.etags.len() + 1).map_err(|_| Error::string("too many parts"))?;
+        let url = self
+            .store
+            .bucket
+            .upload_part(Some(&self.store.credentials), &self.key, number, &self.upload_id)
+            .sign(URL_TTL);
+        let response = self.store.http.put(url).body(bytes).send().await.map_err(|e| Error::string(&e.to_string()))?;
+        if !response.status().is_success() {
+            return Err(Error::string(&format!("uploading part {number} of {}: HTTP {}", self.key, response.status())));
+        }
+        let etag = response
+            .headers()
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| Error::string(&format!("part {number} of {}: no ETag", self.key)))?;
+        self.etags.push(etag.to_string());
+        Ok(())
+    }
+
+    /// Finish the upload: the object appears.
+    ///
+    /// # Errors
+    /// When the store can't be reached or refuses.
+    pub async fn complete(self) -> Result<()> {
+        let action = self.store.bucket.complete_multipart_upload(
+            Some(&self.store.credentials),
+            &self.key,
+            &self.upload_id,
+            self.etags.iter().map(String::as_str),
+        );
+        let url = action.sign(URL_TTL);
+        let body = action.body();
+        let response = self.store.http.post(url).body(body).send().await.map_err(|e| Error::string(&e.to_string()))?;
+        if !response.status().is_success() {
+            return Err(Error::string(&format!("finishing upload of {}: HTTP {}", self.key, response.status())));
+        }
+        Ok(())
+    }
+
+    /// Give the upload up, so its parts don't stay in the bucket.
+    pub async fn abort(self) {
+        let url = self
+            .store
+            .bucket
+            .abort_multipart_upload(Some(&self.store.credentials), &self.key, &self.upload_id)
+            .sign(URL_TTL);
+        if let Err(e) = self.store.http.delete(url).send().await {
+            tracing::warn!(key = %self.key, error = %e, "aborting a multipart upload failed");
+        }
     }
 }
