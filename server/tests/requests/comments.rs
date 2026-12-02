@@ -437,7 +437,7 @@ async fn a_review_can_take_only_the_added_or_only_the_changed_snapshots() {
         let changed = snapshots::Model::picked_by(w.db, b.id, "changed").await.unwrap();
         assert_eq!(name_of(changed).await, vec!["x"]);
         let e = snapshots::Model::picked_by(w.db, b.id, "removed").await.unwrap_err();
-        assert!(e.to_string().contains("added or changed"), "{e}");
+        assert!(e.to_string().contains("added, changed or matching"), "{e}");
 
         b.clone().review(w.db, None, &builds::Via::default(), "approve", Some(added), None).await.unwrap();
         let review_of = |name: &'static str| async move {
@@ -488,6 +488,63 @@ async fn a_review_says_who_made_it_and_keeps_its_note() {
         let elsewhere = visualci_server::models::baselines::approved_elsewhere(w.db, c.id).await.unwrap();
         let e = elsewhere.values().next().expect("approved elsewhere");
         assert_eq!(e.approved_by.as_deref(), Some(format!("Claude Code for {}", person.name).as_str()));
+    })
+    .await;
+}
+
+/// A white page with coloured boxes painted on it: (x, y, width, height, colour).
+fn page_with(boxes: &[(u32, u32, u32, u32, [u8; 3])]) -> Vec<u8> {
+    let mut img = image::RgbImage::from_pixel(256, 128, image::Rgb([255, 255, 255]));
+    for &(x, y, w, h, c) in boxes {
+        for yy in y..y + h {
+            for xx in x..x + w {
+                img.put_pixel(xx, yy, image::Rgb(c));
+            }
+        }
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+/// Two pull requests change different parts of one screen and merge separately. After both, the screen is one
+/// neither showed, so main's next build shows a change; but that change is exactly PR 1's approved one, and it says
+/// so ("matches PR #1's approved change"), and `only: "matching"` approves it (sc-8785).
+#[tokio::test]
+#[serial]
+async fn a_change_made_of_another_prs_approved_change_says_so() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let left = (16, 16, 32, 32, RED);
+        let right = (192, 64, 32, 32, BLUE);
+        let a = w.build("A", "main", None, &[], &[("x", page_with(&[]))]).await;
+        a.review(w.db, None, &builds::Via::default(), "approve", None, None).await.unwrap();
+        // PR 1 paints the left box, PR 2 the right one; each is approved and merged.
+        let p1 = w.build("P1", "one", Some(1), &["A"], &[("x", page_with(&[left]))]).await;
+        p1.clone().review(w.db, None, &builds::Via::default(), "approve", None, None).await.unwrap();
+        let p2 = w.build("P2", "two", Some(2), &["A"], &[("x", page_with(&[right]))]).await;
+        p2.review(w.db, None, &builds::Via::default(), "approve", None, None).await.unwrap();
+        visualci_server::models::baselines::record_merge(w.db, w.project.id, "one", "main", "M1").await.unwrap();
+        visualci_server::models::baselines::record_merge(w.db, w.project.id, "two", "main", "M2").await.unwrap();
+
+        // Main after both merges (M2 is the nearer merge): compared with PR 2's approval, it shows PR 1's box.
+        let m = w.build("M3", "main", None, &["M2", "M1", "A"], &[("x", page_with(&[left, right]))]).await;
+        let x = snapshots::Model::for_build(w.db, m.id).await.unwrap().into_iter().find(|s| s.name == "x").unwrap();
+        assert_eq!(x.state, "changed");
+        assert_eq!(x.matches_build_id, Some(p1.id), "the change is PR 1's approved one");
+        let labels = visualci_server::models::matching::of_build(w.db, m.id).await.unwrap();
+        assert_eq!(labels[&x.id].label, "matches PR #1's approved change");
+        let picked = snapshots::Model::picked_by(w.db, m.id, "matching").await.unwrap();
+        assert_eq!(picked, vec![x.id]);
+
+        // A change that's only partly someone else's doesn't match.
+        let other = (100, 40, 32, 32, GREEN);
+        let n = w.build("M4", "main", None, &["M2", "M1", "A"], &[("x", page_with(&[left, right, other]))]).await;
+        let x = snapshots::Model::for_build(w.db, n.id).await.unwrap().into_iter().find(|s| s.name == "x").unwrap();
+        assert_eq!(x.state, "changed");
+        assert_eq!(x.matches_build_id, None);
+        let e = snapshots::Model::picked_by(w.db, n.id, "matching").await.unwrap_err();
+        assert!(e.to_string().contains("no changes that match"), "{e}");
     })
     .await;
 }

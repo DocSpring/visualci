@@ -271,9 +271,20 @@ pub async fn resolve(
     // default-branch ones.
     let mut latest: HashMap<(String, String, String), Model> = HashMap::new();
     let rank = |r: &Model| (r.build_id > after || r.branch == build.branch || merged_and_new(r), r.id);
+    // Between two merged pull requests' approvals, the nearer merge in this build's history wins (it was merged
+    // later on this line), whatever order the webhooks arrived in.
+    let history = ancestry(build);
+    let nearness = |r: &Model| history.iter().position(|c| c == &r.commit_sha).unwrap_or(usize::MAX);
+    let better = |new: &Model, old: &Model| {
+        if new.approval == "merged" && old.approval == "merged" && nearness(new) != nearness(old) {
+            nearness(new) < nearness(old)
+        } else {
+            rank(old) < rank(new)
+        }
+    };
     for row in rows {
         let key = (row.name.clone(), row.platform.clone(), row.environment.clone());
-        if latest.get(&key).is_none_or(|existing| rank(existing) < rank(&row)) {
+        if latest.get(&key).is_none_or(|existing| better(&row, existing)) {
             latest.insert(key, row);
         }
     }

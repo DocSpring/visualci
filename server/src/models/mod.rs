@@ -15,6 +15,7 @@ pub mod heard_about;
 pub mod identities;
 pub mod ignored_changes;
 pub mod invitations;
+pub mod matching;
 pub mod memberships;
 pub mod organizations;
 pub mod project_tokens;

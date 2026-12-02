@@ -42,6 +42,8 @@ pub struct Model {
     #[sea_orm(column_type = "Text")]
     pub state: String,
     pub base_snapshot_id: Option<i64>,
+    /// The pull request build whose approved change this change exactly matches (`models::matching`).
+    pub matches_build_id: Option<i64>,
     #[sea_orm(column_type = "Text", nullable)]
     pub review: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]

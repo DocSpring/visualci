@@ -516,17 +516,24 @@ impl Model {
     /// # Errors
     /// When `only` is something else, when the build has no such snapshots, or on a database error.
     pub async fn picked_by(db: &DatabaseConnection, build_id: i64, only: &str) -> ModelResult<Vec<i64>> {
-        if !matches!(only, "added" | "changed") {
-            return Err(ModelError::Message(format!("only must be added or changed, not {only:?}")));
+        if !matches!(only, "added" | "changed" | "matching") {
+            return Err(ModelError::Message(format!("only must be added, changed or matching, not {only:?}")));
         }
         let ids: Vec<i64> = Self::for_build(db, build_id)
             .await?
             .into_iter()
-            .filter(|s| s.state == only && !s.is_config_item())
+            .filter(|s| !s.is_config_item())
+            .filter(|s| {
+                if only == "matching" { s.state == "changed" && s.matches_build_id.is_some() } else { s.state == only }
+            })
             .map(|s| s.id)
             .collect();
         if ids.is_empty() {
-            return Err(ModelError::Message(format!("this build has no {only} snapshots")));
+            return Err(ModelError::Message(if only == "matching" {
+                "this build has no changes that match another pull request's approved change".to_string()
+            } else {
+                format!("this build has no {only} snapshots")
+            }));
         }
         Ok(ids)
     }

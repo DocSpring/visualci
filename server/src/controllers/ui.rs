@@ -768,6 +768,8 @@ struct SnapshotRow {
     thumbnail_url: Option<String>,
     /// A change whose content flipped back and forth over the branch's recent builds (`flaky_in`): a hint only.
     flaky: bool,
+    /// A change made only of changes a merged pull request approved (`models::matching`): a hint only.
+    matches: Option<crate::models::matching::Matches>,
 }
 
 #[debug_handler]
@@ -793,6 +795,7 @@ async fn show_build(
     let ids: Vec<i64> = list.iter().filter_map(|s| s.baseline_id).collect();
     let notes = crate::models::baselines::local_notes(&ctx.db, &ids).await?;
     let flaky = snapshots::Model::flaky_in(&ctx.db, &build).await?;
+    let mut matching = crate::models::matching::of_build(&ctx.db, build.id).await?;
     for s in list {
         let pages = snapshot_pages::Entity::find()
             .filter(snapshot_pages::Column::SnapshotId.eq(s.id))
@@ -842,6 +845,7 @@ async fn show_build(
             approved_elsewhere: elsewhere.remove(&s.id),
             thumbnail_url: thumb,
             flaky: is_flaky,
+            matches: matching.remove(&s.id),
         });
     }
     let mut summary = serde_json::to_value(BuildSummary::for_viewer(&build, member)).unwrap_or_default();
