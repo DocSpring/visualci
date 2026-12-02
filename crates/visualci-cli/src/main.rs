@@ -229,6 +229,98 @@ enum BuildCommand {
         #[command(flatten)]
         connection: Connection,
     },
+    /// A project's newest builds, or with --waiting only those whose changes wait for a review (the MCP server's
+    /// `list_builds`).
+    List {
+        /// Only builds whose changes wait for a review.
+        #[arg(long)]
+        waiting: bool,
+        /// Only this branch's builds.
+        #[arg(long)]
+        branch: Option<String>,
+        /// How many, newest first (default 20, at most 100).
+        #[arg(long)]
+        limit: Option<u64>,
+        /// Print the tool's whole result as JSON.
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        connection: Connection,
+    },
+    /// What a build changed, the largest change first (the MCP server's `get_build`).
+    Show {
+        /// The build's number (as in its URL) or id.
+        build: String,
+        /// Also list unchanged snapshots.
+        #[arg(long)]
+        all: bool,
+        /// Skip this many listed snapshots (for the next page).
+        #[arg(long)]
+        offset: Option<u32>,
+        /// List at most this many snapshots (default 30, at most 200).
+        #[arg(long)]
+        limit: Option<u32>,
+        /// Print the tool's whole result as JSON.
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        connection: Connection,
+    },
+    /// One snapshot's comparison, page by page: changed regions, text diffs and images (the MCP server's
+    /// `get_snapshot`). Images are saved with --save-images.
+    Snapshot {
+        /// The build's number or id.
+        build: String,
+        /// The snapshot's name, as `build show` lists it.
+        name: String,
+        /// The snapshot's platform, when the name is on more than one.
+        #[arg(long, default_value = "")]
+        platform: String,
+        /// Pages to include images for (default: the first three changed pages).
+        #[arg(long, value_delimiter = ',')]
+        pages: Vec<i32>,
+        /// Which images: `all` (base, head and diff; the default), `diff`, `head`, `base` or `none`.
+        #[arg(long)]
+        images: Option<String>,
+        /// `changed` crops each image to the changed regions.
+        #[arg(long)]
+        crop: Option<String>,
+        /// Scale images down to this width in pixels (default 1200).
+        #[arg(long)]
+        max_width: Option<u32>,
+        /// Compare with `baseline` (the default), `previous` (the branch's previous build) or a build number.
+        #[arg(long)]
+        against: Option<String>,
+        /// Save the images in this directory (created if needed), named by page and side.
+        #[arg(long, value_name = "DIR")]
+        save_images: Option<PathBuf>,
+        /// Print the tool's whole result as JSON (images as base64).
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        connection: Connection,
+    },
+    /// Approve or reject a build's changes (the MCP server's `review`). Approved snapshots become the baseline.
+    Review {
+        /// The build's number or id.
+        build: String,
+        #[arg(value_parser = ["approve", "reject"])]
+        action: String,
+        /// Only these snapshots (repeat the option); default: all the build's changes.
+        #[arg(long = "snapshot", value_name = "NAME")]
+        snapshots: Vec<String>,
+        /// Only the build's new snapshots (`added`) or only its changed ones (`changed`).
+        #[arg(long, value_parser = ["added", "changed"])]
+        only: Option<String>,
+        /// With reject: why, left as a comment on each rejected snapshot (Markdown).
+        #[arg(long)]
+        comment: Option<String>,
+        /// Print the tool's whole result as JSON.
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        connection: Connection,
+    },
     /// Print a build's status as JSON.
     Status {
         #[arg(long)]
@@ -236,6 +328,97 @@ enum BuildCommand {
         #[command(flatten)]
         connection: Connection,
     },
+}
+
+/// An object without its null fields: the MCP tools take a missing argument as its default.
+fn without_nulls(mut value: serde_json::Value) -> serde_json::Value {
+    if let Some(map) = value.as_object_mut() {
+        map.retain(|_, v| !v.is_null());
+    }
+    value
+}
+
+/// Print an MCP tool's result: each text as it is, and each image saved in `save_images` (or a note that it can be),
+/// or with `json` the whole result. Exits 1 when the tool refused the call.
+fn print_tool_result(result: &serde_json::Value, json: bool, save_images: Option<&Path>) -> Result<()> {
+    if json {
+        if let Some(dir) = save_images {
+            save_tool_images(result, dir)?;
+        }
+        println!("{}", serde_json::to_string_pretty(result)?);
+    } else {
+        let saved = match save_images {
+            Some(dir) => save_tool_images(result, dir)?,
+            None => vec![],
+        };
+        let mut images = 0;
+        for item in result["content"].as_array().into_iter().flatten() {
+            match item["type"].as_str() {
+                Some("text") => println!("{}", readable(item["text"].as_str().unwrap_or_default())),
+                Some("image") => {
+                    match saved.get(images) {
+                        Some(path) => println!("  saved {}", path.display()),
+                        None => println!("  (an image: --save-images DIR saves it)"),
+                    }
+                    images += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    if result["isError"] == true {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+/// A tool's text as it is, or indented when it's a JSON object or array (`list_builds` and `get_build` send theirs on one
+/// line).
+fn readable(text: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(value) if value.is_object() || value.is_array() => {
+            serde_json::to_string_pretty(&value).unwrap_or_else(|_| text.to_string())
+        }
+        _ => text.to_string(),
+    }
+}
+
+/// Save a tool result's images in `dir`, each named by its number and the text before it ("Page 2 (changed), diff:"
+/// becomes `02-page-2-changed-diff.png`). Returns their paths in order.
+fn save_tool_images(result: &serde_json::Value, dir: &Path) -> Result<Vec<PathBuf>> {
+    use base64::Engine as _;
+    let mut paths = vec![];
+    let mut label = String::new();
+    for item in result["content"].as_array().into_iter().flatten() {
+        match item["type"].as_str() {
+            Some("text") => label = item["text"].as_str().unwrap_or_default().to_string(),
+            Some("image") => {
+                std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+                let ext = if item["mimeType"] == "image/jpeg" { "jpg" } else { "png" };
+                let name = image_file_name(paths.len() + 1, &label, ext);
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(item["data"].as_str().unwrap_or_default())
+                    .context("reading an image from the result")?;
+                let path = dir.join(name);
+                std::fs::write(&path, bytes).with_context(|| format!("writing {}", path.display()))?;
+                paths.push(path);
+                label.clear();
+            }
+            _ => {}
+        }
+    }
+    Ok(paths)
+}
+
+/// `02-page-2-changed-diff.png` for the second image after "Page 2 (changed), diff:". A long text (not a label) gives
+/// just the number.
+fn image_file_name(number: usize, label: &str, ext: &str) -> String {
+    let slug: String = if label.len() > 120 { String::new() } else { label.to_ascii_lowercase() }
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let slug = slug.split('-').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("-");
+    if slug.is_empty() { format!("{number:02}.{ext}") } else { format!("{number:02}-{slug}.{ext}") }
 }
 
 /// The exit status when a build can't be compared because its organization is out of credits.
@@ -327,6 +510,48 @@ fn run() -> Result<()> {
         }
         Command::Config(ConfigCommand::Schema) => {
             println!("{}", serde_json::to_string_pretty(&visualci_core::config::Config::json_schema())?);
+        }
+        Command::Build(BuildCommand::List { waiting, branch, limit, json, connection }) => {
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
+            let mut args = json!({ "branch": branch, "limit": limit });
+            if waiting {
+                args["waiting_for_review"] = json!(true);
+            }
+            print_tool_result(&client.tool("list_builds", without_nulls(args))?, json, None)?;
+        }
+        Command::Build(BuildCommand::Show { build, all, offset, limit, json, connection }) => {
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
+            let args = json!({ "build": build, "include_unchanged": all, "offset": offset, "limit": limit });
+            print_tool_result(&client.tool("get_build", without_nulls(args))?, json, None)?;
+        }
+        Command::Build(BuildCommand::Snapshot {
+            build,
+            name,
+            platform,
+            pages,
+            images,
+            crop,
+            max_width,
+            against,
+            save_images,
+            json,
+            connection,
+        }) => {
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
+            let args = json!({
+                "build": build, "name": name, "platform": platform,
+                "pages": if pages.is_empty() { None } else { Some(pages) },
+                "images": images, "crop": crop, "max_width": max_width, "against": against,
+            });
+            print_tool_result(&client.tool("get_snapshot", without_nulls(args))?, json, save_images.as_deref())?;
+        }
+        Command::Build(BuildCommand::Review { build, action, snapshots, only, comment, json, connection }) => {
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
+            let args = json!({
+                "build": build, "action": action, "only": only, "comment": comment,
+                "snapshots": if snapshots.is_empty() { None } else { Some(snapshots) },
+            });
+            print_tool_result(&client.tool("review", without_nulls(args))?, json, None)?;
         }
         Command::Build(BuildCommand::Status { build, connection }) => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
@@ -839,4 +1064,49 @@ fn compare_runs(first: &Path, second: &Path) -> Result<bool> {
         }
     }
     Ok(differ.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_saved_images_by_their_label() {
+        assert_eq!(
+            image_file_name(2, "Page 2 (changed), diff, cropped to the changes:", "png"),
+            "02-page-2-changed-diff-cropped-to-the-changes.png"
+        );
+        assert_eq!(image_file_name(1, "", "jpg"), "01.jpg");
+        assert_eq!(image_file_name(3, &"x".repeat(200), "png"), "03.png");
+    }
+
+    #[test]
+    fn saves_a_results_images_in_order() {
+        use base64::Engine as _;
+        let dir = std::env::temp_dir().join(format!("visualci-cli-test-{}", std::process::id()));
+        let png = base64::engine::general_purpose::STANDARD.encode(b"png bytes");
+        let result = json!({ "content": [
+            { "type": "text", "text": "{\"name\": \"receipt.pdf\"}" },
+            { "type": "text", "text": "Page 1 (changed), base:" },
+            { "type": "image", "data": png, "mimeType": "image/png" },
+            { "type": "text", "text": "Page 1 (changed), head:" },
+            { "type": "image", "data": png, "mimeType": "image/jpeg" },
+        ] });
+        let paths = save_tool_images(&result, &dir).unwrap();
+        let names: Vec<_> = paths.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["01-page-1-changed-base.png", "02-page-1-changed-head.jpg"]);
+        assert_eq!(std::fs::read(&paths[0]).unwrap(), b"png bytes");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn indents_json_text() {
+        assert_eq!(readable(r#"{"a":1}"#), "{\n  \"a\": 1\n}");
+        assert_eq!(readable("Page 1 (changed), base:"), "Page 1 (changed), base:");
+    }
+
+    #[test]
+    fn leaves_out_null_arguments() {
+        assert_eq!(without_nulls(json!({ "build": "12", "only": null })), json!({ "build": "12" }));
+    }
 }
