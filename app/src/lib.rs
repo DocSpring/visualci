@@ -40,6 +40,7 @@ pub fn configure() -> ApplicationBuilder {
                 config.app.env.is_production(),
             )?;
             http::hosts::check(config.section::<http::hosts::HostUrls>(), config.app.env.is_production())?;
+            billing::check(config.section::<billing::Stripe>(), config.app.env.is_production())?;
             Ok(())
         })
         .with_middleware(|middleware, _| {
@@ -52,6 +53,12 @@ pub fn configure() -> ApplicationBuilder {
             middleware.trust_hosts(["*"]);
         })
         .with_routing(|routing, _| {
-            routing.web(auth::routes).api(http::api::routes).health("/up");
+            routing
+                .web(auth::routes)
+                .api(http::api::routes)
+                .routes(|route| {
+                    route.post("/webhooks/stripe", billing::webhook::handle);
+                })
+                .health("/up");
         })
 }
