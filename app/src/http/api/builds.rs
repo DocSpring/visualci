@@ -18,6 +18,9 @@ pub fn routes(route: &mut Router) {
     route.get("/v1/builds/{pid}", show);
     route.post("/v1/builds/{pid}/snapshots", add_snapshots);
     route.post("/v1/builds/{pid}/finalize", finalize);
+    route.post("/v1/builds/{pid}/groups", check_groups);
+    route.post("/v1/builds/{pid}/compare", compare);
+    route.get("/v1/builds/{pid}/snapshots", list_snapshots);
 }
 
 /// The renderer version documents are drawn with: part of the render cache key.
@@ -106,6 +109,9 @@ pub async fn create(auth: Result<ApiProject, ApiError>, Body(params): Body<Creat
                 Principal::User { user, via: Via::Token { .. } } => Some(user.id),
                 _ => None,
             };
+            // The project's earlier builds that stopped arriving are given up on now (also every few minutes by the expiry
+            // task), so they don't sit "receiving" beside this one.
+            crate::domain::processing::expire_abandoned(Some(project.id)).await?;
             let build = domain::create(&project, &params, creator).await.map_err(ApiError::from)?;
             Ok(BuildResponse::new(&build, &project, &organization))
         }
@@ -221,9 +227,155 @@ pub async fn finalize(
                 Some(reason) => domain::allow_empty_because(build, reason).await.map_err(ApiError::from)?,
                 None => build,
             };
+            let was_receiving = build.state == "receiving";
             let allow_empty = params.allow_empty || params.empty_reason.is_some();
             let build = domain::finalize_shard(build, params.shard, allow_empty).await.map_err(ApiError::from)?;
+            let build =
+                if was_receiving { crate::domain::processing::stop_if_out_of_credits(build).await? } else { build };
+            if was_receiving && build.state == "processing" {
+                crate::jobs::process_build::ProcessBuild { build_id: build.id }.dispatch().await?;
+            } else if was_receiving && build.state == "failed" {
+                crate::events::BuildChanged { build_id: build.id }.dispatch().await?;
+            }
+            // The job may have run already (a synchronous queue): answer with the build as it is now.
+            let build = Build::find(build.id).await?.unwrap_or(build);
             Ok(BuildResponse::new(&build, &project, &organization))
+        }
+        .await,
+    )
+}
+
+/// `POST /api/v1/builds/{pid}/groups`: large suites (sc-8868) send the run's manifest hash and one hash per group of
+/// names before any files. The answer says which groups the client must send; the rest are carried forward from their
+/// baselines (or read from the build that holds them) when the build processes.
+pub async fn check_groups(
+    auth: Result<ApiProject, ApiError>,
+    Params(pid): Params<Uuid>,
+    Body(params): Body<crate::domain::groups::CheckParams>,
+) -> Response {
+    respond(
+        async {
+            let ApiProject { project, .. } = auth?;
+            let build = own_build(&project, pid).await?;
+            crate::domain::groups::check(&build, &project, &params).await?.map_err(ApiError::bad_request)
+        }
+        .await,
+    )
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompareParams {
+    /// The snapshots to compare now, by name (and platform).
+    snapshots: Vec<CompareTarget>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompareTarget {
+    name: String,
+    #[serde(default)]
+    platform: String,
+}
+
+/// `POST /api/v1/builds/{pid}/compare`: compare some snapshots of a build that's still receiving, for a local run that
+/// checks each test as it goes. Each comes back with its state: `pending` while its file is missing or its PDF is
+/// rendering (ask again), `unchanged`, `changed`, `added`, `ignored` or `failed`.
+pub async fn compare(
+    auth: Result<ApiProject, ApiError>,
+    Params(pid): Params<Uuid>,
+    Body(params): Body<CompareParams>,
+) -> Response {
+    respond(
+        async {
+            let ApiProject { project, organization, .. } = auth?;
+            let store = BlobStore::current().await?;
+            let build = own_build(&project, pid).await?;
+            if params.snapshots.len() > 200 {
+                return Err(ApiError::bad_request("at most 200 snapshots per request"));
+            }
+            let wanted: Vec<(String, String)> = params.snapshots.into_iter().map(|t| (t.name, t.platform)).collect();
+            let version = renderer_version();
+            let compared = laravel::db::transaction(async |_| {
+                crate::domain::processing::lock(build.id).await?;
+                let build = Build::find_or_fail(build.id).await?;
+                crate::domain::processing::compare_now(&build, &store, &version, &wanted).await
+            })
+            .await?
+            .map_err(ApiError::bad_request)?;
+            let missing: Vec<&str> = wanted
+                .iter()
+                .filter(|(n, p)| !compared.iter().any(|s| &s.name == n && &s.platform == p))
+                .map(|(n, _)| n.as_str())
+                .collect();
+            if !missing.is_empty() {
+                return Err(ApiError::bad_request(format!("not in build {}: {}", build.number, missing.join(", "))));
+            }
+            let build_url = format!("{}/{}/{}/builds/{}", app_url(), organization.slug, project.slug, build.number);
+            let list: Vec<serde_json::Value> = compared
+                .iter()
+                .map(|s| {
+                    serde_json::json!({
+                        "name": s.name, "platform": s.platform, "state": s.state, "environment": s.environment,
+                        "matched_environment": s.matched_environment, "error": s.error,
+                        "url": format!("{build_url}/snapshots/{}", s.pid),
+                    })
+                })
+                .collect();
+            Ok(serde_json::json!({ "snapshots": list }))
+        }
+        .await,
+    )
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct SnapshotFilter {
+    /// A state, or `changes` for changed, added and removed.
+    state: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct SnapshotSummary {
+    id: Uuid,
+    name: String,
+    platform: String,
+    kind: String,
+    state: String,
+    review: Option<String>,
+    error: Option<String>,
+}
+
+/// `GET /api/v1/builds/{pid}/snapshots?state=`: every snapshot of the build, its own and those it reads from earlier
+/// builds.
+pub async fn list_snapshots(
+    auth: Result<ApiProject, ApiError>,
+    Params(pid): Params<Uuid>,
+    filter: axum::extract::Query<SnapshotFilter>,
+) -> Response {
+    respond(
+        async {
+            let ApiProject { project, .. } = auth?;
+            let build = own_build(&project, pid).await?;
+            let state = filter.0.state;
+            let list: Vec<SnapshotSummary> = crate::domain::snapshots::of_build(build.id)
+                .await?
+                .into_iter()
+                .filter(|s| {
+                    state
+                        .as_deref()
+                        .is_none_or(|st| st == s.state || (st == "changes" && crate::domain::snapshots::is_change(s)))
+                })
+                .map(|s| SnapshotSummary {
+                    id: s.pid,
+                    name: s.name,
+                    platform: s.platform,
+                    kind: s.kind,
+                    state: s.state,
+                    review: s.review,
+                    error: s.error,
+                })
+                .collect();
+            Ok(serde_json::json!({ "snapshots": list }))
         }
         .await,
     )

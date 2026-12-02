@@ -3,8 +3,10 @@
 pub mod auth;
 pub mod config;
 pub mod domain;
+pub mod events;
 pub mod forge;
 pub mod http;
+pub mod jobs;
 pub mod listeners;
 pub mod models;
 #[path = "../database/seeders/mod.rs"]
