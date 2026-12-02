@@ -24,7 +24,11 @@ async fn project_token() -> laravel::Result<String> {
 }
 
 fn png() -> Vec<u8> {
-    let image = image::RgbaImage::from_pixel(8, 8, image::Rgba([10, 20, 30, 255]));
+    png_of([10, 20, 30, 255])
+}
+
+fn png_of(rgba: [u8; 4]) -> Vec<u8> {
+    let image = image::RgbaImage::from_pixel(8, 8, image::Rgba(rgba));
     let mut bytes = Vec::new();
     image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
     bytes
@@ -68,16 +72,13 @@ async fn every_renderer_route_needs_its_token_whatever_the_host(app: Application
     Ok(())
 }
 
-#[laravel::test]
-async fn a_render_is_claimed_drawn_and_completed_and_its_build_finishes(app: Application) -> laravel::Result<()> {
-    fixtures::blob_store().await?;
-    let token = project_token().await?;
+/// A build on main with one PDF, waiting for its render. Returns the build's id.
+async fn waiting_build(app: &Application, token: &str, commit: &str) -> String {
     let auth = format!("Bearer {token}");
-    // A build with one PDF: its render is queued when the build processes.
     let build = app
         .post("/api/v1/builds")
         .header("authorization", &auth)
-        .json(json!({ "commit": "c1", "branch": "main", "parent_commits": ["c0"] }))
+        .json(json!({ "commit": commit, "branch": "main", "parent_commits": [] }))
         .await
         .json()
         .clone();
@@ -97,8 +98,11 @@ async fn a_render_is_claimed_drawn_and_completed_and_its_build_finishes(app: App
     put(registered["snapshots"][0]["upload_url"].as_str().unwrap(), pdf, "application/pdf").await;
     let waiting = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await.json().clone();
     assert_eq!(waiting["state"], "processing", "waiting for its render");
+    id
+}
 
-    // A renderer claims it, uploads its page and completes it.
+/// Claim the next render: its id and the claim's token.
+async fn claim(app: &Application) -> (i64, String) {
     let claimed = app
         .post("/internal/renderer/claim")
         .header("authorization", RENDERER)
@@ -106,35 +110,72 @@ async fn a_render_is_claimed_drawn_and_completed_and_its_build_finishes(app: App
         .await;
     claimed.assert_ok();
     let job: Value = claimed.json()["job"].clone();
+    (job["id"].as_i64().unwrap(), job["token"].as_str().unwrap().to_string())
+}
+
+/// Ask for upload URLs for these PNGs: the answer's `upload_urls`.
+async fn uploads(app: &Application, render_id: i64, claim: &str, pngs: &[&[u8]]) -> Value {
+    let files: Vec<Value> = pngs
+        .iter()
+        .map(|b| json!({ "sha256": visualci_core::sha256_hex(b), "size": b.len(), "content_type": "image/png" }))
+        .collect();
+    let r = app
+        .post(format!("/internal/renderer/renders/{render_id}/uploads"))
+        .header("authorization", RENDERER)
+        .header("x-render-token", claim)
+        .json(json!({ "files": files }))
+        .await;
+    r.assert_ok();
+    r.json()["upload_urls"].clone()
+}
+
+/// A page as a renderer reports it.
+fn page(png: &[u8], text: &str) -> Value {
+    json!({
+        "image": visualci_core::sha256_hex(png), "image_fingerprint": visualci_core::image_hash::fingerprint_bytes(png).unwrap(),
+        "fingerprint": "f".repeat(64), "width": 8, "height": 8, "text": text,
+    })
+}
+
+async fn complete(app: &Application, render_id: i64, claim: &str, pages: Value) -> laravel::testing::TestResponse {
+    app.post(format!("/internal/renderer/renders/{render_id}/complete"))
+        .header("authorization", RENDERER)
+        .header("x-render-token", claim)
+        .json(json!({ "pages": pages }))
+        .await
+}
+
+#[laravel::test]
+async fn a_render_is_claimed_drawn_and_completed_and_its_build_finishes(app: Application) -> laravel::Result<()> {
+    Box::pin(claimed_drawn_completed(app)).await
+}
+
+async fn claimed_drawn_completed(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    waiting_build(&app, &token, "c1").await;
+
+    // A renderer claims it, uploads its page and completes it.
+    let claimed = app
+        .post("/internal/renderer/claim")
+        .header("authorization", RENDERER)
+        .json(json!({ "renderer_version": "1" }))
+        .await;
+    let job: Value = claimed.json()["job"].clone();
     assert_eq!((job["engine"].as_str(), job["dpi"].as_u64()), (Some("pdfbox"), Some(140)));
     let (render_id, claim) = (job["id"].as_i64().unwrap(), job["token"].as_str().unwrap().to_string());
-    let page = png();
-    let page_sha = visualci_core::sha256_hex(&page);
+    let page_png = png();
+    let page_sha = visualci_core::sha256_hex(&page_png);
     // Another claim's token can't upload.
     app.post(format!("/internal/renderer/renders/{render_id}/uploads"))
         .header("authorization", RENDERER)
         .header("x-render-token", "not-the-claim")
-        .json(json!({ "files": [{ "sha256": page_sha, "size": page.len(), "content_type": "image/png" }] }))
+        .json(json!({ "files": [{ "sha256": page_sha, "size": page_png.len(), "content_type": "image/png" }] }))
         .await
         .assert_status(401);
-    let uploads = app
-        .post(format!("/internal/renderer/renders/{render_id}/uploads"))
-        .header("authorization", RENDERER)
-        .header("x-render-token", &claim)
-        .json(json!({ "files": [{ "sha256": page_sha, "size": page.len(), "content_type": "image/png" }] }))
-        .await;
-    uploads.assert_ok();
-    put(uploads.json()["upload_urls"][&page_sha].as_str().unwrap(), page.clone(), "image/png").await;
-    let fingerprint = visualci_core::image_hash::fingerprint_bytes(&page).unwrap();
-    let done = app
-        .post(format!("/internal/renderer/renders/{render_id}/complete"))
-        .header("authorization", RENDERER)
-        .header("x-render-token", &claim)
-        .json(json!({ "pages": [{
-            "image": page_sha, "image_fingerprint": fingerprint, "fingerprint": "f".repeat(64), "width": 8, "height": 8,
-            "text": "Invoice 42"
-        }]}))
-        .await;
+    let urls = uploads(&app, render_id, &claim, &[&page_png]).await;
+    put(urls[&page_sha].as_str().unwrap(), page_png.clone(), "image/png").await;
+    let done = complete(&app, render_id, &claim, json!([page(&page_png, "Invoice 42")])).await;
     done.assert_ok();
     assert_eq!(done.json()["state"], "done");
 
@@ -146,5 +187,147 @@ async fn a_render_is_claimed_drawn_and_completed_and_its_build_finishes(app: App
     assert_eq!(build.state, "completed");
     let snapshot = Snapshot::query().filter(Snapshot::build_id.eq(build.id)).first().await?.unwrap();
     assert_eq!(snapshot.state, "added");
+    Ok(())
+}
+
+/// A render whose claims all expired would stay `rendering` forever: the next claim fails it, and its build goes on.
+#[laravel::test]
+async fn a_render_out_of_attempts_fails_and_its_build_finishes(app: Application) -> laravel::Result<()> {
+    Box::pin(out_of_attempts(app)).await
+}
+
+async fn out_of_attempts(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let build_id = waiting_build(&app, &token, "c1").await;
+    let (render_id, _) = claim(&app).await;
+    db::query!("UPDATE renders SET attempts = 3, claimed_at = now() - interval '1 hour' WHERE id = {render_id}")
+        .update()
+        .await?;
+
+    let next = app
+        .post("/internal/renderer/claim")
+        .header("authorization", RENDERER)
+        .json(json!({ "renderer_version": "1" }))
+        .await;
+    assert_eq!(next.json()["job"], Value::Null, "nothing else to draw");
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!(render.state, "failed");
+    assert_eq!(render.error.as_deref(), Some(app::domain::renders::CLAIMS_RAN_OUT));
+    let pid: laravel::str::Uuid = build_id.parse().unwrap();
+    let build = Build::query().filter(Build::pid.eq(pid)).first().await?.unwrap();
+    assert_ne!(build.state, "processing", "the build stopped waiting");
+    Ok(())
+}
+
+/// A claim's version must match a render's exactly: never a pattern.
+#[laravel::test]
+async fn a_claim_matches_the_renderer_version_exactly(app: Application) -> laravel::Result<()> {
+    Box::pin(version_exactly(app)).await
+}
+
+async fn version_exactly(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    waiting_build(&app, &token, "c1").await;
+    for version in ["%", "_", "", "2", "pdfbox/140dpi/1"] {
+        let r = app
+            .post("/internal/renderer/claim")
+            .header("authorization", RENDERER)
+            .json(json!({ "renderer_version": version }))
+            .await;
+        assert_eq!(r.json()["job"], Value::Null, "{version:?} claims nothing");
+    }
+    claim(&app).await;
+    Ok(())
+}
+
+/// A renderer runs untrusted PDFs, so completion trusts nothing it sends: page counts, sizes, fingerprints and text are
+/// bounded, and a page image must be a PNG this render uploaded itself, never another tenant's file named by its hash.
+#[laravel::test]
+async fn a_completion_is_checked_before_anything_is_stored(app: Application) -> laravel::Result<()> {
+    Box::pin(completion_checked(app)).await
+}
+
+async fn completion_checked(app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+
+    // Another tenant's PNG, already stored.
+    let theirs = png_of([200, 1, 1, 255]);
+    let their_sha = store.put(theirs.clone(), "image/png").await?;
+    app::domain::blobs::register(&their_sha, i64::try_from(theirs.len()).unwrap(), "image/png").await?;
+    db::query!("UPDATE blobs SET uploaded_at = now() WHERE sha256 = {their_sha}").update().await?;
+
+    let refused = |r: &laravel::testing::TestResponse, what: &str| {
+        assert_eq!(r.status().as_u16(), 400, "{what}: {}", r.text());
+    };
+    let mut commit = 0;
+    let mut fresh = async || {
+        commit += 1;
+        let c = format!("c{commit}");
+        db::query!("UPDATE renders SET state = 'done' WHERE state IN ('queued', 'rendering')").update().await.unwrap();
+        waiting_build(&app, &token, &c).await;
+        claim(&app).await
+    };
+
+    // Named without uploading it: refused, and the render fails.
+    let (render_id, claim_token) = fresh().await;
+    let r = complete(&app, render_id, &claim_token, json!([page(&theirs, "")])).await;
+    refused(&r, "another tenant's PNG");
+    assert!(r.text().contains("wasn't uploaded for this render"), "{}", r.text());
+    assert_eq!(Render::find_or_fail(render_id).await?.state, "failed");
+
+    // Named through the uploads, but its bytes never sent to the proof key: the render fails.
+    let (render_id, claim_token) = fresh().await;
+    let urls = uploads(&app, render_id, &claim_token, &[&theirs]).await;
+    assert!(urls[&their_sha].as_str().unwrap().contains(&format!("proofs/{render_id}/")), "{urls}");
+    let r = complete(&app, render_id, &claim_token, json!([page(&theirs, "")])).await;
+    r.assert_ok();
+    assert_eq!(r.json()["state"], "failed");
+
+    // Drawn for real (the same PNG, uploaded to the proof key): done.
+    let (render_id, claim_token) = fresh().await;
+    let urls = uploads(&app, render_id, &claim_token, &[&theirs]).await;
+    put(urls[&their_sha].as_str().unwrap(), theirs.clone(), "image/png").await;
+    let r = complete(&app, render_id, &claim_token, json!([page(&theirs, "")])).await;
+    assert_eq!(r.json()["state"], "done", "{}", r.text());
+
+    // Bounds: pages, size, fingerprints, text.
+    let mine = png_of([1, 2, 200, 255]);
+    let mut bad: Vec<(&str, Value)> = Vec::new();
+    bad.push(("too many pages", Value::Array(vec![page(&mine, ""); 2001])));
+    let mut wide = page(&mine, "");
+    wide["width"] = json!(1_000_000);
+    bad.push(("a page too wide", json!([wide])));
+    let mut zero = page(&mine, "");
+    zero["height"] = json!(0);
+    bad.push(("a page with no height", json!([zero])));
+    let mut fingerprint = page(&mine, "");
+    fingerprint["fingerprint"] = json!("../../not-hex");
+    bad.push(("a fingerprint that isn't hex", json!([fingerprint])));
+    bad.push(("too much text", json!([page(&mine, &"x".repeat(300 * 1024))])));
+    for (what, pages) in bad {
+        let (render_id, claim_token) = fresh().await;
+        let urls = uploads(&app, render_id, &claim_token, &[&mine]).await;
+        if let Some(url) = urls[visualci_core::sha256_hex(&mine)].as_str() {
+            put(url, mine.clone(), "image/png").await;
+        }
+        let r = complete(&app, render_id, &claim_token, pages).await;
+        refused(&r, what);
+        assert_eq!(Render::find_or_fail(render_id).await?.state, "failed", "{what}");
+    }
+
+    // More than 5,000 upload entries are refused, not cut short.
+    let (render_id, claim_token) = fresh().await;
+    let files: Vec<Value> =
+        (0..5001).map(|i| json!({ "sha256": format!("{i:064x}"), "size": 1, "content_type": "image/png" })).collect();
+    let r = app
+        .post(format!("/internal/renderer/renders/{render_id}/uploads"))
+        .header("authorization", RENDERER)
+        .header("x-render-token", &claim_token)
+        .json(json!({ "files": files }))
+        .await;
+    refused(&r, "5,001 uploads");
     Ok(())
 }

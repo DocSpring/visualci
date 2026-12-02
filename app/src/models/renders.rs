@@ -23,4 +23,9 @@ pub struct Render {
     pub render_ms: Option<i64>,
     pub project_id: Option<i64>,
     pub claim_token_hash: Option<String>,
+    /// The PNGs this render's claims uploaded through its own uploads: the only page images completing it may name.
+    #[default]
+    pub uploads: serde_json::Value,
+    /// When a snapshot last reused it (retention leaves its images and texts alone for a day after).
+    pub used_at: Option<Timestamp>,
 }

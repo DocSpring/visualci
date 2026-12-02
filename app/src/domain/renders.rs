@@ -66,7 +66,8 @@ pub async fn find_or_queue(
     db::query!(
         "INSERT INTO renders (project_id, source_fingerprint, renderer, source_blob) \
          VALUES ({project_id}, {fingerprint}, {renderer}, {source_blob}) \
-         ON CONFLICT (project_id, source_fingerprint, renderer) DO NOTHING"
+         ON CONFLICT (project_id, source_fingerprint, renderer) DO UPDATE SET used_at = now() \
+         WHERE renders.used_at IS NULL OR renders.used_at < now() - interval '1 hour'"
     )
     .insert()
     .await?;
@@ -84,6 +85,21 @@ pub async fn find_or_queue(
         update!(render { state: "queued", source_blob }).await?;
     }
     Ok(render)
+}
+
+/// Note that a snapshot reuses this render now (at most once an hour): retention leaves its images and texts alone for
+/// a day after.
+///
+/// # Errors
+/// On a database error.
+pub async fn mark_used(render_id: i64) -> laravel::Result<()> {
+    db::query!(
+        "UPDATE renders SET used_at = now() \
+         WHERE id = {render_id} AND (used_at IS NULL OR used_at < now() - interval '1 hour')"
+    )
+    .update()
+    .await?;
+    Ok(())
 }
 
 /// Record a render's pages: their texts go to `texts`, and the pages keep the hashes.
@@ -114,14 +130,71 @@ pub async fn fail(mut render: Render, error: &str) -> laravel::Result<Render> {
     Ok(render)
 }
 
+/// The error a render gets when its claims ran out: every attempt was claimed and none finished.
+pub const CLAIMS_RAN_OUT: &str = "the renderer stopped before finishing this PDF, on every attempt";
+
+/// Renders whose last claim expired with no attempts left: they'd stay `rendering` forever. They fail, and the builds
+/// waiting on them are processed again (their snapshots fail with the render). Run before each claim. Returns them.
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn fail_exhausted_claims() -> laravel::Result<Vec<Render>> {
+    let (timeout, attempts) = (CLAIM_TIMEOUT_SECONDS, MAX_ATTEMPTS);
+    let failed: Vec<Render> = db::query!(
+        "UPDATE renders SET state = 'failed', error = {CLAIMS_RAN_OUT}, completed_at = now(), updated_at = now(), \
+           render_ms = (EXTRACT(EPOCH FROM (now() - claimed_at)) * 1000)::BIGINT, claim_token_hash = NULL \
+         WHERE state = 'rendering' AND claimed_at < now() - make_interval(secs => {timeout}) \
+           AND attempts >= {attempts} \
+         RETURNING *"
+    )
+    .select_as()
+    .await?;
+    for render in &failed {
+        wake_waiting(render).await?;
+    }
+    Ok(failed)
+}
+
+/// Process again every build waiting on this render: renders are per project, so that's the project's processing builds
+/// (the ones whose snapshots use it, and the ones waiting for their base's PDF to be drawn again with their own
+/// renderer settings). Processing a build that's still waiting does nothing.
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn wake_waiting(render: &Render) -> laravel::Result<()> {
+    let render_id = render.id;
+    let rows = match render.project_id {
+        Some(project_id) => {
+            db::query!("SELECT id FROM builds WHERE project_id = {project_id} AND state = 'processing'")
+                .select()
+                .await?
+        }
+        None => {
+            db::query!(
+                "SELECT DISTINCT b.id FROM builds b JOIN snapshots s ON s.build_id = b.id \
+                 WHERE s.render_id = {render_id} AND b.state = 'processing'"
+            )
+            .select()
+            .await?
+        }
+    };
+    for build_id in rows.iter().filter_map(|r| r.try_get::<i64>("id").ok()) {
+        crate::jobs::process_build::ProcessBuild { build_id }.dispatch().await?;
+    }
+    Ok(())
+}
+
 /// Hand the oldest waiting render for `renderer_version` to a renderer, with the token its claim gets (the renderer
 /// needs it to upload the render's pages and complete it), or `None` when there's nothing to do. Projects take turns:
 /// the next render is the oldest from the project with the fewest being drawn now, so one account's flood of PDFs can't
-/// hold the renderers from everyone else. A claim older than [`CLAIM_TIMEOUT_SECONDS`] is handed out again.
+/// hold the renderers from everyone else. A claim older than [`CLAIM_TIMEOUT_SECONDS`] is handed out again, until
+/// [`MAX_ATTEMPTS`]; past that the render fails ([`fail_exhausted_claims`]). The version must match the render's
+/// exactly (the last part of `engine/dpi/version`).
 ///
 /// # Errors
 /// On a database error.
 pub async fn claim(renderer_version: &str) -> laravel::Result<Option<(Render, String)>> {
+    fail_exhausted_claims().await?;
     let token = laravel::str::random(40);
     let hash = visualci_core::sha256_hex(token.as_bytes());
     let (timeout, attempts) = (CLAIM_TIMEOUT_SECONDS, MAX_ATTEMPTS);
@@ -130,7 +203,7 @@ pub async fn claim(renderer_version: &str) -> laravel::Result<Option<(Render, St
            claim_token_hash = {hash}, \
            wait_ms = COALESCE(wait_ms, (EXTRACT(EPOCH FROM (now() - created_at)) * 1000)::BIGINT) \
          WHERE id = (SELECT r.id FROM renders r \
-           WHERE r.renderer LIKE '%/' || {renderer_version} \
+           WHERE substring(r.renderer from '^[^/]*/[^/]*/(.*)$') = {renderer_version} \
              AND (r.state = 'queued' OR (r.state = 'rendering' AND r.claimed_at < now() - make_interval(secs => {timeout}))) \
              AND r.attempts < {attempts} \
            ORDER BY (SELECT COUNT(*) FROM renders o WHERE o.project_id IS NOT DISTINCT FROM r.project_id \
@@ -141,6 +214,77 @@ pub async fn claim(renderer_version: &str) -> laravel::Result<Option<(Render, St
     .select_one_as()
     .await?;
     Ok(render.map(|r| (r, token)))
+}
+
+/// The most pages a render may report.
+pub const MAX_PAGES: usize = 2000;
+/// The most text one page may carry, in bytes.
+pub const MAX_PAGE_TEXT_BYTES: usize = 256 * 1024;
+/// The most entries one uploads request, and one render, may name.
+pub const MAX_UPLOADS: usize = 5000;
+
+fn is_hex_sha256(s: &str) -> bool {
+    crate::storage::blobs::valid_sha256(s)
+}
+
+/// Check a completed render's pages before anything is stored: a renderer runs untrusted PDFs, so a hostile one may
+/// have taken it over. At most [`MAX_PAGES`] pages, each within the decoder's size limits, with hex fingerprints and at
+/// most [`MAX_PAGE_TEXT_BYTES`] of text, and every image one of the PNGs this render uploaded itself (its `uploads`),
+/// never another tenant's file named by its hash.
+///
+/// # Errors
+/// A message saying what's wrong.
+pub fn validate_pages(render: &Render, pages: &[RenderPage]) -> Result<(), String> {
+    if pages.len() > MAX_PAGES {
+        return Err(format!("{} pages: a render has at most {MAX_PAGES}", pages.len()));
+    }
+    let uploads = render.uploads.as_object();
+    for (i, p) in pages.iter().enumerate() {
+        let n = i + 1;
+        if p.width == 0
+            || p.height == 0
+            || p.width > visualci_core::image_hash::MAX_WIDTH
+            || p.height > visualci_core::image_hash::MAX_HEIGHT
+        {
+            return Err(format!("page {n}: {}x{} isn't a page size", p.width, p.height));
+        }
+        if !is_hex_sha256(&p.fingerprint) || !is_hex_sha256(&p.image_fingerprint) {
+            return Err(format!("page {n}: fingerprints are 64 lowercase hex characters"));
+        }
+        if p.text.len() > MAX_PAGE_TEXT_BYTES {
+            return Err(format!("page {n}: more than {MAX_PAGE_TEXT_BYTES} bytes of text"));
+        }
+        if !uploads.is_some_and(|u| u.contains_key(&p.image)) {
+            return Err(format!("page {n}: image {:?} wasn't uploaded for this render", p.image));
+        }
+    }
+    Ok(())
+}
+
+/// Record the PNGs a render's uploads named (`"blob"` or `"proof"`, see the migration), refusing past [`MAX_UPLOADS`].
+///
+/// # Errors
+/// `Ok(Err(message))` past the limit; `Err` on a database error.
+pub async fn record_uploads(
+    render_id: i64,
+    entries: &serde_json::Map<String, serde_json::Value>,
+) -> laravel::Result<Result<(), String>> {
+    let added = serde_json::Value::Object(entries.clone());
+    let max = i64::try_from(MAX_UPLOADS).unwrap_or(i64::MAX);
+    let updated = db::query!(
+        "UPDATE renders SET uploads = uploads || {added}, updated_at = now() \
+         WHERE id = {render_id} \
+           AND (SELECT COUNT(*) FROM jsonb_object_keys(uploads || {added})) <= {max}"
+    )
+    .update()
+    .await?;
+    Ok(if updated == 1 { Ok(()) } else { Err(format!("a render uploads at most {MAX_UPLOADS} images")) })
+}
+
+/// The proof key a render uploads an already stored PNG to: its bytes show the renderer drew it.
+#[must_use]
+pub fn proof_key(render_id: i64, sha256: &str) -> String {
+    format!("proofs/{render_id}/{sha256}")
 }
 
 /// Whether `token` is this render's current claim's.

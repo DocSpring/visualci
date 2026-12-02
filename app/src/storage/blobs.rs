@@ -129,14 +129,27 @@ impl BlobStore {
     /// # Errors
     /// When the store can't be reached.
     pub async fn verify(&self, sha256: &str) -> Result<Option<u64>> {
+        let found = self.verify_object(&key(sha256)?, sha256).await?;
+        if found.is_none() {
+            self.delete(sha256).await?;
+        }
+        Ok(found)
+    }
+
+    /// The size of the object at `key` when it's there, no larger than [`MAX_BLOB_BYTES`], and its bytes hash to
+    /// `sha256`; else `None`. Nothing is deleted.
+    ///
+    /// # Errors
+    /// When the store can't be reached.
+    pub async fn verify_object(&self, key: &str, sha256: &str) -> Result<Option<u64>> {
         use sha2::Digest;
-        let url = self.bucket.get_object(Some(&self.credentials), &key(sha256)?).sign(URL_TTL);
+        let url = self.bucket.get_object(Some(&self.credentials), key).sign(URL_TTL);
         let mut response = self.http.get(url).send().await.map_err(|e| error(e.to_string()))?;
         if response.status().as_u16() == 404 {
             return Ok(None);
         }
         if !response.status().is_success() {
-            return Err(error(format!("blob {sha256}: HTTP {}", response.status())));
+            return Err(error(format!("{key}: HTTP {}", response.status())));
         }
         let limit = MAX_BLOB_BYTES;
         let mut hasher = sha2::Sha256::new();
@@ -147,11 +160,13 @@ impl BlobStore {
             too_big = read > limit;
             hasher.update(&chunk);
         }
-        if !too_big && hex::encode(hasher.finalize()) == sha256 {
-            return Ok(Some(read));
-        }
-        self.delete(sha256).await?;
-        Ok(None)
+        Ok((!too_big && hex::encode(hasher.finalize()) == sha256).then_some(read))
+    }
+
+    /// A URL a client can PUT an object other than a blob to (a renderer's proof that it holds a PNG), for minutes.
+    #[must_use]
+    pub fn upload_url_for_key(&self, key: &str) -> String {
+        self.public_bucket.put_object(Some(&self.credentials), key).sign(UPLOAD_TTL).to_string()
     }
 
     /// Store bytes under their SHA-256 and return it.

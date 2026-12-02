@@ -29,6 +29,10 @@ pub struct Renderer {
     /// Required: without it, nobody could claim renders, and an empty token would match nothing anyway.
     #[env("RENDERER_TOKEN", required)]
     pub token: String,
+    /// The renderer version documents are drawn with: part of the render cache key, and what a renderer's claim must
+    /// match exactly. Required: the app doesn't start without it.
+    #[env("RENDERER_VERSION", required)]
+    pub version: String,
     /// Empty turns the metrics endpoint off (no token matches it).
     #[env("METRICS_TOKEN", default = "")]
     pub metrics_token: String,
