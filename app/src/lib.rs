@@ -5,6 +5,7 @@ pub mod config;
 pub mod domain;
 pub mod billing;
 pub mod forge;
+pub mod heartbeat;
 pub mod http;
 pub mod listeners;
 pub mod models;

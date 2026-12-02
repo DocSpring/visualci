@@ -80,5 +80,6 @@ async fn a_failed_send_stays_pending_for_the_next_run(_app: Application) -> lara
         assert!(r.try_get::<String>("last_error")?.contains("down"));
     }
     assert!(outbox::oldest_unsent_seconds().await? >= 0);
+    assert_eq!(outbox::failed_unresolved_count().await?, 0, "pending, not failed, after one attempt");
     Ok(())
 }

@@ -110,10 +110,24 @@ impl DeliverEmails {
         postmark: laravel::config::Section<Postmark>,
         app: laravel::config::Section<AppUrl>,
     ) -> laravel::Result<()> {
-        deliver(&postmark, &app.url).await?;
+        let delivered = deliver(&postmark, &app.url).await;
+        // The heartbeat checks the work, not just the run: an email waiting more than half an hour fails it
+        let health = match &delivered {
+            Err(e) => Err(e.to_string()),
+            Ok(_) => match oldest_unsent_seconds().await {
+                Ok(waited) if waited > STALE_SECONDS => Err(format!("the oldest unsent email has waited {waited}s")),
+                Ok(_) => Ok(()),
+                Err(e) => Err(e.to_string()),
+            },
+        };
+        crate::heartbeat::push("VISUALCI_EMAILS_HEARTBEAT", health).await;
+        delivered?;
         Ok(())
     }
 }
+
+/// How long an email may wait unsent before the heartbeat fails.
+pub const STALE_SECONDS: i64 = 30 * 60;
 
 /// The web app's URL, for the links in emails.
 #[derive(Clone, laravel::config::Section)]
@@ -210,4 +224,15 @@ pub async fn oldest_unsent_seconds() -> laravel::Result<i64> {
     .scalar::<i64>()
     .await?
     .unwrap_or(0))
+}
+
+/// Failed emails nobody has retried or dismissed yet, for `/status` (`emails_failed_unresolved`).
+///
+/// # Errors
+/// On a database error.
+pub async fn failed_unresolved_count() -> laravel::Result<i64> {
+    Ok(db::query!("SELECT count(*) FROM emails WHERE state = 'failed' AND dismissed_at IS NULL")
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0))
 }
