@@ -177,8 +177,13 @@ pub async fn uploads(Params(id): Params<i64>, headers: HeaderMap, body: axum::bo
             let blob = crate::domain::blobs::register(&f.sha256, f.size, &f.content_type).await?;
             if crate::domain::blobs::is_uploaded(&blob) {
                 // Already stored (perhaps another tenant's): the renderer shows it drew the same PNG by uploading the
-                // bytes to a key of this render's own, checked when it completes.
-                urls.insert(f.sha256.clone(), store.upload_url_for_key(&renders::proof_key(id, &f.sha256)).into());
+                // bytes to a key of this render's own, checked when it completes. The URL takes exactly the declared
+                // size.
+                let size = u64::try_from(f.size).unwrap_or_default();
+                urls.insert(
+                    f.sha256.clone(),
+                    store.upload_url_for_key(&renders::proof_key(id, &f.sha256), size).into(),
+                );
                 kinds.insert(f.sha256.clone(), "proof".into());
             } else {
                 urls.insert(f.sha256.clone(), store.upload_url(&f.sha256)?.into());

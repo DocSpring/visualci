@@ -163,10 +163,14 @@ impl BlobStore {
         Ok((!too_big && hex::encode(hasher.finalize()) == sha256).then_some(read))
     }
 
-    /// A URL a client can PUT an object other than a blob to (a renderer's proof that it holds a PNG), for minutes.
+    /// A URL a client can PUT an object other than a blob to (a renderer's proof that it holds a PNG), for minutes. The
+    /// size is part of the signature (`Content-Length`), so the URL takes exactly that many bytes and nothing larger.
     #[must_use]
-    pub fn upload_url_for_key(&self, key: &str) -> String {
-        self.public_bucket.put_object(Some(&self.credentials), key).sign(UPLOAD_TTL).to_string()
+    pub fn upload_url_for_key(&self, key: &str, size: u64) -> String {
+        let length = size.to_string();
+        let mut action = self.public_bucket.put_object(Some(&self.credentials), key);
+        action.headers_mut().insert("content-length", length.as_str());
+        action.sign(UPLOAD_TTL).to_string()
     }
 
     /// Store bytes under their SHA-256 and return it.
