@@ -74,7 +74,7 @@ async fn age(build: &Build) -> laravel::Result<()> {
     .update()
     .await?;
     db::query!(
-        "UPDATE blobs SET created_at = now() - interval '200 days' \
+        "UPDATE blobs SET created_at = now() - interval '200 days', updated_at = now() - interval '200 days' \
          WHERE sha256 IN (SELECT source_blob FROM snapshots WHERE build_id = {id})"
     )
     .update()
@@ -261,8 +261,9 @@ async fn registered_while_marked(app: Application) -> laravel::Result<()> {
 async fn a_prune_deletes_in_batches(_app: Application) -> laravel::Result<()> {
     let n = i64::try_from(retention::BATCH).unwrap() + 5;
     db::query!(
-        "INSERT INTO blobs (sha256, size, content_type, created_at) \
-         SELECT encode(sha256(i::text::bytea), 'hex'), 1, 'image/png', now() - interval '200 days' \
+        "INSERT INTO blobs (sha256, size, content_type, created_at, updated_at) \
+         SELECT encode(sha256(i::text::bytea), 'hex'), 1, 'image/png', now() - interval '200 days', \
+           now() - interval '200 days' \
          FROM generate_series(1, {n}) i"
     )
     .insert()
@@ -273,5 +274,72 @@ async fn a_prune_deletes_in_batches(_app: Application) -> laravel::Result<()> {
     assert_eq!(report.blobs, u64::try_from(n).unwrap(), "{report}");
     let left: Option<i64> = db::query!("SELECT COUNT(*) FROM blobs").scalar().await?;
     assert_eq!(left, Some(0));
+    Ok(())
+}
+
+/// An old blob, unnamed by any kept build: `n` picks its hash.
+async fn old_blob(n: u32) -> laravel::Result<String> {
+    let sha = visualci_core::sha256_hex(format!("old blob {n}").as_bytes());
+    db::query!(
+        "INSERT INTO blobs (sha256, size, content_type, created_at, updated_at) \
+         VALUES ({sha}, 1, 'image/png', now() - interval '200 days', now() - interval '200 days')"
+    )
+    .insert()
+    .await?;
+    Ok(sha)
+}
+
+/// A cached diff a comparison reused in the last day keeps its overlay (the build reusing it isn't in the keep sets);
+/// one nobody reused loses it.
+#[laravel::test]
+async fn a_recently_reused_diff_keeps_its_overlay(_app: Application) -> laravel::Result<()> {
+    let (used, unused) = (old_blob(1).await?, old_blob(2).await?);
+    for (n, overlay, used_at) in [(1, &used, "now()"), (2, &unused, "NULL")] {
+        let (base, head) = (format!("base{n}"), format!("head{n}"));
+        let recent = used_at == "now()";
+        db::query!(
+            "INSERT INTO diffs (base_image, head_image, options_key, changed_pixels, changed_fraction, size_changed, \
+               result, overlay_blob, used_at) \
+             VALUES ({base}, {head}, 'k', 1, 0.1, false, '{{}}', {overlay}, CASE WHEN {recent} THEN now() END)"
+        )
+        .insert()
+        .await?;
+    }
+    retention::prune(None, retention::RETENTION_DAYS, false).await?;
+    let overlays: Vec<Option<String>> = db::query!("SELECT overlay_blob FROM diffs ORDER BY base_image")
+        .select()
+        .await?
+        .iter()
+        .map(|r| r.try_get::<Option<String>>("overlay_blob").unwrap())
+        .collect();
+    assert_eq!(overlays, [Some(used.clone()), None]);
+    assert!(Blob::query().filter(Blob::sha256.eq(used)).first().await?.is_some(), "the reused overlay stays");
+    assert!(Blob::query().filter(Blob::sha256.eq(unused)).first().await?.is_none(), "the other goes");
+    Ok(())
+}
+
+/// No mark outlives its run: a mark a stopped run left behind is cleared, and so is one on a blob that turns out to be
+/// kept; a blob registered in the last day isn't marked at all.
+#[laravel::test]
+async fn no_deleting_mark_outlives_its_prune(app: Application) -> laravel::Result<()> {
+    Box::pin(no_mark_outlives(app)).await
+}
+
+async fn no_mark_outlives(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    // A kept build's blob, marked by a run that stopped.
+    let kept = build(&app, &token, "kept", [7, 7, 7]).await;
+    let kept_sha = blob_of(&kept).await.unwrap().sha256;
+    db::query!("UPDATE blobs SET deleting = true WHERE sha256 = {kept_sha}").update().await?;
+    // An old blob a client registered just now (the snapshot naming it not yet committed).
+    let registered = old_blob(3).await?;
+    app::domain::blobs::register(&registered, 1, "image/png").await?;
+
+    retention::prune(None, retention::RETENTION_DAYS, false).await?;
+    let marked: Option<i64> = db::query!("SELECT COUNT(*) FROM blobs WHERE deleting").scalar().await?;
+    assert_eq!(marked, Some(0), "no mark left");
+    assert!(blob_of(&kept).await.is_some_and(|b| b.uploaded_at.is_some()), "the kept blob is still uploaded");
+    assert!(Blob::query().filter(Blob::sha256.eq(registered)).first().await?.is_some(), "registered just now: kept");
     Ok(())
 }
