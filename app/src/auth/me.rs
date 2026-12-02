@@ -98,7 +98,38 @@ pub fn summary(source: Option<&str>, detail: Option<&str>) -> Option<String> {
 }
 
 /// `GET /api/ui/me`.
-pub async fn me(Authenticated(user): Authenticated<User>) -> laravel::Result<Json<Value>> {
+/// The forges a person can sign in with here: those whose OAuth application has its ID and secret.
+#[derive(Clone, laravel::config::Section)]
+pub struct SignInApps {
+    #[env("GITHUB_CLIENT_ID")]
+    pub github_id: Option<String>,
+    #[env("GITHUB_CLIENT_SECRET")]
+    pub github_secret: Option<String>,
+    #[env("GITLAB_CLIENT_ID")]
+    pub gitlab_id: Option<String>,
+    #[env("GITLAB_CLIENT_SECRET")]
+    pub gitlab_secret: Option<String>,
+}
+
+impl SignInApps {
+    #[must_use]
+    pub fn forges(&self) -> Vec<&'static str> {
+        let set = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.trim().is_empty());
+        let mut forges = Vec::new();
+        if set(&self.github_id) && set(&self.github_secret) {
+            forges.push("github");
+        }
+        if set(&self.gitlab_id) && set(&self.gitlab_secret) {
+            forges.push("gitlab");
+        }
+        forges
+    }
+}
+
+pub async fn me(
+    Authenticated(user): Authenticated<User>,
+    apps: laravel::config::Section<SignInApps>,
+) -> laravel::Result<Json<Value>> {
     let user_id = user.id;
     let row = db::query!(
         "SELECT staff, heard_about_pending, email_low_credits, email_receipts, \
@@ -119,6 +150,7 @@ pub async fn me(Authenticated(user): Authenticated<User>) -> laravel::Result<Jso
             "name": user.name, "email": user.email, "avatar_url": user.avatar_url,
             "login": identities.get(0).and_then(|i| i.get("login")).cloned(), "identities": identities,
         },
+        "forges": apps.forges(),
         "organizations": organizations,
         "invitations": invitations::pending_for(&user).await?,
         "staff": row.try_get::<bool>("staff")?,
@@ -218,7 +250,6 @@ pub async fn update_billing_email(
     match row.try_get::<Option<String>>("role")?.as_deref().and_then(Role::parse) {
         Some(Role::Admin) => {}
         Some(_) => return Err(laravel::abort_with(403, "only admins can change the billing email")),
-        None if user.staff => {}
         None => return Err(laravel::abort(404)),
     }
     let email = p.billing_email.as_deref().unwrap_or("").trim();
@@ -354,16 +385,19 @@ impl NotifySignups {
     ) -> laravel::Result<()> {
         let result = queue_signups(&team, &app.url).await;
         let stale = WAIT_MINUTES + STALE_MINUTES;
-        let oldest: Option<i64> = db::query!(
+        let waiting = db::query!(
             "SELECT count(*) FROM users WHERE signup_notified_at IS NULL \
              AND created_at < now() - make_interval(mins => {stale}::int)"
         )
-        .scalar()
-        .await
-        .unwrap_or(None);
-        let health = match (&result, oldest) {
+        .scalar::<i64>()
+        .await;
+        // A database that can't answer fails the heartbeat too.
+        let health = match (&result, waiting) {
             (Err(e), _) => Err(e.to_string()),
-            (Ok(_), Some(n)) if n > 0 => Err(format!("{n} sign-ups waited over {stale} minutes for the team's email")),
+            (Ok(_), Err(e)) => Err(e.to_string()),
+            (Ok(_), Ok(Some(n))) if n > 0 => {
+                Err(format!("{n} sign-ups waited over {stale} minutes for the team's email"))
+            }
             _ => Ok(()),
         };
         crate::heartbeat::push("VISUALCI_SIGNUPS_HEARTBEAT", health).await;

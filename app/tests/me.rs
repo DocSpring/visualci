@@ -40,7 +40,8 @@ async fn me_shows_their_organizations_and_email_choices(app: Application) -> lar
         .assert_json_path("organizations.0.slug", "acme")
         .assert_json_path("organizations.0.role", "admin")
         .assert_json_path("notifications.low_credits", true)
-        .assert_json_path("heard_about_options.1.key", "ai_assistant");
+        .assert_json_path("heard_about_options.1.key", "ai_assistant")
+        .assert_json_path("forges", json!([]));
     app.get("/api/ui/me").await.assert_status(401);
 
     app.patch("/api/ui/me/notifications")
@@ -73,6 +74,9 @@ async fn only_admins_set_the_billing_email(app: Application) -> laravel::Result<
             .json(json!({ "billing_email": email }))
     };
     put(&bob, "ap@example.com").await.assert_status(403);
+    // Staff who aren't in it are nobody here.
+    let sam = create!(User { pid: laravel::str::uuid7(), name: "Sam", email: "sam@example.com", staff: true }).await?;
+    put(&sam, "ap@example.com").await.assert_status(404);
     put(&ada, "not an address").await.assert_status(422);
     put(&ada, " AP@Example.com ").await.assert_ok().assert_json_path("billing_email", "ap@example.com");
     put(&ada, "").await.assert_ok().assert_json_path("billing_email", json!(null));
