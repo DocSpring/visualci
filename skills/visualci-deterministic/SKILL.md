@@ -29,6 +29,7 @@ as a change somebody has to look at. Fix these in the tests, once, rather than a
 | Lazy-loaded images | Wait for every image to finish loading |
 | Viewport, scrollbars, pixel ratio | Fix the viewport size, hide scrollbars, use a device pixel ratio of 1 |
 | Text cursor, hover, focus | Hide the caret, and move the mouse away |
+| Scroll position | Scroll once the page has stopped changing, never while it still lays out |
 
 What's left after this (anti-aliasing that differs slightly between runs) is what a
 [threshold](https://visualci.com/docs/screenshots.md#thresholds) is for. A threshold can't fix a clock or an animation: those change far
@@ -45,7 +46,13 @@ diff <(cd run1 && find . -name '*.png' | sort | xargs sha256sum) \
      <(cd run2 && find . -name '*.png' | sort | xargs sha256sum)
 ```
 
-Run it in CI's image, since that's where the baselines come from.
+Run it in CI's image, since that's where the baselines come from. Run it more than twice when a difference comes and
+goes: five or more runs show whether a screenshot has two versions or a different one every time.
+
+If files differ but look the same, compare their pixels before hunting for a cause: a tool that crops or resizes a
+screenshot (ImageMagick does) can write the time into the PNG, so the same pixels make a different file on every run.
+VisualCI compares pixels, so those show as unchanged; strip the timestamp (`magick … -strip -define
+png:exclude-chunks=date,time`) to make the files themselves the same.
 
 VisualCI points at likely suspects too: a change whose content flipped back and forth over its branch's recent builds
 (A, B, A, B) is marked **flaky?** on the build page and `flaky: true` in `get_build`. It's only a hint: nothing is
@@ -120,6 +127,23 @@ Fix the viewport's width and height, and the device pixel ratio (1, unless you'r
 purpose: a screenshot from a Retina laptop is twice the size of one from CI). Hide scrollbars, which differ between
 operating systems and appear only when content overflows. Hide the text cursor, and move the mouse away from
 anything with a hover state.
+
+### Scroll position
+
+A test that scrolls an element into view before the screenshot gets a different scroll position on each run when the
+page is still laying out: a banner appearing, an image loading above the element, a font arriving late. Both the
+window and any box that scrolls inside the page move, so the whole screenshot shifts by a few pixels. Wait for the
+page to stop changing (fonts loaded, no more layout), then scroll, then take the screenshot. Scroll the window back to
+the top first, so the starting point is the same every time:
+
+```js
+await page.evaluate(() => document.fonts.ready)
+// ... wait until the page stops changing ...
+await page.evaluate((selector) => {
+  window.scrollTo(0, 0)
+  document.querySelector(selector).scrollIntoView({ block: 'center', behavior: 'instant' })
+}, '#signature')
+```
 
 ## Playwright
 
