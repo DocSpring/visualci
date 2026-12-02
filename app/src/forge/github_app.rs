@@ -80,6 +80,86 @@ pub async fn installation_token(app: &GithubApp, installation: &str) -> laravel:
     body["token"].as_str().map(str::to_string).ok_or_else(|| err("an installation token response without a token"))
 }
 
+/// Whether the App's installation `id` exists (a delivery can be stale, or redelivered after the installation went).
+///
+/// # Errors
+/// When the App isn't configured, or GitHub can't be reached or refuses.
+pub async fn installation_exists(app: &GithubApp, id: &str) -> laravel::Result<bool> {
+    if !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Ok(false);
+    }
+    Ok(get(&app_jwt(app)?, &format!("/app/installations/{id}")).await?.is_some())
+}
+
+/// Below this many API calls left in the hour, a recheck stops instead of using up what webhooks and checks need.
+pub const RATE_LIMIT_RESERVE: i64 = 500;
+
+/// Every collaborator on a repository (`owner/name`) with their permission, keyed by GitHub user ID: direct
+/// collaborators, team members and organization members with access, as `affiliation=all` lists them. Public
+/// visibility gives nobody a place on it. `Err` when it can't be read completely (a partial list would drop people);
+/// also when GitHub's rate limit is down to [`RATE_LIMIT_RESERVE`].
+///
+/// # Errors
+/// Those.
+pub async fn collaborators(token: &str, repo: &str) -> laravel::Result<Vec<(String, Permission)>> {
+    let mut out = Vec::new();
+    for page in 1..=50 {
+        let response = client::get(format!("{API}/repos/{repo}/collaborators"))
+            .token(token)
+            .header("accept", "application/vnd.github+json")
+            .header("user-agent", "visualci")
+            .query([("affiliation", "all".to_string()), ("per_page", "100".to_string()), ("page", page.to_string())])
+            .await?;
+        if !response.successful() {
+            return Err(err(format!("GET /repos/{repo}/collaborators: HTTP {}", response.status())));
+        }
+        let remaining = response.header("x-ratelimit-remaining").and_then(|v| v.parse::<i64>().ok());
+        let list: Vec<Value> = response.json()?;
+        let done = list.len() < 100;
+        for c in &list {
+            let (Some(id), Some(permission)) = (
+                c["id"].as_i64(),
+                c["role_name"].as_str().and_then(permission_from).or_else(|| permission_from_flags(&c["permissions"])),
+            ) else {
+                continue;
+            };
+            out.push((id.to_string(), permission));
+        }
+        if remaining.is_some_and(|r| r < RATE_LIMIT_RESERVE) {
+            return Err(err(format!("the rate limit is down to {} calls", remaining.unwrap_or(0))));
+        }
+        if done {
+            return Ok(out);
+        }
+    }
+    Err(err(format!("{repo} has more than 5,000 collaborators")))
+}
+
+/// The highest permission in a `permissions` object (`{admin, maintain, push, triage, pull}`).
+fn permission_from_flags(flags: &Value) -> Option<Permission> {
+    [
+        ("admin", Permission::Admin),
+        ("maintain", Permission::Maintain),
+        ("push", Permission::Write),
+        ("triage", Permission::Triage),
+        ("pull", Permission::Read),
+    ]
+    .into_iter()
+    .find(|(flag, _)| flags[*flag] == true)
+    .map(|(_, p)| p)
+}
+
+/// A repository's `owner/name` now, by its permanent ID (`None` when the installation can't see it).
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub async fn repository_path(token: &str, id: &str) -> laravel::Result<Option<String>> {
+    if !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Ok(None);
+    }
+    Ok(get(token, &format!("/repositories/{id}")).await?.and_then(|v| v["full_name"].as_str().map(str::to_string)))
+}
+
 /// GitHub's role name for a collaborator (`admin`, `maintain`, `write`, `triage`, `read`).
 fn permission_from(role: &str) -> Option<Permission> {
     match role {
