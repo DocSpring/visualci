@@ -33,6 +33,8 @@ export function pages() {
     ['app/snapshot/json', snapshot('web', 3, 'api/orders.json'), true, ALL],
     ['app/snapshot/html', snapshot('web', 3, 'emails/welcome.html'), true, ALL],
     ['app/snapshot/text', snapshot('web', 3, 'cli/help.txt'), true, ALL],
+    // The slider view, last of the snapshot pages: a ?mode= link is remembered, like the buttons.
+    ['app/snapshot/slider', async (api) => `${await snapshot('web', 3, 'dashboard/1440-light')(api)}?mode=slider`, true, ALL],
     ['app/billing/team', '/acme/billing', true, ALL],
     ['app/billing/free', '/side-project/billing', true, ALL],
     ['app/account', '/account', true, ALL],
