@@ -101,7 +101,7 @@ export function enhanceScreenshots(root: HTMLElement) {
     '<span class="gx-lb-nav"><button type="button" class="btn btn-secondary btn-sm" data-go="-1" aria-label="Previous screen">‹</button>' +
     '<button type="button" class="btn btn-secondary btn-sm" data-go="1" aria-label="Next screen">›</button>' +
     '<button type="button" class="btn btn-secondary btn-sm" data-close aria-label="Close">Close</button></span></div>' +
-    '<div class="gx-lb-view"><img alt="" decoding="async"></div>'
+    '<div class="gx-lb-view"></div>'
   const lbThemes = seg<Theme>('Theme', [['light', 'Light'], ['dark', 'Dark']], () => state.theme, (t) => { state.theme = t; apply() })
   const lbDevices = seg<Device>('Device', [['desktop', 'Desktop'], ['phone', 'Phone']], () => state.device, (d) => { state.device = d; apply() })
   dialog.querySelector('.gx-lb-segs')!.append(lbThemes.el, lbDevices.el)
@@ -117,11 +117,25 @@ export function enhanceScreenshots(root: HTMLElement) {
     dialog.querySelector('.gx-lb-title')!.textContent = card.dataset.title ?? ''
     const view = dialog.querySelector<HTMLElement>('.gx-lb-view')!
     view.dataset.device = v.device
-    let img = view.querySelector('img')
-    if (!img) {
-      view.replaceChildren((img = document.createElement('img')))
-      img.decoding = 'async'
+    // A new image element for every screen and version: reusing one keeps showing the previous picture until the new
+    // one has loaded (with srcset, browsers keep the old candidate on screen), so a click could show the screen opened
+    // before. Until it loads, the card's thumbnail (already loaded) stands in, blurred, in a frame of the right shape.
+    const frame = document.createElement('span')
+    frame.className = 'gx-lb-frame'
+    frame.style.aspectRatio = `${v.width} / ${v.height}`
+    frame.dataset.loading = 'true'
+    const thumb = card.querySelector<HTMLImageElement>('.gx-thumb img')
+    if (thumb?.currentSrc) {
+      const placeholder = document.createElement('img')
+      placeholder.className = 'gx-lb-placeholder'
+      placeholder.alt = ''
+      placeholder.setAttribute('aria-hidden', 'true')
+      placeholder.src = thumb.currentSrc
+      frame.append(placeholder)
     }
+    const img = document.createElement('img')
+    img.className = 'gx-lb-image'
+    img.decoding = 'async'
     img.alt = `${card.dataset.title ?? ''}, ${v.device}, ${v.theme}`
     img.width = v.width
     img.height = v.height
@@ -129,11 +143,16 @@ export function enhanceScreenshots(root: HTMLElement) {
     if (v.url2x) {
       img.srcset = `${v.url} ${v.width}w, ${v.url2x} ${v.width * 2}w`
       img.sizes = v.device === 'phone' ? `min(${v.width}px, 100vw)` : 'min(1280px, 100vw)'
-    } else {
-      img.removeAttribute('srcset')
     }
+    img.addEventListener('load', () => delete frame.dataset.loading)
+    // A 2x copy that isn't published yet: fall back to the 1x one.
+    img.addEventListener('error', () => {
+      if (img.srcset) img.removeAttribute('srcset')
+      else delete frame.dataset.loading
+    })
     img.src = v.url
-    img.addEventListener('error', () => { if (img!.srcset) img!.removeAttribute('srcset') }, { once: true })
+    frame.append(img)
+    view.replaceChildren(frame)
     view.scrollTop = 0
     if (!dialog.open) dialog.showModal()
   }

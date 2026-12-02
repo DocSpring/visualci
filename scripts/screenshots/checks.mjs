@@ -6,10 +6,13 @@
 // - Sign out goes straight to the signed-out home page, with no refresh (it used to leave the page on screen).
 // - A snapshot's images render at a usable size (taller than 100 px at 1440), so a layer over them (pins, regions) never
 //   collapses them.
+// - The /screenshots/ lightbox shows the screen that was clicked while its image loads, never the one opened before
+//   (lightbox.mjs).
 // - No captured page scrolls sideways on a 390 px phone: a long line (a code block, a URL) has to scroll or wrap inside
 //   its own box, not widen the page.
 import { chromium } from 'playwright'
 import { EMAIL, pages } from './pages.mjs'
+import { checkLightbox } from './lightbox.mjs'
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(name)
@@ -19,6 +22,8 @@ const BASE = arg('--base-url', 'http://127.0.0.1:5151')
 
 const browser = await chromium.launch()
 try {
+  await checkLightbox(browser, BASE)
+
   {
     const ctx = await browser.newContext({ baseURL: BASE })
     const email = `newcomer-${Date.now()}@example.com`
