@@ -88,3 +88,20 @@ pub fn trusted_proxies() -> Vec<String> {
         .filter(|p| !p.is_empty())
         .collect()
 }
+
+/// The database: `Database::from_env` (`DATABASE_URL`, `DB_MAX_CONNECTIONS`, default 10 per process), with a short wait
+/// for a pooled connection (`DB_ACQUIRE_TIMEOUT`, seconds, default 5). A burst of CI builds that takes every
+/// connection then answers 503 with Retry-After at once (`http::busy`), rather than holding each request for the
+/// framework's default 30 seconds while the queue grows (today's server hung on 3 Dec 2026, 16:02-16:07 UTC).
+#[laravel::config::section]
+fn database(env: &laravel::config::Env) -> laravel::config::database::Database {
+    let mut database = laravel::config::database::Database::from_env(env);
+    let seconds: u64 = env.get("DB_ACQUIRE_TIMEOUT").unwrap_or(5);
+    let default = database.default.clone();
+    if let Some(connection) = database.connections.remove(&default) {
+        let seconds = i64::try_from(seconds).unwrap_or(5);
+        let connection = connection.acquire_timeout(laravel::time::SignedDuration::from_secs(seconds));
+        database.connections.insert(default, connection);
+    }
+    database
+}

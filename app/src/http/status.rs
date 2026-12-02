@@ -12,7 +12,25 @@ pub const COMMIT: &str = match option_env!("BUILD_SHA") {
     None => "dev",
 };
 
-pub async fn status() -> laravel::Result<Json<Value>> {
+pub async fn status() -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match numbers().await {
+        Ok(body) => body.into_response(),
+        // Every connection busy, or the database down: a fast 503 that Gatus alerts on, never a hang.
+        Err(e) => {
+            tracing::error!(error = %e, "status: the database didn't answer");
+            let mut response = (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "ok": false, "commit": COMMIT, "database": if super::busy(&e) { "busy" } else { "error" } })),
+            )
+                .into_response();
+            response.headers_mut().insert(axum::http::header::RETRY_AFTER, super::RETRY_AFTER_SECONDS.into());
+            response
+        }
+    }
+}
+
+async fn numbers() -> laravel::Result<Json<Value>> {
     let row = db::query!(
         "SELECT \
            (SELECT COUNT(*) FROM renders WHERE state = 'queued')::BIGINT AS renders_queued, \
@@ -30,7 +48,9 @@ pub async fn status() -> laravel::Result<Json<Value>> {
              SELECT 1 FROM snapshots s WHERE s.build_id = g.source_build_id AND s.group_key = g.key))::BIGINT \
              AS empty_groups, \
            (SELECT COUNT(*) FROM gallery_purge_failures WHERE created_at > now() - interval '7 days')::BIGINT \
-             AS gallery_purges_failed"
+             AS gallery_purges_failed, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(synced_at)) FROM memberships \
+             WHERE source = 'github' AND synced_at IS NOT NULL), 0)::BIGINT AS oldest_forge_sync_seconds"
     )
     .select_one()
     .await?
@@ -52,5 +72,8 @@ pub async fn status() -> laravel::Result<Json<Value>> {
         "empty_groups": get("empty_groups")?,
         // Gallery purges that used up their retries in the last week: Cloudflare may serve stale screenshots.
         "gallery_purges_failed": get("gallery_purges_failed")?,
+        // The longest any GitHub-derived membership has gone unchecked: subdomains' hourly forge sync keeps it under an
+        // hour. With the scheduler down, this, the receiving and processing ages are what still alert.
+        "oldest_forge_sync_seconds": get("oldest_forge_sync_seconds")?,
     })))
 }
