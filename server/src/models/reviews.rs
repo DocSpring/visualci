@@ -20,15 +20,12 @@ pub fn by(
     match source {
         "web" => person.to_string(),
         "oauth" => format!("{} for {person}", agent_name.unwrap_or("an agent")),
-        "personal_token" => match token {
-            Some(t) => format!("{} for {person} (token “{t}”)", agent_name.unwrap_or("an agent")),
-            None => format!("{} for {person}", agent_name.unwrap_or("an agent")),
-        },
-        _ => match (agent_name, token) {
-            (Some(a), Some(t)) => format!("{a} with a project token ({t})"),
-            (None, Some(t)) => format!("a project token ({t})"),
-            (Some(a), None) => format!("{a} with a project token"),
-            (None, None) => "a project token".to_string(),
+        // A token's name is what its person called it ("Claude Code on the laptop"): it says more than the MCP
+        // client's library name ("rmcp 3.12.0"), so it comes first.
+        "personal_token" => format!("{} for {person}", token.or(agent_name).unwrap_or("an agent")),
+        _ => match token {
+            Some(t) => format!("a project token ({t})"),
+            None => "a project token".to_string(),
         },
     }
 }
@@ -93,15 +90,11 @@ mod tests {
     fn says_who_and_through_what() {
         assert_eq!(by("web", None, None, None, Some("Ada")), "Ada");
         assert_eq!(by("oauth", Some("Claude Code"), Some("claude-code 2.1"), None, Some("Ada")), "Claude Code for Ada");
-        assert_eq!(
-            by("personal_token", None, Some("codex 1.0"), Some("laptop"), Some("Ada")),
-            "codex 1.0 for Ada (token “laptop”)"
-        );
+        let named = by("personal_token", None, Some("rmcp 3.12.0"), Some("Claude Code on the laptop"), Some("Ada"));
+        assert_eq!(named, "Claude Code on the laptop for Ada");
+        assert_eq!(by("personal_token", None, Some("codex 1.0"), None, Some("Ada")), "codex 1.0 for Ada");
         assert_eq!(by("personal_token", None, None, None, Some("Ada")), "an agent for Ada");
         assert_eq!(by("project_token", None, None, Some("GitHub Actions"), None), "a project token (GitHub Actions)");
-        assert_eq!(
-            by("project_token", None, Some("claude-code 2.1"), Some("CI"), None),
-            "claude-code 2.1 with a project token (CI)"
-        );
+        assert_eq!(by("project_token", None, Some("claude-code 2.1"), Some("CI"), None), "a project token (CI)");
     }
 }
