@@ -117,6 +117,10 @@ where
     let Some(repo) = Repository::of(project) else {
         return Some(Status::no(false, "It isn't linked to a repository."));
     };
+    let hosted = url::Url::parse(&repo.url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|h| h == "github.com" || h == "gitlab.com");
     let Some(installation) = project.forge_installation.clone() else {
         return Some(Status::no(false, "VisualCI's app or bot doesn't have access to its repository."));
     };
@@ -126,6 +130,12 @@ where
             None
         }
         Ok(None) => Some(Status::no(false, "VisualCI can't see its repository.")),
+        // A self-managed GitLab answers for itself, and anyone can run one: only github.com and gitlab.com
+        // repositories draw on the pool (a self-managed one can still be public).
+        Ok(Some(v)) if !hosted => Some(Status::no(
+            v.public,
+            "Only github.com and gitlab.com repositories count as open source; this one is on a self-managed GitLab.",
+        )),
         Ok(Some(v)) => Some(Status::of(&v)),
     }
 }

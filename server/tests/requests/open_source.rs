@@ -222,3 +222,24 @@ async fn each_repository_is_checked_once_a_day_in_an_hour_of_its_own() {
     })
     .await;
 }
+
+/// The pool is for github.com and gitlab.com repositories. A self-managed GitLab answers the visibility and licence
+/// check itself, and anyone can run one, so its projects never qualify, whatever it says (they can still be public).
+#[tokio::test]
+#[serial]
+async fn a_self_managed_gitlab_project_never_draws_on_the_pool() {
+    request::<App, _, _>(|request, ctx| async move {
+        let org = new_org(&request, &ctx).await;
+        let project = projects::Model::find_by_slugs(&ctx.db, &org.slug, "default").await.unwrap();
+        let mut a = project.into_active_model();
+        a.forge = Set(Some("gitlab".to_string()));
+        a.repository_url = Set(Some("https://git.example.com/acme/app".to_string()));
+        a.forge_installation = Set(Some("token".to_string()));
+        let project = a.update(&ctx.db).await.unwrap();
+        let status = open_source::check_with(&project, answer(repo(true, Some("MIT")))).await.unwrap();
+        assert!(!status.open_source, "{status:?}");
+        assert!(status.repository_public, "it may still be public");
+        assert!(status.note.contains("self-managed"), "{}", status.note);
+    })
+    .await;
+}
