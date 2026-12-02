@@ -57,7 +57,7 @@ async fn a_denied_code_says_so(app: Application) -> laravel::Result<()> {
     let pair = app.post("/api/v1/device/code").json(json!({})).await;
     let device = pair.json()["device_code"].as_str().unwrap().to_string();
     let user_code = pair.json()["user_code"].as_str().unwrap().to_string();
-    app.get(format!("/api/ui/device/{user_code}")).await.assert_status(401);
+    app.get(format!("/api/ui/device/{user_code}")).header("accept", "application/json").await.assert_status(401);
     app.post(format!("/api/ui/device/{user_code}"))
         .acting_as(&ada)
         .header("sec-fetch-site", "same-origin")
