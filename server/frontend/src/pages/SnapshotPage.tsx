@@ -53,6 +53,22 @@ const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
 
 export function SnapshotPage() {
+  // What sticks below the review bar (the page list, the shortcut help) sits under it however many rows it wraps to.
+  const observer = useRef<ResizeObserver | null>(null)
+  const reviewBar = useCallback((bar: HTMLDivElement | null) => {
+    const root = document.documentElement
+    observer.current?.disconnect()
+    if (!bar) {
+      root.style.removeProperty('--review-bar-h')
+      return
+    }
+    const set = () => root.style.setProperty('--review-bar-h', `${bar.offsetHeight}px`)
+    set()
+    if (typeof ResizeObserver !== 'undefined') {
+      observer.current = new ResizeObserver(set)
+      observer.current.observe(bar)
+    }
+  }, [])
   const { org, project, number, id } = route.useParams()
   const navigate = useNavigate()
   const [fullText, setFullText] = useState(false)
@@ -241,7 +257,7 @@ export function SnapshotPage() {
     >
     <OldSide.Provider value={comparedPrevious ? `Build #${previous.build}` : 'Base'}>
     <div className="review">
-      <div className="review-bar">
+      <div className="review-bar" ref={reviewBar}>
         <div className="review-bar-id">
           <Link
             to="/$org/$project/builds/$number"

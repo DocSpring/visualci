@@ -104,6 +104,10 @@ async function main() {
       locale: 'en-US',
       timezoneId: 'UTC',
     })
+    // The site's figures come from VisualCI's own production gallery, which changes when its screenshots are approved:
+    // a screenshot of them would follow production. Each is refused here, so the page shows its description in their
+    // place, the same every run.
+    await ctx.route('https://app.visualci.com/g/**', (route) => route.fulfill({ status: 404, body: '' }))
     await ctx.addInitScript((css) => {
       document.addEventListener('DOMContentLoaded', () => {
         const style = document.createElement('style')
