@@ -721,7 +721,7 @@ async fn personal_token_manages(app: Application) -> laravel::Result<()> {
     assert!(!err);
     assert_eq!(me["kind"], "user");
     assert_eq!(me["organizations"][0]["projects"].as_array().unwrap().len(), 2);
-    assert_eq!(me["via"], json!({ "source": "token", "token_name": "agent" }), "{me}");
+    assert_eq!(me["via"], json!({ "source": "personal_token", "token_name": "agent" }), "{me}");
 
     let (err, org) = call(&app, TEST, t, "get_organization", json!({ "org": f.org })).await;
     assert!(!err, "{org}");
@@ -1027,10 +1027,12 @@ async fn list_builds_answers_one_short_line_per_build(app: Application) -> larav
     assert_eq!(builds.len(), 2);
     assert_eq!(builds[0]["name"], "docs", "a suite's name shows when it isn't the default: {list}");
     assert!(builds[1].get("name").is_none() && builds[1].get("mode").is_none(), "{list}");
-    assert_eq!(builds[1]["commit"], "a1b2c3d4e5f6", "12 characters of the commit");
+    assert_eq!(builds[1]["commit"], "a1b2c3d4e5f60718293a", "the whole commit, to compare with HEAD");
+    assert_eq!(builds[1]["stats"], json!({ "changed": 0, "added": 0, "removed": 0, "unchanged": 0, "failed": 0 }));
+    assert!(builds[1]["blocked"].is_null(), "{list}");
     assert_eq!(builds[1]["changes"], "unchanged");
     assert_eq!(builds[0]["changes"], "not compared", "still receiving");
-    for left_out in ["environment_info", "reviews", "groups", "blocked", "ci_mode", "passed", "warnings"] {
+    for left_out in ["environment_info", "reviews", "groups", "ci_mode", "passed", "warnings"] {
         assert!(builds[0].get(left_out).is_none(), "{left_out} is get_build's: {list}");
     }
     Ok(())
@@ -1053,5 +1055,99 @@ async fn comments_when_nothing_changed_are_off_until_turned_on(app: Application)
     )
     .await;
     assert!(!err && s["settings"]["comment_when_unchanged"] == true, "{s}");
+    Ok(())
+}
+
+/// Only an organization's admins invite people, with a person's token, and a recipient is invited at most three times
+/// a day. (New: today's server has no golden for invite_member.)
+#[laravel::test]
+async fn invite_member_checks_who_may_invite_and_its_limits(app: Application) -> laravel::Result<()> {
+    Box::pin(invite_member_checks(app)).await
+}
+
+async fn invite_member_checks(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "invite_member_checks_who_may_invite_and_its_limits";
+    let f = fixture().await?;
+    let org = Organization::find_or_fail(f.organization_id).await?;
+    let member =
+        create!(User { pid: laravel::str::uuid7(), name: "member", email: "member@example.com", staff: false }).await?;
+    app::testing::fixtures::member(&org, &member, "member").await?;
+    let member_token = token("user_tokens", member.id, "member", "vcu").await?;
+    let invite = json!({ "org": f.org, "invitee": "ada@example.com", "role": "member" });
+
+    let (err, r) = call(&app, TEST, &f.project_token, "invite_member", invite.clone()).await;
+    assert!(err && r.to_string().contains("personal access token"), "a project token can't invite: {r}");
+    let (err, r) = call(&app, TEST, &member_token, "invite_member", invite.clone()).await;
+    assert!(err && r.to_string().contains("only an organization's admins"), "a member can't: {r}");
+
+    let (err, r) = call(&app, TEST, &f.user_token, "invite_member", invite.clone()).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["invitation"]["invitee"], "ada@example.com", "{r}");
+    assert_eq!(r["invitation"]["role"], "member");
+    // Inviting the same person again keeps one invitation (and one email). Someone invited three times in a day (here by
+    // other organizations) isn't invited again until tomorrow.
+    let (err, r) = call(&app, TEST, &f.user_token, "invite_member", invite.clone()).await;
+    assert!(!err, "{r}");
+    for n in 0..3 {
+        let key = format!("invited:elsewhere:{n}");
+        db::query!(
+            "INSERT INTO emails (kind, dedupe_key, recipient, data) VALUES ('invited', {key}, 'bea@example.com', '{{}}')"
+        )
+        .insert()
+        .await?;
+    }
+    let bea = json!({ "org": f.org, "invitee": "bea@example.com", "role": "read" });
+    let (err, r) = call(&app, TEST, &f.user_token, "invite_member", bea).await;
+    assert!(err && r.to_string().contains("invited too often"), "{r}");
+    Ok(())
+}
+
+/// A build's images download as one archive, built in the background (inline in tests): the answer says its state and,
+/// when ready, its URL. (New: today's server has no golden for download_build.)
+#[laravel::test]
+async fn download_build_builds_an_archive_and_says_its_state(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "download_build_builds_an_archive_and_says_its_state";
+    app::testing::fixtures::blob_store().await?;
+    let f = fixture().await?;
+    let t = &f.project_token;
+    call(&app, TEST, t, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
+    let (err, done) = call(&app, TEST, t, "finalize_build", json!({ "build": "1", "allow_empty": true })).await;
+    assert!(!err, "{done}");
+    let (err, d) = call(&app, TEST, t, "download_build", json!({ "build": "1", "state": "all" })).await;
+    assert!(!err, "{d}");
+    assert_eq!(d["state"], "ready", "{d}");
+    assert!(d["url"].is_string(), "{d}");
+    assert_eq!(d["summary"]["snapshots"], 0, "{d}");
+    let (err, r) = call(&app, TEST, t, "download_build", json!({ "build": "1", "state": "new" })).await;
+    assert!(err && r.to_string().contains("state must be one of"), "{r}");
+    let (err, r) = call(&app, TEST, t, "download_build", json!({ "build": "9" })).await;
+    assert!(err && r.to_string().contains("no build"), "{r}");
+    Ok(())
+}
+
+/// A person's organizations, with their role, usage and projects. (New: today's tests read it with a project token
+/// only.)
+#[laravel::test]
+async fn list_organizations_lists_a_persons_organizations(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "list_organizations_lists_a_persons_organizations";
+    let f = fixture().await?;
+    let (err, orgs) = call(&app, TEST, &f.user_token, "list_organizations", json!({})).await;
+    assert!(!err, "{orgs}");
+    assert_eq!(orgs["organizations"][0]["slug"], f.org);
+    assert_eq!(orgs["organizations"][0]["role"], "admin");
+    assert_eq!(orgs["organizations"][0]["projects"], json!(["pdfs", "shots"]));
+    assert_eq!(orgs["organizations"][0]["usage"]["plan"]["id"], "free");
+    Ok(())
+}
+
+/// A slug that's taken is refused in today's words. (New: today's server has no golden for it.)
+#[laravel::test]
+async fn create_organization_refuses_a_taken_slug(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "create_organization_refuses_a_taken_slug";
+    let f = fixture().await?;
+    let (err, r) =
+        call(&app, TEST, &f.user_token, "create_organization", json!({ "slug": f.org, "name": "Again" })).await;
+    assert!(err, "{r}");
+    assert_eq!(r, json!(format!("the slug {} is taken", f.org)));
     Ok(())
 }

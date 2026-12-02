@@ -769,7 +769,7 @@
         "readOnlyHint": true,
         "title": "List builds"
       },
-      "description": "List a project's builds, newest first, one short line each: number, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, whether it waits for your review, its changes in a few words (`2 changed, 1 added`) and URL. get_build has the details (its snapshots, environment, reviews, groups, CI mode and warnings). waiting_for_review: only builds whose changes wait for a review.",
+      "description": "List a project's builds, newest first, one short line each: number, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, whether it waits for your review, its changes in a few words (`2 changed, 1 added`) and as numbers (`stats`), `blocked` when it's out of credits, and URL. get_build has the details (its snapshots, environment, reviews, groups, CI mode and warnings). waiting_for_review: only builds whose changes wait for a review.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -1640,7 +1640,7 @@
         "readOnlyHint": true,
         "title": "Who am I"
       },
-      "description": "Who this token belongs to (a person or a project), how it reached VisualCI (`via`: the token's name, or the MCP client's), the organizations and projects it can reach with each organization's setup checklist (`setup`: steps done and the next one), and the newest builds whose changes wait for a review (`waiting_for_review`, at most 10). With no builds yet, `demo` names the public demo project to look at first.",
+      "description": "Who this token belongs to (a person or a project), how it reached VisualCI (`via`: `source` as reviews record it, `personal_token`, `project_token`, `oauth` or `web`, with the token's or the MCP client's name), the organizations and projects it can reach with each organization's setup checklist (`setup`: steps done and the next one), and the newest builds whose changes wait for a review (`waiting_for_review`, at most 10). With no builds yet, `demo` names the public demo project to look at first.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,

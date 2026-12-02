@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "build": "1",
+    "state": "new"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "state must be one of changed, added, removed, unchanged, all",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

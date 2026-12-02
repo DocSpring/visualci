@@ -353,13 +353,19 @@ impl VisualCi {
     /// What the caller runs as, for whoami: the token's name, or the MCP client's.
     fn via_json(rc: &RequestContext<RoleServer>) -> serde_json::Value {
         let Some(principal) = principal_of(rc) else { return serde_json::Value::Null };
+        // The words reviews record (`domain::reviews::Via::source`).
         let client = principal.client();
+        let source = match client.source {
+            "mcp" => "oauth",
+            "token" => "personal_token",
+            other => other,
+        };
         match client.token_name {
-            Some(name) => json!({ "source": client.source, "token_name": name }),
+            Some(name) => json!({ "source": source, "token_name": name }),
             None => {
                 let parts = rc.extensions.get::<axum::http::request::Parts>();
                 let name = parts.and_then(|p| p.extensions.get::<ClientName>()).map(|c| c.0.clone());
-                json!({ "source": client.source, "client_name": name.or(client.client_id) })
+                json!({ "source": source, "client_name": name.or(client.client_id) })
             }
         }
     }
@@ -391,8 +397,14 @@ impl VisualCi {
         })))
     }
 
-    /// A build in a list (sc-8891): only what tells builds apart, with its counts as words. get_build has the rest.
-    fn build_line(org: &str, project: &Project, b: &Build, waits: bool) -> serde_json::Value {
+    /// A build in a list (sc-8891): only what tells builds apart, its counts (as words and as numbers) and whether
+    /// it's blocked. get_build has the rest.
+    async fn build_line(
+        organization: &Organization,
+        project: &Project,
+        b: &Build,
+        waits: bool,
+    ) -> Result<serde_json::Value, ErrorData> {
         let stats = domain::builds::stats(b);
         let counts = [
             (stats.changed, "changed"),
@@ -408,17 +420,28 @@ impl VisualCi {
             (true, "completed") => "unchanged".to_string(),
             (true, _) => "not compared".to_string(),
         };
+        // Out of credits: why it wasn't compared, and what fixes it (null when it isn't blocked).
+        let blocked = BuildResponse::new(b, project, organization)
+            .with_blocked(b, project, organization)
+            .await
+            .map_err(internal)?
+            .blocked;
         let mut v = json!({
             "number": b.number,
             "branch": b.branch,
-            "commit": b.commit_sha.chars().take(12).collect::<String>(),
+            "commit": b.commit_sha,
             "pr_number": b.pr_number,
             "state": b.state,
             "conclusion": b.conclusion,
             "review_state": b.review_state,
             "waiting_for_review": waits,
             "changes": changes,
-            "url": format!("{}/{org}/{}/builds/{}", app_url(), project.slug, b.number),
+            "stats": {
+                "changed": stats.changed, "added": stats.added, "removed": stats.removed,
+                "unchanged": stats.unchanged, "failed": stats.failed,
+            },
+            "blocked": blocked,
+            "url": format!("{}/{}/{}/builds/{}", app_url(), organization.slug, project.slug, b.number),
             "created_at": b.created_at.to_string(),
         });
         if b.name != "default" {
@@ -427,7 +450,7 @@ impl VisualCi {
         if b.mode != "ci" {
             v["mode"] = json!(b.mode);
         }
-        v
+        Ok(v)
     }
 
     async fn find_build(project: &Project, build: &str) -> Result<Option<Build>, ErrorData> {
@@ -573,7 +596,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Who this token belongs to (a person or a project), how it reached VisualCI (`via`: the token's name, or the MCP client's), the organizations and projects it can reach with each organization's setup checklist (`setup`: steps done and the next one), and the newest builds whose changes wait for a review (`waiting_for_review`, at most 10). With no builds yet, `demo` names the public demo project to look at first.",
+        description = "Who this token belongs to (a person or a project), how it reached VisualCI (`via`: `source` as reviews record it, `personal_token`, `project_token`, `oauth` or `web`, with the token's or the MCP client's name), the organizations and projects it can reach with each organization's setup checklist (`setup`: steps done and the next one), and the newest builds whose changes wait for a review (`waiting_for_review`, at most 10). With no builds yet, `demo` names the public demo project to look at first.",
         annotations(title = "Who am I", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn whoami(
@@ -1043,7 +1066,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "List a project's builds, newest first, one short line each: number, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, whether it waits for your review, its changes in a few words (`2 changed, 1 added`) and URL. get_build has the details (its snapshots, environment, reviews, groups, CI mode and warnings). waiting_for_review: only builds whose changes wait for a review.",
+        description = "List a project's builds, newest first, one short line each: number, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, whether it waits for your review, its changes in a few words (`2 changed, 1 added`) and as numbers (`stats`), `blocked` when it's out of credits, and URL. get_build has the details (its snapshots, environment, reviews, groups, CI mode and warnings). waiting_for_review: only builds whose changes wait for a review.",
         annotations(title = "List builds", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn list_builds(
@@ -1052,7 +1075,7 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
-        let org = Self::organization_of(&project).await?.slug;
+        let organization = Self::organization_of(&project).await?;
         let limit = usize::try_from(args.limit.unwrap_or(20).clamp(1, 100)).unwrap_or(20);
         let user = user_id(&rc);
         let waiting = args.waiting_for_review == Some(true);
@@ -1064,7 +1087,7 @@ impl VisualCi {
             if waiting && !waits {
                 continue;
             }
-            list.push(Self::build_line(&org, &project, &b, waits));
+            list.push(Self::build_line(&organization, &project, &b, waits).await?);
             if list.len() >= limit {
                 break;
             }
