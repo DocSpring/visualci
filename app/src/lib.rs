@@ -11,9 +11,9 @@ use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 
 pub fn configure() -> ApplicationBuilder {
-    Application::configure()
-        .with_migrations(laravel::db::migrations!("database/migrations"))
-        .with_routing(|routing, _| {
+    Application::configure().with_migrations(laravel::db::migrations!("database/migrations")).with_routing(
+        |routing, _| {
             routing.api(http::api::routes).health("/up");
-        })
+        },
+    )
 }
