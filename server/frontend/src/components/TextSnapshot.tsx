@@ -110,7 +110,9 @@ export function TextSnapshot({ data, hunks, trailing, full, loadingFull, onToggl
 
       {text.json_changes.length > 0 && <JsonChanges changes={text.json_changes} truncated={text.json_changes_truncated} />}
 
-      {view !== 'diff' ? (
+      {view !== 'diff' && (view === 'base' ? base : head) == null ? (
+        <p className="notice">This version's text isn't available.</p>
+      ) : view !== 'diff' ? (
         <WholeText
           text={(view === 'base' ? base : head) ?? ''}
           label={

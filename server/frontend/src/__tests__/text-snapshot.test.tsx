@@ -88,7 +88,8 @@ describe('TextSnapshot', () => {
   })
 
   it('no differences after normalizing', () => {
-    expect(view(data({ state: 'unchanged', lines: [], text: { note: 'Compared with keys sorted.' } }))).toMatchSnapshot()
+    const json = '{\n  "id": 1042,\n  "items": [\n    "Desk lamp",\n    "Notebook"\n  ],\n  "status": "paid",\n  "total": 65\n}'
+    expect(view(data({ state: 'unchanged', lines: [], text: { note: 'Compared with keys sorted.', base: json, head: json } }))).toMatchSnapshot()
   })
 
   it('removed', () => {
