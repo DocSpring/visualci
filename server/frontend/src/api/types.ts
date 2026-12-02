@@ -310,6 +310,8 @@ export type SnapshotRow = {
   change: { fraction: number; amount: number } | null
   /** The same new version was already approved on another branch. A hint: it approves nothing here. */
   approved_elsewhere: ApprovedElsewhere | null
+  /** Every changed region is exactly a change a merged pull request approved: "matches PR #8's approved change". */
+  matches?: { build: number; branch: string; pr_number: number | null; label: string } | null
   thumbnail_url: string | null
   /** Its content flipped back and forth over the branch's recent builds: a hint only. */
   flaky: boolean

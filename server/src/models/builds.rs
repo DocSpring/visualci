@@ -685,6 +685,12 @@ impl Model {
             }
         }
 
+        // Changes made only of changes merged pull requests approved say so (a hint; `models::matching`). A failure
+        // here costs the hint, never the build.
+        if let Err(e) = super::matching::mark(db, store, &self).await {
+            tracing::warn!(build = self.id, error = %e, "matching approved changes");
+        }
+
         let has_base = !base_snapshots.is_empty();
         let mut active = self.into_active_model();
         active.warnings = Set(serde_json::json!(warnings));

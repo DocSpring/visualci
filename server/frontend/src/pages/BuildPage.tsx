@@ -218,6 +218,17 @@ export function BuildPage() {
                   <CheckIcon size={14} weight="bold" /> Approve all {g.state}
                 </Button>
               )}
+              {canReviewBuild && g.state === 'changed' && list.filter((s) => s.matches && !s.review).length > 1 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  loading={review.isPending && review.variables?.only === 'matching'}
+                  onClick={() => review.mutate({ action: 'approve', only: 'matching' })}
+                  title="Changes made only of changes merged pull requests approved"
+                >
+                  <CheckIcon size={14} weight="bold" /> Approve all matching
+                </Button>
+              )}
             </div>
             <ul className="snap-list">
               {list.map((s) => (
@@ -439,6 +450,11 @@ function SnapshotItem({
             <span className="snap-sub muted">matched {environmentLabel(s.matched_environment)}</span>
           )}
           {s.baseline_note && <span className="snap-sub muted">Baseline {s.baseline_note}</span>}
+          {s.matches && (
+            <span className="snap-sub snap-elsewhere">
+              <CheckIcon size={13} weight="bold" aria-hidden /> {s.matches.label[0].toUpperCase() + s.matches.label.slice(1)}
+            </span>
+          )}
           {s.approved_elsewhere && (
             <span className="snap-sub snap-elsewhere">
               <CheckIcon size={13} weight="bold" aria-hidden /> {approvedElsewhereLabel(s.approved_elsewhere)}

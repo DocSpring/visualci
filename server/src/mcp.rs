@@ -311,7 +311,8 @@ pub struct ReviewArgs {
     pub action: String,
     /// Snapshot names to review; all changed snapshots when left out.
     pub snapshots: Option<Vec<String>>,
-    /// Only the build's `added` (new) snapshots, or only its `changed` ones, in one call. Not with `snapshots`.
+    /// Only the build's `added` (new) snapshots, only its `changed` ones, or only its `matching` ones (changes made
+    /// only of changes merged pull requests approved: `get_build`'s `matches`), in one call. Not with `snapshots`.
     pub only: Option<String>,
     /// With `reject`: why, as a comment thread on each rejected snapshot (Markdown), so the next person or agent sees
     /// what's wrong. Approving a snapshot with an open thread is refused until the thread is resolved.
@@ -1461,7 +1462,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved on another branch (a hint: it approves nothing). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content flipped back and forth over the branch's recent builds: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic.",
+        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved on another branch (a hint: it approves nothing). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content flipped back and forth over the branch's recent builds: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`.",
         annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_build(
@@ -1485,6 +1486,7 @@ impl VisualCi {
         let sizes = snapshots::change_sizes(&self.ctx.db, build.id).await.map_err(internal)?;
         snapshots::sort_for_review(&mut listed, &sizes, args.order);
         let elsewhere = crate::models::baselines::approved_elsewhere(&self.ctx.db, build.id).await.map_err(internal)?;
+        let matching = crate::models::matching::of_build(&self.ctx.db, build.id).await.map_err(internal)?;
         let project_url = format!("{}/{org}/{}", self.settings()?.app_url(), project.slug);
         let snapshot_url = |e: &crate::models::baselines::ApprovedElsewhere| {
             format!("{project_url}/builds/{}/snapshots/{}", e.build, e.snapshot_id)
@@ -1530,6 +1532,11 @@ impl VisualCi {
                 "changed_pages": pages.map(|p| p.iter().filter(|p| p.state == "changed").count()),
                 "moved_lines": detail.as_ref().map_or(0, |d| d.moved.len()),
             });
+            if let Some(m) = matching.get(&s.id) {
+                // Every changed region is exactly a change a merged pull request approved: `review` with
+                // `only: "matching"` approves these. A hint: it approves nothing by itself.
+                item["matches"] = json!(m);
+            }
             if s.is_change() && flaky.contains(&(s.name.clone(), s.platform.clone())) {
                 // Its content flipped back and forth over the branch's recent builds: a hint, not a verdict.
                 item["flaky"] = json!(true);

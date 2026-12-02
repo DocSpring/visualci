@@ -200,6 +200,11 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   `get_build`, the PR comment, the check summary) it reads "Claude Code for Ada Lovelace", "Ada Lovelace" (the web app)
   or "a project token (CI)" (`models::reviews::by`): VisualCI is mostly used by agents, so an agent's approval never
   reads as the person's own (Nathan, 2 Dec 2026).
+- Two pull requests that change the same snapshot and merge separately leave an image neither showed. Between merged
+  approvals in a build's history the nearer merge wins, and a change whose every region is exactly a region a merged
+  PR's build changed and approved (the same box, the same old and new pixels) points at that build
+  (`snapshots.matches_build_id`, `models::matching`, found while processing): "matches PR #8's approved change", a hint
+  that approves nothing; `review` with `only: "matching"` approves those (sc-8785).
 - Partial approval per snapshot. "Accept as variant" adds the image to the name's variants without replacing the
   baseline. "Ignore this change" stores the diff fingerprint.
 - GitHub App: check run per project and build name, named `VisualCI` (default build name) or `VisualCI: <name>`, so a
