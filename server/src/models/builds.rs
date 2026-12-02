@@ -289,15 +289,15 @@ impl Model {
         wanted: &[(String, String)],
     ) -> Result<Vec<snapshots::Model>> {
         let project = projects::Model::find_by_id(db, self.project_id).await?;
-        if self.state == "receiving"
-            && organizations::Model::find_by_id(db, project.organization_id)
-                .await?
-                .out_of_credits_for(db, organizations::Spender::of(&project))
-                .await?
-        {
-            return Err(Error::Message(
-                "the organization is out of credits, so snapshots can't be compared; see its billing page".into(),
-            ));
+        if self.state == "receiving" {
+            let org = organizations::Model::find_by_id(db, project.organization_id).await?;
+            if org.out_of_credits_for(db, organizations::Spender::of(&project)).await? {
+                return Err(Error::Message(format!(
+                    "{} is out of VisualCI credits, so snapshots can't be compared: its billing page has the fix \
+                     (the build's `blocked` says more)",
+                    org.name
+                )));
+            }
         }
         let settings = self.settings(&project);
         let mut snapshots: Vec<snapshots::Model> = snapshots::Model::for_build(db, self.id)
@@ -1013,6 +1013,9 @@ fn stats_of(snapshots: &[snapshots::Model]) -> Stats {
     stats
 }
 
+/// `error_code` of a build that wasn't compared because its organization had no credits left.
+pub const OUT_OF_CREDITS: &str = "out_of_credits";
+
 impl Model {
     /// Fail a build that's just been finalized when its organization is out of credits, after trying an automatic
     /// reload on Team.
@@ -1053,11 +1056,12 @@ impl Model {
         }
         let mut active = self.into_active_model();
         active.state = Set("failed".to_string());
+        active.error_code = Set(Some(OUT_OF_CREDITS.to_string()));
         active.error = Set(Some(format!(
             "{} has used this month's {} credits on the {} plan and has no pack credits left, so this build wasn't \
              compared. {what_now}",
             org.name,
-            thousands(plan.included_credits),
+            organizations::thousands(plan.included_credits),
             plan.name
         )));
         Ok(active.update(db).await?)
@@ -1094,19 +1098,6 @@ impl Model {
             .await?;
         Ok(rows.iter().filter_map(|r| r.try_get::<i64>("", "id").ok()).collect())
     }
-}
-
-/// 1000000 → "1,000,000".
-fn thousands(n: i64) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if n < 0 { format!("-{out}") } else { out }
 }
 
 /// What one build used, before it's priced in credits.

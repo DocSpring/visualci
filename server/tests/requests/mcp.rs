@@ -702,11 +702,27 @@ async fn a_free_organization_over_its_allowance_gets_a_failed_build_that_says_wh
         let org = organizations::Model::find_by_slug(&ctx.db, &f.org).await.unwrap();
         organizations::Model::spend(&ctx.db, org.id, 25_000, "build", Some("earlier builds"), None).await.unwrap();
         let t = &f.project_token;
-        call(&request, t, "create_build", serde_json::json!({ "commit": "abc", "branch": "main" })).await;
+        // Out of credits from the start: whoami and the new build say so, with what fixes it.
+        let (_, me) = call(&request, t, "whoami", serde_json::json!({})).await;
+        assert_eq!(me["blocked"]["reason"], "out_of_credits", "{me}");
+        let (_, created) =
+            call(&request, t, "create_build", serde_json::json!({ "commit": "abc", "branch": "main" })).await;
+        assert_eq!(created["blocked"]["reason"], "out_of_credits", "{created}");
         let (err, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "1" })).await;
         assert!(!err, "{done}");
         assert_eq!(done["state"], "failed");
         assert!(done["error"].as_str().unwrap().contains("this month's 25,000 credits on the Free plan"), "{done}");
+        let blocked = &done["blocked"];
+        assert_eq!(blocked["credits_used"], 25_000, "{blocked}");
+        assert_eq!(blocked["credits_limit"], 25_000);
+        assert_eq!(blocked["fixes"][0]["action"], "upgrade");
+        assert!(blocked["fixes"][0]["url"].as_str().unwrap().ends_with(&format!("/{}/billing", f.org)), "{blocked}");
+        let message = blocked["message"].as_str().unwrap();
+        assert!(
+            message.contains("is out of VisualCI credits until") && message.contains("upgrade to Team"),
+            "{message}"
+        );
+        assert!(blocked["renews_at"].is_string());
 
         // On Team the same usage is fine.
         let mut team =
@@ -717,6 +733,12 @@ async fn a_free_organization_over_its_allowance_gets_a_failed_build_that_says_wh
         let (_, done) =
             call(&request, t, "finalize_build", serde_json::json!({ "build": "2", "allow_empty": true })).await;
         assert_ne!(done["state"], "failed", "{done}");
+        assert!(done["blocked"].is_null(), "{done}");
+        // The build that stopped says the organization has credits again.
+        let (_, first) = call(&request, t, "get_build", serde_json::json!({ "build": "1" })).await;
+        assert_eq!(first["blocked"]["resolved"], true, "{first}");
+        let (_, me) = call(&request, t, "whoami", serde_json::json!({})).await;
+        assert!(me["blocked"].is_null(), "{me}");
 
         let plans: serde_json::Value = request.get("/api/ui/billing/plans").await.json();
         assert_eq!(plans["plans"][0]["included_credits"], 25000);
@@ -799,6 +821,9 @@ async fn team_uses_its_allowance_first_then_pack_credits_and_stops_when_both_run
         let (_, done) = call(&request, t, "finalize_build", serde_json::json!({ "build": "1" })).await;
         assert_eq!(done["state"], "failed", "{done}");
         assert!(done["error"].as_str().unwrap().contains("Buy a credit pack"), "{done}");
+        let actions: Vec<&str> =
+            done["blocked"]["fixes"].as_array().unwrap().iter().filter_map(|f| f["action"].as_str()).collect();
+        assert_eq!(actions, ["buy_pack", "turn_on_auto_buy"], "{done}");
     })
     .await;
 }

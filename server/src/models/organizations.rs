@@ -382,6 +382,65 @@ impl Model {
         }))
     }
 
+    /// Why this organization's builds can't be compared now, for an agent to act on: `None` while it has credits.
+    /// `spender` is the project asking (an open source one still has the pool); `None` asks about the plan's
+    /// credits. `app_url` is the web app's, for the billing link. The `message` is one plain line an agent can pass
+    /// on to its person as it is.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn blocked(
+        &self,
+        db: &impl ConnectionTrait,
+        app_url: &str,
+        spender: Option<Spender>,
+    ) -> ModelResult<Option<serde_json::Value>> {
+        let out = match spender {
+            Some(s) => self.out_of_credits_for(db, s).await?,
+            None => self.out_of_credits(db).await?,
+        };
+        if !out {
+            return Ok(None);
+        }
+        let plan = self.plan();
+        let used = self.credits_this_month(db).await?;
+        let billing = format!("{}/{}/billing", app_url.trim_end_matches('/'), self.slug);
+        let renews_at = month_start().checked_add_months(chrono::Months::new(1));
+        let renews = renews_at.map_or_else(String::new, |d| d.format("%-d %B %Y").to_string());
+        let fix = |action: &str, label: &str| serde_json::json!({ "action": action, "label": label, "url": billing });
+        let (fixes, what) = if plan.credit_packs {
+            // Automatic packs need a card; they pause after a declined payment, and stop at the monthly limit.
+            let auto = if self.stripe_customer_id.is_none() || self.auto_reload_packs == 0 {
+                fix("turn_on_auto_buy", "Turn on automatic packs, with a card")
+            } else if self.reloads_paused_at.is_some() {
+                fix("resume_auto_buy", "Update the card and resume automatic packs")
+            } else {
+                fix("raise_auto_buy_limit", "Raise the monthly limit on automatic packs")
+            };
+            (vec![fix("buy_pack", "Buy a credit pack"), auto], "buy a credit pack or turn on automatic packs")
+        } else {
+            (vec![fix("upgrade", "Upgrade to Team")], "upgrade to Team")
+        };
+        let message = format!(
+            "{} is out of VisualCI credits until {renews}: it has used all {} credits on the {} plan, so builds aren't \
+             compared. An admin can {what} at {billing}",
+            self.name,
+            thousands(plan.included_credits),
+            plan.name,
+        );
+        Ok(Some(serde_json::json!({
+            "reason": "out_of_credits",
+            "plan": plan.name,
+            "credits_used": used,
+            "credits_limit": plan.included_credits,
+            "pack_credits": self.credits_balance.max(0),
+            "renews_at": renews_at.map(|d| d.to_rfc3339()),
+            "fixes": fixes,
+            "billing_url": billing,
+            "message": message,
+        })))
+    }
+
     /// Whether a project's next build has nothing to spend: an open source project still has the pool while it lasts.
     ///
     /// # Errors
@@ -564,6 +623,20 @@ impl Model {
     pub async fn find_by_id(db: &impl ConnectionTrait, id: i64) -> ModelResult<Self> {
         Entity::find_by_id(id).one(db).await?.ok_or(ModelError::EntityNotFound)
     }
+}
+
+/// 1000000 as "1,000,000".
+#[must_use]
+pub fn thousands(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
 }
 
 #[cfg(test)]

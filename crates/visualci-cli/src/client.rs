@@ -36,6 +36,21 @@ pub struct Build {
     pub stats: serde_json::Value,
     pub error: Option<String>,
     pub url: String,
+    /// Why the build can't be compared (its organization is out of credits): `reason`, `message` to pass on, and the
+    /// `fixes`. `resolved: true` when it has credits again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<serde_json::Value>,
+}
+
+impl Build {
+    /// The sentence to show a person when the build can't be compared for credits, if it can't.
+    pub fn blocked_message(&self) -> Option<&str> {
+        let b = self.blocked.as_ref()?;
+        if b["resolved"] == true {
+            return None;
+        }
+        b["message"].as_str()
+    }
 }
 
 #[derive(Debug, Clone)]

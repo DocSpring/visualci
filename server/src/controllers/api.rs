@@ -93,6 +93,10 @@ pub struct BuildResponse {
     pub warnings: Vec<String>,
     /// Whether it has finished comparing and can be reviewed.
     pub reviewable: bool,
+    /// Set when the build can't be compared because its organization is out of credits: why, the credits used and
+    /// the limit, when they renew, what fixes it, and a `message` to pass on to a person as it is
+    /// (`organizations::Model::blocked`). Also on a build still receiving files, so CI hears before it finishes.
+    pub blocked: Option<serde_json::Value>,
 }
 
 impl BuildResponse {
@@ -111,7 +115,41 @@ impl BuildResponse {
             url: format!("{}/{org_slug}/{}/builds/{}", settings.app_url(), project.slug, build.number),
             warnings: serde_json::from_value(build.warnings.clone()).unwrap_or_default(),
             reviewable: build.reviewable(),
+            blocked: None,
         }
+    }
+
+    /// The response with `blocked` filled in: for a build stopped for credits, and for one still receiving files
+    /// while its organization has none. A stopped build whose organization has credits again says so.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn with_blocked(
+        mut self,
+        db: &DatabaseConnection,
+        build: &builds::Model,
+        project: &projects::Model,
+        settings: &Settings,
+    ) -> Result<Self> {
+        let stopped = build.error_code.as_deref() == Some(builds::OUT_OF_CREDITS);
+        if !stopped && build.state != "receiving" {
+            return Ok(self);
+        }
+        let org = crate::models::organizations::Model::find_by_id(db, project.organization_id).await?;
+        let spender = Some(crate::models::organizations::Spender::of(project));
+        self.blocked = match org.blocked(db, settings.app_url(), spender).await? {
+            Some(b) => Some(b),
+            None if stopped => Some(serde_json::json!({
+                "reason": builds::OUT_OF_CREDITS,
+                "resolved": true,
+                "message": format!(
+                    "{} has VisualCI credits again. Run CI again to compare this commit.",
+                    org.name
+                ),
+            })),
+            None => None,
+        };
+        Ok(self)
     }
 }
 
@@ -154,7 +192,11 @@ async fn create_build(
     }
     let build = builds::Model::create(&ctx.db, &project, &params).await.map_err(model_error)?;
     let slug = org_slug(&ctx, &project).await?;
-    format::json(BuildResponse::new(&build, &project, &slug, &settings))
+    format::json(
+        BuildResponse::new(&build, &project, &slug, &settings)
+            .with_blocked(&ctx.db, &build, &project, &settings)
+            .await?,
+    )
 }
 
 #[derive(Debug, Deserialize)]
@@ -238,7 +280,11 @@ async fn finalize(
         crate::workers::build_changed(&ctx, build.id).await?;
     }
     let slug = org_slug(&ctx, &project).await?;
-    format::json(BuildResponse::new(&build, &project, &slug, &settings))
+    format::json(
+        BuildResponse::new(&build, &project, &slug, &settings)
+            .with_blocked(&ctx.db, &build, &project, &settings)
+            .await?,
+    )
 }
 
 #[derive(Debug, Deserialize)]
@@ -310,7 +356,11 @@ async fn show_build(
     let settings = Settings::from_context(&ctx)?;
     let build = own_build(&ctx, &project, pid).await?;
     let slug = org_slug(&ctx, &project).await?;
-    format::json(BuildResponse::new(&build, &project, &slug, &settings))
+    format::json(
+        BuildResponse::new(&build, &project, &slug, &settings)
+            .with_blocked(&ctx.db, &build, &project, &settings)
+            .await?,
+    )
 }
 
 #[derive(Debug, Serialize)]

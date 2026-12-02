@@ -42,6 +42,9 @@ pub struct Model {
     pub stats: Json,
     #[sea_orm(column_type = "Text", nullable)]
     pub error: Option<String>,
+    /// Why it failed, for code: `out_of_credits` (see `organizations::Model::blocked`).
+    #[sea_orm(column_type = "Text", nullable)]
+    pub error_code: Option<String>,
     /// The forge's ID for this build's check (a GitHub check run), to update it.
     #[sea_orm(column_type = "Text", nullable)]
     pub forge_check_id: Option<String>,

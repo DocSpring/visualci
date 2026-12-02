@@ -818,7 +818,11 @@ impl VisualCi {
     ) -> Result<serde_json::Value, ErrorData> {
         let settings = self.settings()?;
         let org = self.org_slug(project).await?;
-        let mut v = serde_json::to_value(BuildResponse::new(build, project, &org, &settings)).map_err(internal)?;
+        let response = BuildResponse::new(build, project, &org, &settings)
+            .with_blocked(&self.ctx.db, build, project, &settings)
+            .await
+            .map_err(internal)?;
+        let mut v = serde_json::to_value(response).map_err(internal)?;
         v["name"] = json!(build.name);
         v["branch"] = json!(build.branch);
         v["commit"] = json!(build.commit_sha);
@@ -946,7 +950,13 @@ impl VisualCi {
                         .map(|p| format!("{}/{}", org.slug, p.slug))
                         .collect();
                     let setup = crate::models::setup::state(&self.ctx.db, &org, Some(u.pid)).await.map_err(internal)?;
-                    orgs.push(json!({ "slug": org.slug, "name": org.name, "role": role, "projects": projects, "setup": setup }));
+                    // Out of credits: why builds aren't compared, and what fixes it.
+                    let blocked =
+                        org.blocked(&self.ctx.db, self.settings()?.app_url(), None).await.map_err(internal)?;
+                    orgs.push(json!({
+                        "slug": org.slug, "name": org.name, "role": role, "projects": projects, "setup": setup,
+                        "blocked": blocked,
+                    }));
                     reachable.extend(projects::Model::for_organization(&self.ctx.db, org.id).await.map_err(internal)?);
                 }
                 let waiting = self.waiting_for_review(&reachable).await?;
@@ -974,9 +984,15 @@ impl VisualCi {
                 let org = self.org_slug(&p).await?;
                 let waiting = self.waiting_for_review(std::slice::from_ref(&p)).await?;
                 let threads = self.open_threads(std::slice::from_ref(&p)).await?;
+                let organization =
+                    organizations::Model::find_by_id(&self.ctx.db, p.organization_id).await.map_err(internal)?;
+                let blocked = organization
+                    .blocked(&self.ctx.db, self.settings()?.app_url(), Some(organizations::Spender::of(&p)))
+                    .await
+                    .map_err(internal)?;
                 Ok(CallToolResult::structured(json!({
                     "kind": "project", "project": format!("{org}/{}", p.slug), "waiting_for_review": waiting,
-                    "open_comment_threads": threads,
+                    "open_comment_threads": threads, "blocked": blocked,
                 })))
             }
             Some(Principal::Staff(u)) => {

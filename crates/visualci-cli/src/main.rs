@@ -238,6 +238,9 @@ enum BuildCommand {
     },
 }
 
+/// The exit status when a build can't be compared because its organization is out of credits.
+const BLOCKED: i32 = 4;
+
 fn main() {
     if let Err(e) = run() {
         eprintln!("visualci: {e:#}");
@@ -271,6 +274,9 @@ fn run() -> Result<()> {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let build = create_build(&client, &options)?;
             eprintln!("Build #{} for {}: {}", build.number, build.project, build.url);
+            if let Some(message) = build.blocked_message() {
+                eprintln!("visualci: {message}");
+            }
             println!("{}", build.id);
         }
         Command::Build(BuildCommand::Finalize { build, shard, wait, timeout, allow_empty, connection }) => {
@@ -281,6 +287,9 @@ fn run() -> Result<()> {
                 build = client.wait(&id, Duration::from_secs(timeout))?;
             }
             print_build(&client, &build)?;
+            if build.blocked_message().is_some() {
+                std::process::exit(BLOCKED);
+            }
             if wait {
                 std::process::exit(match build.passed {
                     Some(true) => 0,
@@ -421,6 +430,9 @@ fn run() -> Result<()> {
             client.finalize(&build.id, None, false)?;
             let build = client.wait(&build.id, Duration::from_secs(timeout))?;
             print_build(&client, &build)?;
+            if build.blocked_message().is_some() {
+                std::process::exit(BLOCKED);
+            }
             std::process::exit(match build.conclusion.as_deref() {
                 Some("unchanged") => 0,
                 Some(_) => 1,
@@ -733,8 +745,13 @@ fn print_build(client: &Client, build: &client::Build) -> Result<()> {
     for w in &build.warnings {
         eprintln!("warning: {w}");
     }
-    if let Some(e) = &build.error {
-        eprintln!("error: {e}");
+    match build.blocked_message() {
+        Some(message) => eprintln!("blocked: {message}"),
+        None => {
+            if let Some(e) = &build.error {
+                eprintln!("error: {e}");
+            }
+        }
     }
     if build.conclusion.as_deref() == Some("changes") || build.conclusion.as_deref() == Some("failed") {
         let list = client.snapshots(&build.id, "changes")?;
