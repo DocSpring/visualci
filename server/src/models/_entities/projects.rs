@@ -60,6 +60,8 @@ pub struct Model {
     /// A change VisualCI made on its own, for the project's members until one dismisses it.
     #[sea_orm(column_type = "Text", nullable)]
     pub notice: Option<String>,
+    /// Who linked the repository; the hourly sync checks they still maintain it.
+    pub linked_by: Option<i64>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

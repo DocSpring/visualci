@@ -469,3 +469,33 @@ async fn organizations_and_invitations_are_rate_limited() {
     })
     .await;
 }
+
+/// The hourly sync rechecks that whoever linked a repository still maintains it: a linker who's gone from the forge
+/// (no identity there any more) loses the link, and the project says why; a project linked before VisualCI recorded
+/// its linker is left alone.
+#[tokio::test]
+#[serial]
+async fn a_link_whose_linker_lost_access_is_removed() {
+    request::<App, _, _>(|request, ctx| async move {
+        let w = world(&request, &ctx).await;
+        let settings = visualci_server::settings::Settings::from_context(&ctx).unwrap();
+        let forge = visualci_server::forge::Forge::all(&settings)
+            .into_iter()
+            .find(|f| f.kind() == ForgeKind::Github)
+            .expect("GitHub is configured in tests");
+        let project = projects::Model::find_by_slugs(&ctx.db, &w.org.slug, "web").await.unwrap();
+        assert!(project.linked_by.is_none());
+        assert_eq!(access::recheck_links(&ctx.db, &settings, &forge).await.unwrap(), 0, "no linker recorded: kept");
+
+        // Linked by the admin, who has no GitHub identity: they can't be shown to maintain it.
+        let admin = visualci_server::models::users::Model::find_by_email(&ctx.db, &w.admin_email).await.unwrap();
+        let mut a = project.into_active_model();
+        a.linked_by = Set(Some(admin.id));
+        let project = a.update(&ctx.db).await.unwrap();
+        assert!(access::recheck_links(&ctx.db, &settings, &forge).await.unwrap() >= 1);
+        let project = projects::Model::find_by_id(&ctx.db, project.id).await.unwrap();
+        assert!(project.forge_installation.is_none(), "unlinked");
+        assert!(project.notice.as_deref().is_some_and(|n| n.contains("no longer maintains")), "{:?}", project.notice);
+    })
+    .await;
+}

@@ -36,6 +36,7 @@ mod m20261202_000027_email_dismissed;
 mod m20261202_000028_render_scope;
 mod m20261202_000029_build_error_code;
 mod m20261202_000030_stripe_order;
+mod m20261202_000033_linked_by;
 
 pub struct Migrator;
 
@@ -78,6 +79,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261202_000028_render_scope::Migration),
             Box::new(m20261202_000029_build_error_code::Migration),
             Box::new(m20261202_000030_stripe_order::Migration),
+            Box::new(m20261202_000033_linked_by::Migration),
             // inject-above (do not remove this comment)
         ]
     }

@@ -147,9 +147,13 @@ pub async fn permission(
     settings: &GithubSettings,
     repo: &str,
     installation: &str,
-    login: &str,
+    user_id: &str,
 ) -> Result<Option<Permission>> {
     let token = installation_token(settings, installation).await?;
+    // The account's login now, from its permanent ID (`/user/{id}`): a stored login may have been renamed and taken.
+    let Ok(id) = user_id.parse::<u64>() else { return Ok(None) };
+    let Some(user) = get(&token, &format!("/user/{id}")).await? else { return Ok(None) };
+    let Some(login) = user["login"].as_str() else { return Ok(None) };
     if !is_collaborator(&token, repo, login).await? {
         return Ok(None);
     }

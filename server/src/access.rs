@@ -354,7 +354,7 @@ pub async fn resync_user(
         if !asked.insert(key.clone()) {
             continue;
         }
-        if let Some(permission) = project_forge.permission(&repository, &inst, &identity.login).await? {
+        if let Some(permission) = project_forge.permission(&repository, &inst, &identity.forge_user_id).await? {
             permissions.insert(key, permission);
         }
     }
@@ -467,7 +467,7 @@ pub async fn link_repository(
             let at = if site.is_empty() { label.to_string() } else { site.clone() };
             Error::BadRequest(format!("sign in with {at} first, to show you can manage {}", repository.path))
         })?;
-    let permission = forge.permission(&repository, &installation, &identity.login).await?;
+    let permission = forge.permission(&repository, &installation, &identity.forge_user_id).await?;
     if !permission.is_some_and(|p| p >= Permission::Maintain) {
         return Err(Error::BadRequest(format!(
             "only an admin or maintainer of {} on {label} can link it (you're {})",
@@ -478,6 +478,7 @@ pub async fn link_repository(
     a.forge = Set(Some(repository.forge.as_str().to_string()));
     a.repository_url = Set(Some(repository.url.clone()));
     a.forge_webhook_at = Set(None);
+    a.linked_by = Set(Some(user.id));
     if site.is_empty() {
         a.forge_installation = Set(Some(installation));
         a.forge_token_enc = Set(None);
@@ -498,6 +499,62 @@ pub async fn link_repository(
     };
     // Linking checks the repository at once: public or not, and whether it's open source.
     crate::open_source::refresh(ctx, project).await
+}
+
+/// Recheck that whoever linked each of a forge's projects still maintains its repository, and unlink the ones whose
+/// linker has lost it (or is gone), with a notice on the project saying why. Without this, someone who has lost access
+/// to a repository would keep posting VisualCI's checks and pull request comments there, through the forge app's
+/// installation, from a link they made once. A forge that can't answer changes nothing. Returns how many it unlinked.
+///
+/// # Errors
+/// On a database error.
+pub async fn recheck_links(db: &DatabaseConnection, settings: &Settings, forge: &Forge) -> Result<usize> {
+    let (kind, site) = (forge.kind(), forge.site());
+    let mut unlinked = 0;
+    for project in site_projects(db, settings, kind, site, None).await? {
+        let Some((project_forge, repository, installation)) = Forge::for_project(db, settings, &project).await? else {
+            continue;
+        };
+        let identity = match project.linked_by {
+            Some(user_id) => {
+                identities::Entity::find()
+                    .filter(identities::Column::UserId.eq(user_id))
+                    .filter(identities::Column::Forge.eq(kind.as_str()))
+                    .filter(identities::Column::Site.eq(site))
+                    .one(db)
+                    .await?
+            }
+            // Linked before VisualCI recorded who did it: nobody to check.
+            None => continue,
+        };
+        let keeps = match &identity {
+            Some(i) => match project_forge.permission(&repository, &installation, &i.forge_user_id).await {
+                Ok(p) => p.is_some_and(|p| p >= Permission::Maintain),
+                Err(e) => {
+                    tracing::warn!(project_id = project.id, error = %e, "couldn't recheck a repository link");
+                    continue;
+                }
+            },
+            None => false,
+        };
+        if keeps {
+            continue;
+        }
+        tracing::info!(project_id = project.id, repo = repository.path, "unlinked: its linker lost access");
+        let mut a = project.into_active_model();
+        a.forge_installation = Set(None);
+        a.forge_token_enc = Set(None);
+        a.forge_webhook_at = Set(None);
+        a.linked_by = Set(None);
+        a.notice = Set(Some(format!(
+            "VisualCI stopped reporting to {} because whoever linked it no longer maintains it there. An admin or \
+             maintainer of the repository can link it again in Settings.",
+            repository.path
+        )));
+        a.update(db).await?;
+        unlinked += 1;
+    }
+    Ok(unlinked)
 }
 
 /// Add a GitLab project's webhook through VisualCI's bot, when the project has none working yet. Returns the project

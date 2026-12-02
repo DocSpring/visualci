@@ -403,15 +403,19 @@ impl Forge {
     ///
     /// # Errors
     /// When the forge can't be reached or refuses the app's credentials.
+    /// The person is named by their permanent forge user ID: a login can be renamed and then taken by someone else,
+    /// who would otherwise lend their access to the account that had it before.
     pub async fn permission(
         &self,
         repository: &Repository,
         installation: &str,
-        login: &str,
+        forge_user_id: &str,
     ) -> Result<Option<Permission>> {
         match self {
-            Self::Github(s) => github::permission(s, &repository.path, installation, login).await,
-            Self::Gitlab(s) => gitlab::permission(s, &repository.path, gitlab::token(s, installation)?, login).await,
+            Self::Github(s) => github::permission(s, &repository.path, installation, forge_user_id).await,
+            Self::Gitlab(s) => {
+                gitlab::permission(s, &repository.path, gitlab::token(s, installation)?, forge_user_id).await
+            }
         }
     }
 

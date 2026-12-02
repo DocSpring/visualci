@@ -48,6 +48,11 @@ impl Task for ForgeSync {
                 "{}{site}: {people} people checked, {changed} memberships changed, {failed} failed",
                 forge.kind().as_str()
             );
+            match access::recheck_links(&ctx.db, &settings, &forge).await {
+                Ok(0) => {}
+                Ok(n) => println!("{}{site}: {n} projects unlinked (their linker lost access)", forge.kind().as_str()),
+                Err(e) => tracing::warn!(error = %e, "rechecking repository links"),
+            }
             failed_total += failed;
         }
         // Each linked project's repository is checked once a day, in an hour of its own: one gone private makes the

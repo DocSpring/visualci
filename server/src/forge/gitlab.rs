@@ -179,9 +179,13 @@ fn repository(settings: &GitlabSettings, web_url: &str) -> Option<Repository> {
 ///
 /// # Errors
 /// When GitLab can't be reached or refuses the token.
-pub async fn permission(settings: &GitlabSettings, path: &str, token: &str, login: &str) -> Result<Option<Permission>> {
-    let users = get(settings, token, &format!("/users?username={}", project_id(login))).await?;
-    let Some(user_id) = users.as_ref().and_then(|v| v[0]["id"].as_i64()) else { return Ok(None) };
+pub async fn permission(
+    settings: &GitlabSettings,
+    path: &str,
+    token: &str,
+    user_id: &str,
+) -> Result<Option<Permission>> {
+    let Ok(user_id) = user_id.parse::<i64>() else { return Ok(None) };
     let member = get(settings, token, &format!("/projects/{}/members/all/{user_id}", project_id(path))).await?;
     Ok(member.and_then(|m| m["access_level"].as_i64()).and_then(permission_from_level))
 }

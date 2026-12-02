@@ -302,7 +302,10 @@ interface the rest of the server uses, as an enum (`Forge::Github`, `Forge::Gitl
   linked to it on its first build.
 
 A project links to a forge plus a repository URL (`projects.forge`, `projects.repository_url`,
-`projects.forge_installation`), never to a forge-specific field.
+`projects.forge_installation`), never to a forge-specific field. Linking needs Maintain or Admin on the repository;
+`projects.linked_by` records who linked it, and the hourly sync unlinks a project whose linker no longer has it (with a
+notice on the project), so nobody keeps posting VisualCI's checks to a repository they've lost. Permission is always
+looked up by the person's permanent forge user ID, never a stored login, which can be renamed and taken.
 
 **GitLab.** GitLab has no app installations, so VisualCI acts through a bot user on gitlab.com (`@visualci`, its
 personal access token in `settings.gitlab.bot_token`). A project's `forge_installation` is `bot` once the bot is a
