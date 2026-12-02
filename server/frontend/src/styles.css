@@ -2547,16 +2547,20 @@ a.stat-cell:hover {
   flex-wrap: wrap;
 }
 
+/* A page's images. Each column is at most as wide as its image is shown (`--cols`, set from the images' sizes and the
+   zoom), centred, so narrow phone screenshots sit side by side at about phone size. `--fit-h` is the height a fitted
+   image keeps within: the screen below the review bar. */
 .frames {
+  --fit-h: max(360px, calc(100svh - var(--review-bar-h, 64px) - 160px));
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: var(--cols, repeat(2, minmax(0, 1fr)));
+  justify-content: center;
   gap: var(--space-4);
   align-items: start;
 }
 
 .frames-one {
-  grid-template-columns: minmax(0, 860px);
-  justify-content: center;
+  grid-template-columns: var(--cols, minmax(0, 860px));
 }
 
 .frame {
@@ -2594,9 +2598,19 @@ a.stat-cell:hover {
   color: var(--color-changed);
 }
 
+/* Sideways scrolling for an image zoomed past its column; the page scrolls it up and down. */
+.shot-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
 .shot {
   position: relative;
   display: block;
+  /* Never wider than the image's own pixels until its size is known (then its width is set from the zoom). */
+  width: fit-content;
+  max-width: 100%;
   background: var(--color-page);
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-sm);
@@ -2605,8 +2619,43 @@ a.stat-cell:hover {
 }
 
 .shot img {
-  width: 100%;
+  display: block;
+  max-width: 100%;
   height: auto;
+}
+
+.shot[data-sized] img {
+  width: 100%;
+}
+
+.shot-scroll:not([data-zoom='fit']) > .shot {
+  max-width: none;
+}
+
+.shot[data-zoomable='fit'] {
+  cursor: zoom-in;
+}
+
+.shot[data-zoomable='100'],
+.shot[data-zoomable='200'] {
+  cursor: zoom-out;
+}
+
+/* One side's comment pins over a diff or slider: the size of that side's image within the canvas. */
+.pins-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+/* What a press on the image does while commenting, centred in the page's header. */
+.comment-hint {
+  flex: 1 1 16rem;
+  order: 2;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--color-accent-text);
 }
 
 .missing {
@@ -2685,13 +2734,30 @@ svg.regions-dim {
   font-size: var(--text-sm);
 }
 
+/* Press anywhere on the image and drag: the divider follows. Vertical swipes still scroll the page on touch screens. */
 .slider-stage {
   position: relative;
   user-select: none;
+  -webkit-user-select: none;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.slider-stage:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.slider-stage:has(.pins[data-placing]) {
+  cursor: crosshair;
+}
+
+.slider-stage img {
+  pointer-events: none;
 }
 
 /* A resized page or screenshot: the canvas one image doesn't cover shows as a checkerboard. */
-.slider-stage[data-resized] {
+.slider-stage.slider-resized {
   background-color: var(--color-sunken);
   background-image:
     linear-gradient(45deg, var(--color-rule) 25%, transparent 25%),
@@ -2704,6 +2770,10 @@ svg.regions-dim {
 
 .slider-sizes {
   font-size: var(--text-xs);
+}
+
+.slider-img {
+  width: 100%;
 }
 
 .slider-top {
@@ -2721,17 +2791,29 @@ svg.regions-dim {
   pointer-events: none;
 }
 
-.slider-controls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  font-size: var(--text-xs);
+.slider-line[data-fade] {
+  background: transparent;
 }
 
-.slider-controls input[type='range'] {
-  flex: 1;
-  accent-color: var(--color-accent);
-  min-width: 0;
+/* The grab handle on the divider: it drags the divider even while a comment is being placed. Halfway down a short
+   image, and within the first screen of a tall one. */
+.slider-handle {
+  position: absolute;
+  top: min(50%, 40svh);
+  left: 50%;
+  translate: -50% -50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
 }
 
 .text-diff {

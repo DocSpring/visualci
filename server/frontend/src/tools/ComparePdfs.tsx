@@ -1,6 +1,7 @@
 /** visualci.com's "Compare two PDFs" tool: two files in, the pages that changed out, all in the browser. Mounted on
  * /tools/compare-pdfs/ by docs-client.tsx; the page's text around it is content/pages/tools/compare-pdfs.md. */
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { SliderStage } from '../components/SliderStage'
 import { FilePdfIcon } from '@phosphor-icons/react'
 import { Button, Pill } from '../components/ui'
 import { comparePdfs, release, renderPage, type ComparedPage, type Comparison } from './comparePdfs'
@@ -85,23 +86,14 @@ function Shot({ src, alt }: { src?: string; alt: string }) {
 }
 
 function Slider({ base, head }: { base: string; head: string }) {
-  const [pos, setPos] = useState(50)
-  const top: CSSProperties = { clipPath: `inset(0 0 0 ${pos}%)` }
   return (
     <div className="frames frames-one">
       <Frame label="Old | new" tone="accent">
-        <span className="shot slider-stage">
-          <img src={base} alt="Old page" className="slider-img" draggable={false} />
-          <span className="slider-top" style={top}>
-            <img src={head} alt="" className="slider-img" draggable={false} />
-          </span>
-          <span className="slider-line" style={{ left: `${pos}%` }} aria-hidden />
-        </span>
-        <div className="slider-controls">
-          <span className="muted mono">old</span>
-          <input type="range" min={0} max={100} value={pos} onChange={(e) => setPos(Number(e.target.value))} aria-label="Divider position" />
-          <span className="muted mono">new</span>
-        </div>
+        <SliderStage
+          label="Divider between the old and new page"
+          base={<img src={base} alt="Old page" className="slider-img" draggable={false} />}
+          head={<img src={head} alt="New page" className="slider-img" draggable={false} />}
+        />
       </Frame>
     </div>
   )

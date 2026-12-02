@@ -12,7 +12,7 @@ import {
 import { useBuild, usePageAction, useReview, useSnapshot } from '../api/hooks'
 import type { AppliedIgnoreRule, BuildDetail, MovedLine, PageRow, SnapshotData, SnapshotRow, SnapshotState, TextLine } from '../api/types'
 import { errorMessage } from '../api/client'
-import { CommentButton, CommentsProvider, PageThreads, Pins } from '../components/Comments'
+import { CommentButton, CommentHint, CommentsProvider, PageThreads, Pins } from '../components/Comments'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
 import { Button, Help, Kbd, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
@@ -20,6 +20,8 @@ import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
 import { approvedElsewhereLabel, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from './BuildPage'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
+import { SliderStage } from '../components/SliderStage'
+import { ZOOMS, ZoomContext, captureScale, shotWidth, useZoomClick, zoomLabel, type Zoom } from '../lib/zoom'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number/snapshots/$id')
 
@@ -106,6 +108,9 @@ export function SnapshotPage() {
     if (linkedMode) setMode(linkedMode)
   }, [linkedMode, setMode])
   const [highlight, setHighlight] = usePersistentState<Highlight>('vci-highlight', 'boxes', HIGHLIGHTS)
+  // Every image on the page shares one zoom; each snapshot opens fitted to the screen.
+  const [zoom, setZoom] = useState<Zoom>('fit')
+  const zoomValue = useMemo(() => ({ zoom, setZoom }), [zoom])
   // `h` turns the highlight off and back on to the style it had.
   const lastHighlight = useRef<Highlight>(highlight === 'off' ? 'boxes' : highlight)
   useEffect(() => {
@@ -211,6 +216,10 @@ export function SnapshotPage() {
           if (isText) return
           setMode(MODES[Number(e.key) - 1])
           break
+        case 'z':
+          if (isText) return
+          setZoom((z) => ZOOMS[(ZOOMS.indexOf(z) + 1) % ZOOMS.length])
+          break
         case 'h':
           if (isText) return
           setHighlight((h) => (h === 'off' ? lastHighlight.current : 'off'))
@@ -264,6 +273,7 @@ export function SnapshotPage() {
       canResolve={q.data.can_review !== false}
     >
     <OldSide.Provider value={comparedPrevious ? `Build #${previous.build}` : 'Baseline'}>
+    <ZoomContext.Provider value={zoomValue}>
     <div className="review">
       <div className="review-bar" ref={reviewBar}>
         <div className="review-bar-id">
@@ -338,6 +348,16 @@ export function SnapshotPage() {
             </button>
           ))}
         </div>
+        )}
+
+        {!isText && (
+          <div className="seg seg-sm zoom-pick" role="radiogroup" aria-label="Zoom">
+            {ZOOMS.map((z) => (
+              <button key={z} type="button" role="radio" aria-checked={zoom === z} className="seg-btn" onClick={() => setZoom(z)} title={`${zoomLabel[z]} (z cycles)`}>
+                {zoomLabel[z]}
+              </button>
+            ))}
+          </div>
         )}
 
         <div className="review-bar-end">
@@ -500,6 +520,7 @@ export function SnapshotPage() {
       </div>
       )}
     </div>
+    </ZoomContext.Provider>
     </OldSide.Provider>
     </CommentsProvider>
   )
@@ -550,6 +571,7 @@ function ShortcutHelp({ onClose, canReview, isText }: { onClose: () => void; can
         [<><Kbd>j</Kbd> <Kbd>k</Kbd></>, 'Next and previous page'],
         [<><Kbd>1</Kbd> to <Kbd>5</Kbd></>, 'Side by side, diff, slider, baseline, this build'],
         [<Kbd>h</Kbd>, 'Turn the highlight of changed regions off or on'],
+        [<Kbd>z</Kbd>, 'Zoom: fit, 100%, 200% (or click an image)'],
         [<><Kbd>[</Kbd> <Kbd>]</Kbd></>, 'Previous and next snapshot'],
       ]
   if (canReview) {
@@ -683,6 +705,7 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
             )}
           </span>
         )}
+        {snapshot.snapshot.kind !== 'text' && <CommentHint page={p.position} extra={hintFor(mode, p)} />}
         {actionable && (
           <span className="page-actions">
             <Button
@@ -716,6 +739,14 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
       <PageThreads page={p.position} />
     </article>
   )
+}
+
+/** Where a comment goes in views that show more than one image. */
+function hintFor(mode: Mode, p: PageRow): string | undefined {
+  if (!p.base_url || !p.head_url || p.op === 'unchanged') return undefined
+  if (mode === 'diff') return "It goes on this build's image."
+  if (mode === 'slider') return 'It goes on the image where you press. Drag the divider by its handle, or use the arrow keys.'
+  return undefined
 }
 
 function Regions({ page, style }: { page: PageRow; style: Highlight }) {
@@ -784,7 +815,73 @@ function Missing({ text }: { text: string }) {
   return <div className="missing">{text}</div>
 }
 
-function PageImages({
+type Size = [number, number]
+
+/** The larger of two sizes, in each direction: the canvas a diff or a slider draws both versions on. */
+const canvasOf = (a?: Size | null, b?: Size | null): Size | undefined =>
+  a && b ? [Math.max(a[0], b[0]), Math.max(a[1], b[1])] : (a ?? b ?? undefined)
+
+/**
+ * One image of a page at the page's zoom: never larger than its own size (its pixels over its capture scale), fitted
+ * to the screen by default, and scrolling sideways in its column when zoomed past it. Click it to zoom in or out.
+ * Until its size is known it shows at its own pixel size, at most the column's width.
+ */
+function Shot({
+  size,
+  scale,
+  children,
+  zoomable = true,
+}: {
+  size: Size | undefined
+  scale: number
+  children: ReactNode
+  zoomable?: boolean
+}) {
+  const { zoom } = useContext(ZoomContext)
+  const zoomClick = useZoomClick()
+  const width = size ? shotWidth(size, scale, zoom) : undefined
+  return (
+    <div className="shot-scroll" data-zoom={zoom}>
+      <span
+        className="shot"
+        data-sized={width ? true : undefined}
+        data-zoomable={zoomable && width ? zoom : undefined}
+        data-own-width={size ? size[0] / scale : undefined}
+        style={width ? { width: zoom === 'fit' ? `min(100%, ${width})` : width } : undefined}
+        onClick={zoomable && width ? zoomClick : undefined}
+      >
+        {children}
+      </span>
+    </div>
+  )
+}
+
+/** The grid's columns for these images: each at most as wide as its image is shown, centred, so two phone screenshots
+ *  sit side by side at about phone size instead of each filling half the page. */
+function columns(widths: (string | undefined)[]): CSSProperties | undefined {
+  if (widths.some((w) => !w)) return undefined
+  return { '--cols': widths.map((w) => `minmax(0, ${w})`).join(' ') } as CSSProperties
+}
+
+/**
+ * One side's comment pins over a diff or slider canvas: a layer the size of that side's image within the canvas, so a
+ * pin is in that image's own pixels whichever view it's drawn in. `clip` hides the part past the slider's divider, and
+ * presses there go to the other side's layer.
+ */
+function SidePins({ page, side, size, canvas, clip }: { page: number; side: 'base' | 'head'; size?: Size | null; canvas?: Size; clip?: string }) {
+  if (!size || !canvas) return null
+  return (
+    <span
+      className="pins-layer"
+      data-side={side}
+      style={{ width: `${(size[0] / canvas[0]) * 100}%`, height: `${(size[1] / canvas[1]) * 100}%`, clipPath: clip }}
+    >
+      <Pins page={page} side={side} size={size} />
+    </span>
+  )
+}
+
+export function PageImages({
   page: p,
   mode,
   highlight,
@@ -800,6 +897,18 @@ function PageImages({
   kind: string
 }) {
   const old = useContext(OldSide)
+  const { zoom } = useContext(ZoomContext)
+  const scale = captureScale(name)
+  // Sizes come from the server, else from the images once they load.
+  const [loaded, setLoaded] = useState<{ base?: Size; head?: Size }>({})
+  const note = (side: 'base' | 'head') => (e: SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget
+    setLoaded((l) => (l[side] ? l : { ...l, [side]: [img.naturalWidth, img.naturalHeight] }))
+  }
+  const baseSize = p.base_size ?? loaded.base
+  const headSize = p.head_size ?? loaded.head
+  const width = (size?: Size) => (size ? shotWidth(size, scale, zoom) : undefined)
+
   if (p.expired) {
     return (
       <div className="frames frames-one">
@@ -813,76 +922,75 @@ function PageImages({
     )
   }
   const base = p.base_url ? (
-    <span className="shot">
-      <PresignedImg src={p.base_url} draggable={false} alt={`${name}, ${old.toLowerCase()}${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
+    <Shot size={baseSize} scale={scale}>
+      <PresignedImg src={p.base_url} draggable={false} alt={`${name}, ${old.toLowerCase()}${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} onLoad={note('base')} />
       <Regions page={p} style={highlight} />
       <Pins page={p.position} side="base" size={p.base_size} />
-    </span>
+    </Shot>
   ) : (
     <Missing text={kind === 'image' ? 'Not in the base build.' : 'No page here in the base build: this page was inserted.'} />
   )
   const head = p.head_url ? (
-    <span className="shot">
-      <PresignedImg src={p.head_url} draggable={false} alt={`${name}, head${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
+    <Shot size={headSize} scale={scale}>
+      <PresignedImg src={p.head_url} draggable={false} alt={`${name}, this build${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} onLoad={note('head')} />
       <Regions page={p} style={highlight} />
       <Pins page={p.position} side="head" size={p.head_size} />
-    </span>
+    </Shot>
   ) : (
     <Missing text={kind === 'image' ? 'Not in this build.' : 'No page here in this build: this page was removed.'} />
   )
+  const one = (size: Size | undefined, frame: ReactNode) => (
+    <div className="frames frames-one" style={columns([width(size)])}>
+      {frame}
+    </div>
+  )
 
-  if (p.op === 'unchanged') {
-    return (
-      <div className="frames frames-one">
-        <Frame label="No changes">{head}</Frame>
-      </div>
-    )
-  }
+  if (p.op === 'unchanged') return one(headSize, <Frame label="No changes">{head}</Frame>)
 
-  // One version full size: the baseline as it was for this build, or this build's. An added page has no baseline and a
-  // removed one no new version, so they show the side they have.
+  // One version: the baseline as it was for this build, or this build's. An added page has no baseline and a removed
+  // one no new version, so they show the side they have.
   if ((mode === 'base' && p.base_url) || (mode === 'head' && !p.head_url && p.base_url)) {
-    return (
-      <div className="frames frames-one">
-        <Frame label={old === 'Baseline' ? 'Baseline at that time' : old}>{base}</Frame>
-      </div>
-    )
+    return one(baseSize, <Frame label={old === 'Baseline' ? 'Baseline at that time' : old}>{base}</Frame>)
   }
   if ((mode === 'head' && p.head_url) || (mode === 'base' && !p.base_url && p.head_url)) {
-    return (
-      <div className="frames frames-one">
-        <Frame label="This build" tone="accent">
-          {head}
-        </Frame>
-      </div>
+    return one(
+      headSize,
+      <Frame label="This build" tone="accent">
+        {head}
+      </Frame>,
     )
   }
 
   const bothSides = !!(p.base_url && p.head_url)
+  const canvas = canvasOf(baseSize, headSize)
 
   if (mode === 'diff' && bothSides) {
-    return (
-      <div className="frames frames-one">
-        <Frame label="Diff" tone="changed">
-          {p.overlay_url ? (
-            <span className="shot">
-              <PresignedImg src={p.overlay_url} alt={`${name}, diff${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
-              <Regions page={p} style={highlight} />
-            </span>
-          ) : (
-            <Missing text={kind === 'image' ? 'No diff image. Use side by side.' : 'No diff image for this page. Use side by side.'} />
-          )}
-        </Frame>
-      </div>
+    return one(
+      canvas,
+      <Frame label="Diff" tone="changed">
+        {p.overlay_url ? (
+          <Shot size={canvas} scale={scale}>
+            <PresignedImg src={p.overlay_url} draggable={false} alt={`${name}, diff${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
+            <Regions page={p} style={highlight} />
+            {/* The diff is drawn in this build's coordinates: new comments go on this build's image. */}
+            <SidePins page={p.position} side="base" size={baseSize} canvas={canvas} />
+            <SidePins page={p.position} side="head" size={headSize} canvas={canvas} />
+          </Shot>
+        ) : (
+          <Missing text={kind === 'image' ? 'No diff image. Use side by side.' : 'No diff image for this page. Use side by side.'} />
+        )}
+      </Frame>,
     )
   }
 
   if (mode === 'slider' && bothSides) {
-    return <Slider page={p} highlight={highlight} onExpired={onExpired} name={name} />
+    return (
+      <Slider page={p} highlight={highlight} onExpired={onExpired} name={name} scale={scale} base={baseSize} head={headSize} onLoad={note} />
+    )
   }
 
   return (
-    <div className="frames">
+    <div className="frames" style={columns([width(baseSize), width(headSize)])}>
       <Frame label={old} tone={p.op === 'removed' ? 'removed' : undefined}>
         {base}
       </Frame>
@@ -893,57 +1001,45 @@ function PageImages({
   )
 }
 
-function Slider({ page: p, highlight, onExpired, name }: { page: PageRow; highlight: Highlight; onExpired: () => void; name: string }) {
+function Slider({
+  page: p,
+  highlight,
+  onExpired,
+  name,
+  scale,
+  base,
+  head,
+  onLoad,
+}: {
+  page: PageRow
+  highlight: Highlight
+  onExpired: () => void
+  name: string
+  scale: number
+  base: Size | undefined
+  head: Size | undefined
+  onLoad: (side: 'base' | 'head') => (e: SyntheticEvent<HTMLImageElement>) => void
+}) {
   const old = useContext(OldSide)
-  const [pos, setPos] = useState(50)
+  const { zoom } = useContext(ZoomContext)
   const [fade, setFade] = useState(false)
   // A resized page or screenshot: both images sit top-left on a canvas the size of the larger one, at one scale, so
-  // the line compares like with like; the area one of them doesn't cover shows as a checkerboard. Sizes come from the
-  // server, else from the images themselves once loaded.
-  const [loaded, setLoaded] = useState<{ base?: [number, number]; head?: [number, number] }>({})
-  const base = p.base_size ?? loaded.base
-  const head = p.head_size ?? loaded.head
-  const canvas: [number, number] | null =
-    base && head ? [Math.max(base[0], head[0]), Math.max(base[1], head[1])] : null
+  // the line compares like with like; the area one of them doesn't cover shows as a checkerboard.
+  const canvas = base && head ? canvasOf(base, head) : undefined
   const resized = !!(base && head && (base[0] !== head[0] || base[1] !== head[1]))
   // Each image at its share of the canvas's width, pinned top-left; until the sizes are known, the base sets the height.
-  const place = (size: [number, number] | undefined): CSSProperties =>
+  const place = (size: Size | undefined): CSSProperties =>
     canvas && size
       ? { position: 'absolute', top: 0, left: 0, width: `${(size[0] / canvas[0]) * 100}%`, height: 'auto' }
       : { width: '100%' }
-  const note = (side: 'base' | 'head') => (e: SyntheticEvent<HTMLImageElement>) => {
-    const img = e.currentTarget
-    setLoaded((l) => (l[side] ? l : { ...l, [side]: [img.naturalWidth, img.naturalHeight] }))
-  }
+  const width = canvas ? shotWidth(canvas, scale, zoom) : undefined
   return (
-    <div className="frames frames-one">
-      <Frame label={fade ? `${old} fading to head` : `${old} | head`} tone="accent">
-        <span
-          className="shot slider-stage"
-          data-resized={resized || undefined}
-          style={canvas ? { aspectRatio: `${canvas[0]} / ${canvas[1]}` } : undefined}
-        >
-          <PresignedImg src={p.base_url!} alt={`${name}, base`} onExpired={onExpired} onLoad={note('base')} className="slider-img" style={place(base)} />
-          <span
-            className="slider-top"
-            style={fade ? { opacity: pos / 100 } : { clipPath: `inset(0 0 0 ${pos}%)` }}
-          >
-            <PresignedImg src={p.head_url!} alt="" onExpired={onExpired} onLoad={note('head')} className="slider-img" style={place(head)} />
+    <div className="frames frames-one" style={columns([width])}>
+      <figure className="frame">
+        <figcaption>
+          <span className="frame-label" data-tone="accent">
+            {fade ? `${old}, fading to this build` : `${old} | This build`}
           </span>
-          {!fade && <span className="slider-line" style={{ left: `${pos}%` }} aria-hidden />}
-          <Regions page={p} style={highlight} />
-        </span>
-        <div className="slider-controls">
-          <span className="muted mono">base</span>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={pos}
-            onChange={(e) => setPos(Number(e.target.value))}
-            aria-label={fade ? 'Head opacity' : 'Divider position'}
-          />
-          <span className="muted mono">head</span>
           <div className="seg seg-sm" role="radiogroup" aria-label="Slider style">
             <button type="button" role="radio" aria-checked={!fade} className="seg-btn" onClick={() => setFade(false)}>
               Swipe
@@ -957,8 +1053,47 @@ function Slider({ page: p, highlight, onExpired, name }: { page: PageRow; highli
               {base[0]}×{base[1]} → {head[0]}×{head[1]}
             </span>
           )}
+        </figcaption>
+        <div className="shot-scroll" data-zoom={zoom}>
+          <SliderStage
+            fade={fade}
+            label={fade ? `How much of this build shows over the ${old.toLowerCase()}` : `Divider between the ${old.toLowerCase()} and this build`}
+            className={resized ? 'slider-resized' : undefined}
+            style={{
+              ...(canvas ? { aspectRatio: `${canvas[0]} / ${canvas[1]}` } : {}),
+              ...(width ? { width: zoom === 'fit' ? `min(100%, ${width})` : width } : {}),
+            }}
+            base={
+              <PresignedImg src={p.base_url!} alt={`${name}, ${old.toLowerCase()}`} draggable={false} onExpired={onExpired} onLoad={onLoad('base')} className="slider-img" style={place(base)} />
+            }
+            head={
+              <PresignedImg src={p.head_url!} alt={`${name}, this build`} draggable={false} onExpired={onExpired} onLoad={onLoad('head')} className="slider-img" style={place(head)} />
+            }
+          >
+            {(pos) => (
+              <>
+                <Regions page={p} style={highlight} />
+                {/* Each side's pins show, and take presses, on its own side of the divider: a comment goes on the image
+                    where the press starts, and on the line counts as this build. In Fade, comments go on this build. */}
+                <SidePins
+                  page={p.position}
+                  side="base"
+                  size={base}
+                  canvas={canvas}
+                  clip={fade || !base || !canvas ? 'inset(0 100% 0 0)' : `inset(0 ${100 - Math.min(100, pos / (base[0] / canvas[0]))}% 0 0)`}
+                />
+                <SidePins
+                  page={p.position}
+                  side="head"
+                  size={head}
+                  canvas={canvas}
+                  clip={fade || !head || !canvas ? undefined : `inset(0 0 0 ${Math.min(100, pos / (head[0] / canvas[0]))}%)`}
+                />
+              </>
+            )}
+          </SliderStage>
         </div>
-      </Frame>
+      </figure>
     </div>
   )
 }

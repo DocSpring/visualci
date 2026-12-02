@@ -307,7 +307,18 @@ export function CommentButton({ page }: { page: number | null }) {
     >
       <ChatCircleIcon size={14} /> {open ? 'Cancel' : 'Comment'}
     </Button>
-      {open && <span className="hint hide-sm">Click for a point, drag for an area</span>}
+    </span>
+  )
+}
+
+/** What a press on the image does while a comment is being placed on this page, shown in its header. `extra` says
+ *  where it goes in views that show more than one image. */
+export function CommentHint({ page, extra }: { page: number | null; extra?: string }) {
+  const ctx = useCtx()
+  if (!ctx || ctx.draft === null || ctx.draft.page !== page) return null
+  return (
+    <span className="comment-hint" role="status">
+      Click for a point, drag for an area.{extra ? ` ${extra}` : ''}
     </span>
   )
 }
