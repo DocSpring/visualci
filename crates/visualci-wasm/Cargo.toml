@@ -1,0 +1,17 @@
+[package]
+name = "visualci-wasm"
+description = "VisualCI's PDF comparison for the browser: fingerprints, page alignment, image and text diffs as WebAssembly"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+visualci-core = { path = "../visualci-core" }

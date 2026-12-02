@@ -1,5 +1,5 @@
 import React from 'react'
-import { hydrateRoot } from 'react-dom/client'
+import { createRoot, hydrateRoot } from 'react-dom/client'
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import './styles.css'
@@ -21,3 +21,15 @@ hydrateRoot(
 // /screenshots/: tabs and a lightbox over the prerendered gallery.
 const gallery = document.getElementById('screenshot-gallery')
 if (gallery) void import('./tools/screenshots').then(({ enhanceScreenshots }) => enhanceScreenshots(gallery))
+
+// A page with a tool in it (/tools/compare-pdfs/): its code loads only there.
+const tool = document.getElementById('compare-pdfs')
+if (tool) {
+  void import('./tools/ComparePdfs').then(({ ComparePdfs }) => {
+    createRoot(tool).render(
+      <React.StrictMode>
+        <ComparePdfs />
+      </React.StrictMode>,
+    )
+  })
+}

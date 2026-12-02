@@ -4870,6 +4870,83 @@ html.vci-signed-in .site-auth-out {
 
 .shots-lightbox-list figure {
   margin: 0;
+
+/* ---------- Compare two PDFs (visualci.com/tools/compare-pdfs/) ---------- */
+.pdf-compare {
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-6) 0 var(--space-8);
+}
+
+.pdf-drops {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.pdf-drop {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  padding: var(--space-6) var(--space-4);
+  border: 1px dashed var(--color-rule-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-ink-2);
+  text-align: center;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.pdf-drop:hover,
+.pdf-drop[data-over] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.pdf-drop:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.pdf-drop[data-filled] {
+  border-style: solid;
+}
+
+.pdf-drop strong {
+  color: var(--color-ink);
+}
+
+.pdf-compare-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.pdf-results {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.pdf-page {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.pdf-page h3 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin: 0;
+}
+
+.pdf-unchanged ul {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
   display: grid;
   gap: var(--space-2);
 }
@@ -4883,4 +4960,9 @@ html.vci-signed-in .site-auth-out {
   height: auto;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius);
+
+@media (max-width: 640px) {
+  .pdf-drops {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

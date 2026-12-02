@@ -163,8 +163,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      # The production site: with the Plausible snippets (analytics.ts).
-      - run: pnpm install --frozen-lockfile && VISUALCI_ANALYTICS=1 pnpm build
+      # The Compare two PDFs page runs crates/visualci-wasm in the browser (scripts/wasm.mjs builds it).
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm
+      # The production site: with the Plausible snippets (analytics.ts) and, required, the WebAssembly.
+      - run: pnpm install --frozen-lockfile && VISUALCI_ANALYTICS=1 VISUALCI_REQUIRE_WASM=1 pnpm build
         working-directory: server/frontend
       # visualci.com's static site: assembled from the build and checked (every docs page has its Markdown copy, and
       # llms.txt links each one), then deployed by the site job.
@@ -172,6 +177,7 @@ jobs:
         working-directory: server/frontend
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          VISUALCI_REQUIRE_WASM: "1"
       - uses: actions/upload-artifact@v4
         with:
           name: dist-site

@@ -61,4 +61,8 @@ For each changed page, `get_snapshot` (and the web app) shows:
 - lines that moved to another page, the usual sign of a page-break bug;
 - inserted and removed pages, next to an empty slot on the other side.
 
+## Two PDFs, once
+
+To compare two PDFs without setting anything up, [Compare two PDFs](https://visualci.com/tools/compare-pdfs/) runs the same comparison in your browser, and the files are never uploaded.
+
 This skill is the page https://visualci.com/docs/pdfs.md. All of VisualCI's documentation: https://visualci.com/llms.txt

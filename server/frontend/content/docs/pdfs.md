@@ -55,3 +55,7 @@ For each changed page, `get_snapshot` (and the web app) shows:
 - the page's text diff: the renderer extracts each page's text;
 - lines that moved to another page, the usual sign of a page-break bug;
 - inserted and removed pages, next to an empty slot on the other side.
+
+## Two PDFs, once
+
+To compare two PDFs without setting anything up, [Compare two PDFs](/tools/compare-pdfs/) runs the same comparison in your browser, and the files are never uploaded.

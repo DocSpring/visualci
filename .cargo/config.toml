@@ -1,0 +1,4 @@
+# crates/visualci-wasm (the site's Compare two PDFs page): lopdf links rand, which needs getrandom, and the browser
+# build has no randomness without JavaScript glue. Fingerprints and diffs never use it, so it's left unsupported.
+[target.wasm32-unknown-unknown]
+rustflags = ['--cfg', 'getrandom_backend="unsupported"']

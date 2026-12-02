@@ -32,3 +32,6 @@ dist/
 
 # Component snapshots: the baselines live on VisualCI (vitest.config.ts).
 __snapshots__/
+
+# Built from crates/visualci-wasm by scripts/wasm.mjs.
+public/visualci-pdf.wasm

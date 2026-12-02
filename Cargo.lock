@@ -5240,6 +5240,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "visualci-wasm"
+version = "0.2.7"
+dependencies = [
+ "image",
+ "serde",
+ "serde_json",
+ "visualci-core",
+]
+
+[[package]]
 name = "visualci_server"
 version = "0.2.8"
 dependencies = [

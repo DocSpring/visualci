@@ -88,6 +88,11 @@ for (const page of ['docs/index.html', ...pages]) {
 if (!files.has('screenshots/index.html') || !files.has('screenshots.md')) problems.push('/screenshots/ or its Markdown copy is missing')
 if (!llms.includes('https://visualci.com/screenshots.md')) problems.push("llms.txt doesn't link screenshots.md")
 
+// The Compare two PDFs tool: its page and the WebAssembly it runs (scripts/wasm.mjs). Only the production build
+// (VISUALCI_REQUIRE_WASM=1) must have the module; elsewhere it's built when Rust's wasm target is installed.
+if (!files.has('tools/compare-pdfs/index.html')) problems.push('/tools/compare-pdfs/ is missing')
+if (process.env.VISUALCI_REQUIRE_WASM === '1' && !files.has('visualci-pdf.wasm')) problems.push('visualci-pdf.wasm is missing')
+
 // The comparisons (content/pages/compare): each page has its Markdown copy, linked from llms.txt.
 const comparePages = [...files].filter((f) => f.startsWith('compare/') && f.endsWith('/index.html'))
 if (!files.has('compare/index.html') || !files.has('compare/index.md')) problems.push('/compare/ or its Markdown copy is missing')
