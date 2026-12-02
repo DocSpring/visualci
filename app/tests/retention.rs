@@ -1,0 +1,191 @@
+//! Retention and expiry: what retention keeps (the builds a kept build reads groups from, referenced texts, recent
+//! texts) and deletes, and the scheduled `builds:expire` and `retention:prune` commands.
+
+use app::domain::retention;
+use app::models::{Blob, Build, Snapshot};
+use app::testing::fixtures;
+use laravel::db;
+use laravel::testing::prelude::*;
+use serde_json::json;
+
+fn png(rgb: [u8; 3]) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(8, 6, image::Rgb(rgb));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+async fn project_token() -> laravel::Result<String> {
+    let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
+    let project = fixtures::project(&org, "web").await?;
+    let token = format!("vci_{}", laravel::str::uuid7().simple());
+    let (hash, project_id) = (app::models::token_hash(&token), project.id);
+    db::query!(
+        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
+    )
+    .insert()
+    .await?;
+    Ok(token)
+}
+
+/// A finished build of one image, on its own branch.
+async fn build(app: &Application, token: &str, branch: &str, rgb: [u8; 3]) -> Build {
+    Box::pin(build_inner(app, token, branch, rgb)).await
+}
+
+async fn build_inner(app: &Application, token: &str, branch: &str, rgb: [u8; 3]) -> Build {
+    let auth = format!("Bearer {token}");
+    let created = app
+        .post("/api/v1/builds")
+        .header("authorization", &auth)
+        .json(json!({ "commit": &visualci_core::sha256_hex(branch.as_bytes())[..40], "branch": branch, "parent_commits": [] }))
+        .await;
+    created.assert_ok();
+    let id = created.json()["id"].as_str().unwrap().to_string();
+    let bytes = png(rgb);
+    let sha = visualci_core::sha256_hex(&bytes);
+    let registered = app
+        .post(format!("/api/v1/builds/{id}/snapshots"))
+        .header("authorization", &auth)
+        .json(json!({ "snapshots": [{
+            "name": "web/home", "kind": "image", "sha256": sha, "size": bytes.len(), "content_type": "image/png",
+            "fingerprint": visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap(),
+        }]}))
+        .await;
+    registered.assert_ok();
+    if let Some(url) = registered.json()["snapshots"][0]["upload_url"].as_str() {
+        reqwest::Client::new().put(url).header("content-type", "image/png").body(bytes).send().await.unwrap();
+    }
+    let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await;
+    assert_eq!(done.json()["state"], "completed", "{}", done.text());
+    let pid: laravel::str::Uuid = id.parse().unwrap();
+    Build::query().filter(Build::pid.eq(pid)).first().await.unwrap().unwrap()
+}
+
+/// Make a build and its blobs older than the retention window, and nothing anyone needs: off the default branch, no
+/// base, no baselines.
+async fn age(build: &Build) -> laravel::Result<()> {
+    let (id, project_id) = (build.id, build.project_id);
+    db::query!(
+        "UPDATE builds SET created_at = now() - interval '200 days', completed_at = now() - interval '200 days', \
+           base_build_id = NULL WHERE id = {id}"
+    )
+    .update()
+    .await?;
+    db::query!(
+        "UPDATE blobs SET created_at = now() - interval '200 days' \
+         WHERE sha256 IN (SELECT source_blob FROM snapshots WHERE build_id = {id})"
+    )
+    .update()
+    .await?;
+    db::query!("DELETE FROM baselines WHERE project_id = {project_id}").delete().await?;
+    Ok(())
+}
+
+async fn blob_of(build: &Build) -> Option<Blob> {
+    let snapshot = Snapshot::query().filter(Snapshot::build_id.eq(build.id)).first().await.unwrap().unwrap();
+    let sha = snapshot.source_blob?;
+    Blob::query().filter(Blob::sha256.eq(sha)).first().await.unwrap()
+}
+
+#[laravel::test]
+async fn retention_keeps_the_builds_a_kept_build_reads_groups_from(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let holder = build(&app, &token, "old-holder", [255, 0, 0]).await;
+    let forgotten = build(&app, &token, "old-forgotten", [0, 0, 255]).await;
+    let reader = build(&app, &token, "recent", [0, 255, 0]).await;
+    age(&holder).await?;
+    age(&forgotten).await?;
+    // The recent build reads a group from the old one: the old build's rows are its unchanged snapshots.
+    let (reader_id, holder_id) = (reader.id, holder.id);
+    let key: String =
+        db::query!("SELECT group_key FROM snapshots WHERE build_id = {holder_id}").scalar().await?.unwrap();
+    db::query!(
+        "INSERT INTO build_groups (build_id, key, hash, snapshot_count, source_build_id) \
+         VALUES ({reader_id}, {key}, 'h', 1, {holder_id})"
+    )
+    .insert()
+    .await?;
+    let read = |id: i64| async move {
+        db::query!("SELECT COUNT(*) FROM effective_snapshots WHERE build_id = {id} AND sourced").scalar::<i64>().await
+    };
+    assert_eq!(read(reader_id).await?, Some(1), "the reader reads the holder's row");
+
+    let counted = retention::prune(None, retention::RETENTION_DAYS, true).await?;
+    assert!(blob_of(&forgotten).await.is_some(), "a dry run deletes nothing");
+    assert!(counted.blobs >= 1, "{counted}");
+
+    retention::prune(None, retention::RETENTION_DAYS, false).await?;
+    assert!(blob_of(&holder).await.is_some(), "the source build's image stays");
+    assert!(blob_of(&reader).await.is_some(), "the recent build's image stays");
+    assert!(blob_of(&forgotten).await.is_none(), "an old build nothing reads loses its image");
+    // The holder's rows stay, so the reader still reads its group, and no group resolves to no rows.
+    assert_eq!(read(reader_id).await?, Some(1), "the reader still reads the holder's row");
+    assert!(retention::empty_groups().await?.is_empty());
+    Ok(())
+}
+
+#[laravel::test]
+async fn retention_deletes_only_unreferenced_texts_older_than_a_day(_app: Application) -> laravel::Result<()> {
+    let texts = ["referenced by a render", "old and unreferenced", "new and unreferenced"]
+        .map(|t| (visualci_core::sha256_hex(t.as_bytes()), t));
+    for (i, (sha, body)) in texts.iter().enumerate() {
+        let body: &str = body;
+        let hours = if i == 2 { 1 } else { 48 };
+        db::query!(
+            "INSERT INTO texts (sha256, body, created_at) VALUES ({sha}, {body}, now() - make_interval(hours => {hours}))"
+        )
+        .insert()
+        .await?;
+    }
+    // A render from today names the first text on its page.
+    let pages = json!([{ "image": "", "fingerprint": "f", "width": 1, "height": 1, "text_sha": texts[0].0 }]);
+    let source = "a".repeat(64);
+    db::query!("INSERT INTO blobs (sha256, size, content_type) VALUES ({source}, 1, 'application/pdf')")
+        .insert()
+        .await?;
+    db::query!(
+        "INSERT INTO renders (source_fingerprint, renderer, source_blob, state, pages) \
+         VALUES ('fp', 'pdfbox/140dpi/1', {source}, 'done', {pages})"
+    )
+    .insert()
+    .await?;
+
+    let report = retention::prune(None, retention::RETENTION_DAYS, false).await?;
+    let left: Vec<String> = db::query!("SELECT body FROM texts ORDER BY body")
+        .select()
+        .await?
+        .iter()
+        .filter_map(|r| r.try_get::<String>("body").ok())
+        .collect();
+    assert_eq!(left, ["new and unreferenced", "referenced by a render"]);
+    assert_eq!(report.texts, 1, "{report}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_nightly_check_finds_groups_that_resolve_to_no_rows(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let holder = build(&app, &token, "holder", [1, 2, 3]).await;
+    let reader = build(&app, &token, "reader", [4, 5, 6]).await;
+    app.command("groups:check").await.assert_successful();
+
+    // A group the reader reads from the holder under a key the holder has no rows for.
+    let (reader_id, holder_id) = (reader.id, holder.id);
+    db::query!(
+        "INSERT INTO build_groups (build_id, key, hash, snapshot_count, source_build_id) \
+         VALUES ({reader_id}, 'gone/', 'h', 1, {holder_id})"
+    )
+    .insert()
+    .await?;
+    assert_eq!(retention::empty_groups().await?, vec![(reader_id, "gone/".to_string())]);
+    app.command("groups:check").await.assert_failed().assert_error_output_contains("1 groups resolve to no rows");
+
+    // Retention's command: a dry run counts, and fewer than 30 days is refused.
+    app.command("retention:prune --dry-run").await.assert_successful().assert_output_contains("would delete");
+    app.command("retention:prune --days 7").await.assert_failed();
+    Ok(())
+}
