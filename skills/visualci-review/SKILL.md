@@ -176,7 +176,8 @@ unreviewed changes can pile up on main without anyone noticing. Three things kee
 
 - The commit's VisualCI check stays pending until the build is reviewed, as on a pull request.
 - `whoami` lists the newest builds waiting for a review, and `list_builds` with `waiting_for_review: true` lists a
-  project's. Add a line to your agents' instructions: after a push, review its VisualCI build.
+  project's. A pull request closed without merging, or a deleted branch, takes its builds off those lists: they
+  become `closed` (reopening the pull request puts its newest build back). Add a line to your agents' instructions: after a push, review its VisualCI build.
 - To hold the push's CI run until the review, set `ci_mode: wait` in [visualci.yml](https://visualci.com/docs/reference/config.md) and
   finish with `visualci build finalize --wait`: CI waits (up to `--timeout`) while the agent reviews, then passes or
   fails on the result. `strict` fails the run on any unreviewed change instead.

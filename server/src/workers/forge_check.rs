@@ -47,6 +47,8 @@ pub fn check_state(
         ("completed", _, "superseded") => {
             done("neutral", superseded_by.map_or_else(|| "Superseded".to_string(), |n| format!("Superseded by #{n}")))
         }
+        // Its pull request was closed without merging, or its branch deleted.
+        ("completed", _, "closed") => done("neutral", "Closed without review".to_string()),
         ("completed", _, _) if build.mode == "local" => done("neutral", format!("{changes} changes (local run)")),
         ("completed", _, _) if build.settings(project).ci_mode() == "strict" => {
             done("failure", format!("{changes} changes to review"))

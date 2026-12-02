@@ -1018,6 +1018,59 @@ impl Model {
     }
 }
 
+/// The warning on a build that stopped waiting for review because its pull request was closed without merging.
+pub const CLOSED_PULL_REQUEST: &str = "Closed without review: the pull request was closed without merging.";
+/// The same, for a build whose branch was deleted.
+pub const CLOSED_BRANCH_DELETED: &str = "Closed without review: the branch was deleted.";
+
+impl Model {
+    /// A pull request closed without merging (`why` "pull_request") or its branch deleted ("branch_deleted"): the
+    /// branch's builds waiting for review in this project stop waiting. They become `closed`, leave the waiting lists
+    /// and say why; their snapshots stay. Returns their ids, so their checks can say so.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn close_waiting(
+        db: &impl ConnectionTrait,
+        project_id: i64,
+        branch: &str,
+        why: &str,
+    ) -> ModelResult<Vec<i64>> {
+        let note = if why == "branch_deleted" { CLOSED_BRANCH_DELETED } else { CLOSED_PULL_REQUEST };
+        let rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE builds SET review_state = 'closed', warnings = warnings || jsonb_build_array($3::TEXT), \
+                   updated_at = now() \
+                 WHERE project_id = $1 AND branch = $2 AND review_state = 'pending' RETURNING id",
+                [project_id.into(), branch.into(), note.into()],
+            ))
+            .await?;
+        Ok(rows.iter().filter_map(|r| r.try_get::<i64>("", "id").ok()).collect())
+    }
+
+    /// A closed pull request reopened: its branch's newest closed build waits for review again (older ones stay closed:
+    /// the newest covers them). Returns its id.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn reopen_latest(db: &impl ConnectionTrait, project_id: i64, branch: &str) -> ModelResult<Option<i64>> {
+        let row = db
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE builds SET review_state = 'pending', updated_at = now(), \
+                   warnings = COALESCE((SELECT jsonb_agg(w) FROM jsonb_array_elements(warnings) w \
+                     WHERE w #>> '{}' NOT IN ($3, $4)), '[]'::jsonb) \
+                 WHERE id = (SELECT id FROM builds WHERE project_id = $1 AND branch = $2 AND review_state = 'closed' \
+                   ORDER BY id DESC LIMIT 1) \
+                 RETURNING id",
+                [project_id.into(), branch.into(), CLOSED_PULL_REQUEST.into(), CLOSED_BRANCH_DELETED.into()],
+            ))
+            .await?;
+        Ok(row.and_then(|r| r.try_get::<i64>("", "id").ok()))
+    }
+}
+
 fn stats_of(snapshots: &[snapshots::Model]) -> Stats {
     let mut stats = Stats::default();
     for s in snapshots {

@@ -268,6 +268,11 @@ pub struct SignIn {
 pub enum ForgeEvent {
     /// A pull request merged: its approvals become the base branch's at the merge commit.
     Merged { repository: Repository, head: String, base: String, merge_commit: String },
+    /// A pull request closed without merging (`why` "pull_request"), or a branch deleted ("branch_deleted"): the
+    /// branch's builds waiting for review stop waiting (`closed`).
+    Closed { repository: Repository, branch: String, why: &'static str },
+    /// A closed pull request reopened: its branch's newest closed build waits for review again.
+    Reopened { repository: Repository, branch: String },
     /// The forge app was installed on these repositories (`installation` set) or removed from them (`None`).
     Installation { installation: Option<String>, previous: Option<String>, repositories: Vec<Repository> },
     /// These people's access may have changed (forge user IDs).
@@ -450,6 +455,24 @@ impl Forge {
         match self {
             Self::Github(s) => github::visibility(s, &repository.path, installation).await,
             Self::Gitlab(s) => gitlab::visibility(s, &repository.path, gitlab::token(s, installation)?).await,
+        }
+    }
+
+    /// Whether a branch still exists (`None` when the repository can't be seen).
+    ///
+    /// # Errors
+    /// When the forge can't be reached or refuses the app's credentials.
+    pub async fn branch_exists(
+        &self,
+        repository: &Repository,
+        installation: &str,
+        branch: &str,
+    ) -> Result<Option<bool>> {
+        match self {
+            Self::Github(s) => github::branch_exists(s, &repository.path, installation, branch).await,
+            Self::Gitlab(s) => {
+                gitlab::branch_exists(s, &repository.path, gitlab::token(s, installation)?, branch).await
+            }
         }
     }
 

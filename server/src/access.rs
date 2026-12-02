@@ -761,6 +761,22 @@ pub async fn handle_event(ctx: &AppContext, forge: &Forge, event: ForgeEvent) ->
             tracing::info!(repo = repository.path, head, base, merge_commit, recorded, "pull request merged");
             serde_json::json!({ "recorded": recorded })
         }
+        ForgeEvent::Closed { repository, branch, why } => {
+            let mut closed = 0;
+            for project in linked(db, &repository).await? {
+                closed += crate::workers::close_branch(ctx, project.id, &branch, why).await?;
+            }
+            tracing::info!(repo = repository.path, branch, why, closed, "branch closed");
+            serde_json::json!({ "closed": closed })
+        }
+        ForgeEvent::Reopened { repository, branch } => {
+            let mut reopened = 0;
+            for project in linked(db, &repository).await? {
+                reopened += crate::workers::reopen_branch(ctx, project.id, &branch).await?;
+            }
+            tracing::info!(repo = repository.path, branch, reopened, "pull request reopened");
+            serde_json::json!({ "reopened": reopened })
+        }
         ForgeEvent::Installation { installation, previous, repositories } => {
             let mut changed = 0;
             let mut affected = HashSet::new();

@@ -43,6 +43,7 @@ mod m20261202_000036_tokens_can_approve;
 mod m20261202_000037_review_source;
 mod m20261202_000038_matches_approved;
 mod m20261202_000039_repository_id;
+mod m20261202_000040_closed_builds;
 
 pub struct Migrator;
 
@@ -92,6 +93,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261202_000037_review_source::Migration),
             Box::new(m20261202_000038_matches_approved::Migration),
             Box::new(m20261202_000039_repository_id::Migration),
+            Box::new(m20261202_000040_closed_builds::Migration),
             // inject-above (do not remove this comment)
         ]
     }

@@ -77,6 +77,7 @@ fn status_line(s: &Suite) -> String {
         (_, "approved" | "auto_approved") if s.stats.changes() > 0 => "approved".to_string(),
         (_, "rejected") => "rejected".to_string(),
         (_, "superseded") => "superseded by a newer build".to_string(),
+        (_, "closed") => "closed without review".to_string(),
         _ if s.stats.changes() == 0 => "no changes".to_string(),
         _ => s.review_state.replace('_', " "),
     }

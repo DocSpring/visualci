@@ -40,6 +40,8 @@ export function ReviewPill({ review }: { review: ReviewState | SnapshotReview })
       return <Pill title="Nothing needed a person: the build was approved automatically">auto-approved</Pill>
     case 'superseded':
       return <Pill title="A later build's review covered these changes">superseded</Pill>
+    case 'closed':
+      return <Pill title="Its pull request was closed without merging, or its branch was deleted">closed</Pill>
     default:
       return null
   }

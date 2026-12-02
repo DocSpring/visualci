@@ -85,6 +85,13 @@ async fn gitlab_project(
                 crate::models::baselines::record_merge(&ctx.db, project.id, &head, &base, &merge_commit).await?;
             serde_json::json!({ "recorded": recorded })
         }
+        // This project only, like merges: the hook belongs to it.
+        crate::forge::ForgeEvent::Closed { branch, why, .. } => {
+            serde_json::json!({ "closed": crate::workers::close_branch(&ctx, project.id, &branch, why).await? })
+        }
+        crate::forge::ForgeEvent::Reopened { branch, .. } => {
+            serde_json::json!({ "reopened": crate::workers::reopen_branch(&ctx, project.id, &branch).await? })
+        }
         other => access::handle_event(&ctx, &forge, other).await?,
     };
     tracing::info!(forge = "gitlab", kind, repo = repository.path, project = %project.pid, outcome = %outcome, "webhook");

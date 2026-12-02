@@ -8,7 +8,7 @@ use serial_test::serial;
 use sha2::Sha256;
 use visualci_server::{
     app::App,
-    models::{_entities::users, organizations, projects},
+    models::{_entities::users, builds, organizations, projects},
 };
 
 async fn send(request: &axum_test::TestServer, event: &str, body: serde_json::Value) -> axum_test::TestResponse {
@@ -140,7 +140,106 @@ async fn a_merged_pull_request_is_recorded_and_a_closed_one_ignored() {
         assert_eq!(merged.status_code(), 200);
         assert_eq!(merged.json::<serde_json::Value>()["recorded"], 0, "nothing approved on the branch yet");
         let closed = send(&request, "pull_request", pr(false)).await;
-        assert_eq!(closed.json::<serde_json::Value>()["ignored"], true);
+        assert_eq!(closed.json::<serde_json::Value>()["closed"], 0, "no builds waiting on the branch");
+    })
+    .await;
+}
+
+/// A build of `branch` waiting for review.
+async fn waiting_build(ctx: &loco_rs::prelude::AppContext, project: &projects::Model, branch: &str) -> i64 {
+    use sea_orm::{ConnectionTrait, DbBackend, Statement};
+    let params: builds::CreateParams =
+        serde_json::from_value(serde_json::json!({ "commit": "abc123", "branch": branch })).unwrap();
+    let build = builds::Model::create(&ctx.db, project, &params).await.unwrap();
+    ctx.db
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE builds SET state = 'completed', conclusion = 'changes', review_state = 'pending' WHERE id = $1",
+            [build.id.into()],
+        ))
+        .await
+        .unwrap();
+    build.id
+}
+
+async fn review_state(ctx: &loco_rs::prelude::AppContext, id: i64) -> (String, Vec<String>) {
+    let b = builds::Model::find_by_id(&ctx.db, id).await.unwrap();
+    (b.review_state, serde_json::from_value(b.warnings).unwrap())
+}
+
+#[tokio::test]
+#[serial]
+async fn a_closed_pull_request_or_deleted_branch_stops_its_builds_waiting() {
+    request::<App, _, _>(|request, ctx| async move {
+        use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, Set};
+        // Linked to the repository, without an installation: the builds' checks have nowhere to go here (they'd ask
+        // GitHub).
+        let p = linked_project(&ctx).await;
+        let mut a = p.into_active_model();
+        a.forge_installation = Set(None);
+        let p = a.update(&ctx.db).await.unwrap();
+        let pr = |action: &str| {
+            serde_json::json!({
+                "action": action,
+                "repository": { "full_name": full_name(&p) },
+                "pull_request": { "merged": false, "head": { "ref": "feature" }, "base": { "ref": "main" } },
+            })
+        };
+        let older = waiting_build(&ctx, &p, "feature").await;
+        let newer = waiting_build(&ctx, &p, "feature").await;
+        let other = waiting_build(&ctx, &p, "other").await;
+
+        // Closed without merging: the branch's waiting builds stop waiting, and say why; another branch's don't.
+        let r = send(&request, "pull_request", pr("closed")).await;
+        assert_eq!(r.status_code(), 200, "{}", r.text());
+        assert_eq!(r.json::<serde_json::Value>()["closed"], 2);
+        for id in [older, newer] {
+            let (state, warnings) = review_state(&ctx, id).await;
+            assert_eq!(state, "closed");
+            assert_eq!(warnings, [builds::CLOSED_PULL_REQUEST]);
+        }
+        assert_eq!(review_state(&ctx, other).await.0, "pending");
+        let waiting = builds::Entity::find()
+            .filter(builds::builds::Column::ProjectId.eq(p.id))
+            .filter(builds::builds::Column::ReviewState.eq("pending"))
+            .count(&ctx.db)
+            .await
+            .unwrap();
+        assert_eq!(waiting, 1, "only the other branch's build still waits");
+
+        // Reopened: the newest waits again, without the note; the older stays closed (the newest covers it).
+        let r = send(&request, "pull_request", pr("reopened")).await;
+        assert_eq!(r.json::<serde_json::Value>()["reopened"], 1);
+        assert_eq!(review_state(&ctx, newer).await, ("pending".to_string(), vec![]));
+        assert_eq!(review_state(&ctx, older).await.0, "closed");
+
+        // The branch deleted (GitHub sends `delete`, and a `push` with deleted: true).
+        let repo = serde_json::json!({ "full_name": full_name(&p) });
+        let r =
+            send(&request, "delete", serde_json::json!({ "ref": "feature", "ref_type": "branch", "repository": repo }))
+                .await;
+        assert_eq!(r.json::<serde_json::Value>()["closed"], 1);
+        assert_eq!(
+            review_state(&ctx, newer).await,
+            ("closed".to_string(), vec![builds::CLOSED_BRANCH_DELETED.to_string()])
+        );
+        let r = send(
+            &request,
+            "push",
+            serde_json::json!({ "ref": "refs/heads/other", "deleted": true, "repository": repo }),
+        )
+        .await;
+        assert_eq!(r.json::<serde_json::Value>()["closed"], 1);
+        assert_eq!(review_state(&ctx, other).await.0, "closed");
+
+        // Its check: neutral, closed without review.
+        let project = projects::Model::find_by_id(&ctx.db, p.id).await.unwrap();
+        let build = builds::Model::find_by_id(&ctx.db, other).await.unwrap();
+        let (status, conclusion, title) = visualci_server::workers::forge_check::check_state(&build, &project, None);
+        assert_eq!(
+            (status.as_str(), conclusion.as_deref(), title.as_str()),
+            ("completed", Some("neutral"), "Closed without review")
+        );
     })
     .await;
 }
@@ -185,6 +284,36 @@ async fn a_repository_made_private_makes_its_projects_private() {
             after.notice.as_deref(),
             Some("The repository for web is private now, so its builds are no longer public.")
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn the_daily_branch_check_skips_projects_it_cannot_ask() {
+    request::<App, _, _>(|_request, ctx| async move {
+        use sea_orm::{ActiveModelTrait, ConnectionTrait, DbBackend, IntoActiveModel, Set, Statement};
+        // No installation: the forge can't be asked, so the branch is neither closed nor marked checked.
+        let p = linked_project(&ctx).await;
+        let mut a = p.into_active_model();
+        a.forge_installation = Set(None);
+        let p = a.update(&ctx.db).await.unwrap();
+        let id = waiting_build(&ctx, &p, "gone").await;
+        assert_eq!(visualci_server::workers::close_deleted_branches(&ctx, 10).await.unwrap(), 0);
+        assert_eq!(review_state(&ctx, id).await.0, "pending");
+        let checked = ctx
+            .db
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT count(*) AS n FROM branch_checks WHERE project_id = $1",
+                [p.id.into()],
+            ))
+            .await
+            .unwrap()
+            .unwrap()
+            .try_get::<i64>("", "n")
+            .unwrap();
+        assert_eq!(checked, 0, "asked again on the next run");
     })
     .await;
 }
