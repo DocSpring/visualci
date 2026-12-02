@@ -8,8 +8,8 @@
 //!
 //! Nothing changes unless GitHub answered for every repository. When its rate limit runs low the run stops and the
 //! next one picks up; that isn't a failure. `VISUALCI_FORGE_SYNC_HEARTBEAT` fails when GitHub or the database can't
-//! answer, and when the App isn't configured. Self-managed GitLab (sc-8634), the daily open-source recheck and closing
-//! deleted branches' builds follow in their own PRs.
+//! answer, and when the App isn't configured. Each linked repository's visibility and licence are checked once a day per project
+//! (`open_source::recheck_due`). Self-managed GitLab (sc-8634) and closing deleted branches' builds follow.
 
 use laravel::db;
 use laravel::queue::{Queueable, job};
@@ -25,6 +25,8 @@ pub struct Synced {
     pub people: usize,
     pub changed: usize,
     pub unlinked: usize,
+    /// Projects made private, or no longer open source, by the daily recheck.
+    pub open_source: usize,
     /// GitHub's rate limit ran low: nothing changed, the next run tries again.
     pub deferred: bool,
 }
@@ -52,7 +54,13 @@ pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
         .collect::<Result<_, _>>()?;
     let changed = webhooks::apply_reach(&reach, &people).await?;
     let unlinked = recheck_links(&reach, &unseen).await?;
-    Ok(Synced { people: people.len(), changed, unlinked, deferred: false })
+    // Each linked repository's visibility and licence, once a day per project, in an hour of its own
+    let open_source = match super::open_source::recheck_due(app).await {
+        Ok(n) => n,
+        Err(e) if github_app::rate_limited(&e) => 0,
+        Err(e) => return Err(e),
+    };
+    Ok(Synced { people: people.len(), changed, unlinked, open_source, deferred: false })
 }
 
 /// Give links without GitHub's repository ID their ID. Returns the projects whose repository the App can't see.
@@ -138,6 +146,7 @@ impl SyncForges {
                     people = s.people,
                     changed = s.changed,
                     unlinked = s.unlinked,
+                    open_source = s.open_source,
                     deferred = s.deferred,
                     "forge sync"
                 );

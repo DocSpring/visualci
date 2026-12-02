@@ -160,6 +160,15 @@ pub async fn repository_path(token: &str, id: &str) -> laravel::Result<Option<St
     Ok(get(token, &format!("/repositories/{id}")).await?.and_then(|v| v["full_name"].as_str().map(str::to_string)))
 }
 
+/// A repository as GitHub describes it (`GET /repos/{path}`: visibility, licence, ID); `None` when the installation
+/// can't see it.
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub async fn repository(token: &str, repo: &str) -> laravel::Result<Option<Value>> {
+    get(token, &format!("/repos/{repo}")).await
+}
+
 /// A repository's permanent ID, by its path (`None` when the installation can't see it).
 ///
 /// # Errors

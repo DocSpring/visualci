@@ -36,7 +36,10 @@ async fn access_github_no_longer_grants_goes_within_the_hour(_app: Application) 
         orgs.push(org);
     }
     let app = GithubApp { app_id: Some("1".into()), private_key_base64: None, webhook_secret: None };
-    assert_eq!(sync_github(&app).await?, Synced { people: 1, changed: 1, unlinked: 0, deferred: false });
+    assert_eq!(
+        sync_github(&app).await?,
+        Synced { people: 1, changed: 1, unlinked: 0, open_source: 0, deferred: false }
+    );
     let left: Vec<i64> = db::query!("SELECT organization_id FROM memberships WHERE user_id = {ada_id}")
         .select()
         .await?
@@ -104,5 +107,48 @@ async fn a_link_whose_linker_lost_maintain_is_removed(_app: Application) -> lara
             .scalar()
             .await?;
     assert_eq!(role.as_deref(), Some("member"));
+    Ok(())
+}
+
+/// GitHub says a public project's repository went private: the project is made private at once, with a notice on it
+/// and an email to its admins.
+#[laravel::test]
+async fn a_repository_gone_private_makes_its_project_private(_app: Application) -> laravel::Result<()> {
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada_id = ada.id;
+    let org: i64 = db::query!(
+        "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
+         VALUES (gen_random_uuid(), 'acme', 'Acme', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    db::query!(
+        "INSERT INTO memberships (organization_id, user_id, role, source, created_at, updated_at) \
+         VALUES ({org}, {ada_id}, 'admin', 'created', now(), now())"
+    )
+    .insert()
+    .await?;
+    let project: i64 = db::query!(
+        "INSERT INTO projects (pid, organization_id, slug, name, forge, repository_url, repository_id, \
+           forge_installation, public, repository_public, open_source, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {org}, 'web', 'Web', 'github', 'https://github.com/acme/web', '42', '7', \
+           true, true, true, now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    app::forge::events::RepositoryVisibilityChanged { project_id: project, private: true }.dispatch().await?;
+    let row = db::query!("SELECT public, open_source, notice FROM projects WHERE id = {project}")
+        .select_one()
+        .await?
+        .unwrap();
+    assert!(!row.try_get::<bool>("public")? && !row.try_get::<bool>("open_source")?);
+    assert!(row.try_get::<Option<String>>("notice")?.unwrap_or_default().contains("private now"));
+    let emails: Option<i64> =
+        db::query!("SELECT count(*) FROM emails WHERE kind = 'made_private' AND recipient = 'ada@example.com'")
+            .scalar()
+            .await?;
+    assert_eq!(emails, Some(1));
     Ok(())
 }
