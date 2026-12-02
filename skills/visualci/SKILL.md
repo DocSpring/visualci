@@ -81,6 +81,7 @@ Load the one for the user's CI provider and test tools:
 - `visualci-insta`: Send insta snapshot files to VisualCI, so a changed snapshot waits for review instead of failing cargo test.
 - `visualci-jenkins`: Send VisualCI builds from a Jenkins pipeline. The CLI reads the commit, branch and pull request from the Git plugin and multibranch pipelines.
 - `visualci-jest`: Send Jest snapshot files to VisualCI, so a changed snapshot waits for review instead of failing the build.
+- `visualci-laravel-rust`: Screenshot and snapshot tests for Laravel Rust apps with snapshot-testing-laravel, reviewed on VisualCI instead of committed as files.
 - `visualci-local-runs`: Run your tests on a laptop against VisualCI's baselines, fail each test once with every snapshot it changed, and approve local changes so CI matches them.
 - `visualci-mobile`: Send iOS, Android, React Native and Flutter screenshots to VisualCI, from XCUITest, swift-snapshot-testing, Espresso, Paparazzi, Maestro, Detox and Flutter golden tests.
 - `visualci-pdfs`: How VisualCI renders, fingerprints and compares PDFs, page by page, in one pinned environment.

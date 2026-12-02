@@ -15,7 +15,7 @@ A change doesn't fail the build. The pull request's GitHub check waits while you
 
 ## What you can send
 
-- **Snapshot tests** that your test framework already writes: [Jest](/docs/snapshots/jest/), [Vitest](/docs/snapshots/vitest/), [insta](/docs/snapshots/insta/), [syrupy](/docs/snapshots/syrupy/) and [rspec-snapshot](/docs/snapshots/rspec-snapshot/).
+- **Snapshot tests** that your test framework already writes: [Jest](/docs/snapshots/jest/), [Vitest](/docs/snapshots/vitest/), [insta](/docs/snapshots/insta/), [syrupy](/docs/snapshots/syrupy/), [rspec-snapshot](/docs/snapshots/rspec-snapshot/) and [Laravel Rust](/docs/snapshots/laravel-rust/) (screenshots too).
 - **[Screenshots](/docs/screenshots/)** from browsers and mobile apps.
 - **[PDFs](/docs/pdfs/)**, rendered page by page on VisualCI's servers.
 
