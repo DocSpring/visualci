@@ -148,3 +148,21 @@ async fn a_delivery_without_the_projects_secret_or_for_another_repository_is_ref
     assert!(web.forge_webhook_at.is_none());
     Ok(())
 }
+
+#[laravel::test(app = with_key)]
+async fn admins_see_the_webhooks_url_and_secret(app: Application) -> laravel::Result<()> {
+    let web = linked_web().await?;
+    let ada = User::first_where(User::email.eq("ada@example.com")).await?.unwrap();
+    let shown = app
+        .get("/api/ui/orgs/acme/projects/web/gitlab-webhook")
+        .acting_as(&ada)
+        .header("sec-fetch-site", "same-origin")
+        .await;
+    shown.assert_ok();
+    assert_eq!(shown.json()["gitlab_webhook"]["url"], format!("https://api.visualci.test/webhooks/gitlab/{}", web.pid));
+    assert_eq!(shown.json()["gitlab_webhook"]["secret"].as_str(), app::secrets::webhook_secret(&web.pid).as_deref());
+    let listed =
+        app.get("/api/ui/orgs/acme/gitlab-instances").acting_as(&ada).header("sec-fetch-site", "same-origin").await;
+    listed.assert_ok().assert_json_path("gitlab_instances.0.base_url", "https://gitlab.example.com");
+    Ok(())
+}

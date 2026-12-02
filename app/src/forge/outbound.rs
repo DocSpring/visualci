@@ -28,7 +28,9 @@ pub struct Outbound {
     pub private_addresses: Option<String>,
 }
 
-fn private_allowed() -> bool {
+/// Whether requests may reach private addresses (`VISUALCI_FORGE_PRIVATE_ADDRESSES=1`, development only).
+#[must_use]
+pub fn private_allowed() -> bool {
     laravel::config().get::<Outbound>().is_some_and(|o| o.private_addresses.as_deref() == Some("1"))
 }
 
@@ -57,6 +59,16 @@ pub fn is_public(ip: IpAddr) -> bool {
                 return is_public(IpAddr::V4(v4));
             }
             let s = v6.segments();
+            // IPv4-compatible (::a.b.c.d) and 6to4 (2002::/16) addresses carry an IPv4 address to check
+            if s[..6] == [0; 6] && !v6.is_loopback() && !v6.is_unspecified() {
+                let o = v6.octets();
+                return is_public(IpAddr::V4(std::net::Ipv4Addr::new(o[12], o[13], o[14], o[15])));
+            }
+            if s[0] == 0x2002 {
+                let [a, b] = s[1].to_be_bytes();
+                let [c, d] = s[2].to_be_bytes();
+                return is_public(IpAddr::V4(std::net::Ipv4Addr::new(a, b, c, d)));
+            }
             !(v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
@@ -95,12 +107,16 @@ fn trusted(base: &str) -> bool {
         || gitlab.is_some_and(|g| base.eq_ignore_ascii_case(&g))
 }
 
+/// How long a whole request to an organization's server may take, body included.
+const DEADLINE: Duration = Duration::from_secs(30);
+
 /// A request to an organization's server, guarded: public addresses only (unless allowed for development), no
-/// redirects, a 10-second connection and 30-second request limit.
+/// proxy (a proxy would resolve the name itself, past the check), no redirects, a 10-second connection limit.
 pub fn guard(request: PendingRequest) -> PendingRequest {
     let private = private_allowed();
     request.total_timeout(30.seconds()).configure_transport(move |builder| {
-        let builder = builder.redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(10));
+        let builder =
+            builder.no_proxy().redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(10));
         if private { builder } else { builder.dns_resolver(Arc::new(PublicOnly)) }
     })
 }
@@ -115,18 +131,25 @@ pub async fn send(request: PendingRequest, base: &str) -> laravel::Result<(u16, 
         let response = request.await?;
         return Ok((response.status().as_u16(), response.text().into_owned()));
     }
-    let response = guard(request).stream().await?;
-    let status = response.status().as_u16();
-    let mut body = Vec::new();
-    let mut chunks = response.chunks();
-    while let Some(chunk) = chunks.next().await {
-        let chunk = chunk?;
-        if body.len() + chunk.len() > MAX_BODY {
-            return Err(laravel::Error::msg(format!("{base}'s response is larger than {MAX_BODY} bytes")));
+    // One deadline for the whole exchange: a server dribbling its body a byte at a time can't hold a sign-in or the
+    // hourly sync
+    let read = async {
+        let response = guard(request).stream().await?;
+        let status = response.status().as_u16();
+        let mut body = Vec::new();
+        let mut chunks = response.chunks();
+        while let Some(chunk) = chunks.next().await {
+            let chunk = chunk?;
+            if body.len() + chunk.len() > MAX_BODY {
+                return Err(laravel::Error::msg(format!("{base}'s response is larger than {MAX_BODY} bytes")));
+            }
+            body.extend_from_slice(&chunk);
         }
-        body.extend_from_slice(&chunk);
-    }
-    Ok((status, String::from_utf8_lossy(&body).into_owned()))
+        Ok((status, String::from_utf8_lossy(&body).into_owned()))
+    };
+    tokio::time::timeout(DEADLINE, read)
+        .await
+        .map_err(|_| laravel::Error::msg(format!("{base} took more than {} seconds to answer", DEADLINE.as_secs())))?
 }
 
 /// [`send`], with the body as JSON (`null` for an error status whose body isn't JSON).
@@ -169,10 +192,14 @@ mod tests {
             "fd00::1",
             "fe80::1",
             "::ffff:10.0.0.1",
+            "::10.0.0.1",
+            "::169.254.169.254",
+            "2002:a00:1::",
+            "2002:a9fe:a9fe::",
         ] {
             assert!(!is_public(private.parse().unwrap()), "{private}");
         }
-        for public in ["1.1.1.1", "140.82.112.3", "2606:4700::1111"] {
+        for public in ["1.1.1.1", "140.82.112.3", "2606:4700::1111", "2002:101:101::"] {
             assert!(is_public(public.parse().unwrap()), "{public}");
         }
     }

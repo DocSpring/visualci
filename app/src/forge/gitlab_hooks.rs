@@ -21,7 +21,39 @@ use super::{ForgeKind, Repository};
 use crate::models::{Project, User};
 
 pub fn routes(route: &mut Router) {
+    route.get("/api/ui/orgs/{org}/projects/{project}/gitlab-webhook", show);
     route.post("/api/ui/orgs/{org}/projects/{project}/gitlab-webhook", add);
+}
+
+/// A GitLab project's webhook as its page shows it: the URL, and for admins its secret, to add it by hand when VisualCI
+/// can't (its bot or token a Developer rather than a Maintainer); when it last worked. `None` for other projects.
+#[must_use]
+pub fn webhook_json(project: &Project, admin: bool) -> Option<Value> {
+    (project.forge.as_deref() == Some(ForgeKind::Gitlab.as_str())).then(|| {
+        json!({
+            "url": hook_url(project),
+            "secret": if admin { crate::secrets::webhook_secret(&project.pid) } else { None },
+            "working_since": project.forge_webhook_at.map(|t| t.to_string()),
+        })
+    })
+}
+
+/// An organization's project by slug, for its admins.
+async fn admins_project(user: &User, org: &str, slug: &str, action: &str) -> laravel::Result<Project> {
+    let (org_id, _) = crate::auth::invitations::admin_org(user, org, action).await?;
+    db::query!("SELECT * FROM projects WHERE organization_id = {org_id} AND slug = {slug}")
+        .select_one_as()
+        .await?
+        .ok_or_else(|| laravel::abort(404))
+}
+
+/// `GET /api/ui/orgs/{org}/projects/{project}/gitlab-webhook` (admins): the hook's URL and secret.
+pub async fn show(
+    Authenticated(user): Authenticated<User>,
+    Params((org, slug)): Params<(String, String)>,
+) -> laravel::Result<Json<Value>> {
+    let project = admins_project(&user, &org, &slug, "see the project's webhook").await?;
+    Ok(Json(json!({ "gitlab_webhook": webhook_json(&project, true) })))
 }
 
 /// The `installation` of a self-managed GitLab project, reached with an access token its admin pasted.
@@ -158,11 +190,7 @@ pub async fn add(
     Authenticated(user): Authenticated<User>,
     Params((org, slug)): Params<(String, String)>,
 ) -> laravel::Result<Json<Value>> {
-    let (org_id, _) = crate::auth::invitations::admin_org(&user, &org, "add the project's webhook").await?;
-    let project: Project = db::query!("SELECT * FROM projects WHERE organization_id = {org_id} AND slug = {slug}")
-        .select_one_as()
-        .await?
-        .ok_or_else(|| laravel::abort(404))?;
+    let project = admins_project(&user, &org, &slug, "add the project's webhook").await?;
     let added = add_webhook(&project).await?;
     if !added && project.forge_webhook_at.is_none() {
         return Err(laravel::abort_with(
@@ -171,7 +199,8 @@ pub async fn add(
              Maintainer, or add the webhook yourself with the URL and secret token shown",
         ));
     }
-    Ok(Json(json!({ "webhook_added": added, "url": hook_url(&project) })))
+    let project = Project::find_or_fail(project.id).await?;
+    Ok(Json(json!({ "webhook_added": added, "gitlab_webhook": webhook_json(&project, true) })))
 }
 
 /// One delivery (`X-Gitlab-Event`) as a [`ForgeEvent`]. Checking `X-Gitlab-Token` is the caller's: each project's hook

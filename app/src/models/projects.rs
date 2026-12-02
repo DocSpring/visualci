@@ -34,6 +34,8 @@ pub struct Project {
     #[default]
     pub public: bool,
     pub forge_webhook_at: Option<Timestamp>,
+    /// A self-managed GitLab project's access token, encrypted (`secrets`): never serialized.
+    #[serde(skip)]
     pub forge_token_enc: Option<String>,
     #[default]
     pub repository_public: bool,

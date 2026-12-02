@@ -54,7 +54,7 @@ async fn memberships_follow_the_projects_members(_app: Application) -> laravel::
         .with("gitlab.com/api/v4/projects/5/members/all*", json!([{ "id": 2002, "access_level": 40 }, { "id": 9 }]));
     let synced = sync_gitlab().await?;
     assert_eq!((synced.people, synced.changed), (1, 1));
-    assert!(synced.failed_sites.is_empty());
+    assert!(synced.failed.is_empty());
     assert!(role_in(acme, ada).await?.is_some(), "a Maintainer on the project is in its organization");
     assert!(gitlab.sent()[0].header("authorization").is_some_and(|h| h == "Bearer bot-token"));
 
@@ -76,8 +76,45 @@ async fn a_gitlab_that_cant_be_read_changes_nobody(_app: Application) -> laravel
     .await?;
     let _gitlab = client::fake().with("gitlab.com/api/v4/projects/5/members/all*", client::response().status(502));
     let synced = sync_gitlab().await?;
-    assert_eq!(synced.failed_sites, vec!["gitlab.com".to_string()]);
+    assert_eq!(synced.failed, vec!["https://gitlab.com/acme/web".to_string()]);
     assert_eq!(role_in(acme, ada).await?.as_deref(), Some("member"), "kept until GitLab answers");
+    Ok(())
+}
+
+/// One organization's project that can't be read holds back only that organization's memberships.
+#[laravel::test(app = bot)]
+async fn one_unreadable_project_doesnt_stop_everyone_elses_sync(_app: Application) -> laravel::Result<()> {
+    let (ada, acme) = ada_and_acme().await?;
+    let beta: i64 = db::query!(
+        "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
+         VALUES (gen_random_uuid(), 'beta', 'Beta', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    db::query!(
+        "INSERT INTO projects (pid, organization_id, slug, name, forge, repository_url, repository_id, \
+           forge_installation, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {beta}, 'app', 'App', 'gitlab', 'https://gitlab.com/beta/app', '6', 'bot', \
+           now(), now())"
+    )
+    .insert()
+    .await?;
+    for org in [acme, beta] {
+        db::query!(
+            "INSERT INTO memberships (organization_id, user_id, role, source, created_at, updated_at) \
+             VALUES ({org}, {ada}, 'member', 'gitlab', now(), now())"
+        )
+        .insert()
+        .await?;
+    }
+    let _gitlab = client::fake()
+        .with("gitlab.com/api/v4/projects/5/members/all*", json!([]))
+        .with("gitlab.com/api/v4/projects/6/members/all*", client::response().status(401));
+    let synced = sync_gitlab().await?;
+    assert_eq!(synced.failed, vec!["https://gitlab.com/beta/app".to_string()]);
+    assert_eq!(role_in(acme, ada).await?, None, "acme's project was read: Ada isn't a member any more");
+    assert_eq!(role_in(beta, ada).await?.as_deref(), Some("member"), "beta's couldn't be: kept");
     Ok(())
 }
 

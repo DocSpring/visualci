@@ -19,14 +19,17 @@ use serde_json::{Value, json};
 use crate::models::{GitlabInstance, User};
 
 pub fn routes(route: &mut Router) {
+    route.get("/api/ui/orgs/{org}/gitlab-instances", list);
     route.post("/api/ui/orgs/{org}/gitlab-instances", add);
     route.delete("/api/ui/orgs/{org}/gitlab-instances/{id}", remove);
 }
 
-/// A self-managed instance's base URL, normalised: `https://gitlab.example.com` (http, or an IP address, only for a
-/// development server's local GitLab). `None` for anything else, gitlab.com included (VisualCI's own).
+/// A self-managed instance's base URL, normalised: `https://gitlab.example.com`. `allow_http` lets a server outside
+/// production use http, and `allow_ip` an IP address (only with `VISUALCI_FORGE_PRIVATE_ADDRESSES=1`, a development
+/// server's local GitLab: an address never goes through the resolver's public-only check). `None` for anything else,
+/// gitlab.com included (VisualCI's own).
 #[must_use]
-pub fn normalise_base(input: &str, allow_http: bool) -> Option<String> {
+pub fn normalise_base(input: &str, allow_http: bool, allow_ip: bool) -> Option<String> {
     let s = input.trim().trim_end_matches('/');
     let url = url::Url::parse(s).ok()?;
     let ok_scheme = url.scheme() == "https" || (allow_http && url.scheme() == "http");
@@ -37,8 +40,9 @@ pub fn normalise_base(input: &str, allow_http: bool) -> Option<String> {
     if !ok_scheme
         || url.path() != "/" && !url.path().is_empty()
         || url.query().is_some()
-        || host.ends_with("gitlab.com")
-        || ip_literal && !allow_http
+        || host == "gitlab.com"
+        || host.ends_with(".gitlab.com")
+        || ip_literal && !allow_ip
     {
         return None;
     }
@@ -58,12 +62,7 @@ pub async fn for_site(organization_id: i64, base_url: &str) -> laravel::Result<O
         db::query!("SELECT * FROM gitlab_instances WHERE organization_id = {organization_id} AND base_url = {base}")
             .select_one_as()
             .await?;
-    Ok(found.inspect(recognise))
-}
-
-/// An instance's project URLs parse as GitLab repositories from now on, in this process.
-fn recognise(instance: &GitlabInstance) {
-    super::register_gitlab_instance(&instance.base_url);
+    Ok(found)
 }
 
 /// An organization's instances, oldest first.
@@ -75,7 +74,6 @@ pub async fn for_organization(organization_id: i64) -> laravel::Result<Vec<Gitla
         db::query!("SELECT * FROM gitlab_instances WHERE organization_id = {organization_id} ORDER BY id")
             .select_as()
             .await?;
-    all.iter().for_each(recognise);
     Ok(all)
 }
 
@@ -87,7 +85,7 @@ pub async fn by_pid(pid: &laravel::str::Uuid) -> laravel::Result<Option<GitlabIn
     let pid = pid.to_string();
     let found: Option<GitlabInstance> =
         db::query!("SELECT * FROM gitlab_instances WHERE pid = {pid}::uuid").select_one_as().await?;
-    Ok(found.inspect(recognise))
+    Ok(found)
 }
 
 /// The organization's instances as its page shows them: where people sign in, and the callback URL its OAuth
@@ -142,7 +140,7 @@ pub async fn upsert(
     by: i64,
 ) -> laravel::Result<GitlabInstance> {
     let allow_http = !laravel::config().app.env.is_production();
-    let base = normalise_base(base_url, allow_http).ok_or_else(|| {
+    let base = normalise_base(base_url, allow_http, super::outbound::private_allowed()).ok_or_else(|| {
         laravel::abort_with(
             422,
             "the instance's URL is its https:// address with no path, like https://gitlab.example.com",
@@ -164,7 +162,6 @@ pub async fn upsert(
     )
     .select_one_as()
     .await?
-    .inspect(recognise)
     .ok_or_else(|| laravel::Error::msg("no instance row"))
 }
 
@@ -179,6 +176,16 @@ pub async fn add(
     let instance = upsert(org_id, &p.base_url, &p.client_id, &p.client_secret, user.id).await?;
     tracing::info!(organization_id = org_id, base_url = instance.base_url, by = user.id, "GitLab instance added");
     Ok(Json(json!({ "gitlab_instances": json_for(org_id).await? })))
+}
+
+/// `GET /api/ui/orgs/{org}/gitlab-instances`: the organization's instances (admins), with each one's callback URL for
+/// its OAuth application.
+pub async fn list(
+    Authenticated(user): Authenticated<User>,
+    Params(org): Params<String>,
+) -> laravel::Result<Json<Value>> {
+    let (org_id, _) = crate::auth::invitations::admin_org(&user, &org, "see the GitLab instances").await?;
+    Ok(Json(json!({ "gitlab_instances": json_for(org_id).await?, "enabled": enabled() })))
 }
 
 /// `DELETE /api/ui/orgs/{org}/gitlab-instances/{id}`: remove an instance (admins).
@@ -274,18 +281,33 @@ mod tests {
 
     #[test]
     fn normalises_instance_urls() {
-        assert_eq!(normalise_base("https://GitLab.Example.com/", false).as_deref(), Some("https://gitlab.example.com"));
         assert_eq!(
-            normalise_base("https://git.example.com:8443", false).as_deref(),
+            normalise_base("https://GitLab.Example.com/", false, false).as_deref(),
+            Some("https://gitlab.example.com")
+        );
+        assert_eq!(
+            normalise_base("https://git.example.com:8443", false, false).as_deref(),
             Some("https://git.example.com:8443")
         );
-        assert_eq!(normalise_base("http://git.example.com", false), None, "https only");
-        assert_eq!(normalise_base("http://localhost:5196", true).as_deref(), Some("http://localhost:5196"));
-        assert_eq!(normalise_base("https://git.example.com/gitlab", false), None, "no relative URL root");
-        assert_eq!(normalise_base("https://gitlab.com", false), None, "gitlab.com is VisualCI's own");
-        assert_eq!(normalise_base("not a url", false), None);
+        assert_eq!(normalise_base("http://git.example.com", false, false), None, "https only");
+        assert_eq!(normalise_base("http://localhost:5196", true, false).as_deref(), Some("http://localhost:5196"));
+        assert_eq!(normalise_base("https://git.example.com/gitlab", false, false), None, "no relative URL root");
+        assert_eq!(normalise_base("https://gitlab.com", false, false), None, "gitlab.com is VisualCI's own");
+        assert_eq!(normalise_base("not a url", false, false), None);
         for ip in ["https://10.0.0.5", "https://127.0.0.1:8443", "https://[::1]", "https://169.254.169.254"] {
-            assert_eq!(normalise_base(ip, false), None, "{ip}: an address, not a name");
+            assert_eq!(normalise_base(ip, false, false), None, "{ip}: an address, not a name");
+            assert_eq!(
+                normalise_base(&ip.replace("https", "http"), true, false),
+                None,
+                "{ip}: not even off production"
+            );
         }
+        assert!(normalise_base("http://10.0.0.5:8080", true, true).is_some(), "with private addresses allowed");
+        assert_eq!(
+            normalise_base("https://mygitlab.com", false, false).as_deref(),
+            Some("https://mygitlab.com"),
+            "only gitlab.com itself and its subdomains are VisualCI's"
+        );
+        assert_eq!(normalise_base("https://eu.gitlab.com", false, false), None);
     }
 }

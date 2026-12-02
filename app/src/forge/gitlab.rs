@@ -114,17 +114,25 @@ pub fn site_of(base: &str) -> String {
     if base == "https://gitlab.com" { String::new() } else { base }
 }
 
-/// Every item of a paged API list, 100 a page, up to 50 pages.
+/// The most a paged list may read in all, across its pages: an organization's own instance answers these.
+const MAX_LIST_BYTES: usize = 16 * 1024 * 1024;
+
+/// Every item of a paged API list, 100 a page, up to 50 pages and [`MAX_LIST_BYTES`] in all.
 async fn all_pages(base: &str, token: &str, path: &str) -> laravel::Result<Vec<Value>> {
     let mut items = Vec::new();
+    let mut read = 0;
     for page in 1..=50 {
         let sep = if path.contains('?') { '&' } else { '?' };
-        let (status, body) =
-            super::outbound::get_json(base, token, &format!("/api/v4{path}{sep}per_page=100&page={page}")).await?;
+        let url = format!("{}/api/v4{path}{sep}per_page=100&page={page}", base.trim_end_matches('/'));
+        let (status, body) = super::outbound::send(client::get(url).token(token).accept_json(), base).await?;
         if !(200..300).contains(&status) {
             return Err(laravel::Error::msg(format!("GitLab {path}: HTTP {status}")));
         }
-        let batch: Vec<Value> = serde_json::from_value(body).map_err(|e| laravel::Error::msg(e.to_string()))?;
+        read += body.len();
+        if read > MAX_LIST_BYTES {
+            return Err(laravel::Error::msg(format!("GitLab {path}: more than {MAX_LIST_BYTES} bytes in all")));
+        }
+        let batch: Vec<Value> = serde_json::from_str(&body).map_err(|e| laravel::Error::msg(e.to_string()))?;
         let done = batch.len() < 100;
         items.extend(batch);
         if done {

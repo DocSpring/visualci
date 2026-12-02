@@ -98,11 +98,27 @@ pub async fn apply(
     site: &str,
     repositories: &[(Repository, Permission)],
 ) -> laravel::Result<usize> {
+    apply_keeping(user_id, forge, site, repositories, &HashSet::new()).await
+}
+
+/// [`apply`], never removing the memberships of the organizations in `keep`: the hourly sync's, for organizations
+/// with a linked repository the forge couldn't be asked about this time.
+///
+/// # Errors
+/// On a database error.
+pub async fn apply_keeping(
+    user_id: i64,
+    forge: ForgeKind,
+    site: &str,
+    repositories: &[(Repository, Permission)],
+    keep: &HashSet<i64>,
+) -> laravel::Result<usize> {
     let permissions: HashMap<String, Permission> =
         repositories.iter().filter_map(|(r, p)| r.id.clone().map(|id| (id, *p))).collect();
     let all = linked_projects(forge).await?;
     let here: Vec<&LinkedProject> = all.iter().filter(|p| p.site == site).collect();
-    let elsewhere: HashSet<i64> = all.iter().filter(|p| p.site != site).map(|p| p.organization_id).collect();
+    let mut elsewhere: HashSet<i64> = all.iter().filter(|p| p.site != site).map(|p| p.organization_id).collect();
+    elsewhere.extend(keep);
     let grants = grants_from(&here, &permissions);
     let source = forge.as_str();
 

@@ -208,9 +208,9 @@ impl SyncForges {
         // GitLab: memberships, webhooks not working yet, and the bot's token, whether or not GitHub is set up here
         match super::gitlab_sync::sync_gitlab().await {
             Ok(s) => {
-                tracing::info!(people = s.people, changed = s.changed, failed_sites = ?s.failed_sites, "GitLab sync");
-                if !s.failed_sites.is_empty() {
-                    problems.push(format!("GitLab couldn't be read at {}", s.failed_sites.join(", ")));
+                tracing::info!(people = s.people, changed = s.changed, failed = ?s.failed, "GitLab sync");
+                if !s.failed.is_empty() {
+                    problems.push(format!("GitLab couldn't be read for {}", s.failed.join(", ")));
                 }
             }
             Err(e) => problems.push(format!("GitLab sync: {e}")),

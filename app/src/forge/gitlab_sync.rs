@@ -1,13 +1,13 @@
 //! The hourly sync's GitLab part (sc-8900, the forge side), ported from today's `forge:sync`: everyone's
 //! GitLab-derived memberships are rechecked from each linked GitLab project's members (through VisualCI's bot, or the
 //! project's own access token on an organization's instance), so access lost without a webhook goes within the hour.
-//! A site where some linked project can't be read changes nobody's memberships that run: a partial answer would drop
-//! people.
+//! A linked project that can't be read this time (its token revoked, its GitLab down) holds back only the memberships
+//! of the organizations linking it: another organization's revoked token doesn't stop everyone else's sync.
 //!
 //! The bot's token is checked too: GitLab tokens last at most a year, and an expired one stops every status, note and
 //! access check, so the sync's heartbeat fails a month ahead.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use laravel::db;
 
@@ -23,48 +23,71 @@ pub const BOT_TOKEN_WARN_DAYS: i64 = 30;
 pub struct Synced {
     pub people: usize,
     pub changed: usize,
-    /// Sites whose projects couldn't all be read, so nobody there changed.
-    pub failed_sites: Vec<String>,
+    /// Linked repositories that couldn't be read (their URLs): their organizations' memberships stayed as they were.
+    pub failed: Vec<String>,
 }
 
-/// Each site's linked projects as VisualCI reaches them: site ('' for gitlab.com) -> (base, token, repository).
-async fn linked_by_site() -> laravel::Result<HashMap<String, Vec<(String, String, Repository)>>> {
+/// A linked project as VisualCI reaches it: its organization, base URL, token and repository.
+struct Reached {
+    organization_id: i64,
+    base: String,
+    token: String,
+    repository: Repository,
+}
+
+/// Each site's linked projects as VisualCI reaches them, by site ('' for gitlab.com).
+async fn linked_by_site() -> laravel::Result<HashMap<String, Vec<Reached>>> {
     let projects: Vec<Project> = db::query!(
         "SELECT * FROM projects WHERE forge = 'gitlab' AND repository_id IS NOT NULL \
            AND forge_installation IS NOT NULL ORDER BY id"
     )
     .select_as()
     .await?;
-    let mut sites: HashMap<String, Vec<(String, String, Repository)>> = HashMap::new();
+    let mut sites: HashMap<String, Vec<Reached>> = HashMap::new();
     for project in &projects {
         if let Some((base, token, repository)) = super::gitlab_hooks::access(project).await? {
-            let list = sites.entry(gitlab::site_of(&base)).or_default();
-            if !list.iter().any(|(_, _, r)| r.id == repository.id) {
-                list.push((base, token, repository));
-            }
+            let organization_id = project.organization_id;
+            sites.entry(gitlab::site_of(&base)).or_default().push(Reached { organization_id, base, token, repository });
         }
     }
     Ok(sites)
 }
 
-/// GitLab user ID -> the linked repositories they're a member of on this site, with their permission.
-async fn reach(
-    projects: &[(String, String, Repository)],
-) -> laravel::Result<HashMap<String, Vec<(Repository, Permission)>>> {
+/// Who can reach this site's linked repositories, read once each (through the first project whose token works: one
+/// organization's revoked token doesn't hide a repository another reaches): GitLab user ID -> the repositories they're
+/// a member of, with their permission. Also the organizations linking a repository nobody could read, whose
+/// memberships stay as they are, and those repositories' URLs.
+async fn reach(projects: &[Reached]) -> (HashMap<String, Vec<(Repository, Permission)>>, HashSet<i64>, Vec<String>) {
     let mut people: HashMap<String, Vec<(Repository, Permission)>> = HashMap::new();
-    for (base, token, repository) in projects {
-        let id = repository.id.clone().unwrap_or_default();
-        for member in gitlab::members(base, token, &id).await? {
+    let mut read: HashSet<Option<String>> = HashSet::new();
+    let mut unread: HashMap<Option<String>, String> = HashMap::new();
+    for p in projects {
+        let key = p.repository.id.clone();
+        if read.contains(&key) {
+            continue;
+        }
+        let members = match gitlab::members(&p.base, &p.token, key.as_deref().unwrap_or_default()).await {
+            Ok(members) => members,
+            Err(e) => {
+                tracing::warn!(repo = p.repository.url, error = %e, "GitLab sync: couldn't read a project's members");
+                unread.insert(key, p.repository.url.clone());
+                continue;
+            }
+        };
+        unread.remove(&key);
+        read.insert(key);
+        for member in members {
             let (Some(user), Some(permission)) = (
                 member["id"].as_i64().map(|i| i.to_string()),
                 member["access_level"].as_i64().and_then(gitlab::permission_from_level),
             ) else {
                 continue;
             };
-            people.entry(user).or_default().push((repository.clone(), permission));
+            people.entry(user).or_default().push((p.repository.clone(), permission));
         }
     }
-    Ok(people)
+    let keep = projects.iter().filter(|p| unread.contains_key(&p.repository.id)).map(|p| p.organization_id).collect();
+    (people, keep, unread.into_values().collect())
 }
 
 /// Recheck everyone signed in with a GitLab.
@@ -84,21 +107,16 @@ pub async fn sync_gitlab() -> laravel::Result<Synced> {
     }
     let mut synced = Synced::default();
     for (site, projects) in &sites {
-        let people = match reach(projects).await {
-            Ok(people) => people,
-            Err(e) => {
-                tracing::warn!(site, error = %e, "GitLab sync: couldn't read every linked project's members");
-                synced.failed_sites.push(if site.is_empty() { "gitlab.com".to_string() } else { site.clone() });
-                continue;
-            }
-        };
+        let (people, keep, failed) = reach(projects).await;
+        synced.failed.extend(failed);
         let rows = db::query!("SELECT user_id, forge_user_id FROM identities WHERE forge = 'gitlab' AND site = {site}")
             .select()
             .await?;
         for row in rows {
             let (user_id, forge_user): (i64, String) = (row.try_get("user_id")?, row.try_get("forge_user_id")?);
             let list = people.get(&forge_user).cloned().unwrap_or_default();
-            synced.changed += crate::auth::memberships::apply(user_id, ForgeKind::Gitlab, site, &list).await?;
+            synced.changed +=
+                crate::auth::memberships::apply_keeping(user_id, ForgeKind::Gitlab, site, &list, &keep).await?;
             synced.people += 1;
         }
     }
