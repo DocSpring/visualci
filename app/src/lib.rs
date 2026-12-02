@@ -8,6 +8,7 @@ pub mod forge;
 pub mod heartbeat;
 pub mod http;
 pub mod listeners;
+pub mod live;
 pub mod models;
 pub mod notify;
 #[path = "../database/seeders/mod.rs"]
