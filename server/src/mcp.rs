@@ -246,7 +246,8 @@ pub struct SnapshotArgs {
     pub platform: String,
     /// Positions of the pages to include images for (from a previous answer). Default: the first three changed pages.
     pub pages: Option<Vec<i32>>,
-    /// Which images to include: `all` (base, head, diff; the default), `diff`, `head`, `base`, or `none`.
+    /// Which images to include: `all` (base, head, diff; the default), `diff`, `head`, `base`, or `none`. For text,
+    /// JSON and HTML: `head`, `base` or `all` adds that whole version's text.
     pub images: Option<String>,
     /// Scale images down to this width in pixels (default 1200). Large ones come back as JPEG.
     pub max_width: Option<u32>,
@@ -1659,7 +1660,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied). Also the snapshot's open comment threads, each with the build it was drawn on. `against: \"previous\"` compares with the branch's previous build instead of the baseline, to check a fix against a comment left there.",
+        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied); `images: head`, `base` or `all` adds that whole version. An unchanged snapshot's images come too (its first pages), so any build's version can be looked at. Also the snapshot's open comment threads, each with the build it was drawn on. `against: \"previous\"` compares with the branch's previous build instead of the baseline, to check a fix against a comment left there.",
         annotations(title = "Get snapshot", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_snapshot(
@@ -1761,14 +1762,39 @@ impl VisualCi {
                     head.unwrap_or_default()
                 )));
             }
+            // Either version as it was, on request: `images: head`, `base` or `all` (any snapshot, unchanged too).
+            let asked = args.images.as_deref();
+            let side = |name: &str| asked == Some(name) || asked == Some("all");
+            if side("head")
+                && !added
+                && let Some(head) = &text.head
+            {
+                content.push(Content::text(format!("This build's version:\n{head}")));
+            }
+            if side("base")
+                && let Some(base) = &text.base
+            {
+                content.push(Content::text(format!("The baseline's version:\n{base}")));
+            }
             return Ok(CallToolResult::success(content));
         }
         let (pages, moved) = (detail.pages, detail.moved);
 
+        // Changed pages first; with none (an unchanged snapshot), the first pages, so any snapshot can be looked at.
         let wanted: Vec<i32> = match &args.pages {
             Some(p) => p.clone(),
             None => {
-                pages.iter().filter(|p| p.state == "changed").take(DEFAULT_IMAGE_PAGES).map(|p| p.position).collect()
+                let changed: Vec<i32> = pages
+                    .iter()
+                    .filter(|p| p.state == "changed")
+                    .take(DEFAULT_IMAGE_PAGES)
+                    .map(|p| p.position)
+                    .collect();
+                if changed.is_empty() {
+                    pages.iter().take(DEFAULT_IMAGE_PAGES).map(|p| p.position).collect()
+                } else {
+                    changed
+                }
             }
         };
         let which = args.images.as_deref().unwrap_or("all");

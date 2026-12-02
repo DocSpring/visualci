@@ -747,6 +747,10 @@ pub struct TextDetail {
     /// The unified diff (`@@` hunks), for agents. Left out of the web app's JSON, which has the lines.
     #[serde(skip)]
     pub unified: String,
+    /// Each side's whole normalized text, to show either version as it was: `None` for a side the snapshot doesn't
+    /// have (an added snapshot has no base, a removed one no head).
+    pub base: Option<String>,
+    pub head: Option<String>,
 }
 
 pub const JSON_CHANGE_LIMIT: usize = 200;
@@ -989,7 +993,10 @@ impl Model {
             let row = rows.first();
             let base = row.and_then(|r| r.base_text.as_deref()).unwrap_or("");
             let head = row.and_then(|r| r.head_text.as_deref()).unwrap_or("");
-            text_detail(format, base, head, row.is_some_and(|r| r.base_text.is_some()))
+            let mut detail = text_detail(format, base, head, row.is_some_and(|r| r.base_text.is_some()));
+            detail.base = row.and_then(|r| r.base_text.clone());
+            detail.head = row.and_then(|r| r.head_text.clone()).filter(|_| self.state != "removed");
+            detail
         });
         let moved = if text.is_some() {
             Vec::new()
@@ -1031,6 +1038,8 @@ fn text_detail(format: Format, base: &str, head: &str, has_base: bool) -> TextDe
         json_changes_truncated: truncated,
         note,
         unified: snapshot_text::unified(base, head, DEFAULT_CONTEXT),
+        base: None,
+        head: None,
     }
 }
 

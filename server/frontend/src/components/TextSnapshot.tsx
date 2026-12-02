@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowsInLineVerticalIcon, ArrowsOutLineVerticalIcon } from '@phosphor-icons/react'
 import type { PathChange, SnapshotData, TextLine } from '../api/types'
-import { Button, Help, Pill } from './ui'
+import { Button, Pill } from './ui'
 import { n, plural } from '../lib/format'
 
 /** A run of diff lines with no unchanged lines left out inside it, and how many were left out before it. */
@@ -28,6 +28,9 @@ export function textHunks(lines: TextLine[], headLines: number): { hunks: Hunk[]
 
 const formatName = { json: 'JSON', html: 'HTML', text: 'Plain text' } as const
 
+/** What the text snapshot shows: the diff, or one whole version as it was. */
+type TextView = 'diff' | 'head' | 'base'
+
 type Props = {
   data: SnapshotData
   hunks: Hunk[]
@@ -48,6 +51,23 @@ export function TextSnapshot({ data, hunks, trailing, full, loadingFull, onToggl
   const removed = lines.filter((l) => l.tag === '-').length
   const isNew = state === 'added'
   const folded = hunks.some((h) => h.gapBefore > 0) || trailing > 0
+  const isRemoved = state === 'removed'
+  const noChanges = !isNew && !isRemoved && lines.length === 0
+  // Each whole version: the server's, else rebuilt from the diff's lines (which hold every line of an added or a
+  // removed snapshot).
+  const head = isRemoved ? null : (text.head ?? (lines.length ? lines.filter((l) => l.tag !== '-').map((l) => l.text).join('\n') : null))
+  const base = isNew ? null : (text.base ?? (lines.length ? lines.filter((l) => l.tag !== '+').map((l) => l.text).join('\n') : null))
+  // Which views make sense: a diff only for a changed snapshot; each version only when the snapshot has it (an added
+  // one has no baseline, a removed one no new version).
+  const views: TextView[] = [
+    ...(lines.length > 0 && !isNew && !isRemoved ? (['diff'] as const) : []),
+    ...(head != null ? (['head'] as const) : []),
+    ...(base != null && !noChanges ? (['base'] as const) : []),
+  ]
+  const [chosen, setView] = useState<TextView | null>(null)
+  // By default: the diff when there is one, else the version there is (unchanged and added: this build; removed: the
+  // baseline).
+  const view: TextView = chosen && views.includes(chosen) ? chosen : (views[0] ?? 'head')
 
   return (
     <section className="text-snap" aria-label="Text diff">
@@ -64,7 +84,17 @@ export function TextSnapshot({ data, hunks, trailing, full, loadingFull, onToggl
             {removed > 0 && <span className="td-del">−{removed}</span>}
           </span>
         )}
-        {!isNew && lines.length > 0 && (full || folded) && (
+        {noChanges && <Pill tone="neutral">No changes</Pill>}
+        {views.length > 1 && (
+          <span className="seg seg-sm text-snap-views" role="radiogroup" aria-label="View">
+            {views.map((v) => (
+              <button key={v} type="button" role="radio" aria-checked={view === v} className="seg-btn" onClick={() => setView(v)}>
+                {v === 'diff' ? 'Diff' : v === 'head' ? 'This build' : 'Baseline'}
+              </button>
+            ))}
+          </span>
+        )}
+        {view === 'diff' && !isNew && lines.length > 0 && (full || folded) && (
           <Button size="sm" variant="ghost" loading={loadingFull} onClick={onToggleFull} className="text-snap-toggle">
             {full ? <ArrowsInLineVerticalIcon size={14} /> : <ArrowsOutLineVerticalIcon size={14} />}
             {full ? 'Fold unchanged lines' : 'Show every line'}
@@ -80,16 +110,21 @@ export function TextSnapshot({ data, hunks, trailing, full, loadingFull, onToggl
 
       {text.json_changes.length > 0 && <JsonChanges changes={text.json_changes} truncated={text.json_changes_truncated} />}
 
-      {state === 'removed' ? (
-        <div className="empty">
-          <h3>Removed</h3>
-        </div>
-      ) : lines.length === 0 ? (
-        <div className="empty">
-          <h3>
-            No differences <Help>Compared after normalizing and the ignore rules.</Help>
-          </h3>
-        </div>
+      {view !== 'diff' && (view === 'base' ? base : head) == null ? (
+        <p className="notice">This version's text isn't available.</p>
+      ) : view !== 'diff' ? (
+        <WholeText
+          text={(view === 'base' ? base : head) ?? ''}
+          label={
+            view === 'base'
+              ? state === 'removed'
+                ? 'Baseline: removed in this build'
+                : 'Baseline at that time'
+              : noChanges
+                ? 'This build, the same as the baseline (compared after normalizing and the ignore rules)'
+                : 'This build'
+          }
+        />
       ) : (
         <div className="tdiff" data-new={isNew || undefined}>
           {isNew && <p className="tdiff-banner muted">New snapshot</p>}
@@ -188,5 +223,28 @@ function JsonChanges({ changes, truncated }: { changes: PathChange[]; truncated:
       )}
       {truncated && all && <p className="muted jc-more">The first {changes.length} changes; the diff below has the rest.</p>}
     </section>
+  )
+}
+
+/** One whole version of a text snapshot, normalized as it was compared, with line numbers. */
+function WholeText({ text, label }: { text: string; label: string }) {
+  const lines = text.split('\n')
+  if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop()
+  return (
+    <div className="tdiff tdiff-whole">
+      <p className="tdiff-banner muted">{label}</p>
+      {lines.map((l, i) => (
+        <div key={i} className="td-line" data-tag="ctx">
+          <span className="td-num" aria-hidden />
+          <span className="td-num" aria-hidden>
+            {i + 1}
+          </span>
+          <span className="td-gutter" aria-hidden>
+            {' '}
+          </span>
+          <span className="td-text">{l || ' '}</span>
+        </div>
+      ))}
+    </div>
   )
 }

@@ -23,9 +23,15 @@ import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number/snapshots/$id')
 
-const MODES = ['side', 'diff', 'slider'] as const
+const MODES = ['side', 'diff', 'slider', 'base', 'head'] as const
 type Mode = (typeof MODES)[number]
-const modeLabel: Record<Mode, string> = { side: 'Side by side', diff: 'Diff', slider: 'Slider' }
+const modeLabel: Record<Mode, string> = {
+  side: 'Side by side',
+  diff: 'Diff',
+  slider: 'Slider',
+  base: 'Baseline',
+  head: 'This build',
+}
 
 /** How changed regions are marked on a page's images: filled boxes, rings around them, everything else dimmed, or
  *  nothing. */
@@ -197,6 +203,8 @@ export function SnapshotPage() {
         case 'k':
           goTo(Math.max(active - 1, 0))
           break
+        case '4':
+        case '5':
         case '1':
         case '2':
         case '3':
@@ -255,7 +263,7 @@ export function SnapshotPage() {
       canComment={q.data.can_review !== false}
       canResolve={q.data.can_review !== false}
     >
-    <OldSide.Provider value={comparedPrevious ? `Build #${previous.build}` : 'Base'}>
+    <OldSide.Provider value={comparedPrevious ? `Build #${previous.build}` : 'Baseline'}>
     <div className="review">
       <div className="review-bar" ref={reviewBar}>
         <div className="review-bar-id">
@@ -540,7 +548,7 @@ function ShortcutHelp({ onClose, canReview, isText }: { onClose: () => void; can
       ]
     : [
         [<><Kbd>j</Kbd> <Kbd>k</Kbd></>, 'Next and previous page'],
-        [<><Kbd>1</Kbd> <Kbd>2</Kbd> <Kbd>3</Kbd></>, 'Side by side, diff, slider'],
+        [<><Kbd>1</Kbd> to <Kbd>5</Kbd></>, 'Side by side, diff, slider, baseline, this build'],
         [<Kbd>h</Kbd>, 'Turn the highlight of changed regions off or on'],
         [<><Kbd>[</Kbd> <Kbd>]</Kbd></>, 'Previous and next snapshot'],
       ]
@@ -770,7 +778,7 @@ function Frame({ label, children, tone }: { label: string; children: ReactNode; 
 }
 
 /** What the old side is called: the baseline ("Base"), or the previous build while comparing with it. */
-const OldSide = createContext('Base')
+const OldSide = createContext('Baseline')
 
 function Missing({ text }: { text: string }) {
   return <div className="missing">{text}</div>
@@ -826,7 +834,26 @@ function PageImages({
   if (p.op === 'unchanged') {
     return (
       <div className="frames frames-one">
-        <Frame label="Unchanged">{head}</Frame>
+        <Frame label="No changes">{head}</Frame>
+      </div>
+    )
+  }
+
+  // One version full size: the baseline as it was for this build, or this build's. An added page has no baseline and a
+  // removed one no new version, so they show the side they have.
+  if ((mode === 'base' && p.base_url) || (mode === 'head' && !p.head_url && p.base_url)) {
+    return (
+      <div className="frames frames-one">
+        <Frame label={old === 'Baseline' ? 'Baseline at that time' : old}>{base}</Frame>
+      </div>
+    )
+  }
+  if ((mode === 'head' && p.head_url) || (mode === 'base' && !p.base_url && p.head_url)) {
+    return (
+      <div className="frames frames-one">
+        <Frame label="This build" tone="accent">
+          {head}
+        </Frame>
       </div>
     )
   }
@@ -859,7 +886,7 @@ function PageImages({
       <Frame label={old} tone={p.op === 'removed' ? 'removed' : undefined}>
         {base}
       </Frame>
-      <Frame label={p.op === 'inserted' ? 'Head, inserted' : 'Head'} tone={p.op === 'inserted' ? 'added' : 'accent'}>
+      <Frame label={p.op === 'inserted' ? 'This build, inserted' : 'This build'} tone={p.op === 'inserted' ? 'added' : 'accent'}>
         {head}
       </Frame>
     </div>

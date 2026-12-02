@@ -25,6 +25,7 @@ function data(over: { state?: SnapshotData['snapshot']['state']; lines: TextLine
     moved_lines: [],
     text: {
       format: 'json', base_lines: 9, head_lines: 9, json_changes: [], json_changes_truncated: false, note: null,
+      base: null, head: null,
       ...over.text,
     },
   }
@@ -87,7 +88,8 @@ describe('TextSnapshot', () => {
   })
 
   it('no differences after normalizing', () => {
-    expect(view(data({ state: 'unchanged', lines: [], text: { note: 'Compared with keys sorted.' } }))).toMatchSnapshot()
+    const json = '{\n  "id": 1042,\n  "items": [\n    "Desk lamp",\n    "Notebook"\n  ],\n  "status": "paid",\n  "total": 65\n}'
+    expect(view(data({ state: 'unchanged', lines: [], text: { note: 'Compared with keys sorted.', base: json, head: json } }))).toMatchSnapshot()
   })
 
   it('removed', () => {

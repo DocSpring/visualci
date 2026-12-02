@@ -3667,6 +3667,18 @@ svg.regions-dim {
   }
 }
 
+
+/* On a phone the view modes wrap rather than widen the page, and drop their keyboard hints (no keyboard). */
+@media (max-width: 640px) {
+  .review-bar .seg {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .review-bar .seg .kbd {
+    display: none;
+  }
+}
 @media (max-width: 900px) {
   .lp-hero,
   .lp-split,
