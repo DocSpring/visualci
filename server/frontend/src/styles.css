@@ -600,12 +600,14 @@ select.input {
 }
 
 .help-tip {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 6px);
-  z-index: 20;
+  /* Placed by Help from its button's position, inside the screen. */
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  display: none;
   width: max-content;
-  max-width: min(280px, 80vw);
+  max-width: min(280px, calc(100vw - 16px));
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-rule);
   border-radius: var(--radius);
@@ -617,16 +619,11 @@ select.input {
   line-height: 1.45;
   text-align: left;
   white-space: normal;
-  transform: translateX(-50%);
-  visibility: hidden;
-  opacity: 0;
   pointer-events: none;
 }
 
-.help:hover .help-tip,
-.help-btn:focus-visible + .help-tip {
-  visibility: visible;
-  opacity: 1;
+.help-tip[data-open] {
+  display: block;
 }
 
 .field-error {

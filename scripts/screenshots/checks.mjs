@@ -8,8 +8,8 @@
 //   collapses them.
 // - The /screenshots/ lightbox shows the screen that was clicked while its image loads, never the one opened before
 //   (lightbox.mjs).
-// - No captured page scrolls sideways on a 390 px phone: a long line (a code block, a URL) has to scroll or wrap inside
-//   its own box, not widen the page.
+// - No captured page is wider than a 390 px phone: nothing laid out past the right edge (the page clips sideways, so
+//   that would be cut off), except inside a box that scrolls on its own (a code block). Waits like capture.mjs does.
 import { chromium } from 'playwright'
 import { EMAIL, pages } from './pages.mjs'
 import { checkLightbox } from './lightbox.mjs'
@@ -88,26 +88,37 @@ try {
       const path = typeof target === 'function' ? await target(api) : target
       const page = await ctx.newPage()
       await page.goto(path, { waitUntil: 'networkidle' })
-      const { scrollWidth, innerWidth, culprit } = await page.evaluate(() => {
+      await page.evaluate(() => document.fonts.ready)
+      await page.waitForLoadState('networkidle')
+      // The page can't scroll sideways (html and body clip), so measure what's laid out past the right edge instead:
+      // anything there is cut off. A box that scrolls on its own (a code block) may be wider; what's inside it is fine.
+      const { width, innerWidth, culprits } = await page.evaluate(() => {
         const vw = window.innerWidth
-        const over = [...document.querySelectorAll('body *')].filter((e) => {
-          const right = (el) => el.getBoundingClientRect().right
-          return right(e) > vw + 1 && ![...e.children].some((c) => right(c) > vw + 1)
-        })
-        const e = over[0]
+        const scrolls = (el) => {
+          for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+            const o = getComputedStyle(a).overflowX
+            if (o === 'auto' || o === 'scroll' || o === 'hidden' || o === 'clip') return true
+          }
+          return false
+        }
+        const right = (el) => el.getBoundingClientRect().right
+        const over = [...document.querySelectorAll('body *')].filter(
+          (e) => right(e) > vw + 1 && !scrolls(e) && ![...e.children].some((c) => right(c) > vw + 1 && !scrolls(c)),
+        )
+        const name = (e) => `${e.tagName.toLowerCase()}${e.classList.length ? '.' + [...e.classList].join('.') : ''}`
         return {
-          scrollWidth: document.documentElement.scrollWidth,
+          width: Math.max(vw, ...over.map((e) => Math.ceil(right(e)))),
           innerWidth: vw,
-          culprit: e ? `${e.tagName.toLowerCase()}.${[...e.classList].join('.')}` : null,
+          culprits: [...new Set(over.slice(0, 4).map((e) => `${name(e)} (to ${Math.ceil(right(e))}px)`))],
         }
       })
-      if (scrollWidth > innerWidth) wide.push(`${name} (${path}): ${scrollWidth}px wide in ${innerWidth}px, ${culprit}`)
+      if (width > innerWidth) wide.push(`${name} (${path}): ${width}px wide in ${innerWidth}px: ${culprits.join(', ')}`)
       checked++
       await page.close()
     }
     for (const ctx of Object.values(contexts)) await ctx.close()
-    if (wide.length) throw new Error(`pages that scroll sideways at 390px:\n  ${wide.join('\n  ')}`)
-    console.log(`phone width: none of ${checked} pages scrolls sideways at 390px`)
+    if (wide.length) throw new Error(`pages wider than a 390px phone (cut off at the edge):\n  ${wide.join('\n  ')}`)
+    console.log(`phone width: none of ${checked} pages is wider than 390px`)
   }
 } finally {
   await browser.close()
