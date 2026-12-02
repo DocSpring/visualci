@@ -79,7 +79,7 @@ pub async fn review_detail(snapshot: &Snapshot, store: &BlobStore, context: usiz
     detail_of(snapshot, store, context, &rows).await
 }
 
-/// This snapshot in an earlier build of the same project and branch: build `number`, or the newest earlier one where
+/// This snapshot in an earlier build of the same project, suite (build name) and branch: build `number`, or the newest earlier one where
 /// it wasn't failed, removed or pending. Read through `effective_snapshots`, so a build that holds it as a sourced
 /// group counts.
 ///
@@ -90,11 +90,12 @@ pub async fn earlier(
     build: &Build,
     number: Option<i32>,
 ) -> laravel::Result<Option<(Build, Snapshot)>> {
-    let (project_id, branch, before) = (build.project_id, build.branch.as_str(), build.number);
+    let (project_id, branch, before, suite) =
+        (build.project_id, build.branch.as_str(), build.number, build.name.as_str());
     let (name, platform) = (snapshot.name.as_str(), snapshot.platform.as_str());
     let found: Option<Snapshot> = db::query!(
         "SELECT s.* FROM effective_snapshots s JOIN builds b ON b.id = s.build_id \
-         WHERE b.project_id = {project_id} AND b.branch = {branch} AND b.number < {before} \
+         WHERE b.project_id = {project_id} AND b.name = {suite} AND b.branch = {branch} AND b.number < {before} \
            AND ({number}::INT IS NULL OR b.number = {number}) \
            AND s.name = {name} AND s.platform = {platform} AND s.state NOT IN ('failed', 'removed', 'pending') \
          ORDER BY b.number DESC LIMIT 1"

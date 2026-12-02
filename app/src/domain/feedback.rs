@@ -24,6 +24,7 @@ pub const FOLLOW_UP: &str = "Nobody replies to feedback. The VisualCI team may e
 /// The fields of a report, as the spec names them. Everything is optional here so that a missing field gets a
 /// message that says what to send, not a parse error.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Report {
     pub title: Option<String>,
     pub kind: Option<String>,
@@ -188,7 +189,8 @@ pub async fn record(sender: Sender, report: Report) -> Result<(Feedback, bool), 
              tomorrow, and carry on with the task."
         )));
     }
-    let row = create!(Feedback {
+    let report_key = report.idempotency_key.clone();
+    let created = create!(Feedback {
         pid: laravel::str::uuid7(),
         user_id: sender.user_id,
         project_id: sender.project_id,
@@ -206,11 +208,25 @@ pub async fn record(sender: Sender, report: Report) -> Result<(Feedback, bool), 
         source: report.source.unwrap_or_else(|| "agent".into()),
         session: clean(report.session),
         agent: report.agent,
-        idempotency_key: report.idempotency_key,
+        idempotency_key: report.idempotency_key.clone(),
         channel: sender.channel,
         client: sender.client,
     })
-    .await?;
+    .await;
+    let row = match created {
+        Ok(row) => row,
+        // The same idempotency key sent twice at once: the other request stored it.
+        Err(e) if db::is_unique_violation(&e) => {
+            let key = report_key.unwrap_or_default();
+            let first = Feedback::query()
+                .filter(Feedback::account.eq(account) & Feedback::idempotency_key.eq(&key))
+                .first()
+                .await?
+                .ok_or(e)?;
+            return Ok((first, true));
+        }
+        Err(e) => return Err(e.into()),
+    };
     tracing::info!(feedback = %row.pid, kind = %row.kind, title = %row.title, account = %row.account, "feedback received");
     crate::events::FeedbackReceived { feedback_id: row.id }.dispatch().await?;
     Ok((row, false))

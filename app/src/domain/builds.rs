@@ -393,12 +393,19 @@ pub async fn find_by_ref(project_id: i64, reference: &str) -> laravel::Result<Op
     Build::query().filter(Build::project_id.eq(project_id) & Build::pid.eq(pid)).first().await
 }
 
-/// A project's newest builds, newest first.
+/// A project's newest builds, newest first: of one branch, and only those waiting for a review, when asked.
 ///
 /// # Errors
 /// On a database error.
-pub async fn recent(project_id: i64, limit: u64) -> laravel::Result<Vec<Build>> {
-    Build::query().filter(Build::project_id.eq(project_id)).order_by(Build::id.desc()).limit(limit).get().await
+pub async fn recent(project_id: i64, branch: Option<&str>, waiting: bool, limit: u64) -> laravel::Result<Vec<Build>> {
+    let mut q = Build::query().filter(Build::project_id.eq(project_id));
+    if let Some(branch) = branch {
+        q = q.filter(Build::branch.eq(branch));
+    }
+    if waiting {
+        q = q.filter(Build::review_state.eq("pending"));
+    }
+    q.order_by(Build::id.desc()).limit(limit).get().await
 }
 
 /// The build once it can be reviewed: straight after a run it may still be comparing, so it's waited for up to
