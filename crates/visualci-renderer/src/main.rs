@@ -11,6 +11,7 @@
 //! - `VISUALCI_HEARTBEAT_FILE`: touched after every poll, for the container's liveness probe.
 //! - `VISUALCI_ONCE`: process at most one render, then exit (tests).
 
+mod budget;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -222,6 +223,11 @@ async fn render(api: &Api, job: &Job) -> Result<Vec<Page>> {
     }
     tokio::fs::write(&pdf_path, &bytes).await?;
 
+    // Too many pixels for one page or the whole document: refused before an engine spends minutes drawing it. A PDF
+    // whose pages can't be read here is left to the engine (and its timeout).
+    if let Ok(sizes) = budget::page_sizes(&bytes) {
+        budget::check(&sizes, job.dpi).map_err(|e| anyhow!(e))?;
+    }
     let fingerprint = visualci_core::pdf::fingerprint_bytes(&bytes);
     let images = rasterize(&api.config, job, &pdf_path, dir.path()).await?;
     let texts = extract_text(&pdf_path, dir.path(), images.len()).await;

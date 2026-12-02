@@ -417,7 +417,9 @@ review is the publish step. Only images from the `ci` environment are published.
 - Blobs, renders and diffs are deduplicated globally by SHA256, as Argos does.
 - Customer documents are untrusted input: they're parsed and rendered only on the render node, under gVisor, with
   no network. The fingerprint parser runs in the same sandbox on the server (client-side hashing is for the client's
-  own files).
+  own files). Each claimed render gets its own token (its uploads and completion need it), the engines run with a
+  cleared environment, the download is capped as it streams, and a pixel budget is checked before drawing: at most
+  110 megapixels a page, 2,500 a document and 2,000 pages at the job's DPI (`visualci-renderer`'s `budget`, sc-8726).
 - Its own namespace, default-deny NetworkPolicies, its own CNPG cluster and R2 bucket (the cluster's per-product rules).
 - Retention per plan, deletion of an organization's data on request, an audit log of approvals.
 - DocSpring's fixtures stay synthetic or blank templates someone has checked (spec/pdf_integration/AGENTS.md rules).
