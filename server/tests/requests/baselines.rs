@@ -635,3 +635,43 @@ async fn a_version_approved_on_another_branch_is_pointed_out() {
     })
     .await;
 }
+
+/// Any snapshot can be looked at as it was, unchanged ones too: `get_snapshot` gives an unchanged JSON snapshot's text
+/// (`images: head`) and an unchanged screenshot's image.
+#[tokio::test]
+#[serial]
+async fn get_snapshot_shows_unchanged_snapshots_as_they_are() {
+    request::<App, _, _>(|request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let json = "{\"orders\": [{\"id\": 1, \"total\": 65}]}\n";
+        let files = || [("orders.json", File::Text(json)), ("shot", File::Image(RED))];
+        w.build("A", "main", &[], "ci", &files()).await;
+        let b = w.build("B", "main", &["A"], "ci", &files()).await;
+        assert_eq!(w.states(&b).await, st(&[("orders.json", "unchanged"), ("shot", "unchanged")]));
+        let (_, token) =
+            visualci_server::models::project_tokens::Model::generate(w.db, w.project.id, "test").await.unwrap();
+        let get = |args: serde_json::Value| {
+            let request = &request;
+            let token = token.clone();
+            async move {
+                let res = request
+                    .post("/mcp")
+                    .add_header("authorization", format!("Bearer {token}"))
+                    .add_header("accept", "application/json, text/event-stream")
+                    .json(&serde_json::json!({
+                        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                        "params": { "name": "get_snapshot", "arguments": args },
+                    }))
+                    .await;
+                let body: serde_json::Value = res.json();
+                body["result"]["content"].as_array().cloned().unwrap_or_default()
+            }
+        };
+        let text = get(serde_json::json!({ "build": b.number, "name": "orders.json", "images": "head" })).await;
+        let all: String = text.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("\n");
+        assert!(all.contains("This build's version:") && all.contains("\"total\": 65"), "{all}");
+        let image = get(serde_json::json!({ "build": b.number, "name": "shot", "images": "head" })).await;
+        assert!(image.iter().any(|c| c["type"] == "image"), "an unchanged screenshot's image: {image:?}");
+    })
+    .await;
+}

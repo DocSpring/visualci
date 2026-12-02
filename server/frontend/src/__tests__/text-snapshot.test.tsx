@@ -25,6 +25,7 @@ function data(over: { state?: SnapshotData['snapshot']['state']; lines: TextLine
     moved_lines: [],
     text: {
       format: 'json', base_lines: 9, head_lines: 9, json_changes: [], json_changes_truncated: false, note: null,
+      base: null, head: null,
       ...over.text,
     },
   }

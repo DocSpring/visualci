@@ -382,6 +382,9 @@ export type TextDetail = {
   json_changes: PathChange[]
   json_changes_truncated: boolean
   note: string | null
+  /** Each side's whole normalized text, to show either version as it was. Null for a side the snapshot doesn't have. */
+  base: string | null
+  head: string | null
 }
 
 export type PageRow = {
