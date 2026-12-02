@@ -25,6 +25,7 @@ async fn sweep_builds() -> laravel::Result<()> {
         Ok(swept) => tracing::info!(?swept, "builds swept"),
         Err(e) => tracing::error!(error = %e, "sweeping builds failed"),
     }
-    heartbeat::push("VISUALCI_BUILDS_EXPIRE_HEARTBEAT", outcome.as_ref().map(|_| ()).map_err(ToString::to_string)).await;
+    heartbeat::push("VISUALCI_BUILDS_EXPIRE_HEARTBEAT", outcome.as_ref().map(|_| ()).map_err(ToString::to_string))
+        .await;
     outcome.map(|_| ())
 }
