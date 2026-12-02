@@ -17,18 +17,21 @@ pub fn routes(route: &mut Router) {
 pub const STEPS: &[&str] = &["connect_agent", "create_project", "install_github_app", "add_to_ci", "review_changes"];
 
 /// The checklist for an organization as `user_pid` sees it (a connected agent is per person: an MCP connection, or a
-/// personal token that has been used): each step and whether it's done, the next one, whether it's complete (a build
-/// has been approved) and whether someone closed it.
+/// personal token that has been used; with no person, such as a project token, it isn't done): each step and whether
+/// it's done, the next one, whether it's complete (a build has been approved) and whether someone closed it. Callers
+/// check first that the person may see the organization: this reads it as asked.
 ///
 /// # Errors
 /// On a database error.
 pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel::Result<Value> {
-    let subject = user_pid.map(|p| p.to_string()).unwrap_or_default();
+    // An OAuth token's subject is the person's pid as text; the users table is matched on the uuid, by its index
+    let subject = user_pid.map(|p| p.to_string());
     let row = db::query!(
         "SELECT \
-           EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.subject = {subject}) \
+           {subject}::text IS NOT NULL AND ( \
+             EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.subject = {subject}) \
              OR EXISTS (SELECT 1 FROM user_tokens ut JOIN users u ON u.id = ut.user_id \
-                        WHERE u.pid::text = {subject} AND ut.last_used_at IS NOT NULL) AS connect_agent, \
+                        WHERE u.pid = {subject}::uuid AND ut.last_used_at IS NOT NULL)) AS connect_agent, \
            EXISTS (SELECT 1 FROM projects WHERE organization_id = {org_id}) AS create_project, \
            EXISTS (SELECT 1 FROM projects WHERE organization_id = {org_id} AND forge_installation IS NOT NULL) \
              AS install_github_app, \

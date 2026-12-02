@@ -24,6 +24,15 @@ async fn the_checklist_follows_what_happened(app: Application) -> laravel::Resul
     .await?;
     let state = app::auth::setup::state(org, Some(ada.pid)).await?;
     assert_eq!(state["next"], "connect_agent");
+    // A used personal token ticks it for her; nobody's (a project token's view) never does
+    db::query!(
+        "INSERT INTO user_tokens (user_id, name, token_hash, token_prefix, last_used_at, created_at, updated_at) \
+         VALUES ({ada_id}, 'laptop', 'h', 'vcu_abcdef', now(), now(), now())"
+    )
+    .insert()
+    .await?;
+    assert_eq!(app::auth::setup::state(org, Some(ada.pid)).await?["steps"][0]["done"], true);
+    assert_eq!(app::auth::setup::state(org, None).await?["steps"][0]["done"], false);
     db::query!(
         "INSERT INTO projects (pid, organization_id, slug, name, forge_installation, created_at, updated_at) \
          VALUES (gen_random_uuid(), {org}, 'web', 'Web', '7', now(), now())"
