@@ -157,7 +157,7 @@ pub async fn add_snapshots(
             if params.snapshots.len() > 1000 {
                 return Err(ApiError::bad_request("send at most 1000 snapshots per request"));
             }
-            let store = BlobStore::current()?;
+            let store = BlobStore::current().await?;
             let build = own_build(&project, pid).await?;
             if build.state != "receiving" {
                 return Err(ApiError::bad_request(format!(
