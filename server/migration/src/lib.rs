@@ -37,6 +37,7 @@ mod m20261202_000028_render_scope;
 mod m20261202_000029_build_error_code;
 mod m20261202_000030_stripe_order;
 mod m20261202_000033_linked_by;
+mod m20261202_000034_render_job_token;
 
 pub struct Migrator;
 
@@ -80,6 +81,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261202_000029_build_error_code::Migration),
             Box::new(m20261202_000030_stripe_order::Migration),
             Box::new(m20261202_000033_linked_by::Migration),
+            Box::new(m20261202_000034_render_job_token::Migration),
             // inject-above (do not remove this comment)
         ]
     }

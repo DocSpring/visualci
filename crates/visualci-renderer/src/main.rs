@@ -59,6 +59,8 @@ struct Job {
     dpi: u32,
     source_url: String,
     source_sha256: String,
+    /// This claim's token: the server takes this render's uploads and completion only with it.
+    token: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -78,13 +80,22 @@ struct Api {
 
 impl Api {
     async fn post<T: serde::de::DeserializeOwned>(&self, path: &str, body: &serde_json::Value) -> Result<T> {
-        let response = self
-            .http
-            .post(format!("{}{path}", self.config.api_url))
-            .bearer_auth(&self.config.token)
-            .json(body)
-            .send()
-            .await?;
+        self.post_as(path, body, None).await
+    }
+
+    /// POST with a render's claim token (`X-Render-Token`) as well as the renderer token.
+    async fn post_as<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+        render_token: Option<&str>,
+    ) -> Result<T> {
+        let mut request =
+            self.http.post(format!("{}{path}", self.config.api_url)).bearer_auth(&self.config.token).json(body);
+        if let Some(t) = render_token {
+            request = request.header("x-render-token", t);
+        }
+        let response = request.send().await?;
         let status = response.status();
         if !status.is_success() {
             bail!("POST {path}: HTTP {status}: {}", response.text().await.unwrap_or_default());
@@ -103,8 +114,9 @@ impl Api {
         Ok(claimed.job)
     }
 
-    async fn complete(&self, id: i64, body: serde_json::Value) -> Result<()> {
-        let _: serde_json::Value = self.post(&format!("/internal/renderer/renders/{id}/complete"), &body).await?;
+    async fn complete(&self, job: &Job, body: serde_json::Value) -> Result<()> {
+        let path = format!("/internal/renderer/renders/{}/complete", job.id);
+        let _: serde_json::Value = self.post_as(&path, &body, Some(&job.token)).await?;
         Ok(())
     }
 }
@@ -164,7 +176,7 @@ async fn main() -> Result<()> {
                     }
                     Err(_) => serde_json::json!({ "error": format!("timed out after {}s", RENDER_TIMEOUT.as_secs()) }),
                 };
-                if let Err(e) = api.complete(id, body).await {
+                if let Err(e) = api.complete(&job, body).await {
                     eprintln!("render {id}: reporting failed: {e:#}");
                 }
                 if config.once {
@@ -192,9 +204,17 @@ fn chrono_now() -> String {
 async fn render(api: &Api, job: &Job) -> Result<Vec<Page>> {
     let dir = tempfile::tempdir()?;
     let pdf_path = dir.path().join("source.pdf");
-    let bytes = api.http.get(&job.source_url).send().await?.error_for_status()?.bytes().await?;
-    if bytes.len() > MAX_PDF_BYTES {
+    // Read in chunks and stop at the limit, rather than take whatever the bucket sends into memory first.
+    let mut response = api.http.get(&job.source_url).send().await?.error_for_status()?;
+    if response.content_length().is_some_and(|n| n > MAX_PDF_BYTES as u64) {
         bail!("the PDF is larger than {MAX_PDF_BYTES} bytes");
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if bytes.len() + chunk.len() > MAX_PDF_BYTES {
+            bail!("the PDF is larger than {MAX_PDF_BYTES} bytes");
+        }
+        bytes.extend_from_slice(&chunk);
     }
     let sha = visualci_core::sha256_hex(&bytes);
     if sha != job.source_sha256 {
@@ -233,7 +253,11 @@ async fn render(api: &Api, job: &Job) -> Result<Vec<Page>> {
         .map(|(sha, png)| serde_json::json!({ "sha256": sha, "size": png.len(), "content_type": "image/png" }))
         .collect();
     let uploads: Uploads = api
-        .post(&format!("/internal/renderer/renders/{}/uploads", job.id), &serde_json::json!({ "files": manifest }))
+        .post_as(
+            &format!("/internal/renderer/renders/{}/uploads", job.id),
+            &serde_json::json!({ "files": manifest }),
+            Some(&job.token),
+        )
         .await?;
     for (sha, png) in files {
         if let Some(url) = uploads.upload_urls.get(&sha) {
@@ -282,12 +306,8 @@ async fn rasterize(config: &Config, job: &Job, pdf: &Path, dir: &Path) -> Result
         ),
         other => bail!("unknown renderer engine {other}"),
     };
-    let output = Command::new(&program)
-        .args(&args)
-        .kill_on_drop(true)
-        .output()
-        .await
-        .with_context(|| format!("running {program}"))?;
+    let output =
+        engine(&program).args(&args).kill_on_drop(true).output().await.with_context(|| format!("running {program}"))?;
     if !output.status.success() {
         bail!(
             "{program} failed ({}): {}",
@@ -317,13 +337,26 @@ async fn rasterize(config: &Config, job: &Job, pdf: &Path, dir: &Path) -> Result
     Ok(pages.into_iter().map(|(_, p)| p).collect())
 }
 
+/// A PDF engine's command, with only the environment it needs to run: never the renderer token, which code a malicious
+/// PDF ran inside the engine could otherwise read and use.
+fn engine(program: &str) -> Command {
+    let mut command = Command::new(program);
+    command.env_clear();
+    for name in ["PATH", "HOME", "LANG", "TMPDIR", "JAVA_HOME", "JAVA_TOOL_OPTIONS"] {
+        if let Ok(value) = std::env::var(name) {
+            command.env(name, value);
+        }
+    }
+    command
+}
+
 /// Each page's text, via mutool. Text is a help for reviewers and page alignment, so a failure gives empty text.
 async fn extract_text(pdf: &Path, dir: &Path, pages: usize) -> Vec<String> {
     let out = dir.join("text");
     if tokio::fs::create_dir_all(&out).await.is_err() {
         return vec![String::new(); pages];
     }
-    let status = Command::new("mutool")
+    let status = engine("mutool")
         .args(["draw", "-q", "-F", "txt", "-o"])
         .arg(out.join("page-%d.txt"))
         .arg(pdf)

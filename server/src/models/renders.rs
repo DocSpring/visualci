@@ -106,21 +106,42 @@ impl Model {
     ///
     /// # Errors
     /// On a database error.
-    pub async fn claim(db: &DatabaseConnection, renderer_version: &str) -> ModelResult<Option<Self>> {
+    /// With the token for this claim: the renderer needs it to upload the render's pages and complete it.
+    /// Projects take turns: the next render is the oldest from the project with the fewest being drawn now, so one
+    /// account's flood of PDFs can't hold the renderers from everyone else.
+    pub async fn claim(db: &DatabaseConnection, renderer_version: &str) -> ModelResult<Option<(Self, String)>> {
+        use rand::Rng;
+        let token: String = rand::rng().sample_iter(&rand::distr::Alphanumeric).take(40).map(char::from).collect();
+        let hash = visualci_core::sha256_hex(token.as_bytes());
         let sql = format!(
             "UPDATE renders SET state = 'rendering', claimed_at = now(), attempts = attempts + 1, updated_at = now(), \
+               claim_token_hash = $2, \
                wait_ms = COALESCE(wait_ms, (EXTRACT(EPOCH FROM (now() - created_at)) * 1000)::BIGINT) \
-             WHERE id = (SELECT id FROM renders \
-               WHERE renderer LIKE '%/' || $1 \
-                 AND (state = 'queued' OR (state = 'rendering' AND claimed_at < now() - interval '{CLAIM_TIMEOUT_SECONDS} seconds')) \
-                 AND attempts < {MAX_ATTEMPTS} \
-               ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) \
+             WHERE id = (SELECT r.id FROM renders r \
+               WHERE r.renderer LIKE '%/' || $1 \
+                 AND (r.state = 'queued' OR (r.state = 'rendering' AND r.claimed_at < now() - interval '{CLAIM_TIMEOUT_SECONDS} seconds')) \
+                 AND r.attempts < {MAX_ATTEMPTS} \
+               ORDER BY (SELECT COUNT(*) FROM renders o WHERE o.project_id IS NOT DISTINCT FROM r.project_id \
+                          AND o.state = 'rendering'), r.id \
+               LIMIT 1 FOR UPDATE SKIP LOCKED) \
              RETURNING *"
         );
         Ok(Entity::find()
-            .from_raw_sql(Statement::from_sql_and_values(DbBackend::Postgres, sql, [renderer_version.into()]))
+            .from_raw_sql(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                sql,
+                [renderer_version.into(), hash.into()],
+            ))
             .one(db)
-            .await?)
+            .await?
+            .map(|r| (r, token)))
+    }
+
+    /// Whether `token` is this render's current claim's.
+    #[must_use]
+    pub fn claimed_with(&self, token: &str) -> bool {
+        self.state == "rendering"
+            && self.claim_token_hash.as_deref().is_some_and(|h| h == visualci_core::sha256_hex(token.as_bytes()))
     }
 
     pub fn pages(&self) -> Vec<RenderPage> {

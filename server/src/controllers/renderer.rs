@@ -1,6 +1,7 @@
 //! The renderer API (`/internal/renderer`). Renderers run in a sandbox with no database access: they claim a
 //! render here, download the PDF from a presigned URL, upload page images to presigned URLs and report the pages.
-//! Authenticated with the shared renderer token.
+//! Authenticated with the shared renderer token; uploading a render's pages and completing it also need the token its
+//! claim was given (`X-Render-Token`), so a renderer acts only on the render it claimed.
 
 use axum::http::request::Parts;
 use loco_rs::prelude::*;
@@ -48,6 +49,15 @@ struct Job {
     dpi: u32,
     source_url: String,
     source_sha256: String,
+    /// This claim's token: `X-Render-Token` on this render's uploads and completion.
+    token: String,
+}
+
+/// The render `id`, when the request carries its current claim's token (`X-Render-Token`).
+async fn claimed_render(ctx: &AppContext, headers: &axum::http::HeaderMap, id: i64) -> Result<renders::Model> {
+    let token = headers.get("x-render-token").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let render = renders::Model::find_by_id(&ctx.db, id).await.map_err(|_| Error::NotFound)?;
+    if render.claimed_with(token) { Ok(render) } else { Err(Error::Unauthorized("not this render's claim".into())) }
 }
 
 #[debug_handler]
@@ -57,7 +67,7 @@ async fn claim(
     Json(params): Json<ClaimParams>,
 ) -> Result<Response> {
     let store = BlobStore::from_context(&ctx)?;
-    let Some(render) = renders::Model::claim(&ctx.db, &params.renderer_version).await? else {
+    let Some((render, token)) = renders::Model::claim(&ctx.db, &params.renderer_version).await? else {
         return format::json(serde_json::json!({ "job": null }));
     };
     let (engine, dpi) = render.engine_and_dpi();
@@ -67,6 +77,7 @@ async fn claim(
         dpi,
         source_url: store.download_url(&render.source_blob),
         source_sha256: render.source_blob.clone(),
+        token,
     };
     format::json(serde_json::json!({ "job": job }))
 }
@@ -87,12 +98,18 @@ struct UploadsParams {
 async fn uploads(
     _auth: RendererAuth,
     State(ctx): State<AppContext>,
-    Path(_id): Path<i64>,
+    Path(id): Path<i64>,
+    headers: axum::http::HeaderMap,
     Json(params): Json<UploadsParams>,
 ) -> Result<Response> {
+    claimed_render(&ctx, &headers, id).await?;
     let store = BlobStore::from_context(&ctx)?;
     let mut urls = serde_json::Map::new();
     for f in params.files.iter().take(5000) {
+        // Page images only: a render uploads PNGs, never a type a browser would run.
+        if f.content_type != "image/png" || f.size <= 0 || f.size > crate::blobstore::MAX_BLOB_BYTES as i64 {
+            return Err(Error::BadRequest(format!("{}: page images are PNGs of at most 64 MiB", f.sha256)));
+        }
         let blob = blobs::Model::register(&ctx.db, &f.sha256, f.size, &f.content_type).await?;
         if !blob.is_uploaded() {
             urls.insert(f.sha256.clone(), store.upload_url(&f.sha256).into());
@@ -113,13 +130,11 @@ async fn complete(
     _auth: RendererAuth,
     State(ctx): State<AppContext>,
     Path(id): Path<i64>,
+    headers: axum::http::HeaderMap,
     Json(params): Json<CompleteParams>,
 ) -> Result<Response> {
     let store = BlobStore::from_context(&ctx)?;
-    let render = renders::Model::find_by_id(&ctx.db, id).await.map_err(|_| Error::NotFound)?;
-    if render.state != "rendering" {
-        return bad_request("render isn't being rendered");
-    }
+    let render = claimed_render(&ctx, &headers, id).await?;
     let result = if let Some(error) = params.error {
         render.into_active_model().fail(&ctx.db, &error).await?
     } else if params.pages.is_empty() {

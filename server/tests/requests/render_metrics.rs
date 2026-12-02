@@ -36,8 +36,21 @@ async fn renders_record_their_wait_and_duration_and_metrics_report_them() {
         let render =
             renders::Model::find_or_queue(&ctx.db, project.id, &fp, "pdfbox/140dpi/metrics-test", &blob).await.unwrap();
         assert_eq!(render.state, "queued");
-        let claimed = renders::Model::claim(&ctx.db, "metrics-test").await.unwrap().expect("claimed");
+        let (claimed, token) = renders::Model::claim(&ctx.db, "metrics-test").await.unwrap().expect("claimed");
         assert_eq!(claimed.id, render.id);
+        // Completing a render takes its claim's token as well as the renderer token.
+        let complete = |token: Option<&str>| {
+            let mut r = request
+                .post(&format!("/internal/renderer/renders/{}/complete", claimed.id))
+                .add_header("authorization", "Bearer dev-renderer-token");
+            if let Some(t) = token {
+                r = r.add_header("x-render-token", t.to_string());
+            }
+            r.json(&serde_json::json!({ "error": "never mind" }))
+        };
+        assert_eq!(complete(None).await.status_code(), 401);
+        assert_eq!(complete(Some("not-the-claims-token")).await.status_code(), 401);
+        assert!(claimed.claimed_with(&token));
         assert!(claimed.wait_ms.is_some(), "the wait is recorded at the claim");
         let page = |i: u32| RenderPage {
             image: format!("{i:064x}"),

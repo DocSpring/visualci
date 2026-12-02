@@ -27,6 +27,8 @@ pub struct Model {
     pub pages: Json,
     #[sea_orm(column_type = "Text", nullable)]
     pub error: Option<String>,
+    /// SHA-256 of the token its current claim was given.
+    pub claim_token_hash: Option<String>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }
