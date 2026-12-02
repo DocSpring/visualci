@@ -4506,9 +4506,46 @@ html.vci-signed-in .site-auth-out {
 }
 
 .comment-body {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* A comment's Markdown (components/CommentMarkdown.tsx). */
+.comment-body > * {
+  margin: 0;
+}
+
+.comment-body ul,
+.comment-body ol {
+  padding-left: var(--space-5);
+}
+
+.comment-body code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--color-sunken);
+}
+
+.comment-body pre {
+  overflow-x: auto;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-sunken);
+}
+
+.comment-body pre code {
+  padding: 0;
+  background: none;
+}
+
+.comment-body blockquote {
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-rule-strong);
+  color: var(--color-muted);
 }
 
 .comment-delete {

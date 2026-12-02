@@ -15,6 +15,7 @@ import { errorMessage } from '../api/client'
 import { useComments } from '../api/hooks'
 import type { Anchor, Thread } from '../api/types'
 import { Button } from './ui'
+import { CommentMarkdown } from './CommentMarkdown'
 import { timeAgo } from '../lib/format'
 
 /** A thread being written: on a page (or the whole snapshot), with its pin once the reviewer clicks the image. */
@@ -489,7 +490,9 @@ function ThreadView({ thread, n }: { thread: Thread; n: number }) {
               </button>
             )}
           </div>
-          <p className="comment-body">{c.body}</p>
+          <div className="comment-body">
+            <CommentMarkdown text={c.body} />
+          </div>
         </div>
       ))}
       {ctx.canComment && (

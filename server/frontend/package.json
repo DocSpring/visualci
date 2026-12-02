@@ -19,6 +19,7 @@
     "marked": "^18.4.0",
     "react": "^19",
     "react-dom": "^19",
+    "react-markdown": "10.1.0",
     "simple-icons": "^16.39.0"
   },
   "devDependencies": {
