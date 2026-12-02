@@ -2,8 +2,11 @@
 //! side). These are the forge-neutral types: kinds, permissions, repository URLs, and what a sign-in learns. Each
 //! forge's API calls are in its own module.
 
+pub mod events;
 pub mod github;
 pub mod gitlab;
+pub mod github_app;
+pub mod webhooks;
 
 use crate::auth::Role;
 
