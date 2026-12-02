@@ -331,6 +331,18 @@ export type BuildDetail = BuildSummary & {
   config: Record<string, unknown> | null
   /** About the build's settings: a ci_mode the file can't loosen, ignore rules that matched nothing. */
   warnings?: string[]
+  /** A large suite's groups (sc-8868): those that matched their baselines were carried forward, not sent. */
+  groups?: BuildGroups | null
+}
+
+/** A build's groups of snapshots, for a large suite that sent group hashes. */
+export type BuildGroups = {
+  manifest_matched: boolean
+  unchanged_groups: number
+  unchanged_snapshots: number
+  same_as_build: number | null
+  changed_groups: string[]
+  unchanged_group_keys: string[]
 }
 
 /** An ignore rule applied to a text snapshot: from the build's visualci.yml, the test, or the project's settings. */

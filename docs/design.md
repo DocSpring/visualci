@@ -81,6 +81,21 @@ client
 Fingerprints for step 2 are computed on the client with the same open-source library the server uses (Rust,
 compiled into the CLI and the Ruby gem's native extension or WASM), so a hash hit never uploads a byte.
 
+### Large suites: manifest and group hashes (sc-8868)
+
+A run of 500 or more snapshots (the CLI decides; `VISUALCI_GROUPS` overrides) first sends `POST /builds/:id/groups`:
+a hash of the whole run and one hash per group of names (a name's group is its path without the last two segments,
+or its first `group_depth` segments). Hashes come from `visualci_core::manifest`, over each snapshot's name,
+platform, kind, fingerprint and comparison settings, so the CLI and the server compute them the same way. The
+server computes the baseline's side from its own rows (`baselines::resolve`), never from a client's claim, records
+each group in `build_groups` and answers which groups differ. The client sends only those groups' files.
+
+When the build processes, the snapshots of matched groups (all of them, when the whole run matched:
+`builds.manifest_same_as_build_id`) are carried forward from their baselines, as a subset build's missing snapshots
+are, so every later reader sees a complete build. A matched group costs `CREDITS_PER_GROUP_CHECK` (1) and a matched
+run 1 in all; changed groups' snapshots are charged as usual. A group can be sent by one shard only. The UI and
+`get_build` show the matched groups collapsed ("N groups unchanged, the same as #M").
+
 ### Source fingerprints
 
 - **PDF, byte-stable producers** (ironpress, which has no dates, IDs or Producer): `sha256(bytes)` is enough. It's

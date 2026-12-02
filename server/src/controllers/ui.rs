@@ -862,6 +862,8 @@ async fn show_build(
     // What changed, computed from the comparison.
     summary["summary"] = serde_json::json!(crate::summary::summary_line(&ctx.db, &build).await?);
     summary["inherited"] = serde_json::json!(inherited.as_ref().map(crate::models::inherited::Inherited::json));
+    // A large suite's groups (sc-8868): how many matched their baselines and were carried forward.
+    summary["groups"] = serde_json::json!(crate::models::build_groups::summary(&ctx.db, &build).await?);
     format::json(serde_json::json!({
         "build": summary, "snapshots": rows, "reviews": reviews_of(&ctx, build.id).await?,
         // Read-only members and visitors to a public project (the demo) see no review buttons.

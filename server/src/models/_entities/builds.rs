@@ -58,6 +58,11 @@ pub struct Model {
     pub environment_info: Json,
     #[sea_orm(column_type = "JsonBinary")]
     pub charged: Json,
+    /// How the build's names were grouped for group hashes (`visualci_core::manifest::Grouping`): `None` for the
+    /// default (all but the last two segments), else the number of leading segments.
+    pub group_depth: Option<i32>,
+    /// The build a whole manifest matched: every snapshot was carried forward from it (sc-8868).
+    pub manifest_same_as_build_id: Option<i64>,
     /// The person whose token made the build, if one did (not a project token).
     pub created_by_user_id: Option<i64>,
     pub finalized_at: Option<DateTimeWithTimeZone>,

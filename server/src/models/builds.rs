@@ -22,6 +22,9 @@ impl ActiveModelBehavior for ActiveModel {}
 /// still uses a plan's worth. A text diff (JSON, HTML, plain text) is cheap; an image diff (a page or a screenshot)
 /// costs more; drawing a PDF page costs the most.
 pub const CREDITS_PER_SNAPSHOT_CHECK: i64 = 1;
+/// A group of snapshots whose hash matched its baseline's (`models::build_groups`), or a whole build whose manifest
+/// matched: its snapshots are carried forward, not checked one by one.
+pub const CREDITS_PER_GROUP_CHECK: i64 = 1;
 pub const CREDITS_PER_TEXT_DIFF: i64 = 5;
 pub const CREDITS_PER_IMAGE_DIFF: i64 = 10;
 pub const CREDITS_PER_RENDERED_PAGE: i64 = 20;
@@ -593,11 +596,14 @@ impl Model {
                 }
             }
         }
+        // A build that sent group hashes: the groups that matched their baselines (or everything, when the whole
+        // manifest matched) are carried forward like a subset build's missing snapshots (sc-8868).
+        let carry = super::build_groups::carry(db, &self).await?;
         for ((name, platform), base_snapshot) in &base_snapshots {
             if seen.contains(&(name.clone(), platform.clone())) {
                 continue;
             }
-            if self.subset {
+            if self.subset || carry.covers(name) {
                 // A subset build (CI skipped the jobs whose inputs didn't change) carries the base's snapshot forward
                 // unchanged, so the next build's base still has every snapshot.
                 let carried = snapshots::ActiveModel {
@@ -823,12 +829,14 @@ impl Model {
             text_diffs: get("text_diffs"),
             image_diffs: get("image_diffs"),
             rendered_pages: get("pages"),
+            groups_checked: super::build_groups::checks(db, &fresh).await?,
         };
         let delta = Usage {
             snapshot_checks: (usage.snapshot_checks - charged.snapshot_checks).max(0),
             text_diffs: (usage.text_diffs - charged.text_diffs).max(0),
             image_diffs: (usage.image_diffs - charged.image_diffs).max(0),
             rendered_pages: (usage.rendered_pages - charged.rendered_pages).max(0),
+            groups_checked: (usage.groups_checked - charged.groups_checked).max(0),
         };
         let amount = delta.credits();
         if amount > 0 {
@@ -842,6 +850,7 @@ impl Model {
             text_diffs: usage.text_diffs.max(charged.text_diffs),
             image_diffs: usage.image_diffs.max(charged.image_diffs),
             rendered_pages: usage.rendered_pages.max(charged.rendered_pages),
+            groups_checked: usage.groups_checked.max(charged.groups_checked),
         };
         let mut active = fresh.into_active_model();
         active.charged = Set(serde_json::to_value(total).unwrap_or_default());
@@ -1331,12 +1340,15 @@ pub struct Usage {
     pub text_diffs: i64,
     pub image_diffs: i64,
     pub rendered_pages: i64,
+    /// Groups that matched their baselines (`models::build_groups`), or 1 for a whole-manifest match.
+    pub groups_checked: i64,
 }
 
 impl Usage {
     #[must_use]
     pub fn credits(&self) -> i64 {
         self.snapshot_checks * CREDITS_PER_SNAPSHOT_CHECK
+            + self.groups_checked * CREDITS_PER_GROUP_CHECK
             + self.text_diffs * CREDITS_PER_TEXT_DIFF
             + self.image_diffs * CREDITS_PER_IMAGE_DIFF
             + self.rendered_pages * CREDITS_PER_RENDERED_PAGE
@@ -1348,6 +1360,7 @@ impl Usage {
         let plural = |n: i64, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
         let parts: Vec<String> = [
             (self.snapshot_checks, "snapshot checked", "snapshots checked"),
+            (self.groups_checked, "group checked", "groups checked"),
             (self.text_diffs, "text diff", "text diffs"),
             (self.image_diffs, "image diff", "image diffs"),
             (self.rendered_pages, "page drawn", "pages drawn"),
@@ -1453,7 +1466,7 @@ mod usage_tests {
 
     #[test]
     fn prices_each_kind_of_work() {
-        let u = Usage { snapshot_checks: 100, text_diffs: 2, image_diffs: 3, rendered_pages: 4 };
+        let u = Usage { snapshot_checks: 100, text_diffs: 2, image_diffs: 3, rendered_pages: 4, groups_checked: 0 };
         assert_eq!(u.credits(), 100 + 2 * 5 + 3 * 10 + 4 * 20);
         assert_eq!(u.describe(), "100 snapshots checked, 2 text diffs, 3 image diffs, 4 pages drawn");
         let one = Usage { snapshot_checks: 1, ..Usage::default() };
@@ -1463,7 +1476,10 @@ mod usage_tests {
 
 #[cfg(test)]
 mod pricing_in_the_docs {
-    use super::{CREDITS_PER_IMAGE_DIFF, CREDITS_PER_RENDERED_PAGE, CREDITS_PER_SNAPSHOT_CHECK, CREDITS_PER_TEXT_DIFF};
+    use super::{
+        CREDITS_PER_GROUP_CHECK, CREDITS_PER_IMAGE_DIFF, CREDITS_PER_RENDERED_PAGE, CREDITS_PER_SNAPSHOT_CHECK,
+        CREDITS_PER_TEXT_DIFF,
+    };
 
     /// What llms.txt and the credits page say each thing costs is what builds charge (sc-8575).
     #[test]
@@ -1486,6 +1502,7 @@ mod pricing_in_the_docs {
         let page = include_str!("../../frontend/content/docs/reference/credits.md");
         for (work, credits) in [
             ("A snapshot checked", CREDITS_PER_SNAPSHOT_CHECK),
+            ("A group of snapshots unchanged", CREDITS_PER_GROUP_CHECK),
             ("A text diff", CREDITS_PER_TEXT_DIFF),
             ("An image diff", CREDITS_PER_IMAGE_DIFF),
             ("A PDF page drawn", CREDITS_PER_RENDERED_PAGE),

@@ -1,6 +1,7 @@
 pub mod _entities;
 pub mod baselines;
 pub mod blobs;
+pub mod build_groups;
 pub mod build_settings;
 pub mod builds;
 pub mod changeset;

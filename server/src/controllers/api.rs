@@ -261,6 +261,19 @@ struct SnapshotsResponse {
 }
 
 #[debug_handler]
+/// Large suites (sc-8868): the run's manifest hash and one hash per group of names, before any files. The answer says
+/// which groups the client must send; the rest are carried forward from their baselines when the build processes.
+async fn check_groups(
+    ProjectAuth(project): ProjectAuth,
+    State(ctx): State<AppContext>,
+    Path(pid): Path<Uuid>,
+    Body(params): Body<crate::models::build_groups::CheckParams>,
+) -> Result<Response> {
+    let build = own_build(&ctx, &project, pid).await?;
+    let checked = crate::models::build_groups::check(&ctx.db, &build, &project, &params).await.map_err(model_error)?;
+    format::json(checked)
+}
+
 async fn add_snapshots(
     ProjectAuth(project): ProjectAuth,
     State(ctx): State<AppContext>,
@@ -555,6 +568,7 @@ pub fn routes() -> Routes {
         .add("/device/token", post(device_token))
         .add("/builds", post(create_build))
         .add("/builds/{pid}", get(show_build))
+        .add("/builds/{pid}/groups", post(check_groups))
         .add("/builds/{pid}/snapshots", post(add_snapshots))
         .add("/builds/{pid}/snapshots", get(list_snapshots))
         .add("/builds/{pid}/finalize", post(finalize))

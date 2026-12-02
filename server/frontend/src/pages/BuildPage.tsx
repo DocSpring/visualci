@@ -14,7 +14,7 @@ import {
   XIcon,
 } from '@phosphor-icons/react'
 import { useBuild, useProject, useReview } from '../api/hooks'
-import type { ApprovedElsewhere, BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
+import type { ApprovedElsewhere, BuildDetail, BuildGroups, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
@@ -151,6 +151,7 @@ export function BuildPage() {
           </Link>
         </p>
       )}
+      {build.groups && build.groups.unchanged_groups > 0 && <GroupsNotice groups={build.groups} />}
       {build.summary && <p className="build-summary">{build.summary}</p>}
 
       <nav className="stat-strip" aria-label="Snapshots by state">
@@ -554,3 +555,34 @@ function environmentTitle(build: BuildDetail) {
   return [info.user, info.machine].filter(Boolean).join(' on ') || build.environment
 }
 
+/** A large suite's matched groups: carried forward from the build they're the same as, listed on demand. */
+function GroupsNotice({ groups }: { groups: BuildGroups }) {
+  const { org, project } = route.useParams()
+  const same = groups.same_as_build
+  return (
+    <div className="notice groups-notice">
+      <p>
+        <strong>{groups.manifest_matched ? 'Nothing changed:' : `${n(groups.unchanged_groups)} ${groups.unchanged_groups === 1 ? 'group' : 'groups'} unchanged:`}</strong>{' '}
+        {n(groups.unchanged_snapshots)} snapshots {groups.manifest_matched ? 'are' : 'in them are'} the same as{' '}
+        {same ? (
+          <Link to="/$org/$project/builds/$number" params={{ org, project, number: same }}>
+            #{same}
+          </Link>
+        ) : (
+          'their baselines'
+        )}
+        , checked by group and carried forward.
+        {groups.changed_groups.length > 0 &&
+          ` ${n(groups.changed_groups.length)} ${groups.changed_groups.length === 1 ? 'group changed and was' : 'groups changed and were'} compared snapshot by snapshot.`}
+      </p>
+      <details>
+        <summary>Unchanged groups</summary>
+        <ul className="groups-list mono">
+          {groups.unchanged_group_keys.map((k) => (
+            <li key={k}>{k || '(top level)'}</li>
+          ))}
+        </ul>
+      </details>
+    </div>
+  )
+}

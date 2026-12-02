@@ -8,12 +8,30 @@ Builds use credits. Work VisualCI has done before is never done again: a PDF pag
 | Work | Credits |
 | --- | --- |
 | A snapshot checked | 1 |
+| A group of snapshots unchanged since its baseline (runs of 500 or more snapshots) | 1 |
 | A text diff (a text, JSON or HTML snapshot that changed) | 5 |
 | An image diff (a changed page or screenshot) | 10 |
 | A PDF page drawn | 20 |
 | A [public gallery](/docs/gallery/) image sent by VisualCI's servers (Cloudflare's cache answers the rest for free) | 1 |
 
 Snapshots carried forward from skipped shards (`--subset`) cost nothing.
+
+## Large suites
+
+A run of 500 or more snapshots is checked by group. Before sending any files, the CLI sends a hash of the whole run
+and one hash per group of names, and VisualCI compares them with the build's baselines:
+
+- **Nothing changed:** the run's hash matches its baseline's, so nothing is sent, and the build costs 1 credit.
+- **Some groups changed:** each group whose hash matches its baseline costs 1 credit, whatever its size, and isn't
+  sent. The changed groups' snapshots are sent and charged as usual, 1 per snapshot checked plus any diffs.
+
+A name's group is its path without the last two segments: `pdf/forms/w9/page-1` is in `pdf/forms`. To group by fewer
+or more segments, set `group_depth` in [visualci.yml](/docs/reference/config/). A group's snapshots must be sent from
+one shard of a sharded build. `VISUALCI_GROUPS=0` turns grouping off, and `VISUALCI_GROUPS=1` uses it for runs of any
+size.
+
+For example, 4,000 PDF page screenshots in 300 groups, where one screenshot changed: the 299 unchanged groups cost 299
+credits, and the changed group's 14 snapshots cost 14 credits plus 10 for the image diff, 323 in all, instead of 4,010.
 
 ## Plans
 

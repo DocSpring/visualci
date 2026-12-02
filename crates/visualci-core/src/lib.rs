@@ -9,6 +9,7 @@ pub mod align;
 pub mod config;
 pub mod diff;
 pub mod image_hash;
+pub mod manifest;
 pub mod pdf;
 /// Text snapshots: the `snapshot-diff` crate.
 pub mod snapshot_text {

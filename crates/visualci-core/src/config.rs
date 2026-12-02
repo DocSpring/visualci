@@ -47,6 +47,10 @@ pub struct Config {
     /// unapproved changes) or `wait` (`finalize --wait` waits for a decision).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ci_mode: Option<CiMode>,
+    /// Large suites: names are grouped for group hashes by their first this many path segments (by default, all but
+    /// the last two). A group whose snapshots match their baselines isn't sent again (sc-8868).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_depth: Option<u32>,
     /// What a bare `visualci upload` sends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uploads: Vec<Upload>,

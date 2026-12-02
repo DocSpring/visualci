@@ -45,6 +45,7 @@ mod m20261202_000038_matches_approved;
 mod m20261202_000039_repository_id;
 mod m20261202_000040_closed_builds;
 mod m20261202_000041_build_creator;
+mod m20261202_000042_build_groups;
 
 pub struct Migrator;
 
@@ -96,6 +97,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261202_000039_repository_id::Migration),
             Box::new(m20261202_000040_closed_builds::Migration),
             Box::new(m20261202_000041_build_creator::Migration),
+            Box::new(m20261202_000042_build_groups::Migration),
             // inject-above (do not remove this comment)
         ]
     }

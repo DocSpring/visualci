@@ -41,7 +41,7 @@ month free, on any plan.
 ($0.0015 for Storybook screenshots), with a 14-day trial. Enterprise is priced by quote. Agent use isn't charged
 separately.
 
-For 35,000 screenshots a month with 2,000 changes, VisualCI uses 55,000 credits, which fits the $29 Team plan. Argos
+For 35,000 screenshots a month with 2,000 changes, VisualCI uses at most 55,000 credits (less when runs of 500 or more are checked by group), which fits the $29 Team plan. Argos
 Pro covers the same month for $100. Prices as of 1 December 2026.
 
 ## When to choose Argos
