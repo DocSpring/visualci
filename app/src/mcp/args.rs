@@ -22,6 +22,38 @@ pub struct OrgArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct InviteArgs {
+    /// The organization's slug.
+    pub org: String,
+    /// An email address, or a GitHub login (`octocat` or `@octocat`).
+    pub invitee: String,
+    /// `admin` (settings, projects, tokens, billing, members), `member` (send builds, review and approve) or `read`.
+    pub role: InviteRole,
+}
+
+/// A member's role, lowest first.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum InviteRole {
+    /// Sees builds and snapshots; changes nothing.
+    Read,
+    /// Everything a build needs: uploads, review and approval.
+    Member,
+    /// Also settings, projects, tokens, billing and members.
+    Admin,
+}
+
+impl From<InviteRole> for crate::auth::Role {
+    fn from(r: InviteRole) -> Self {
+        match r {
+            InviteRole::Read => Self::Read,
+            InviteRole::Member => Self::Member,
+            InviteRole::Admin => Self::Admin,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CreateOrgArgs {
     /// Lowercase letters, digits and dashes; used in URLs.
     pub slug: String,
@@ -40,6 +72,14 @@ pub struct CreateProjectArgs {
 pub struct ProjectArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpdateProjectArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    #[serde(flatten)]
+    pub change: crate::domain::projects::SettingsChange,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -434,4 +474,20 @@ pub struct SupportSendArgs {
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     pub agent: Option<serde_json::Value>,
     pub idempotency_key: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DownloadArgs {
+    /// `org/project`. Optional with a project token.
+    pub project: Option<String>,
+    pub build: BuildRef,
+    /// Which snapshots: `changed` (the default), `added`, `removed`, `unchanged`, or `all`.
+    pub state: Option<String>,
+    /// Which images of each page: `base`, `head`, `diff`, `regions` (the head cropped to the changes). Default: base,
+    /// head and diff.
+    pub sides: Option<Vec<String>>,
+    /// Only snapshots whose name matches this glob, like `v2/pdfjs/**`.
+    pub glob: Option<String>,
+    /// Seconds to wait for the archive (default 50, at most 60). Not ready by then: call again with the same arguments.
+    pub wait: Option<u64>,
 }

@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "invitee": "ada@example.com",
+    "org": "<org:1>",
+    "role": "member"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "invitations need a personal access token",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

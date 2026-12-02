@@ -7,7 +7,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-/// Assert that `value` matches the golden file `tests/golden/<kind>/<test>/<name>.json`.
+/// Assert that `value` matches the golden file `tests/golden/<kind>/<test>/<name>.json`. With
+/// `VISUALCI_GOLDEN_UPDATE=1`, write it instead (an answer changed on purpose; review the diff).
 ///
 /// # Panics
 /// When it doesn't, showing both.
@@ -17,6 +18,13 @@ pub fn check(kind: &str, test: &str, name: &str, value: &serde_json::Value) {
         .join(kind)
         .join(test)
         .join(format!("{name}.json"));
+    // A deliberate change to an answer: `VISUALCI_GOLDEN_UPDATE=1` writes the new answer, to review in the diff.
+    if std::env::var("VISUALCI_GOLDEN_UPDATE").is_ok_and(|v| v == "1") {
+        std::fs::create_dir_all(path.parent().expect("a golden file's directory")).expect("making the directory");
+        let text = serde_json::to_string_pretty(&normalize(value)).expect("JSON") + "\n";
+        std::fs::write(&path, text).unwrap_or_else(|e| panic!("writing {}: {e}", path.display()));
+        return;
+    }
     let golden: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display())),
     )

@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "invitee": "ada@example.com",
+    "org": "<org:1>",
+    "role": "member"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "only an organization's admins can invite people; you're member",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

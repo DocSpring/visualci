@@ -1,6 +1,5 @@
-//! The MCP server's build, snapshot, review, comment, skill and feedback tools: today's answers (tests/golden/mcp) for
-//! the same calls. The organization, project and token tools (and `whoami`) come with subdomains' organizations
-//! (#70); their calls in these tests are added with them.
+//! The public MCP server's tools: today's answers (tests/golden/mcp) for the same calls. `whoami`'s `via` and
+//! `list_builds`' compact lines are deliberate changes from today's answers.
 
 mod golden;
 
@@ -47,7 +46,8 @@ async fn token(table: &str, owner: i64, name: &str, prefix: &str) -> laravel::Re
 /// Today's fixture: an owner (admin) of `org-xxxxxxxx` with projects `pdfs` and `shots`, a personal token and a
 /// project token for `pdfs`.
 async fn fixture() -> laravel::Result<Fixture> {
-    let email = format!("{}@example.com", laravel::str::uuid7().simple());
+    // A hyphenated UUID, as today's fixture had: the golden files' normalizer replaces it.
+    let email = format!("{}@example.com", laravel::str::uuid7());
     let user = create!(User { pid: laravel::str::uuid7(), name: "owner", email: email, staff: false }).await?;
     let slug = format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..]);
     let org = create!(Organization { pid: laravel::str::uuid7(), slug: slug.clone(), name: "Org" }).await?;
@@ -66,13 +66,15 @@ async fn fixture() -> laravel::Result<Fixture> {
         name: "Screenshots"
     })
     .await?;
-    Ok(Fixture {
-        org: slug,
-        organization_id: org.id,
-        project_id: project.id,
-        user_token: token("user_tokens", user.id, "agent", "vcu").await?,
-        project_token: token("project_tokens", project.id, "ci", "vci").await?,
-    })
+    // Token ids show in the answers. The test databases are reused with their rows rolled back, but sequences don't roll
+    // back, so they start again here: the project token is 1, and the next one 3, as with today's fixture (a fresh
+    // database, with a second project's token as 2).
+    db::query!("ALTER SEQUENCE project_tokens_id_seq RESTART WITH 1").statement().await?;
+    db::query!("ALTER SEQUENCE user_tokens_id_seq RESTART WITH 1").statement().await?;
+    let user_token = token("user_tokens", user.id, "agent", "vcu").await?;
+    let project_token = token("project_tokens", project.id, "ci", "vci").await?;
+    db::query!("SELECT setval('project_tokens_id_seq', 2)").statement().await?;
+    Ok(Fixture { org: slug, organization_id: org.id, project_id: project.id, user_token, project_token })
 }
 
 /// How many times each test has called each tool, for the golden files' names (`get_build-2.json`).
@@ -176,11 +178,14 @@ async fn runs_a_build_from_uploaded_files(app: Application) -> laravel::Result<(
     assert!(!err, "{done}");
     assert_ne!(done["state"], "receiving");
 
-    // One text snapshot was sent and nothing was drawn or diffed: one snapshot check, one credit. (Today's test reads
-    // it from get_organization, which comes with the organization tools.)
+    // One text snapshot was sent and nothing was drawn or diffed: one snapshot check, one credit.
     let (_, build) = call(&app, TEST, t, "get_build", json!({ "build": "1" })).await;
     assert_eq!(build["state"], "completed", "{build}");
     assert_eq!(app::domain::credits::used_this_month(f.organization_id).await?, 1);
+    // The usage history is the organization's people's to see (it names every project's builds).
+    let (_, org) = call(&app, TEST, &f.user_token, "get_organization", json!({ "org": f.org })).await;
+    assert_eq!(org["usage"]["credits_this_month"], 1, "{org}");
+    assert_eq!(org["usage_history"][0]["credits"], 1, "{org}");
     Ok(())
 }
 
@@ -422,7 +427,8 @@ async fn agents_comment_on_snapshots_and_resolve_threads(app: Application) -> la
     assert!(!err);
     let (_, b) = call(&app, TEST, t, "get_build", json!({ "build": 1, "include_unchanged": true })).await;
     assert_eq!(b["open_comment_threads"].as_array().map(Vec::len), Some(1), "{b}");
-    // Today's test also reads the thread from whoami, which comes with the organization tools.
+    let (_, me) = call(&app, TEST, t, "whoami", json!({})).await;
+    assert_eq!(me["open_comment_threads"][0]["branch"], "feat", "{me}");
 
     let (err, r) = call(&app, TEST, t, "resolve_comment", json!({ "thread": thread })).await;
     assert!(!err && r["resolved"] == true, "{r}");
@@ -523,14 +529,16 @@ async fn a_project_token_reaches_only_its_project(app: Application) -> laravel::
 }
 
 /// With "Tokens can approve" off, a project token can't approve, accept a variant or ignore a change; it can still
-/// reject. (Today's test turns it off with update_project, which comes with the organization tools; here it's set
-/// directly.)
+/// reject. A person's token can turn it off and on.
 #[laravel::test]
 async fn a_project_can_keep_approving_with_people(app: Application) -> laravel::Result<()> {
     const TEST: &str = "a_project_can_keep_approving_with_people";
     let f = fixture().await?;
-    let id = f.project_id;
-    db::query!("UPDATE projects SET tokens_can_approve = false WHERE id = {id}").update().await?;
+    let project = format!("{}/pdfs", f.org);
+    let (err, s) =
+        call(&app, TEST, &f.user_token, "update_project", json!({ "project": project, "tokens_can_approve": false }))
+            .await;
+    assert!(!err && s["settings"]["tokens_can_approve"] == false, "{s}");
     let t = &f.project_token;
     let (err, r) = call(&app, TEST, t, "review", json!({ "build": 1, "action": "approve" })).await;
     assert!(err && r.to_string().contains("approving with people"), "{r}");
@@ -557,8 +565,9 @@ async fn a_free_organization_over_its_allowance_gets_a_failed_build_that_says_wh
     let f = fixture().await?;
     credits::spend(f.organization_id, 25_000, "build", Some("earlier builds"), None, None).await?;
     let t = &f.project_token;
-    // Out of credits from the start: the new build says so, with what fixes it. (Today's test reads it from whoami
-    // too, which comes with the organization tools.)
+    // Out of credits from the start: whoami and the new build say so, with what fixes it.
+    let (_, me) = call(&app, TEST, t, "whoami", json!({})).await;
+    assert_eq!(me["blocked"]["reason"], "out_of_credits", "{me}");
     let (_, created) = call(&app, TEST, t, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
     assert_eq!(created["blocked"]["reason"], "out_of_credits", "{created}");
     let (err, done) = call(&app, TEST, t, "finalize_build", json!({ "build": "1" })).await;
@@ -583,6 +592,8 @@ async fn a_free_organization_over_its_allowance_gets_a_failed_build_that_says_wh
     // The build that stopped says the organization has credits again.
     let (_, first) = call(&app, TEST, t, "get_build", json!({ "build": "1" })).await;
     assert_eq!(first["blocked"]["resolved"], true, "{first}");
+    let (_, me) = call(&app, TEST, t, "whoami", json!({})).await;
+    assert!(me["blocked"].is_null(), "{me}");
     Ok(())
 }
 
@@ -649,5 +660,494 @@ async fn team_uses_its_allowance_first_then_pack_credits_and_stops_when_both_run
     let actions: Vec<&str> =
         done["blocked"]["fixes"].as_array().unwrap().iter().filter_map(|f| f["action"].as_str()).collect();
     assert_eq!(actions, ["buy_pack", "turn_on_auto_buy"], "{done}");
+    Ok(())
+}
+
+/// What the MCP TypeScript SDK checks (Executor and other clients built on it refuse the whole list otherwise): each
+/// schema is an object, every property's schema is an object with a type, and arrays name their items' type.
+fn check_schema(path: &str, schema: &Value) {
+    assert!(schema.is_object(), "{path} isn't an object: {schema}");
+    if let Some(props) = schema.get("properties").and_then(Value::as_object) {
+        for (name, prop) in props {
+            assert!(prop.is_object(), "{path}.{name} isn't an object: {prop}");
+            assert!(prop.get("type").is_some() || prop.get("anyOf").is_some(), "{path}.{name} has no type: {prop}");
+            check_schema(&format!("{path}.{name}"), prop);
+        }
+    }
+    if let Some(items) = schema.get("items") {
+        assert!(items.get("type").is_some(), "{path}[] has no type: {items}");
+        check_schema(&format!("{path}[]"), items);
+    }
+}
+
+#[laravel::test]
+async fn lists_the_tools_each_kind_of_token_can_use(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "lists_the_tools_each_kind_of_token_can_use";
+    let f = fixture().await?;
+    for (kind, token) in [("user", &f.user_token), ("project", &f.project_token)] {
+        let response = app
+            .post("/mcp")
+            .header("authorization", format!("Bearer {token}"))
+            .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+            .header("accept", "application/json, text/event-stream")
+            .await;
+        response.assert_ok();
+        let result = response.json()["result"].clone();
+        let tools = result["tools"].as_array().expect("a tools list");
+        assert!(!tools.is_empty());
+        for tool in tools {
+            for key in ["inputSchema", "outputSchema"] {
+                let Some(schema) = tool.get(key) else { continue };
+                assert_eq!(schema["type"], "object", "{} {key}", tool["name"]);
+                check_schema(&format!("{} {key}", tool["name"]), schema);
+            }
+        }
+        golden::check("mcp", TEST, &format!("tools-list-{kind}-token"), &result);
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_personal_token_manages_organizations_projects_and_tokens(app: Application) -> laravel::Result<()> {
+    Box::pin(personal_token_manages(app)).await
+}
+
+async fn personal_token_manages(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "a_personal_token_manages_organizations_projects_and_tokens";
+    let f = fixture().await?;
+    let t = &f.user_token;
+
+    let (err, me) = call(&app, TEST, t, "whoami", json!({})).await;
+    assert!(!err);
+    assert_eq!(me["kind"], "user");
+    assert_eq!(me["organizations"][0]["projects"].as_array().unwrap().len(), 2);
+    assert_eq!(me["via"], json!({ "source": "personal_token", "token_name": "agent" }), "{me}");
+
+    let (err, org) = call(&app, TEST, t, "get_organization", json!({ "org": f.org })).await;
+    assert!(!err, "{org}");
+    assert_eq!(org["usage"]["plan"]["id"], "free");
+    assert_eq!(org["usage"]["included_credits"], 25000);
+    assert_eq!(org["usage"]["credits_this_month"], 0);
+
+    let new_org = format!("{}-b", f.org);
+    let (err, _) = call(&app, TEST, t, "create_organization", json!({ "slug": new_org, "name": "B" })).await;
+    assert!(!err);
+    let (err, p) =
+        call(&app, TEST, t, "create_project", json!({ "org": new_org, "slug": "docs", "name": "Docs" })).await;
+    assert!(!err, "{p}");
+    let project = format!("{new_org}/docs");
+
+    let (err, s) = call(&app, TEST, t, "update_project", json!({ "project": project, "dpi": 150 })).await;
+    assert!(!err, "{s}");
+    assert_eq!(s["settings"]["dpi"], 150);
+    assert_eq!(s["settings"]["repository_url"], Value::Null);
+    // Linking a repository needs the forge to agree; a URL VisualCI doesn't know is refused.
+    let (err, s) = call(
+        &app,
+        TEST,
+        t,
+        "update_project",
+        json!({ "project": project, "repository_url": "https://example.com/a/b" }),
+    )
+    .await;
+    assert!(err && s.to_string().contains("isn't a repository URL"), "{s}");
+    let (err, s) = call(&app, TEST, t, "update_project", json!({ "project": project, "dpi": 9000 })).await;
+    assert!(err, "{s}");
+
+    // Ignore rules for text snapshots: each scoped to a snapshot glob, checked when saved, blank lines dropped.
+    let (err, s) = call(
+        &app,
+        TEST,
+        t,
+        "update_project",
+        json!({ "project": project, "ignore_rules": [{ "snapshots": "api/**", "json_paths": ["$.generated_at", " "],
+            "text_patterns": ["\\d{4}-\\d{2}-\\d{2}"] }] }),
+    )
+    .await;
+    assert!(!err, "{s}");
+    assert_eq!(s["settings"]["ignore_rules"][0]["snapshots"], "api/**");
+    assert_eq!(s["settings"]["ignore_rules"][0]["json_paths"], json!(["$.generated_at"]));
+    assert_eq!(s["settings"]["ignore_rules"][0]["text_patterns"], json!(["\\d{4}-\\d{2}-\\d{2}"]));
+    for (rules, needle) in [
+        (json!([{ "snapshots": "**", "json_paths": ["$.items["] }]), "JSON path"),
+        (json!([{ "snapshots": "**", "text_patterns": ["("] }]), "pattern"),
+        (json!([{ "snapshots": "", "json_paths": ["$.a"] }]), "names the snapshots"),
+        (json!([{ "json_paths": ["$.a"] }]), "snapshots"),
+    ] {
+        let (err, s) =
+            call(&app, TEST, t, "update_project", json!({ "project": project, "ignore_rules": rules })).await;
+        assert!(err, "{s}");
+        assert!(s.to_string().contains(needle), "{needle}: {s}");
+    }
+
+    let (err, token) =
+        call(&app, TEST, t, "create_project_token", json!({ "project": project, "name": "CircleCI" })).await;
+    assert!(!err, "{token}");
+    assert!(token["token"].as_str().unwrap().starts_with("vci_"));
+    let (_, got) = call(&app, TEST, t, "get_project", json!({ "project": project })).await;
+    assert_eq!(got["tokens"].as_array().unwrap().len(), 1);
+    let (err, _) =
+        call(&app, TEST, t, "delete_project_token", json!({ "project": project, "token_id": token["id"] })).await;
+    assert!(!err);
+
+    // Someone else's organization stays invisible.
+    let (err, _) = call(&app, TEST, t, "get_organization", json!({ "org": "nobody-else" })).await;
+    assert!(err);
+    Ok(())
+}
+
+#[laravel::test]
+async fn projects_can_be_renamed(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "projects_can_be_renamed";
+    let f = fixture().await?;
+    let old = format!("{}/pdfs", f.org);
+    let (err, s) =
+        call(&app, TEST, &f.user_token, "update_project", json!({ "project": old, "slug": "monorepo" })).await;
+    assert!(!err, "{s}");
+    assert_eq!(s["settings"]["slug"], "monorepo");
+    // The old reference is gone; the new one works.
+    let (err, _) = call(&app, TEST, &f.user_token, "get_project", json!({ "project": old })).await;
+    assert!(err, "the old slug no longer finds the project");
+    // Taken or invalid slugs are refused.
+    let renamed = format!("{}/monorepo", f.org);
+    let (err, got) = call(&app, TEST, &f.user_token, "get_project", json!({ "project": renamed })).await;
+    assert!(!err, "{got}");
+    for (slug, needle) in [("shots", "already has"), ("Not OK", "lowercase")] {
+        let (err, e) =
+            call(&app, TEST, &f.user_token, "update_project", json!({ "project": renamed, "slug": slug })).await;
+        assert!(err, "{e}");
+        assert!(e.to_string().contains(needle), "{needle}: {e}");
+    }
+    Ok(())
+}
+
+/// A project token is CI's: it sends builds, reviews and comments, but can't mint tokens, change the project's settings
+/// or see the organization's members, so a leaked CI secret can't keep itself alive or loosen the checks.
+#[laravel::test]
+async fn a_project_token_acts_as_a_member_not_an_admin(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "a_project_token_acts_as_a_member_not_an_admin";
+    let f = fixture().await?;
+    let t = &f.project_token;
+    let (err, r) = call(&app, TEST, t, "create_project_token", json!({ "name": "spare" })).await;
+    assert!(err, "no new tokens: {r}");
+    let (err, r) = call(&app, TEST, t, "update_project", json!({ "ci_mode": "review" })).await;
+    assert!(err, "no settings: {r}");
+    let (err, org) = call(&app, TEST, t, "get_organization", json!({ "org": f.org })).await;
+    assert!(!err, "{org}");
+    assert_eq!(org["members"], json!([]), "no members' emails");
+    assert_eq!(org["projects"].as_array().map(Vec::len), Some(1), "only its own project: {org}");
+    let (_, orgs) = call(&app, TEST, t, "list_organizations", json!({})).await;
+    assert_eq!(orgs["organizations"][0]["projects"], json!(["pdfs"]));
+    // A person's token still can.
+    let (err, r) = call(
+        &app,
+        TEST,
+        &f.user_token,
+        "create_project_token",
+        json!({ "project": format!("{}/pdfs", f.org), "name": "spare" }),
+    )
+    .await;
+    assert!(!err, "{r}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_builds_visualci_yml_overrides_the_project_settings(app: Application) -> laravel::Result<()> {
+    Box::pin(visualci_yml_overrides(app)).await
+}
+
+async fn visualci_yml_overrides(app: Application) -> laravel::Result<()> {
+    use app::domain::build_settings::BuildSettings;
+    use app::domain::snapshots::SnapshotParams;
+    use app::models::{Build, Project};
+    const TEST: &str = "a_builds_visualci_yml_overrides_the_project_settings";
+    let f = fixture().await?;
+    let t = &f.project_token;
+    let pdfs = format!("{}/pdfs", f.org);
+    // The project's own rules apply only to builds without `ignore` in their file.
+    let (err, s) = call(
+        &app,
+        TEST,
+        &f.user_token,
+        "update_project",
+        json!({ "project": pdfs, "ci_mode": "review", "ignore_rules": [{ "snapshots": "**", "json_paths": ["$.project_rule"] }] }),
+    )
+    .await;
+    assert!(!err, "{s}");
+
+    // A rule without a scope is refused, and so is the build.
+    let (err, e) = call(
+        &app,
+        TEST,
+        t,
+        "create_build",
+        json!({ "commit": "abc", "branch": "main", "config": { "ignore": [{ "json_paths": ["$.generated_at"] }] } }),
+    )
+    .await;
+    assert!(err, "{e}");
+    assert!(e.to_string().contains("visualci.yml"), "{e}");
+
+    let config = json!({
+        "ignore": [{ "snapshots": "api/**", "json_paths": ["$.generated_at"] }],
+        "threshold": { "screenshots/**": 0.2 },
+        "pdf": { "engine": "mutool", "dpi": 200 },
+        "ci_mode": "strict",
+    });
+    let (err, build) =
+        call(&app, TEST, t, "create_build", json!({ "commit": "abc", "branch": "main", "config": config })).await;
+    assert!(!err, "{build}");
+    let (_, got) = call(&app, TEST, t, "get_build", json!({ "build": "1" })).await;
+    assert_eq!(got["config"]["ci_mode"], "strict", "{got}");
+    assert_eq!(got["ci_mode"], "strict", "{got}");
+
+    let project = Project::find_or_fail(f.project_id).await?;
+    let build = Build::query().filter(Build::project_id.eq(project.id) & Build::number.eq(1)).first().await?.unwrap();
+    let text = |name: &str, ignore: Option<Value>| {
+        serde_json::from_value::<SnapshotParams>(json!({
+            "name": name, "kind": "text", "fingerprint": "c".repeat(64), "sha256": "d".repeat(64), "size": 2,
+            "content_type": "application/json", "ignore": ignore,
+        }))
+        .unwrap()
+    };
+    let settings = BuildSettings::new(&project, &build);
+    let mut regs = Vec::new();
+    for p in [text("api/invoice", Some(json!({ "json_paths": ["$.in_test"] }))), text("other", None)] {
+        p.validate().unwrap();
+        regs.push(app::domain::snapshots::register(&build, &settings, "test", &p).await?.unwrap().snapshot);
+    }
+    let applied = |i: usize| serde_json::to_value(settings.applied_rules(&regs[i])).unwrap();
+    assert_eq!(
+        applied(0),
+        json!([
+            { "source": "file", "snapshots": "api/**", "json_paths": ["$.generated_at"], "text_patterns": [] },
+            { "source": "test", "snapshots": null, "json_paths": ["$.in_test"], "text_patterns": [] },
+        ])
+    );
+    // The file has `ignore`, so the project's rule doesn't apply, and its glob doesn't match `other`.
+    assert_eq!(applied(1), json!([]));
+    assert_eq!(settings.ci_mode(), "strict");
+    assert_eq!(settings.renderer_key(None, "v1"), "mutool/200dpi/v1");
+    assert_eq!(settings.renderer_key(Some("pdfbox"), "v1"), "pdfbox/200dpi/v1");
+    let mut shot = regs[1].clone();
+    shot.name = "screenshots/home".into();
+    assert!((settings.diff_options(&shot).threshold - 0.2).abs() < 1e-9);
+    assert!((settings.diff_options(&regs[1]).threshold - project.threshold).abs() < 1e-9);
+
+    // An invalid rule in the test is refused.
+    assert!(text("x", Some(json!({ "json_paths": ["$.a["] }))).validate().is_err());
+
+    // Several rules each within the cap but over it together still all apply (each is parsed on its own).
+    let many: Vec<String> = (0..150).map(|i| format!("$.k{i}")).collect();
+    let (err, s) = call(
+        &app,
+        TEST,
+        &f.user_token,
+        "update_project",
+        json!({ "project": pdfs, "ignore_rules": [{ "snapshots": "**", "json_paths": many }] }),
+    )
+    .await;
+    assert!(!err, "{s}");
+
+    // The file can tighten the CI mode but not loosen it.
+    let (err, s) =
+        call(&app, TEST, &f.user_token, "update_project", json!({ "project": pdfs, "ci_mode": "strict" })).await;
+    assert!(!err, "{s}");
+    let (err, loose) = call(
+        &app,
+        TEST,
+        t,
+        "create_build",
+        json!({ "commit": "lmn", "branch": "main", "config": { "ci_mode": "review" } }),
+    )
+    .await;
+    assert!(!err, "{loose}");
+    let project = Project::find_or_fail(f.project_id).await?;
+    let number = i32::try_from(loose["number"].as_i64().unwrap()).unwrap();
+    let loose =
+        Build::query().filter(Build::project_id.eq(project.id) & Build::number.eq(number)).first().await?.unwrap();
+    assert_eq!(BuildSettings::new(&project, &loose).ci_mode(), "strict");
+    assert!(loose.warnings.to_string().contains("only make the mode"), "{}", loose.warnings);
+
+    // A file that hides more than its base's needs review; one that hides less doesn't.
+    let make = |config: Value| {
+        let mut b = loose.clone();
+        b.config = Some(config);
+        b
+    };
+    let base = make(json!({ "ignore": [{ "snapshots": "api/**", "json_paths": ["$.a"] }], "threshold": 0.1 }));
+    let wider = make(json!({ "ignore": [{ "snapshots": "**", "json_paths": ["$.a"] }], "threshold": 0.1 }));
+    let higher = make(json!({ "ignore": [{ "snapshots": "api/**", "json_paths": ["$.a"] }], "threshold": 0.3 }));
+    let fewer = make(json!({ "ignore": [], "threshold": 0.05 }));
+    let (b, w, h, l) = (
+        BuildSettings::new(&project, &base),
+        BuildSettings::new(&project, &wider),
+        BuildSettings::new(&project, &higher),
+        BuildSettings::new(&project, &fewer),
+    );
+    assert!(w.hides_more_than(&b));
+    assert!(h.hides_more_than(&b));
+    assert!(!l.hides_more_than(&b));
+    assert!(!b.hides_more_than(&b));
+    assert_eq!(b.unmatched_rules(["invoices/show"]).len(), 1);
+    assert!(b.unmatched_rules(["api/invoices/show"]).is_empty());
+
+    // A build without a file uses the project's settings.
+    call(&app, TEST, t, "create_build", json!({ "commit": "def", "branch": "main" })).await;
+    let plain = Build::query().filter(Build::project_id.eq(project.id) & Build::number.eq(3)).first().await?.unwrap();
+    let settings = BuildSettings::new(&project, &plain);
+    let other =
+        app::domain::snapshots::register(&plain, &settings, "test", &text("other", None)).await?.unwrap().snapshot;
+    assert_eq!(settings.ci_mode(), "strict");
+    assert_eq!(serde_json::to_value(settings.applied_rules(&other)).unwrap()[0]["source"], "project");
+    assert_eq!(settings.renderer_key(None, "v1"), format!("{}/{}dpi/v1", project.renderer, project.dpi));
+    Ok(())
+}
+
+/// `list_builds` answers one short line per build (sc-8891): what tells builds apart, and their changes in a few words;
+/// get_build has the rest.
+#[laravel::test]
+async fn list_builds_answers_one_short_line_per_build(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "list_builds_answers_one_short_line_per_build";
+    let f = fixture().await?;
+    let t = &f.project_token;
+    call(&app, TEST, t, "create_build", json!({ "commit": "a1b2c3d4e5f60718293a", "branch": "main" })).await;
+    let (err, done) = call(&app, TEST, t, "finalize_build", json!({ "build": "1", "allow_empty": true })).await;
+    assert!(!err, "{done}");
+    call(
+        &app,
+        TEST,
+        t,
+        "create_build",
+        json!({ "commit": "b2c3d4e5f6", "branch": "feat", "pr_number": 7, "name": "docs" }),
+    )
+    .await;
+    let (err, list) = call(&app, TEST, t, "list_builds", json!({})).await;
+    assert!(!err, "{list}");
+    let builds = list["builds"].as_array().unwrap();
+    assert_eq!(builds.len(), 2);
+    assert_eq!(builds[0]["name"], "docs", "a suite's name shows when it isn't the default: {list}");
+    assert!(builds[1].get("name").is_none() && builds[1].get("mode").is_none(), "{list}");
+    assert_eq!(builds[1]["commit"], "a1b2c3d4e5f60718293a", "the whole commit, to compare with HEAD");
+    assert_eq!(builds[1]["stats"], json!({ "changed": 0, "added": 0, "removed": 0, "unchanged": 0, "failed": 0 }));
+    assert!(builds[1]["blocked"].is_null(), "{list}");
+    assert_eq!(builds[1]["changes"], "unchanged");
+    assert_eq!(builds[0]["changes"], "not compared", "still receiving");
+    for left_out in ["environment_info", "reviews", "groups", "ci_mode", "passed", "warnings"] {
+        assert!(builds[0].get(left_out).is_none(), "{left_out} is get_build's: {list}");
+    }
+    Ok(())
+}
+
+/// A pull request where nothing changed gets no comment by default; `comment_when_unchanged` turns that on.
+#[laravel::test]
+async fn comments_when_nothing_changed_are_off_until_turned_on(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "comments_when_nothing_changed_are_off_until_turned_on";
+    let f = fixture().await?;
+    let project = format!("{}/pdfs", f.org);
+    let (err, s) = call(&app, TEST, &f.user_token, "get_project", json!({ "project": project })).await;
+    assert!(!err && s["settings"]["comment_when_unchanged"] == false, "off by default: {s}");
+    let (err, s) = call(
+        &app,
+        TEST,
+        &f.user_token,
+        "update_project",
+        json!({ "project": project, "comment_when_unchanged": true }),
+    )
+    .await;
+    assert!(!err && s["settings"]["comment_when_unchanged"] == true, "{s}");
+    Ok(())
+}
+
+/// Only an organization's admins invite people, with a person's token, and a recipient is invited at most three times
+/// a day. (New: today's server has no golden for invite_member.)
+#[laravel::test]
+async fn invite_member_checks_who_may_invite_and_its_limits(app: Application) -> laravel::Result<()> {
+    Box::pin(invite_member_checks(app)).await
+}
+
+async fn invite_member_checks(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "invite_member_checks_who_may_invite_and_its_limits";
+    let f = fixture().await?;
+    let org = Organization::find_or_fail(f.organization_id).await?;
+    let member =
+        create!(User { pid: laravel::str::uuid7(), name: "member", email: "member@example.com", staff: false }).await?;
+    app::testing::fixtures::member(&org, &member, "member").await?;
+    let member_token = token("user_tokens", member.id, "member", "vcu").await?;
+    let invite = json!({ "org": f.org, "invitee": "ada@example.com", "role": "member" });
+
+    let (err, r) = call(&app, TEST, &f.project_token, "invite_member", invite.clone()).await;
+    assert!(err && r.to_string().contains("personal access token"), "a project token can't invite: {r}");
+    let (err, r) = call(&app, TEST, &member_token, "invite_member", invite.clone()).await;
+    assert!(err && r.to_string().contains("only an organization's admins"), "a member can't: {r}");
+
+    let (err, r) = call(&app, TEST, &f.user_token, "invite_member", invite.clone()).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["invitation"]["invitee"], "ada@example.com", "{r}");
+    assert_eq!(r["invitation"]["role"], "member");
+    // Inviting the same person again keeps one invitation (and one email). Someone invited three times in a day (here by
+    // other organizations) isn't invited again until tomorrow.
+    let (err, r) = call(&app, TEST, &f.user_token, "invite_member", invite.clone()).await;
+    assert!(!err, "{r}");
+    for n in 0..3 {
+        let key = format!("invited:elsewhere:{n}");
+        db::query!(
+            "INSERT INTO emails (kind, dedupe_key, recipient, data) VALUES ('invited', {key}, 'bea@example.com', '{{}}')"
+        )
+        .insert()
+        .await?;
+    }
+    let bea = json!({ "org": f.org, "invitee": "bea@example.com", "role": "read" });
+    let (err, r) = call(&app, TEST, &f.user_token, "invite_member", bea).await;
+    assert!(err && r.to_string().contains("invited too often"), "{r}");
+    Ok(())
+}
+
+/// A build's images download as one archive, built in the background (inline in tests): the answer says its state and,
+/// when ready, its URL. (New: today's server has no golden for download_build.)
+#[laravel::test]
+async fn download_build_builds_an_archive_and_says_its_state(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "download_build_builds_an_archive_and_says_its_state";
+    app::testing::fixtures::blob_store().await?;
+    let f = fixture().await?;
+    let t = &f.project_token;
+    call(&app, TEST, t, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
+    let (err, done) = call(&app, TEST, t, "finalize_build", json!({ "build": "1", "allow_empty": true })).await;
+    assert!(!err, "{done}");
+    let (err, d) = call(&app, TEST, t, "download_build", json!({ "build": "1", "state": "all" })).await;
+    assert!(!err, "{d}");
+    assert_eq!(d["state"], "ready", "{d}");
+    assert!(d["url"].is_string(), "{d}");
+    assert_eq!(d["summary"]["snapshots"], 0, "{d}");
+    let (err, r) = call(&app, TEST, t, "download_build", json!({ "build": "1", "state": "new" })).await;
+    assert!(err && r.to_string().contains("state must be one of"), "{r}");
+    let (err, r) = call(&app, TEST, t, "download_build", json!({ "build": "9" })).await;
+    assert!(err && r.to_string().contains("no build"), "{r}");
+    Ok(())
+}
+
+/// A person's organizations, with their role, usage and projects. (New: today's tests read it with a project token
+/// only.)
+#[laravel::test]
+async fn list_organizations_lists_a_persons_organizations(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "list_organizations_lists_a_persons_organizations";
+    let f = fixture().await?;
+    let (err, orgs) = call(&app, TEST, &f.user_token, "list_organizations", json!({})).await;
+    assert!(!err, "{orgs}");
+    assert_eq!(orgs["organizations"][0]["slug"], f.org);
+    assert_eq!(orgs["organizations"][0]["role"], "admin");
+    assert_eq!(orgs["organizations"][0]["projects"], json!(["pdfs", "shots"]));
+    assert_eq!(orgs["organizations"][0]["usage"]["plan"]["id"], "free");
+    Ok(())
+}
+
+/// A slug that's taken is refused in today's words. (New: today's server has no golden for it.)
+#[laravel::test]
+async fn create_organization_refuses_a_taken_slug(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "create_organization_refuses_a_taken_slug";
+    let f = fixture().await?;
+    let (err, r) =
+        call(&app, TEST, &f.user_token, "create_organization", json!({ "slug": f.org, "name": "Again" })).await;
+    assert!(err, "{r}");
+    assert_eq!(r, json!(format!("the slug {} is taken", f.org)));
     Ok(())
 }

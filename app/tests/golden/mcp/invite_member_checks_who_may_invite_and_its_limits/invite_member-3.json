@@ -1,0 +1,53 @@
+{
+  "arguments": {
+    "invitee": "ada@example.com",
+    "org": "<org:1>",
+    "role": "member"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"invitation\":{\"created_at\":\"<time:1>\",\"email\":\"ada@example.com\",\"forge\":null,\"id\":\"<uuid:1>\",\"invitee\":\"ada@example.com\",\"login\":null,\"role\":\"member\"},\"members\":[{\"avatar_url\":null,\"email\":\"<uuid:2>@example.com\",\"id\":\"<uuid:3>\",\"identities\":[],\"login\":null,\"name\":\"owner\",\"role\":\"admin\",\"since\":\"<time:1>\",\"source\":\"created\",\"synced_at\":null},{\"avatar_url\":null,\"email\":\"member@example.com\",\"id\":\"<uuid:4>\",\"identities\":[],\"login\":null,\"name\":\"member\",\"role\":\"member\",\"since\":\"<time:1>\",\"source\":\"created\",\"synced_at\":null}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "invitation": {
+        "created_at": "<time:1>",
+        "email": "ada@example.com",
+        "forge": null,
+        "id": "<uuid:1>",
+        "invitee": "ada@example.com",
+        "login": null,
+        "role": "member"
+      },
+      "members": [
+        {
+          "avatar_url": null,
+          "email": "<uuid:2>@example.com",
+          "id": "<uuid:3>",
+          "identities": [],
+          "login": null,
+          "name": "owner",
+          "role": "admin",
+          "since": "<time:1>",
+          "source": "created",
+          "synced_at": null
+        },
+        {
+          "avatar_url": null,
+          "email": "member@example.com",
+          "id": "<uuid:4>",
+          "identities": [],
+          "login": null,
+          "name": "member",
+          "role": "member",
+          "since": "<time:1>",
+          "source": "created",
+          "synced_at": null
+        }
+      ]
+    }
+  }
+}

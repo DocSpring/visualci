@@ -1,0 +1,42 @@
+{
+  "arguments": {
+    "comment_when_unchanged": true,
+    "project": "<org:1>/pdfs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"settings\":{\"ci_mode\":\"review\",\"comment_when_unchanged\":true,\"default_branch\":\"main\",\"dpi\":140,\"forge\":null,\"forge_app_installed\":false,\"forge_webhook_at\":null,\"gallery_enabled\":true,\"ignore_anti_aliasing\":false,\"ignore_rules\":[],\"name\":\"PDFs\",\"notice\":null,\"open_source\":false,\"open_source_note\":null,\"open_source_pool\":false,\"open_source_withdrawn\":false,\"public\":false,\"renderer\":\"pdfbox\",\"repository_public\":false,\"repository_url\":null,\"slug\":\"pdfs\",\"threshold\":0.0,\"tokens_can_approve\":true}}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "settings": {
+        "ci_mode": "review",
+        "comment_when_unchanged": true,
+        "default_branch": "main",
+        "dpi": 140,
+        "forge": null,
+        "forge_app_installed": false,
+        "forge_webhook_at": null,
+        "gallery_enabled": true,
+        "ignore_anti_aliasing": false,
+        "ignore_rules": [],
+        "name": "PDFs",
+        "notice": null,
+        "open_source": false,
+        "open_source_note": null,
+        "open_source_pool": false,
+        "open_source_withdrawn": false,
+        "public": false,
+        "renderer": "pdfbox",
+        "repository_public": false,
+        "repository_url": null,
+        "slug": "pdfs",
+        "threshold": 0.0,
+        "tokens_can_approve": true
+      }
+    }
+  }
+}

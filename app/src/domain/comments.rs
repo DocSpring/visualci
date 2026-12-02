@@ -12,7 +12,9 @@ use serde::Deserialize;
 
 use crate::models::{Build, Comment, CommentThread, Snapshot, User};
 
-/// Where a thread is pinned, in pixels of the pinned side's own image (base or head), from its top left.
+/// Where a thread is pinned, in pixels of the pinned side's own image (base or head), from its top left. Pixels, not
+/// fractions: when a full-page screenshot grows at the bottom in a later build of the branch, a pin stays on the same
+/// content. They're also the units of the regions `get_snapshot` gives.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Anchor {

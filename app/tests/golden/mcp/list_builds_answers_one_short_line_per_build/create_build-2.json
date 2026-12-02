@@ -1,0 +1,52 @@
+{
+  "arguments": {
+    "branch": "feat",
+    "commit": "b2c3d4e5f6",
+    "name": "docs",
+    "pr_number": 7
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"blocked\":null,\"branch\":\"feat\",\"ci_mode\":\"review\",\"commit\":\"b2c3d4e5f6\",\"conclusion\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"docs\",\"number\":2,\"passed\":null,\"pr_number\":7,\"project\":\"<org:1>/pdfs\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"state\":\"receiving\",\"stats\":{\"added\":0,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"warnings\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "blocked": null,
+      "branch": "feat",
+      "ci_mode": "review",
+      "commit": "b2c3d4e5f6",
+      "conclusion": null,
+      "created_at": "<time:1>",
+      "environment": "ci",
+      "environment_info": {},
+      "error": null,
+      "id": "<uuid:1>",
+      "mode": "ci",
+      "name": "docs",
+      "number": 2,
+      "passed": null,
+      "pr_number": 7,
+      "project": "<org:1>/pdfs",
+      "review_state": "none",
+      "reviewable": false,
+      "reviews": [],
+      "state": "receiving",
+      "stats": {
+        "added": 0,
+        "changed": 0,
+        "config": 0,
+        "failed": 0,
+        "ignored": 0,
+        "pending": 0,
+        "removed": 0,
+        "total": 0,
+        "unchanged": 0
+      },
+      "url": "https://app.visualci.test/<org:1>/pdfs/builds/2",
+      "warnings": []
+    }
+  }
+}

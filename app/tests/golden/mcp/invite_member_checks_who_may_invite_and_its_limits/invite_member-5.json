@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "invitee": "bea@example.com",
+    "org": "<org:1>",
+    "role": "read"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "that person has been invited too often in the last 24 hours; try again tomorrow",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

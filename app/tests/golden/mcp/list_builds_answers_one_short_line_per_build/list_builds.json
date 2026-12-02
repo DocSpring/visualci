@@ -1,0 +1,59 @@
+{
+  "arguments": {},
+  "result": {
+    "content": [
+      {
+        "text": "{\"builds\":[{\"blocked\":null,\"branch\":\"feat\",\"changes\":\"not compared\",\"commit\":\"b2c3d4e5f6\",\"conclusion\":null,\"created_at\":\"<time:1>\",\"name\":\"docs\",\"number\":2,\"pr_number\":7,\"review_state\":\"none\",\"state\":\"receiving\",\"stats\":{\"added\":0,\"changed\":0,\"failed\":0,\"removed\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"waiting_for_review\":false},{\"blocked\":null,\"branch\":\"main\",\"changes\":\"unchanged\",\"commit\":\"a1b2c3d4e5f60718293a\",\"conclusion\":\"unchanged\",\"created_at\":\"<time:2>\",\"number\":1,\"pr_number\":null,\"review_state\":\"auto_approved\",\"state\":\"completed\",\"stats\":{\"added\":0,\"changed\":0,\"failed\":0,\"removed\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1\",\"waiting_for_review\":false}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "builds": [
+        {
+          "blocked": null,
+          "branch": "feat",
+          "changes": "not compared",
+          "commit": "b2c3d4e5f6",
+          "conclusion": null,
+          "created_at": "<time:1>",
+          "name": "docs",
+          "number": 2,
+          "pr_number": 7,
+          "review_state": "none",
+          "state": "receiving",
+          "stats": {
+            "added": 0,
+            "changed": 0,
+            "failed": 0,
+            "removed": 0,
+            "unchanged": 0
+          },
+          "url": "https://app.visualci.test/<org:1>/pdfs/builds/2",
+          "waiting_for_review": false
+        },
+        {
+          "blocked": null,
+          "branch": "main",
+          "changes": "unchanged",
+          "commit": "a1b2c3d4e5f60718293a",
+          "conclusion": "unchanged",
+          "created_at": "<time:2>",
+          "number": 1,
+          "pr_number": null,
+          "review_state": "auto_approved",
+          "state": "completed",
+          "stats": {
+            "added": 0,
+            "changed": 0,
+            "failed": 0,
+            "removed": 0,
+            "unchanged": 0
+          },
+          "url": "https://app.visualci.test/<org:1>/pdfs/builds/1",
+          "waiting_for_review": false
+        }
+      ]
+    }
+  }
+}

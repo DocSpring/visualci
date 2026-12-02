@@ -47,6 +47,9 @@ pub struct Project {
     pub linked_by: Option<i64>,
     #[default]
     pub tokens_can_approve: bool,
+    /// Whether VisualCI comments on a pull request whose builds are all unchanged (off by default).
+    #[default]
+    pub comment_when_unchanged: bool,
     pub repository_id: Option<String>,
     /// The gallery URLs last purged as published (`jobs::purge_gallery`).
     #[default]

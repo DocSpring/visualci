@@ -1,0 +1,58 @@
+{
+  "arguments": {
+    "project": "<org:1>/pdfs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"gallery\":{\"enabled\":true,\"items\":[],\"manifest_url\":null},\"project\":\"<org:1>/pdfs\",\"repository_seen_in_ci\":null,\"settings\":{\"ci_mode\":\"review\",\"comment_when_unchanged\":false,\"default_branch\":\"main\",\"dpi\":140,\"forge\":null,\"forge_app_installed\":false,\"forge_webhook_at\":null,\"gallery_enabled\":true,\"ignore_anti_aliasing\":false,\"ignore_rules\":[],\"name\":\"PDFs\",\"notice\":null,\"open_source\":false,\"open_source_note\":null,\"open_source_pool\":false,\"open_source_withdrawn\":false,\"public\":false,\"renderer\":\"pdfbox\",\"repository_public\":false,\"repository_url\":null,\"slug\":\"pdfs\",\"threshold\":0.0,\"tokens_can_approve\":true},\"tokens\":[{\"created_at\":\"<time:1>\",\"id\":1,\"last_used_at\":null,\"name\":\"ci\",\"prefix\":\"<token:1>\"}],\"url\":\"https://app.visualci.test/<org:1>/pdfs\"}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "gallery": {
+        "enabled": true,
+        "items": [],
+        "manifest_url": null
+      },
+      "project": "<org:1>/pdfs",
+      "repository_seen_in_ci": null,
+      "settings": {
+        "ci_mode": "review",
+        "comment_when_unchanged": false,
+        "default_branch": "main",
+        "dpi": 140,
+        "forge": null,
+        "forge_app_installed": false,
+        "forge_webhook_at": null,
+        "gallery_enabled": true,
+        "ignore_anti_aliasing": false,
+        "ignore_rules": [],
+        "name": "PDFs",
+        "notice": null,
+        "open_source": false,
+        "open_source_note": null,
+        "open_source_pool": false,
+        "open_source_withdrawn": false,
+        "public": false,
+        "renderer": "pdfbox",
+        "repository_public": false,
+        "repository_url": null,
+        "slug": "pdfs",
+        "threshold": 0.0,
+        "tokens_can_approve": true
+      },
+      "tokens": [
+        {
+          "created_at": "<time:1>",
+          "id": 1,
+          "last_used_at": null,
+          "name": "ci",
+          "prefix": "<token:1>"
+        }
+      ],
+      "url": "https://app.visualci.test/<org:1>/pdfs"
+    }
+  }
+}
