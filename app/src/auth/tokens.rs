@@ -19,6 +19,14 @@ pub fn routes(route: &mut Router) {
     route.delete("/api/ui/orgs/{org}/projects/{project}/tokens/{id}", delete_project_token);
 }
 
+/// The security notice for a token just made, once per token. The token exists by now and is about to be shown, its
+/// only showing: a notice that can't be queued is logged, never allowed to lose it.
+async fn notice(kind: &Kind, user_id: i64, org_id: Option<i64>, key: &str) {
+    if let Err(e) = notify::queue(kind, To::User(user_id), org_id, key).await {
+        tracing::error!(user_id, key, error = %e, "a token's security notice wasn't queued");
+    }
+}
+
 /// A new token: the prefix and 40 letters and digits. Returns it, its hash and what's shown of it.
 fn generate(prefix: &str) -> (String, String, String) {
     let token = format!("{prefix}{}", laravel::str::random(40));
@@ -69,15 +77,15 @@ pub async fn create_user_token(
     }
     let (token, hash, shown) = generate("vcu_");
     let user_id = user.id;
-    db::query!(
+    let id: i64 = db::query!(
         "INSERT INTO user_tokens (user_id, name, token_hash, token_prefix, created_at, updated_at) \
-         VALUES ({user_id}, {name}, {hash}, {shown}, now(), now())"
+         VALUES ({user_id}, {name}, {hash}, {shown}, now(), now()) RETURNING id"
     )
-    .insert()
-    .await?;
+    .scalar()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("no token id"))?;
     let kind = Kind::TokenCreated { name: name.clone(), project: None };
-    let key = format!("token_created:{user_id}:{}", laravel::now().timestamp().as_millisecond());
-    notify::queue(&kind, To::User(user_id), None, &key).await?;
+    notice(&kind, user_id, None, &format!("token_created:user:{id}")).await;
     Ok(Json(json!({ "token": token })))
 }
 
@@ -118,15 +126,15 @@ pub async fn create_project_token(
     let (project_id, org_id, project_slug) = admin_project(&user, &org, &project, "create project tokens").await?;
     let name = p.name.trim().to_string();
     let (token, hash, shown) = generate("vci_");
-    db::query!(
+    let id: i64 = db::query!(
         "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
-         VALUES ({project_id}, {name}, {hash}, {shown}, now(), now())"
+         VALUES ({project_id}, {name}, {hash}, {shown}, now(), now()) RETURNING id"
     )
-    .insert()
-    .await?;
+    .scalar()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("no token id"))?;
     let kind = Kind::TokenCreated { name, project: Some(project_slug) };
-    let key = format!("token_created:{}:{}", user.id, laravel::now().timestamp().as_millisecond());
-    notify::queue(&kind, To::User(user.id), Some(org_id), &key).await?;
+    notice(&kind, user.id, Some(org_id), &format!("token_created:project:{id}")).await;
     Ok(Json(json!({ "token": token })))
 }
 
