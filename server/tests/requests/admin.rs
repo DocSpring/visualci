@@ -222,6 +222,21 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited() {
         for t in ["review", "upload_snapshots", "create_project_token"] {
             assert!(!names.contains(&t.to_string()), "{t} isn't an admin tool: {names:?}");
         }
+        // Every admin tool, its own and the shared ones, refuses an argument it doesn't take (sc-8771).
+        for name in &names {
+            let r = rpc(
+                &request,
+                "/mcp/admin",
+                &token,
+                "tools/call",
+                serde_json::json!({ "name": name, "arguments": { "reason": "test", "not_an_argument": 1 } }),
+            )
+            .await;
+            let result = &r.json::<serde_json::Value>()["result"];
+            assert_eq!(result["isError"], true, "{name}: {result}");
+            let text = result["content"][0]["text"].as_str().unwrap_or_default();
+            assert!(text.starts_with(&format!("{name} doesn't take `not_an_argument`")), "{name}: {text}");
+        }
 
         // A customer's feedback comes back labelled as untrusted data.
         let customer = format!("{}@example.com", uuid::Uuid::new_v4());

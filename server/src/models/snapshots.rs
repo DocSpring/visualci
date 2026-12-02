@@ -32,6 +32,7 @@ pub const CONFIG_NAME: &str = "visualci.yml";
 
 /// A snapshot as a client registers it.
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SnapshotParams {
     pub name: String,
     #[serde(default)]

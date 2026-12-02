@@ -12,7 +12,10 @@ use serde_json::{Map, Value, json};
 /// Rewrite every tool's schemas in a router.
 pub fn normalize_router<S>(router: &mut rmcp::handler::server::router::tool::ToolRouter<S>) {
     for route in router.map.values_mut() {
-        route.attr.input_schema = Arc::new(normalize_object(&route.attr.input_schema));
+        let mut input = normalize_object(&route.attr.input_schema);
+        // Unknown arguments are refused (`mcp::unknown_arguments`); the schema says so up front.
+        input.insert("additionalProperties".into(), json!(false));
+        route.attr.input_schema = Arc::new(input);
         if let Some(out) = &route.attr.output_schema {
             route.attr.output_schema = Some(Arc::new(normalize_object(out)));
         }

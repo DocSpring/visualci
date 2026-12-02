@@ -12,6 +12,29 @@ use crate::{
     workers::process_build::{ProcessBuildWorker, ProcessBuildWorkerArgs},
 };
 
+/// A JSON body, read strictly: a field the endpoint doesn't take, a missing one or a wrong type is a 422 that says
+/// which (serde's message: "unknown field `comitt`, expected one of `commit`, `branch`, …"), never ignored and never
+/// a bare "Bad Request". The request structs deny unknown fields.
+pub struct Body<T>(pub T);
+
+impl<T, S> axum::extract::FromRequest<S> for Body<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request(request: axum::extract::Request, state: &S) -> std::result::Result<Self, Self::Rejection> {
+        let bytes = axum::body::Bytes::from_request(request, state).await.map_err(IntoResponse::into_response)?;
+        serde_json::from_slice(&bytes).map(Body).map_err(|e| unreadable(&e))
+    }
+}
+
+fn unreadable(e: &serde_json::Error) -> Response {
+    (axum::http::StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({ "error": format!("invalid body: {e}") })))
+        .into_response()
+}
+
 /// The header that names the project (`org/project`) when the token is a person's (`vcu_`, from `visualci login`)
 /// rather than a project's.
 pub const PROJECT_HEADER: &str = "x-visualci-project";
@@ -182,7 +205,7 @@ fn model_error(e: ModelError) -> Error {
 async fn create_build(
     ProjectAuth(project): ProjectAuth,
     State(ctx): State<AppContext>,
-    Json(params): Json<builds::CreateParams>,
+    Body(params): Body<builds::CreateParams>,
 ) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
     // The project's earlier builds that stopped arriving are given up on now (also every few minutes by
@@ -200,6 +223,7 @@ async fn create_build(
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SnapshotsParams {
     snapshots: Vec<snapshots::SnapshotParams>,
 }
@@ -223,7 +247,7 @@ async fn add_snapshots(
     ProjectAuth(project): ProjectAuth,
     State(ctx): State<AppContext>,
     Path(pid): Path<Uuid>,
-    Json(params): Json<SnapshotsParams>,
+    Body(params): Body<SnapshotsParams>,
 ) -> Result<Response> {
     if params.snapshots.len() > 1000 {
         return bad_request("send at most 1000 snapshots per request");
@@ -249,6 +273,7 @@ async fn add_snapshots(
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct FinalizeParams {
     shard: Option<i32>,
     /// The build may have no snapshots on purpose; otherwise one that was sent none fails.
@@ -268,7 +293,10 @@ async fn finalize(
     let params: FinalizeParams = if body.iter().all(u8::is_ascii_whitespace) {
         FinalizeParams::default()
     } else {
-        serde_json::from_slice(&body).map_err(|e| Error::BadRequest(format!("invalid JSON: {e}")))?
+        match serde_json::from_slice(&body) {
+            Ok(p) => p,
+            Err(e) => return Ok(unreadable(&e)),
+        }
     };
     let shard = params.shard;
     let was_receiving = build.state == "receiving";
@@ -288,12 +316,14 @@ async fn finalize(
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct CompareParams {
     /// The snapshots to compare now, by name (and platform).
     snapshots: Vec<CompareTarget>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct CompareTarget {
     name: String,
     #[serde(default)]
@@ -307,7 +337,7 @@ async fn compare(
     ProjectAuth(project): ProjectAuth,
     State(ctx): State<AppContext>,
     Path(pid): Path<Uuid>,
-    Json(params): Json<CompareParams>,
+    Body(params): Body<CompareParams>,
 ) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
     let store = crate::blobstore::BlobStore::from_context(&ctx)?;
@@ -449,6 +479,7 @@ async fn support_feedback(
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct DeviceCodeParams {
     /// What's asking, shown when the person approves: "visualci CLI on ada-laptop".
     #[serde(default)]
@@ -458,7 +489,7 @@ struct DeviceCodeParams {
 /// `visualci login`, step one: a code pair. The person opens `verification_uri_complete` (or `verification_uri` and
 /// types `user_code`) and approves; the CLI polls `/device/token` with `device_code` every `interval` seconds.
 #[debug_handler]
-async fn device_code(State(ctx): State<AppContext>, Json(p): Json<DeviceCodeParams>) -> Result<Response> {
+async fn device_code(State(ctx): State<AppContext>, Body(p): Body<DeviceCodeParams>) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
     let (device_code, user_code) =
         crate::models::device_logins::start(&ctx.db, &p.name).await.map_err(|e| Error::BadRequest(e.to_string()))?;
@@ -474,6 +505,7 @@ async fn device_code(State(ctx): State<AppContext>, Json(p): Json<DeviceCodePara
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct DeviceTokenParams {
     device_code: String,
 }
@@ -481,7 +513,7 @@ struct DeviceTokenParams {
 /// `visualci login`, step two, polled: `status` is `pending` (ask again), `denied`, `expired`, or `approved` with a new
 /// personal access token (`token`), given once.
 #[debug_handler]
-async fn device_token(State(ctx): State<AppContext>, Json(p): Json<DeviceTokenParams>) -> Result<Response> {
+async fn device_token(State(ctx): State<AppContext>, Body(p): Body<DeviceTokenParams>) -> Result<Response> {
     use crate::models::device_logins::{Poll, poll};
     let body = match poll(&ctx.db, &p.device_code).await? {
         Poll::Pending => serde_json::json!({ "status": "pending" }),

@@ -2420,6 +2420,9 @@ impl ServerHandler for VisualCi {
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<rmcp::model::CallToolResponse, rmcp::ErrorData> {
         let tool = self.tool_router.get(&request.name).cloned();
+        if let Some(refused) = tool.as_ref().and_then(|t| unknown_arguments(t, request.arguments.as_ref())) {
+            return Ok(refused);
+        }
         let result =
             self.tool_router.call(rmcp::handler::server::tool::ToolCallContext::new(self, request, context)).await;
         explain_arguments(tool.as_ref(), result)
@@ -2454,6 +2457,26 @@ pub(crate) fn explain_arguments(
     }
     r.content[0] = Content::text(format!("{message}\n\n{}", arguments_help(tool)));
     Ok(rmcp::model::CallToolResponse::Complete(r))
+}
+
+/// Arguments the tool doesn't take are refused, never ignored: a misspelled or made-up argument (a `comment` on a tool
+/// that has none) would otherwise do nothing without a word, and the caller would believe it had. The refusal names
+/// them and lists what the tool takes.
+pub(crate) fn unknown_arguments(
+    tool: &rmcp::model::Tool,
+    arguments: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> Option<rmcp::model::CallToolResponse> {
+    let empty = serde_json::Map::new();
+    let properties = tool.input_schema.get("properties").and_then(|p| p.as_object()).unwrap_or(&empty);
+    let mut unknown: Vec<&str> =
+        arguments?.keys().map(String::as_str).filter(|k| !properties.contains_key(*k)).collect();
+    if unknown.is_empty() {
+        return None;
+    }
+    unknown.sort_unstable();
+    let list = unknown.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ");
+    let message = format!("{} doesn't take {list}.\n\n{}", tool.name, arguments_help(tool));
+    Some(rmcp::model::CallToolResponse::Complete(CallToolResult::error(vec![Content::text(message)])))
 }
 
 /// "get_snapshot takes: build (required; integer or string): The build number…" and an example call with the

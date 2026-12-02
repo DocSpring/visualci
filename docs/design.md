@@ -280,6 +280,11 @@ POST   /v1/builds/:id/review              {action: approve|reject, snapshots?: [
 POST   /v1/snapshots/:id/variants | /ignore
 ```
 
+Unknown fields are refused, never ignored: the API's bodies (422 naming the field) and every MCP tool's arguments
+(`additionalProperties: false` in the schema, and a refusal that names the argument and lists what the tool takes).
+An ignored argument once dropped agents' approval notes without a word (sc-8771). The feedback endpoint stays lenient:
+it follows the Standard Support draft, whose newer versions may add fields.
+
 Auth: a project token for CI (write snapshots, read results), GitHub Actions OIDC later, a user session or PAT for
 review, and scoped agent tokens for MCP.
 
