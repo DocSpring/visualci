@@ -232,3 +232,44 @@ async fn an_image_is_served_as_its_bytes_never_as_a_declared_html_type(app: Appl
     assert!(header(&home, "content-security-policy").contains("sandbox"));
     Ok(())
 }
+
+/// A project's gallery credits stop at the day's cap; a purge covers what dropped out of the gallery since the last
+/// one; and a purge that used up its tries is counted in `/status`.
+#[laravel::test]
+async fn credits_stop_at_the_cap_and_purges_cover_what_dropped_out(app: Application) -> laravel::Result<()> {
+    Box::pin(cap_and_dropouts(app)).await
+}
+
+async fn cap_and_dropouts(app: Application) -> laravel::Result<()> {
+    use app::jobs::purge_gallery::PurgeGallery;
+    let w = world().await?;
+    w.build(&app, "A", "main", &[], &[("web/home", RED), ("web/about", GREEN)]).await;
+    let project = Project::find_or_fail(w.project.id).await?;
+
+    for _ in 0..3 {
+        assert!(app::domain::credits::spend_gallery(&project, 1, 3).await?);
+    }
+    assert!(!app::domain::credits::spend_gallery(&project, 1, 3).await?, "past the cap: served free");
+    assert_eq!(w.gallery_credits().await, (1, 3));
+
+    // The first purge records what's published: the manifest and two screenshots.
+    let first = PurgeGallery { build_id: None, project_id: Some(project.id), urls: vec![] }.plan().await?;
+    assert_eq!(first.current.len(), 3, "{:?}", first.current);
+    let (id, current) = (project.id, json!(first.current));
+    db::query!("UPDATE projects SET gallery_urls = {current} WHERE id = {id}").update().await?;
+
+    // about.png leaves the gallery (removed, and the removal approved): the next purge includes it.
+    let b = w.build(&app, "B", "main", &["A"], &[("web/home", RED)]).await;
+    let b = w.review(b, "approve").await;
+    let plan = PurgeGallery { build_id: Some(b.id), project_id: None, urls: vec![] }.plan().await?;
+    let about = format!("https://app.visualci.test/g/{}/web/web/about.png", w.org.slug);
+    assert!(plan.urls.contains(&about), "{:?}", plan.urls);
+    assert!(!plan.current.contains(&about), "{:?}", plan.current);
+
+    // A purge that used up its tries.
+    PurgeGallery { build_id: Some(b.id), project_id: None, urls: vec![about] }
+        .record_failure("Cloudflare purge: HTTP 500")
+        .await?;
+    assert_eq!(app.get("/status").await.json()["gallery_purges_failed"], 1);
+    Ok(())
+}

@@ -11,8 +11,11 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use std::net::IpAddr;
+
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use laravel::http::Request;
 use laravel::prelude::*;
 
 use crate::domain::gallery;
@@ -28,13 +31,16 @@ pub fn routes(route: &mut Router) {
     route.get("/g/{org}/{project}/{*path}", image);
 }
 
-/// The caller's address: Cloudflare's header, else the proxy's.
-fn caller(headers: &HeaderMap) -> String {
-    ["cf-connecting-ip", "x-forwarded-for"]
-        .iter()
-        .find_map(|h| headers.get(*h).and_then(|v| v.to_str().ok()))
-        .and_then(|v| v.split(',').next())
-        .map_or_else(String::new, |v| v.trim().to_string())
+/// The caller's address, for the rate limit. `hop` is the address that reached our ingress (the kernel reads it from
+/// the trusted proxies' `X-Forwarded-For`): when it's Cloudflare's edge, the client is the one Cloudflare names in
+/// `cf-connecting-ip`; from anywhere else that header is the client's own claim, so the hop itself is the caller.
+#[must_use]
+pub fn caller(hop: IpAddr, cf_connecting_ip: Option<&str>, cloudflare: &[ipnet::IpNet]) -> String {
+    let from_cloudflare = cloudflare.iter().any(|n| n.contains(&hop));
+    match cf_connecting_ip.map(str::trim).and_then(|v| v.parse::<IpAddr>().ok()) {
+        Some(client) if from_cloudflare => client.to_string(),
+        _ => hop.to_string(),
+    }
 }
 
 /// Whether this address may make another request now.
@@ -74,11 +80,13 @@ fn server(e: &laravel::Error) -> Response {
     status(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
 }
 
-fn guard(headers: &HeaderMap, uri: &Uri) -> Option<Response> {
-    if uri.query().is_some() {
+fn guard(request: &Request) -> Option<Response> {
+    if request.uri().query().is_some() {
         return Some(status(StatusCode::NOT_FOUND, "not found"));
     }
-    if !allowed(&caller(headers)) {
+    let settings = laravel::config();
+    let networks = settings.section::<crate::config::Gallery>().cloudflare_networks();
+    if !allowed(&caller(request.ip(), request.header("cf-connecting-ip"), &networks)) {
         let mut r = status(StatusCode::TOO_MANY_REQUESTS, "slow down");
         r.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
         return Some(r);
@@ -87,8 +95,8 @@ fn guard(headers: &HeaderMap, uri: &Uri) -> Option<Response> {
 }
 
 /// `/g/<org>/<project>.json`
-pub async fn manifest(Params((org, file)): Params<(String, String)>, headers: HeaderMap, uri: Uri) -> Response {
-    if let Some(r) = guard(&headers, &uri) {
+pub async fn manifest(Params((org, file)): Params<(String, String)>, request: Request) -> Response {
+    if let Some(r) = guard(&request) {
         return r;
     }
     let Some(slug) = file.strip_suffix(".json") else { return status(StatusCode::NOT_FOUND, "not found") };
@@ -110,28 +118,24 @@ pub async fn manifest(Params((org, file)): Params<(String, String)>, headers: He
 }
 
 /// `/g/<org>/<project>/<path>`: one published screenshot.
-pub async fn image(
-    Params((org, slug, path)): Params<(String, String, String)>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Response {
-    if let Some(r) = guard(&headers, &uri) {
+pub async fn image(Params((org, slug, path)): Params<(String, String, String)>, request: Request) -> Response {
+    if let Some(r) = guard(&request) {
         return r;
     }
-    match serve(&org, &slug, &path, &headers).await {
+    match serve(&org, &slug, &path, request.header(header::IF_NONE_MATCH)).await {
         Ok(r) => r,
         Err(e) => server(&e),
     }
 }
 
-async fn serve(org: &str, slug: &str, path: &str, headers: &HeaderMap) -> laravel::Result<Response> {
+async fn serve(org: &str, slug: &str, path: &str, if_none_match: Option<&str>) -> laravel::Result<Response> {
     let Some((_, project)) = gallery::project_by_slugs(org, slug).await? else {
         return Ok(status(StatusCode::NOT_FOUND, "not found"));
     };
     let published = gallery::published(&project).await?;
     let Some(item) = published.find(path) else { return Ok(status(StatusCode::NOT_FOUND, "not found")) };
     let etag = format!("\"{}\"", item.sha256);
-    if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(etag.as_str()) {
+    if if_none_match == Some(etag.as_str()) {
         let mut r = StatusCode::NOT_MODIFIED.into_response();
         r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
         return Ok(public(r));
@@ -144,8 +148,10 @@ async fn serve(org: &str, slug: &str, path: &str, headers: &HeaderMap) -> larave
         Ok(image::ImageFormat::WebP) => "image/webp",
         _ => return Ok(status(StatusCode::NOT_FOUND, "not found")),
     };
-    // Served from VisualCI's own servers: a credit, kept even when the organization is out of them.
-    crate::domain::credits::spend_gallery(&project, 1).await?;
+    // Served from VisualCI's own servers: a credit, kept even when the organization is out of them, up to the day's
+    // cap per project (past it, images are served free).
+    let cap = laravel::config().section::<crate::config::Gallery>().daily_credits;
+    crate::domain::credits::spend_gallery(&project, 1, cap).await?;
     let mut r = bytes.into_response();
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
@@ -156,4 +162,29 @@ async fn serve(org: &str, slug: &str, path: &str, headers: &HeaderMap) -> larave
         h.insert(header::ETAG, v);
     }
     Ok(public(r))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cloudflare_names_the_client_only_when_the_request_came_from_cloudflare() {
+        let cloudflare: Vec<ipnet::IpNet> = vec!["173.245.48.0/20".parse().unwrap(), "2606:4700::/32".parse().unwrap()];
+        let edge: IpAddr = "173.245.48.7".parse().unwrap();
+        let elsewhere: IpAddr = "203.0.113.9".parse().unwrap();
+        assert_eq!(caller(edge, Some("198.51.100.4"), &cloudflare), "198.51.100.4");
+        assert_eq!(caller("2606:4700::1".parse().unwrap(), Some("2001:db8::5"), &cloudflare), "2001:db8::5");
+        // A client that reaches the origin directly can't pick its own address, however it rotates the header.
+        assert_eq!(caller(elsewhere, Some("198.51.100.4"), &cloudflare), "203.0.113.9");
+        assert_eq!(caller(elsewhere, Some("198.51.100.5"), &cloudflare), "203.0.113.9");
+        assert_eq!(caller(edge, Some("not an address"), &cloudflare), "173.245.48.7");
+        assert_eq!(caller(edge, None, &cloudflare), "173.245.48.7");
+    }
+
+    #[test]
+    fn the_published_cloudflare_ranges_parse() {
+        let gallery = crate::config::Gallery { cloudflare_ip_ranges: String::new(), daily_credits: 1 };
+        assert_eq!(gallery.cloudflare_networks().len(), crate::config::CLOUDFLARE_IP_RANGES.split(',').count());
+    }
 }

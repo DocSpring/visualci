@@ -84,15 +84,60 @@ fn gallery_of(build: &Build) -> Option<Gallery> {
     build.config.as_ref().and_then(|c| Config::from_json(c).ok()).and_then(|c| c.gallery)
 }
 
-/// Everything a project publishes. Empty when its gallery is off or no default-branch build has one.
+/// How long a computed gallery is reused when nothing it depends on changed.
+const CACHE_FOR: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// The galleries computed lately, by project pid: what they were computed from, when, and the result.
+type Cache = std::collections::HashMap<laravel::str::Uuid, (Vec<i64>, String, std::time::Instant, Published)>;
+
+/// What a project's gallery depends on that changes when it may: its newest completed CI build and newest baseline (an
+/// approval adds one). A cheap indexed read, so every web process sees a change at once.
+async fn inputs(project: &Project) -> laravel::Result<Vec<i64>> {
+    let id = project.id;
+    let row = db::query!(
+        "SELECT (SELECT COALESCE(MAX(id), 0) FROM builds WHERE project_id = {id} AND mode = 'ci' AND state = 'completed') \
+                  AS build, \
+                (SELECT COALESCE(MAX(id), 0) FROM baselines WHERE project_id = {id}) AS baseline"
+    )
+    .select()
+    .await?;
+    let row = row.first().ok_or_else(|| laravel::Error::msg("no gallery inputs"))?;
+    Ok(vec![row.try_get::<i64>("build")?, row.try_get::<i64>("baseline")?])
+}
+
+/// Everything a project publishes. Empty when its gallery is off or no default-branch build has one. Cached per web
+/// process while its inputs (the newest completed CI build, the newest baseline, the default branch) stay the same,
+/// for at most [`CACHE_FOR`]: computing it resolves baselines, and the gallery is public.
 ///
 /// # Errors
 /// On a database error.
 pub async fn published(project: &Project) -> laravel::Result<Published> {
-    let mut out = Published::default();
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
     if !project.gallery_enabled {
-        return Ok(out);
+        return Ok(Published::default());
     }
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(Cache::new()));
+    let inputs = inputs(project).await?;
+    let hit = cache.lock().ok().and_then(|c| {
+        c.get(&project.pid)
+            .filter(|(i, branch, at, _)| *i == inputs && *branch == project.default_branch && at.elapsed() < CACHE_FOR)
+            .map(|(_, _, _, p)| p.clone())
+    });
+    if let Some(p) = hit {
+        return Ok(p);
+    }
+    let computed = compute(project).await?;
+    if let Ok(mut c) = cache.lock() {
+        if c.len() > 10_000 {
+            c.retain(|_, (_, _, at, _)| at.elapsed() < CACHE_FOR);
+        }
+        c.insert(project.pid, (inputs, project.default_branch.clone(), std::time::Instant::now(), computed.clone()));
+    }
+    Ok(computed)
+}
+
+async fn compute(project: &Project) -> laravel::Result<Published> {
+    let mut out = Published::default();
     let mut found = Vec::new();
     for newest in newest_builds(project).await? {
         let Some(gallery) = gallery_of(&newest) else { continue };
@@ -288,6 +333,21 @@ pub async fn stale_urls(app_url: &str, build: &Build) -> laravel::Result<Vec<Str
             .map(|i| item_url(app_url, &org.slug, &project.slug, &i.path)),
     );
     Ok(urls)
+}
+
+/// Purge every gallery URL a project publishes now or published at its last purge, in the background: call it before
+/// the gallery is turned off. Does nothing when purges aren't configured.
+///
+/// # Errors
+/// On a database error, or when the job can't be queued.
+pub async fn purge_project(project_id: i64) -> laravel::Result<()> {
+    if crate::jobs::purge_gallery::configured().is_none() {
+        return Ok(());
+    }
+    let project = Project::find_or_fail(project_id).await?;
+    let urls = all_urls(&crate::http::api::builds::app_url(), &project).await?;
+    crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: Some(project_id), urls }.dispatch().await?;
+    Ok(())
 }
 
 /// Every URL a project publishes now: what to purge before its gallery is turned off.

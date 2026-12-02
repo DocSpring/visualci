@@ -24,6 +24,8 @@ pub async fn purge_the_gallery(event: Event<crate::events::BuildChanged>) -> lar
     if build.mode != "ci" {
         return Ok(());
     }
-    crate::jobs::purge_gallery::PurgeGallery { build_id: Some(build.id), urls: vec![] }.dispatch().await?;
+    crate::jobs::purge_gallery::PurgeGallery { build_id: Some(build.id), project_id: None, urls: vec![] }
+        .dispatch()
+        .await?;
     Ok(())
 }
