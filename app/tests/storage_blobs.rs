@@ -1,6 +1,7 @@
 //! Blob storage (S3: RustFS or MinIO in tests) and page texts.
 
-use app::storage::{BlobStore, texts};
+use app::storage::texts;
+use app::testing::fixtures;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -21,8 +22,7 @@ async fn texts_are_stored_once_by_hash(_app: Application) -> laravel::Result<()>
 
 #[laravel::test]
 async fn blobs_round_trip_and_are_checked_by_hash(_app: Application) -> laravel::Result<()> {
-    let store = BlobStore::current()?;
-    store.ensure_bucket().await?;
+    let store = fixtures::blob_store().await?;
     let sha = store.put(b"hello blob".to_vec(), "text/plain").await?;
     assert_eq!(store.get(&sha).await?, b"hello blob");
     assert!(store.exists(&sha).await?);
