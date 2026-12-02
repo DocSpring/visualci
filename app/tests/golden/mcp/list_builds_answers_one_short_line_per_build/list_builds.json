@@ -1,0 +1,43 @@
+{
+  "arguments": {},
+  "result": {
+    "content": [
+      {
+        "text": "{\"builds\":[{\"branch\":\"feat\",\"changes\":\"not compared\",\"commit\":\"b2c3d4e5f6\",\"conclusion\":null,\"created_at\":\"<time:1>\",\"name\":\"docs\",\"number\":2,\"pr_number\":7,\"review_state\":\"none\",\"state\":\"receiving\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"waiting_for_review\":false},{\"branch\":\"main\",\"changes\":\"unchanged\",\"commit\":\"a1b2c3d4e5f6\",\"conclusion\":\"unchanged\",\"created_at\":\"<time:2>\",\"number\":1,\"pr_number\":null,\"review_state\":\"auto_approved\",\"state\":\"completed\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1\",\"waiting_for_review\":false}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "builds": [
+        {
+          "branch": "feat",
+          "changes": "not compared",
+          "commit": "b2c3d4e5f6",
+          "conclusion": null,
+          "created_at": "<time:1>",
+          "name": "docs",
+          "number": 2,
+          "pr_number": 7,
+          "review_state": "none",
+          "state": "receiving",
+          "url": "https://app.visualci.test/<org:1>/pdfs/builds/2",
+          "waiting_for_review": false
+        },
+        {
+          "branch": "main",
+          "changes": "unchanged",
+          "commit": "a1b2c3d4e5f6",
+          "conclusion": "unchanged",
+          "created_at": "<time:2>",
+          "number": 1,
+          "pr_number": null,
+          "review_state": "auto_approved",
+          "state": "completed",
+          "url": "https://app.visualci.test/<org:1>/pdfs/builds/1",
+          "waiting_for_review": false
+        }
+      ]
+    }
+  }
+}

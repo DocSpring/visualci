@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
+use laravel::db;
 use rmcp::{
     ErrorData, ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -281,7 +282,6 @@ impl VisualCi {
         }
     }
 
-    #[expect(dead_code, reason = "whoami, once the organization tools land (subdomains' #70)")]
     /// Each project's branches with open comment threads: `[{project, branch, open}]`.
     async fn open_threads(projects: &[Project]) -> Result<Vec<serde_json::Value>, ErrorData> {
         let mut out = Vec::new();
@@ -292,6 +292,142 @@ impl VisualCi {
             }
         }
         Ok(out)
+    }
+
+    /// An organization the caller may see, with the caller's role as text: `admin`, `member` or `read`, or `project`
+    /// for a project token's own organization.
+    async fn org(
+        rc: &RequestContext<RoleServer>,
+        slug: &str,
+    ) -> Result<Result<(Organization, String), String>, ErrorData> {
+        let Some(principal) = principal_of(rc) else { return Ok(Err("missing token".into())) };
+        let not_found = || Err(format!("no organization {slug} that this token can see"));
+        let Some(org) = Organization::query().filter(Organization::slug.eq(slug)).first().await.map_err(internal)?
+        else {
+            return Ok(not_found());
+        };
+        match principal {
+            Principal::User { user, .. } => match Self::role_of(org.id, user.id).await? {
+                Some(role) => Ok(Ok((org, role.as_str().to_string()))),
+                None => Ok(not_found()),
+            },
+            Principal::Project { project_id, .. } => {
+                let project = Project::find_or_fail(project_id).await.map_err(internal)?;
+                if project.organization_id == org.id { Ok(Ok((org, "project".into()))) } else { Ok(not_found()) }
+            }
+        }
+    }
+
+    /// A person's role in an organization.
+    async fn role_of(organization_id: i64, user_id: i64) -> Result<Option<Role>, ErrorData> {
+        let role: Option<String> = db::query!(
+            "SELECT role FROM memberships WHERE organization_id = {organization_id} AND user_id = {user_id}"
+        )
+        .scalar()
+        .await
+        .map_err(internal)?;
+        Ok(role.as_deref().and_then(Role::parse))
+    }
+
+    /// A person's organizations, by slug.
+    async fn organizations_of(user_id: i64) -> Result<Vec<Organization>, ErrorData> {
+        db::query!(
+            "SELECT o.* FROM organizations o JOIN memberships m ON m.organization_id = o.id \
+             WHERE m.user_id = {user_id} ORDER BY o.slug"
+        )
+        .select_as()
+        .await
+        .map_err(internal)
+    }
+
+    /// An organization's projects, by slug.
+    async fn projects_of(organization_id: i64) -> Result<Vec<Project>, ErrorData> {
+        Project::query()
+            .filter(Project::organization_id.eq(organization_id))
+            .order_by(Project::slug.asc())
+            .get()
+            .await
+            .map_err(internal)
+    }
+
+    /// What the caller runs as, for whoami: the token's name, or the MCP client's.
+    fn via_json(rc: &RequestContext<RoleServer>) -> serde_json::Value {
+        let Some(principal) = principal_of(rc) else { return serde_json::Value::Null };
+        let client = principal.client();
+        match client.token_name {
+            Some(name) => json!({ "source": client.source, "token_name": name }),
+            None => {
+                let parts = rc.extensions.get::<axum::http::request::Parts>();
+                let name = parts.and_then(|p| p.extensions.get::<ClientName>()).map(|c| c.0.clone());
+                json!({ "source": client.source, "client_name": name.or(client.client_id) })
+            }
+        }
+    }
+
+    /// For someone whose projects have no builds yet: the public demo project and its newest build, to look at with
+    /// `get_build` and `get_snapshot` before sending anything.
+    async fn demo_if_new(reachable: &[Project]) -> Result<Option<serde_json::Value>, ErrorData> {
+        let ids: Vec<i64> = reachable.iter().map(|p| p.id).collect();
+        if !ids.is_empty() && Build::query().filter(Build::project_id.is_in(ids)).exists().await.map_err(internal)? {
+            return Ok(None);
+        }
+        let (org, slug) = (domain::demo::ORG, domain::demo::PROJECT);
+        let Some(demo) = crate::http::api::project_by_slugs(org, slug).await.map_err(internal)? else {
+            return Ok(None);
+        };
+        if !demo.public {
+            return Ok(None);
+        }
+        let newest = domain::builds::recent(demo.id, None, false, 20)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .find(|b| b.conclusion.as_deref() == Some("changes"));
+        Ok(Some(json!({
+            "project": format!("{org}/{slug}"),
+            "build": newest.as_ref().map(|b| b.number),
+            "url": format!("{}/{org}/{slug}", app_url()),
+            "note": "Your projects have no builds yet. This public demo shows what a review looks like: try get_build and get_snapshot on it (read-only).",
+        })))
+    }
+
+    /// A build in a list (sc-8891): only what tells builds apart, with its counts as words. get_build has the rest.
+    fn build_line(org: &str, project: &Project, b: &Build, waits: bool) -> serde_json::Value {
+        let stats = domain::builds::stats(b);
+        let counts = [
+            (stats.changed, "changed"),
+            (stats.added, "added"),
+            (stats.removed, "removed"),
+            (stats.failed, "failed"),
+            (stats.pending, "pending"),
+        ];
+        let parts: Vec<String> = counts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
+        // "unchanged" only for a build that finished comparing: one still receiving (or failed) compared nothing yet.
+        let changes = match (parts.is_empty(), b.state.as_str()) {
+            (false, _) => parts.join(", "),
+            (true, "completed") => "unchanged".to_string(),
+            (true, _) => "not compared".to_string(),
+        };
+        let mut v = json!({
+            "number": b.number,
+            "branch": b.branch,
+            "commit": b.commit_sha.chars().take(12).collect::<String>(),
+            "pr_number": b.pr_number,
+            "state": b.state,
+            "conclusion": b.conclusion,
+            "review_state": b.review_state,
+            "waiting_for_review": waits,
+            "changes": changes,
+            "url": format!("{}/{org}/{}/builds/{}", app_url(), project.slug, b.number),
+            "created_at": b.created_at.to_string(),
+        });
+        if b.name != "default" {
+            v["name"] = json!(b.name);
+        }
+        if b.mode != "ci" {
+            v["mode"] = json!(b.mode);
+        }
+        v
     }
 
     async fn find_build(project: &Project, build: &str) -> Result<Option<Build>, ErrorData> {
@@ -362,7 +498,6 @@ impl VisualCi {
         Ok(v)
     }
 
-    #[expect(dead_code, reason = "whoami, once the organization tools land (subdomains' #70)")]
     /// The newest builds of these projects whose changes wait for a review, at most 10: on a repository that pushes
     /// straight to the default branch, nothing else would remind the agent that pushed.
     /// A local build waits only for the person whose run it was (`user`; a project token sees none).
@@ -407,6 +542,13 @@ impl VisualCi {
     }
 }
 
+/// A subdomains function a tool needs that isn't on main yet: the tool's error until it lands.
+fn not_on_main_yet(function: &str) -> CallToolResult {
+    tool_error(format!(
+        "this tool isn't available yet: it needs {function} (subdomains' organization functions, sc-8900)"
+    ))
+}
+
 /// The OAuth client's display name, when the request came through one (for "Approved by Claude Code for Ada").
 #[derive(Clone, Debug)]
 pub struct ClientName(pub String);
@@ -432,7 +574,452 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "List a project's builds, newest first: number, name, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, counts and URL. waiting_for_review: only builds whose changes wait for a review.",
+        description = "Who this token belongs to (a person or a project), how it reached VisualCI (`via`: the token's name, or the MCP client's), the organizations and projects it can reach with each organization's setup checklist (`setup`: steps done and the next one), and the newest builds whose changes wait for a review (`waiting_for_review`, at most 10). With no builds yet, `demo` names the public demo project to look at first.",
+        annotations(title = "Who am I", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn whoami(
+        &self,
+        Parameters(_): Parameters<NoArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let via = Self::via_json(&rc);
+        match principal_of(&rc) {
+            Some(Principal::User { user, .. }) => {
+                let mut orgs = Vec::new();
+                let mut reachable = Vec::new();
+                for org in Self::organizations_of(user.id).await? {
+                    let role = Self::role_of(org.id, user.id).await?.map(Role::as_str);
+                    let projects = Self::projects_of(org.id).await?;
+                    let names: Vec<String> = projects.iter().map(|p| format!("{}/{}", org.slug, p.slug)).collect();
+                    let setup = crate::auth::setup::state(org.id, Some(user.pid)).await.map_err(internal)?;
+                    // Out of credits: why builds aren't compared, and what fixes it.
+                    let blocked = domain::credits::blocked(&org, &app_url(), None).await.map_err(internal)?;
+                    orgs.push(json!({
+                        "slug": org.slug, "name": org.name, "role": role, "projects": names, "setup": setup,
+                        "blocked": blocked,
+                    }));
+                    reachable.extend(projects);
+                }
+                let waiting = Self::waiting_for_review(&reachable, Some(user.id)).await?;
+                let user_id = user.id;
+                let identities: Vec<serde_json::Value> =
+                    db::query!("SELECT forge, login FROM identities WHERE user_id = {user_id} ORDER BY id")
+                        .select()
+                        .await
+                        .map_err(internal)?
+                        .iter()
+                        .map(|r| {
+                            json!({ "forge": r.try_get::<String>("forge").ok(), "login": r.try_get::<String>("login").ok() })
+                        })
+                        .collect();
+                let mut out = json!({
+                    "kind": "user", "name": user.name, "email": user.email, "identities": identities,
+                    "organizations": orgs, "waiting_for_review": waiting, "via": via,
+                });
+                let threads = Self::open_threads(&reachable).await?;
+                if !threads.is_empty() {
+                    // Branches where someone asked something: an open thread blocks approving its snapshot.
+                    out["open_comment_threads"] = json!(threads);
+                }
+                // Nothing sent yet: point at the public demo, so the first look is a real review.
+                if let Some(demo) = Self::demo_if_new(&reachable).await? {
+                    out["demo"] = demo;
+                }
+                Ok(structured(out))
+            }
+            Some(Principal::Project { project_id, .. }) => {
+                let p = Project::find_or_fail(project_id).await.map_err(internal)?;
+                let org = Self::organization_of(&p).await?;
+                let waiting = Self::waiting_for_review(std::slice::from_ref(&p), None).await?;
+                let threads = Self::open_threads(std::slice::from_ref(&p)).await?;
+                let blocked = domain::credits::blocked(&org, &app_url(), Some(domain::credits::Spender::of(&p)))
+                    .await
+                    .map_err(internal)?;
+                Ok(structured(json!({
+                    "kind": "project", "project": format!("{}/{}", org.slug, p.slug), "waiting_for_review": waiting,
+                    "open_comment_threads": threads, "blocked": blocked, "via": via,
+                })))
+            }
+            None => Ok(tool_error("missing token")),
+        }
+    }
+
+    #[tool(
+        description = "The organizations this token can reach, with each one's projects, the caller's role, and its plan and credits used this month.",
+        annotations(
+            title = "List organizations",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn list_organizations(
+        &self,
+        Parameters(_): Parameters<NoArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (orgs, only, user) = match principal_of(&rc) {
+            Some(Principal::User { user, .. }) => (Self::organizations_of(user.id).await?, None, Some(user.id)),
+            // A project token sees its own project, not the rest of the organization.
+            Some(Principal::Project { project_id, .. }) => {
+                let p = Project::find_or_fail(project_id).await.map_err(internal)?;
+                (vec![Self::organization_of(&p).await?], Some(p.id), None)
+            }
+            None => return Ok(tool_error("missing token")),
+        };
+        let mut list = Vec::new();
+        for org in orgs {
+            let projects: Vec<String> = Self::projects_of(org.id)
+                .await?
+                .into_iter()
+                .filter(|p| only.is_none_or(|id| id == p.id))
+                .map(|p| p.slug)
+                .collect();
+            let role = match user {
+                Some(id) => Self::role_of(org.id, id).await?.map(|r| r.as_str().to_string()),
+                None => Some("project".to_string()),
+            };
+            let usage = domain::credits::usage(&org).await.map_err(internal)?;
+            list.push(
+                json!({ "slug": org.slug, "name": org.name, "role": role, "usage": usage, "projects": projects }),
+            );
+        }
+        Ok(structured(json!({ "organizations": list })))
+    }
+
+    #[tool(
+        description = "An organization: its members (role admin, member or read, and where each one's access came from: `github` when it follows their permission on the linked repositories, `invite`, `staff` or `created`), its projects (with each one's latest build), its plan, the credits used this month with what each thing costs (a snapshot check, a text diff, an image diff, a PDF page drawn) and its last 50 builds' usage. Choosing a plan and paying are left to a person in the web app.",
+        annotations(
+            title = "Get organization",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn get_organization(
+        &self,
+        Parameters(args): Parameters<OrgArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (org, role) = need!(Self::org(&rc, &args.org));
+        // A project token sees its own project and the organization's plan and usage: not the members (their emails)
+        // or the other projects.
+        let only = match principal_of(&rc) {
+            Some(Principal::Project { project_id, .. }) => Some(project_id),
+            _ => None,
+        };
+        let mut list = Vec::new();
+        for p in Self::projects_of(org.id).await? {
+            if only.is_some_and(|id| id != p.id) {
+                continue;
+            }
+            let last = match domain::builds::recent(p.id, None, false, 1).await.map_err(internal)?.first() {
+                Some(b) => Some(Self::build_json(&p, b, true).await?),
+                None => None,
+            };
+            list.push(json!({ "project": format!("{}/{}", org.slug, p.slug), "name": p.name, "last_build": last }));
+        }
+        let usage = domain::credits::usage(&org).await.map_err(internal)?;
+        // The usage history names other projects' builds.
+        let history: Vec<serde_json::Value> = if only.is_some() {
+            Vec::new()
+        } else {
+            let org_id = org.id;
+            db::query!(
+                "SELECT amount, kind, reference, \
+                   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"+00:00\"') AS created_at \
+                 FROM credit_transactions \
+                 WHERE organization_id = {org_id} AND kind IN ('build', 'render', 'gallery') ORDER BY id DESC LIMIT 50"
+            )
+            .select()
+            .await
+            .map_err(internal)?
+            .iter()
+            .map(|t| {
+                json!({
+                    "credits": -t.try_get::<i64>("amount").unwrap_or_default(),
+                    "kind": t.try_get::<String>("kind").ok(),
+                    "reference": t.try_get::<Option<String>>("reference").ok().flatten(),
+                    "created_at": t.try_get::<String>("created_at").ok(),
+                })
+            })
+            .collect()
+        };
+        let user_pid = principal_of(&rc).and_then(|p| p.user().map(|u| u.pid));
+        let setup = crate::auth::setup::state(org.id, user_pid).await.map_err(internal)?;
+        let admin = role == "admin";
+        let members = if only.is_some() {
+            Vec::new()
+        } else {
+            crate::auth::invitations::members_json(org.id, admin).await.map_err(internal)?
+        };
+        let pending =
+            if admin { crate::auth::invitations::pending(org.id).await.map_err(internal)? } else { Vec::new() };
+        Ok(structured(json!({
+            "slug": org.slug, "name": org.name, "role": role, "usage": usage, "members": members,
+            "invitations": pending, "billing_url": format!("{}/{}/billing", app_url(), org.slug), "projects": list,
+            "usage_history": history, "setup": setup,
+        })))
+    }
+
+    #[tool(
+        description = "Invite someone to an organization by email address or GitHub login (admins, with a personal access token). They're emailed, and join with `role` (admin, member or read) once they accept it in the web app, whether or not they already have an account. People with access to a linked repository on GitHub don't need an invitation: their access follows their permission there.",
+        annotations(
+            title = "Invite member",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn invite_member(
+        &self,
+        Parameters(args): Parameters<InviteArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (_org, role) = need!(Self::org(&rc, &args.org));
+        let Some(Principal::User { .. }) = principal_of(&rc) else {
+            return Ok(tool_error("invitations need a personal access token"));
+        };
+        if role != "admin" {
+            return Ok(tool_error(format!("only an organization's admins can invite people; you're {role}")));
+        }
+        let _ = (&args.invitee, crate::auth::Role::from(args.role));
+        // TODO(#70): app::auth::invitations::invite_to(org.id, &user, invitee, role) once it's on main.
+        Ok(not_on_main_yet("app::auth::invitations::invite_to"))
+    }
+
+    #[tool(
+        description = "Create an organization with you as its admin (personal access tokens only), on the Free plan.",
+        annotations(
+            title = "Create organization",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_organization(
+        &self,
+        Parameters(args): Parameters<CreateOrgArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let Some(Principal::User { .. }) = principal_of(&rc) else {
+            return Ok(tool_error("creating an organization needs a personal access token"));
+        };
+        let _ = (&args.slug, &args.name);
+        // TODO(#70): orgs::create_org(&user, slug, name) once it's on main.
+        Ok(not_on_main_yet("orgs::create_org"))
+    }
+
+    #[tool(
+        description = "Create a project in an organization (owners and admins). Then `create_project_token` for CI, and `update_project` to link its GitHub repository.",
+        annotations(
+            title = "Create project",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_project(
+        &self,
+        Parameters(args): Parameters<CreateProjectArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (org, role) = need!(Self::org(&rc, &args.org));
+        if role != "admin" {
+            return Ok(tool_error("only an organization's admins can create projects (with a personal access token)"));
+        }
+        match domain::projects::create(org.id, &args.slug, &args.name).await.map_err(internal)? {
+            Ok(p) => Ok(structured(json!({
+                "project": format!("{}/{}", org.slug, p.slug), "settings": domain::projects::Settings::from(&p),
+            }))),
+            Err(m) => Ok(tool_error(m)),
+        }
+    }
+
+    #[tool(
+        description = "A project's settings (renderer, dpi, threshold, CI mode, default branch, linked repository) and its tokens (names and prefixes; a token itself is shown only when it's created).",
+        annotations(title = "Get project", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn get_project(
+        &self,
+        Parameters(args): Parameters<ProjectArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let org = Self::organization_of(&project).await?.slug;
+        // A public project's tokens are its members' business.
+        let member = Self::role_in(&rc, &project).await?.is_some();
+        let tokens: Vec<serde_json::Value> = if member {
+            crate::models::ProjectToken::query()
+                .filter(crate::models::ProjectToken::project_id.eq(project.id))
+                .order_by(crate::models::ProjectToken::id.asc())
+                .get()
+                .await
+                .map_err(internal)?
+                .into_iter()
+                .map(|t| {
+                    json!({
+                        "id": t.id, "name": t.name, "prefix": t.token_prefix,
+                        "last_used_at": t.last_used_at.map(|d| d.to_string()), "created_at": t.created_at.to_string(),
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Ok(structured(json!({
+            "project": format!("{org}/{}", project.slug),
+            "url": format!("{}/{org}/{}", app_url(), project.slug),
+            "settings": domain::projects::Settings::from(&project),
+            // The repository its CI builds come from, when the project isn't linked yet: link it with
+            // `update_project` (`repository_url`).
+            "repository_seen_in_ci": domain::projects::repository_seen_in_ci(&project).await.map_err(internal)?,
+            // What's public: the gallery's manifest and each published screenshot's URL (visualci.yml's `gallery`).
+            "gallery": domain::gallery::public_list(&app_url(), &org, &project).await.map_err(internal)?,
+            "tokens": tokens,
+        })))
+    }
+
+    #[tool(
+        description = "Change a project's settings. Fields left out stay as they are. These are defaults: a build's visualci.yml overrides them field by field. `ignore_rules` replaces the project's rules for values in text snapshots that change on every run, as a list of `{snapshots, json_paths, text_patterns}`: `snapshots` is a required glob over snapshot names (`api/invoices/**`, `**` for all), `json_paths` like `$.generated_at`, `$.items[*].id`, `$..request_id`, and `text_patterns` regular expressions.",
+        annotations(
+            title = "Update project",
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_project(
+        &self,
+        Parameters(args): Parameters<UpdateProjectArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        if let Err(e) = Self::need_role(&rc, &project, Role::Admin, "change a project's settings").await? {
+            return Ok(tool_error(e));
+        }
+        let mut change = args.change;
+        if let Some(url) = change.repository_url.take()
+            && Some(url.trim()) != project.repository_url.as_deref()
+        {
+            if !matches!(principal_of(&rc), Some(Principal::User { .. })) {
+                return Ok(tool_error(
+                    "linking a repository needs a person (signed in with the repository's forge, as an admin or \
+                     maintainer of it), not a project token",
+                ));
+            }
+            // TODO(subdomains): crate::forge::link::link_repository(project, &user, &url, change.forge_token,
+            // change.move_link) goes here once it's ported. Until then a link is refused as today's server refuses a
+            // forge it isn't set up for.
+            return Ok(tool_error(match crate::forge::Repository::parse(&url) {
+                Some(repository) => format!("{} isn't set up on this server", repository.forge.label()),
+                None => format!(
+                    "{url:?} isn't a repository URL VisualCI knows: https://github.com/owner/name, \
+                     https://gitlab.com/group/project, or a project on a GitLab instance this organization added"
+                ),
+            }));
+        }
+        match domain::projects::change_settings(project, change).await.map_err(internal)? {
+            Ok(p) => Ok(structured(json!({ "settings": domain::projects::Settings::from(&p) }))),
+            Err(m) => Ok(tool_error(m)),
+        }
+    }
+
+    #[tool(
+        description = "Create a project token (`vci_...`) for CI or the CLI. The token is in this answer only: store it where it's needed (e.g. as VISUALCI_TOKEN).",
+        annotations(
+            title = "Create project token",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_project_token(
+        &self,
+        Parameters(args): Parameters<CreateTokenArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        if let Err(e) = Self::need_role(&rc, &project, Role::Admin, "create project tokens").await? {
+            return Ok(tool_error(e));
+        }
+        if args.name.trim().is_empty() {
+            return Ok(tool_error("give the token a name"));
+        }
+        // TODO(#70): app::auth::tokens::make_project_token(&user, project.id, name) once it's on main.
+        Ok(not_on_main_yet("app::auth::tokens::make_project_token"))
+    }
+
+    #[tool(
+        description = "Delete a project token. Anything still using it (a CI variable) stops working.",
+        annotations(
+            title = "Delete project token",
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn delete_project_token(
+        &self,
+        Parameters(args): Parameters<DeleteTokenArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        if let Err(e) = Self::need_role(&rc, &project, Role::Admin, "delete project tokens").await? {
+            return Ok(tool_error(e));
+        }
+        let _ = args.token_id;
+        // TODO(#70): app::auth::tokens::remove_project_token(project.id, id) once it's on main.
+        Ok(not_on_main_yet("app::auth::tokens::remove_project_token"))
+    }
+
+    #[tool(
+        description = "Download a build's images as one tar.zst, for a close look at a big build or for checks of your own: a URL (it lasts an hour) and a summary, never the images themselves. Filter by `state` (changed by default, added, removed, unchanged, all), `sides` (base, head, diff, regions: the head cropped to the changes) and a `glob` on snapshot names. The archive has `<name>[@platform][/page-N]/{base,head,diff,regions}.png` and `manifest.json` (each snapshot's state, pages, changed fraction, regions and files). It's built in the background: when `state` is `building`, call again with the same arguments. Free.",
+        annotations(
+            title = "Download a build's images",
+            read_only_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn download_build(
+        &self,
+        Parameters(args): Parameters<DownloadArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let Some(build) = Self::find_build(&project, &args.build).await? else {
+            return Ok(tool_error(format!("no build {} in this project", &*args.build)));
+        };
+        let filter = domain::downloads::Filter { state: args.state, sides: args.sides, glob: args.glob };
+        let (mut download, new) = match domain::downloads::request(&build, &filter).await.map_err(internal)? {
+            Ok(d) => d,
+            Err(domain::downloads::Refused::Invalid(m) | domain::downloads::Refused::Busy(m)) => {
+                return Ok(tool_error(m));
+            }
+        };
+        if new {
+            crate::jobs::build_download::BuildDownload { download_id: download.id }
+                .dispatch()
+                .await
+                .map_err(internal)?;
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(args.wait.unwrap_or(50).min(60));
+        loop {
+            download = crate::models::Download::find_or_fail(download.id).await.map_err(internal)?;
+            if !matches!(download.state.as_str(), "pending" | "building") || std::time::Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+        let store = BlobStore::current().await.map_err(internal)?;
+        Ok(structured(domain::downloads::to_json(&download, &store)))
+    }
+
+    #[tool(
+        description = "List a project's builds, newest first, one short line each: number, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, whether it waits for your review, its changes in a few words (`2 changed, 1 added`) and URL. get_build has the details (its snapshots, environment, reviews, groups, CI mode and warnings). waiting_for_review: only builds whose changes wait for a review.",
         annotations(title = "List builds", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn list_builds(
@@ -441,17 +1028,19 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
-        let member = Self::role_in(&rc, &project).await?.is_some();
+        let org = Self::organization_of(&project).await?.slug;
         let limit = usize::try_from(args.limit.unwrap_or(20).clamp(1, 100)).unwrap_or(20);
-        let mut list = Vec::new();
+        let user = user_id(&rc);
         let waiting = args.waiting_for_review == Some(true);
         // Waiting builds include local ones that wait only for their own person: read a few more than asked for.
         let scan = if waiting { 1000 } else { limit as u64 };
+        let mut list = Vec::new();
         for b in domain::builds::recent(project.id, args.branch.as_deref(), waiting, scan).await.map_err(internal)? {
-            if waiting && !domain::builds::waits_for(&b, user_id(&rc)) {
+            let waits = domain::builds::waits_for(&b, user);
+            if waiting && !waits {
                 continue;
             }
-            list.push(Self::build_json(&project, &b, member).await?);
+            list.push(Self::build_line(&org, &project, &b, waits));
             if list.len() >= limit {
                 break;
             }

@@ -3,7 +3,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"blocked\":{\"billing_url\":\"https://app.visualci.test/<org:1>/billing\",\"credits_limit\":25000,\"credits_used\":25000,\"fixes\":[{\"action\":\"upgrade\",\"label\":\"Upgrade to Team\",\"url\":\"https://app.visualci.test/<org:1>/billing\"}],\"message\":\"Org is out of VisualCI credits until 1 January 2027: it has used all 25,000 credits on the Free plan, so builds aren't compared. An admin can upgrade to Team at https://app.visualci.test/<org:1>/billing\",\"pack_credits\":0,\"plan\":\"Free\",\"reason\":\"out_of_credits\",\"renews_at\":\"<time:1>\"},\"kind\":\"project\",\"open_comment_threads\":[],\"project\":\"<org:1>/pdfs\",\"waiting_for_review\":[]}",
+        "text": "{\"blocked\":{\"billing_url\":\"https://app.visualci.test/<org:1>/billing\",\"credits_limit\":25000,\"credits_used\":25000,\"fixes\":[{\"action\":\"upgrade\",\"label\":\"Upgrade to Team\",\"url\":\"https://app.visualci.test/<org:1>/billing\"}],\"message\":\"Org is out of VisualCI credits until 1 January 2027: it has used all 25,000 credits on the Free plan, so builds aren't compared. An admin can upgrade to Team at https://app.visualci.test/<org:1>/billing\",\"pack_credits\":0,\"plan\":\"Free\",\"reason\":\"out_of_credits\",\"renews_at\":\"<time:1>\"},\"kind\":\"project\",\"open_comment_threads\":[],\"project\":\"<org:1>/pdfs\",\"via\":{\"source\":\"project_token\",\"token_name\":\"ci\"},\"waiting_for_review\":[]}",
         "type": "text"
       }
     ],
@@ -29,6 +29,10 @@
       "kind": "project",
       "open_comment_threads": [],
       "project": "<org:1>/pdfs",
+      "via": {
+        "source": "project_token",
+        "token_name": "ci"
+      },
       "waiting_for_review": []
     }
   }
