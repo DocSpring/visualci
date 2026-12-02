@@ -273,13 +273,54 @@ fn path_part(name: &str) -> String {
         .join("/")
 }
 
-/// A snapshot's directory, suffixed `~2`, `~3`… when another snapshot's name made safe gave the same one (`a:b` and
-/// `a?b` are both `a_b`).
-fn unique_dir(used: &mut std::collections::HashSet<String>, dir: String) -> String {
-    if used.insert(dir.clone()) {
-        return dir;
+/// The archive's paths so far, so every snapshot and page directory is one of its own. Names made safe can meet (`a:b`
+/// and `a?b` are both `a_b`), a snapshot can be named like another's page (`x/page-2` beside page 2 of `x`), and a name
+/// can be another's file (`x/head.png` beside `x`'s head image). A directory that would meet one already used, as a
+/// directory or as a file, or whose files would meet a directory, is suffixed `~2`, `~3`… (the manifest names each
+/// snapshot's paths).
+#[derive(Default)]
+struct Layout {
+    /// Snapshot and page directories handed out.
+    taken: std::collections::HashSet<String>,
+    /// Every directory above a path handed out.
+    parents: std::collections::HashSet<String>,
+    /// Files a directory handed out may hold: `<dir>/<side>.<ext>`.
+    files: std::collections::HashSet<String>,
+}
+
+const EXTENSIONS: &[&str] = &["png", "jpg", "webp"];
+
+fn ancestors(path: &str) -> impl Iterator<Item = &str> {
+    path.char_indices().filter(|(_, c)| *c == '/').map(move |(i, _)| &path[..i])
+}
+
+impl Layout {
+    fn planned_files(dir: &str) -> impl Iterator<Item = String> + '_ {
+        SIDES.iter().flat_map(move |side| EXTENSIONS.iter().map(move |ext| format!("{dir}/{side}.{ext}")))
     }
-    (2..).map(|n| format!("{dir}~{n}")).find(|d| used.insert(d.clone())).unwrap_or(dir)
+
+    /// Whether `dir` can be handed out, holding files (`with_files`) or only page directories.
+    fn free(&self, dir: &str, with_files: bool) -> bool {
+        !self.taken.contains(dir)
+            && !self.files.contains(dir)
+            && !ancestors(dir).any(|a| self.files.contains(a))
+            && (!with_files || Self::planned_files(dir).all(|f| !self.taken.contains(&f) && !self.parents.contains(&f)))
+    }
+
+    /// Hand out `dir`, or the first `dir~N` that's free.
+    fn take(&mut self, dir: &str, with_files: bool) -> String {
+        let chosen = if self.free(dir, with_files) {
+            dir.to_string()
+        } else {
+            (2..).map(|n| format!("{dir}~{n}")).find(|d| self.free(d, with_files)).unwrap_or_else(|| dir.to_string())
+        };
+        self.parents.extend(ancestors(&chosen).map(str::to_string));
+        if with_files {
+            self.files.extend(Self::planned_files(&chosen));
+        }
+        self.taken.insert(chosen.clone());
+        chosen
+    }
 }
 
 fn extension(bytes: &[u8]) -> &'static str {
@@ -344,18 +385,20 @@ async fn write_archive(
     let mut files = 0i32;
     let mut entries = Vec::new();
     let result: Result<(), String> = async {
-        let mut used = std::collections::HashSet::new();
+        let mut layout = Layout::default();
         for s in &chosen {
             let mut dir = path_part(&s.name);
             if !s.platform.is_empty() {
                 dir = format!("{dir}@{}", path_part(&s.platform));
             }
-            dir = unique_dir(&mut used, dir);
             let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
             let several = pages.len() > 1;
+            // A single page's files go in the snapshot's directory; several pages each get one beneath it.
+            let dir = layout.take(&dir, !several);
             let mut listed = Vec::new();
             for p in pages {
-                let page_dir = if several { format!("{dir}/page-{}", p.position + 1) } else { dir.clone() };
+                let page_dir =
+                    if several { layout.take(&format!("{dir}/page-{}", p.position + 1), true) } else { dir.clone() };
                 let diff = p.diff_id.and_then(|id| diffs.get(&id));
                 let result = diff.and_then(super::diffs::result);
                 let regions = result.as_ref().map(|r| r.regions.as_slice()).unwrap_or_default();
@@ -457,10 +500,40 @@ mod tests {
 
     #[test]
     fn names_that_become_the_same_path_get_their_own_directories() {
-        let mut used = std::collections::HashSet::new();
-        let dirs: Vec<String> =
-            ["a:b", "a?b", "a_b", "c"].iter().map(|n| unique_dir(&mut used, path_part(n))).collect();
+        let mut layout = Layout::default();
+        let dirs: Vec<String> = ["a:b", "a?b", "a_b", "c"].iter().map(|n| layout.take(&path_part(n), true)).collect();
         assert_eq!(dirs, ["a_b", "a_b~2", "a_b~3", "c"]);
+    }
+
+    #[test]
+    fn a_snapshot_named_like_another_snapshots_page_gets_its_own_directory() {
+        // Page 2 of the two-page `x`, then a one-page snapshot named `x/page-2`.
+        let mut layout = Layout::default();
+        let x = layout.take("x", false);
+        let pages: Vec<String> = (1..=2).map(|n| layout.take(&format!("{x}/page-{n}"), true)).collect();
+        assert_eq!(pages, ["x/page-1", "x/page-2"]);
+        assert_eq!(layout.take("x/page-2", true), "x/page-2~2");
+
+        // The other way round: the one-page `x/page-2` first, then the two-page `x`.
+        let mut layout = Layout::default();
+        assert_eq!(layout.take("x/page-2", true), "x/page-2");
+        let x = layout.take("x", false);
+        let pages: Vec<String> = (1..=2).map(|n| layout.take(&format!("{x}/page-{n}"), true)).collect();
+        assert_eq!(pages, ["x/page-1", "x/page-2~2"]);
+    }
+
+    #[test]
+    fn a_snapshot_named_like_another_snapshots_file_gets_its_own_directory() {
+        // `x`'s head image is `x/head.png`: a snapshot named `x/head.png` can't be a directory there.
+        let mut layout = Layout::default();
+        assert_eq!(layout.take("x", true), "x");
+        assert_eq!(layout.take("x/head.png", true), "x/head.png~2");
+        // And the other way round: once `x/head.png` is a directory, `x` can't hold a file of that name.
+        let mut layout = Layout::default();
+        assert_eq!(layout.take("x/head.png", true), "x/head.png");
+        assert_eq!(layout.take("x", true), "x~2");
+        // Directories that only share a parent are fine.
+        assert_eq!(layout.take("x/other", true), "x/other");
     }
 
     #[test]
