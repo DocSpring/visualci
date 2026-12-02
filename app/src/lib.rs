@@ -15,6 +15,7 @@ pub mod live;
 pub mod mcp;
 pub mod models;
 pub mod notify;
+pub mod secrets;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
 pub mod skills;

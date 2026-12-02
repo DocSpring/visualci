@@ -154,7 +154,7 @@ async fn org_role(user: &User, slug: &str) -> laravel::Result<(i64, String, Role
 }
 
 /// The organization, when the person is an admin there: a member gets a 403, anyone else a 404.
-async fn admin_org(user: &User, slug: &str, action: &str) -> laravel::Result<(i64, String)> {
+pub(crate) async fn admin_org(user: &User, slug: &str, action: &str) -> laravel::Result<(i64, String)> {
     let (id, name, role) = org_role(user, slug).await?;
     if role < Role::Admin {
         return Err(laravel::abort_with(403, format!("only admins can {action}")));
