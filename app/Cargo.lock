@@ -3473,7 +3473,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7c091b4ca9c4d51c1a959fa746cc74f5a612a2242070a4ae7b14e22b04c71f8c"
 dependencies = [
  "base64 0.23.1",
- "hmac",
+ "hmac 0.13.0",
  "instant-xml",
  "jiff 1.1.0",
  "md-5",
@@ -4546,8 +4546,8 @@ dependencies = [
  "axum",
  "globset",
  "hex",
- "image",
  "hmac 0.12.1",
+ "image",
  "laravel-rust",
  "oauth-provider",
  "oauth-provider-laravel",
