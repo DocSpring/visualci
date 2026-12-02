@@ -542,11 +542,10 @@ impl VisualCi {
     }
 }
 
-/// A subdomains function a tool needs that isn't on main yet: the tool's error until it lands.
-fn not_on_main_yet(function: &str) -> CallToolResult {
-    tool_error(format!(
-        "this tool isn't available yet: it needs {function} (subdomains' organization functions, sc-8900)"
-    ))
+/// A subdomains function's refusal (`abort_with(422 | 409 | 429, message)`) as the tool's error, with its message;
+/// anything else is an internal error.
+fn refusal(e: laravel::Error) -> Result<String, ErrorData> {
+    if e.status().is_client_error() { Ok(e.to_string()) } else { Err(internal(e)) }
 }
 
 /// The OAuth client's display name, when the request came through one (for "Approved by Claude Code for Ada").
@@ -777,16 +776,22 @@ impl VisualCi {
         Parameters(args): Parameters<InviteArgs>,
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        let (_org, role) = need!(Self::org(&rc, &args.org));
-        let Some(Principal::User { .. }) = principal_of(&rc) else {
+        let (org, role) = need!(Self::org(&rc, &args.org));
+        let Some(Principal::User { user, .. }) = principal_of(&rc) else {
             return Ok(tool_error("invitations need a personal access token"));
         };
         if role != "admin" {
             return Ok(tool_error(format!("only an organization's admins can invite people; you're {role}")));
         }
-        let _ = (&args.invitee, crate::auth::Role::from(args.role));
-        // TODO(#70): app::auth::invitations::invite_to(org.id, &user, invitee, role) once it's on main.
-        Ok(not_on_main_yet("app::auth::invitations::invite_to"))
+        let role = crate::auth::Role::from(args.role).as_str();
+        let invitation = match crate::auth::invitations::invite_to(org.id, &user, &args.invitee, role).await {
+            Ok(v) => v,
+            Err(e) => return Ok(tool_error(refusal(e)?)),
+        };
+        Ok(structured(json!({
+            "invitation": invitation,
+            "members": crate::auth::invitations::members_json(org.id, true).await.map_err(internal)?,
+        })))
     }
 
     #[tool(
@@ -803,12 +808,23 @@ impl VisualCi {
         Parameters(args): Parameters<CreateOrgArgs>,
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        let Some(Principal::User { .. }) = principal_of(&rc) else {
+        let Some(Principal::User { user, .. }) = principal_of(&rc) else {
             return Ok(tool_error("creating an organization needs a personal access token"));
         };
-        let _ = (&args.slug, &args.name);
-        // TODO(#70): orgs::create_org(&user, slug, name) once it's on main.
-        Ok(not_on_main_yet("orgs::create_org"))
+        let slug = match crate::auth::orgs::create_org(&user, &args.slug, &args.name).await {
+            Ok(slug) => slug,
+            // Today's words for a slug that's taken.
+            Err(e) if e.status().as_u16() == 409 => return Ok(tool_error(format!("the slug {} is taken", args.slug))),
+            Err(e) => return Ok(tool_error(refusal(e)?)),
+        };
+        let org = Organization::query()
+            .filter(Organization::slug.eq(slug.as_str()))
+            .first()
+            .await
+            .map_err(internal)?
+            .ok_or_else(|| internal("the new organization wasn't saved"))?;
+        let plan = domain::credits::plan_by_id(&org.plan);
+        Ok(structured(json!({ "slug": org.slug, "name": org.name, "plan": plan.name })))
     }
 
     #[tool(
@@ -945,11 +961,18 @@ impl VisualCi {
         if let Err(e) = Self::need_role(&rc, &project, Role::Admin, "create project tokens").await? {
             return Ok(tool_error(e));
         }
-        if args.name.trim().is_empty() {
+        let Some(Principal::User { user, .. }) = principal_of(&rc) else {
+            return Ok(tool_error("creating a project token needs a personal access token"));
+        };
+        let name = args.name.trim();
+        if name.is_empty() {
             return Ok(tool_error("give the token a name"));
         }
-        // TODO(#70): app::auth::tokens::make_project_token(&user, project.id, name) once it's on main.
-        Ok(not_on_main_yet("app::auth::tokens::make_project_token"))
+        let (token, id) = match crate::auth::tokens::make_project_token(&user, project.id, name).await {
+            Ok(made) => made,
+            Err(e) => return Ok(tool_error(refusal(e)?)),
+        };
+        Ok(structured(json!({ "id": id, "name": name, "token": token })))
     }
 
     #[tool(
@@ -970,9 +993,10 @@ impl VisualCi {
         if let Err(e) = Self::need_role(&rc, &project, Role::Admin, "delete project tokens").await? {
             return Ok(tool_error(e));
         }
-        let _ = args.token_id;
-        // TODO(#70): app::auth::tokens::remove_project_token(project.id, id) once it's on main.
-        Ok(not_on_main_yet("app::auth::tokens::remove_project_token"))
+        if !crate::auth::tokens::remove_project_token(project.id, args.token_id).await.map_err(internal)? {
+            return Ok(tool_error(format!("no token {} in this project", args.token_id)));
+        }
+        Ok(structured(json!({ "deleted": args.token_id })))
     }
 
     #[tool(
