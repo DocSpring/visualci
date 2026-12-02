@@ -15,6 +15,10 @@
 //! - variants' images, and any blob created in the window (an upload a build hasn't claimed yet),
 //! - page texts any page row or remaining render names, and any text from the last 24 hours (a comparison in flight).
 //!
+//! A build that registers snapshots while a prune runs isn't in its keep sets, so the prune leaves alone what any
+//! snapshot touched in the last day names, and an object whose blob row came back after the delete (a build uploading
+//! it again).
+//!
 //! Ignored-change fingerprints are rows, not blobs, and are never deleted. Neither are build, snapshot or page rows: a
 //! build other builds read groups from keeps its rows (deleting them would cascade, drop baselines and leave every
 //! reader's groups empty), and its images too while any kept build reads from it. [`empty_groups`] is the nightly check
@@ -209,13 +213,14 @@ pub async fn prune(store: Option<&BlobStore>, days: i32, dry_run: bool) -> larav
         }
         db::query!(
             "UPDATE snapshots SET render_id = NULL \
-             WHERE render_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM keep_renders k WHERE k.id = snapshots.render_id)"
+             WHERE render_id IS NOT NULL AND updated_at < now() - make_interval(hours => {grace}) \
+               AND NOT EXISTS (SELECT 1 FROM keep_renders k WHERE k.id = snapshots.render_id)"
         )
         .update()
         .await?;
         db::query!(
             "UPDATE snapshots SET source_blob = NULL \
-             WHERE source_blob IS NOT NULL \
+             WHERE source_blob IS NOT NULL AND updated_at < now() - make_interval(hours => {grace}) \
                AND NOT EXISTS (SELECT 1 FROM keep_blobs k WHERE k.sha256 = snapshots.source_blob)"
         )
         .update()
@@ -227,10 +232,13 @@ pub async fn prune(store: Option<&BlobStore>, days: i32, dry_run: bool) -> larav
         )
         .update()
         .await?;
-        report.renders =
-            db::query!("DELETE FROM renders WHERE NOT EXISTS (SELECT 1 FROM keep_renders k WHERE k.id = renders.id)")
-                .delete()
-                .await?;
+        report.renders = db::query!(
+            "DELETE FROM renders WHERE NOT EXISTS (SELECT 1 FROM keep_renders k WHERE k.id = renders.id) \
+                 AND NOT EXISTS (SELECT 1 FROM snapshots s WHERE s.render_id = renders.id \
+                   AND s.updated_at >= now() - make_interval(hours => {grace}))"
+        )
+        .delete()
+        .await?;
         report.texts = db::query!(
             "DELETE FROM texts WHERE created_at < now() - make_interval(hours => {grace}) \
                AND NOT EXISTS (SELECT 1 FROM keep_texts k WHERE k.sha256 = texts.sha256)"
@@ -239,6 +247,8 @@ pub async fn prune(store: Option<&BlobStore>, days: i32, dry_run: bool) -> larav
         .await?;
         let deleted = db::query!(
             "DELETE FROM blobs WHERE NOT EXISTS (SELECT 1 FROM keep_blobs k WHERE k.sha256 = blobs.sha256) \
+               AND NOT EXISTS (SELECT 1 FROM snapshots s WHERE s.source_blob = blobs.sha256 \
+                 AND s.updated_at >= now() - make_interval(hours => {grace})) \
              RETURNING sha256, size"
         )
         .select()
@@ -254,6 +264,12 @@ pub async fn prune(store: Option<&BlobStore>, days: i32, dry_run: bool) -> larav
     for (sha256, size) in deleted {
         report.blobs += 1;
         report.bytes += size;
+        // Registered again since the rows went (a build reusing the file, which uploads it anew): the object stays.
+        let sha = sha256.as_str();
+        let again: Option<String> = db::query!("SELECT sha256 FROM blobs WHERE sha256 = {sha}").scalar().await?;
+        if again.is_some() {
+            continue;
+        }
         if let Some(store) = store
             && let Err(e) = store.delete(&sha256).await
         {
