@@ -428,23 +428,25 @@ pub type Collected = (Vec<(String, PathBuf)>, Vec<(PathBuf, String)>);
 /// extension), and the files in directories that were left out, with why. PDFs, PNG, JPEG and WebP images are sent as
 /// themselves; any other file that's text (Markdown, YAML, XML, CSV, SVG, source code...) as a text snapshot. Binary
 /// files of other types and hidden files are skipped. A file named on the command line is always sent.
-pub fn collect(paths: &[PathBuf], prefix: &str) -> Result<Collected> {
+pub fn collect(paths: &[PathBuf], prefix: &str, keep_extension: bool) -> Result<Collected> {
     fn walk(
         dir: &Path,
         root: &Path,
         out: &mut Vec<(String, PathBuf)>,
         skipped: &mut Vec<(PathBuf, String)>,
         prefix: &str,
+        keep_extension: bool,
     ) -> Result<()> {
         let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok().map(|e| e.path())).collect();
         entries.sort();
         for p in entries {
             if p.is_dir() {
-                walk(&p, root, out, skipped, prefix)?;
+                walk(&p, root, out, skipped, prefix, keep_extension)?;
             } else if let Some(reason) = skip_reason(&p) {
                 skipped.push((p, reason));
             } else {
-                let rel = p.strip_prefix(root).unwrap_or(&p).with_extension("");
+                let rel = p.strip_prefix(root).unwrap_or(&p);
+                let rel = if keep_extension { rel.to_path_buf() } else { rel.with_extension("") };
                 out.push((format!("{prefix}{}", rel.display()), p));
             }
         }
@@ -453,13 +455,42 @@ pub fn collect(paths: &[PathBuf], prefix: &str) -> Result<Collected> {
     let (mut out, mut skipped) = (Vec::new(), Vec::new());
     for path in paths {
         if path.is_dir() {
-            walk(path, path, &mut out, &mut skipped, prefix)?;
+            walk(path, path, &mut out, &mut skipped, prefix, keep_extension)?;
         } else {
-            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            out.push((format!("{prefix}{stem}"), path.clone()));
+            let name = if keep_extension { path.file_name() } else { path.file_stem() };
+            let name = name.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            out.push((format!("{prefix}{name}"), path.clone()));
         }
     }
     Ok((out, skipped))
+}
+
+/// Refuse a set of snapshots where two files would be the same snapshot (the same name and platform), before anything
+/// is uploaded: names drop the extension, so `welcome.html` and `welcome.txt` are both `welcome`.
+///
+/// # Errors
+/// Names every clash, with both files.
+pub fn check_unique(snapshots: &[Snapshot]) -> Result<()> {
+    let mut seen: std::collections::HashMap<(&str, &str), &Path> = std::collections::HashMap::new();
+    let mut clashes = Vec::new();
+    for s in snapshots {
+        if let Some(first) = seen.insert((s.name.as_str(), s.platform.as_str()), &s.path)
+            && first != s.path
+        {
+            clashes.push(format!("  {}: {} and {}", s.name, first.display(), s.path.display()));
+        }
+    }
+    if clashes.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "{} {} would be the same snapshot, so nothing was uploaded:\n{}\nNames drop the file's extension. Pass \
+         --keep-extension (or `keep_extension: true` on the visualci.yml upload) to keep it in the name, or upload \
+         them with different --prefix values.",
+        clashes.len(),
+        if clashes.len() == 1 { "pair of files" } else { "pairs of files" },
+        clashes.join("\n")
+    )
 }
 
 /// Why a file in a directory isn't sent, or `None` when it is.
@@ -495,6 +526,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn files_that_differ_only_by_extension_clash_unless_extensions_are_kept() {
+        let dir = std::env::temp_dir().join(format!("visualci-clash-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("emails")).unwrap();
+        std::fs::write(dir.join("emails/welcome.html"), "<p>Hi</p>").unwrap();
+        std::fs::write(dir.join("emails/welcome.txt"), "Hi").unwrap();
+        let snaps = |keep: bool| -> Vec<Snapshot> {
+            collect(std::slice::from_ref(&dir), "e/", keep)
+                .unwrap()
+                .0
+                .into_iter()
+                .map(|(name, path)| Snapshot {
+                    name,
+                    platform: String::new(),
+                    path,
+                    threshold: None,
+                    engine: None,
+                    format: None,
+                    content: None,
+                    ignore: None,
+                })
+                .collect()
+        };
+        let err = check_unique(&snaps(false)).unwrap_err().to_string();
+        assert!(
+            err.contains("e/emails/welcome:") && err.contains("welcome.html") && err.contains("welcome.txt"),
+            "{err}"
+        );
+        assert!(err.contains("--keep-extension"), "{err}");
+        let kept = snaps(true);
+        check_unique(&kept).unwrap();
+        let mut names: Vec<&str> = kept.iter().map(|s| s.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["e/emails/welcome.html", "e/emails/welcome.txt"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn sends_text_of_any_kind_and_skips_binaries_with_a_reason() {
         let dir = std::env::temp_dir().join(format!("visualci-collect-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("docs")).unwrap();
@@ -504,7 +572,7 @@ mod tests {
         std::fs::write(dir.join("data.bin"), [0u8, 159, 146, 150]).unwrap();
         std::fs::write(dir.join(".DS_Store"), "x").unwrap();
         std::fs::write(dir.join("utf8.txt"), "caf\u{e9} ✓").unwrap();
-        let (sent, skipped) = collect(std::slice::from_ref(&dir), "").unwrap();
+        let (sent, skipped) = collect(std::slice::from_ref(&dir), "", false).unwrap();
         let names: Vec<&str> = sent.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["config", "docs/guide", "icon", "utf8"]);
         let reasons: Vec<(String, &str)> =

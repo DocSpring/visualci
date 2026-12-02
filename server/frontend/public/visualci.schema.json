@@ -149,6 +149,10 @@
             "null"
           ]
         },
+        "keep_extension": {
+          "description": "Keep each file's extension in its snapshot name (`emails/welcome.html`), so files that differ only by their\nextension (`welcome.html` and `welcome.txt`) are different snapshots.",
+          "type": "boolean"
+        },
         "path": {
           "description": "A file or directory, relative to the file's directory.",
           "type": "string"

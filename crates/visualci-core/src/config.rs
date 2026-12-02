@@ -202,6 +202,10 @@ pub struct Upload {
     /// How text files are compared: `text`, `json` or `html`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
+    /// Keep each file's extension in its snapshot name (`emails/welcome.html`), so files that differ only by their
+    /// extension (`welcome.html` and `welcome.txt`) are different snapshots.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_extension: bool,
 }
 
 /// A glob over snapshot names: `*` stays within a segment, `**` crosses them.

@@ -64,6 +64,10 @@ struct SnapshotOptions {
     /// Added before every snapshot name.
     #[arg(long, default_value = "")]
     prefix: String,
+    /// Keep each file's extension in its snapshot name (`welcome.html`), so files that differ only by their
+    /// extension are different snapshots.
+    #[arg(long)]
+    keep_extension: bool,
     /// Platform tag, part of the baseline key (e.g. `ios-26.1/iphone-16`).
     #[arg(long, default_value = "")]
     platform: String,
@@ -597,6 +601,7 @@ fn run() -> Result<()> {
             if let Some(manifest) = manifest {
                 snapshots.extend(read_manifest(&manifest)?);
             }
+            client::check_unique(&snapshots)?;
             if snapshots.is_empty() {
                 if !allow_empty {
                     bail!(
@@ -686,6 +691,7 @@ fn run() -> Result<()> {
             let status = run_tests(&command, &build.id, if local { "local" } else { "ci" }, &connection)?;
             if upload {
                 let snapshots = configured_uploads(&snapshot)?;
+                client::check_unique(&snapshots)?;
                 if !snapshots.is_empty() {
                     let (registered, uploaded) = client.add_snapshots(&build.id, &snapshots)?;
                     eprintln!("{registered} snapshots, {uploaded} uploaded");
@@ -704,6 +710,7 @@ fn run() -> Result<()> {
             let options = BuildOptions { mode: Some("local".to_string()), name, shards: 1, subset: true, nonce: None };
             let build = create_build(&client, &options)?;
             let snapshots = snapshots_for(&paths, &snapshot)?;
+            client::check_unique(&snapshots)?;
             if snapshots.is_empty() {
                 bail!("nothing to check: no snapshot files in {}", describe_paths(&paths));
             }
@@ -929,6 +936,7 @@ fn uploads_of(found: &config_file::Found, options: &SnapshotOptions) -> Result<V
             prefix: format!("{}{}", options.prefix, upload.prefix.as_deref().unwrap_or("")),
             from: upload.from.clone().or_else(|| options.from.clone()),
             format: upload.format.clone().or_else(|| options.format.clone()),
+            keep_extension: upload.keep_extension || options.keep_extension,
             ..options.clone()
         };
         out.extend(snapshots_for(&[path], &options).with_context(|| format!("uploads: {}", upload.path))?);
@@ -950,6 +958,7 @@ fn warn_unmatched_rules(found: &config_file::Found) {
     }
     let options = SnapshotOptions {
         prefix: String::new(),
+        keep_extension: false,
         platform: String::new(),
         threshold: None,
         engine: None,
@@ -1020,7 +1029,7 @@ fn snapshots_for(paths: &[PathBuf], options: &SnapshotOptions) -> Result<Vec<Sna
             })
             .collect());
     }
-    let (found, skipped) = client::collect(paths, &options.prefix)?;
+    let (found, skipped) = client::collect(paths, &options.prefix, options.keep_extension)?;
     if !skipped.is_empty() {
         eprintln!("visualci: skipped {} files:", skipped.len());
         for (path, reason) in &skipped {
