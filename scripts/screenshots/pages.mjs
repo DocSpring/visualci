@@ -5,17 +5,9 @@
 export const NOW = '2026-11-20T15:00:00Z'
 export const EMAIL = 'ada@example.com'
 
-const DOCS = [
-  'index', 'quick-start', 'agents', 'pdfs', 'screenshots', 'support',
-  'ci/github-actions', 'ci/circleci', 'ci/buildkite', 'ci/gitlab', 'ci/other',
-  'snapshots/jest', 'snapshots/vitest', 'snapshots/insta', 'snapshots/syrupy', 'snapshots/rspec-snapshot',
-  'reference/cli', 'reference/api', 'reference/credits',
-]
-
-// Every page at both widths and both themes, except the docs: they share one layout, so each docs page is taken at
-// 1440 light and 390 dark, which still covers both widths and both themes.
+// Every page at both widths and both themes. The docs share one layout, so only the docs home (with the sidebar) is
+// taken, to catch a CSS regression across the docs: every page of them was CI minutes for nothing (Nathan, 2 Dec 2026).
 const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
-const DOCS_VARIANTS = ['1440-light', '390-dark']
 
 /** The pages: [name, path or async (api) => path, signed in?, variants]. */
 export function pages() {
@@ -27,7 +19,7 @@ export function pages() {
   }
   return [
     ['landing', '/', false, ALL],
-    ...DOCS.map((slug) => [`docs/${slug}`, slug === 'index' ? '/docs/' : `/docs/${slug}/`, false, DOCS_VARIANTS]),
+    ['docs/index', '/docs/', false, ALL],
     ['app/orgs', '/', true, ALL],
     ['app/org', '/acme', true, ALL],
     ['app/project/builds', '/acme/web', true, ALL],

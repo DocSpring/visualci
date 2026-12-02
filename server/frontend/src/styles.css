@@ -2203,14 +2203,16 @@ a.stat-cell:hover {
   display: grid;
 }
 
+/* The snapshot's name, the view modes and the review controls, wrapping onto more rows when they don't fit (they
+   never overlap). Its height is published as --review-bar-h (SnapshotPage) for what sticks below it. */
 .review-bar {
   position: sticky;
   top: var(--topbar-h);
   z-index: 15;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
   padding: var(--space-2) var(--space-4);
   background: var(--color-paper);
   border-bottom: 1px solid var(--color-rule);
@@ -2218,6 +2220,7 @@ a.stat-cell:hover {
 
 .review-bar-id {
   display: flex;
+  flex: 1 1 18rem;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
@@ -2248,9 +2251,11 @@ a.stat-cell:hover {
 
 .review-bar-end {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+  margin-left: auto;
 }
 
 .pager {
@@ -2278,7 +2283,7 @@ a.stat-cell:hover {
 .shortcut-help {
   position: fixed;
   right: var(--space-4);
-  top: calc(var(--topbar-h) + 64px);
+  top: calc(var(--topbar-h) + var(--review-bar-h, 57px) + var(--space-2));
   z-index: 30;
   width: 300px;
   padding: var(--space-3) var(--space-4) var(--space-4);
@@ -2335,8 +2340,8 @@ a.stat-cell:hover {
 
 .page-rail {
   position: sticky;
-  top: calc(var(--topbar-h) + 57px);
-  max-height: calc(100dvh - var(--topbar-h) - 57px);
+  top: calc(var(--topbar-h) + var(--review-bar-h, 57px));
+  max-height: calc(100dvh - var(--topbar-h) - var(--review-bar-h, 57px));
   overflow-y: auto;
   padding: var(--space-4) var(--space-2) var(--space-4) var(--space-4);
 }
@@ -2475,7 +2480,7 @@ a.stat-cell:hover {
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
-  scroll-margin-top: calc(var(--topbar-h) + 72px);
+  scroll-margin-top: calc(var(--topbar-h) + var(--review-bar-h, 57px) + var(--space-4));
   transition: border-color var(--dur) var(--ease-out);
 }
 
@@ -2960,7 +2965,7 @@ svg.regions-dim {
 .tdiff-hunk {
   min-width: max-content;
   border-left: 2px solid transparent;
-  scroll-margin-top: calc(var(--topbar-h) + 72px);
+  scroll-margin-top: calc(var(--topbar-h) + var(--review-bar-h, 57px) + var(--space-4));
 }
 
 .tdiff-hunk[data-active] {
@@ -3652,18 +3657,9 @@ svg.regions-dim {
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1080px) {
-  .review-bar {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
+  /* The view modes get a row of their own. */
   .review-bar .seg {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    justify-self: start;
-  }
-
-  .page-rail {
-    top: calc(var(--topbar-h) + 97px);
+    order: 3;
   }
 }
 
@@ -3797,18 +3793,17 @@ svg.regions-dim {
   }
 
   .review-bar {
-    grid-template-columns: minmax(0, 1fr);
     padding: var(--space-2) var(--space-3);
     gap: var(--space-2);
   }
 
-  .review-bar .seg {
-    justify-self: start;
+  .review-bar-id {
+    flex-basis: 100%;
   }
 
   .review-bar-end {
     justify-content: space-between;
-    flex-wrap: wrap;
+    margin-left: 0;
   }
 
   .review-bar-end .check-inline span,
