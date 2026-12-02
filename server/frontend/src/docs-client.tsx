@@ -17,3 +17,7 @@ hydrateRoot(
     <DocsApp client={makeDocsClient()} page={page} />
   </React.StrictMode>,
 )
+
+// /screenshots/: tabs and a lightbox over the prerendered gallery.
+const gallery = document.getElementById('screenshot-gallery')
+if (gallery) void import('./tools/screenshots').then(({ enhanceScreenshots }) => enhanceScreenshots(gallery))

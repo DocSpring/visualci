@@ -84,6 +84,10 @@ for (const page of ['docs/index.html', ...pages]) {
   if (!files.has(`docs/${slug}.md`)) problems.push(`docs/${slug}/ has no docs/${slug}.md`)
   if (!llms.includes(`https://visualci.com/docs/${slug}.md`)) problems.push(`llms.txt doesn't link docs/${slug}.md`)
 }
+// /screenshots/ (VisualCI's own gallery, prerendered from its manifest) and its Markdown copy, linked from llms.txt.
+if (!files.has('screenshots/index.html') || !files.has('screenshots.md')) problems.push('/screenshots/ or its Markdown copy is missing')
+if (!llms.includes('https://visualci.com/screenshots.md')) problems.push("llms.txt doesn't link screenshots.md")
+
 // The comparisons (content/pages/compare): each page has its Markdown copy, linked from llms.txt.
 const comparePages = [...files].filter((f) => f.startsWith('compare/') && f.endsWith('/index.html'))
 if (!files.has('compare/index.html') || !files.has('compare/index.md')) problems.push('/compare/ or its Markdown copy is missing')

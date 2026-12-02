@@ -127,26 +127,122 @@ const standalone = []
 for (const slug of await standaloneSlugs(join(root, 'content/pages'))) {
   standalone.push(parsePage(slug, await readFile(join(root, 'content/pages', `${slug}.md`), 'utf8')))
 }
-for (const page of standalone) {
-  const markdown = standaloneMarkdown(page.slug)
-  const path = standalonePath(page.slug)
-  const data = { slug: page.slug, title: page.title, description: page.description, html: await marked.parse(page.body), nav: [], markdown }
+/** Write a page outside the docs: /<path>/index.html in the docs' design, and its Markdown copy. */
+async function writeStandalone({ slug, title, description, html: body, copy }) {
+  const markdown = standaloneMarkdown(slug)
+  const path = standalonePath(slug)
+  const data = { slug, title, description, html: body, nav: [], markdown }
   const json = JSON.stringify(data).replace(/</g, '\\u003c')
   let html = template
   html = fill(html, '<!--docs-->', renderDoc(data), 'docs.html')
-  html = fill(html, '<!--docs-title-->', escapeAttr(`${page.title} · VisualCI`), 'docs.html')
-  html = fill(html, '<!--docs-description-->', escapeAttr(page.description), 'docs.html')
+  html = fill(html, '<!--docs-title-->', escapeAttr(`${title} · VisualCI`), 'docs.html')
+  html = fill(html, '<!--docs-description-->', escapeAttr(description), 'docs.html')
   html = fill(html, '<!--docs-markdown-->', markdown, 'docs.html')
-  html = fill(html, '<!--docs-og-title-->', escapeAttr(`${page.title} · VisualCI`), 'docs.html')
-  html = fill(html, '<!--docs-og-description-->', escapeAttr(page.description), 'docs.html')
+  html = fill(html, '<!--docs-og-title-->', escapeAttr(`${title} · VisualCI`), 'docs.html')
+  html = fill(html, '<!--docs-og-description-->', escapeAttr(description), 'docs.html')
   html = fill(html, '<!--docs-url-->', `${SITE}${path}`, 'docs.html')
   html = fill(html, '<!--docs-data-->', `<script id="docs-data" type="application/json">${json}</script>`, 'docs.html')
   await mkdir(join(dist, path), { recursive: true })
   await writeFile(join(dist, path, 'index.html'), html)
-  const copy = [`# ${page.title}`, `> ${page.description}`, `Source: ${SITE}${path}`, absoluteLinks(page.body)].join('\n\n') + '\n'
   await mkdir(dirname(join(dist, markdown)), { recursive: true })
-  await writeFile(join(dist, markdown), copy)
+  await writeFile(join(dist, markdown), [`# ${title}`, `> ${description}`, `Source: ${SITE}${path}`, copy].join('\n\n') + '\n')
 }
+for (const page of standalone) {
+  await writeStandalone({
+    slug: page.slug,
+    title: page.title,
+    description: page.description,
+    html: await marked.parse(page.body),
+    copy: absoluteLinks(page.body),
+  })
+}
+// ---- /screenshots/: VisualCI's own public gallery (visualci.yml's `gallery`), from its manifest at build time, so the
+// page works without JavaScript and for agents. If the app can't be reached, the page says so and links the manifest:
+// a site deploy never waits on the app.
+const GALLERY_MANIFEST = 'https://app.visualci.com/g/docspring/visualci.json'
+
+async function galleryManifest() {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(GALLERY_MANIFEST, { signal: AbortSignal.timeout(15000) })
+      if (res.ok) return await res.json()
+      console.warn(`screenshots: ${GALLERY_MANIFEST} gave HTTP ${res.status}`)
+    } catch (e) {
+      console.warn(`screenshots: ${GALLERY_MANIFEST}: ${e.message}`)
+    }
+  }
+  return null
+}
+
+const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** A group's screenshots by screen: `screenshots/app/billing/free/1440-dark` is the screen `billing/free` at
+ * `1440-dark`. Light before dark, wide before narrow. */
+function screens(items) {
+  const byScreen = new Map()
+  for (const item of items) {
+    const parts = item.name.split('/')
+    const variant = parts.pop()
+    const screen = parts.filter((p, i) => !(i === 0 && p === 'screenshots')).join('/') || item.name
+    if (!byScreen.has(screen)) byScreen.set(screen, [])
+    byScreen.get(screen).push({ ...item, variant })
+  }
+  const order = (v) => [-(parseInt(v, 10) || 0), v.includes('dark') ? 1 : 0]
+  for (const list of byScreen.values()) {
+    list.sort((a, b) => {
+      const [aw, ad] = order(a.variant)
+      const [bw, bd] = order(b.variant)
+      return aw - bw || ad - bd
+    })
+  }
+  return [...byScreen].map(([screen, variants]) => ({ screen, variants }))
+}
+
+const variantLabel = (v) => v.replace(/^(\d+)-/, '$1 px, ')
+
+function galleryHtml(manifest) {
+  const intro = `<p>Screenshots VisualCI's own tests take of its web app and this site, as approved on main. They come from VisualCI's <a href="/docs/gallery/">public gallery</a>, so they change when a change to them is approved. As JSON: <a href="${GALLERY_MANIFEST}">visualci.json</a>.</p>`
+  if (!manifest?.groups?.length) {
+    return `${intro}<div id="screenshot-gallery" class="shots" data-manifest="${GALLERY_MANIFEST}"><p class="muted shots-empty">The screenshots couldn't be loaded when this page was built.</p></div>`
+  }
+  const groups = manifest.groups.map((g, gi) => {
+    const id = `shots-${g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+    const cards = screens(g.items).map(({ screen, variants }) => {
+      const first = variants.find((v) => !v.variant.includes('dark')) ?? variants[0]
+      const dark = variants.find((v) => v.variant.includes('dark') && parseInt(v.variant, 10) === parseInt(first.variant, 10))
+      const data = escapeHtml(JSON.stringify(variants.map((v) => ({ url: v.url, label: variantLabel(v.variant), width: v.width, height: v.height }))))
+      const alt = escapeHtml(`${g.title || g.name}: ${screen}`)
+      return `<li class="shots-card"><a href="${escapeHtml(first.url)}" data-variants="${data}" aria-label="${alt}, ${variants.length} ${variants.length === 1 ? 'version' : 'versions'}"><picture>${dark ? `<source media="(prefers-color-scheme: dark)" srcset="${escapeHtml(dark.url)}">` : ''}<img src="${escapeHtml(first.url)}" width="${first.width}" height="${first.height}" alt="${alt}" loading="${gi === 0 ? 'eager' : 'lazy'}" decoding="async"></picture><span class="shots-caption"><span class="mono">${escapeHtml(screen)}</span><span class="muted">${variants.map((v) => escapeHtml(variantLabel(v.variant))).join(' · ')}</span></span></a></li>`
+    })
+    return `<section class="shots-group" id="${id}" data-name="${escapeHtml(g.name)}"><h2>${escapeHtml(g.title || g.name)}</h2><ul class="shots-grid">${cards.join('')}</ul></section>`
+  })
+  return `${intro}<div id="screenshot-gallery" class="shots" data-manifest="${GALLERY_MANIFEST}">${groups.join('')}</div>`
+}
+
+function galleryMarkdown(manifest) {
+  const head = `VisualCI's own screenshots of its web app and this site, as approved on main, from its public gallery (${SITE}/docs/gallery.md). The manifest: ${GALLERY_MANIFEST}`
+  if (!manifest?.groups?.length) return `${head}\n\nThe screenshots couldn't be loaded when this page was built.`
+  const groups = manifest.groups.map(
+    (g) =>
+      `## ${g.title || g.name}\n\n` +
+      screens(g.items)
+        .map(({ screen, variants }) => `- ${screen}: ${variants.map((v) => `[${variantLabel(v.variant)}](${v.url})`).join(', ')}`)
+        .join('\n'),
+  )
+  return [head, ...groups].join('\n\n')
+}
+
+const manifest = await galleryManifest()
+await writeStandalone({
+  slug: 'screenshots',
+  title: 'Screenshots',
+  description: "VisualCI's web app and site, from its own public gallery: the screenshots its tests take, as approved on main.",
+  html: galleryHtml(manifest),
+  copy: galleryMarkdown(manifest),
+})
+const shotCount = manifest?.groups?.reduce((n, g) => n + g.items.length, 0) ?? 0
+console.log(`prerendered /screenshots/ (${shotCount} screenshots${manifest ? '' : ': the manifest could not be loaded'})`)
+
 // The /compare/ index first, then the pages in alphabetical order.
 const comparisons = standalone
   .filter((p) => p.slug.startsWith('compare/'))
@@ -186,6 +282,10 @@ ${docsList}
 How VisualCI compares with other visual and snapshot testing tools, each with a feature table, prices and sources. Markdown copies:
 
 ${comparisons.map((p) => `- [${p.title}](${SITE}${standaloneMarkdown(p.slug)}): ${p.description}`).join('\n')}
+
+## Screenshots
+
+VisualCI's web app and site, from its own public gallery: [${SITE}/screenshots.md](${SITE}/screenshots.md)
 
 ## Agent skills
 

@@ -5,12 +5,11 @@ import { ThemeToggle } from '../components/AppShell'
 import { CiStrip } from '../components/CiStrip'
 import { Logo } from '../components/Logo'
 import { OpenAppButton, SignIn } from '../components/SignIn'
-import reviewLight from '../assets/review-light.png'
-import reviewDark from '../assets/review-dark.png'
 import { appUrl, siteUrl } from '../lib/hosts'
 import { useAppSession } from '../lib/appSession'
 import { SiteFooter } from '../components/SiteFooter'
 import { AgentPrompt } from '../components/AgentPrompt'
+import { GalleryImage } from '../components/GalleryImage'
 import { demoUrl } from '../lib/demo'
 
 // Written by the agents themselves and printed as written (Nathan, 2 Dec 2026). Change them only with the agent's
@@ -285,11 +284,26 @@ export function Landing() {
               </p>
             </div>
             <figure className="lp-shot">
-              <div className="lp-shot-img">
-                <img className="lp-shot-light" src={reviewLight} alt="The diff of a changed invoice: the missing QR code and the resized title in red" loading="lazy" />
-                <img className="lp-shot-dark" src={reviewDark} alt="The diff of a changed invoice, in dark mode" loading="lazy" />
+              <div className="lp-shot-img lp-shot-crop">
+                <GalleryImage
+                  className="lp-shot-light"
+                  name="screenshots/app/snapshot/pdf/1440-light"
+                  width={1440}
+                  height={2459}
+                  alt="VisualCI's review of a changed receipt: page 2's total line boxed in both versions, its text diff, and an inserted page 3"
+                />
+                <GalleryImage
+                  className="lp-shot-dark"
+                  name="screenshots/app/snapshot/pdf/1440-dark"
+                  width={1440}
+                  height={2459}
+                  alt="The same review in dark mode"
+                />
               </div>
-              <figcaption>A new build of an invoice: the payment QR code is missing and the title got bigger. Changed pixels show in red.</figcaption>
+              <figcaption>
+                A new build of a receipt: the total on page 2 changed, and a tax page was added. This screenshot comes from
+                VisualCI’s own <a href={siteUrl('/screenshots/')}>public gallery</a>.
+              </figcaption>
             </figure>
             <div className="lp-features">
               <div className="lp-feature">
@@ -362,6 +376,40 @@ export function Landing() {
               <div>
                 <dt>Matching</dt>
                 <dd>Exact by default for documents. A colour threshold is there for screenshots.</dd>
+              </div>
+            </dl>
+          </div>
+        </section>
+
+        <section className="lp-section" id="gallery">
+          <div className="lp-wrap lp-split">
+            <div className="lp-stack">
+              <h2>Screenshots for your own site</h2>
+              <p>
+                Your tests already take screenshots of your product. Publish the approved ones and put them on your
+                homepage and in your docs. Approve a change, and the image on your site updates. No screenshots are
+                committed to git.
+              </p>
+              <p>
+                The screenshots on this page come from VisualCI’s own gallery, and so does{' '}
+                <a href="https://fleetlayer.ai/screenshots/">Fleetlayer’s screenshot page</a>.
+              </p>
+              <p>
+                <a href={siteUrl('/docs/gallery/')}>Publish a gallery</a> or <a href={siteUrl('/screenshots/')}>see ours</a>.
+              </p>
+            </div>
+            <dl className="lp-specs">
+              <div>
+                <dt>One URL per screenshot</dt>
+                <dd className="mono lp-url">app.visualci.com/g/acme/web/home/1440-light.png</dd>
+              </div>
+              <div>
+                <dt>A JSON list of them</dt>
+                <dd className="mono lp-url">app.visualci.com/g/acme/web.json</dd>
+              </div>
+              <div>
+                <dt>What’s public</dt>
+                <dd>The groups you name in visualci.yml, only from CI, only once approved on the default branch</dd>
               </div>
             </dl>
           </div>

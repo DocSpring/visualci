@@ -12,6 +12,7 @@ export function SiteFooter() {
         { label: 'Page diffs', href: siteUrl('/#pages') },
         { label: 'Pricing', href: siteUrl('/#pricing') },
         { label: 'Compare', href: siteUrl('/compare/') },
+        { label: 'Screenshots', href: siteUrl('/screenshots/') },
       ],
     },
     {

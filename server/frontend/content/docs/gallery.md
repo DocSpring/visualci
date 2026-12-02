@@ -5,6 +5,8 @@ description: Publish approved screenshots at stable public URLs, with a JSON man
 
 VisualCI can serve the screenshots your tests take on your own pages: the docs, a README, a product page. Each published screenshot has one stable URL that always serves its approved version on the default branch, so the pictures on your site change when an agent approves a change, with no images in git.
 
+Two examples: VisualCI's own [screenshots page](/screenshots/) and the images on its homepage, and [Fleetlayer's screenshots](https://fleetlayer.ai/screenshots/).
+
 ## Choose what's public
 
 Name groups of screenshots in `visualci.yml`. Nothing is public unless a group includes it:
