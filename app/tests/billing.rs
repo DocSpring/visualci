@@ -2,8 +2,11 @@
 //! credited once; an older subscription event never undoes a newer one.
 
 use app::billing::webhook::verify_signature;
+use app::models::User;
 use hmac::{Hmac, Mac};
 use laravel::db;
+use laravel::http::client;
+use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use sha2::Sha256;
@@ -99,5 +102,51 @@ async fn a_paid_pack_is_credited_once(app: Application) -> laravel::Result<()> {
     let balance: Option<i64> =
         db::query!("SELECT credits_balance FROM organizations WHERE id = {org}").scalar().await?;
     assert_eq!(balance, Some(2 * app::billing::CREDIT_PACK.credits), "Stripe's retry adds nothing");
+    Ok(())
+}
+
+fn with_stripe_key() -> Application {
+    app::testing::configure()
+        .with_envs([("STRIPE_SECRET_KEY", "sk_test_x"), ("VISUALCI_APP_URL", "https://app.visualci.test")])
+        .create()
+}
+
+async fn member(org: i64, email: &str, role: &str) -> laravel::Result<User> {
+    let user = create!(User { pid: laravel::str::uuid7(), name: "Someone", email: email, staff: false }).await?;
+    let id = user.id;
+    db::query!(
+        "INSERT INTO memberships (organization_id, user_id, role, source, created_at, updated_at) \
+         VALUES ({org}, {id}, {role}, 'created', now(), now())"
+    )
+    .insert()
+    .await?;
+    Ok(user)
+}
+
+#[laravel::test(app = with_stripe_key)]
+async fn only_admins_check_out_and_get_a_stripe_url(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let admin = member(org, "admin@example.com", "admin").await?;
+    let reader = member(org, "reader@example.com", "member").await?;
+    let outsider =
+        create!(User { pid: laravel::str::uuid7(), name: "Out", email: "out@example.com", staff: false }).await?;
+    // Every Stripe call answers with an object that has an ID, a URL and an empty list
+    let _stripe = client::fake()
+        .with("api.stripe.com/*", json!({ "id": "cs_1", "url": "https://checkout.stripe.test/cs_1", "data": [] }));
+    app.get("/api/ui/billing/plans").await.assert_ok().assert_json_path("stripe_enabled", true);
+    let checkout = |user: &User| {
+        app.post("/api/ui/orgs/acme/billing/checkout")
+            .acting_as(user)
+            .header("sec-fetch-site", "same-origin")
+            .json(json!({ "plan": "team" }))
+    };
+    checkout(&outsider).await.assert_status(404);
+    checkout(&reader).await.assert_status(403);
+    checkout(&admin).await.assert_ok().assert_json_path("url", "https://checkout.stripe.test/cs_1");
+    let customer: Option<String> = db::query!("SELECT stripe_customer_id FROM organizations WHERE id = {org}")
+        .scalar::<Option<String>>()
+        .await?
+        .flatten();
+    assert_eq!(customer.as_deref(), Some("cs_1"), "the Stripe customer is kept on the organization");
     Ok(())
 }
