@@ -38,6 +38,18 @@ pub struct Settings {
     /// Lets `/auth/dev-login` sign anyone in. Development and tests only.
     #[serde(default)]
     pub dev_login: bool,
+    /// Sign-ups are closed: someone signing in without an account goes on the waitlist (`models::waitlist`) instead
+    /// of getting one. `VISUALCI_WAITLIST=1` turns it on too (tests).
+    #[serde(default)]
+    pub waitlist: bool,
+}
+
+impl Settings {
+    /// Whether sign-ups are closed: the setting, or `VISUALCI_WAITLIST=1`, read each time so a test can turn it on.
+    #[must_use]
+    pub fn waitlist(&self) -> bool {
+        self.waitlist || std::env::var("VISUALCI_WAITLIST").is_ok_and(|v| v == "1")
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]

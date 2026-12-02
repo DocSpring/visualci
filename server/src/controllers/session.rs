@@ -277,6 +277,14 @@ async fn forge_callback(
     let owner = access::identity_owner(&ctx.db, &sign_in.identity).await?;
     let acts_for_current = may_finish(current.as_ref().map(|u| (u.id, u.pid)), link_for, owner)?;
     let link_to = current.as_ref().filter(|_| acts_for_current);
+    // Sign-ups closed: someone new goes on the waitlist, with no account, organization, session or email
+    if settings.waitlist() && access::is_new_person(&ctx.db, &sign_in, link_to).await? {
+        let return_to = jar.get(RETURN_COOKIE).and_then(|c| safe_return(c.value()));
+        let source = crate::models::waitlist::source(&ctx.db, return_to.as_deref()).await?;
+        crate::models::waitlist::record(&ctx.db, &sign_in.identity, &source).await?;
+        let jar = jar.remove(Cookie::from(STATE_COOKIE)).remove(Cookie::from(RETURN_COOKIE));
+        return Ok((jar, crate::models::waitlist::page(&sign_in.identity)).into_response());
+    }
     let (user, created) = access::user_for_sign_in(&ctx.db, &sign_in, link_to).await?;
     access::after_sign_in(&ctx.db, &settings, &user, &sign_in).await?;
     let return_to = jar.get(RETURN_COOKIE).and_then(|c| safe_return(c.value()));
@@ -393,6 +401,11 @@ async fn dev_login(
     if let Some(forge) = params.forge {
         let sign_in = forge.sign_in(&params.email);
         let current = user_from_jar(&ctx, &jar).await.ok();
+        if settings.waitlist() && access::is_new_person(&ctx.db, &sign_in, current.as_ref()).await? {
+            let source = crate::models::waitlist::source(&ctx.db, params.return_to.as_deref()).await?;
+            crate::models::waitlist::record(&ctx.db, &sign_in.identity, &source).await?;
+            return Ok(crate::models::waitlist::page(&sign_in.identity));
+        }
         let (user, created) = access::user_for_sign_in(&ctx.db, &sign_in, current.as_ref()).await?;
         access::after_sign_in(&ctx.db, &settings, &user, &sign_in).await?;
         let return_to = params.return_to.as_deref().and_then(safe_return);
