@@ -46,8 +46,8 @@ pub struct StartQuery {
 fn provider(forge: &str) -> laravel::Result<Provider> {
     match ForgeKind::parse(forge) {
         Some(ForgeKind::Github) => Ok(Provider::GITHUB),
-        // GitLab sign-in comes with the GitLab provider (social login's custom providers)
-        _ => Err(laravel::abort(404)),
+        Some(ForgeKind::Gitlab) => Ok(Provider::from("gitlab")),
+        None => Err(laravel::abort(404)),
     }
 }
 
@@ -99,6 +99,7 @@ pub async fn callback(
     Params(forge): Params<String>,
     auth: Auth<User>,
     sign_ups: laravel::config::Section<SignUps>,
+    gitlab: laravel::config::Section<forge::gitlab::GitlabConfig>,
     session: Session,
 ) -> laravel::Result<laravel::http::Response> {
     let provider = provider(&forge)?;
@@ -111,7 +112,10 @@ pub async fn callback(
         }
         Err(e) => return Err(e.into()),
     };
-    let sign_in = forge::github::sign_in(&profile).await?;
+    let sign_in = match ForgeKind::parse(&forge) {
+        Some(ForgeKind::Gitlab) => forge::gitlab::sign_in(&gitlab.url, &profile).await?,
+        _ => forge::github::sign_in(&profile).await?,
+    };
     let current = auth.user().await?;
     let link_to = current.as_ref().filter(|_| linking);
     let via = return_to.as_deref().and_then(mcp_client).map_or_else(|| "web".to_string(), |c| format!("mcp: {c}"));
