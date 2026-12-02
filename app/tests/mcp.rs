@@ -15,6 +15,7 @@ use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
 struct Fixture {
+    org: String,
     organization_id: i64,
     project_id: i64,
     user_token: String,
@@ -49,7 +50,7 @@ async fn fixture() -> laravel::Result<Fixture> {
     let email = format!("{}@example.com", laravel::str::uuid7().simple());
     let user = create!(User { pid: laravel::str::uuid7(), name: "owner", email: email, staff: false }).await?;
     let slug = format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..]);
-    let org = create!(Organization { pid: laravel::str::uuid7(), slug: slug, name: "Org" }).await?;
+    let org = create!(Organization { pid: laravel::str::uuid7(), slug: slug.clone(), name: "Org" }).await?;
     app::testing::fixtures::member(&org, &user, "admin").await?;
     let project = create!(app::models::Project {
         pid: laravel::str::uuid7(),
@@ -66,6 +67,7 @@ async fn fixture() -> laravel::Result<Fixture> {
     })
     .await?;
     Ok(Fixture {
+        org: slug,
         organization_id: org.id,
         project_id: project.id,
         user_token: token("user_tokens", user.id, "agent", "vcu").await?,
@@ -109,15 +111,10 @@ async fn call(app: &Application, test: &str, token: &str, tool: &str, args: Valu
     (is_error, value)
 }
 
-/// A file the blob store already has, so registering it stores nothing and the test needs no store.
+/// A file the blob store already has, so registering it asks for no upload, and processing can read it.
 async fn stored(text: &str) -> laravel::Result<()> {
-    let sha = visualci_core::sha256_hex(text.as_bytes());
-    let size = i64::try_from(text.len()).unwrap_or_default();
-    db::query!(
-        "INSERT INTO blobs (sha256, size, content_type, uploaded_at) VALUES ({sha}, {size}, 'text/plain', now())"
-    )
-    .insert()
-    .await?;
+    let store = app::testing::fixtures::blob_store().await?;
+    app::domain::blobs::put(&store, text.as_bytes().to_vec(), "text/plain").await?;
     Ok(())
 }
 
@@ -442,5 +439,215 @@ async fn agents_comment_on_snapshots_and_resolve_threads(app: Application) -> la
     // `note` is an argument of `review` (its use is tested in comments.rs, on a finished build).
     let (err, r) = call(&app, TEST, t, "review", json!({ "build": 1, "action": "approve", "note": "why" })).await;
     assert!(err && r.to_string().contains("finalize"), "the build isn't finished, but the note was read: {r}");
+    Ok(())
+}
+
+/// Every tool's argument help says what it takes, and an argument a tool doesn't take is refused, naming it.
+#[laravel::test]
+async fn every_tool_refuses_arguments_it_does_not_take(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "every_tool_refuses_arguments_it_does_not_take";
+    let f = fixture().await?;
+    let auth = format!("Bearer {}", f.user_token);
+    let list = app
+        .post("/mcp")
+        .header("authorization", &auth)
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+        .header("accept", "application/json, text/event-stream")
+        .await
+        .json()
+        .clone();
+    let tools = list["result"]["tools"].as_array().expect("a tools list").clone();
+    assert!(tools.len() >= 17, "{}", tools.len());
+    for tool in &tools {
+        let name = tool["name"].as_str().unwrap();
+        assert_eq!(tool["inputSchema"]["additionalProperties"], false, "{name} says it takes nothing else");
+        let response = app
+            .post("/mcp")
+            .header("authorization", &auth)
+            .json(json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": name, "arguments": { "not_an_argument": 1 } },
+            }))
+            .header("accept", "application/json, text/event-stream")
+            .await
+            .json()
+            .clone();
+        let result = &response["result"];
+        assert_eq!(result["isError"], true, "{name}: {result}");
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(text.starts_with(&format!("{name} doesn't take `not_an_argument`.")), "{name}: {text}");
+        assert!(text.contains(&format!("{name} takes:")) && text.contains("Example:"), "{name}: {text}");
+    }
+    // A misspelt argument: refused, naming it, never silently dropped.
+    let (err, text) =
+        call(&app, TEST, &f.user_token, "review", json!({ "build": 1, "action": "approve", "notes": "x" })).await;
+    assert!(err && text.as_str().unwrap().contains("doesn't take `notes`"), "{text}");
+    Ok(())
+}
+
+/// A project token reaches its own project and nothing else. (Today's test also checks create_organization and
+/// get_project, which come with the organization tools.)
+#[laravel::test]
+async fn a_project_token_reaches_only_its_project(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "a_project_token_reaches_only_its_project";
+    let f = fixture().await?;
+    let (err, builds) = call(&app, TEST, &f.project_token, "list_builds", json!({})).await;
+    assert!(!err, "{builds}");
+    let other = format!("{}/shots", f.org);
+    let (err, msg) = call(&app, TEST, &f.project_token, "list_builds", json!({ "project": other })).await;
+    assert!(err, "{msg}");
+    // A person's token outside the organization doesn't see it either, nor its builds' tools.
+    let stranger =
+        create!(User { pid: laravel::str::uuid7(), name: "stranger", email: "stranger@example.com", staff: false })
+            .await?;
+    let theirs = token("user_tokens", stranger.id, "agent", "vcu").await?;
+    let project = format!("{}/pdfs", f.org);
+    for (tool, args) in [
+        ("list_builds", json!({ "project": project })),
+        ("get_build", json!({ "project": project, "build": 1 })),
+        ("review", json!({ "project": project, "build": 1, "action": "approve" })),
+        ("create_build", json!({ "project": project, "commit": "a", "branch": "b" })),
+    ] {
+        let response = app
+            .post("/mcp")
+            .header("authorization", format!("Bearer {theirs}"))
+            .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } }))
+            .header("accept", "application/json, text/event-stream")
+            .await
+            .json()
+            .clone();
+        let text = response["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string();
+        assert!(response["result"]["isError"] == true && text.contains("that you can see"), "{tool}: {text}");
+    }
+    Ok(())
+}
+
+/// With "Tokens can approve" off, a project token can't approve, accept a variant or ignore a change; it can still
+/// reject. (Today's test turns it off with update_project, which comes with the organization tools; here it's set
+/// directly.)
+#[laravel::test]
+async fn a_project_can_keep_approving_with_people(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "a_project_can_keep_approving_with_people";
+    let f = fixture().await?;
+    let id = f.project_id;
+    db::query!("UPDATE projects SET tokens_can_approve = false WHERE id = {id}").update().await?;
+    let t = &f.project_token;
+    let (err, r) = call(&app, TEST, t, "review", json!({ "build": 1, "action": "approve" })).await;
+    assert!(err && r.to_string().contains("approving with people"), "{r}");
+    let (err, r) =
+        call(&app, TEST, t, "review_page", json!({ "build": 1, "name": "x", "position": 0, "action": "ignore" })).await;
+    assert!(err && r.to_string().contains("approving with people"), "{r}");
+    // Rejecting isn't approving: it reaches the build (there's none here).
+    let (err, r) = call(&app, TEST, t, "review", json!({ "build": 1, "action": "reject" })).await;
+    assert!(err && r.to_string().contains("no build"), "{r}");
+    Ok(())
+}
+
+async fn set_plan(organization_id: i64, plan: &str) -> laravel::Result<()> {
+    db::query!("UPDATE organizations SET plan = {plan} WHERE id = {organization_id}").update().await?;
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_free_organization_over_its_allowance_gets_a_failed_build_that_says_why(
+    app: Application,
+) -> laravel::Result<()> {
+    const TEST: &str = "a_free_organization_over_its_allowance_gets_a_failed_build_that_says_why";
+    use app::domain::credits;
+    let f = fixture().await?;
+    credits::spend(f.organization_id, 25_000, "build", Some("earlier builds"), None, None).await?;
+    let t = &f.project_token;
+    // Out of credits from the start: the new build says so, with what fixes it. (Today's test reads it from whoami
+    // too, which comes with the organization tools.)
+    let (_, created) = call(&app, TEST, t, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
+    assert_eq!(created["blocked"]["reason"], "out_of_credits", "{created}");
+    let (err, done) = call(&app, TEST, t, "finalize_build", json!({ "build": "1" })).await;
+    assert!(!err, "{done}");
+    assert_eq!(done["state"], "failed");
+    assert!(done["error"].as_str().unwrap().contains("this month's 25,000 credits on the Free plan"), "{done}");
+    let blocked = &done["blocked"];
+    assert_eq!(blocked["credits_used"], 25_000, "{blocked}");
+    assert_eq!(blocked["credits_limit"], 25_000);
+    assert_eq!(blocked["fixes"][0]["action"], "upgrade");
+    assert!(blocked["fixes"][0]["url"].as_str().unwrap().ends_with(&format!("/{}/billing", f.org)), "{blocked}");
+    let message = blocked["message"].as_str().unwrap();
+    assert!(message.contains("is out of VisualCI credits until") && message.contains("upgrade to Team"), "{message}");
+    assert!(blocked["renews_at"].is_string());
+
+    // On Team the same usage is fine.
+    set_plan(f.organization_id, "team").await?;
+    call(&app, TEST, t, "create_build", json!({ "commit": "def", "branch": "main" })).await;
+    let (_, done) = call(&app, TEST, t, "finalize_build", json!({ "build": "2", "allow_empty": true })).await;
+    assert_ne!(done["state"], "failed", "{done}");
+    assert!(done["blocked"].is_null(), "{done}");
+    // The build that stopped says the organization has credits again.
+    let (_, first) = call(&app, TEST, t, "get_build", json!({ "build": "1" })).await;
+    assert_eq!(first["blocked"]["resolved"], true, "{first}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn staff_plan_records_usage_but_never_runs_out(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "staff_plan_records_usage_but_never_runs_out";
+    use app::domain::credits;
+    let f = fixture().await?;
+    set_plan(f.organization_id, "staff").await?;
+    // Far past any allowance: pack credits untouched, usage still recorded, never out of credits.
+    credits::spend(f.organization_id, 50_000_000, "build", None, None, None).await?;
+    let o = Organization::find_or_fail(f.organization_id).await?;
+    assert_eq!(o.credits_balance, 0);
+    assert_eq!(credits::used_this_month(o.id).await?, 50_000_000);
+    assert!(!credits::out_of_credits(&o).await?);
+    let usage = credits::usage(&o).await?;
+    assert_eq!(usage["unlimited"], true);
+    assert_eq!(usage["out_of_credits"], false);
+    assert_eq!(usage["plan"]["id"], "staff", "{usage}");
+
+    // Builds still finish.
+    let t = &f.project_token;
+    call(&app, TEST, t, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
+    let (_, done) = call(&app, TEST, t, "finalize_build", json!({ "build": "1", "allow_empty": true })).await;
+    assert_ne!(done["state"], "failed", "{done}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn team_uses_its_allowance_first_then_pack_credits_and_stops_when_both_run_out(
+    app: Application,
+) -> laravel::Result<()> {
+    const TEST: &str = "team_uses_its_allowance_first_then_pack_credits_and_stops_when_both_run_out";
+    use app::domain::credits;
+    let f = fixture().await?;
+    let id = f.organization_id;
+    set_plan(id, "team").await?;
+
+    // Within the allowance, pack credits aren't touched.
+    assert!(credits::add_purchased_credits(id, 500_000, "packs: cs_1").await?);
+    assert!(!credits::add_purchased_credits(id, 500_000, "packs: cs_1").await?);
+    credits::spend(id, 900_000, "build", None, None, None).await?;
+    assert_eq!(Organization::find_or_fail(id).await?.credits_balance, 500_000);
+
+    // Past it, the rest comes from packs.
+    credits::spend(id, 300_000, "build", None, None, None).await?;
+    let o = Organization::find_or_fail(id).await?;
+    assert_eq!(o.credits_balance, 300_000);
+    assert_eq!(credits::credits_left(&o).await?, 300_000);
+    assert!(!credits::out_of_credits(&o).await?);
+
+    // With both used up (and no Stripe here to reload), finalizing fails the build and says what to do.
+    credits::spend(id, 300_000, "build", None, None, None).await?;
+    let o = Organization::find_or_fail(id).await?;
+    assert!(credits::out_of_credits(&o).await?);
+    let usage = credits::usage(&o).await?;
+    assert_eq!(usage["out_of_credits"], true);
+    assert_eq!(usage["pack_credits"], 0);
+    let t = &f.project_token;
+    call(&app, TEST, t, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
+    let (_, done) = call(&app, TEST, t, "finalize_build", json!({ "build": "1" })).await;
+    assert_eq!(done["state"], "failed", "{done}");
+    assert!(done["error"].as_str().unwrap().contains("Buy a credit pack"), "{done}");
+    let actions: Vec<&str> =
+        done["blocked"]["fixes"].as_array().unwrap().iter().filter_map(|f| f["action"].as_str()).collect();
+    assert_eq!(actions, ["buy_pack", "turn_on_auto_buy"], "{done}");
     Ok(())
 }

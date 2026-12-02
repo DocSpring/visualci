@@ -280,3 +280,13 @@ pub async fn picked_by(build_id: i64, only: &str) -> laravel::Result<Result<Vec<
     }
     Ok(Ok(ids))
 }
+
+/// A build's snapshots with this name (one per platform), its own and those it reads from earlier builds.
+///
+/// # Errors
+/// On a database error.
+pub async fn named_in_build(build_id: i64, name: &str) -> laravel::Result<Vec<Snapshot>> {
+    db::query!("SELECT * FROM effective_snapshots WHERE build_id = {build_id} AND name = {name} ORDER BY platform")
+        .select_as()
+        .await
+}

@@ -309,8 +309,7 @@ impl VisualCi {
                 .map_err(internal)?
                 .ok_or_else(|| format!("no snapshot {name} in build {}", build.number)));
         }
-        let all: Vec<Snapshot> =
-            snaps::of_build(build.id).await.map_err(internal)?.into_iter().filter(|s| s.name == name).collect();
+        let all = snaps::named_in_build(build.id, name).await.map_err(internal)?;
         if let Some(s) = all.iter().find(|s| s.platform == platform) {
             return Ok(Ok(s.clone()));
         }
@@ -445,11 +444,11 @@ impl VisualCi {
         let member = Self::role_in(&rc, &project).await?.is_some();
         let limit = usize::try_from(args.limit.unwrap_or(20).clamp(1, 100)).unwrap_or(20);
         let mut list = Vec::new();
-        for b in domain::builds::recent(project.id, 1000).await.map_err(internal)? {
-            if args.branch.as_ref().is_some_and(|br| *br != b.branch) {
-                continue;
-            }
-            if args.waiting_for_review == Some(true) && !domain::builds::waits_for(&b, user_id(&rc)) {
+        let waiting = args.waiting_for_review == Some(true);
+        // Waiting builds include local ones that wait only for their own person: read a few more than asked for.
+        let scan = if waiting { 1000 } else { limit as u64 };
+        for b in domain::builds::recent(project.id, args.branch.as_deref(), waiting, scan).await.map_err(internal)? {
+            if waiting && !domain::builds::waits_for(&b, user_id(&rc)) {
                 continue;
             }
             list.push(Self::build_json(&project, &b, member).await?);
@@ -900,13 +899,8 @@ impl VisualCi {
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(Self::project(&rc, args.project.as_deref()));
         let limit = usize::try_from(args.limit.unwrap_or(20).clamp(1, 200)).unwrap_or(20);
-        let recent: Vec<Build> = domain::builds::recent(project.id, 2000)
-            .await
-            .map_err(internal)?
-            .into_iter()
-            .filter(|b| args.branch.as_ref().is_none_or(|br| *br == b.branch))
-            .take(limit)
-            .collect();
+        let recent: Vec<Build> =
+            domain::builds::recent(project.id, args.branch.as_deref(), false, limit as u64).await.map_err(internal)?;
         let ids: Vec<i64> = recent.iter().map(|b| b.id).collect();
         let (name, platform) = (args.name.as_str(), args.platform.as_str());
         let found: Vec<Snapshot> = if ids.is_empty() {
@@ -954,17 +948,16 @@ impl VisualCi {
         };
         // Straight after a run the build may still be comparing: wait for it rather than refusing.
         let build = refuse!(domain::builds::wait_until_reviewable(build, std::time::Duration::from_secs(60)));
+        let all = snaps::of_build(build.id).await.map_err(internal)?;
         let ids = match (&args.snapshots, args.only.as_deref()) {
             (Some(_), Some(_)) => return Ok(tool_error("pass `snapshots` or `only`, not both")),
-            (Some(names), None) => Some(
-                snaps::of_build(build.id)
-                    .await
-                    .map_err(internal)?
-                    .into_iter()
-                    .filter(|s| names.contains(&s.name))
-                    .map(|s| s.id)
-                    .collect(),
-            ),
+            (Some(names), None) => {
+                // A name that isn't in the build is a mistake to say, never an empty review.
+                if let Some(missing) = names.iter().find(|n| !all.iter().any(|s| &s.name == *n)) {
+                    return Ok(tool_error(format!("no snapshot {missing:?} in build {}", build.number)));
+                }
+                Some(all.iter().filter(|s| names.contains(&s.name)).map(|s| s.id).collect())
+            }
             (None, Some(only)) => Some(refuse!(snaps::picked_by(build.id, only))),
             (None, None) => None,
         };
@@ -974,18 +967,23 @@ impl VisualCi {
         // A review with a project token is recorded without a user.
         let via = Self::via(&rc);
         let rejected_ids = ids.clone();
-        let build = refuse!(domain::reviews::review(
-            build.clone(),
-            user_id(&rc),
-            &via,
-            &args.action,
-            ids,
-            args.note.as_deref()
-        ));
+        // Under the build's lock, so two approvals at once can't both record the same baselines.
+        let (user, action, note) = (user_id(&rc), args.action.clone(), args.note.clone());
+        let reviewed = laravel::db::transaction(async |_| {
+            domain::processing::lock(build.id).await?;
+            let fresh = Build::find_or_fail(build.id).await?;
+            domain::reviews::review(fresh, user, &via, &action, ids.clone(), note.as_deref()).await
+        })
+        .await
+        .map_err(internal)?;
+        let build = match reviewed {
+            Ok(b) => b,
+            Err(message) => return Ok(tool_error(message)),
+        };
         if let Some(body) = &args.comment {
             let author = Self::author(&rc);
             let place = comments::Place { page: None, side: "head".into(), anchor: comments::Anchor::Image };
-            for s in snaps::of_build(build.id).await.map_err(internal)? {
+            for s in all {
                 let named = rejected_ids.as_ref().is_none_or(|ids| ids.contains(&s.id));
                 if named && snaps::is_change(&s) && !s.sourced {
                     refuse!(comments::start(&build, &s, &place, &author, body));
