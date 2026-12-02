@@ -24,6 +24,16 @@ fn png_sized(rgb: [u8; 3], width: u32, height: u32) -> Vec<u8> {
     out.into_inner()
 }
 
+fn png_dotted(rgb: [u8; 3], n: u32) -> Vec<u8> {
+    let mut img = image::RgbImage::from_pixel(8, 6, image::Rgb(rgb));
+    for i in 0..n {
+        img.put_pixel(i % 8, i / 8, image::Rgb([0, 0, 0]));
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
 struct World<'a> {
     db: &'a sea_orm::DatabaseConnection,
     store: BlobStore,
@@ -34,6 +44,8 @@ enum File {
     Image([u8; 3]),
     /// A screenshot of another size: full-page shots change height.
     Sized([u8; 3], u32, u32),
+    /// A solid screenshot with its first `n` pixels black: a change of `n` pixels.
+    Dotted([u8; 3], u32),
     Text(&'static str),
 }
 
@@ -58,6 +70,7 @@ impl World<'_> {
             let (bytes, kind, content_type) = match file {
                 File::Image(rgb) => (png(*rgb), "image", "image/png"),
                 File::Sized(rgb, w, h) => (png_sized(*rgb, *w, *h), "image", "image/png"),
+                File::Dotted(rgb, n) => (png_dotted(*rgb, *n), "image", "image/png"),
                 File::Text(t) => (t.as_bytes().to_vec(), "text", "text/plain"),
             };
             let sha = self.store.put(bytes.clone(), content_type).await.unwrap();
@@ -68,7 +81,9 @@ impl World<'_> {
             active.uploaded_at = Set(Some(chrono::Utc::now().into()));
             active.update(self.db).await.unwrap();
             let fingerprint = match file {
-                File::Image(_) | File::Sized(..) => visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap(),
+                File::Image(_) | File::Sized(..) | File::Dotted(..) => {
+                    visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap()
+                }
                 File::Text(_) => sha.clone(),
             };
             list.push(
@@ -541,6 +556,54 @@ async fn a_resized_screenshot_reports_both_sizes_and_a_diff_over_the_larger_canv
         assert!(diff.size_changed);
         assert_eq!((diff.width, diff.height), (8, 9), "the diff covers the larger canvas");
         assert!(page.overlay_url.is_some(), "an overlay to show in Diff mode");
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn review_order_puts_the_largest_change_first_then_added_and_removed() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        w.build(
+            "A",
+            "main",
+            &[],
+            "ci",
+            &[
+                ("a", File::Image(RED)),
+                ("b", File::Image(RED)),
+                ("r", File::Image(RED)),
+                ("t", File::Text("one\ntwo\nthree\nfour\n")),
+            ],
+        )
+        .await;
+        let b = w
+            .build(
+                "B",
+                "main",
+                &["A"],
+                "ci",
+                &[
+                    ("a", File::Dotted(RED, 1)),
+                    ("b", File::Image(GREEN)),
+                    ("n", File::Image(BLUE)),
+                    ("t", File::Text("one\ntwo\nthree\nfive\n")),
+                ],
+            )
+            .await;
+        let sizes = snapshots::change_sizes(w.db, b.id).await.unwrap();
+        let mut list = snapshots::Model::for_build(w.db, b.id).await.unwrap();
+        let names = |l: &[snapshots::Model]| l.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        // Every pixel of b, half of t's lines (one removed, one added), one pixel of a; then added, then removed.
+        snapshots::sort_for_review(&mut list, &sizes, snapshots::ReviewOrder::Change);
+        assert_eq!(names(&list), ["b", "t", "a", "n", "r"], "{sizes:?}");
+        let size = |name: &str| sizes[&list.iter().find(|s| s.name == name).unwrap().id];
+        assert!((size("b").fraction - 1.0).abs() < 1e-9);
+        assert_eq!(size("a").amount, 1);
+        assert_eq!(size("t").amount, 2);
+        snapshots::sort_for_review(&mut list, &sizes, snapshots::ReviewOrder::Name);
+        assert_eq!(names(&list), ["a", "b", "n", "r", "t"]);
     })
     .await;
 }

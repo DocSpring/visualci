@@ -18,7 +18,7 @@ import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
 import { Button, Help, Kbd, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
 import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
-import { reviewable } from './BuildPage'
+import { compareForReview, reviewable, useReviewOrder, type ReviewOrder } from './BuildPage'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number/snapshots/$id')
@@ -37,9 +37,10 @@ const stateRank: Record<SnapshotState, number> = {
   unchanged: 6,
 }
 
-/** The same order as the build page: by state group, then by name. */
-function orderSnapshots(list: SnapshotRow[]) {
-  return [...list].sort((a, b) => stateRank[a.state] - stateRank[b.state] || a.name.localeCompare(b.name))
+/** The same order as the build page: by state group, then the largest change first (or by name). */
+function orderSnapshots(list: SnapshotRow[], order: ReviewOrder) {
+  const within = compareForReview(order)
+  return [...list].sort((a, b) => stateRank[a.state] - stateRank[b.state] || within(a, b))
 }
 
 const isTyping = (t: EventTarget | null) =>
@@ -82,7 +83,8 @@ export function SnapshotPage() {
   const pageRefs = useRef<(HTMLElement | null)[]>([])
 
   const build = buildQ.data?.build
-  const ordered = useMemo(() => orderSnapshots(buildQ.data?.snapshots ?? []), [buildQ.data])
+  const [order] = useReviewOrder()
+  const ordered = useMemo(() => orderSnapshots(buildQ.data?.snapshots ?? [], order), [buildQ.data, order])
   const current = ordered.find((s) => s.id === id)
   // Step through the snapshots that need attention; within unchanged ones, through those.
   const siblings = useMemo(

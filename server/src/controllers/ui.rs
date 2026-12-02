@@ -744,6 +744,8 @@ struct SnapshotRow {
     error: Option<String>,
     pages: usize,
     changed_pages: usize,
+    /// How big the change is (`snapshots::ChangeSize`): the build lists the biggest first.
+    change: Option<snapshots::ChangeSize>,
     /// A thumbnail: the first changed page (else the first page).
     thumbnail_url: Option<String>,
 }
@@ -763,7 +765,10 @@ async fn show_build(
         None => None,
     };
     let mut rows = Vec::new();
-    let list = snapshots::Model::for_build(&ctx.db, build.id).await?;
+    // In review order: changed snapshots with the largest change first, then added, removed and the rest.
+    let mut list = snapshots::Model::for_build(&ctx.db, build.id).await?;
+    let sizes = snapshots::change_sizes(&ctx.db, build.id).await?;
+    snapshots::sort_for_review(&mut list, &sizes, snapshots::ReviewOrder::Change);
     let ids: Vec<i64> = list.iter().filter_map(|s| s.baseline_id).collect();
     let notes = crate::models::baselines::local_notes(&ctx.db, &ids).await?;
     for s in list {
@@ -810,6 +815,7 @@ async fn show_build(
             error: s.error,
             pages: pages.len(),
             changed_pages: changed.len(),
+            change: sizes.get(&s.id).copied(),
             thumbnail_url: thumb,
         });
     }

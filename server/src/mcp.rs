@@ -178,6 +178,10 @@ pub struct BuildArgs {
     /// List at most this many snapshots, 1 to 200. Default 30. Longer lists also come grouped by state and name
     /// prefix, so a build with hundreds of new snapshots reads in one answer.
     pub limit: Option<u32>,
+    /// `change` (the default): changed snapshots with the largest change first, then added, removed, failed and the
+    /// rest. `name`: by name.
+    #[serde(default)]
+    pub order: snapshots::ReviewOrder,
 }
 
 /// A build, by number (`12`, `"12"` or `"#12"`) or id: agents send either a number or a string.
@@ -266,6 +270,9 @@ pub struct ContactSheetArgs {
     pub limit: Option<u32>,
     /// Thumbnails per row, 1 to 8. Default 4.
     pub columns: Option<u32>,
+    /// `change` (the default): the largest change first, then added and removed. `name`: by name.
+    #[serde(default)]
+    pub order: snapshots::ReviewOrder,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1424,7 +1431,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each. Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied).",
+        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied).",
         annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_build(
@@ -1439,12 +1446,14 @@ impl VisualCi {
         let store = BlobStore::from_context(&self.ctx).map_err(internal)?;
         let org = self.org_slug(&project).await?;
         let build_url = format!("{}/{org}/{}/builds/{}", self.settings()?.app_url(), project.slug, build.number);
-        let listed: Vec<snapshots::Model> = snapshots::Model::for_build(&self.ctx.db, build.id)
+        let mut listed: Vec<snapshots::Model> = snapshots::Model::for_build(&self.ctx.db, build.id)
             .await
             .map_err(internal)?
             .into_iter()
             .filter(|s| args.include_unchanged || s.is_change() || s.state == "failed")
             .collect();
+        let sizes = snapshots::change_sizes(&self.ctx.db, build.id).await.map_err(internal)?;
+        snapshots::sort_for_review(&mut listed, &sizes, args.order);
         // Long lists: a page of them (details only for those), with every listed snapshot grouped by state and the
         // start of its name ("added: screenshots/landing/ ×110").
         let total = listed.len();
@@ -1472,6 +1481,9 @@ impl VisualCi {
                 "name": s.name, "platform": s.platform, "kind": s.kind, "state": s.state, "review": s.review,
                 "environment": s.environment, "matched_environment": s.matched_environment,
                 "error": s.error,
+                // How big the change is: the largest share of a page (or of the lines) that changed, and how many
+                // pixels (or lines). The list puts the biggest first.
+                "change": sizes.get(&s.id),
                 "pages": pages.map(Vec::len),
                 "changed_pages": pages.map(|p| p.iter().filter(|p| p.state == "changed").count()),
                 "moved_lines": detail.as_ref().map_or(0, |d| d.moved.len()),
@@ -1541,12 +1553,14 @@ impl VisualCi {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
-        let all: Vec<snapshots::Model> = snapshots::Model::for_build(&self.ctx.db, build.id)
+        let mut all: Vec<snapshots::Model> = snapshots::Model::for_build(&self.ctx.db, build.id)
             .await
             .map_err(internal)?
             .into_iter()
             .filter(|s| s.kind != "text" && !s.is_config_item() && states.contains(&s.state))
             .collect();
+        let sizes = snapshots::change_sizes(&self.ctx.db, build.id).await.map_err(internal)?;
+        snapshots::sort_for_review(&mut all, &sizes, args.order);
         let offset = args.offset.unwrap_or(0) as usize;
         let limit = args.limit.unwrap_or(24).clamp(1, 48) as usize;
         let page: Vec<&snapshots::Model> = all.iter().skip(offset).take(limit).collect();
@@ -1570,6 +1584,7 @@ impl VisualCi {
             images.push(bytes);
             list.push(json!({
                 "n": offset + i + 1, "name": s.name, "platform": s.platform, "state": s.state, "review": s.review,
+                "change": sizes.get(&s.id),
                 "url": format!("{build_url}/snapshots/{}", s.pid),
             }));
         }

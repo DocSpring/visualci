@@ -292,6 +292,9 @@ export type SnapshotRow = {
   error: string | null
   pages: number
   changed_pages: number
+  /** How big the change is: the largest share of a page (or of the lines) that changed, and how many pixels (or
+   * lines). The build lists the biggest first. */
+  change: { fraction: number; amount: number } | null
   thumbnail_url: string | null
 }
 

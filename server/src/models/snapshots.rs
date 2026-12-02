@@ -1034,3 +1034,109 @@ mod tests {
         assert!(added.json_changes.is_empty() && added.note.is_none());
     }
 }
+
+/// How big a snapshot's change is, for putting the biggest in front of a reviewer first: the largest share of a page
+/// that changed (an inserted or removed page counts whole; for text, the share of lines added or removed) and, to
+/// break ties, how many pixels (or lines) changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
+pub struct ChangeSize {
+    pub fraction: f64,
+    pub amount: i64,
+}
+
+/// The order snapshots are listed in for review.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewOrder {
+    /// Changed snapshots, the largest change first; then added, removed, failed and the rest. The default.
+    #[default]
+    Change,
+    /// By name.
+    Name,
+}
+
+/// Each changed snapshot's [`ChangeSize`] in a build, by snapshot id.
+///
+/// # Errors
+/// On a database error.
+pub async fn change_sizes(
+    db: &impl ConnectionTrait,
+    build_id: i64,
+) -> ModelResult<std::collections::HashMap<i64, ChangeSize>> {
+    let mut sizes = std::collections::HashMap::new();
+    let pixels = db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT p.snapshot_id, \
+               MAX(CASE WHEN p.op IN ('inserted', 'removed') THEN 1.0 ELSE COALESCE(d.changed_fraction, 0) END) \
+                 AS fraction, \
+               COALESCE(SUM(d.changed_pixels), 0)::BIGINT AS amount \
+             FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id LEFT JOIN diffs d ON d.id = p.diff_id \
+             WHERE s.build_id = $1 AND s.kind <> 'text' AND p.state = 'changed' GROUP BY p.snapshot_id",
+            [build_id.into()],
+        ))
+        .await?;
+    for r in pixels {
+        sizes.insert(
+            r.try_get::<i64>("", "snapshot_id")?,
+            ChangeSize { fraction: r.try_get::<f64>("", "fraction")?, amount: r.try_get::<i64>("", "amount")? },
+        );
+    }
+    let texts = db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT p.snapshot_id, p.base_text, p.head_text FROM snapshot_pages p \
+             JOIN snapshots s ON s.id = p.snapshot_id \
+             WHERE s.build_id = $1 AND s.kind = 'text' AND p.state = 'changed'",
+            [build_id.into()],
+        ))
+        .await?;
+    for r in texts {
+        let (base, head) = (
+            r.try_get::<Option<String>>("", "base_text")?.unwrap_or_default(),
+            r.try_get::<Option<String>>("", "head_text")?.unwrap_or_default(),
+        );
+        let changed = visualci_core::text::page_diff(&base, &head, 0).iter().filter(|l| l.tag != " ").count();
+        let lines = base.lines().count().max(head.lines().count()).max(1);
+        let size = ChangeSize {
+            #[allow(clippy::cast_precision_loss)]
+            fraction: (changed as f64 / lines as f64).min(1.0),
+            amount: i64::try_from(changed).unwrap_or(i64::MAX),
+        };
+        let entry = sizes.entry(r.try_get::<i64>("", "snapshot_id")?).or_default();
+        if size.fraction > entry.fraction {
+            *entry = size;
+        }
+    }
+    Ok(sizes)
+}
+
+/// The review order of a state: what needs a decision first.
+fn state_rank(state: &str) -> u8 {
+    match state {
+        "changed" => 0,
+        "added" => 1,
+        "removed" => 2,
+        "failed" => 3,
+        "pending" => 4,
+        "ignored" => 5,
+        _ => 6,
+    }
+}
+
+/// Sort a build's snapshots for review. Ties go by name and platform, so the order is the same every time.
+pub fn sort_for_review(list: &mut [Model], sizes: &std::collections::HashMap<i64, ChangeSize>, order: ReviewOrder) {
+    let by_name = |a: &Model, b: &Model| a.name.cmp(&b.name).then_with(|| a.platform.cmp(&b.platform));
+    match order {
+        ReviewOrder::Name => list.sort_by(by_name),
+        ReviewOrder::Change => list.sort_by(|a, b| {
+            let (sa, sb) =
+                (sizes.get(&a.id).copied().unwrap_or_default(), sizes.get(&b.id).copied().unwrap_or_default());
+            state_rank(&a.state)
+                .cmp(&state_rank(&b.state))
+                .then_with(|| sb.fraction.total_cmp(&sa.fraction))
+                .then_with(|| sb.amount.cmp(&sa.amount))
+                .then_with(|| by_name(a, b))
+        }),
+    }
+}

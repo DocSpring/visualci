@@ -20,6 +20,7 @@ import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
 import { BuildResult, Button, CodeBlock, Help, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
 import { fullDate, n, plural, shortSha, timeAgo } from '../lib/format'
+import { usePersistentState } from '../lib/theme'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number')
 
@@ -35,6 +36,22 @@ const groups: { state: SnapshotState; title: string; tone: Tone }[] = [
 export const reviewable = (_b: { mode: string }, s: { state: SnapshotState }) =>
   s.state === 'changed' || s.state === 'added' || s.state === 'removed'
 
+/** How the build lists its snapshots within a state: the largest change first (as the server sends them), or by name.
+ * Shared with the snapshot page, so j and k move in the same order. */
+export const REVIEW_ORDERS = ['change', 'name'] as const
+export type ReviewOrder = (typeof REVIEW_ORDERS)[number]
+export const useReviewOrder = () => usePersistentState<ReviewOrder>('vci-review-order', 'change', REVIEW_ORDERS)
+
+export function compareForReview(order: ReviewOrder) {
+  return (a: SnapshotRow, b: SnapshotRow) => {
+    const byName = a.name.localeCompare(b.name) || a.platform.localeCompare(b.platform)
+    if (order === 'name') return byName
+    const fa = a.change?.fraction ?? 0
+    const fb = b.change?.fraction ?? 0
+    return fb - fa || (b.change?.amount ?? 0) - (a.change?.amount ?? 0) || byName
+  }
+}
+
 /** "local-mac" → "Mac", "local-linux" → "Linux", "ci" → "CI". */
 export const environmentLabel = (env: string) =>
   env === 'ci' ? 'CI' : env === 'local-mac' ? 'Mac' : env === 'local-linux' ? 'Linux' : env
@@ -45,6 +62,7 @@ export function BuildPage() {
   const projectQ = useProject(org, project)
   const review = useReview(org, project, number)
   const onExpired = useExpiredRefetch(q.refetch)
+  const [order, setOrder] = useReviewOrder()
 
   const byState = useMemo(() => {
     const m = new Map<SnapshotState, SnapshotRow[]>()
@@ -54,9 +72,9 @@ export function BuildPage() {
       list.push(s)
       m.set(s.state, list)
     }
-    for (const list of m.values()) list.sort((a, b) => a.name.localeCompare(b.name))
+    for (const list of m.values()) list.sort(compareForReview(order))
     return m
-  }, [q.data])
+  }, [q.data, order])
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const { build } = q.data
@@ -171,6 +189,15 @@ export function BuildPage() {
           <section key={g.state} id={`group-${g.state}`} className="snap-group">
             <h2 className="group-title">
               {g.title} <span className="muted mono">{list.length}</span>
+              {g.state === 'changed' && list.length > 1 && (
+                <span className="seg seg-sm group-order" role="radiogroup" aria-label="Order">
+                  {REVIEW_ORDERS.map((o) => (
+                    <button key={o} type="button" role="radio" aria-checked={order === o} className="seg-btn" onClick={() => setOrder(o)}>
+                      {o === 'change' ? 'Largest first' : 'Name'}
+                    </button>
+                  ))}
+                </span>
+              )}
             </h2>
             <ul className="snap-list">
               {list.map((s) => (

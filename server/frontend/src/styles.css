@@ -1996,6 +1996,13 @@ a.stat-cell:hover {
   font-size: var(--text-sm);
 }
 
+/* The changed group's order: the largest change first, or by name. */
+.group-order {
+  margin-left: auto;
+  align-self: center;
+  font-weight: 400;
+}
+
 .snap-list {
   list-style: none;
   margin: 0;
