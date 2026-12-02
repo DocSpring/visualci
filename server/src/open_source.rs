@@ -100,9 +100,9 @@ impl Status {
             Some(l) if OSI_LICENCES.contains(&l) => {
                 Self { repository_public: true, open_source: true, note: format!("Public, {l}.") }
             }
-            Some("NOASSERTION") => Self::no(true, "GitHub can't tell which licence its repository has."),
+            Some("NOASSERTION") => Self::no(true, "Its forge can't tell which licence its repository has."),
             Some(l) => Self::no(true, format!("Its licence ({l}) isn't OSI-approved.")),
-            None => Self::no(true, "Its repository has no licence GitHub recognises."),
+            None => Self::no(true, "Its repository has no licence its forge recognises."),
         }
     }
 }
@@ -118,7 +118,7 @@ where
         return Some(Status::no(false, "It isn't linked to a repository."));
     };
     let Some(installation) = project.forge_installation.clone() else {
-        return Some(Status::no(false, "The GitHub App isn't installed on its repository."));
+        return Some(Status::no(false, "VisualCI's app or bot doesn't have access to its repository."));
     };
     match lookup(repo, installation).await {
         Err(e) => {

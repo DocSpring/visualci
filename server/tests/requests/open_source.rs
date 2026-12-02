@@ -61,9 +61,9 @@ async fn the_forge_decides_which_projects_are_open_source() {
             (repo(true, Some("MIT")), true, "Public, MIT."),
             (repo(true, Some("GPL-3.0")), true, "Public, GPL-3.0."),
             (repo(false, Some("MIT")), false, "Its repository is private."),
-            (repo(true, Some("NOASSERTION")), false, "GitHub can't tell which licence its repository has."),
+            (repo(true, Some("NOASSERTION")), false, "Its forge can't tell which licence its repository has."),
             (repo(true, Some("BUSL-1.1")), false, "Its licence (BUSL-1.1) isn't OSI-approved."),
-            (repo(true, None), false, "Its repository has no licence GitHub recognises."),
+            (repo(true, None), false, "Its repository has no licence its forge recognises."),
             (Ok(None), false, "VisualCI can't see its repository."),
         ] {
             let status = open_source::check_with(&web, answer(v)).await.unwrap();
