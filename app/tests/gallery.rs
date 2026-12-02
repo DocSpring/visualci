@@ -44,7 +44,14 @@ async fn world() -> laravel::Result<World> {
 
 impl World {
     /// A finished CI build of these images, with a visualci.yml that publishes `web/**`.
-    async fn build(&self, app: &Application, commit: &str, branch: &str, parents: &[&str], files: &[(&str, [u8; 3])]) -> Build {
+    async fn build(
+        &self,
+        app: &Application,
+        commit: &str,
+        branch: &str,
+        parents: &[&str],
+        files: &[(&str, [u8; 3])],
+    ) -> Build {
         // Boxed: the test's own future would otherwise outgrow a test thread's stack.
         Box::pin(self.build_inner(app, commit, branch, parents, files)).await
     }
@@ -87,7 +94,13 @@ impl World {
         registered.assert_ok();
         for (s, bytes) in registered.json()["snapshots"].as_array().unwrap().iter().zip(bodies) {
             if let Some(url) = s["upload_url"].as_str() {
-                let r = reqwest::Client::new().put(url).header("content-type", "image/png").body(bytes).send().await.unwrap();
+                let r = reqwest::Client::new()
+                    .put(url)
+                    .header("content-type", "image/png")
+                    .body(bytes)
+                    .send()
+                    .await
+                    .unwrap();
                 assert!(r.status().is_success());
             }
         }
@@ -134,8 +147,12 @@ async fn only_approved_default_branch_screenshots_in_a_group_are_served(app: App
     assert_eq!(header(&m, "access-control-allow-origin"), "*");
     assert_eq!(header(&m, "cross-origin-resource-policy"), "cross-origin");
     let manifest: Value = m.json().clone();
-    let urls: Vec<String> =
-        manifest["groups"][0]["items"].as_array().unwrap().iter().map(|i| i["url"].as_str().unwrap().to_string()).collect();
+    let urls: Vec<String> = manifest["groups"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["url"].as_str().unwrap().to_string())
+        .collect();
     assert_eq!(manifest["groups"][0]["name"], "Web");
     assert_eq!(manifest["project"], format!("{}/web", w.org.slug));
     assert_eq!(urls.len(), 2, "{manifest}");
