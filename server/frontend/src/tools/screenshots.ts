@@ -1,110 +1,159 @@
-/** /screenshots/ in the browser: the prerendered groups become tabs, a screenshot opens in a lightbox with all its
- * versions (light and dark, wide and narrow), and one that can't load shows its name instead. Without JavaScript the
- * page is the same list, each card a link to the image. */
+/** /screenshots/ in the browser. The prerendered page is a grid of screens, each showing its desktop light version
+ * and linking to it, which works without JavaScript. This adds the bar that switches every card between light and
+ * dark and desktop and phone, and a lightbox with the same switches, previous and next. A screenshot that can't load
+ * shows its name instead. */
 
-type Variant = { url: string; label: string; width: number; height: number }
+type Theme = 'light' | 'dark'
+type Device = 'desktop' | 'phone'
+type Version = { device: Device; theme: Theme; url: string; url2x?: string; width: number; height: number }
+
+const versionsOf = (card: HTMLElement) => JSON.parse(card.dataset.versions ?? '[]') as Version[]
+
+/** The version for a theme and device: exactly that, else the same device, else the same theme, else any. */
+function pick(versions: Version[], device: Device, theme: Theme): Version {
+  return (
+    versions.find((v) => v.device === device && v.theme === theme) ??
+    versions.find((v) => v.device === device) ??
+    versions.find((v) => v.theme === theme) ??
+    versions[0]
+  )
+}
+
+function siteTheme(): Theme {
+  const set = document.documentElement.dataset.theme
+  if (set === 'light' || set === 'dark') return set
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
+/** A segmented control: a radio group of buttons. */
+function seg<T extends string>(label: string, options: [T, string][], value: () => T, set: (v: T) => void) {
+  const el = document.createElement('div')
+  el.className = 'seg seg-sm'
+  el.setAttribute('role', 'radiogroup')
+  el.setAttribute('aria-label', label)
+  for (const [v, text] of options) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'seg-btn'
+    b.setAttribute('role', 'radio')
+    b.dataset.value = v
+    b.textContent = text
+    b.addEventListener('click', () => set(v))
+    el.append(b)
+  }
+  const sync = () => el.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.value === value())))
+  return { el, sync }
+}
+
+function missing(img: HTMLImageElement) {
+  const span = document.createElement('span')
+  span.className = 'gallery-missing'
+  span.textContent = img.alt
+  img.replaceWith(span)
+}
+
+function watch(img: HTMLImageElement) {
+  if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) missing(img)
+  else img.addEventListener('error', () => missing(img), { once: true })
+}
 
 export function enhanceScreenshots(root: HTMLElement) {
-  const groups = [...root.querySelectorAll<HTMLElement>('.shots-group')]
-  for (const img of root.querySelectorAll<HTMLImageElement>('.shots-card img')) {
-    const broken = () => {
-      const span = document.createElement('span')
-      span.className = 'gallery-missing'
-      span.textContent = img.alt
-      img.closest('picture')?.replaceWith(span)
+  const state: { theme: Theme; device: Device } = { theme: siteTheme(), device: 'desktop' }
+  const cards = [...root.querySelectorAll<HTMLAnchorElement>('.gx-card')]
+  const bar = document.createElement('div')
+  bar.className = 'gx-bar'
+  const themes = seg<Theme>('Theme', [['light', 'Light'], ['dark', 'Dark']], () => state.theme, (t) => { state.theme = t; apply() })
+  const devices = seg<Device>('Device', [['desktop', 'Desktop'], ['phone', 'Phone']], () => state.device, (d) => { state.device = d; apply() })
+  bar.append(themes.el, devices.el)
+  root.prepend(bar)
+
+  function apply() {
+    themes.sync()
+    devices.sync()
+    for (const grid of root.querySelectorAll<HTMLElement>('.gx-grid')) grid.dataset.device = state.device
+    for (const card of cards) {
+      const v = pick(versionsOf(card), state.device, state.theme)
+      const thumb = card.querySelector<HTMLElement>('.gx-thumb')!
+      thumb.dataset.device = v.device
+      let img = thumb.querySelector('img')
+      if (!img) {
+        thumb.replaceChildren((img = document.createElement('img')))
+        img.alt = card.dataset.title ?? ''
+        img.loading = 'lazy'
+        img.decoding = 'async'
+      }
+      if (img.getAttribute('src') !== v.url) {
+        img.width = v.width
+        img.height = v.height
+        img.src = v.url
+        watch(img)
+      }
+      card.href = v.url
     }
-    if (img.complete && img.naturalWidth === 0) broken()
-    else img.addEventListener('error', broken, { once: true })
+    if (dialog.open) show(current)
   }
 
-  // Tabs: one group at a time, kept in the URL's hash.
-  if (groups.length > 1) {
-    const tabs = document.createElement('div')
-    tabs.className = 'seg shots-tabs'
-    tabs.setAttribute('role', 'tablist')
-    tabs.setAttribute('aria-label', 'Screenshot groups')
-    const select = (id: string, push: boolean) => {
-      const target = groups.find((g) => g.id === id) ?? groups[0]
-      for (const g of groups) g.hidden = g !== target
-      for (const b of tabs.querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-selected', String(b.dataset.id === target.id))
-      if (push) history.replaceState(null, '', `#${target.id}`)
-    }
-    for (const g of groups) {
-      const b = document.createElement('button')
-      b.type = 'button'
-      b.className = 'seg-btn'
-      b.setAttribute('role', 'tab')
-      b.dataset.id = g.id
-      b.textContent = `${g.dataset.name ?? g.id} (${g.querySelectorAll('.shots-card').length})`
-      b.addEventListener('click', () => select(g.id, true))
-      tabs.append(b)
-      g.querySelector('h2')?.classList.add('sr-only')
-    }
-    root.prepend(tabs)
-    select(location.hash.slice(1), false)
-  }
-
-  // The lightbox: every version of one screenshot; arrow keys move through the group.
+  // The lightbox: one screen at a time, its whole image at its own ratio, the same switches, previous and next.
   const dialog = document.createElement('dialog')
-  dialog.className = 'shots-lightbox'
-  dialog.setAttribute('aria-label', 'Screenshot')
+  dialog.className = 'gx-lightbox'
+  dialog.innerHTML =
+    '<div class="gx-lb-bar"><strong class="gx-lb-title"></strong><span class="gx-lb-segs"></span>' +
+    '<span class="gx-lb-nav"><button type="button" class="btn btn-secondary btn-sm" data-go="-1" aria-label="Previous screen">‹</button>' +
+    '<button type="button" class="btn btn-secondary btn-sm" data-go="1" aria-label="Next screen">›</button>' +
+    '<button type="button" class="btn btn-secondary btn-sm" data-close aria-label="Close">Close</button></span></div>' +
+    '<div class="gx-lb-view"><img alt="" decoding="async"></div>'
+  const lbThemes = seg<Theme>('Theme', [['light', 'Light'], ['dark', 'Dark']], () => state.theme, (t) => { state.theme = t; apply() })
+  const lbDevices = seg<Device>('Device', [['desktop', 'Desktop'], ['phone', 'Phone']], () => state.device, (d) => { state.device = d; apply() })
+  dialog.querySelector('.gx-lb-segs')!.append(lbThemes.el, lbDevices.el)
   document.body.append(dialog)
-  const open = (card: HTMLAnchorElement) => {
-    const variants = JSON.parse(card.dataset.variants ?? '[]') as Variant[]
-    const title = card.querySelector('.shots-caption .mono')?.textContent ?? ''
-    dialog.replaceChildren()
-    const head = document.createElement('div')
-    head.className = 'shots-lightbox-head'
-    const h = document.createElement('strong')
-    h.className = 'mono'
-    h.textContent = title
-    const close = document.createElement('button')
-    close.type = 'button'
-    close.className = 'btn btn-secondary btn-sm'
-    close.textContent = 'Close'
-    close.addEventListener('click', () => dialog.close())
-    head.append(h, close)
-    const list = document.createElement('div')
-    list.className = 'shots-lightbox-list'
-    for (const v of variants) {
-      const fig = document.createElement('figure')
-      const img = document.createElement('img')
-      img.src = v.url
-      img.width = v.width
-      img.height = v.height
-      img.alt = `${title}, ${v.label}`
+  let current = 0
+
+  function show(i: number) {
+    current = (i + cards.length) % cards.length
+    const card = cards[current]
+    const v = pick(versionsOf(card), state.device, state.theme)
+    lbThemes.sync()
+    lbDevices.sync()
+    dialog.querySelector('.gx-lb-title')!.textContent = card.dataset.title ?? ''
+    const view = dialog.querySelector<HTMLElement>('.gx-lb-view')!
+    view.dataset.device = v.device
+    let img = view.querySelector('img')
+    if (!img) {
+      view.replaceChildren((img = document.createElement('img')))
       img.decoding = 'async'
-      const cap = document.createElement('figcaption')
-      const link = document.createElement('a')
-      link.href = v.url
-      link.textContent = v.label
-      cap.append(link)
-      fig.append(cap, img)
-      list.append(fig)
     }
-    dialog.append(head, list)
-    dialog.dataset.index = card.dataset.index
+    img.alt = `${card.dataset.title ?? ''}, ${v.device}, ${v.theme}`
+    img.width = v.width
+    img.height = v.height
+    // The 2x copy on high-density screens, chosen by width so a phone takes the 1x one.
+    if (v.url2x) {
+      img.srcset = `${v.url} ${v.width}w, ${v.url2x} ${v.width * 2}w`
+      img.sizes = v.device === 'phone' ? `min(${v.width}px, 100vw)` : 'min(1280px, 100vw)'
+    } else {
+      img.removeAttribute('srcset')
+    }
+    img.src = v.url
+    img.addEventListener('error', () => { if (img!.srcset) img!.removeAttribute('srcset') }, { once: true })
+    view.scrollTop = 0
     if (!dialog.open) dialog.showModal()
-    list.scrollTop = 0
   }
-  const cards = () => [...root.querySelectorAll<HTMLAnchorElement>('.shots-group:not([hidden]) .shots-card a')]
+
   root.addEventListener('click', (e) => {
-    const card = (e.target as Element).closest<HTMLAnchorElement>('.shots-card a')
-    if (!card || e.metaKey || e.ctrlKey || e.shiftKey) return
+    const card = (e.target as Element).closest<HTMLAnchorElement>('.gx-card')
+    if (!card || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
     e.preventDefault()
-    cards().forEach((c, i) => (c.dataset.index = String(i)))
-    open(card)
+    show(cards.indexOf(card))
   })
   dialog.addEventListener('click', (e) => {
-    if (e.target === dialog) dialog.close()
+    const t = e.target as HTMLElement
+    if (t === dialog || t.closest('[data-close]')) dialog.close()
+    const go = t.closest<HTMLElement>('[data-go]')
+    if (go) show(current + Number(go.dataset.go))
   })
   dialog.addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
-    const list = cards()
-    const i = Number(dialog.dataset.index ?? 0) + (e.key === 'ArrowRight' ? 1 : -1)
-    if (list[i]) {
-      list.forEach((c, n) => (c.dataset.index = String(n)))
-      open(list[i])
-    }
+    if (e.key === 'ArrowRight') show(current + 1)
+    else if (e.key === 'ArrowLeft') show(current - 1)
   })
+  for (const img of root.querySelectorAll<HTMLImageElement>('.gx-thumb img')) watch(img)
+  apply()
 }

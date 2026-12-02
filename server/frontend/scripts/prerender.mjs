@@ -176,67 +176,114 @@ async function galleryManifest() {
 
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/** A group's screenshots by screen: `screenshots/app/billing/free/1440-dark` is the screen `billing/free` at
- * `1440-dark`. Light before dark, wide before narrow. */
-function screens(items) {
-  const byScreen = new Map()
-  for (const item of items) {
-    const parts = item.name.split('/')
-    const variant = parts.pop()
-    const screen = parts.filter((p, i) => !(i === 0 && p === 'screenshots')).join('/') || item.name
-    if (!byScreen.has(screen)) byScreen.set(screen, [])
-    byScreen.get(screen).push({ ...item, variant })
-  }
-  const order = (v) => [-(parseInt(v, 10) || 0), v.includes('dark') ? 1 : 0]
-  for (const list of byScreen.values()) {
-    list.sort((a, b) => {
-      const [aw, ad] = order(a.variant)
-      const [bw, bd] = order(b.variant)
-      return aw - bw || ad - bd
-    })
-  }
-  return [...byScreen].map(([screen, variants]) => ({ screen, variants }))
+/** `screenshots/app/billing/free/1440-dark-2x` → the screen `app/billing/free`, desktop, dark, 2x. A name that isn't
+ * `<width>-<theme>` is its own screen, shown as it is. */
+function parseShot(name) {
+  const parts = name.split('/')
+  const last = parts.pop()
+  const m = /^(\d+)-(light|dark)(-2x)?$/.exec(last)
+  const screen = parts.filter((p, i) => !(i === 0 && p === 'screenshots')).join('/')
+  if (!m) return { screen: parts.length ? `${screen}/${last}` : last, device: 'desktop', theme: 'light', x2: false }
+  return { screen, device: Number(m[1]) >= 768 ? 'desktop' : 'phone', theme: m[2], x2: !!m[3] }
 }
 
-const variantLabel = (v) => v.replace(/^(\d+)-/, '$1 px, ')
+/** The page's sections, each a list of screens with their versions ({device, theme, url, url2x, width, height}).
+ * Screens under `app/` are the web app (on desktop and phone, whichever groups they came from); the rest are the
+ * site. */
+function gallerySections(manifest) {
+  const sections = new Map()
+  for (const group of manifest.groups) {
+    for (const item of group.items) {
+      const shot = parseShot(item.name)
+      const key = shot.screen.startsWith('app/') ? 'app' : 'site'
+      if (!sections.has(key)) {
+        const title = key === 'app' ? 'The web app' : 'visualci.com and its docs'
+        sections.set(key, { key, title, screens: new Map() })
+      }
+      const screens = sections.get(key).screens
+      if (!screens.has(shot.screen)) screens.set(shot.screen, new Map())
+      const versions = screens.get(shot.screen)
+      const vkey = `${shot.device}-${shot.theme}`
+      const v = versions.get(vkey) ?? { device: shot.device, theme: shot.theme }
+      if (shot.x2) v.url2x = item.url
+      else Object.assign(v, { url: item.url, width: item.width, height: item.height })
+      versions.set(vkey, v)
+    }
+  }
+  const order = ['app', 'site']
+  return [...sections.values()]
+    .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
+    .map((s) => ({
+      ...s,
+      screens: [...s.screens]
+        .map(([screen, versions]) => ({ screen, versions: [...versions.values()].filter((v) => v.url) }))
+        .filter((s) => s.versions.length)
+        .sort((a, b) => screenOrder(a.screen) - screenOrder(b.screen) || a.screen.localeCompare(b.screen)),
+    }))
+}
+
+/** The homepage first, then the docs home, then the rest by name. */
+const screenOrder = (screen) => (screen === 'landing' ? 0 : screen === 'docs/index' ? 1 : 2)
+
+/** `app/billing/free` → "Billing, free"; `docs/ci/github-actions` → "Docs: CI, GitHub Actions"; `landing` →
+ * "Homepage". */
+function screenTitle(screen) {
+  const words = { ci: 'CI', api: 'API', cli: 'CLI', pdf: 'PDF', json: 'JSON', html: 'HTML', github: 'GitHub', gitlab: 'GitLab', circleci: 'CircleCI', rspec: 'RSpec', vitest: 'Vitest', jest: 'Jest', insta: 'insta', syrupy: 'syrupy', buildkite: 'Buildkite' }
+  const word = (w) => w.split('-').map((p) => words[p] ?? p).join(' ')
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1)
+  if (screen === 'landing') return 'Homepage'
+  if (screen === 'docs/index') return 'Docs home'
+  const parts = screen.split('/')
+  if (parts[0] === 'docs') return `Docs: ${parts.slice(1).map((p) => cap(word(p))).join(', ')}`
+  if (parts[0] === 'app') parts.shift()
+  return cap(parts.map(word).join(', '))
+}
+
+/** The version a card shows for a theme and device: exactly that, else the same device, else the same theme, else any. */
+function pickVersion(versions, device, theme) {
+  return (
+    versions.find((v) => v.device === device && v.theme === theme) ??
+    versions.find((v) => v.device === device) ??
+    versions.find((v) => v.theme === theme) ??
+    versions[0]
+  )
+}
 
 function galleryHtml(manifest) {
-  const intro = `<p>Screenshots VisualCI's own tests take of its web app and this site, as approved on main. They come from VisualCI's <a href="/docs/gallery/">public gallery</a>, so they change when a change to them is approved. As JSON: <a href="${GALLERY_MANIFEST}">visualci.json</a>.</p>`
+  const intro = `<p class="gx-lede">Every screen of VisualCI's web app, light and dark, on a desktop and on a phone. VisualCI's own tests take them, and they come from its <a href="/docs/gallery/">public gallery</a>, so each one changes when it is approved. As JSON: <a href="${GALLERY_MANIFEST}">visualci.json</a>.</p>`
   if (!manifest?.groups?.length) {
-    return `${intro}<div id="screenshot-gallery" class="shots" data-manifest="${GALLERY_MANIFEST}"><p class="muted shots-empty">The screenshots couldn't be loaded when this page was built.</p></div>`
+    return `${intro}<div id="screenshot-gallery" class="gx"><p class="muted">The screenshots couldn't be loaded when this page was built.</p></div>`
   }
-  const groups = manifest.groups.map((g, gi) => {
-    const id = `shots-${g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
-    const cards = screens(g.items).map(({ screen, variants }) => {
-      const first = variants.find((v) => !v.variant.includes('dark')) ?? variants[0]
-      const dark = variants.find((v) => v.variant.includes('dark') && parseInt(v.variant, 10) === parseInt(first.variant, 10))
-      const data = escapeHtml(JSON.stringify(variants.map((v) => ({ url: v.url, label: variantLabel(v.variant), width: v.width, height: v.height }))))
-      const alt = escapeHtml(`${g.title || g.name}: ${screen}`)
-      return `<li class="shots-card"><a href="${escapeHtml(first.url)}" data-variants="${data}" aria-label="${alt}, ${variants.length} ${variants.length === 1 ? 'version' : 'versions'}"><picture>${dark ? `<source media="(prefers-color-scheme: dark)" srcset="${escapeHtml(dark.url)}">` : ''}<img src="${escapeHtml(first.url)}" width="${first.width}" height="${first.height}" alt="${alt}" loading="${gi === 0 ? 'eager' : 'lazy'}" decoding="async"></picture><span class="shots-caption"><span class="mono">${escapeHtml(screen)}</span><span class="muted">${variants.map((v) => escapeHtml(variantLabel(v.variant))).join(' · ')}</span></span></a></li>`
+  const sections = gallerySections(manifest).map((section) => {
+    const cards = section.screens.map(({ screen, versions }) => {
+      const shown = pickVersion(versions, 'desktop', 'light')
+      const title = screenTitle(screen)
+      const data = escapeHtml(JSON.stringify(versions))
+      return `<a class="gx-card" href="${escapeHtml(shown.url)}" data-title="${escapeHtml(title)}" data-versions="${data}"><span class="gx-thumb" data-device="${shown.device}"><img src="${escapeHtml(shown.url)}" width="${shown.width}" height="${shown.height}" alt="${escapeHtml(title)}" loading="lazy" decoding="async"></span><span class="gx-name">${escapeHtml(title)}</span></a>`
     })
-    return `<section class="shots-group" id="${id}" data-name="${escapeHtml(g.name)}"><h2>${escapeHtml(g.title || g.name)}</h2><ul class="shots-grid">${cards.join('')}</ul></section>`
+    return `<section class="gx-section" data-section="${section.key}"><div class="gx-section-head"><h2>${escapeHtml(section.title)}</h2><span class="gx-count">${section.screens.length} screens</span></div><div class="gx-grid" data-device="desktop">${cards.join('')}</div></section>`
   })
-  return `${intro}<div id="screenshot-gallery" class="shots" data-manifest="${GALLERY_MANIFEST}">${groups.join('')}</div>`
+  return `${intro}<div id="screenshot-gallery" class="gx">${sections.join('')}</div>`
 }
 
 function galleryMarkdown(manifest) {
-  const head = `VisualCI's own screenshots of its web app and this site, as approved on main, from its public gallery (${SITE}/docs/gallery.md). The manifest: ${GALLERY_MANIFEST}`
+  const head = `VisualCI's own screenshots of its web app, light and dark, on a desktop and on a phone, as approved on main, from its public gallery (${SITE}/docs/gallery.md). Each has a 2x copy for high-density screens (the same URL ending in -2x.png). The manifest: ${GALLERY_MANIFEST}`
   if (!manifest?.groups?.length) return `${head}\n\nThe screenshots couldn't be loaded when this page was built.`
-  const groups = manifest.groups.map(
-    (g) =>
-      `## ${g.title || g.name}\n\n` +
-      screens(g.items)
-        .map(({ screen, variants }) => `- ${screen}: ${variants.map((v) => `[${variantLabel(v.variant)}](${v.url})`).join(', ')}`)
+  const sections = gallerySections(manifest).map(
+    (s) =>
+      `## ${s.title}\n\n` +
+      s.screens
+        .map(({ screen, versions }) => `- ${screenTitle(screen)}: ${versions.map((v) => `[${v.device}, ${v.theme}](${v.url})`).join(', ')}`)
         .join('\n'),
   )
-  return [head, ...groups].join('\n\n')
+  return [head, ...sections].join('\n\n')
 }
 
 const manifest = await galleryManifest()
 await writeStandalone({
   slug: 'screenshots',
   title: 'Screenshots',
-  description: "VisualCI's web app and site, from its own public gallery: the screenshots its tests take, as approved on main.",
+  description: "Every screen of VisualCI's web app, light and dark, on a desktop and on a phone, from its own public gallery.",
   html: galleryHtml(manifest),
   copy: galleryMarkdown(manifest),
 })

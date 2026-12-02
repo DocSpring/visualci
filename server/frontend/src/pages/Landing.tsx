@@ -290,6 +290,7 @@ export function Landing() {
                   name="screenshots/app/snapshot/pdf/1440-light"
                   width={1440}
                   height={2459}
+                  sizes="(max-width: 1200px) calc(100vw - 32px), 1112px"
                   alt="VisualCI's review of a changed receipt: page 2's total line boxed in both versions, its text diff, and an inserted page 3"
                 />
                 <GalleryImage
@@ -297,6 +298,7 @@ export function Landing() {
                   name="screenshots/app/snapshot/pdf/1440-dark"
                   width={1440}
                   height={2459}
+                  sizes="(max-width: 1200px) calc(100vw - 32px), 1112px"
                   alt="The same review in dark mode"
                 />
               </div>

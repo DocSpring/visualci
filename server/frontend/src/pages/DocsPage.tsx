@@ -85,7 +85,14 @@ export function DocsPage({ page }: { page: DocsPageData }) {
           </div>
         </div>
       </header>
-      <div className={standalone ? 'lp-wrap docs-layout docs-layout-single' : 'lp-wrap docs-layout'}>
+      <div
+        className={
+          standalone
+            ? // The screenshots gallery uses the page's width; other pages outside the docs keep a reading column.
+              `lp-wrap docs-layout docs-layout-single${page.slug === 'screenshots' ? ' docs-layout-wide' : ''}`
+            : 'lp-wrap docs-layout'
+        }
+      >
         {!standalone && (
         <aside className="docs-side">
           <details className="docs-menu">

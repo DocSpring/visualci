@@ -89,7 +89,8 @@ function PublicList({ gallery }: { gallery: PublicGallery }) {
   if (!gallery.manifest_url)
     return (
       <p className="hint">
-        Nothing is public. Add <span className="mono">gallery</span> groups to visualci.yml to publish screenshots.{' '}
+        The gallery is on, with nothing in it yet. Add <span className="mono">gallery</span> groups to visualci.yml to
+        publish screenshots.{' '}
         <a href="/docs/gallery/">How</a>
       </p>
     )

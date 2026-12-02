@@ -91,14 +91,14 @@ async function main() {
     ],
   })
   const contexts = new Map()
-  async function context(variant, signedIn) {
-    const key = `${variant}/${signedIn}`
+  async function context(variant, signedIn, scale = 1) {
+    const key = `${variant}/${signedIn}/${scale}`
     if (contexts.has(key)) return contexts.get(key)
     const [width, theme] = variant.split('-')
     const ctx = await browser.newContext({
       baseURL: opts.baseUrl,
       viewport: { width: Number(width), height: 900 },
-      deviceScaleFactor: 1,
+      deviceScaleFactor: scale,
       colorScheme: theme,
       reducedMotion: 'reduce',
       locale: 'en-US',
@@ -141,8 +141,11 @@ async function main() {
   let count = 0
   for (const [name, target, signedIn, variants] of pages()) {
     if (opts.only && !name.includes(opts.only)) continue
-    for (const variant of variants) {
-      const ctx = await context(variant, signedIn)
+    // Each screenshot at 1x (the baseline VisualCI compares). The app's, which the public gallery publishes, again at 2x
+    // (`<variant>-2x`) for high-density screens: visualci.com's own pages use it in their srcset.
+    const scales = name.startsWith('app/') ? [1, 2] : [1]
+    for (const [variant, scale] of variants.flatMap((v) => scales.map((x) => [v, x]))) {
+      const ctx = await context(variant, signedIn, scale)
       const page = await ctx.newPage()
       const api = async (path) => {
         const res = await ctx.request.get(path)
@@ -154,7 +157,7 @@ async function main() {
       if (!response || response.status() >= 400) throw new Error(`${name}: ${path} gave HTTP ${response?.status()}`)
       await settle(page)
       await unstick(page)
-      const file = join(opts.out, `${name}/${variant}.png`)
+      const file = join(opts.out, `${name}/${variant}${scale === 2 ? '-2x' : ''}.png`)
       await mkdir(dirname(file), { recursive: true })
       await page.screenshot({ path: file, fullPage: true, animations: 'disabled', caret: 'hide' })
       await page.close()
