@@ -162,10 +162,62 @@ pub async fn callback(
 }
 
 /// `GET /auth/session`: whether this browser is signed in, for visualci.com's static pages ("Open app" instead of
-/// "Sign in"). Only what that button needs: no email, no IDs.
-pub async fn session(auth: Auth<User>) -> laravel::Result<Json<serde_json::Value>> {
-    let user = auth.user().await?;
-    Ok(Json(serde_json::json!({ "signed_in": user.is_some(), "name": user.map(|u| u.name) })))
+/// "Sign in"): the name and avatar for the button, and the organization when there's just one, so the button goes
+/// straight to it. The site reads it with credentials, so it answers CORS for the site's own origin alone
+/// (`VISUALCI_SITE_URL`, exactly), never a reflected one, and is never cached.
+pub async fn session(
+    auth: Auth<User>,
+    hosts: laravel::config::Section<crate::http::hosts::HostUrls>,
+    headers: axum::http::HeaderMap,
+) -> laravel::Result<laravel::http::Response> {
+    let body = match auth.user().await? {
+        Some(user) => {
+            let user_id = user.id;
+            let orgs = db::query!(
+                "SELECT o.slug FROM organizations o JOIN memberships m ON m.organization_id = o.id \
+                 WHERE m.user_id = {user_id} ORDER BY o.slug LIMIT 2"
+            )
+            .select_as::<String>()
+            .await
+            .unwrap_or_default();
+            let org = (orgs.len() == 1).then(|| orgs[0].clone());
+            serde_json::json!({ "signed_in": true, "name": user.name, "avatar_url": user.avatar_url, "org": org })
+        }
+        None => serde_json::json!({ "signed_in": false }),
+    };
+    let mut response = laravel::http::Response::new(Json(body))
+        .with_header("cache-control", "no-store")
+        .with_header("vary", "Origin, Cookie");
+    let site = hosts.site.as_deref().map(|s| s.trim_end_matches('/').to_string());
+    if let (Some(origin), Some(site)) = (headers.get(axum::http::header::ORIGIN).and_then(|o| o.to_str().ok()), site)
+        && origin == site
+    {
+        response = response
+            .with_header("access-control-allow-origin", origin.to_string())
+            .with_header("access-control-allow-credentials", "true");
+    }
+    Ok(response)
+}
+
+/// The forges a person can sign in with here: those whose OAuth application is configured.
+#[derive(Clone, laravel::config::Section)]
+pub struct ForgeApps {
+    #[env("GITHUB_CLIENT_ID")]
+    pub github: Option<String>,
+    #[env("GITLAB_CLIENT_ID")]
+    pub gitlab: Option<String>,
+}
+
+/// `GET /auth/providers`: the sign-in buttons the web app shows.
+pub async fn providers(apps: laravel::config::Section<ForgeApps>) -> Json<serde_json::Value> {
+    let mut forges = Vec::new();
+    if apps.github.as_deref().is_some_and(|s| !s.is_empty()) {
+        forges.push("github");
+    }
+    if apps.gitlab.as_deref().is_some_and(|s| !s.is_empty()) {
+        forges.push("gitlab");
+    }
+    Json(serde_json::json!({ "forges": forges, "dev_login": false }))
 }
 
 /// `POST /auth/logout`.

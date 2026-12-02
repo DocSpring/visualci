@@ -132,7 +132,8 @@ impl Principal {
     }
 
     /// Their role in the project's organization, or `None` when they have none. A project token is a member of its
-    /// own project and nothing else.
+    /// own project and nothing else, as on today's server: CI uploads and finalizes, and an agent holding the token
+    /// may review (`review` needs a member).
     ///
     /// # Errors
     /// On a database error.
@@ -183,12 +184,28 @@ impl Principal {
     /// On a database error.
     pub async fn from_token(token: &str) -> laravel::Result<Option<Self>> {
         let hash = token_hash(token);
+        // When a token was last used, for the tokens pages: written at most once a minute per token, so a busy CI job
+        // doesn't write on every request
         if token.starts_with("vci_") {
             let Some(t) = ProjectToken::first_where(ProjectToken::token_hash.eq(&hash)).await? else { return Ok(None) };
+            let id = t.id;
+            db::query!(
+                "UPDATE project_tokens SET last_used_at = now() WHERE id = {id} \
+                 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')"
+            )
+            .update()
+            .await?;
             return Ok(Some(Self::Project { project_id: t.project_id, token_id: t.id, token_name: t.name }));
         }
         if token.starts_with("vcu_") {
             let Some(t) = UserToken::first_where(UserToken::token_hash.eq(&hash)).await? else { return Ok(None) };
+            let id = t.id;
+            db::query!(
+                "UPDATE user_tokens SET last_used_at = now() WHERE id = {id} \
+                 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')"
+            )
+            .update()
+            .await?;
             let Some(user) = User::find(t.user_id).await? else { return Ok(None) };
             return Ok(Some(Self::User { user: Box::new(user), via: Via::Token { token_id: t.id, name: t.name } }));
         }
@@ -245,5 +262,6 @@ pub fn routes(route: &mut laravel::prelude::Router) {
     route.post("/auth/{forge}/link", sign_in::link);
     route.get("/auth/{forge}/callback", sign_in::callback);
     route.get("/auth/session", sign_in::session);
+    route.get("/auth/providers", sign_in::providers);
     route.post("/auth/logout", sign_in::logout);
 }

@@ -220,3 +220,25 @@ async fn an_mcp_client_finds_the_oauth_server_and_its_consent_page_asks_for_sign
     page.assert_redirect_to("/login");
     app.get("/login").with_cookies_from(&page).await.assert_ok().assert_see("Sign in with GitHub");
 }
+
+fn with_site() -> Application {
+    app::testing::configure().with_env("VISUALCI_SITE_URL", "https://visualci.test").create()
+}
+
+#[laravel::test(app = with_site)]
+async fn the_session_answers_cors_for_the_site_alone(app: Application) {
+    let site = app.get("/auth/session").header("origin", "https://visualci.test").await;
+    site.assert_ok().assert_header("access-control-allow-origin", "https://visualci.test");
+    site.assert_header("access-control-allow-credentials", "true");
+    let outside = app.get("/auth/session").header("origin", "https://evil.example").await;
+    outside.assert_ok().assert_header_missing("access-control-allow-origin");
+}
+
+fn with_github() -> Application {
+    app::testing::configure().with_envs([("GITHUB_CLIENT_ID", "id"), ("GITHUB_CLIENT_SECRET", "secret")]).create()
+}
+
+#[laravel::test(app = with_github)]
+async fn providers_are_the_configured_forges(app: Application) {
+    app.get("/auth/providers").await.assert_ok().assert_json(json!({ "forges": ["github"], "dev_login": false }));
+}
