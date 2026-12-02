@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "visualci": {
+      "url": "https://mcp.visualci.com/mcp"
+    }
+  }
+}

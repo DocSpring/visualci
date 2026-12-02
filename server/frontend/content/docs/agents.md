@@ -19,7 +19,7 @@ claude mcp add --transport http visualci https://mcp.visualci.com/mcp
 
 Then run `/mcp` in Claude Code and choose VisualCI to sign in.
 
-Claude, ChatGPT, Cursor, VS Code and other clients: add a custom MCP server (or connector) with the same URL.
+Claude, ChatGPT, Cursor, VS Code and other clients: add a custom MCP server (or connector) with the same URL. In Claude Code, Gemini CLI and Cursor, [the plugin](/docs/skills/#the-plugin) adds the server with VisualCI's skills.
 
 A connected client can do everything you can, in every organization you belong to. Disconnect it from your [account page](https://app.visualci.com/account).
 

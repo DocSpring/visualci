@@ -7,7 +7,9 @@ VisualCI's [agent skills](https://agentskills.io/) tell a coding agent how to se
 
 ## The plugin
 
-The plugin adds the skills and the [MCP server](/docs/agents/) in one step. In Claude Code:
+The plugin adds the skills and the [MCP server](/docs/agents/) in one step. It's the same plugin for Claude Code, Gemini CLI and Cursor.
+
+### Claude Code
 
 ```sh
 claude plugin marketplace add DocSpring/visualci
@@ -16,9 +18,21 @@ claude plugin install visualci@visualci
 
 Then select `visualci` in `/mcp` to sign in.
 
+### Gemini CLI
+
+```sh
+gemini extensions install https://github.com/DocSpring/visualci
+```
+
+Then run `/mcp auth visualci` in Gemini CLI to sign in. `gemini extensions update visualci` gets new versions.
+
+### Cursor
+
+A team admin imports `https://github.com/DocSpring/visualci` as a team marketplace (Dashboard, **Settings**, **Plugins**, **Team Marketplaces**, **Import**). Then anyone on the team installs VisualCI from the marketplace panel and signs in to the `visualci` MCP server in Cursor's settings.
+
 ## Only the skills
 
-The [skills CLI](https://github.com/vercel-labs/skills) installs them into Cursor, Windsurf, OpenCode and other agents:
+The [skills CLI](https://github.com/vercel-labs/skills) installs them into Cursor, Windsurf, OpenCode and other agents without the plugin:
 
 ```sh
 npx skills add https://visualci.com
