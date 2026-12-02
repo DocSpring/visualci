@@ -25,6 +25,14 @@ const CLOUDFLARE_SCRIPT: &str = "https://static.cloudflareinsights.com";
 const CLOUDFLARE_REPORT: &str = "https://cloudflareinsights.com";
 
 static POLICY: OnceLock<HeaderValue> = OnceLock::new();
+/// The page the policy was built from, served as it was read (`app_shell`), so the hashes always match it.
+static INDEX: OnceLock<String> = OnceLock::new();
+
+/// The app's `index.html` as it was at boot, when there was one.
+#[must_use]
+pub fn index_html() -> Option<&'static str> {
+    INDEX.get().map(String::as_str)
+}
 
 /// `'sha256-…'` for each inline `<script>` (one without `src`) in `html`.
 #[must_use]
@@ -102,7 +110,11 @@ pub fn policy_for(page: &std::path::Path, storage: Option<&str>) -> Result<Strin
 /// In production, when the page is missing or has no inline scripts to allow; elsewhere that's only logged.
 pub fn check(config: &laravel::config::Config, production: bool) -> laravel::Result<()> {
     let storage = config.section::<Frontend>().storage_endpoint.as_deref().and_then(origin);
-    let value = match policy_for(&config.app.public_path("index.html"), storage.as_deref()) {
+    let page = config.app.public_path("index.html");
+    if let Ok(html) = std::fs::read_to_string(&page) {
+        let _ = INDEX.set(html);
+    }
+    let value = match policy_for(&page, storage.as_deref()) {
         Ok(p) => p,
         Err(message) if production => return Err(laravel::Error::msg(message)),
         Err(message) => {
@@ -118,6 +130,7 @@ pub fn check(config: &laravel::config::Config, production: bool) -> laravel::Res
 #[middleware]
 pub async fn security_headers(request: Request, next: Next) -> Response {
     let gallery = request.path().starts_with("/g/");
+    let assets = request.path().starts_with("/assets/");
     let mut response = next.run(request).await;
     let h = response.headers_mut();
     h.remove("x-powered-by");
@@ -129,6 +142,17 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
     h.entry(header::REFERRER_POLICY).or_insert(HeaderValue::from_static("strict-origin-when-cross-origin"));
     // Laravel's own default is SAMEORIGIN; VisualCI's pages are never framed (the policy's `frame-ancestors 'none'`)
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    // A page is always checked again (a stale one after a deploy would load assets that are gone); the built assets,
+    // named by their content's hash, never change
+    let html = h.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/html"));
+    if html {
+        h.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-cache"));
+    } else if assets && response.status().is_success() {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
+    }
+    let h = response.headers_mut();
     let policy = POLICY.get().cloned().unwrap_or(HeaderValue::from_static("default-src 'self'"));
     h.entry(header::CONTENT_SECURITY_POLICY).or_insert(policy);
     response
