@@ -111,6 +111,9 @@ async fn every_response_has_the_security_headers() {
             let csp = r.header("content-security-policy").to_str().unwrap().to_string();
             assert!(csp.contains("script-src 'self'") && csp.contains("frame-ancestors 'none'"), "{host}{path}: {csp}");
             assert!(r.maybe_header("x-powered-by").is_none(), "{host}{path}");
+            // Images from the bucket the browser is sent to: here the endpoint itself (no public endpoint is set).
+            let bucket = std::env::var("S3_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:59000".into());
+            assert!(csp.contains(&format!("https: {bucket};")), "{host}{path}: {csp}");
         }
     })
     .await;

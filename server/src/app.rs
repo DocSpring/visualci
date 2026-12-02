@@ -76,7 +76,10 @@ impl Hooks for App {
             .route_layer(axum::middleware::from_fn_with_state(ctx.clone(), crate::mcp::auth));
         let settings = Settings::from_context(ctx)?;
         let hosts = settings.hosts.as_ref().and_then(crate::hosts::Hosts::new);
-        crate::security_headers::init(settings.storage.public_endpoint.as_deref());
+        // Browsers fetch blobs from the public endpoint, else the endpoint itself (`BlobStore`).
+        crate::security_headers::init(Some(
+            settings.storage.public_endpoint.as_deref().unwrap_or(&settings.storage.endpoint),
+        ));
         Ok(router
             .merge(admin)
             .merge(mcp)
