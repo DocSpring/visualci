@@ -286,9 +286,19 @@ async fn completion_checked(app: Application) -> laravel::Result<()> {
     r.assert_ok();
     assert_eq!(r.json()["state"], "failed");
 
-    // Drawn for real (the same PNG, uploaded to the proof key): done.
+    // Drawn for real (the same PNG, uploaded to the proof key): done. The proof URL takes exactly the declared size.
     let (render_id, claim_token) = fresh().await;
     let urls = uploads(&app, render_id, &claim_token, &[&theirs]).await;
+    let mut larger = theirs.clone();
+    larger.extend_from_slice(&[0; 1024]);
+    let refused_upload = reqwest::Client::new()
+        .put(urls[&their_sha].as_str().unwrap())
+        .header("content-type", "image/png")
+        .body(larger)
+        .send()
+        .await
+        .unwrap();
+    assert!(!refused_upload.status().is_success(), "a larger body is refused: {}", refused_upload.status());
     put(urls[&their_sha].as_str().unwrap(), theirs.clone(), "image/png").await;
     let r = complete(&app, render_id, &claim_token, json!([page(&theirs, "")])).await;
     assert_eq!(r.json()["state"], "done", "{}", r.text());
