@@ -409,7 +409,7 @@ export function Landing() {
               </div>
               <div>
                 <dt>What’s public</dt>
-                <dd>The groups you name in visualci.yml, only from CI, only once approved on the default branch</dd>
+                <dd>The groups you name in <code>visualci.yml</code>, only from CI, only once approved on the default branch</dd>
               </div>
             </dl>
           </div>
