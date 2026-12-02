@@ -23,5 +23,8 @@ reqwest = { workspace = true, features = ["blocking"] }
 
 # macOS keeps `visualci login`'s token in the Keychain; elsewhere a 0600 file (the static Linux builds can't link D-Bus
 # for the Secret Service).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", default-features = false, features = ["apple-native"] }
