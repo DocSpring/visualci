@@ -239,7 +239,9 @@ async fn default_method(key: &str, customer: &str) -> laravel::Result<Option<Str
 
 /// A payment method, checked to be this customer's before anything is done with it.
 async fn own_method(key: &str, customer: &str, id: &str) -> laravel::Result<Value> {
-    if !id.starts_with("pm_") && !id.starts_with("card_") && !id.starts_with("src_") {
+    let prefixed = id.starts_with("pm_") || id.starts_with("card_") || id.starts_with("src_");
+    // It goes into a Stripe API path: letters, digits and underscores only.
+    if !prefixed || id.len() > 255 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
         return Err(laravel::abort(404));
     }
     let pm = stripe::get(key, &format!("payment_methods/{id}"), &[]).await.map_err(|_| laravel::abort(404))?;

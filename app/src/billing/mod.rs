@@ -65,6 +65,29 @@ pub struct Stripe {
     pub webhook_secret: Option<String>,
 }
 
+impl Stripe {
+    /// Whether the secret key is a live one (`sk_live_`, `rk_live_`); `None` without a key.
+    #[must_use]
+    pub fn live(&self) -> Option<bool> {
+        let key = self.secret_key.as_deref().map(str::trim).filter(|k| !k.is_empty())?;
+        Some(key.starts_with("sk_live_") || key.starts_with("rk_live_"))
+    }
+}
+
+/// At boot: production never runs on a test key (`sk_test_`, `rk_test_`), which would take no real payments while
+/// granting real plans and credits.
+///
+/// # Errors
+/// In production, when the Stripe key isn't a live one.
+pub fn check(stripe: &Stripe, production: bool) -> laravel::Result<()> {
+    if production && stripe.live() == Some(false) {
+        return Err(laravel::Error::msg(
+            "STRIPE_SECRET_KEY is a test key; production needs a live one (sk_live_ or rk_live_)",
+        ));
+    }
+    Ok(())
+}
+
 /// Add purchased credits once per `reference` (a Checkout session or an invoice): `true` when added, `false` when
 /// that reference was already credited. Two callers that both get here (an automatic reload and its `invoice.paid`
 /// webhook) are kept apart by the `credit_transactions_purchase_once` index.
