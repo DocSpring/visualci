@@ -236,14 +236,17 @@ pub async fn resolve(
     };
     let after = anchor.as_ref().map_or(0, |a| a.id);
 
-    // Approvals newer than the anchor: CI ones on the ancestry, and any on this branch. For local environments also
+    // Approvals newer than the anchor: CI ones on the ancestry, and any on this branch. A merged pull request's
+    // approvals (`record_merge`) count only through their merge commit's place in this build's history: on the base
+    // branch they'd otherwise reach builds of commits from before the merge, which then show the merge's new snapshots
+    // as removed (sc-8806: main's #122, built late, showed PR 25's slider screenshots removed). For local environments also
     // older ones, since the anchor (a CI build) doesn't carry their screenshots. Local approvals apply only to their
     // own branch; on the default branch only CI approvals count for other branches.
     let rows = Entity::find()
         .from_raw_sql(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "SELECT * FROM baselines WHERE project_id = $1 AND build_name = $2 AND build_id <> $3 AND ( \
-               (build_id > $4 AND ((mode = 'ci' AND commit_sha = ANY($5)) OR branch = $6)) \
+               (build_id > $4 AND approval <> 'merged' AND ((mode = 'ci' AND commit_sha = ANY($5)) OR branch = $6)) \
                OR (approval = 'merged' AND commit_sha = ANY($5)) \
                OR (environment NOT IN ('', 'ci') AND (branch = $6 OR (branch = $7 AND mode = 'ci'))) \
              ) ORDER BY id",
