@@ -145,6 +145,30 @@ async fn a_repository_belongs_to_one_organization(_app: Application) -> laravel:
     Ok(())
 }
 
+/// A repository deleted and made again under the same name has a new ID: it isn't the old one, so the old one's links
+/// in another organization stay where they are, untold.
+#[laravel::test(app = forges)]
+async fn a_new_repository_under_an_old_name_is_another_repository(_app: Application) -> laravel::Result<()> {
+    let (ada, web) = ada_and_web().await?;
+    let other = fixtures::organization("other").await?;
+    let theirs = fixtures::project(&other, "site").await?;
+    let theirs_id = theirs.id;
+    db::query!(
+        "UPDATE projects SET forge = 'github', repository_url = 'https://github.com/acme/web', repository_id = '41', \
+           forge_installation = '7' WHERE id = {theirs_id}"
+    )
+    .update()
+    .await?;
+    let _github = github("admin");
+    let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
+    assert_eq!(linked.repository_id.as_deref(), Some("42"));
+    let theirs = Project::find(theirs_id).await?.unwrap();
+    assert_eq!(theirs.repository_url.as_deref(), Some("https://github.com/acme/web"), "the old link stays");
+    let told: Option<i64> = db::query!("SELECT count(*) FROM emails WHERE kind = 'repository_moved'").scalar().await?;
+    assert_eq!(told, Some(0));
+    Ok(())
+}
+
 #[laravel::test(app = forges)]
 async fn a_maintainer_links_a_gitlab_project_through_the_bot(_app: Application) -> laravel::Result<()> {
     let (ada, web) = ada_and_web().await?;
