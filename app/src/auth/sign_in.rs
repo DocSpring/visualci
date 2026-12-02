@@ -53,7 +53,14 @@ fn provider(forge: &str) -> laravel::Result<Provider> {
 
 /// A path on this site to return to, never another site's URL.
 fn safe_return(to: &str) -> Option<String> {
-    (to.starts_with('/') && !to.starts_with("//") && !to.contains('\\')).then(|| to.to_string())
+    // Control characters are refused: browsers strip a tab or newline from a Location, so `/\t/evil.com` would
+    // become `//evil.com`, another site.
+    (to.starts_with('/')
+        && !to.starts_with("//")
+        && !to.contains('\\')
+        && to.len() <= 4000
+        && !to.chars().any(char::is_control))
+    .then(|| to.to_string())
 }
 
 /// `GET /auth/{forge}`: off to the forge.

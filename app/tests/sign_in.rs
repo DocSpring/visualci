@@ -81,8 +81,13 @@ async fn an_existing_account_is_found_by_a_verified_email(app: Application) -> l
 async fn an_unsafe_return_address_is_ignored(app: Application) -> laravel::Result<()> {
     let _github = github();
     let _social = social::fake().with(Provider::GITHUB, ada());
-    let start = app.get("/auth/github?return_to=//evil.example/x").await;
-    app.get("/auth/github/callback").with_cookies_from(&start).await.assert_redirect_to("/");
+    let long = format!("/{}", "a".repeat(4000));
+    for to in
+        ["//evil.example/x", "/%09/evil.example", "/%0a/evil.example", "/%0d/evil.example", "/%5C/evil.example", &long]
+    {
+        let start = app.get(format!("/auth/github?return_to={to}")).await;
+        app.get("/auth/github/callback").with_cookies_from(&start).await.assert_redirect_to("/");
+    }
     Ok(())
 }
 
