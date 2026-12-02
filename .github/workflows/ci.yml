@@ -51,6 +51,11 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v4
+      # S3 storage for the blob tests: RustFS, as the visual job uses.
+      - run: |
+          docker run -d --name s3 -p 59000:9000 \
+            -e RUSTFS_ACCESS_KEY=visualci -e RUSTFS_SECRET_KEY=visualci-dev-secret rustfs/rustfs:1.0.6
+          for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:59000/ && break; sleep 1; done
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app

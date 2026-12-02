@@ -34,6 +34,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   reached VisualCI instead). Production listens on 5150 inside its cluster, which is separate.
 - Any UI design (the landing page, the review UI, emails): load the `hallmark` skill and the frontend design skills
   before writing markup or CSS.
+- A test never skips quietly. When a service it needs (the blob store, Postgres, a forge stub) is missing, it fails
+  with a message naming the service: a test that returns early passes in CI. (3 Dec 2026: the server tests that need
+  blobs returned early in CI's `test` job, which runs no S3, and passed without checking anything.)
 - Every background process (workers, renderers, scheduled jobs) ships with a health check or heartbeat that checks
   the work is done, not just that the process is up, in the same change.
 - Production reads its secrets from 1Password through the cluster's ExternalSecrets (talira-ai/infra,

@@ -1,12 +1,14 @@
 //! VisualCI's server on Laravel Rust. Who owns which module, and the seams between them, are in sc-8900.
 
 pub mod auth;
+pub mod config;
 pub mod forge;
 pub mod http;
 pub mod listeners;
 pub mod models;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
+pub mod storage;
 pub mod testing;
 
 use laravel::Application;
