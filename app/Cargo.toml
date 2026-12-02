@@ -47,7 +47,7 @@ tower = { version = "0.5", features = ["util"] }
 url = "2"
 regex = "1"
 # VisualCI's own crates, shared with the CLI.
-visualci-core = { path = "../crates/visualci-core" }
+visualci-core = { path = "../crates/visualci-core", features = ["bundle"] }
 snapshot-diff = { path = "../crates/snapshot-diff" }
 
 [dev-dependencies]

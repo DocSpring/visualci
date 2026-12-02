@@ -20,6 +20,7 @@ pub mod matching;
 pub mod pages;
 pub mod processing;
 pub mod projects;
+pub mod downloads;
 pub mod renders;
 pub mod reviews;
 pub mod snapshots;

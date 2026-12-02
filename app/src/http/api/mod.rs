@@ -3,6 +3,7 @@
 //! is a 422 `{"error": "invalid body: …"}`.
 
 pub mod builds;
+pub mod downloads;
 pub mod support;
 
 use axum::extract::FromRequestParts;
@@ -21,6 +22,7 @@ pub fn routes(route: &mut Router) {
     route.get("/v1/whoami", crate::auth::whoami);
     builds::routes(route);
     route.post("/v1/support/feedback", support::feedback);
+    downloads::routes(route);
     route.fallback(async || laravel::abort(404));
 }
 
