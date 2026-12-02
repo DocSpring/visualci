@@ -607,3 +607,28 @@ async fn review_order_puts_the_largest_change_first_then_added_and_removed() {
     })
     .await;
 }
+
+#[tokio::test]
+#[serial]
+async fn a_version_approved_on_another_branch_is_pointed_out() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        w.build("A", "main", &[], "ci", &[("x", File::Image(RED)), ("y", File::Image(RED))]).await;
+        let b = w.build("B", "feat-1", &["A"], "ci", &[("x", File::Image(GREEN)), ("y", File::Image(RED))]).await;
+        let b = w.review(b, "approve", &["x"]).await;
+        let c = w.build("C", "feat-2", &["A"], "ci", &[("x", File::Image(GREEN)), ("y", File::Image(BLUE))]).await;
+        let found = visualci_server::models::baselines::approved_elsewhere(w.db, c.id).await.unwrap();
+        let list = snapshots::Model::for_build(w.db, c.id).await.unwrap();
+        let by_name = |name: &str| found.get(&list.iter().find(|s| s.name == name).unwrap().id).cloned();
+        // x's new version is exactly what feat-1 approved, so it passes, and says where that approval was; y changed
+        // to a version nobody approved.
+        assert_eq!(w.states(&c).await, st(&[("x", "unchanged"), ("y", "changed")]));
+        let x = by_name("x").expect("x matched feat-1's approval");
+        assert_eq!((x.branch.as_str(), x.build), ("feat-1", b.number));
+        assert!(by_name("y").is_none());
+        // On feat-1 itself, its own approval isn't "elsewhere".
+        let own = visualci_server::models::baselines::approved_elsewhere(w.db, b.id).await.unwrap();
+        assert!(own.is_empty(), "{own:?}");
+    })
+    .await;
+}

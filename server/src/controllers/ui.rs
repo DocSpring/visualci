@@ -746,6 +746,8 @@ struct SnapshotRow {
     changed_pages: usize,
     /// How big the change is (`snapshots::ChangeSize`): the build lists the biggest first.
     change: Option<snapshots::ChangeSize>,
+    /// The same new version was already approved on another branch (a hint; it approves nothing here).
+    approved_elsewhere: Option<crate::models::baselines::ApprovedElsewhere>,
     /// A thumbnail: the first changed page (else the first page).
     thumbnail_url: Option<String>,
 }
@@ -769,6 +771,7 @@ async fn show_build(
     let mut list = snapshots::Model::for_build(&ctx.db, build.id).await?;
     let sizes = snapshots::change_sizes(&ctx.db, build.id).await?;
     snapshots::sort_for_review(&mut list, &sizes, snapshots::ReviewOrder::Change);
+    let mut elsewhere = crate::models::baselines::approved_elsewhere(&ctx.db, build.id).await?;
     let ids: Vec<i64> = list.iter().filter_map(|s| s.baseline_id).collect();
     let notes = crate::models::baselines::local_notes(&ctx.db, &ids).await?;
     for s in list {
@@ -816,6 +819,7 @@ async fn show_build(
             pages: pages.len(),
             changed_pages: changed.len(),
             change: sizes.get(&s.id).copied(),
+            approved_elsewhere: elsewhere.remove(&s.id),
             thumbnail_url: thumb,
         });
     }

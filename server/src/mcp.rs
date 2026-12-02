@@ -1431,7 +1431,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied).",
+        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved on another branch (a hint: it approves nothing). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied).",
         annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_build(
@@ -1454,6 +1454,11 @@ impl VisualCi {
             .collect();
         let sizes = snapshots::change_sizes(&self.ctx.db, build.id).await.map_err(internal)?;
         snapshots::sort_for_review(&mut listed, &sizes, args.order);
+        let elsewhere = crate::models::baselines::approved_elsewhere(&self.ctx.db, build.id).await.map_err(internal)?;
+        let project_url = format!("{}/{org}/{}", self.settings()?.app_url(), project.slug);
+        let snapshot_url = |e: &crate::models::baselines::ApprovedElsewhere| {
+            format!("{project_url}/builds/{}/snapshots/{}", e.build, e.snapshot_id)
+        };
         // Long lists: a page of them (details only for those), with every listed snapshot grouped by state and the
         // start of its name ("added: screenshots/landing/ ×110").
         let total = listed.len();
@@ -1484,6 +1489,12 @@ impl VisualCi {
                 // How big the change is: the largest share of a page (or of the lines) that changed, and how many
                 // pixels (or lines). The list puts the biggest first.
                 "change": sizes.get(&s.id),
+                // The same new version was already approved on another branch: a hint, it approves nothing here.
+                "approved_elsewhere": elsewhere.get(&s.id).map(|e| {
+                    let mut v = json!(e);
+                    v["url"] = json!(snapshot_url(e));
+                    v
+                }),
                 "pages": pages.map(Vec::len),
                 "changed_pages": pages.map(|p| p.iter().filter(|p| p.state == "changed").count()),
                 "moved_lines": detail.as_ref().map_or(0, |d| d.moved.len()),

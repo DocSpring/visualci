@@ -18,7 +18,7 @@ import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
 import { Button, Help, Kbd, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
 import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
-import { compareForReview, reviewable, useReviewOrder, type ReviewOrder } from './BuildPage'
+import { approvedElsewhereLabel, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from './BuildPage'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number/snapshots/$id')
@@ -351,6 +351,21 @@ export function SnapshotPage() {
       </div>
 
       {help && <ShortcutHelp onClose={() => setHelp(false)} canReview={canReview} isText={isText} />}
+
+      {current?.approved_elsewhere && (
+        <p className="notice review-notice">
+          <CheckIcon size={15} weight="bold" aria-hidden />
+          <span>
+            {approvedElsewhereLabel(current.approved_elsewhere)}: this exact version.{' '}
+            <Link
+              to="/$org/$project/builds/$number/snapshots/$id"
+              params={{ org, project, number: current.approved_elsewhere.build, id: current.approved_elsewhere.snapshot_id }}
+            >
+              See it in build #{current.approved_elsewhere.build}
+            </Link>
+          </span>
+        </p>
+      )}
 
       {(review.isError || pageAction.isError) && (
         <p className="notice review-notice" data-tone="removed">

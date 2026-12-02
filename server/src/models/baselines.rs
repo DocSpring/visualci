@@ -513,3 +513,63 @@ mod tests {
         assert!(!valid_environment(""));
     }
 }
+
+/// Where a snapshot's new version was already approved: the same name and platform, the same content (its
+/// fingerprint), approved in a review on another branch. For a changed or added snapshot it's a hint for the reviewer
+/// (it approves nothing); for one that passed because a page matched an approval elsewhere (a `variant` page, as after
+/// a squash-merged pull request), it says where that approval was.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct ApprovedElsewhere {
+    pub branch: String,
+    pub pr_number: Option<i32>,
+    /// The build it was approved in, and the snapshot there.
+    pub build: i32,
+    pub snapshot_id: Uuid,
+    pub approved_by: Option<String>,
+    pub approved_at: String,
+}
+
+/// For a build's changed and added snapshots, and those that passed by matching an approval elsewhere, the newest
+/// matching approval on another branch, by snapshot id.
+///
+/// # Errors
+/// On a database error.
+pub async fn approved_elsewhere(
+    db: &impl ConnectionTrait,
+    build_id: i64,
+) -> ModelResult<HashMap<i64, ApprovedElsewhere>> {
+    let rows = db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT DISTINCT ON (s.id) s.id AS snapshot_id, bl.branch, b2.pr_number, b2.number, s2.pid AS other, \
+               u.name AS approver, bl.created_at \
+             FROM snapshots s \
+             JOIN builds b ON b.id = s.build_id \
+             JOIN baselines bl ON bl.project_id = b.project_id AND bl.name = s.name AND bl.platform = s.platform \
+               AND bl.approval = 'review' AND bl.branch <> b.branch AND bl.snapshot_id IS NOT NULL \
+             JOIN snapshots s2 ON s2.id = bl.snapshot_id AND s2.source_fingerprint = s.source_fingerprint \
+             JOIN builds b2 ON b2.id = bl.build_id \
+             LEFT JOIN users u ON u.id = bl.approved_by \
+             WHERE s.build_id = $1 AND (s.state IN ('changed', 'added') \
+               OR EXISTS (SELECT 1 FROM snapshot_pages p WHERE p.snapshot_id = s.id AND p.state = 'variant')) \
+             ORDER BY s.id, bl.created_at DESC",
+            [build_id.into()],
+        ))
+        .await?;
+    let mut out = HashMap::new();
+    for r in rows {
+        let at: DateTimeWithTimeZone = r.try_get("", "created_at")?;
+        out.insert(
+            r.try_get::<i64>("", "snapshot_id")?,
+            ApprovedElsewhere {
+                branch: r.try_get("", "branch")?,
+                pr_number: r.try_get("", "pr_number")?,
+                build: r.try_get("", "number")?,
+                snapshot_id: r.try_get("", "other")?,
+                approved_by: r.try_get("", "approver")?,
+                approved_at: at.to_rfc3339(),
+            },
+        );
+    }
+    Ok(out)
+}

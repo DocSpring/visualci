@@ -14,7 +14,7 @@ import {
   XIcon,
 } from '@phosphor-icons/react'
 import { useBuild, useProject, useReview } from '../api/hooks'
-import type { BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
+import type { ApprovedElsewhere, BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
@@ -50,6 +50,12 @@ export function compareForReview(order: ReviewOrder) {
     const fb = b.change?.fraction ?? 0
     return fb - fa || (b.change?.amount ?? 0) - (a.change?.amount ?? 0) || byName
   }
+}
+
+/** "Approved in PR #123" (or "on branch-name"), and by whom: the same new version was approved there already. */
+export function approvedElsewhereLabel(e: ApprovedElsewhere) {
+  const where = e.pr_number != null ? `in PR #${e.pr_number}` : `on ${e.branch}`
+  return `Approved ${where}${e.approved_by ? ` by ${e.approved_by}` : ''}`
 }
 
 /** "local-mac" → "Mac", "local-linux" → "Linux", "ci" → "CI". */
@@ -430,6 +436,11 @@ function SnapshotItem({
             <span className="snap-sub muted">matched {environmentLabel(s.matched_environment)}</span>
           )}
           {s.baseline_note && <span className="snap-sub muted">Baseline {s.baseline_note}</span>}
+          {s.approved_elsewhere && (
+            <span className="snap-sub snap-elsewhere">
+              <CheckIcon size={13} weight="bold" aria-hidden /> {approvedElsewhereLabel(s.approved_elsewhere)}
+            </span>
+          )}
           <span className="snap-sub muted">
             {isConfigItem(s) ? (
               <>

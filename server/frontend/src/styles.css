@@ -1996,6 +1996,11 @@ a.stat-cell:hover {
   font-size: var(--text-sm);
 }
 
+/* A changed snapshot whose new version was already approved on another branch. */
+.snap-elsewhere {
+  color: var(--color-added);
+}
+
 /* The changed group's order: the largest change first, or by name. */
 .group-order {
   margin-left: auto;

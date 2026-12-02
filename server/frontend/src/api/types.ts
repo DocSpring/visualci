@@ -295,6 +295,8 @@ export type SnapshotRow = {
   /** How big the change is: the largest share of a page (or of the lines) that changed, and how many pixels (or
    * lines). The build lists the biggest first. */
   change: { fraction: number; amount: number } | null
+  /** The same new version was already approved on another branch. A hint: it approves nothing here. */
+  approved_elsewhere: ApprovedElsewhere | null
   thumbnail_url: string | null
 }
 
@@ -469,4 +471,13 @@ export type Thread = {
   resolved: boolean
   resolved_at: string | null
   comments: ThreadComment[]
+}
+
+export type ApprovedElsewhere = {
+  branch: string
+  pr_number: number | null
+  build: number
+  snapshot_id: string
+  approved_by: string | null
+  approved_at: string
 }
