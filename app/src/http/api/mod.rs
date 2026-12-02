@@ -19,6 +19,7 @@ pub fn routes(route: &mut Router) {
     });
     route.get("/v1/whoami", crate::auth::whoami);
     builds::routes(route);
+    crate::auth::device::api_routes(route);
     route.fallback(async || laravel::abort(404));
 }
 
