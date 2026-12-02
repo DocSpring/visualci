@@ -9,7 +9,7 @@ Snapshot files and expected images don't belong in git: VisualCI keeps the basel
 
 ## How a local run works
 
-Outside CI, `visualci build create` makes a local build. It records the branch, your user and machine, and whether the working tree has uncommitted changes. Local builds get no GitHub check and never send notifications.
+Outside CI, `visualci build create` makes a local build. It records the branch, your user and machine, and whether the working tree has uncommitted changes. Local builds get no GitHub check and never send notifications. A local build that's never finalized (a test run with nowhere to call `visualci build finalize`) isn't a failure: once nothing new has arrived for an hour, VisualCI compares what it has, as a subset, and the build says it finished that way.
 
 Each snapshot is compared with its own baseline: the one approved at the nearest ancestor commit, else your branch's latest, else the default branch's. So a rebased or force-pushed branch still finds the baselines approved on it.
 

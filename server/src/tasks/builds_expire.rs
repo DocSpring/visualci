@@ -1,11 +1,9 @@
-//! `cargo loco task builds:expire`: fail every build that's been receiving with nothing new for an hour
-//! (`builds::Model::expire_abandoned`) and conclude its check. Run every few minutes by a CronJob, which pushes its
+//! `cargo loco task builds:expire`: fail every CI build that's been receiving with nothing new for an hour, and finish
+//! every such local build as a subset (`workers::expire_abandoned`), and conclude their checks. Run every few minutes by a CronJob, which pushes its
 //! result to a Gatus heartbeat (`VISUALCI_BUILDS_EXPIRE_HEARTBEAT_URL` and `_TOKEN`); `/status` reports the oldest
 //! receiving build as `oldest_receiving_seconds`, which stays under the hour while this runs.
 
 use loco_rs::prelude::*;
-
-use crate::models::builds;
 
 pub struct BuildsExpire;
 
@@ -21,15 +19,12 @@ impl Task for BuildsExpire {
 
     async fn run(&self, ctx: &AppContext, _vars: &task::Vars) -> Result<()> {
         let outcome = async {
-            let ids = builds::Model::expire_abandoned(&ctx.db, None).await?;
-            for id in &ids {
-                crate::workers::build_changed(ctx, *id).await?;
-            }
+            let expired = crate::workers::expire_abandoned(ctx, None).await?;
             // Emails that weren't sent at once (Postmark down, or queued where nothing could send them): the
             // ten-minute sweep sends them.
             let emails = crate::notify::deliver_pending(ctx).await?;
             println!("builds:expire: {emails} queued emails sent");
-            Ok::<usize, Error>(ids.len())
+            Ok::<usize, Error>(expired)
         }
         .await;
         crate::heartbeat::push(
@@ -37,7 +32,7 @@ impl Task for BuildsExpire {
             outcome.as_ref().map(|_| ()).map_err(ToString::to_string),
         )
         .await;
-        println!("builds:expire: {} abandoned builds failed", outcome?);
+        println!("builds:expire: {} abandoned builds failed or finished", outcome?);
         Ok(())
     }
 }

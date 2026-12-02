@@ -691,6 +691,11 @@ impl Model {
             tracing::warn!(build = self.id, error = %e, "matching approved changes");
         }
 
+        // A local run the expiry finished keeps saying so.
+        let earlier: Vec<String> = serde_json::from_value(self.warnings.clone()).unwrap_or_default();
+        if earlier.iter().any(|w| w == LOCAL_FINISHED) {
+            warnings.push(LOCAL_FINISHED.to_string());
+        }
         let has_base = !base_snapshots.is_empty();
         let mut active = self.into_active_model();
         active.warnings = Set(serde_json::json!(warnings));
@@ -1125,28 +1130,59 @@ pub const ABANDON_AFTER_MINUTES: i32 = 60;
 pub const ABANDONED: &str = "Nothing arrived for this build for an hour, so VisualCI gave up on it: the CI job most \
 likely stopped (or failed) before `visualci build finalize`. Re-run the job to send a new build.";
 
+/// The warning on a local build that was finished for its run (`expire_abandoned`): local runs often end without
+/// `visualci build finalize` (a test binary has no hook at exit), so that's not a failure.
+pub const LOCAL_FINISHED: &str = "Local run, finished without `visualci build finalize`: nothing new arrived for an \
+hour, so VisualCI compared what it had, as a subset (nothing counts as removed). `visualci test -- <command>` \
+finalizes a run when it ends.";
+
+/// What `expire_abandoned` did: CI builds it failed, and local builds it finished (now `processing`: the caller
+/// queues their comparison).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Expired {
+    pub failed: Vec<i64>,
+    pub finished: Vec<i64>,
+}
+
 impl Model {
-    /// Fail every build (of one project, or all) that's still receiving with nothing new for
-    /// `ABANDON_AFTER_MINUTES`: no snapshot registered, no shard finalized, no change at all. Returns their ids, so
-    /// their checks can say so (`workers::build_changed`).
+    /// Every build (of one project, or all) that's still receiving with nothing new for `ABANDON_AFTER_MINUTES`: no
+    /// snapshot registered, no shard finalized, no change at all. A CI build fails (its job stopped before finalizing),
+    /// with ABANDONED; a local build is finished as a subset of what arrived, with the LOCAL_FINISHED warning, since a
+    /// local run often has nowhere to finalize. Returns their ids, so their checks can say so and the finished ones
+    /// get compared (`workers::expire_abandoned`).
     ///
     /// # Errors
     /// On a database error.
-    pub async fn expire_abandoned(db: &impl ConnectionTrait, project_id: Option<i64>) -> ModelResult<Vec<i64>> {
-        let rows = db
+    pub async fn expire_abandoned(db: &impl ConnectionTrait, project_id: Option<i64>) -> ModelResult<Expired> {
+        let quiet = "b.state = 'receiving' AND ($2::BIGINT IS NULL OR b.project_id = $2) \
+                     AND GREATEST(b.updated_at, \
+                       COALESCE((SELECT MAX(s.updated_at) FROM snapshots s WHERE s.build_id = b.id), b.created_at)) \
+                       < now() - make_interval(mins => $3)";
+        let ids =
+            |rows: Vec<sea_orm::QueryResult>| rows.iter().filter_map(|r| r.try_get::<i64>("", "id").ok()).collect();
+        let failed = db
             .query_all_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "UPDATE builds b SET state = 'failed', conclusion = 'failed', review_state = 'none', error = $1, \
-                   completed_at = now(), updated_at = now() \
-                 WHERE b.state = 'receiving' AND ($2::BIGINT IS NULL OR b.project_id = $2) \
-                   AND GREATEST(b.updated_at, \
-                     COALESCE((SELECT MAX(s.updated_at) FROM snapshots s WHERE s.build_id = b.id), b.created_at)) \
-                     < now() - make_interval(mins => $3) \
-                 RETURNING b.id",
+                format!(
+                    "UPDATE builds b SET state = 'failed', conclusion = 'failed', review_state = 'none', error = $1, \
+                       completed_at = now(), updated_at = now() \
+                     WHERE b.mode <> 'local' AND {quiet} RETURNING b.id"
+                ),
                 [ABANDONED.into(), project_id.into(), ABANDON_AFTER_MINUTES.into()],
             ))
             .await?;
-        Ok(rows.iter().filter_map(|r| r.try_get::<i64>("", "id").ok()).collect())
+        let finished = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                format!(
+                    "UPDATE builds b SET state = 'processing', subset = true, allow_empty = true, \
+                       warnings = b.warnings || jsonb_build_array($1::TEXT), finalized_at = now(), updated_at = now() \
+                     WHERE b.mode = 'local' AND {quiet} RETURNING b.id"
+                ),
+                [LOCAL_FINISHED.into(), project_id.into(), ABANDON_AFTER_MINUTES.into()],
+            ))
+            .await?;
+        Ok(Expired { failed: ids(failed), finished: ids(finished) })
     }
 }
 

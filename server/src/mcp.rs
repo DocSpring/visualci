@@ -2289,9 +2289,7 @@ impl VisualCi {
             environment: args.environment,
             environment_info: None,
         };
-        for id in builds::Model::expire_abandoned(&self.ctx.db, Some(project.id)).await.map_err(internal)? {
-            crate::workers::build_changed(&self.ctx, id).await.map_err(internal)?;
-        }
+        crate::workers::expire_abandoned(&self.ctx, Some(project.id)).await.map_err(internal)?;
         match builds::Model::create(&self.ctx.db, &project, &params).await {
             Ok(build) => Ok(CallToolResult::structured(self.build_json(&project, &build, true).await?)),
             Err(e) => Ok(tool_error(e.to_string())),

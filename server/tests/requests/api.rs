@@ -214,7 +214,7 @@ async fn registers_snapshots_and_asks_for_new_files() {
 /// an error that says what happened, and its check says so too. Recent ones are left alone.
 #[tokio::test]
 #[serial]
-async fn a_build_nothing_arrives_for_is_failed_after_an_hour() {
+async fn after_an_hour_with_nothing_arriving_a_ci_build_fails_and_a_local_one_is_finished() {
     request::<App, _, _>(|request, ctx| async move {
         use sea_orm::{ConnectionTrait, DbBackend, Statement};
         use visualci_server::models::builds;
@@ -229,13 +229,26 @@ async fn a_build_nothing_arrives_for_is_failed_after_an_hour() {
         let old = builds::Model::find_by_pid(&ctx.db, uuid::Uuid::parse_str(old["id"].as_str().unwrap()).unwrap())
             .await
             .unwrap();
+        // A local run that never finalized (a test binary has no hook at exit).
+        let mut local_params = build_params(None);
+        local_params["mode"] = serde_json::json!("local");
+        let local: serde_json::Value = request
+            .post("/api/v1/builds")
+            .add_header("authorization", format!("Bearer {token}"))
+            .json(&local_params)
+            .await
+            .json();
+        let local = builds::Model::find_by_pid(&ctx.db, uuid::Uuid::parse_str(local["id"].as_str().unwrap()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(local.mode, "local");
         // Two hours without anything arriving.
         ctx.db
             .execute_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "UPDATE builds SET created_at = now() - interval '2 hours', updated_at = now() - interval '2 hours' \
-                 WHERE id = $1",
-                [old.id.into()],
+                 WHERE id = ANY($1)",
+                [vec![old.id, local.id].into()],
             ))
             .await
             .unwrap();
@@ -255,9 +268,17 @@ async fn a_build_nothing_arrives_for_is_failed_after_an_hour() {
             "creating a build expires the project's abandoned ones"
         );
         assert_eq!(old.error.as_deref(), Some(builds::ABANDONED));
+        // The local one is finished as a subset of what arrived, not failed, and says why.
+        let local = builds::Model::find_by_id(&ctx.db, local.id).await.unwrap();
+        assert_ne!(local.state, "failed", "a local run that never finalized isn't a failure");
+        assert_ne!(local.state, "receiving");
+        assert!(local.subset && local.allow_empty && local.finalized_at.is_some());
+        assert_eq!(local.error, None);
+        let warnings: Vec<String> = serde_json::from_value(local.warnings.clone()).unwrap();
+        assert_eq!(warnings.last().map(String::as_str), Some(builds::LOCAL_FINISHED), "{warnings:?}");
         assert_eq!(
             builds::Model::expire_abandoned(&ctx.db, None).await.unwrap(),
-            Vec::<i64>::new(),
+            builds::Expired::default(),
             "nothing else is old"
         );
 
