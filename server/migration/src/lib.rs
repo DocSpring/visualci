@@ -49,6 +49,7 @@ mod m20261202_000042_build_groups;
 mod m20261203_000046_waitlist;
 mod m20261203_000047_empty_reason;
 mod m20261203_000048_downloads;
+mod m20261203_000049_comment_when_unchanged;
 
 pub struct Migrator;
 
@@ -104,6 +105,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261203_000046_waitlist::Migration),
             Box::new(m20261203_000047_empty_reason::Migration),
             Box::new(m20261203_000048_downloads::Migration),
+            Box::new(m20261203_000049_comment_when_unchanged::Migration),
             // inject-above (do not remove this comment)
         ]
     }

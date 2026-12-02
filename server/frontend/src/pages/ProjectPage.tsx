@@ -256,6 +256,7 @@ const toDraft = (s: ProjectSettings): Draft => ({
   ignore_anti_aliasing: s.ignore_anti_aliasing,
   gallery_enabled: s.gallery_enabled,
   tokens_can_approve: s.tokens_can_approve,
+  comment_when_unchanged: s.comment_when_unchanged,
   public: s.public,
   rules: s.ignore_rules.map((r) => ({
     snapshots: r.snapshots,
@@ -553,6 +554,16 @@ function Settings({
                 person, in the web app or with their own token.
               </Help>
             </strong>
+          </span>
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={draft.comment_when_unchanged}
+            onChange={(e) => set('comment_when_unchanged', e.target.checked)}
+          />
+          <span>
+            <strong>Comment on pull requests when nothing changed</strong>
           </span>
         </label>
       </fieldset>

@@ -29,6 +29,8 @@ pub struct Model {
     pub gallery_enabled: bool,
     /// Whether project tokens may approve changes over MCP (CI's agents); off keeps approving with people.
     pub tokens_can_approve: bool,
+    /// Whether VisualCI comments on a pull request whose builds are all unchanged; off by default (the check passes).
+    pub comment_when_unchanged: bool,
     #[sea_orm(column_type = "Text")]
     pub default_branch: String,
     #[sea_orm(column_type = "Text")]

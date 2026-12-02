@@ -136,6 +136,9 @@ pub struct Settings {
     pub gallery_enabled: bool,
     /// Whether project tokens may approve changes over MCP; off keeps approving with people.
     pub tokens_can_approve: bool,
+    /// Whether VisualCI comments on a pull request whose builds are all unchanged. Off by default: the VisualCI check
+    /// still passes, and a comment already there (an earlier build had changes) keeps being updated.
+    pub comment_when_unchanged: bool,
     /// Whether anyone, signed in or not, can read the project's builds and diffs (open source). Settings, tokens and
     /// reviewing stay with its members.
     pub public: bool,
@@ -171,6 +174,7 @@ impl From<&Model> for Settings {
             forge_webhook_at: p.forge_webhook_at.map(|d| d.to_rfc3339()),
             gallery_enabled: p.gallery_enabled,
             tokens_can_approve: p.tokens_can_approve,
+            comment_when_unchanged: p.comment_when_unchanged,
             public: p.public,
             repository_public: p.repository_public,
             open_source: p.open_source,
@@ -214,6 +218,9 @@ pub struct SettingsChange {
     pub gallery_enabled: Option<bool>,
     /// `false`: project tokens can't approve changes (people do); `true` lets CI's agents approve again.
     pub tokens_can_approve: Option<bool>,
+    /// `true`: comment on pull requests even when nothing changed. `false` (the default): a pull request whose builds
+    /// are all unchanged gets no comment, only the passing check; a comment already there keeps being updated.
+    pub comment_when_unchanged: Option<bool>,
     /// `true` lets anyone, signed in or not, read the project's builds and diffs (for open source projects);
     /// settings, tokens and reviewing stay with its members. Only a project linked to a public repository can be
     /// public. `false` makes it private again.
@@ -348,6 +355,9 @@ impl Model {
         }
         if let Some(v) = p.tokens_can_approve {
             a.tokens_can_approve = Set(v);
+        }
+        if let Some(v) = p.comment_when_unchanged {
+            a.comment_when_unchanged = Set(v);
         }
         if let Some(v) = p.gallery_enabled {
             a.gallery_enabled = Set(v);
