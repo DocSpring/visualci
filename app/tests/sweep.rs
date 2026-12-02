@@ -55,6 +55,7 @@ async fn the_sweep_expires_closes_restarts_and_gives_up(app: Application) -> lar
     assert!(status["oldest_processing_seconds"].as_i64().unwrap() >= 7 * 3600, "{status}");
     assert!(status["oldest_receiving_seconds"].as_i64().unwrap() >= 2 * 3600, "{status}");
     assert_eq!(status["builds_processing"], 2);
+    assert_eq!(status["oldest_forge_sync_seconds"], 0, "no forge memberships: {status}");
 
     let swept = processing::sweep().await?;
     assert_eq!(swept.expired, 1);

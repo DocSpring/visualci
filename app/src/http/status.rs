@@ -48,7 +48,9 @@ async fn numbers() -> laravel::Result<Json<Value>> {
              SELECT 1 FROM snapshots s WHERE s.build_id = g.source_build_id AND s.group_key = g.key))::BIGINT \
              AS empty_groups, \
            (SELECT COUNT(*) FROM gallery_purge_failures WHERE created_at > now() - interval '7 days')::BIGINT \
-             AS gallery_purges_failed"
+             AS gallery_purges_failed, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(synced_at)) FROM memberships \
+             WHERE source = 'github' AND synced_at IS NOT NULL), 0)::BIGINT AS oldest_forge_sync_seconds"
     )
     .select_one()
     .await?
@@ -70,5 +72,8 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         "empty_groups": get("empty_groups")?,
         // Gallery purges that used up their retries in the last week: Cloudflare may serve stale screenshots.
         "gallery_purges_failed": get("gallery_purges_failed")?,
+        // The longest any GitHub-derived membership has gone unchecked: subdomains' hourly forge sync keeps it under an
+        // hour. With the scheduler down, this, the receiving and processing ages are what still alert.
+        "oldest_forge_sync_seconds": get("oldest_forge_sync_seconds")?,
     })))
 }
