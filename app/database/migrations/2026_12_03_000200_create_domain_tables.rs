@@ -1,6 +1,6 @@
 //! The domain tables (sc-8900, the data side), as docs/design-storage.md lays them out: organizations, projects,
 //! builds, snapshots and their pages, page texts by hash, build groups read from earlier builds (the
-//! `effective_snapshots` view), baselines, renders, diffs, blobs, reviews, comments and the credit ledger.
+//! `effective_snapshots` view), baselines, renders, diffs, blobs, reviews, comments, bulk downloads and the credit ledger.
 //!
 //! Raw SQL: the schema builder has no views, partial or BRIN indexes, or lz4 compression. `parent_commits`,
 //! `shards_finalized` and `reviews.snapshot_ids` are JSON arrays, since Laravel Rust 0.1.4 has no PostgreSQL array
@@ -1034,6 +1034,26 @@ CREATE VIEW effective_snapshots AS
   JOIN snapshots s ON s.build_id = g.source_build_id AND s.group_key = g.key
   -- A build's visualci.yml item is its own: never read from another build.
   WHERE g.source_build_id IS NOT NULL AND s.platform <> 'visualci';
+
+-- Bulk downloads of a build's images (sc-8869): one tar.zst per build and filter, reused within the hour.
+CREATE TABLE downloads (
+    id bigserial PRIMARY KEY,
+    pid uuid NOT NULL UNIQUE,
+    build_id bigint NOT NULL REFERENCES builds(id) ON DELETE CASCADE,
+    filter jsonb NOT NULL,
+    filter_key text NOT NULL,
+    state text DEFAULT 'pending'::text NOT NULL,
+    object_key text,
+    files integer DEFAULT 0 NOT NULL,
+    bytes bigint DEFAULT 0 NOT NULL,
+    summary jsonb DEFAULT '{}'::jsonb NOT NULL,
+    error text,
+    ready_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE INDEX downloads_build_filter ON downloads USING btree (build_id, filter_key, created_at DESC);
+CREATE INDEX downloads_created_brin ON downloads USING brin (created_at);
 
 -- Project tokens (the auth migration) belong to a project.
 ALTER TABLE ONLY project_tokens
