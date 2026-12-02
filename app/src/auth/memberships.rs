@@ -21,6 +21,16 @@ pub struct MembershipChanged {
     pub organization_id: i64,
     pub user_id: i64,
     pub role: Option<Role>,
+    /// When the membership changed (milliseconds), fixed at dispatch: the notice's dedupe key, so a retried listener
+    /// doesn't send it twice.
+    pub changed_at: i64,
+}
+
+impl MembershipChanged {
+    #[must_use]
+    pub fn now(organization_id: i64, user_id: i64, role: Option<Role>) -> Self {
+        Self { organization_id, user_id, role, changed_at: laravel::now().timestamp().as_millisecond() }
+    }
 }
 
 #[derive(Debug)]
@@ -151,7 +161,7 @@ pub async fn apply(
     })
     .await?;
     for (org, role) in &notices {
-        MembershipChanged { organization_id: *org, user_id, role: *role }.dispatch().await?;
+        MembershipChanged::now(*org, user_id, *role).dispatch().await?;
     }
     Ok(notices.len())
 }
