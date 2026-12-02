@@ -133,6 +133,52 @@ async fn lists_the_tools_each_kind_of_token_can_use() {
     .await;
 }
 
+/// Every tool refuses an argument it doesn't take, naming it and listing what it does take, instead of ignoring it:
+/// an ignored `comment` on `review` once dropped agents' approval notes without a word (sc-8771).
+#[tokio::test]
+#[serial]
+async fn every_tool_refuses_arguments_it_does_not_take() {
+    request::<App, _, _>(|request, ctx| async move {
+        let f = fixture(&ctx).await;
+        let response = request
+            .post("/mcp")
+            .add_header("authorization", format!("Bearer {}", f.user_token))
+            .add_header("accept", "application/json, text/event-stream")
+            .json(&serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+            .await;
+        let body: serde_json::Value = response.json();
+        let tools = body["result"]["tools"].as_array().expect("a tools list").clone();
+        for tool in &tools {
+            let name = tool["name"].as_str().unwrap();
+            assert_eq!(tool["inputSchema"]["additionalProperties"], false, "{name} says it takes nothing else");
+            let response = request
+                .post("/mcp")
+                .add_header("authorization", format!("Bearer {}", f.user_token))
+                .add_header("accept", "application/json, text/event-stream")
+                .json(&serde_json::json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": { "name": name, "arguments": { "not_an_argument": 1 } },
+                }))
+                .await;
+            let result = &response.json::<serde_json::Value>()["result"];
+            assert_eq!(result["isError"], true, "{name}: {result}");
+            let text = result["content"][0]["text"].as_str().unwrap_or_default();
+            assert!(text.starts_with(&format!("{name} doesn't take `not_an_argument`.")), "{name}: {text}");
+            assert!(text.contains(&format!("{name} takes:")) && text.contains("Example:"), "{name}: {text}");
+        }
+        // The case that hid the problem: a note on an approval.
+        let (err, text) = call(
+            &request,
+            &f.user_token,
+            "review",
+            serde_json::json!({ "build": 1, "action": "approve", "note": "x" }),
+        )
+        .await;
+        assert!(err && text.as_str().unwrap().contains("doesn't take `note`"), "{text}");
+    })
+    .await;
+}
+
 #[tokio::test]
 #[serial]
 async fn a_personal_token_manages_organizations_projects_and_tokens() {
@@ -373,7 +419,9 @@ async fn tools_that_take_a_build_read_every_form_and_explain_bad_arguments() {
             call(&request, t, "finalize_build", serde_json::json!({ "build": id, "allow_empty": true })).await;
         assert!(!err, "{done}");
 
-        let (err, missing) = call(&request, t, "get_snapshot", serde_json::json!({ "build_number": 1 })).await;
+        let (err, unknown) = call(&request, t, "get_snapshot", serde_json::json!({ "build_number": 1 })).await;
+        assert!(err && unknown.as_str().unwrap().starts_with("get_snapshot doesn't take `build_number`."), "{unknown}");
+        let (err, missing) = call(&request, t, "get_snapshot", serde_json::json!({})).await;
         assert!(err, "{missing}");
         let text = missing.as_str().unwrap();
         assert!(text.contains("missing field `build`"), "{text}");

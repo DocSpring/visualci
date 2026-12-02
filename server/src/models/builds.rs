@@ -27,6 +27,7 @@ pub const CREDITS_PER_IMAGE_DIFF: i64 = 10;
 pub const CREDITS_PER_RENDERED_PAGE: i64 = 20;
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CreateParams {
     pub commit: String,
     pub branch: String,

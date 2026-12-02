@@ -685,6 +685,11 @@ impl ServerHandler for VisualCiAdmin {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let name = request.name.to_string();
+        if let Some(refused) =
+            self.get_tool(&name).and_then(|t| super::unknown_arguments(&t, request.arguments.as_ref()))
+        {
+            return Ok(refused);
+        }
         let arguments = Value::Object(request.arguments.clone().unwrap_or_default());
         let user = staff_user(&context).map(|u| u.id);
         let via = self.inner.via(&context).await;

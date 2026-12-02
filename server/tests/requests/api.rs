@@ -46,6 +46,51 @@ async fn rejects_requests_without_a_valid_token() {
     .await;
 }
 
+/// The API refuses a body with a field it doesn't take, naming it, instead of ignoring it (sc-8771).
+#[tokio::test]
+#[serial]
+async fn the_api_refuses_fields_it_does_not_take() {
+    request::<App, _, _>(|request, ctx| async move {
+        let auth = format!("Bearer {}", project_token(&ctx).await);
+        let mut params = build_params(None);
+        params["comitt"] = serde_json::json!("abc123");
+        let r = request.post("/api/v1/builds").add_header("authorization", auth.clone()).json(&params).await;
+        assert_eq!(r.status_code(), 422, "{}", r.text());
+        assert!(r.text().contains("unknown field `comitt`") && r.text().contains("`commit`"), "{}", r.text());
+
+        let build: serde_json::Value = request
+            .post("/api/v1/builds")
+            .add_header("authorization", auth.clone())
+            .json(&build_params(None))
+            .await
+            .json();
+        let id = build["id"].as_str().unwrap().to_string();
+        let snapshot = serde_json::json!({
+            "name": "a", "kind": "text", "sha256": "a".repeat(64), "fingerprint": "a".repeat(64), "size": 1,
+            "content_type": "text/plain", "path": "a.txt",
+        });
+        for (path, body, field) in [
+            (format!("/api/v1/builds/{id}/snapshots"), serde_json::json!({ "snapshots": [snapshot] }), "path"),
+            (
+                format!("/api/v1/builds/{id}/finalize"),
+                serde_json::json!({ "allow_empty": true, "force": true }),
+                "force",
+            ),
+            (
+                format!("/api/v1/builds/{id}/compare"),
+                serde_json::json!({ "snapshots": [{ "name": "a", "platfrom": "x" }] }),
+                "platfrom",
+            ),
+            ("/api/v1/device/code".to_string(), serde_json::json!({ "name": "cli", "scope": "all" }), "scope"),
+        ] {
+            let r = request.post(&path).add_header("authorization", auth.clone()).json(&body).await;
+            assert_eq!(r.status_code(), 422, "{path}: {}", r.text());
+            assert!(r.text().contains(&format!("unknown field `{field}`")), "{path}: {}", r.text());
+        }
+    })
+    .await;
+}
+
 #[tokio::test]
 #[serial]
 async fn shards_with_the_same_nonce_share_a_build() {
