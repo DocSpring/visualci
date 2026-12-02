@@ -246,8 +246,8 @@ pub struct SnapshotArgs {
     pub platform: String,
     /// Positions of the pages to include images for (from a previous answer). Default: the first three changed pages.
     pub pages: Option<Vec<i32>>,
-    /// Which images to include: `all` (base, head, diff; the default), `diff`, `head`, `base`, or `none`. For text,
-    /// JSON and HTML: `head`, `base` or `all` adds that whole version's text.
+    /// Which images to include: `all` (base, head, diff; the default), `diff`, `head`, `base`, or `none`.
+    /// For text, JSON and HTML: `head`, `base` or `all` adds that whole version's text.
     pub images: Option<String>,
     /// Scale images down to this width in pixels (default 1200). Large ones come back as JPEG.
     pub max_width: Option<u32>,

@@ -21,12 +21,13 @@ import { usePersistentState } from '../lib/theme'
 import { approvedElsewhereLabel, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from './BuildPage'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { SliderStage } from '../components/SliderStage'
+import { SNAPSHOT_MODES, type SnapshotMode } from '../lib/snapshotModes'
 import { ZOOMS, ZoomContext, captureScale, shotWidth, useZoomClick, zoomLabel, type Zoom } from '../lib/zoom'
 
 const route = getRouteApi('/_app/$org/$project/builds/$number/snapshots/$id')
 
-const MODES = ['side', 'diff', 'slider', 'base', 'head'] as const
-type Mode = (typeof MODES)[number]
+const MODES = SNAPSHOT_MODES
+type Mode = SnapshotMode
 const modeLabel: Record<Mode, string> = {
   side: 'Side by side',
   diff: 'Diff',
@@ -990,7 +991,8 @@ export function PageImages({
   }
 
   return (
-    <div className="frames" style={columns([width(baseSize), width(headSize)])}>
+    // A page only one side has (inserted or removed): the empty side takes the other's width, so the pair stays centred.
+    <div className="frames" style={columns([width(baseSize) ?? width(headSize), width(headSize) ?? width(baseSize)])}>
       <Frame label={old} tone={p.op === 'removed' ? 'removed' : undefined}>
         {base}
       </Frame>
