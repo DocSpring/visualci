@@ -83,6 +83,9 @@ pub struct Repository {
     pub url: String,
     /// The forge's own path for it: `acme/web` (GitLab: `group/subgroup/project`, nested groups and all).
     pub path: String,
+    /// The forge's permanent ID for it, when known (a webhook delivery carries it). A renamed or transferred
+    /// repository keeps it, and a new repository that takes the old name gets another.
+    pub id: Option<String>,
 }
 
 /// GitLab instances other than gitlab.com whose project URLs parse as GitLab repositories (base URLs without a
@@ -113,6 +116,13 @@ fn on_gitlab_instance(input: &str) -> Option<(String, String)> {
 }
 
 impl Repository {
+    /// The same repository, with the forge's ID for it.
+    #[must_use]
+    pub fn with_id(mut self, id: Option<String>) -> Self {
+        self.id = id;
+        self
+    }
+
     /// A repository from its web or clone URL (`https://github.com/acme/web`, `…/web.git`,
     /// `git@github.com:acme/web.git`, `https://gitlab.com/acme/web/app`), or GitHub's `owner/name`. `None` for a
     /// forge VisualCI doesn't know yet.
@@ -132,7 +142,7 @@ impl Repository {
                 return None;
             }
             let path = parts.join("/");
-            return Some(Self { forge: ForgeKind::Gitlab, url: format!("{base}/{path}"), path });
+            return Some(Self { forge: ForgeKind::Gitlab, url: format!("{base}/{path}"), path, id: None });
         }
         let (host, path) = if let Some(rest) = s.strip_prefix("git@") {
             rest.split_once(':')?
@@ -162,7 +172,7 @@ impl Repository {
             return None;
         }
         let path = parts.join("/");
-        Some(Self { forge, url: format!("https://{host}/{path}"), path })
+        Some(Self { forge, url: format!("https://{host}/{path}"), path, id: None })
     }
 
     /// The repository a project links to. A GitLab project can be on any host (a self-managed instance).
@@ -198,7 +208,7 @@ impl Repository {
         let path = parts.join("/");
         let scheme = if host == "gitlab.com" || host == "www.gitlab.com" { "https" } else { scheme };
         let host = host.strip_prefix("www.").filter(|h| *h == "gitlab.com").unwrap_or(&host);
-        Some(Self { forge: ForgeKind::Gitlab, url: format!("{scheme}://{host}/{path}"), path })
+        Some(Self { forge: ForgeKind::Gitlab, url: format!("{scheme}://{host}/{path}"), path, id: None })
     }
 
     /// The base URL of the site the repository is on: `https://gitlab.example.com`.
@@ -212,6 +222,8 @@ impl Repository {
 /// What the forge says about a repository: whether it's public, and its licence (for open source projects).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Visibility {
+    /// The forge's permanent ID for the repository.
+    pub id: Option<String>,
     pub public: bool,
     /// The SPDX id of the licence the forge detected, if any.
     pub licence: Option<String>,

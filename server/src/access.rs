@@ -9,7 +9,7 @@ use loco_rs::prelude::*;
 use crate::{
     forge::{Forge, ForgeEvent, ForgeKind, Permission, Repository, SignIn},
     models::{
-        _entities::{identities, invitations, projects, users},
+        _entities::{identities, invitations, organizations, projects, users},
         baselines,
         memberships::{self, Role},
     },
@@ -88,12 +88,19 @@ async fn site_scope(
 
 /// Projects linked to one repository.
 pub async fn linked(db: &impl ConnectionTrait, repository: &Repository) -> Result<Vec<projects::Model>> {
+    // By the forge's permanent ID when the delivery has it: a renamed repository is still the same one, and a new
+    // repository that took the old name isn't. Links whose ID isn't known yet still match by URL.
+    let by_url =
+        sea_orm::sea_query::Expr::cust_with_values("lower(repository_url) = $1", [repository.url.to_lowercase()]);
+    let matching = match &repository.id {
+        Some(id) => sea_orm::Condition::any()
+            .add(projects::Column::RepositoryId.eq(id.clone()))
+            .add(sea_orm::Condition::all().add(projects::Column::RepositoryId.is_null()).add(by_url)),
+        None => sea_orm::Condition::all().add(by_url),
+    };
     Ok(projects::Entity::find()
         .filter(projects::Column::Forge.eq(repository.forge.as_str()))
-        .filter(sea_orm::sea_query::Expr::cust_with_values(
-            "lower(repository_url) = $1",
-            [repository.url.to_lowercase()],
-        ))
+        .filter(matching)
         .all(db)
         .await?)
 }
@@ -425,7 +432,9 @@ pub async fn sync_all(db: &DatabaseConnection, settings: &Settings, forge: &Forg
 
 /// Link a project to a repository for `user`. The forge's app must be installed on the repository and the user must
 /// be an admin or maintainer of it there, so nobody can attach checks or access to someone else's repository.
-/// `url` empty unlinks.
+/// `url` empty unlinks. A repository belongs to one organization (several of its projects may link it): one linked
+/// elsewhere is refused, naming that organization, unless `move_link`, which moves it here (the user's maintainer
+/// permission was just checked with the forge) and emails the other organization's admins.
 ///
 /// # Errors
 /// `BadRequest` saying what's missing; forge or database errors.
@@ -435,12 +444,14 @@ pub async fn link_repository(
     user: &users::Model,
     url: &str,
     token: Option<&str>,
+    move_link: bool,
 ) -> Result<projects::Model> {
     let organization_id = project.organization_id;
     let mut a = project.into_active_model();
     if url.trim().is_empty() {
         a.forge = Set(None);
         a.repository_url = Set(None);
+        a.repository_id = Set(None);
         a.forge_installation = Set(None);
         a.forge_token_enc = Set(None);
         a.forge_webhook_at = Set(None);
@@ -508,8 +519,26 @@ pub async fn link_repository(
             permission.map_or("not a collaborator".to_string(), |p| format!("{p:?}").to_lowercase())
         )));
     }
+    // The forge's permanent ID for the repository, so a rename keeps the link and a new repository that takes the old
+    // name doesn't inherit it.
+    let repository_id = match forge.visibility(&repository, &installation).await {
+        Ok(v) => v.and_then(|v| v.id),
+        Err(e) => {
+            tracing::warn!(repo = repository.path, error = %e, "reading the repository's ID");
+            None
+        }
+    };
+    let repository = repository.with_id(repository_id.clone());
+    let elsewhere = linked_elsewhere(&ctx.db, &repository, organization_id).await?;
+    if !elsewhere.is_empty() {
+        if !move_link {
+            return Err(Error::BadRequest(linked_elsewhere_message(&ctx.db, &repository, &elsewhere).await?));
+        }
+        move_links_here(ctx, elsewhere, &repository, organization_id, user).await?;
+    }
     a.forge = Set(Some(repository.forge.as_str().to_string()));
     a.repository_url = Set(Some(repository.url.clone()));
+    a.repository_id = Set(repository_id);
     a.forge_webhook_at = Set(None);
     a.linked_by = Set(Some(user.id));
     if site.is_empty() {
@@ -534,6 +563,88 @@ pub async fn link_repository(
     crate::open_source::refresh(ctx, project).await
 }
 
+/// Projects in other organizations that link this repository. A repository belongs to one organization (several of
+/// its projects may link it), so these are what a link from `organization_id` would have to move.
+///
+/// # Errors
+/// On a database error.
+pub async fn linked_elsewhere(
+    db: &impl ConnectionTrait,
+    repository: &Repository,
+    organization_id: i64,
+) -> Result<Vec<projects::Model>> {
+    Ok(linked(db, repository).await?.into_iter().filter(|p| p.organization_id != organization_id).collect())
+}
+
+/// Why a link is refused: which organization has the repository, and how to move it.
+///
+/// # Errors
+/// On a database error.
+pub async fn linked_elsewhere_message(
+    db: &impl ConnectionTrait,
+    repository: &Repository,
+    elsewhere: &[projects::Model],
+) -> Result<String> {
+    let org = match elsewhere.first() {
+        Some(p) => organizations::Entity::find_by_id(p.organization_id).one(db).await?,
+        None => None,
+    };
+    let there = org.map_or_else(|| "another organization".to_string(), |o| format!("{} ({})", o.name, o.slug));
+    Ok(format!(
+        "{} is linked to {there} on VisualCI, and a repository belongs to one organization. As a maintainer of it, you \
+         can move the link here: Move it here in the web app, or update_project with move_link over MCP. {there}'s \
+         admins get an email saying so.",
+        repository.path
+    ))
+}
+
+/// Move a repository's links from other organizations' projects to `organization_id`: those projects are unlinked
+/// with a notice saying who moved it, and their organizations' admins get an email. The caller has checked, with the
+/// forge, that `user` maintains the repository.
+///
+/// # Errors
+/// On a database error.
+pub async fn move_links_here(
+    ctx: &AppContext,
+    elsewhere: Vec<projects::Model>,
+    repository: &Repository,
+    organization_id: i64,
+    user: &users::Model,
+) -> Result<()> {
+    let to_org =
+        organizations::Entity::find_by_id(organization_id).one(&ctx.db).await?.map_or_else(String::new, |o| o.name);
+    for p in elsewhere {
+        let org = organizations::Entity::find_by_id(p.organization_id).one(&ctx.db).await?;
+        let mut a = p.clone().into_active_model();
+        a.forge = Set(None);
+        a.repository_url = Set(None);
+        a.repository_id = Set(None);
+        a.forge_installation = Set(None);
+        a.forge_token_enc = Set(None);
+        a.forge_webhook_at = Set(None);
+        a.linked_by = Set(None);
+        a.notice = Set(Some(format!(
+            "{} moved {} to {to_org}: a repository belongs to one organization, so this project isn't linked to it any \
+             more.",
+            user.name, repository.path
+        )));
+        let p = a.update(&ctx.db).await?;
+        tracing::info!(repo = repository.path, from = p.organization_id, to = organization_id, "repository link moved");
+        let p = crate::open_source::refresh(ctx, p).await?;
+        if let Some(org) = org {
+            let kind = crate::notify::Kind::RepositoryMoved {
+                project: p.slug.clone(),
+                repository: repository.path.clone(),
+                to_org: to_org.clone(),
+                by: user.name.clone(),
+            };
+            let key = format!("repository_moved:{}:{}", p.id, chrono::Utc::now().timestamp());
+            crate::notify::queue(ctx, &kind, crate::notify::To::Admins(&org), None, &key).await?;
+        }
+    }
+    Ok(())
+}
+
 /// Recheck that whoever linked each of a forge's projects still maintains its repository, and unlink the ones whose
 /// linker has lost it (or is gone), with a notice on the project saying why. Without this, someone who has lost access
 /// to a repository would keep posting VisualCI's checks and pull request comments there, through the forge app's
@@ -547,6 +658,19 @@ pub async fn recheck_links(db: &DatabaseConnection, settings: &Settings, forge: 
     for project in site_projects(db, settings, kind, site, None).await? {
         let Some((project_forge, repository, installation)) = Forge::for_project(db, settings, &project).await? else {
             continue;
+        };
+        // A link made before VisualCI stored the forge's repository ID gets it now, once.
+        let project = if project.repository_id.is_none() {
+            match project_forge.visibility(&repository, &installation).await {
+                Ok(Some(v)) if v.id.is_some() => {
+                    let mut a = project.into_active_model();
+                    a.repository_id = Set(v.id);
+                    a.update(db).await?
+                }
+                _ => project,
+            }
+        } else {
+            project
         };
         let identity = match project.linked_by {
             Some(user_id) => {
@@ -688,7 +812,7 @@ pub async fn handle_event(ctx: &AppContext, forge: &Forge, event: ForgeEvent) ->
             for project in projects {
                 if private {
                     // GitHub's word is enough: no need to ask it again.
-                    let gone = crate::forge::Visibility { public: false, licence: None };
+                    let gone = crate::forge::Visibility { id: None, public: false, licence: None };
                     let status =
                         crate::open_source::check_with(&project, |_, _| std::future::ready(Ok(Some(gone)))).await;
                     crate::open_source::record(ctx, project, status).await?;

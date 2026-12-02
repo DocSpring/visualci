@@ -593,3 +593,86 @@ async fn an_existing_user_accepts_or_declines_an_invitation_and_only_admins_see_
     })
     .await;
 }
+
+/// Links follow the forge's permanent repository ID: a renamed repository is still the same one, a new repository that
+/// takes the old name isn't, and a link whose ID isn't known yet still matches by URL (sc-8728).
+#[tokio::test]
+#[serial]
+async fn links_follow_the_repository_id_through_a_rename() {
+    request::<App, _, _>(|request, ctx| async move {
+        use visualci_server::{access, forge::Repository};
+        let w = world(&request, &ctx).await;
+        let project = projects::Model::find_by_slugs(&ctx.db, &w.org.slug, "web").await.unwrap();
+        let tag = &uuid::Uuid::new_v4().to_string()[..8];
+        let id = format!("9{}", u32::from_str_radix(&tag[..6], 16).unwrap());
+        let mut a = project.into_active_model();
+        a.repository_id = Set(Some(id.clone()));
+        let project = a.update(&ctx.db).await.unwrap();
+
+        let path = w.repo.trim_start_matches("https://github.com/");
+        let renamed = Repository::parse(&format!("{path}-renamed")).unwrap().with_id(Some(id.clone()));
+        let found = access::linked(&ctx.db, &renamed).await.unwrap();
+        assert!(found.iter().any(|p| p.id == project.id), "renamed, same ID: still linked");
+        let impostor = Repository::parse(path).unwrap().with_id(Some(format!("{id}0")));
+        let found = access::linked(&ctx.db, &impostor).await.unwrap();
+        assert!(found.iter().all(|p| p.id != project.id), "the old name, another repository: not linked");
+
+        // A link from before the ID was stored matches by URL until the sync fills it in.
+        let mut a = project.into_active_model();
+        a.repository_id = Set(None);
+        let project = a.update(&ctx.db).await.unwrap();
+        let by_url = Repository::parse(path).unwrap().with_id(Some(format!("{id}1")));
+        assert!(access::linked(&ctx.db, &by_url).await.unwrap().iter().any(|p| p.id == project.id));
+    })
+    .await;
+}
+
+/// A repository belongs to one organization: another organization's link is found and refused, naming the
+/// organization that has it, and a maintainer can move it, which unlinks the other organization's project with a
+/// notice and emails its admins. Projects in the same organization may share it (sc-8728).
+#[tokio::test]
+#[serial]
+async fn a_repository_belongs_to_one_organization_and_its_link_can_move() {
+    request::<App, _, _>(|request, ctx| async move {
+        use visualci_server::{access, forge::Repository};
+        let w = world(&request, &ctx).await;
+        let repository = Repository::parse(w.repo.trim_start_matches("https://github.com/")).unwrap();
+        // Another project of the same organization: fine.
+        assert!(access::linked_elsewhere(&ctx.db, &repository, w.org.id).await.unwrap().is_empty());
+
+        let tag = &uuid::Uuid::new_v4().to_string()[..8];
+        let email = format!("mover-{tag}@example.com");
+        request.post("/auth/dev-login").json(&serde_json::json!({ "email": email })).await;
+        let mover = visualci_server::models::users::Model::find_by_email(&ctx.db, &email).await.unwrap();
+        let other =
+            organizations::Model::create_with_admin(&ctx.db, &format!("other-{tag}"), "Other", mover.id).await.unwrap();
+        let elsewhere = access::linked_elsewhere(&ctx.db, &repository, other.id).await.unwrap();
+        assert_eq!(elsewhere.len(), 1);
+        let message = access::linked_elsewhere_message(&ctx.db, &repository, &elsewhere).await.unwrap();
+        assert!(
+            message.contains(&format!("is linked to Acme ({})", w.org.slug)) && message.contains("Move it here"),
+            "{message}"
+        );
+
+        access::move_links_here(&ctx, elsewhere, &repository, other.id, &mover).await.unwrap();
+        let old = projects::Model::find_by_slugs(&ctx.db, &w.org.slug, "web").await.unwrap();
+        assert!(old.repository_url.is_none() && old.forge_installation.is_none(), "unlinked");
+        assert!(old.notice.as_deref().is_some_and(|n| n.contains("moved") && n.contains("Other")), "{:?}", old.notice);
+        let emailed: Vec<String> = {
+            use sea_orm::ConnectionTrait;
+            ctx.db
+                .query_all_raw(sea_orm::Statement::from_sql_and_values(
+                    sea_orm::DbBackend::Postgres,
+                    "SELECT recipient FROM emails WHERE organization_id = $1 AND kind = 'repository_moved'",
+                    [w.org.id.into()],
+                ))
+                .await
+                .unwrap()
+                .iter()
+                .map(|r| r.try_get("", "recipient").unwrap())
+                .collect()
+        };
+        assert!(emailed.contains(&w.admin_email), "the old organization's admin is told: {emailed:?}");
+    })
+    .await;
+}

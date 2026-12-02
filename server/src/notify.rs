@@ -62,6 +62,13 @@ pub enum Kind {
     MadePrivate {
         project: String,
     },
+    /// A maintainer of the repository moved its link to their own organization: one organization per repository.
+    RepositoryMoved {
+        project: String,
+        repository: String,
+        to_org: String,
+        by: String,
+    },
     Welcome {
         name: String,
     },
@@ -96,6 +103,7 @@ impl Kind {
             Self::PlanChanged { .. } => "plan_changed",
             Self::OpenSourceLost { .. } => "open_source_lost",
             Self::MadePrivate { .. } => "made_private",
+            Self::RepositoryMoved { .. } => "repository_moved",
             Self::Welcome { .. } => "welcome",
             Self::Invited { .. } => "invited",
             Self::AddedToOrg { .. } => "added_to_org",
@@ -293,6 +301,21 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
                      its builds, diffs and pull requests are no longer public."
                 ),
                 "If the repository is public again, an admin can make the project public in its settings.".to_string(),
+            ],
+            ("Project settings".into(), format!("{}/{}/{project}?tab=settings", about.app_url, about.org_slug)),
+        ),
+        Kind::RepositoryMoved { project, repository, to_org, by } => (
+            format!("{repository} moved to another organization"),
+            vec![
+                format!(
+                    "{by}, a maintainer of {repository}, linked it to their organization {to_org} on VisualCI. A \
+                     repository belongs to one organization, so {project} isn't linked to it any more: its builds \
+                     no longer post checks or comments there."
+                ),
+                format!(
+                    "If that's wrong, a maintainer of {repository} can link it to {project} again from the project's \
+                     settings, which moves it back."
+                ),
             ],
             ("Project settings".into(), format!("{}/{}/{project}?tab=settings", about.app_url, about.org_slug)),
         ),
@@ -824,6 +847,15 @@ pub fn samples() -> Vec<(&'static str, Kind)> {
             reason: "Its licence (BUSL-1.1) isn't OSI-approved.".into(),
         }),
         ("Project made private", Kind::MadePrivate { project: "widgets".into() }),
+        (
+            "Repository moved",
+            Kind::RepositoryMoved {
+                project: "widgets".into(),
+                repository: "acme/widgets".into(),
+                to_org: "Acme".into(),
+                by: "Grace Hopper".into(),
+            },
+        ),
         ("Welcome", Kind::Welcome { name: "Ada".into() }),
         ("Invitation", Kind::Invited { inviter: "Grace Hopper".into(), role: "member".into() }),
         ("Added to an organization", Kind::AddedToOrg { role: "admin".into() }),

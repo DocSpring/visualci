@@ -206,6 +206,10 @@ pub struct SettingsChange {
     /// with the `api` scope and the Developer role, or Maintainer to let VisualCI add its webhook), sent with
     /// `repository_url`. Stored encrypted; never shown again.
     pub forge_token: Option<String>,
+    /// With `repository_url`: a repository belongs to one organization, so when another organization has it linked,
+    /// `true` moves the link here (you must maintain the repository; that organization's admins get an email).
+    #[serde(default)]
+    pub move_link: bool,
     /// `false` takes the public gallery down (visualci.yml's `gallery` decides what's in it); `true` puts it back.
     pub gallery_enabled: Option<bool>,
     /// `false`: project tokens can't approve changes (people do); `true` lets CI's agents approve again.
