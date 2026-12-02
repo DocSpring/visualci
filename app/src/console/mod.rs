@@ -3,7 +3,8 @@
 
 use laravel::schedule::{self, Schedule};
 
-pub mod heartbeat;
+// The heartbeat every scheduled task pushes to (`crate::heartbeat`).
+pub use crate::heartbeat;
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
