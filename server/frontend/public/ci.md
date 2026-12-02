@@ -22,3 +22,6 @@ visualci build finalize
 
 Parallel jobs share one build: `visualci build create --nonce <the workflow's id> --shards <n>`, and each job runs
 `visualci build finalize --shard <i>`. A change never fails CI; the pull request's VisualCI check waits for review.
+
+To stop pull requests merging before the review, require the `VisualCI` check:
+https://visualci.com/docs/agents/#make-the-check-block-merges.

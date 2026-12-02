@@ -56,6 +56,82 @@ Every review is recorded on the build, with the user and the app that made it. A
 
 Pages that legitimately render two ways can be accepted as a variant with `review_page` and `variant`. A change that should never count again can be ignored with `review_page` and `ignore`.
 
+## Set up the repository for agents
+
+An agent follows a review loop only if the repository tells it to, and a pending check holds up a merge only if the
+repository requires it. Do both once per repository.
+
+### Add a VisualCI section to AGENTS.md
+
+Add this to the repository's root `AGENTS.md` (or `CLAUDE.md`, if that's what your agents read), so every agent that
+works there reviews its own changes:
+
+```markdown
+## VisualCI
+
+CI sends this repository's screenshots and snapshots to VisualCI (https://visualci.com). A visual or snapshot change
+never fails CI: the pull request's VisualCI check stays pending until the build is reviewed.
+
+After CI finishes on your push:
+
+1. Find the build over VisualCI's MCP server: `list_builds` for this branch, then `get_build`.
+2. Open each change with `get_snapshot`. For a sizeable UI change, use `crop: "changed"`: a contact sheet's
+   thumbnails are too small to judge.
+3. Approve the changes you meant to make with `review`. For anything you didn't mean, fix the code and push again.
+4. Merge only when every check is green, VisualCI's included. If a merge is refused because the VisualCI check is
+   pending or expected, the build is waiting for review: review it. Never bypass the check.
+
+If you don't have VisualCI's tools, ask the person to connect the MCP server (https://visualci.com/docs/agents/)
+and to start a new session: MCP servers load when a session starts.
+```
+
+Where agents push straight to the default branch, replace step 4 with "Review the build of every push to the default
+branch before starting the next task" (see [Repositories without pull requests](#repositories-without-pull-requests)).
+
+### Make the check block merges
+
+On GitHub, require the `VisualCI` check on the default branch. A repository admin can add the ruleset with the
+[GitHub CLI](https://cli.github.com):
+
+```sh
+gh api repos/OWNER/REPO/rulesets -X POST --input - <<'EOF'
+{
+  "name": "VisualCI",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+  "rules": [{
+    "type": "required_status_checks",
+    "parameters": {
+      "strict_required_status_checks_policy": false,
+      "required_status_checks": [{ "context": "VisualCI", "integration_id": 5984743 }]
+    }
+  }]
+}
+EOF
+```
+
+`integration_id` is the VisualCI app's, so only VisualCI can pass the check. With several suites, add one entry for
+each (`VisualCI: pdf`). To do it in GitHub's settings instead, see
+[Make the check required](/docs/ci/github-actions/#make-the-check-required). The rule also refuses pushes straight to
+the default branch, so changes go through pull requests.
+
+On GitLab and other providers, set `ci_mode: wait` or `strict` (see
+[Repositories without pull requests](#repositories-without-pull-requests)): the pipeline then waits, or fails, until
+the changes are reviewed, and a merge rule that needs the pipeline to pass holds up the merge.
+
+### When a merge is refused
+
+`gh pr merge` and the pull request page refuse a merge while a required check hasn't passed. The message names the
+check:
+
+```text
+Required status check "VisualCI" is expected.
+```
+
+"Expected" means the check hasn't arrived: CI is still running, or the VisualCI app isn't installed on the
+repository. "Pending" or "in progress" means the build is waiting for review. Review it over MCP, then merge again.
+
 ## Keeping approval with people
 
 Some teams want agents to read builds and fix code, but leave approving changes to a person. For agents in CI,

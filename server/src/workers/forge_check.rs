@@ -100,6 +100,9 @@ impl BackgroundWorker<CheckWorkerArgs> for CheckWorker {
         if let Some(line) = crate::summary::summary_line(db, &build).await? {
             summary = format!("{line}\n\n{summary}");
         }
+        if status == "in_progress" && build.state == "completed" {
+            summary = format!("{summary}\n\n{}", review_hint(&org_slug, &project.slug, build.number));
+        }
         let check = Check {
             // One check per suite: "VisualCI" for the default build name, "VisualCI: pdf" for `--name pdf`.
             name: check_name(&build.name),
@@ -120,8 +123,30 @@ impl BackgroundWorker<CheckWorkerArgs> for CheckWorker {
     }
 }
 
+/// How to review a build whose check is waiting: over MCP for an agent, on the build's page for a person.
+pub fn review_hint(org: &str, project: &str, number: i32) -> String {
+    format!(
+        "**To review:** an agent with VisualCI's MCP server calls `get_build` (project `{org}/{project}`, build {number}), \
+         opens each change with `get_snapshot`, and approves the changes that were meant with `review`; for a change \
+         that wasn't, it fixes the code and pushes again. A person reviews on the build's page. This check turns green \
+         once the changes are approved."
+    )
+}
+
 /// The check's name for a suite: "VisualCI" for the default build name, "VisualCI: pdf" for `--name pdf`. A
 /// repository with several suites gets one check each, which branch protection can require by name.
 pub fn check_name(build_name: &str) -> String {
     if build_name == "default" { "VisualCI".to_string() } else { format!("VisualCI: {build_name}") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn review_hint_names_the_project_and_build() {
+        let hint = review_hint("acme", "web", 42);
+        assert!(hint.contains("`get_build` (project `acme/web`, build 42)"), "{hint}");
+        assert!(hint.contains("`review`"), "{hint}");
+    }
 }
