@@ -1,9 +1,11 @@
 # Storage design
 
-How VisualCI stores builds, snapshots, pages and text, written for the rebuild on a fresh database. It doesn't depend on
-a framework. It comes from sc-8868 part 2 and sc-8890: a build of a large suite rewrote every snapshot and page row
-whether or not anything changed. The unfinished Loco version is on the `storage-rebuild` branch (not merged). Its
-`server/migration/src/schema.sql` is a working DDL for everything below.
+How VisualCI stores builds, snapshots, pages and text. It comes from sc-8868 part 2 and sc-8890: a build of a large
+suite rewrote every snapshot and page row whether or not anything changed.
+
+VisualCI's server is being rebuilt on Laravel Rust (sc-8900) on a fresh database. No old data is carried over except
+the tokens agents and CI already use, seeded at cutover. The domain tables below are
+`app/database/migrations/2026_12_03_000200_create_domain_tables.rs`. The design itself doesn't depend on a framework.
 
 ## Numbers that motivated it
 
@@ -46,7 +48,7 @@ CREATE TABLE texts (
 );
 ```
 
-- **Writes:** `INSERT … SELECT * FROM UNNEST($1::text[], $2::text[]) ON CONFLICT DO NOTHING`, batched.
+- **Writes:** one multi-row `INSERT … VALUES … ON CONFLICT DO NOTHING` per batch (`app/src/storage/texts.rs`).
 - **Who references it:**
   - each page row's `head_text_sha` and `base_text_sha`;
   - each render page's `text_sha` in `renders.pages`. The renderer still posts plain `text`, and the server stores it
@@ -228,9 +230,12 @@ retention.
 ### Ancestry
 
 - The CLI sends up to 100 parent SHAs (`git rev-list --max-count=100`). The server keeps at most 200 in
-  `builds.parent_commits text[]`.
-- Lookups are `commit_sha = ANY(…)` against `(project_id, commit_sha)` indexes: at most about 200 index probes, never a
-  scan.
+  `builds.parent_commits`.
+  - That column is `jsonb` for now: Laravel Rust 0.1.4 has no PostgreSQL array columns. It becomes `text[]` through
+    `db::Array` once laravel/rust-framework#527 is released.
+  - `reviews.snapshot_ids` and `builds.shards_finalized` are `jsonb` for the same reason.
+- Lookups are `commit_sha IN (…)`, one bound parameter per SHA (`= ANY(…)` with `db::Array` later), against the
+  `(project_id, commit_sha)` indexes: at most about 200 index probes, never a scan.
 - That holds at thousands of builds. The costs are elsewhere:
   - the anchor chain walk (up to 50 hops, each loading a whole build's snapshots);
   - the baselines queries above.
@@ -251,9 +256,10 @@ retention.
 
 ### Job queue
 
-- Loco's Postgres queue (`pg_loco_queue`) isn't in our schema. Finished jobs are never cleaned up (retention isn't
-  configured).
-- There is no unique or debounced enqueueing:
+- Today, Loco's Postgres queue (`pg_loco_queue`) isn't in our schema, and finished jobs are never cleaned up
+  (retention isn't configured). In the rebuild, Laravel Rust's database queue keeps jobs in a `jobs` table and deletes
+  each job when it finishes. Its `#[job(debounce_for = …)]` covers the debounced updates below.
+- Today there is no unique or debounced enqueueing:
   - each build change enqueues three jobs (check, gallery purge, PR comment);
   - each finished render enqueues a processing job for every build waiting on it, so a build of 1,000 PDFs gets about
     1,000 jobs, serialized by an advisory lock.
