@@ -17,3 +17,4 @@ pub mod processing;
 pub mod projects;
 pub mod renders;
 pub mod snapshots;
+pub mod detail;
