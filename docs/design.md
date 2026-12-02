@@ -437,6 +437,10 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   card, address and tax ID, lists invoices and cancels at the end of the period. A failed payment (a declined
   reload, `invoice.payment_failed`, a past-due subscription) shows on the billing page and pauses automatic reloads
   until an owner saves the reload limit again; a declined reload's invoice is voided, so nothing retries it.
+  Webhook events arrive in any order and are retried for days: an organization applies a subscription event only if
+  it's newer than the last one applied (`organizations.stripe_event_at`) and about its own subscription; a second
+  Team subscription (two checkout tabs) becomes a billing problem, not the plan. A purchase's credits are added once
+  per reference (a unique index), even when a reload and its `invoice.paid` race.
 
 ## Stack and hosting
 

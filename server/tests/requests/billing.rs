@@ -167,3 +167,78 @@ async fn events_for_other_customers_are_ignored() {
     })
     .await;
 }
+
+/// Stripe sends events in any order and retries them for days: an event older than the last one applied changes
+/// nothing (a late "active" can't undo a cancellation), and events about another subscription than the
+/// organization's own don't touch its plan; a second Team subscription is shown as a problem instead.
+#[tokio::test]
+#[serial]
+async fn subscription_events_apply_in_order_and_only_for_the_organizations_subscription() {
+    request::<App, _, _>(|request, ctx| async move {
+        let cus = customer();
+        let o = org(&ctx, &cus).await;
+        let meta = serde_json::json!({ "organization_id": o.id.to_string() });
+        let event = |kind: &str, created: i64, object: serde_json::Value| {
+            serde_json::json!({ "type": kind, "created": created, "data": { "object": object } })
+        };
+        let started = event(
+            "checkout.session.completed",
+            100,
+            serde_json::json!({ "mode": "subscription", "customer": cus, "subscription": "sub_a", "metadata": meta }),
+        );
+        assert_eq!(send(&request, started).await.status_code(), 200);
+        let plan = || async { organizations::Model::find_by_id(&ctx.db, o.id).await.unwrap() };
+        assert_eq!(plan().await.stripe_subscription_id.as_deref(), Some("sub_a"));
+
+        // Cancelled at 300; the "active" from 200 arrives afterwards and changes nothing.
+        let deleted = event("customer.subscription.deleted", 300, serde_json::json!({ "id": "sub_a", "customer": cus, "metadata": meta }));
+        send(&request, deleted).await;
+        let late = event(
+            "customer.subscription.updated",
+            200,
+            serde_json::json!({ "id": "sub_a", "customer": cus, "status": "active", "metadata": meta }),
+        );
+        send(&request, late).await;
+        assert_eq!(plan().await.plan, "free", "the late 'active' didn't bring Team back");
+
+        // A new subscription, then a second one from another checkout: the first stays, and it's a problem.
+        let again = event(
+            "checkout.session.completed",
+            400,
+            serde_json::json!({ "mode": "subscription", "customer": cus, "subscription": "sub_b", "metadata": meta }),
+        );
+        send(&request, again).await;
+        let second = event(
+            "checkout.session.completed",
+            500,
+            serde_json::json!({ "mode": "subscription", "customer": cus, "subscription": "sub_c", "metadata": meta }),
+        );
+        send(&request, second).await;
+        let now = plan().await;
+        assert_eq!((now.plan.as_str(), now.stripe_subscription_id.as_deref()), ("team", Some("sub_b")));
+        assert!(now.billing_problem.as_deref().is_some_and(|p| p.contains("two Team subscriptions")), "{now:?}");
+        // Cancelling the second leaves the organization on the first.
+        let cancel_c = event("customer.subscription.deleted", 600, serde_json::json!({ "id": "sub_c", "customer": cus, "metadata": meta }));
+        send(&request, cancel_c).await;
+        assert_eq!(plan().await.plan, "team");
+    })
+    .await;
+}
+
+/// A pack's credits are added once even when two callers race (the reload and its `invoice.paid` webhook).
+#[tokio::test]
+#[serial]
+async fn a_pack_is_credited_once_when_two_callers_race() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let o = org(&ctx, &customer()).await;
+        let reference = format!("auto-reload: in_{}", uuid::Uuid::new_v4().simple());
+        let (a, b) = tokio::join!(
+            organizations::Model::add_purchased_credits(&ctx.db, o.id, 500_000, &reference),
+            organizations::Model::add_purchased_credits(&ctx.db, o.id, 500_000, &reference),
+        );
+        assert_eq!([a.unwrap(), b.unwrap()].iter().filter(|added| **added).count(), 1);
+        let after = organizations::Model::find_by_id(&ctx.db, o.id).await.unwrap();
+        assert_eq!(after.credits_balance - o.credits_balance, 500_000);
+    })
+    .await;
+}

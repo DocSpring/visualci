@@ -239,8 +239,8 @@ async fn checkout(
         return bad_request("the only plan to subscribe to is team");
     }
     let org = billing_org(&ctx, user.id, &org).await?;
-    if org.plan == TEAM.id {
-        return bad_request("this organization is already on Team");
+    if org.plan == TEAM.id || org.stripe_subscription_id.is_some() {
+        return bad_request("this organization already has a Team subscription");
     }
     if org.plan().unlimited {
         return bad_request("this organization is on the Staff plan, which has no limits");
@@ -407,6 +407,37 @@ async fn org_for(ctx: &AppContext, object: &serde_json::Value) -> Result<Option<
         .map(|o| o.id))
 }
 
+/// Whether a subscription event created at `created` (Unix seconds) is newer than the last one applied to the
+/// organization, recording it if so. Stripe sends events in any order and retries them for days: an older one would
+/// undo a newer state (a late "active" after a cancellation).
+async fn fresh_subscription_event(ctx: &AppContext, org_id: i64, created: i64) -> Result<bool> {
+    let row = ctx
+        .db
+        .query_one_raw(sea_orm::Statement::from_sql_and_values(
+            sea_orm::DbBackend::Postgres,
+            "UPDATE organizations SET stripe_event_at = to_timestamp($1) \
+             WHERE id = $2 AND (stripe_event_at IS NULL OR stripe_event_at <= to_timestamp($1)) RETURNING id",
+            [created.into(), org_id.into()],
+        ))
+        .await?;
+    Ok(row.is_some())
+}
+
+/// What an event about subscription `id` may do to the organization: `Current` when it's the organization's
+/// subscription (or it has none), `Other` when the organization pays through another one.
+enum Which {
+    Current,
+    Other,
+}
+
+async fn which_subscription(ctx: &AppContext, org_id: i64, id: Option<&str>) -> Result<Which> {
+    let org = org_entity::Entity::find_by_id(org_id).one(&ctx.db).await?;
+    Ok(match org.and_then(|o| o.stripe_subscription_id) {
+        Some(current) if Some(current.as_str()) != id => Which::Other,
+        _ => Which::Current,
+    })
+}
+
 async fn clear_problem(ctx: &AppContext, org_id: i64) -> Result<()> {
     if let Some(org) = org_entity::Entity::find_by_id(org_id).one(&ctx.db).await?
         && org.billing_problem.is_some()
@@ -447,9 +478,25 @@ async fn webhook(
     let Some(org_id) = org_for(&ctx, object).await? else {
         return format::json(serde_json::json!({ "ignored": "not a VisualCI organization's" }));
     };
+    let created = event["created"].as_i64().unwrap_or_default();
     match kind {
         "checkout.session.completed" if object["mode"] == "subscription" => {
-            set_plan(&ctx, org_id, TEAM.id, text(&object["customer"]), text(&object["subscription"])).await?;
+            let subscription = text(&object["subscription"]);
+            match which_subscription(&ctx, org_id, subscription.as_deref()).await? {
+                // A second checkout finished while the first is active (two tabs): keep the first, and say so.
+                Which::Other => {
+                    billing::record_payment_problem(
+                        &ctx,
+                        org_id,
+                        "This organization has two Team subscriptions. Cancel one in Manage billing.",
+                    )
+                    .await?;
+                }
+                Which::Current if fresh_subscription_event(&ctx, org_id, created).await? => {
+                    set_plan(&ctx, org_id, TEAM.id, text(&object["customer"]), subscription).await?;
+                }
+                Which::Current => {}
+            }
         }
         "checkout.session.completed" if object["mode"] == "payment" && object["metadata"]["kind"] == "credit_pack" => {
             let packs: i64 = object["metadata"]["packs"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -462,6 +509,13 @@ async fn webhook(
             let reference = format!("packs: {}", object["id"].as_str().unwrap_or_default());
             organizations::Model::add_purchased_credits(&ctx.db, org_id, packs * CREDIT_PACK.credits, &reference)
                 .await?;
+        }
+        // Only the organization's own subscription, and only events newer than the last one applied.
+        "customer.subscription.updated" | "customer.subscription.deleted"
+            if matches!(which_subscription(&ctx, org_id, object["id"].as_str()).await?, Which::Other)
+                || !fresh_subscription_event(&ctx, org_id, created).await? =>
+        {
+            return format::json(serde_json::json!({ "ignored": "another subscription, or an older event" }));
         }
         "customer.subscription.updated" => match object["status"].as_str().unwrap_or_default() {
             "active" | "trialing" => {

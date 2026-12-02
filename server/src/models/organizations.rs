@@ -579,8 +579,13 @@ impl Model {
         if seen {
             return Ok(false);
         }
-        Self::add_credits(db, organization_id, credits, "purchase", Some(reference)).await?;
-        Ok(true)
+        // Two callers that both checked before either inserted (the reload and its `invoice.paid` webhook): the
+        // unique index (`credit_transactions_purchase_once`) refuses the second, and its transaction adds nothing.
+        match Self::add_credits(db, organization_id, credits, "purchase", Some(reference)).await {
+            Ok(_) => Ok(true),
+            Err(e) if e.to_string().contains("credit_transactions_purchase_once") => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 }
 

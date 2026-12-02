@@ -21,6 +21,8 @@ pub struct Model {
     pub plan: String,
     #[sea_orm(column_type = "Text", nullable)]
     pub stripe_subscription_id: Option<String>,
+    /// When the Stripe subscription event last applied was created; older ones are ignored.
+    pub stripe_event_at: Option<DateTimeWithTimeZone>,
     pub auto_reload_packs: i32,
     pub reload_started_at: Option<DateTimeWithTimeZone>,
     #[sea_orm(column_type = "Text", nullable)]
