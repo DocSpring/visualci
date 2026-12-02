@@ -58,6 +58,10 @@ pub enum ForgeEvent {
         repository: Repository,
         private: bool,
     },
+    /// Renamed or transferred: the same repository (by ID) at a new URL.
+    Moved {
+        repository: Repository,
+    },
     Ignored,
 }
 
@@ -167,8 +171,16 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent, String> {
         },
         // Made public or private, or edited: projects linked to it follow at once
         ("repository", "publicized" | "privatized" | "edited") => match repository(event) {
-            Some(repository) => ForgeEvent::RepositoryChanged { repository, private: action == "privatized" },
+            Some(repository) => {
+                let private = event["repository"]["private"].as_bool().unwrap_or(action == "privatized");
+                ForgeEvent::RepositoryChanged { repository, private }
+            }
             None => ForgeEvent::Ignored,
+        },
+        // The same repository at a new URL; links follow by its ID
+        ("repository", "renamed" | "transferred") => match repository(event) {
+            Some(repository) if repository.id.is_some() => ForgeEvent::Moved { repository },
+            _ => ForgeEvent::Ignored,
         },
         // A collaborator added, removed or changed; someone joined or left a team
         ("member" | "membership", _) => ForgeEvent::Access { people: person(&event["member"]) },
@@ -194,9 +206,17 @@ struct Linked {
 
 /// The GitHub projects linked to a repository: by GitHub's permanent ID when the delivery has it (a renamed repository
 /// is still the same one, and a new repository that took the old name isn't), and links whose ID isn't known yet by
-/// URL.
+/// URL, which get the ID now.
 async fn linked(repository: &Repository) -> laravel::Result<Vec<Linked>> {
     let (id, url) = (repository.id.clone(), repository.url.to_lowercase());
+    if id.is_some() {
+        db::query!(
+            "UPDATE projects SET repository_id = {id}, updated_at = now() \
+             WHERE forge = 'github' AND repository_id IS NULL AND lower(repository_url) = {url}"
+        )
+        .update()
+        .await?;
+    }
     let rows = db::query!(
         "SELECT id, organization_id, forge_installation FROM projects WHERE forge = 'github' AND ( \
            ({id}::text IS NOT NULL AND repository_id = {id}) \
@@ -231,7 +251,7 @@ pub async fn github(
     let event: Value = serde_json::from_slice(&body).map_err(|e| laravel::abort_with(400, e.to_string()))?;
     let (kind, delivery) = (header("x-github-event"), header("x-github-delivery"));
     let read = read_event(&kind, &event).map_err(|e| laravel::abort_with(400, e))?;
-    let outcome = handle(read).await?;
+    let outcome = handle(&app, read).await?;
     tracing::info!(forge = "github", kind, delivery, outcome = %outcome, "webhook");
     Ok(Json(outcome))
 }
@@ -240,7 +260,7 @@ pub async fn github(
 ///
 /// # Errors
 /// On a database error.
-pub async fn handle(event: ForgeEvent) -> laravel::Result<Value> {
+pub async fn handle(app: &GithubApp, event: ForgeEvent) -> laravel::Result<Value> {
     Ok(match event {
         ForgeEvent::Merged { repository, head, base, merge_commit } => {
             let projects = linked(&repository).await?;
@@ -277,7 +297,23 @@ pub async fn handle(event: ForgeEvent) -> laravel::Result<Value> {
             }
             json!({ "dispatched": projects.len() })
         }
+        ForgeEvent::Moved { repository } => {
+            let (id, url) = (repository.id.clone(), repository.url.clone());
+            let moved = db::query!(
+                "UPDATE projects SET repository_url = {url}, updated_at = now() \
+                 WHERE forge = 'github' AND repository_id = {id} AND repository_url IS DISTINCT FROM {url}"
+            )
+            .update()
+            .await?;
+            json!({ "moved": moved })
+        }
         ForgeEvent::Installation { installation, previous, repositories } => {
+            // A stale or redelivered "created" mustn't attach an installation that's gone
+            if let Some(id) = &installation
+                && !github_app::installation_exists(app, id).await?
+            {
+                return Ok(json!({ "ignored": "no such installation" }));
+            }
             let mut changed = 0;
             let mut affected = HashSet::new();
             for repository in &repositories {
@@ -349,9 +385,7 @@ async fn recheck_organizations(orgs: Vec<i64>) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Recheck people's memberships from GitHub through the App: their permission on every repository a project links
-/// through an installation decides their role in its organization, as a sign-in does (`auth::memberships::apply`).
-/// One person GitHub can't answer for is logged and skipped, so the others still update.
+/// Recheck people's memberships from GitHub through the App ([`recheck`]).
 #[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RecheckAccess {
     pub user_ids: Vec<i64>,
@@ -360,43 +394,66 @@ pub struct RecheckAccess {
 #[job]
 impl RecheckAccess {
     async fn handle(self, app: laravel::config::Section<GithubApp>) -> laravel::Result<()> {
-        for user_id in self.user_ids {
-            if let Err(e) = recheck(&app, user_id).await {
-                tracing::warn!(user_id, error = %e, "GitHub access recheck failed");
-            }
-        }
+        recheck(&app, &self.user_ids).await?;
         Ok(())
     }
 }
 
-/// Recheck one person. Returns how many memberships changed.
+/// Recheck people's memberships: each linked repository's collaborators are listed once (one installation token per
+/// installation, its path looked up by GitHub's ID so a rename can't mislead it), and each person's permission on each
+/// decides their role in its organization, as a sign-in does (`auth::memberships::apply`). Nobody's memberships change
+/// unless every repository was read: a list that failed part-way would drop people. Returns how many changed.
 ///
 /// # Errors
-/// When GitHub can't answer, or on a database error.
-pub async fn recheck(app: &GithubApp, user_id: i64) -> laravel::Result<usize> {
-    let Some(github_id) = db::query!(
-        "SELECT forge_user_id FROM identities WHERE user_id = {user_id} AND forge = 'github' AND site = '' \
-         ORDER BY id LIMIT 1"
-    )
-    .scalar::<String>()
-    .await?
-    else {
+/// When GitHub can't answer for some repository (or its rate limit is low), or on a database error.
+pub async fn recheck(app: &GithubApp, user_ids: &[i64]) -> laravel::Result<usize> {
+    let mut github_ids: HashMap<i64, String> = HashMap::new();
+    for &user_id in user_ids {
+        if let Some(id) = db::query!(
+            "SELECT forge_user_id FROM identities WHERE user_id = {user_id} AND forge = 'github' AND site = '' \
+             ORDER BY id LIMIT 1"
+        )
+        .scalar::<String>()
+        .await?
+        {
+            github_ids.insert(user_id, id);
+        }
+    }
+    if github_ids.is_empty() {
         return Ok(0);
-    };
+    }
     let rows = db::query!(
-        "SELECT DISTINCT ON (lower(repository_url)) repository_url, forge_installation FROM projects \
-         WHERE forge = 'github' AND repository_url IS NOT NULL AND forge_installation IS NOT NULL"
+        "SELECT DISTINCT repository_id, forge_installation FROM projects \
+         WHERE forge = 'github' AND repository_id IS NOT NULL AND forge_installation IS NOT NULL"
     )
     .select()
     .await?;
-    let mut permissions: HashMap<String, (Repository, Permission)> = HashMap::new();
+    let mut tokens: HashMap<String, String> = HashMap::new();
+    // GitHub user ID -> [(repository, permission)]
+    let mut reach: HashMap<String, Vec<(Repository, Permission)>> = HashMap::new();
     for r in rows {
-        let (url, installation): (String, String) = (r.try_get("repository_url")?, r.try_get("forge_installation")?);
-        let Some(repository) = Repository::parse(&url) else { continue };
-        if let Some(permission) = github_app::permission(app, &repository.path, &installation, &github_id).await? {
-            permissions.insert(repository.url.to_lowercase(), (repository, permission));
+        let (repository_id, installation): (String, String) =
+            (r.try_get("repository_id")?, r.try_get("forge_installation")?);
+        let token = match tokens.get(&installation) {
+            Some(t) => t.clone(),
+            None => {
+                let t = github_app::installation_token(app, &installation).await?;
+                tokens.insert(installation.clone(), t.clone());
+                t
+            }
+        };
+        // The installation can't see it any more: it grants nobody anything
+        let Some(path) = github_app::repository_path(&token, &repository_id).await? else { continue };
+        let Some(repository) = Repository::parse(&path) else { continue };
+        let repository = repository.with_id(Some(repository_id));
+        for (person, permission) in github_app::collaborators(&token, &path).await? {
+            reach.entry(person).or_default().push((repository.clone(), permission));
         }
     }
-    let list: Vec<(Repository, Permission)> = permissions.into_values().collect();
-    crate::auth::memberships::apply(user_id, ForgeKind::Github, "", &list).await
+    let mut changed = 0;
+    for (user_id, github_id) in github_ids {
+        let list = reach.remove(&github_id).unwrap_or_default();
+        changed += crate::auth::memberships::apply(user_id, ForgeKind::Github, "", &list).await?;
+    }
+    Ok(changed)
 }
