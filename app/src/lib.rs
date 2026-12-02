@@ -64,6 +64,7 @@ pub fn configure() -> ApplicationBuilder {
                 })
                 .api(http::api::routes)
                 .routes(http::renderer::routes)
+                .routes(http::gallery::routes)
                 .health("/up");
         })
 }
