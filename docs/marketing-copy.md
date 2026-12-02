@@ -168,8 +168,9 @@ Free: 25,000 credits a month. Team: $29 a month for 1,000,000 credits. More cred
 Public open source projects get 1,000,000 credits a month free, on any plan.
 
 **Is it open source?**
-Yes. The server, CLI and fingerprint library are Apache-2.0, in https://github.com/DocSpring/visualci. Self-hosting
-needs Postgres, an S3-compatible bucket and a machine for the renderers.
+Yes. The server, CLI and fingerprint library are Apache-2.0, in https://github.com/DocSpring/visualci. The server is
+written in Laravel Rust (https://laravel.com/rust). Self-hosting needs Postgres, an S3-compatible bucket and a machine
+for the renderers.
 
 **Who makes it?**
 DocSpring, which has generated PDFs for its customers since 2017. VisualCI grew out of DocSpring's own PDF test
