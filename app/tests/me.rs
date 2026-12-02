@@ -42,7 +42,8 @@ async fn me_shows_their_organizations_and_email_choices(app: Application) -> lar
         .assert_json_path("notifications.low_credits", true)
         .assert_json_path("heard_about_options.1.key", "ai_assistant")
         .assert_json_path("forges", json!([]));
-    app.get("/api/ui/me").await.assert_status(401);
+    // Signed out, the React app (asking for JSON) gets a 401; a page would go to /login
+    app.get("/api/ui/me").header("accept", "application/json").await.assert_status(401);
 
     app.patch("/api/ui/me/notifications")
         .acting_as(&ada)
