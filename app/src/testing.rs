@@ -30,7 +30,11 @@ pub fn configure() -> ApplicationBuilder {
             ("SESSION_DRIVER", "memory"),
             ("WORKFLOW_STORE", "memory"),
             ("DB_CONNECTION", "pgsql"),
+            // The test blob store: RustFS in CI, MinIO on a development machine, both on port 59000.
+            ("S3_ENDPOINT", "http://127.0.0.1:59000"),
             ("S3_BUCKET", "visualci-test"),
+            ("S3_ACCESS_KEY_ID", "visualci"),
+            ("S3_SECRET_ACCESS_KEY", "visualci-dev-secret"),
         ])
         .with_env("DATABASE_URL", url)
         .refresh_database()

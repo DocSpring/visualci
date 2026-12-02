@@ -27,8 +27,23 @@ async fn blobs_round_trip_and_are_checked_by_hash(_app: Application) -> laravel:
     assert_eq!(store.get(&sha).await?, b"hello blob");
     assert!(store.exists(&sha).await?);
     assert_eq!(store.verify(&sha).await?, Some(10));
-    assert!(store.upload_url(&sha).contains(&format!("blobs/{sha}")));
+    assert!(store.upload_url(&sha)?.contains(&format!("blobs/{sha}")));
     store.delete(&sha).await?;
     assert!(!store.exists(&sha).await?);
+    Ok(())
+}
+
+#[laravel::test]
+async fn only_a_sha256_names_a_blob(_app: Application) -> laravel::Result<()> {
+    use app::storage::blobs::{key, valid_sha256};
+    let good = "a".repeat(64);
+    assert_eq!(key(&good)?, format!("blobs/{good}"));
+    for bad in ["../x", "a?b", &"A".repeat(64), &"a".repeat(63), &format!("{}/", "a".repeat(63)), ""] {
+        assert!(!valid_sha256(bad), "{bad:?}");
+        assert!(key(bad).is_err(), "{bad:?}");
+    }
+    let store = fixtures::blob_store().await?;
+    assert!(store.upload_url("../x").is_err(), "no presigned URL for another key");
+    assert!(store.get("a?b").await.is_err());
     Ok(())
 }

@@ -34,8 +34,18 @@ pub struct BlobStore {
     http: reqwest::Client,
 }
 
-pub fn key(sha256: &str) -> String {
-    format!("blobs/{sha256}")
+pub fn key(sha256: &str) -> Result<String> {
+    if !valid_sha256(sha256) {
+        return Err(error(format!("not a SHA-256 (64 lowercase hex characters): {sha256:?}")));
+    }
+    Ok(format!("blobs/{sha256}"))
+}
+
+/// Whether a string is a SHA-256 as blobs are named: exactly 64 lowercase hex characters. Anything else (`../x`, `a?b`)
+/// would name another key, or change a presigned URL.
+#[must_use]
+pub fn valid_sha256(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 impl BlobStore {
@@ -59,19 +69,19 @@ impl BlobStore {
     }
 
     /// A URL a client can PUT the blob's bytes to. The client sends `Content-Type: content_type`.
-    pub fn upload_url(&self, sha256: &str) -> String {
-        self.public_bucket.put_object(Some(&self.credentials), &key(sha256)).sign(UPLOAD_TTL).to_string()
+    pub fn upload_url(&self, sha256: &str) -> Result<String> {
+        Ok(self.public_bucket.put_object(Some(&self.credentials), &key(sha256)?).sign(UPLOAD_TTL).to_string())
     }
 
     /// A URL a browser or renderer can GET the blob from.
-    pub fn download_url(&self, sha256: &str) -> String {
-        self.public_bucket.get_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL).to_string()
+    pub fn download_url(&self, sha256: &str) -> Result<String> {
+        Ok(self.public_bucket.get_object(Some(&self.credentials), &key(sha256)?).sign(URL_TTL).to_string())
     }
 
     /// A URL that keeps working for a week, for images embedded in a pull request comment or anywhere else VisualCI
     /// can't hand out a fresh one.
-    pub fn embed_url(&self, sha256: &str) -> String {
-        self.public_bucket.get_object(Some(&self.credentials), &key(sha256)).sign(EMBED_TTL).to_string()
+    pub fn embed_url(&self, sha256: &str) -> Result<String> {
+        Ok(self.public_bucket.get_object(Some(&self.credentials), &key(sha256)?).sign(EMBED_TTL).to_string())
     }
 
     /// Whether the blob is in the bucket.
@@ -79,7 +89,7 @@ impl BlobStore {
     /// # Errors
     /// When the store can't be reached.
     pub async fn exists(&self, sha256: &str) -> Result<bool> {
-        let url = self.bucket.head_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL);
+        let url = self.bucket.head_object(Some(&self.credentials), &key(sha256)?).sign(URL_TTL);
         let response = self.http.head(url).send().await.map_err(|e| error(e.to_string()))?;
         Ok(response.status().is_success())
     }
@@ -90,7 +100,7 @@ impl BlobStore {
     /// # Errors
     /// When the blob is missing, doesn't match its hash, or the store can't be reached.
     pub async fn get(&self, sha256: &str) -> Result<Vec<u8>> {
-        let url = self.bucket.get_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL);
+        let url = self.bucket.get_object(Some(&self.credentials), &key(sha256)?).sign(URL_TTL);
         let response = self.http.get(url).send().await.map_err(|e| error(e.to_string()))?;
         if !response.status().is_success() {
             return Err(error(format!("blob {sha256}: HTTP {}", response.status())));
@@ -120,7 +130,7 @@ impl BlobStore {
     /// When the store can't be reached.
     pub async fn verify(&self, sha256: &str) -> Result<Option<u64>> {
         use sha2::Digest;
-        let url = self.bucket.get_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL);
+        let url = self.bucket.get_object(Some(&self.credentials), &key(sha256)?).sign(URL_TTL);
         let mut response = self.http.get(url).send().await.map_err(|e| error(e.to_string()))?;
         if response.status().as_u16() == 404 {
             return Ok(None);
@@ -150,7 +160,7 @@ impl BlobStore {
     /// When the store can't be reached.
     pub async fn put(&self, bytes: Vec<u8>, content_type: &str) -> Result<String> {
         let sha256 = visualci_core::sha256_hex(&bytes);
-        let url = self.bucket.put_object(Some(&self.credentials), &key(&sha256)).sign(URL_TTL);
+        let url = self.bucket.put_object(Some(&self.credentials), &key(&sha256)?).sign(URL_TTL);
         let response = self
             .http
             .put(url)
@@ -170,7 +180,7 @@ impl BlobStore {
     /// # Errors
     /// When the store can't be reached or refuses.
     pub async fn delete(&self, sha256: &str) -> Result<()> {
-        let url = self.bucket.delete_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL);
+        let url = self.bucket.delete_object(Some(&self.credentials), &key(sha256)?).sign(URL_TTL);
         let response = self.http.delete(url).send().await.map_err(|e| error(e.to_string()))?;
         let status = response.status();
         if status.is_success() || status.as_u16() == 404 {
