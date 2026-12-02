@@ -146,7 +146,7 @@ export type StaffFeedback = {
 }
 
 export type BuildState = 'receiving' | 'processing' | 'completed' | 'failed'
-export type ReviewState = 'none' | 'pending' | 'approved' | 'rejected' | 'auto_approved' | 'superseded'
+export type ReviewState = 'none' | 'pending' | 'approved' | 'rejected' | 'auto_approved' | 'superseded' | 'closed'
 export type Conclusion = 'unchanged' | 'changes' | 'failed' | null
 
 export type Stats = {

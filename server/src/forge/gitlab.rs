@@ -303,6 +303,29 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent> {
             };
             ForgeEvent::Merged { repository, head, base: base.to_string(), merge_commit: merge.to_string() }
         }
+        "Merge Request Hook" if matches!(event["object_attributes"]["action"].as_str(), Some("close" | "reopen")) => {
+            let mr = &event["object_attributes"];
+            let head = mr["source_branch"].as_str().map(|head| match mr["source"]["path_with_namespace"].as_str() {
+                Some(fork) if mr["source_project_id"] != mr["target_project_id"] => format!("{fork}:{head}"),
+                _ => head.to_string(),
+            });
+            match (project(), head) {
+                (Some(repository), Some(branch)) if mr["action"] == "close" => {
+                    ForgeEvent::Closed { repository, branch, why: "pull_request" }
+                }
+                (Some(repository), Some(branch)) => ForgeEvent::Reopened { repository, branch },
+                _ => ForgeEvent::Ignored,
+            }
+        }
+        // A branch deleted: a push whose new commit is all zeros.
+        "Push Hook" if event["after"].as_str().is_some_and(|a| !a.is_empty() && a.bytes().all(|b| b == b'0')) => {
+            match (project(), event["ref"].as_str().and_then(|r| r.strip_prefix("refs/heads/"))) {
+                (Some(repository), Some(branch)) => {
+                    ForgeEvent::Closed { repository, branch: branch.to_string(), why: "branch_deleted" }
+                }
+                _ => ForgeEvent::Ignored,
+            }
+        }
         // Group membership changed (a group webhook): `user_add_to_group`, `user_remove_from_group`,
         // `user_update_for_group`, `user_access_request_*`.
         "Member Hook" => ForgeEvent::Access { people: person(&event["user_id"]) },
@@ -362,6 +385,20 @@ pub async fn bot_level(settings: &GitlabSettings, path: &str) -> Result<Option<i
     Ok(get(settings, token, &format!("/projects/{}", project_id(path))).await?.map(|p| level_of(&p)).filter(|l| *l > 0))
 }
 
+/// Whether a branch exists in a project (`None` when the project can't be seen).
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the token.
+pub async fn branch_exists(settings: &GitlabSettings, path: &str, token: &str, branch: &str) -> Result<Option<bool>> {
+    if get(settings, token, &format!("/projects/{}", project_id(path))).await?.is_none() {
+        return Ok(None);
+    }
+    let encoded: String = url::form_urlencoded::byte_serialize(branch.as_bytes()).collect();
+    Ok(Some(
+        get(settings, token, &format!("/projects/{}/repository/branches/{encoded}", project_id(path))).await?.is_some(),
+    ))
+}
+
 /// Whether a project is public and which licence GitLab detected, as an SPDX id where it's one VisualCI knows
 /// (GitLab names licences by a lowercase key: `mit`, `apache-2.0`).
 ///
@@ -416,7 +453,8 @@ pub async fn ensure_hook(settings: &GitlabSettings, path: &str, token: &str, url
             "url": url,
             "token": secret,
             "merge_requests_events": true,
-            "push_events": false,
+            // Pushes only for branches deleted (`after` all zeros): their builds stop waiting for review.
+            "push_events": true,
             "enable_ssl_verification": url.starts_with("https://"),
         }))
         .send()
@@ -535,6 +573,31 @@ mod tests {
         let member = serde_json::json!({ "event_name": "user_remove_from_group", "user_id": 41 });
         assert_eq!(read_event("Member Hook", &member).unwrap(), ForgeEvent::Access { people: vec!["41".into()] });
         assert_eq!(read_event("Push Hook", &serde_json::json!({})).unwrap(), ForgeEvent::Ignored);
+    }
+
+    #[test]
+    fn reads_closed_and_reopened_merge_requests_and_deleted_branches() {
+        let project = serde_json::json!({ "web_url": "https://gitlab.com/acme/web" });
+        let mr = |action: &str| {
+            serde_json::json!({ "project": project, "object_attributes": {
+                "action": action, "source_branch": "feature", "target_branch": "main",
+                "source_project_id": 1, "target_project_id": 1 } })
+        };
+        let web = Repository::parse_gitlab("https://gitlab.com/acme/web").unwrap();
+        assert_eq!(
+            read_event("Merge Request Hook", &mr("close")).unwrap(),
+            ForgeEvent::Closed { repository: web.clone(), branch: "feature".into(), why: "pull_request" }
+        );
+        assert_eq!(
+            read_event("Merge Request Hook", &mr("reopen")).unwrap(),
+            ForgeEvent::Reopened { repository: web.clone(), branch: "feature".into() }
+        );
+        let push = |after: &str| serde_json::json!({ "project": project, "ref": "refs/heads/feature", "after": after });
+        assert_eq!(
+            read_event("Push Hook", &push("0000000000000000000000000000000000000000")).unwrap(),
+            ForgeEvent::Closed { repository: web, branch: "feature".into(), why: "branch_deleted" }
+        );
+        assert_eq!(read_event("Push Hook", &push("1a2b3c")).unwrap(), ForgeEvent::Ignored);
     }
 
     #[test]

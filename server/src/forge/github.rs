@@ -112,6 +112,25 @@ pub async fn visibility(
     }))
 }
 
+/// Whether a branch exists in a repository (`None` when the repository can't be seen). Needs only the Metadata
+/// permission.
+///
+/// # Errors
+/// When GitHub can't be reached or refuses the app's credentials.
+pub async fn branch_exists(
+    settings: &GithubSettings,
+    repo: &str,
+    installation: &str,
+    branch: &str,
+) -> Result<Option<bool>> {
+    let token = installation_token(settings, installation).await?;
+    if get(&token, &format!("/repos/{repo}")).await?.is_none() {
+        return Ok(None);
+    }
+    let branch: String = url::form_urlencoded::byte_serialize(branch.as_bytes()).collect();
+    Ok(Some(get(&token, &format!("/repos/{repo}/branches/{branch}")).await?.is_some()))
+}
+
 /// GitHub's role name for a collaborator (`admin`, `maintain`, `write`, `triage`, `read`, or a custom role's base).
 fn permission_from(role: &str) -> Option<Permission> {
     match role {
@@ -322,6 +341,32 @@ pub fn parse_webhook(
 ///
 /// # Errors
 /// `BadRequest` for a merged pull request without its branches or merge commit.
+/// The repository an event names, with GitHub's ID for it (which survives a rename).
+fn repository(event: &Value) -> Option<Repository> {
+    event["repository"]["full_name"]
+        .as_str()
+        .and_then(Repository::parse)
+        .map(|r| r.with_id(event["repository"]["id"].as_i64().map(|i| i.to_string())))
+}
+
+/// A pull request event's branch: a fork's goes by its head label (`octocat:main`), as the CLI names it, so a fork's
+/// `main` isn't taken for the base repository's.
+fn pr_branch(event: &Value) -> Option<&str> {
+    let pr = &event["pull_request"];
+    let head_repo = pr["head"]["repo"]["full_name"].as_str();
+    let from_fork = head_repo.is_some() && head_repo != event["repository"]["full_name"].as_str();
+    if from_fork { pr["head"]["label"].as_str() } else { pr["head"]["ref"].as_str() }
+}
+
+fn deleted_branch(event: &Value, branch: Option<&str>) -> ForgeEvent {
+    match (repository(event), branch) {
+        (Some(repository), Some(branch)) => {
+            ForgeEvent::Closed { repository, branch: branch.to_string(), why: "branch_deleted" }
+        }
+        _ => ForgeEvent::Ignored,
+    }
+}
+
 pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent> {
     let action = event["action"].as_str().unwrap_or_default();
     let installation = event["installation"]["id"].as_i64().map(|i| i.to_string());
@@ -329,20 +374,9 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent> {
     Ok(match (kind, action) {
         ("pull_request", "closed") if event["pull_request"]["merged"] == true => {
             let pr = &event["pull_request"];
-            // A fork's branch goes by its head label (`octocat:main`), as the CLI names it, so a fork's `main`
-            // isn't taken for the base repository's.
-            let head_repo = pr["head"]["repo"]["full_name"].as_str();
-            let from_fork = head_repo.is_some() && head_repo != event["repository"]["full_name"].as_str();
-            let head = if from_fork { pr["head"]["label"].as_str() } else { pr["head"]["ref"].as_str() };
-            let (Some(repository), Some(head), Some(base), Some(merge)) = (
-                event["repository"]["full_name"]
-                    .as_str()
-                    .and_then(Repository::parse)
-                    .map(|r| r.with_id(event["repository"]["id"].as_i64().map(|i| i.to_string()))),
-                head,
-                pr["base"]["ref"].as_str(),
-                pr["merge_commit_sha"].as_str(),
-            ) else {
+            let (Some(repository), Some(head), Some(base), Some(merge)) =
+                (repository(event), pr_branch(event), pr["base"]["ref"].as_str(), pr["merge_commit_sha"].as_str())
+            else {
                 return Err(Error::BadRequest("a merged pull request without its branches or merge commit".into()));
             };
             ForgeEvent::Merged {
@@ -351,6 +385,18 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent> {
                 base: base.to_string(),
                 merge_commit: merge.to_string(),
             }
+        }
+        ("pull_request", "closed" | "reopened") => match (repository(event), pr_branch(event)) {
+            (Some(repository), Some(branch)) if action == "closed" => {
+                ForgeEvent::Closed { repository, branch: branch.to_string(), why: "pull_request" }
+            }
+            (Some(repository), Some(branch)) => ForgeEvent::Reopened { repository, branch: branch.to_string() },
+            _ => ForgeEvent::Ignored,
+        },
+        // A branch deleted: GitHub sends `delete` (ref_type branch) and a `push` with `deleted: true`.
+        ("delete", _) if event["ref_type"] == "branch" => deleted_branch(event, event["ref"].as_str()),
+        ("push", _) if event["deleted"] == true => {
+            deleted_branch(event, event["ref"].as_str().and_then(|r| r.strip_prefix("refs/heads/")))
         }
         ("installation", "created" | "unsuspend") => ForgeEvent::Installation {
             installation,
@@ -515,6 +561,46 @@ mod tests {
         assert_eq!(permission_from_flags(&serde_json::json!({})), None);
         assert_eq!(permission_from("maintain"), Some(Permission::Maintain));
         assert_eq!(permission_from("none"), None);
+    }
+
+    #[test]
+    fn reads_closed_and_reopened_pull_requests_and_deleted_branches() {
+        let repo = serde_json::json!({ "full_name": "acme/web" });
+        let pr = |action: &str, merged: bool| {
+            serde_json::json!({ "action": action, "repository": repo,
+                "pull_request": { "merged": merged, "head": { "ref": "feature" }, "base": { "ref": "main" } } })
+        };
+        let web = Repository::parse("acme/web").unwrap();
+        assert_eq!(
+            read_event("pull_request", &pr("closed", false)).unwrap(),
+            ForgeEvent::Closed { repository: web.clone(), branch: "feature".into(), why: "pull_request" }
+        );
+        assert_eq!(
+            read_event("pull_request", &pr("reopened", false)).unwrap(),
+            ForgeEvent::Reopened { repository: web.clone(), branch: "feature".into() }
+        );
+        assert_eq!(
+            read_event("delete", &serde_json::json!({ "ref": "feature", "ref_type": "branch", "repository": repo }))
+                .unwrap(),
+            ForgeEvent::Closed { repository: web.clone(), branch: "feature".into(), why: "branch_deleted" }
+        );
+        assert_eq!(
+            read_event("delete", &serde_json::json!({ "ref": "v1", "ref_type": "tag", "repository": repo })).unwrap(),
+            ForgeEvent::Ignored
+        );
+        assert_eq!(
+            read_event(
+                "push",
+                &serde_json::json!({ "ref": "refs/heads/feature", "deleted": true, "repository": repo })
+            )
+            .unwrap(),
+            ForgeEvent::Closed { repository: web, branch: "feature".into(), why: "branch_deleted" }
+        );
+        assert_eq!(
+            read_event("push", &serde_json::json!({ "ref": "refs/tags/v1", "deleted": true, "repository": repo }))
+                .unwrap(),
+            ForgeEvent::Ignored
+        );
     }
 
     #[test]

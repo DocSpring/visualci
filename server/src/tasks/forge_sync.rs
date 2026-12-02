@@ -65,6 +65,13 @@ impl Task for ForgeSync {
                 return Err(e);
             }
         }
+        // Builds waiting on branches deleted without a pull request: the forge doesn't send that event to VisualCI (the
+        // app has no Contents permission), so each such branch is asked about once a day.
+        match crate::workers::close_deleted_branches(ctx, 500).await {
+            Ok(0) => {}
+            Ok(n) => println!("branches: {n} builds of deleted branches closed"),
+            Err(e) => tracing::warn!(error = %e, "closing builds of deleted branches"),
+        }
         // GitLab projects whose webhook isn't working yet: their bot may have become a Maintainer since they were
         // linked, so VisualCI can add it now.
         let waiting = crate::models::_entities::projects::Entity::find()
