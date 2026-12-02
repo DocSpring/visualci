@@ -17,3 +17,16 @@ async fn purchased_packs_are_credited_once_per_reference(_app: Application) -> l
     assert_eq!(rows, Some(2));
     Ok(())
 }
+
+#[laravel::test]
+async fn usage_says_the_plan_credits_and_pool(_app: Application) -> laravel::Result<()> {
+    let org = fixtures::organization("acme").await?;
+    credits::spend(org.id, 1200, "build", Some("build web/1: 1200 snapshots checked"), None, None).await?;
+    let usage = credits::usage(&org).await?;
+    assert_eq!(usage["plan"]["id"], "free");
+    assert_eq!(usage["credits_this_month"], 1200);
+    assert_eq!(usage["included_credits"], 25_000);
+    assert_eq!(usage["out_of_credits"], false);
+    assert_eq!(usage["open_source"]["pool"], 1_000_000);
+    Ok(())
+}

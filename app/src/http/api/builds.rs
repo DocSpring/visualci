@@ -23,7 +23,7 @@ pub fn routes(route: &mut Router) {
 /// The renderer version documents are drawn with: part of the render cache key.
 #[must_use]
 pub fn renderer_version() -> String {
-    std::env::var("VISUALCI_RENDERER_VERSION").unwrap_or_else(|_| "1".to_string())
+    std::env::var("RENDERER_VERSION").unwrap_or_else(|_| "1".to_string())
 }
 
 /// The web app's address, for links (`APP_URL`).
@@ -168,8 +168,11 @@ pub async fn add_snapshots(
             let settings = BuildSettings::new(&project, &build);
             let version = renderer_version();
             let mut snapshots = Vec::with_capacity(params.snapshots.len());
+            // Every snapshot is checked before any is written.
             for p in &params.snapshots {
                 p.validate().map_err(ApiError::bad_request)?;
+            }
+            for p in &params.snapshots {
                 let registration = crate::domain::snapshots::register(&build, &settings, &version, p)
                     .await?
                     .map_err(ApiError::conflict)?;
