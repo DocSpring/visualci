@@ -39,6 +39,7 @@ async fn me_shows_their_organizations_and_email_choices(app: Application) -> lar
         .assert_json_path("user.name", "Ada")
         .assert_json_path("organizations.0.slug", "acme")
         .assert_json_path("organizations.0.role", "admin")
+        .assert_json_path("organizations.0.usage.plan.name", "Free")
         .assert_json_path("notifications.low_credits", true)
         .assert_json_path("heard_about_options.1.key", "ai_assistant")
         .assert_json_path("forges", json!([]));

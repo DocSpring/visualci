@@ -135,7 +135,7 @@ pub async fn me(
         "SELECT staff, heard_about_pending, email_low_credits, email_receipts, \
            COALESCE((SELECT json_agg(json_build_object('forge', forge, 'login', login) ORDER BY id) \
              FROM identities WHERE user_id = {user_id}), '[]'::json)::text AS identities, \
-           COALESCE((SELECT json_agg(json_build_object('slug', o.slug, 'name', o.name, 'role', m.role, 'usage', NULL) \
+           COALESCE((SELECT json_agg(json_build_object('id', o.id, 'slug', o.slug, 'name', o.name, 'role', m.role) \
              ORDER BY o.name) FROM memberships m JOIN organizations o ON o.id = m.organization_id \
              WHERE m.user_id = {user_id}), '[]'::json)::text AS organizations \
          FROM users WHERE id = {user_id}"
@@ -144,7 +144,22 @@ pub async fn me(
     .await?
     .ok_or_else(|| laravel::abort(401))?;
     let identities: Value = serde_json::from_str(&row.try_get::<String>("identities")?).unwrap_or_default();
-    let organizations: Value = serde_json::from_str(&row.try_get::<String>("organizations")?).unwrap_or_default();
+    let mut organizations: Value =
+        serde_json::from_str(&row.try_get::<String>("organizations")?).unwrap_or_default();
+    // Each organization's plan and credits this month, as the domain computes them (OrgsPage reads usage.plan.name)
+    if let Some(list) = organizations.as_array_mut() {
+        for org in list.iter_mut() {
+            let Some(id) = org.get("id").and_then(Value::as_i64) else { continue };
+            let usage = match crate::models::Organization::find(id).await? {
+                Some(o) => crate::domain::credits::usage(&o).await?,
+                None => Value::Null,
+            };
+            if let Some(o) = org.as_object_mut() {
+                o.remove("id");
+                o.insert("usage".into(), usage);
+            }
+        }
+    }
     Ok(Json(json!({
         "user": {
             "name": user.name, "email": user.email, "avatar_url": user.avatar_url,
