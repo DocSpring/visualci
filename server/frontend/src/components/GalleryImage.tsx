@@ -6,29 +6,37 @@ export const GALLERY = 'https://app.visualci.com/g/docspring/visualci'
 
 export const galleryUrl = (name: string) => `${GALLERY}/${name}.png`
 
-/** One gallery screenshot, sized up front so nothing moves while it loads. If it can't load (the app is down, the
- * screenshot was renamed), its description takes its place. */
+/** The 2x copy of a gallery screenshot (`…/1440-light-2x`), captured at device scale 2 for high-density screens. */
+export const galleryUrl2x = (name: string) => `${GALLERY}/${name}-2x.png`
+
+/** One gallery screenshot, sized up front so nothing moves while it loads. High-density screens get its 2x copy
+ * (`srcset` by width, so a phone picks the 1x one). If the 2x copy can't load (not approved yet), the 1x one is used; if
+ * neither can (the app is down, the screenshot was renamed), its description takes its place. */
 export function GalleryImage({
   name,
   width,
   height,
   alt,
+  sizes,
   className,
 }: {
   name: string
+  /** The 1x image's size in CSS pixels. */
   width: number
   height: number
   alt: string
+  /** How wide the image shows, for picking 1x or 2x (`sizes`). */
+  sizes: string
   className?: string
 }) {
   const ref = useRef<HTMLImageElement>(null)
-  const [failed, setFailed] = useState(false)
+  const [stage, setStage] = useState<'srcset' | 'plain' | 'failed'>('srcset')
   // An image that failed before the page hydrated fired its error event before React was listening.
   useEffect(() => {
     const img = ref.current
-    if (img && img.complete && img.naturalWidth === 0) setFailed(true)
-  }, [])
-  if (failed) {
+    if (img && img.complete && img.naturalWidth === 0) setStage((s) => (s === 'srcset' ? 'plain' : 'failed'))
+  }, [stage])
+  if (stage === 'failed') {
     return (
       <span className={`gallery-missing ${className ?? ''}`} role="img" aria-label={alt}>
         {alt}
@@ -40,12 +48,14 @@ export function GalleryImage({
       ref={ref}
       className={className}
       src={galleryUrl(name)}
+      srcSet={stage === 'srcset' ? `${galleryUrl(name)} ${width}w, ${galleryUrl2x(name)} ${width * 2}w` : undefined}
+      sizes={stage === 'srcset' ? sizes : undefined}
       width={width}
       height={height}
       alt={alt}
       loading="lazy"
       decoding="async"
-      onError={() => setFailed(true)}
+      onError={() => setStage((s) => (s === 'srcset' ? 'plain' : 'failed'))}
     />
   )
 }
