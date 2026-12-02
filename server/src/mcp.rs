@@ -164,7 +164,7 @@ pub struct ListBuildsArgs {
     pub branch: Option<String>,
     /// How many, newest first (default 20, at most 100).
     pub limit: Option<u64>,
-    /// Only builds whose changes wait for a review.
+    /// Only builds whose changes wait for a review (a local build only for the person whose run it was).
     pub waiting_for_review: Option<bool>,
 }
 
@@ -905,16 +905,25 @@ impl VisualCi {
 
     /// The newest builds of these projects whose changes wait for a review, at most 10: on a repository that pushes
     /// straight to the default branch, nothing else would remind the agent that pushed.
-    async fn waiting_for_review(&self, reachable: &[projects::Model]) -> Result<Vec<serde_json::Value>, ErrorData> {
+    /// A local build waits only for the person whose run it was (`user`; a project token sees none).
+    async fn waiting_for_review(
+        &self,
+        reachable: &[projects::Model],
+        user: Option<i64>,
+    ) -> Result<Vec<serde_json::Value>, ErrorData> {
         let ids: Vec<i64> = reachable.iter().map(|p| p.id).collect();
-        let pending = builds::Entity::find()
+        let pending: Vec<builds::Model> = builds::Entity::find()
             .filter(builds::builds::Column::ProjectId.is_in(ids))
             .filter(builds::builds::Column::ReviewState.eq("pending"))
             .order_by_desc(builds::builds::Column::Id)
-            .limit(10)
+            .limit(100)
             .all(&self.ctx.db)
             .await
-            .map_err(internal)?;
+            .map_err(internal)?
+            .into_iter()
+            .filter(|b| b.waits_for(user))
+            .take(10)
+            .collect();
         let mut out = Vec::new();
         for b in pending {
             let Some(project) = reachable.iter().find(|p| p.id == b.project_id) else { continue };
@@ -995,7 +1004,7 @@ impl VisualCi {
                     }));
                     reachable.extend(projects::Model::for_organization(&self.ctx.db, org.id).await.map_err(internal)?);
                 }
-                let waiting = self.waiting_for_review(&reachable).await?;
+                let waiting = self.waiting_for_review(&reachable, Some(u.id)).await?;
                 let ids = identities::for_users(&self.ctx.db, &[u.id])
                     .await
                     .map_err(internal)?
@@ -1018,7 +1027,7 @@ impl VisualCi {
             }
             Some(Principal::Project(p)) => {
                 let org = self.org_slug(&p).await?;
-                let waiting = self.waiting_for_review(std::slice::from_ref(&p)).await?;
+                let waiting = self.waiting_for_review(std::slice::from_ref(&p), None).await?;
                 let threads = self.open_threads(std::slice::from_ref(&p)).await?;
                 let organization =
                     organizations::Model::find_by_id(&self.ctx.db, p.organization_id).await.map_err(internal)?;
@@ -1457,7 +1466,7 @@ impl VisualCi {
             if args.branch.as_ref().is_some_and(|br| *br != b.branch) {
                 continue;
             }
-            if args.waiting_for_review == Some(true) && b.review_state != "pending" {
+            if args.waiting_for_review == Some(true) && !b.waits_for(Self::user_id(&rc)) {
                 continue;
             }
             list.push(self.build_json(&project, &b, member).await?);
@@ -2291,7 +2300,12 @@ impl VisualCi {
         };
         crate::workers::expire_abandoned(&self.ctx, Some(project.id)).await.map_err(internal)?;
         match builds::Model::create(&self.ctx.db, &project, &params).await {
-            Ok(build) => Ok(CallToolResult::structured(self.build_json(&project, &build, true).await?)),
+            Ok(build) => {
+                if let Some(user) = Self::user_id(&rc) {
+                    builds::Model::set_creator(&self.ctx.db, build.id, user).await.map_err(internal)?;
+                }
+                Ok(CallToolResult::structured(self.build_json(&project, &build, true).await?))
+            }
             Err(e) => Ok(tool_error(e.to_string())),
         }
     }
