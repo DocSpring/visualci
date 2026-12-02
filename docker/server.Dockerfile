@@ -10,8 +10,20 @@ ARG VISUALCI_ANALYTICS=0
 ENV VISUALCI_ANALYTICS=${VISUALCI_ANALYTICS}
 RUN if [ -f pnpm-lock.yaml ]; then pnpm build; else npm run build; fi
 
-FROM rust:1.99.1-trixie AS build
+# Dependencies build in a layer of their own (cargo-chef), rebuilt only when Cargo.toml or Cargo.lock change: a commit
+# that only changes our code compiles only our crates.
+FROM rust:1.99.1-trixie AS chef
+RUN cargo install cargo-chef --locked --version 0.1.78
 WORKDIR /src
+
+FROM chef AS planner
+COPY . .
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM chef AS build
+COPY --from=planner /src/recipe.json recipe.json
+COPY rust-toolchain.toml ./
+RUN cargo chef cook --release --locked -p visualci_server --recipe-path recipe.json
 COPY . .
 ARG BUILD_SHA=dev
 ENV BUILD_SHA=${BUILD_SHA}
