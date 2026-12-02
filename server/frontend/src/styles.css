@@ -4948,9 +4948,22 @@ html.vci-signed-in .site-auth-out {
   transform: translateY(0);
 }
 
+/* The card is one link: no underline on it or its image, only on the title when the title itself is pointed at or
+   the card has keyboard focus. */
+.gx-card:hover {
+  text-decoration: none;
+}
+
 .gx-name {
+  justify-self: start;
   font-weight: 500;
   overflow-wrap: anywhere;
+  text-underline-offset: 3px;
+}
+
+.gx-name:hover,
+.gx-card:focus-visible .gx-name {
+  text-decoration: underline;
 }
 
 .gx-lightbox {
