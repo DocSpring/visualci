@@ -1363,6 +1363,13 @@
               "null"
             ]
           },
+          "comment_when_unchanged": {
+            "description": "`true`: comment on pull requests even when nothing changed. `false` (the default): a pull request whose builds\nare all unchanged gets no comment, only the passing check; a comment already there keeps being updated.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "default_branch": {
             "description": "The branch whose builds become the baseline automatically.",
             "type": [
