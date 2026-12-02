@@ -1,0 +1,52 @@
+{
+  "arguments": {
+    "build": "#1"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"blocked\":null,\"branch\":\"main\",\"ci_mode\":\"review\",\"commit\":\"abc\",\"conclusion\":null,\"config\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"number\":1,\"passed\":null,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"snapshots\":[],\"state\":\"receiving\",\"stats\":{\"added\":0,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"summary\":null,\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1\",\"warnings\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "blocked": null,
+      "branch": "main",
+      "ci_mode": "review",
+      "commit": "abc",
+      "conclusion": null,
+      "config": null,
+      "created_at": "<time:1>",
+      "environment": "ci",
+      "environment_info": {},
+      "error": null,
+      "id": "<uuid:1>",
+      "mode": "ci",
+      "name": "default",
+      "number": 1,
+      "passed": null,
+      "pr_number": null,
+      "project": "<org:1>/pdfs",
+      "review_state": "none",
+      "reviewable": false,
+      "reviews": [],
+      "snapshots": [],
+      "state": "receiving",
+      "stats": {
+        "added": 0,
+        "changed": 0,
+        "config": 0,
+        "failed": 0,
+        "ignored": 0,
+        "pending": 0,
+        "removed": 0,
+        "total": 0,
+        "unchanged": 0
+      },
+      "summary": null,
+      "url": "https://app.visualci.test/<org:1>/pdfs/builds/1",
+      "warnings": []
+    }
+  }
+}

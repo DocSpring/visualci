@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "action": "approve",
+    "build": 1
+  },
+  "result": {
+    "content": [
+      {
+        "text": "this project keeps approving with people: a project token can't approve, accept a variant or ignore a change (rejecting and commenting still work); a person approves in the web app, or with their own token",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

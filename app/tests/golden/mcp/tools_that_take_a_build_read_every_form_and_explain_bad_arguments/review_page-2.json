@@ -1,0 +1,17 @@
+{
+  "arguments": {
+    "action": "variant",
+    "build": "1",
+    "name": "missing",
+    "position": 1
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no snapshot \"missing\" in build 1",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

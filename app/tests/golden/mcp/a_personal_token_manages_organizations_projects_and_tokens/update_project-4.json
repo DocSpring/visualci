@@ -1,0 +1,62 @@
+{
+  "arguments": {
+    "ignore_rules": [
+      {
+        "json_paths": [
+          "$.generated_at",
+          " "
+        ],
+        "snapshots": "api/**",
+        "text_patterns": [
+          "\\d{4}-\\d{2}-\\d{2}"
+        ]
+      }
+    ],
+    "project": "<org:1>-b/docs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"settings\":{\"ci_mode\":\"review\",\"default_branch\":\"main\",\"dpi\":150,\"forge\":null,\"forge_app_installed\":false,\"forge_webhook_at\":null,\"gallery_enabled\":true,\"ignore_anti_aliasing\":false,\"ignore_rules\":[{\"json_paths\":[\"$.generated_at\"],\"snapshots\":\"api/**\",\"text_patterns\":[\"\\\\d{4}-\\\\d{2}-\\\\d{2}\"]}],\"name\":\"Docs\",\"notice\":null,\"open_source\":false,\"open_source_note\":null,\"open_source_pool\":false,\"open_source_withdrawn\":false,\"public\":false,\"renderer\":\"pdfbox\",\"repository_public\":false,\"repository_url\":null,\"slug\":\"docs\",\"threshold\":0.0,\"tokens_can_approve\":true}}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "settings": {
+        "ci_mode": "review",
+        "default_branch": "main",
+        "dpi": 150,
+        "forge": null,
+        "forge_app_installed": false,
+        "forge_webhook_at": null,
+        "gallery_enabled": true,
+        "ignore_anti_aliasing": false,
+        "ignore_rules": [
+          {
+            "json_paths": [
+              "$.generated_at"
+            ],
+            "snapshots": "api/**",
+            "text_patterns": [
+              "\\d{4}-\\d{2}-\\d{2}"
+            ]
+          }
+        ],
+        "name": "Docs",
+        "notice": null,
+        "open_source": false,
+        "open_source_note": null,
+        "open_source_pool": false,
+        "open_source_withdrawn": false,
+        "public": false,
+        "renderer": "pdfbox",
+        "repository_public": false,
+        "repository_url": null,
+        "slug": "docs",
+        "threshold": 0.0,
+        "tokens_can_approve": true
+      }
+    }
+  }
+}

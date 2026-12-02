@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "name": "CircleCI",
+    "project": "<org:1>-b/docs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"id\":3,\"name\":\"CircleCI\",\"token\":\"<token:1>\"}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "id": 3,
+      "name": "CircleCI",
+      "token": "<token:1>"
+    }
+  }
+}

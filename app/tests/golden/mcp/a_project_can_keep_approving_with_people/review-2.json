@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "action": "reject",
+    "build": 1
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no build 1 in this project",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

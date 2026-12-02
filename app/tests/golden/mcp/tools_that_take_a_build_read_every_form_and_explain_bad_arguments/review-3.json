@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "action": "approve",
+    "build": "#1"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "build 1 isn't finalized yet: run `visualci build finalize` first",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

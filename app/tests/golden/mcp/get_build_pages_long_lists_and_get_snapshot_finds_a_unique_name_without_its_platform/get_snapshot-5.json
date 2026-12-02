@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "build": "#1",
+    "name": "<uuid:1>"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\n  \"base_lines\": 0,\n  \"build\": 1,\n  \"compared_with\": \"baseline\",\n  \"error\": null,\n  \"format\": \"text\",\n  \"head_lines\": 0,\n  \"ignore_rules\": [],\n  \"json_changes\": null,\n  \"json_changes_truncated\": false,\n  \"kind\": \"text\",\n  \"meta\": {},\n  \"name\": \"twice\",\n  \"note\": null,\n  \"open_comment_threads\": [],\n  \"platform\": \"chrome\",\n  \"review\": null,\n  \"state\": \"pending\",\n  \"url\": \"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:1>\"\n}",
+        "type": "text"
+      }
+    ],
+    "isError": false
+  }
+}

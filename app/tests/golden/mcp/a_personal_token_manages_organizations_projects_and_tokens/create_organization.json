@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "name": "B",
+    "slug": "<org:1>-b"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"name\":\"B\",\"plan\":\"Free\",\"slug\":\"<org:1>-b\"}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "name": "B",
+      "plan": "Free",
+      "slug": "<org:1>-b"
+    }
+  }
+}

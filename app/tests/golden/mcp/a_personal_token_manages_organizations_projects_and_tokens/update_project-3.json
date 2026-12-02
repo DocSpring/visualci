@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "dpi": 9000,
+    "project": "<org:1>-b/docs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "dpi must be 36 to 600",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "arguments": {},
+  "result": {
+    "content": [
+      {
+        "text": "{\"blocked\":null,\"kind\":\"project\",\"open_comment_threads\":[],\"project\":\"<org:1>/pdfs\",\"waiting_for_review\":[{\"branch\":\"main\",\"build\":2,\"commit\":\"abc123\",\"project\":\"<org:1>/pdfs\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\"}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "blocked": null,
+      "kind": "project",
+      "open_comment_threads": [],
+      "project": "<org:1>/pdfs",
+      "waiting_for_review": [
+        {
+          "branch": "main",
+          "build": 2,
+          "commit": "abc123",
+          "project": "<org:1>/pdfs",
+          "url": "https://app.visualci.test/<org:1>/pdfs/builds/2"
+        }
+      ]
+    }
+  }
+}

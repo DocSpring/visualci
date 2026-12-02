@@ -1,0 +1,17 @@
+{
+  "arguments": {
+    "limit": "2"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"builds\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "builds": []
+    }
+  }
+}

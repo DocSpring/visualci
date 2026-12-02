@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "project": "<org:1>/shots"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "this project token is for <org:1>/pdfs, not <org:1>/shots",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

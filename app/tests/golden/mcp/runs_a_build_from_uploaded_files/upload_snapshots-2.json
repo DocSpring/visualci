@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "build": "1",
+    "files": [
+      {
+        "content_base64": "%%%",
+        "name": "x"
+      }
+    ]
+  },
+  "result": {
+    "content": [
+      {
+        "text": "x: content_base64 isn't base64: Invalid symbol 37, offset 0.",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

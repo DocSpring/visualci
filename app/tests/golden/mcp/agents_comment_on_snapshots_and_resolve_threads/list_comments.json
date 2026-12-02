@@ -1,0 +1,48 @@
+{
+  "arguments": {
+    "build": 1
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"branch\":\"feat\",\"threads\":[{\"anchor\":{\"kind\":\"point\",\"x\":20.0,\"y\":30.0},\"comments\":[{\"author\":{\"agent\":\"rmcp 3.12.0\",\"kind\":\"agent\",\"name\":null},\"body\":\"Is this greeting **meant** to change?\",\"created_at\":\"<time:1>\",\"id\":\"<uuid:1>\",\"updated_at\":\"<time:1>\"}],\"id\":\"<uuid:2>\",\"page\":0,\"platform\":\"\",\"resolved\":false,\"resolved_at\":null,\"side\":\"head\",\"snapshot\":\"greeting\",\"started_in_build\":1,\"started_in_snapshot\":\"<uuid:3>\"}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "branch": "feat",
+      "threads": [
+        {
+          "anchor": {
+            "kind": "point",
+            "x": 20.0,
+            "y": 30.0
+          },
+          "comments": [
+            {
+              "author": {
+                "agent": "rmcp 3.12.0",
+                "kind": "agent",
+                "name": null
+              },
+              "body": "Is this greeting **meant** to change?",
+              "created_at": "<time:1>",
+              "id": "<uuid:1>",
+              "updated_at": "<time:1>"
+            }
+          ],
+          "id": "<uuid:2>",
+          "page": 0,
+          "platform": "",
+          "resolved": false,
+          "resolved_at": null,
+          "side": "head",
+          "snapshot": "greeting",
+          "started_in_build": 1,
+          "started_in_snapshot": "<uuid:3>"
+        }
+      ]
+    }
+  }
+}

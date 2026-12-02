@@ -1,0 +1,164 @@
+//! The REST API, under `/api` (`/api/v1/...`): the CLI's and client libraries'. Answers and errors keep today's JSON
+//! (the golden files in tests/golden): errors are `{"error": <kind>, "description": <message>}`, and an unreadable body
+//! is a 422 `{"error": "invalid body: …"}`.
+
+pub mod builds;
+
+use axum::extract::FromRequestParts;
+use axum::http::StatusCode;
+use axum::http::request::Parts;
+use laravel::prelude::*;
+use serde_json::json;
+
+use crate::auth::{Principal, Role};
+use crate::models::{Organization, Project};
+
+pub fn routes(route: &mut Router) {
+    route.get("/v1/version", async || {
+        Json(json!({ "visualci": env!("CARGO_PKG_VERSION"), "laravel": laravel::VERSION }))
+    });
+    route.get("/v1/whoami", crate::auth::whoami);
+    builds::routes(route);
+    route.fallback(async || laravel::abort(404));
+}
+
+/// An API error, in today's JSON.
+#[derive(Debug)]
+pub struct ApiError {
+    status: StatusCode,
+    body: serde_json::Value,
+}
+
+impl ApiError {
+    #[must_use]
+    pub fn bad_request(message: impl Into<String>) -> Self {
+        Self { status: StatusCode::BAD_REQUEST, body: json!({ "error": "Bad Request", "description": message.into() }) }
+    }
+
+    #[must_use]
+    pub fn conflict(message: impl Into<String>) -> Self {
+        Self { status: StatusCode::CONFLICT, body: json!({ "error": "conflict", "description": message.into() }) }
+    }
+
+    #[must_use]
+    pub fn unauthorized(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::UNAUTHORIZED,
+            body: json!({ "error": "unauthorized", "description": message.into() }),
+        }
+    }
+
+    #[must_use]
+    pub fn not_found() -> Self {
+        Self {
+            status: StatusCode::NOT_FOUND,
+            body: json!({ "error": "not_found", "description": "Resource was not found" }),
+        }
+    }
+
+    #[must_use]
+    pub fn unreadable(e: &serde_json::Error) -> Self {
+        Self { status: StatusCode::UNPROCESSABLE_ENTITY, body: json!({ "error": format!("invalid body: {e}") }) }
+    }
+
+    #[must_use]
+    pub fn server(e: &laravel::Error) -> Self {
+        tracing::error!(error = %e, "API request failed");
+        Self {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            body: json!({ "error": "internal_server_error", "description": "Internal Server Error" }),
+        }
+    }
+}
+
+impl From<laravel::Error> for ApiError {
+    fn from(e: laravel::Error) -> Self {
+        Self::server(&e)
+    }
+}
+
+impl From<Result<crate::domain::builds::Invalid, laravel::Error>> for ApiError {
+    fn from(e: Result<crate::domain::builds::Invalid, laravel::Error>) -> Self {
+        match e {
+            Ok(crate::domain::builds::Invalid::Message(m)) => Self::bad_request(m),
+            Ok(crate::domain::builds::Invalid::Conflict(m)) => Self::conflict(m),
+            Err(e) => Self::server(&e),
+        }
+    }
+}
+
+impl axum::response::IntoResponse for ApiError {
+    fn into_response(self) -> axum::response::Response {
+        axum::response::IntoResponse::into_response((self.status, axum::Json(self.body)))
+    }
+}
+
+/// A JSON body, read strictly: a field the endpoint doesn't take, a missing one or a wrong type is a 422 that says
+/// which, never ignored. The request structs deny unknown fields.
+pub struct Body<T>(pub T);
+
+impl<T: serde::de::DeserializeOwned, S: Send + Sync> axum::extract::FromRequest<S> for Body<T> {
+    type Rejection = axum::response::Response;
+
+    async fn from_request(request: axum::extract::Request, state: &S) -> Result<Self, Self::Rejection> {
+        use axum::response::IntoResponse as _;
+        let bytes = axum::body::Bytes::from_request(request, state).await.map_err(|e| e.into_response())?;
+        serde_json::from_slice(&bytes).map(Body).map_err(|e| ApiError::unreadable(&e).into_response())
+    }
+}
+
+/// The header that names the project (`org/project`) when the token is a person's rather than a project's.
+pub const PROJECT_HEADER: &str = "x-visualci-project";
+
+/// The project a CI request is for: a project token's own, or for a personal token the project the
+/// `X-VisualCI-Project` header names, when its person may send builds there (member or admin).
+pub struct ApiProject {
+    pub project: Project,
+    pub organization: Organization,
+    pub principal: Principal,
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for ApiProject {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let has_token = parts.headers.get(axum::http::header::AUTHORIZATION).is_some();
+        let principal = Principal::from_request_parts(parts, state)
+            .await
+            .map_err(|_| ApiError::unauthorized(if has_token { "invalid token" } else { "missing project token" }))?;
+        let project = match &principal {
+            Principal::Project { project_id, .. } => {
+                Project::find(*project_id).await?.ok_or_else(ApiError::not_found)?
+            }
+            Principal::User { .. } => {
+                let named = parts.headers.get(PROJECT_HEADER).and_then(|v| v.to_str().ok()).ok_or_else(|| {
+                    ApiError::bad_request(
+                        "a personal access token needs the project: set `project: org/project` in visualci.yml or \
+                         pass --project",
+                    )
+                })?;
+                let (org, slug) =
+                    named.split_once('/').ok_or_else(|| ApiError::bad_request("the project is org/project"))?;
+                let project = project_by_slugs(org, slug).await?.ok_or_else(ApiError::not_found)?;
+                match principal.role_in(&project).await? {
+                    Some(role) if role >= Role::Member => project,
+                    Some(_) => return Err(ApiError::unauthorized("read-only members can't send builds")),
+                    None => return Err(ApiError::not_found()),
+                }
+            }
+        };
+        let organization = Organization::find(project.organization_id).await?.ok_or_else(ApiError::not_found)?;
+        Ok(Self { project, organization, principal })
+    }
+}
+
+/// A project by its organization's slug and its own.
+///
+/// # Errors
+/// On a database error.
+pub async fn project_by_slugs(org: &str, slug: &str) -> laravel::Result<Option<Project>> {
+    let Some(organization) = Organization::query().filter(Organization::slug.eq(org)).first().await? else {
+        return Ok(None);
+    };
+    Project::query().filter(Project::organization_id.eq(organization.id) & Project::slug.eq(slug)).first().await
+}

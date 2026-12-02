@@ -1,0 +1,22 @@
+{
+  "arguments": {
+    "ignore_rules": [
+      {
+        "snapshots": "**",
+        "text_patterns": [
+          "("
+        ]
+      }
+    ],
+    "project": "<org:1>-b/docs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "ignore rule 1: the ignore rule for \"**\": pattern \"(\": regex parse error:\n    (\n    ^\nerror: unclosed group",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

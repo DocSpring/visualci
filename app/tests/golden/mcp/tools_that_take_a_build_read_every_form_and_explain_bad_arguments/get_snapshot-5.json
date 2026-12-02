@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "build_number": 1
+  },
+  "result": {
+    "content": [
+      {
+        "text": "get_snapshot doesn't take `build_number`.\n\nget_snapshot takes:\n- build (required; integer or string): The build number or id.\n- against (string): What the new side is compared with: `baseline` (the default, what review uses), `previous` (the newest earlier build of this snapshot on the branch: did a fix answer a comment there?), or an earlier build's number on the branch. Only `baseline` decides the review; the others are a view.\n- crop (string): `changed` crops each image to the changed regions with a margin, for a close look at a small change on a tall page.\n- id (string): The snapshot's id, as `get_build` lists it: instead of `name` and `platform`.\n- images (string): Which images to include: `all` (base, head, diff; the default), `diff`, `head`, `base`, or `none`. For text, JSON and HTML: `head`, `base` or `all` adds that whole version's text.\n- max_width (integer): Scale images down to this width in pixels (default 1200). Large ones come back as JPEG.\n- name (string): The snapshot's name, as `get_build` lists it, or its `id` from `get_build`.\n- pages (array): Positions of the pages to include images for (from a previous answer). Default: the first three changed pages.\n- platform (string): The snapshot's platform. Optional when the name is on one platform only.\n- project (string): `org/project`. Optional with a project token.\nExample: {\"build\":8}",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

@@ -1,0 +1,1579 @@
+{
+  "tools": [
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Contact sheet"
+      },
+      "description": "Many snapshots of a build at a glance: one image with a grid of thumbnails (each snapshot's first page, the new version, or the old one for a removed snapshot), and the list of what's in it in the same order, left to right and top to bottom, with each one's name, state and link. For checking a build with many added or changed snapshots in a few calls; page through with offset. Text snapshots have no thumbnail: look at them with get_snapshot.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "build": {
+            "description": "The build number or id.",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "columns": {
+            "description": "Thumbnails per row, 1 to 8. Default 4.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "How many per sheet, at most 48. Default 24.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "offset": {
+            "description": "Skip this many (for the next sheet). Default 0.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`change` (the default): the largest change first, then added and removed. `name`: by name. The order snapshots are listed in for review. `change`: Changed snapshots, the largest change first; then added, removed, failed and the rest. The default; `name`: By name.",
+            "enum": [
+              "change",
+              "name"
+            ],
+            "type": "string"
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "states": {
+            "description": "Which snapshots, by state: comma-separated, from `changed`, `added`, `removed`, `unchanged`, `ignored`\n(default `changed,added`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "build"
+        ],
+        "type": "object"
+      },
+      "name": "contact_sheet"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Create build"
+      },
+      "description": "Start a build, as CI does: then `upload_snapshots` and `finalize_build`. VisualCI compares it with the baseline from the branch's ancestors (or the default branch).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "commit": {
+            "description": "The commit SHA the files come from.",
+            "type": "string"
+          },
+          "config": {
+            "description": "The repository's visualci.yml as JSON (the CLI sends it). Its fields override the project's settings for this\nbuild; ignore rules must each name their snapshots.",
+            "type": "object"
+          },
+          "environment": {
+            "description": "Where the build runs: `ci` (the default), `local-mac`, `local-linux`. Screenshots keep a baseline set per\nenvironment; documents and text share one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "description": "`ci` (the default) or `local` (a check from a laptop that never becomes a baseline).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Builds with different names (e.g. `pdfs`, `browser`) keep separate baselines. Default `default`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nonce": {
+            "description": "Calls with the same nonce get the same build back (for parallel shards).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent_commits": {
+            "default": [],
+            "description": "Ancestor commits, nearest first, for finding the baseline.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pr_number": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shard_total": {
+            "description": "How many shards will finalize the build (default 1).",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "subset": {
+            "default": false,
+            "description": "The build has only some of the project's snapshots; missing ones are carried forward, not removed.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "commit",
+          "branch"
+        ],
+        "type": "object"
+      },
+      "name": "create_build"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Create organization"
+      },
+      "description": "Create an organization with you as its admin (personal access tokens only), on the Free plan.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "description": "Lowercase letters, digits and dashes; used in URLs.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "create_organization"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Create project"
+      },
+      "description": "Create a project in an organization (owners and admins). Then `create_project_token` for CI, and `update_project` to link its GitHub repository.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "org": {
+            "type": "string"
+          },
+          "slug": {
+            "description": "Lowercase letters, digits and dashes; used in URLs.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org",
+          "slug",
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "create_project"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Create project token"
+      },
+      "description": "Create a project token (`vci_...`) for CI or the CLI. The token is in this answer only: store it where it's needed (e.g. as VISUALCI_TOKEN).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "What the token is for, e.g. `CircleCI`.",
+            "type": "string"
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "create_project_token"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Delete comment"
+      },
+      "description": "Delete a comment (your own; an organization admin can delete anyone's). A thread left with no comments goes too.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "The new text (Markdown), for `update_comment`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "comment": {
+            "description": "The comment's id.",
+            "type": "string"
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "comment"
+        ],
+        "type": "object"
+      },
+      "name": "delete_comment"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Delete project token"
+      },
+      "description": "Delete a project token. Anything still using it (a CI variable) stops working.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_id": {
+            "description": "The token's id, from `get_project`.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "token_id"
+        ],
+        "type": "object"
+      },
+      "name": "delete_project_token"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Finalize build"
+      },
+      "description": "Finish a build (or one shard of it): VisualCI renders and compares what was uploaded. Then poll `get_build` until its state is completed. A build that was sent no snapshots fails, unless allow_empty is true or empty_reason says why it has none (\"inputs unchanged\").",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "allow_empty": {
+            "description": "True when the build may have no snapshots on purpose. Otherwise a build that was sent none fails.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "build": {
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "empty_reason": {
+            "description": "Why it has none, like \"inputs unchanged\" (the CI run skipped the tests): implies allow_empty, and shows in the\nbuild's summary with the build its baseline came from.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shard": {
+            "description": "The shard that finished, when the build has several.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "build"
+        ],
+        "type": "object"
+      },
+      "name": "finalize_build"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get build"
+      },
+      "description": "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved on another branch (a hint: it approves nothing). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content flipped back and forth over the branch's recent builds: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "build": {
+            "description": "The build number (as in the build's URL) or its id.",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "include_unchanged": {
+            "default": false,
+            "description": "Also list unchanged snapshots (by default they're only counted).",
+            "type": "boolean"
+          },
+          "limit": {
+            "description": "List at most this many snapshots, 1 to 200. Default 30. Longer lists also come grouped by state and name\nprefix, so a build with hundreds of new snapshots reads in one answer.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "offset": {
+            "description": "Skip this many listed snapshots (for the next page). Default 0.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`change` (the default): changed snapshots with the largest change first, then added, removed, failed and the\nrest. `name`: by name. The order snapshots are listed in for review. `change`: Changed snapshots, the largest change first; then added, removed, failed and the rest. The default; `name`: By name.",
+            "enum": [
+              "change",
+              "name"
+            ],
+            "type": "string"
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "build"
+        ],
+        "type": "object"
+      },
+      "name": "get_build"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get organization"
+      },
+      "description": "An organization: its members (role admin, member or read, and where each one's access came from: `github` when it follows their permission on the linked repositories, `invite`, `staff` or `created`), its projects (with each one's latest build), its plan, the credits used this month with what each thing costs (a snapshot check, a text diff, an image diff, a PDF page drawn) and its last 50 builds' usage. Choosing a plan and paying are left to a person in the web app.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "org": {
+            "description": "The organization's slug.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org"
+        ],
+        "type": "object"
+      },
+      "name": "get_organization"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get PR changeset"
+      },
+      "description": "Everything a pull request (or branch) changes, across all of its builds, against the baseline it forked from: each suite's added, changed and removed snapshots, with where review stands for each (approved, here or in an earlier build of the PR; pending; rejected; failed). A per-build diff can hide a change approved in an earlier build; this doesn't. Use it as the final self-check before asking for a merge: nothing should be pending or unexpected.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "description": "A branch, instead of a pull request number.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pr": {
+            "description": "The pull request's number.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_pr_changeset"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get project"
+      },
+      "description": "A project's settings (renderer, dpi, threshold, CI mode, default branch, linked repository) and its tokens (names and prefixes; a token itself is shown only when it's created).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_project"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get a skill"
+      },
+      "description": "VisualCI's agent skills: setting VisualCI up in each CI provider and test tool, reviewing builds, local runs and visualci.yml. Without `name`, lists them; with it, returns that skill's SKILL.md.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "default": null,
+            "description": "A skill's name, such as `visualci-circleci`. Leave it out to list the skills.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_skill"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get snapshot"
+      },
+      "description": "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied); `images: head`, `base` or `all` adds that whole version. An unchanged snapshot's images come too (its first pages), so any build's version can be looked at. Also the snapshot's open comment threads, each with the build it was drawn on. `against: \"previous\"` compares with the branch's previous build instead of the baseline, to check a fix against a comment left there.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "against": {
+            "description": "What the new side is compared with: `baseline` (the default, what review uses), `previous` (the newest earlier\nbuild of this snapshot on the branch: did a fix answer a comment there?), or an earlier build's number on the\nbranch. Only `baseline` decides the review; the others are a view.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "build": {
+            "description": "The build number or id.",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "crop": {
+            "description": "`changed` crops each image to the changed regions with a margin, for a close look at a small change on a tall\npage.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The snapshot's id, as `get_build` lists it: instead of `name` and `platform`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "images": {
+            "description": "Which images to include: `all` (base, head, diff; the default), `diff`, `head`, `base`, or `none`.\nFor text, JSON and HTML: `head`, `base` or `all` adds that whole version's text.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_width": {
+            "description": "Scale images down to this width in pixels (default 1200). Large ones come back as JPEG.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "default": "",
+            "description": "The snapshot's name, as `get_build` lists it, or its `id` from `get_build`.",
+            "type": "string"
+          },
+          "pages": {
+            "description": "Positions of the pages to include images for (from a previous answer). Default: the first three changed pages.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "platform": {
+            "default": "",
+            "description": "The snapshot's platform. Optional when the name is on one platform only.",
+            "type": "string"
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "build"
+        ],
+        "type": "object"
+      },
+      "name": "get_snapshot"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Invite member"
+      },
+      "description": "Invite someone to an organization by email address or GitHub login (admins, with a personal access token). They're emailed, and join with `role` (admin, member or read) once they accept it in the web app, whether or not they already have an account. People with access to a linked repository on GitHub don't need an invitation: their access follows their permission there.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "invitee": {
+            "description": "An email address, or a GitHub login (`octocat` or `@octocat`).",
+            "type": "string"
+          },
+          "org": {
+            "description": "The organization's slug.",
+            "type": "string"
+          },
+          "role": {
+            "description": "`admin` (settings, projects, tokens, billing, members), `member` (send builds, review and approve) or `read`. A member's role, lowest first. `read`: Sees builds and snapshots; changes nothing; `member`: Everything a build needs: uploads, review and approval; `admin`: Also settings, projects, tokens, billing and members.",
+            "enum": [
+              "read",
+              "member",
+              "admin"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "org",
+          "invitee",
+          "role"
+        ],
+        "type": "object"
+      },
+      "name": "invite_member"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List builds"
+      },
+      "description": "List a project's builds, newest first: number, name, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, counts and URL. waiting_for_review: only builds whose changes wait for a review.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "description": "Only builds of this branch.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "How many, newest first (default 20, at most 100).",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "waiting_for_review": {
+            "description": "Only builds whose changes wait for a review (a local build only for the person whose run it was).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_builds"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List comments"
+      },
+      "description": "Comment threads on a build's branch: each with the build it was drawn on (`started_in_build`; its pin is on that build's image, and an open one still blocks approving the snapshot in newer builds), its snapshot, page, side (base or head), anchor (point, box or the whole image, in that image's pixels), whether it's resolved, and its comments with their authors (a person, or an agent and its name). Open threads only unless `include_resolved`. An open thread blocks approving its snapshot.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "build": {
+            "description": "A build: its branch's threads are listed (threads follow the branch).",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "include_resolved": {
+            "default": false,
+            "description": "Also resolved threads. Default: open ones only.",
+            "type": "boolean"
+          },
+          "platform": {
+            "default": "",
+            "type": "string"
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "snapshot": {
+            "description": "Only this snapshot's threads (its name, or its id from `get_build`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "build"
+        ],
+        "type": "object"
+      },
+      "name": "list_comments"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List organizations"
+      },
+      "description": "The organizations this token can reach, with each one's projects, the caller's role, and its plan and credits used this month.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "list_organizations"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Post comment"
+      },
+      "description": "Comment on a snapshot: start a thread pinned to a point or a box (in that image's pixels, like get_snapshot's regions) or the whole image of a page's head (new) or base (old) side, or reply in a thread (`thread`). Markdown. Use it to ask about a change you can't judge, or to say why you rejected one; a person's open thread on a snapshot stops `review` from approving it until someone resolves the thread. Replying reopens a resolved thread.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "anchor": {
+            "description": "Where on the image: `{\"kind\": \"image\"}` (the default), `{\"kind\": \"point\", \"x\": 410, \"y\": 96}` or\n`{\"kind\": \"box\", \"x\": 120, \"y\": 80, \"w\": 300, \"h\": 140}`, in pixels of that side's image from its top left:\nthe same units as `regions` in `get_snapshot`, so a region can be pinned as it is. Where a thread is pinned, in pixels of the pinned side's own image (base or head), from its top left. Pixels, not\nfractions: when a full-page screenshot grows at the bottom in a later build of the branch, a pin stays on the same\ncontent. They're also the units of the regions `get_snapshot` gives. The whole image.",
+            "properties": {
+              "kind": {
+                "const": "image",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "body": {
+            "description": "Markdown.",
+            "type": "string"
+          },
+          "build": {
+            "description": "The build being looked at.",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "page": {
+            "description": "The page's position (from `get_snapshot`); leave out for the whole snapshot.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "platform": {
+            "default": "",
+            "type": "string"
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "side": {
+            "description": "`head` (the new image, the default) or `base`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "snapshot": {
+            "description": "To start a thread: the snapshot's name (or its id from `get_build`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "thread": {
+            "description": "To reply: the thread's id. Leave out to start a thread.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "build",
+          "body"
+        ],
+        "type": "object"
+      },
+      "name": "post_comment"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Resolve comment"
+      },
+      "description": "Resolve a comment thread once its question is answered (or reopen it with `resolved: false`). Resolving the open threads on a snapshot lets `review` approve it.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved": {
+            "description": "`false` reopens it. Default `true`.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "thread": {
+            "description": "The thread's id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread"
+        ],
+        "type": "object"
+      },
+      "name": "resolve_comment"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Review build"
+      },
+      "description": "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to a minute.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "`approve` or `reject`.",
+            "type": "string"
+          },
+          "build": {
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "comment": {
+            "description": "With `reject`: why, as a comment thread on each rejected snapshot (Markdown), so the next person or agent sees\nwhat's wrong. Approving a snapshot with an open thread is refused until the thread is resolved.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "description": "Why you approved or rejected, in a sentence. It's shown wherever the review appears (the build's\nreviews, the pull request comment). A note, not a thread: it never blocks anything.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "only": {
+            "description": "Only the build's `added` (new) snapshots, only its `changed` ones, or only its `matching` ones (changes made\nonly of changes merged pull requests approved: `get_build`'s `matches`), in one call. Not with `snapshots`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "snapshots": {
+            "description": "Snapshot names to review; all changed snapshots when left out.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "build",
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "review"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Review page"
+      },
+      "description": "Review one changed page: `variant` keeps the new page as another accepted baseline next to the old one (both are fine, e.g. a page that legitimately renders two ways); `ignore` ignores this exact change, in this build and later ones.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "`variant` (both the old and the new page are fine: keep both as baselines) or `ignore` (ignore this exact\nchange in later builds too).",
+            "type": "string"
+          },
+          "build": {
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "default": "",
+            "type": "string"
+          },
+          "position": {
+            "description": "The page's position, from `get_snapshot`.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "build",
+          "name",
+          "position",
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "review_page"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Snapshot history"
+      },
+      "description": "One snapshot across recent builds, newest first: in each build its state (unchanged, changed, added, removed, failed) and review. Use it to find when a page started changing.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "description": "Only builds of this branch.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "How many builds to look back (default 20, at most 200).",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "default": "",
+            "type": "string"
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "snapshot_history"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Send to the VisualCI team"
+      },
+      "description": "Send something to the VisualCI team. Only about VisualCI itself. Never include secrets, credentials or the user's data. feedback: something got in your way and the work still got done (title, kind, description). Nobody replies. Send it without asking, once per problem, then tell the user what you sent. If a call fails, carry on and don't retry.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "feedback"
+            ],
+            "type": "string"
+          },
+          "agent": {
+            "additionalProperties": true,
+            "description": "The agent sending it, as an object such as `{name, version, model}`.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "impact": {
+            "enum": [
+              "blocked",
+              "worked_around",
+              "friction",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "bug",
+              "crash",
+              "wrong_result",
+              "confusing",
+              "missing_feature",
+              "docs",
+              "question",
+              "other",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "session": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "enum": [
+              "user",
+              "agent",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "suggestion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "task": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tool": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "name": "support_send"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Update comment"
+      },
+      "description": "Edit one of your own comments (`body`, Markdown).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "The new text (Markdown), for `update_comment`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "comment": {
+            "description": "The comment's id.",
+            "type": "string"
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "comment"
+        ],
+        "type": "object"
+      },
+      "name": "update_comment"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Update project"
+      },
+      "description": "Change a project's settings. Fields left out stay as they are. These are defaults: a build's visualci.yml overrides them field by field. `ignore_rules` replaces the project's rules for values in text snapshots that change on every run, as a list of `{snapshots, json_paths, text_patterns}`: `snapshots` is a required glob over snapshot names (`api/invoices/**`, `**` for all), `json_paths` like `$.generated_at`, `$.items[*].id`, `$..request_id`, and `text_patterns` regular expressions.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "ci_mode": {
+            "description": "`review` (CI passes, the check waits for review), `strict` (CI fails on unreviewed changes) or `wait`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_branch": {
+            "description": "The branch whose builds become the baseline automatically.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dismiss_notice": {
+            "description": "`true` dismisses the project's notice.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "dpi": {
+            "description": "Render resolution for documents, 36 to 600.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "forge_token": {
+            "description": "A project on your organization's own GitLab instance: an access token for it (a project or group access token\nwith the `api` scope and the Developer role, or Maintainer to let VisualCI add its webhook), sent with\n`repository_url`. Stored encrypted; never shown again.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gallery_enabled": {
+            "description": "`false` takes the public gallery down (visualci.yml's `gallery` decides what's in it); `true` puts it back.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "ignore_anti_aliasing": {
+            "description": "Ignore anti-aliasing differences in images.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "ignore_rules": {
+            "description": "Values in text snapshots that change on every run, ignored when comparing. Replaces the project's rules. Each\nrule names the snapshots it applies to with a glob (`api/invoices/**`; `**` for every snapshot). A build's\n`visualci.yml` replaces these rules when it has `ignore`.",
+            "items": {
+              "additionalProperties": false,
+              "description": "An ignore rule for the snapshots whose names match a glob.",
+              "properties": {
+                "json_paths": {
+                  "description": "JSON paths whose values are ignored: `$.generated_at`, `$.items[*].id`, `$..request_id`.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "snapshots": {
+                  "description": "The snapshots this rule applies to, as a glob over snapshot names: `api/invoices/**`, `emails/*.html`.",
+                  "type": "string"
+                },
+                "text_patterns": {
+                  "description": "Regular expressions; matching text is ignored in every text format.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "snapshots"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "move_link": {
+            "default": false,
+            "description": "With `repository_url`: a repository belongs to one organization, so when another organization has it linked,\n`true` moves the link here (you must maintain the repository; that organization's admins get an email).",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The project's display name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "public": {
+            "description": "`true` lets anyone, signed in or not, read the project's builds and diffs (for open source projects);\nsettings, tokens and reviewing stay with its members. Only a project linked to a public repository can be\npublic. `false` makes it private again.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "renderer": {
+            "description": "The PDF renderer: `pdfbox` or `mutool`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repository_url": {
+            "description": "The repository this project tests, by URL (`https://github.com/acme/web`); an empty string unlinks it.\nLinking needs the forge's VisualCI app installed on the repository and you to be an admin or maintainer of\nit there. Its pull requests then get VisualCI's check, and people's access to this organization follows their\npermission on it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "description": "A new slug, renaming the project (`acme/old` → `acme/new`): lowercase letters, digits and dashes. Its builds,\nbaselines and tokens stay. The old address and `acme/old` stop working.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "threshold": {
+            "description": "The diff threshold, 0 to 1: 0 compares exactly; above 0 it's pixelmatch's colour threshold (how different a\npixel's colour must be to count), and anti-aliased pixels are ignored.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "tokens_can_approve": {
+            "description": "`false`: project tokens can't approve changes (people do); `true` lets CI's agents approve again.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "update_project"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Upload snapshots"
+      },
+      "description": "Add files to a build that's still receiving: PDFs, PNG/JPEG/WebP images, or text snapshots (plain text, JSON, HTML, serialized component trees; `format` or the file name's extension decides), base64. Files VisualCI has seen before aren't stored again. Up to 64 MB per call; call it as often as needed.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "build": {
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "files": {
+            "items": {
+              "properties": {
+                "content_base64": {
+                  "description": "The file's bytes, base64. PDFs, PNG, JPEG or WebP images, or text (plain text, JSON, HTML, a serialized\ncomponent tree).",
+                  "type": "string"
+                },
+                "engine": {
+                  "description": "Documents: `pdfbox` or `mutool`, overriding the project's renderer.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "filename": {
+                  "description": "The file's name or extension (e.g. `invoice.pdf`, `.png`, `response.json`), to tell images from text and JSON\nor HTML from plain text.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "format": {
+                  "description": "Text: `text`, `json` or `html`, overriding the file name. JSON is compared with keys sorted, HTML with\nattributes sorted and whitespace collapsed.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ignore": {
+                  "additionalProperties": false,
+                  "description": "Text: values to ignore in this snapshot only, `{json_paths, text_patterns}`, on top of the visualci.yml's or\nproject's rules. Rules for values that change on every run.",
+                  "properties": {
+                    "json_paths": {
+                      "default": [],
+                      "description": "JSON paths whose values are ignored: `$.generated_at`, `$.items[*].id`, `$..request_id`, `$[\"odd key\"]`.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "text_patterns": {
+                      "default": [],
+                      "description": "Regular expressions; matching text is ignored in every text format (after normalization).",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "meta": {
+                  "description": "Anything to keep with the snapshot (test file, URL, viewport).",
+                  "type": "object"
+                },
+                "name": {
+                  "description": "The snapshot's name, unique in the build (e.g. the test's name).",
+                  "type": "string"
+                },
+                "platform": {
+                  "default": "",
+                  "description": "For screenshots: the browser or device, so each platform keeps its own baseline.",
+                  "type": "string"
+                },
+                "threshold": {
+                  "description": "The diff threshold (0 to 1), overriding the project's: 0 is exact, above 0 a perceptual colour threshold.",
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "content_base64"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "project": {
+            "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "build",
+          "files"
+        ],
+        "type": "object"
+      },
+      "name": "upload_snapshots"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Who am I"
+      },
+      "description": "Who this token belongs to (a person or a project), the organizations and projects it can reach with each organization's setup checklist (`setup`: steps done and the next one), and the newest builds whose changes wait for a review (`waiting_for_review`, at most 10). With no builds yet, `demo` names the public demo project to look at first.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "whoami"
+    }
+  ]
+}
