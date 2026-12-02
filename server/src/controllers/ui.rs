@@ -691,7 +691,7 @@ async fn update_project(
     if let Some(url) = p.repository_url.take()
         && Some(url.trim()) != project.repository_url.as_deref()
     {
-        project = access::link_repository(&ctx, project, &user, &url, p.forge_token.as_deref()).await?;
+        project = access::link_repository(&ctx, project, &user, &url, p.forge_token.as_deref(), p.move_link).await?;
     }
     if p.gallery_enabled == Some(false) && project.gallery_enabled {
         crate::workers::gallery_purge::purge_project_later(&ctx, &project).await?;

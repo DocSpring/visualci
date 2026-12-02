@@ -278,7 +278,10 @@ pub async fn upsert_mr_note(
 /// # Errors
 /// `BadRequest` for a merged merge request without its branches or merge commit.
 pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent> {
-    let project = || event["project"]["web_url"].as_str().and_then(Repository::parse_gitlab);
+    let project = || {
+        let id = event["project"]["id"].as_i64().map(|i| i.to_string());
+        event["project"]["web_url"].as_str().and_then(Repository::parse_gitlab).map(|r| r.with_id(id))
+    };
     let person = |v: &Value| v.as_i64().map(|i| vec![i.to_string()]).unwrap_or_default();
     Ok(match kind {
         "Merge Request Hook" if event["object_attributes"]["action"] == "merge" => {
@@ -371,6 +374,7 @@ pub async fn visibility(
 ) -> Result<Option<crate::forge::Visibility>> {
     let project = get(settings, token, &format!("/projects/{}?license=true", project_id(path))).await?;
     Ok(project.map(|p| crate::forge::Visibility {
+        id: p["id"].as_i64().map(|i| i.to_string()),
         public: p["visibility"] == "public",
         licence: p["license"]["key"].as_str().map(|key| {
             crate::open_source::OSI_LICENCES

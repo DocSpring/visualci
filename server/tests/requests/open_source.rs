@@ -36,7 +36,7 @@ fn answer(
 }
 
 fn repo(public: bool, licence: Option<&str>) -> Result<Option<Visibility>> {
-    Ok(Some(Visibility { public, licence: licence.map(str::to_string) }))
+    Ok(Some(Visibility { id: None, public, licence: licence.map(str::to_string) }))
 }
 
 async fn new_org(request: &axum_test::TestServer, ctx: &AppContext) -> organizations::Model {

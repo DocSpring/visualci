@@ -16,7 +16,7 @@ can't change settings, make tokens or see the organization's members.
 
 ## Access follows GitHub
 
-Link a project to its repository on the project's **Settings** tab. The VisualCI GitHub App must be installed on the repository, and you must be its admin or maintainer on GitHub. From then on, anyone who can reach that repository on GitHub gets the matching role when they sign in to VisualCI with GitHub:
+Link a project to its repository on the project's **Settings** tab. The VisualCI GitHub App must be installed on the repository, and you must be its admin or maintainer on GitHub. A repository belongs to one organization (several of its projects may link it). If another organization has it linked, VisualCI says which, and as a maintainer you can move the link to yours with **Move it here** (`move_link` over MCP); that organization's admins get an email. VisualCI follows the repository by GitHub's own ID, so renaming or transferring it keeps the link, and a new repository that takes the old name doesn't get it. Whoever linked it must stay a maintainer: VisualCI checks every hour and unlinks it, with a notice on the project, when they aren't. From then on, anyone who can reach that repository on GitHub gets the matching role when they sign in to VisualCI with GitHub:
 
 | On GitHub | In VisualCI |
 | --- | --- |

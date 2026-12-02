@@ -391,6 +391,13 @@ every forge-derived membership through the installation (GitHub's collaborator p
 without a webhook goes within the hour. Each row records `synced_at`; `/status` reports the oldest as
 `oldest_forge_sync_seconds`, which the uptime check alerts on.
 
+- A repository belongs to one organization; several of its projects may link it. Links match by the forge's permanent
+  repository ID (`projects.repository_id`, from the forge at link time and filled in by the hourly sync for older
+  links), so a renamed or transferred repository stays linked and a new one that takes its old name doesn't. A link
+  from a second organization is refused, naming the one that has it; a maintainer of the repository (checked live)
+  can move it (`move_link`), which unlinks the other organization's projects with a notice and emails their admins
+  (sc-8728).
+
 ## Public galleries
 
 A project can publish screenshots (`gallery` groups of snapshot globs in visualci.yml; `models::gallery`). What's

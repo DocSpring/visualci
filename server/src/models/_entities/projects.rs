@@ -64,6 +64,9 @@ pub struct Model {
     pub notice: Option<String>,
     /// Who linked the repository; the hourly sync checks they still maintain it.
     pub linked_by: Option<i64>,
+    /// The linked repository's permanent ID on its forge (`forge::Repository::id`).
+    #[sea_orm(column_type = "Text", nullable)]
+    pub repository_id: Option<String>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

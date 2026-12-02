@@ -121,6 +121,17 @@ Project settings: https://app.visualci.com/acme/widgets?tab=settings
 
 Questions? Reply to this email.
 
+## Repository moved
+Subject: acme/widgets moved to another organization
+
+Grace Hopper, a maintainer of acme/widgets, linked it to their organization Acme on VisualCI. A repository belongs to one organization, so widgets isn't linked to it any more: its builds no longer post checks or comments there.
+
+If that's wrong, a maintainer of acme/widgets can link it to widgets again from the project's settings, which moves it back.
+
+Project settings: https://app.visualci.com/acme/widgets?tab=settings
+
+Questions? Reply to this email.
+
 ## Welcome
 Subject: Welcome to VisualCI
 

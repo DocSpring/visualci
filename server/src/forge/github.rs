@@ -106,6 +106,7 @@ pub async fn visibility(
 ) -> Result<Option<crate::forge::Visibility>> {
     let token = installation_token(settings, installation).await?;
     Ok(get(&token, &format!("/repos/{repo}")).await?.map(|v| crate::forge::Visibility {
+        id: v["id"].as_i64().map(|i| i.to_string()),
         public: v["private"] == false && v["visibility"].as_str().is_none_or(|s| s == "public"),
         licence: v["license"]["spdx_id"].as_str().map(str::to_string),
     }))
@@ -288,7 +289,14 @@ fn signed(secret: &str, header: &str, body: &[u8]) -> bool {
 
 fn repositories(list: &Value) -> Vec<Repository> {
     list.as_array()
-        .map(|l| l.iter().filter_map(|r| r["full_name"].as_str().and_then(Repository::parse)).collect())
+        .map(|l| {
+            l.iter()
+                .filter_map(|r| {
+                    let id = r["id"].as_i64().map(|i| i.to_string());
+                    r["full_name"].as_str().and_then(Repository::parse).map(|repo| repo.with_id(id))
+                })
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -327,7 +335,10 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent> {
             let from_fork = head_repo.is_some() && head_repo != event["repository"]["full_name"].as_str();
             let head = if from_fork { pr["head"]["label"].as_str() } else { pr["head"]["ref"].as_str() };
             let (Some(repository), Some(head), Some(base), Some(merge)) = (
-                event["repository"]["full_name"].as_str().and_then(Repository::parse),
+                event["repository"]["full_name"]
+                    .as_str()
+                    .and_then(Repository::parse)
+                    .map(|r| r.with_id(event["repository"]["id"].as_i64().map(|i| i.to_string()))),
                 head,
                 pr["base"]["ref"].as_str(),
                 pr["merge_commit_sha"].as_str(),

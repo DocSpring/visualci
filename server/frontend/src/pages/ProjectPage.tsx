@@ -392,7 +392,7 @@ function Settings({
   if ('repository_url' in fields && !fields.repository_url) fields.repository_url = ''
   // A new access token relinks the repository with it, even when the URL is the same.
   const withToken = token.trim() && selfManaged(draft) ? { repository_url: draft.repository_url ?? '', forge_token: token.trim() } : {}
-  const changes: Partial<ProjectSettings> & { forge_token?: string } = rulesChanged
+  const changes: Partial<ProjectSettings> & { forge_token?: string; move_link?: boolean } = rulesChanged
     ? { ...fields, ...withToken, ignore_rules: toRules(draft.rules) }
     : { ...fields, ...withToken }
   const dirty = Object.keys(fields).length > 0 || rulesChanged || 'forge_token' in withToken
@@ -406,20 +406,24 @@ function Settings({
       draft.rules.map((r, j) => (j === i ? { ...r, [k]: v } : r)),
     )
 
+  const saveCallbacks = {
+    onSuccess: (s: ProjectSettings) => {
+      setSaved(true)
+      setToken('')
+      if (s.slug !== project) {
+        navigate({ to: '/$org/$project', params: { org, project: s.slug }, search: { tab: 'settings' }, replace: true })
+      }
+    },
+  }
+  // Another organization has the repository linked: its maintainer can move the link here (sc-8728).
+  const linkedElsewhere = update.isError && errorMessage(update.error).includes('belongs to one organization')
+
   return (
     <form
       className="settings"
       onSubmit={(e) => {
         e.preventDefault()
-        update.mutate(changes, {
-          onSuccess: (s) => {
-            setSaved(true)
-            setToken('')
-            if (s.slug !== project) {
-              navigate({ to: '/$org/$project', params: { org, project: s.slug }, search: { tab: 'settings' }, replace: true })
-            }
-          },
-        })
+        update.mutate(changes, saveCallbacks)
       }}
     >
       {!canEdit && <p className="hint">Only the organization’s admins can change these settings.</p>}
@@ -754,6 +758,15 @@ function Settings({
         )}
         {saved && !dirty && <span className="muted">Saved</span>}
         {update.isError && <span className="field-error">{errorMessage(update.error)}</span>}
+        {linkedElsewhere && (
+          <Button
+            variant="ghost"
+            loading={update.isPending}
+            onClick={() => update.mutate({ ...changes, repository_url: draft.repository_url ?? '', move_link: true }, saveCallbacks)}
+          >
+            Move it here
+          </Button>
+        )}
       </div>
     </form>
   )

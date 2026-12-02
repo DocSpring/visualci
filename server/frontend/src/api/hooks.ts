@@ -176,7 +176,7 @@ export function useCreateProject(org: string) {
 export function useUpdateProject(org: string, project: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: Partial<ProjectSettings> & { forge_token?: string; dismiss_notice?: boolean }) =>
+    mutationFn: (v: Partial<ProjectSettings> & { forge_token?: string; dismiss_notice?: boolean; move_link?: boolean }) =>
       patch<ProjectSettings>(projectPath(org, project), v),
     onSuccess: (settings) => {
       qc.setQueryData<ProjectData>(keys.project(org, project), (d) => (d ? { ...d, project: settings } : d))
