@@ -26,6 +26,56 @@ async fn each_host_serves_only_its_own_paths(app: Application) {
     for odd in ["/%61pi/v1/version", "//api/v1/version", "/API/v1/version"] {
         app.get(odd).header("host", "app.visualci.test").await.assert_status(404);
     }
-    // Any other host (a pod's own address) gets every path
+    // Outside production, any other host (a dev server's address) gets every path
     app.get("/api/v1/version").header("host", "10.0.0.7").await.assert_ok();
+}
+
+/// The app in production, without the test database (nothing here needs it, and tests only refresh one in testing).
+fn in_production() -> laravel::foundation::ApplicationBuilder {
+    app::configure().for_testing(env!("CARGO_MANIFEST_DIR")).with_envs([
+        ("APP_ENV", "production"),
+        ("SESSION_DRIVER", "memory"),
+        ("CACHE_STORE", "memory"),
+        ("QUEUE_CONNECTION", "sync"),
+        ("DB_CONNECTION", "pgsql"),
+        ("DATABASE_URL", "postgres://loco:loco@127.0.0.1:55433/visualci_app_test"),
+    ])
+}
+
+fn production() -> Application {
+    in_production()
+        .with_envs([
+            ("VISUALCI_SITE_URL", "https://visualci.test"),
+            ("VISUALCI_APP_URL", "https://app.visualci.test"),
+            ("VISUALCI_API_URL", "https://api.visualci.test"),
+            ("VISUALCI_MCP_URL", "https://mcp.visualci.test"),
+        ])
+        .create()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn in_production_an_unknown_host_reaches_only_health_and_the_renderers() {
+    let app = production();
+    app.boot().await.expect("it boots");
+    app.get("/up").header("host", "10.0.0.7").await.assert_ok();
+    for path in ["/api/v1/version", "/auth/session", "/mcp", "/", "/%61pi/v1/version"] {
+        app.get(path).header("host", "10.0.0.7").await.assert_status(404);
+    }
+    app.get("/api/v1/version").header("host", "api.visualci.test").await.assert_ok();
+}
+
+fn misconfigured() -> laravel::foundation::ApplicationBuilder {
+    in_production().with_envs([
+        ("VISUALCI_SITE_URL", "https://visualci.test"),
+        ("VISUALCI_APP_URL", "app.visualci.test"),
+        ("VISUALCI_API_URL", "https://api.visualci.test"),
+        ("VISUALCI_MCP_URL", "https://mcp.visualci.test"),
+    ])
+}
+
+#[tokio::test]
+async fn production_doesnt_boot_with_a_host_url_that_names_no_host() {
+    let app = misconfigured().create();
+    let booted = app.boot().await;
+    assert!(booted.is_err(), "a bare app.visualci.test would route nothing to the app");
 }
