@@ -36,7 +36,7 @@ async fn access_github_no_longer_grants_goes_within_the_hour(_app: Application) 
         orgs.push(org);
     }
     let app = GithubApp { app_id: Some("1".into()), private_key_base64: None, webhook_secret: None };
-    assert_eq!(sync_github(&app).await?, Synced { people: 1, changed: 1, failed: 0 });
+    assert_eq!(sync_github(&app).await?, Synced { people: 1, changed: 1, unlinked: 0, deferred: false });
     let left: Vec<i64> = db::query!("SELECT organization_id FROM memberships WHERE user_id = {ada_id}")
         .select()
         .await?
@@ -44,5 +44,65 @@ async fn access_github_no_longer_grants_goes_within_the_hour(_app: Application) 
         .map(|r| r.try_get("organization_id"))
         .collect::<Result<_, _>>()?;
     assert_eq!(left, vec![orgs[1]], "the invited membership stays");
+    Ok(())
+}
+
+/// A GitHub App key made once per run (base64 of its PEM).
+fn app_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        use base64::Engine;
+        use rsa::pkcs1::EncodeRsaPrivateKey;
+        let key = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).expect("a key");
+        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
+        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
+    })
+}
+
+/// Someone who linked a repository and is now only a writer on it: the link goes, so checks and comments stop.
+#[laravel::test]
+async fn a_link_whose_linker_lost_maintain_is_removed(_app: Application) -> laravel::Result<()> {
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada_id = ada.id;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({ada_id}, 'github', '', '1001', 'ada', now(), now())"
+    )
+    .insert()
+    .await?;
+    let org: i64 = db::query!(
+        "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
+         VALUES (gen_random_uuid(), 'acme', 'Acme', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    let project: i64 = db::query!(
+        "INSERT INTO projects (pid, organization_id, slug, name, forge, repository_url, repository_id, \
+           forge_installation, linked_by, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {org}, 'web', 'Web', 'github', 'https://github.com/acme/web', '42', '7', \
+           {ada_id}, now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    let _github = laravel::http::client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repositories/42", json!({ "full_name": "acme/web" }))
+        .with("api.github.com/repos/acme/web/collaborators*", json!([{ "id": 1001, "role_name": "write" }]));
+    let app = GithubApp { app_id: Some("1".into()), private_key_base64: Some(app_key().into()), webhook_secret: None };
+    let synced = sync_github(&app).await?;
+    assert_eq!(synced.unlinked, 1);
+    let installation: Option<String> = db::query!("SELECT forge_installation FROM projects WHERE id = {project}")
+        .scalar::<Option<String>>()
+        .await?
+        .flatten();
+    assert_eq!(installation, None);
+    // Her write access still makes her a member
+    let role: Option<String> =
+        db::query!("SELECT role FROM memberships WHERE organization_id = {org} AND user_id = {ada_id}")
+            .scalar()
+            .await?;
+    assert_eq!(role.as_deref(), Some("member"));
     Ok(())
 }
