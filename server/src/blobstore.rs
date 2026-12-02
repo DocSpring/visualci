@@ -72,15 +72,48 @@ impl BlobStore {
         Ok(response.status().is_success())
     }
 
+    /// The blob's bytes, checked against its SHA-256: a client uploads under the hash it declares, so bytes that don't
+    /// match (another account's file put under someone else's hash) are never used.
+    ///
     /// # Errors
-    /// When the blob is missing or the store can't be reached.
+    /// When the blob is missing, doesn't match its hash, or the store can't be reached.
     pub async fn get(&self, sha256: &str) -> Result<Vec<u8>> {
         let url = self.bucket.get_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL);
         let response = self.http.get(url).send().await.map_err(|e| Error::string(&e.to_string()))?;
         if !response.status().is_success() {
             return Err(Error::string(&format!("blob {sha256}: HTTP {}", response.status())));
         }
-        Ok(response.bytes().await.map_err(|e| Error::string(&e.to_string()))?.to_vec())
+        let bytes = response.bytes().await.map_err(|e| Error::string(&e.to_string()))?.to_vec();
+        if visualci_core::sha256_hex(&bytes) != sha256 {
+            return Err(Error::string(&format!("blob {sha256}: its bytes don't match its SHA-256")));
+        }
+        Ok(bytes)
+    }
+
+    /// Whether the stored object is there and its bytes hash to `sha256`, read in chunks so a large PDF is never held
+    /// whole. An object that doesn't match is deleted, so the hash can be uploaded again.
+    ///
+    /// # Errors
+    /// When the store can't be reached.
+    pub async fn verify(&self, sha256: &str) -> Result<bool> {
+        use sha2::Digest;
+        let url = self.bucket.get_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL);
+        let mut response = self.http.get(url).send().await.map_err(|e| Error::string(&e.to_string()))?;
+        if response.status().as_u16() == 404 {
+            return Ok(false);
+        }
+        if !response.status().is_success() {
+            return Err(Error::string(&format!("blob {sha256}: HTTP {}", response.status())));
+        }
+        let mut hasher = sha2::Sha256::new();
+        while let Some(chunk) = response.chunk().await.map_err(|e| Error::string(&e.to_string()))? {
+            hasher.update(&chunk);
+        }
+        if hex::encode(hasher.finalize()) == sha256 {
+            return Ok(true);
+        }
+        self.delete(sha256).await?;
+        Ok(false)
     }
 
     /// Store bytes under their SHA-256 and return it.

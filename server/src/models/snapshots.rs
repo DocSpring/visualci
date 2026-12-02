@@ -22,6 +22,9 @@ impl ActiveModelBehavior for ActiveModel {}
 
 pub const KINDS: &[&str] = &["document", "image", "text"];
 
+/// The content types an image snapshot may have.
+pub const IMAGE_TYPES: &[&str] = &["image/png", "image/jpeg", "image/webp"];
+
 /// The platform of the "visualci.yml" item a build gets when its settings hide more than its base build's. Clients
 /// can't use it.
 pub const CONFIG_PLATFORM: &str = "visualci";
@@ -70,6 +73,11 @@ impl SnapshotParams {
         }
         if !KINDS.contains(&self.kind.as_str()) {
             return Err(format!("{}: kind must be one of {KINDS:?}", self.name));
+        }
+        // Images are served back (the gallery, on the app's own origin): only image types, never one a browser would
+        // run.
+        if self.kind == "image" && !IMAGE_TYPES.contains(&self.content_type.as_str()) {
+            return Err(format!("{}: an image's content_type must be one of {IMAGE_TYPES:?}", self.name));
         }
         if !hex64(&self.sha256) || !hex64(&self.fingerprint) {
             return Err(format!("{}: sha256 and fingerprint must be hex SHA-256 digests", self.name));
@@ -141,7 +149,7 @@ impl Model {
     ) -> ModelResult<Registration> {
         let renderer_key = settings.renderer_key(params.engine.as_deref(), renderer_version);
         let render = if params.kind == "document" {
-            renders::Model::find_usable(db, &params.fingerprint, &renderer_key).await?
+            renders::Model::find_usable(db, build.project_id, &params.fingerprint, &renderer_key).await?
         } else {
             None
         };

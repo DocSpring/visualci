@@ -1,7 +1,7 @@
 //! Routing by hostname. One server answers for the app, API and MCP hosts (`settings.hosts`), and each serves only
 //! its own paths:
 //!
-//! - the app (`app.visualci.com`): the React app, sign-in and the app's own `/api/ui` and `/api/auth` calls.
+//! - the app (`app.visualci.com`): the React app, sign-in and the app's own `/api/ui` calls.
 //! - the API (`api.visualci.com`): `/api/v1` for the CLI and clients, Stripe's webhook and `/status`.
 //! - the MCP server (`mcp.visualci.com`): `/mcp`.
 //!

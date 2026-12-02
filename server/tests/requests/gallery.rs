@@ -185,3 +185,39 @@ async fn only_approved_default_branch_screenshots_in_a_group_are_served() {
     })
     .await;
 }
+
+/// The gallery serves from the app's own origin, so an image goes out only as the image its bytes are, never as the
+/// content type a client declared: an image declared as HTML would run script there, as anyone who opens the link.
+#[tokio::test]
+#[serial]
+async fn an_image_is_served_as_its_bytes_never_as_a_declared_html_type() {
+    request::<App, _, _>(|request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        w.build("A", "main", &[], &[("web/home", RED)]).await;
+        // A blob stored with a hostile content type (as a client could declare before registration checked it).
+        let sha = visualci_core::sha256_hex(&png(RED));
+        visualci_server::models::_entities::blobs::Entity::update_many()
+            .col_expr(
+                visualci_server::models::_entities::blobs::Column::ContentType,
+                sea_orm::sea_query::Expr::value("text/html"),
+            )
+            .filter(visualci_server::models::_entities::blobs::Column::Sha256.eq(sha))
+            .exec(w.db)
+            .await
+            .unwrap();
+        let home = request.get(&format!("/g/{}/web/web/home.png", w.org.slug)).await;
+        assert_eq!(home.status_code(), 200);
+        assert_eq!(home.header("content-type"), "image/png");
+        assert_eq!(home.header("x-content-type-options"), "nosniff");
+        assert!(home.header("content-security-policy").to_str().unwrap().contains("sandbox"));
+
+        // And a client can't declare one: an image snapshot is a PNG, JPEG or WebP.
+        let params: visualci_server::models::snapshots::SnapshotParams = serde_json::from_value(serde_json::json!({
+            "name": "x", "kind": "image", "sha256": "a".repeat(64), "fingerprint": "b".repeat(64), "size": 10,
+            "content_type": "text/html",
+        }))
+        .unwrap();
+        assert!(params.validate().unwrap_err().contains("image/png"), "refused at registration");
+    })
+    .await;
+}

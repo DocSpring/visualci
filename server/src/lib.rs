@@ -22,5 +22,4 @@ pub mod settings;
 pub mod skills;
 pub mod summary;
 pub mod tasks;
-pub mod views;
 pub mod workers;

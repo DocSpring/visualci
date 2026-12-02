@@ -1,5 +1,4 @@
 pub mod api;
-pub mod auth;
 pub mod billing;
 pub mod forge_webhooks;
 pub mod gallery;

@@ -7,7 +7,9 @@ use loco_rs::testing::prelude::*;
 use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, Set};
 use serial_test::serial;
 use visualci_server::{
+    access,
     app::App,
+    forge::{ForgeKind, Identity, SignIn},
     models::{
         _entities::users,
         memberships::{self, Role},
@@ -321,6 +323,81 @@ async fn a_build_from_another_repository_warns_and_an_unlinked_project_suggests_
             .json();
         assert_eq!(p["repository_seen_in_ci"], "https://github.com/acme/docs", "{p}");
         assert_eq!(p["role"], "admin");
+    })
+    .await;
+}
+
+/// Any organization's admin can add a self-managed GitLab instance, and the instance says what its accounts' emails
+/// are, so those emails prove nothing. A sign-in through one never reaches an existing account by email, never gives
+/// a new account the address (where a later GitHub sign-in by its real owner would find it), and never accepts an
+/// invitation sent to it.
+#[tokio::test]
+#[serial]
+async fn a_self_managed_instance_can_not_claim_someone_elses_email() {
+    request::<App, _, _>(|request, ctx| async move {
+        let w = world(&request, &ctx).await;
+        let tag = uuid::Uuid::new_v4().to_string();
+        let victim = format!("victim-{tag}@example.com");
+        request.post("/auth/dev-login").json(&serde_json::json!({ "email": victim })).await;
+        let invitee = format!("invitee-{tag}@example.com");
+        let r = request
+            .post(&format!("/api/ui/orgs/{}/invitations", w.org.slug))
+            .add_header("cookie", w.admin_jar.clone())
+            .json(&serde_json::json!({ "invitee": invitee, "role": "admin" }))
+            .await;
+        assert_eq!(r.status_code(), 200, "{}", r.text());
+
+        let sign_in = SignIn {
+            identity: Identity {
+                forge: ForgeKind::Gitlab,
+                id: format!("1-{tag}"),
+                login: "mallory".into(),
+                name: None,
+                avatar_url: None,
+                verified_emails: vec![victim.clone(), invitee.clone()],
+                site: "https://git.attacker.example".into(),
+            },
+            repositories: vec![],
+        };
+        let (user, created) = access::user_for_sign_in(&ctx.db, &sign_in, None).await.unwrap();
+        assert!(created, "a new account, not the victim's");
+        assert_ne!(user.email.to_lowercase(), victim);
+        assert_ne!(user.email.to_lowercase(), invitee);
+        assert!(user.email_verified_at.is_none());
+        let settings = visualci_server::settings::Settings::from_context(&ctx).unwrap();
+        access::after_sign_in(&ctx.db, &settings, &user, &sign_in).await.unwrap();
+        assert!(membership(&ctx, w.org.id, &user.email).await.is_none(), "the invitation stays pending");
+
+        // Nor is a new self-managed identity linked to whoever is signed in: the instance's owner can send any
+        // signed-in visitor through its sign-in and back, and would then sign in as them.
+        let victim_user = visualci_server::models::users::Model::find_by_email(&ctx.db, &victim).await.unwrap();
+        let mut other = sign_in.clone();
+        other.identity.id = format!("2-{tag}");
+        let refused = access::user_for_sign_in(&ctx.db, &other, Some(&victim_user)).await;
+        assert!(refused.is_err(), "not linked to the signed-in victim");
+    })
+    .await;
+}
+
+/// Accounts come only from a forge sign-in. Loco's generated password routes (register, login, forgot, reset, magic
+/// link) aren't served: with them, anyone could make an account for an address they don't own before its owner signs
+/// up with a forge, and then log in to the account the owner's sign-in attached to.
+#[tokio::test]
+#[serial]
+async fn there_is_no_password_sign_up_or_login() {
+    request::<App, _, _>(|request, ctx| async move {
+        let email = format!("squatted-{}@example.com", uuid::Uuid::new_v4());
+        let body = serde_json::json!({ "email": email, "password": "hunter22", "name": "x" });
+        for path in
+            ["/api/auth/register", "/api/auth/login", "/api/auth/forgot", "/api/auth/reset", "/api/auth/magic-link"]
+        {
+            let r = request.post(path).json(&body).await;
+            assert!(!r.status_code().is_success(), "{path}: {}", r.status_code());
+        }
+        assert!(
+            visualci_server::models::users::Model::find_by_email(&ctx.db, &email).await.is_err(),
+            "no account made"
+        );
     })
     .await;
 }

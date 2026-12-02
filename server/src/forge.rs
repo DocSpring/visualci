@@ -231,6 +231,17 @@ pub struct Identity {
     pub site: String,
 }
 
+impl Identity {
+    /// The addresses this sign-in proves the person owns. Only github.com, gitlab.com and the server's configured
+    /// GitLab count: a self-managed instance is added by any organization's admin and says whatever it likes about its
+    /// accounts, so its addresses never find an existing account, become a new account's address, or accept an
+    /// invitation.
+    #[must_use]
+    pub fn trusted_emails(&self) -> &[String] {
+        if self.site.is_empty() { &self.verified_emails } else { &[] }
+    }
+}
+
 /// What a sign-in learns: who it is and what they can reach.
 #[derive(Debug, Clone)]
 pub struct SignIn {

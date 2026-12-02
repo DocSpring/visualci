@@ -1912,6 +1912,11 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(self.project(&rc, args.project.as_deref()));
+        // Members only, as in the web app: an open thread blocks approving its snapshot, and its text reaches the
+        // members' agents, so nobody outside (a public project's visitors) or read-only may start or reopen one.
+        if let Err(e) = self.need_role(&rc, &project, Role::Member, "comment").await? {
+            return Ok(tool_error(e));
+        }
         let Some(build) = self.find_build(&project, &args.build).await else {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };

@@ -14,7 +14,27 @@ async fn renders_record_their_wait_and_duration_and_metrics_report_them() {
         let fp = format!("{:064x}", rand_suffix());
         let blob = format!("{:064x}", rand_suffix() + 1);
         visualci_server::models::blobs::Model::register(&ctx.db, &blob, 10, "application/pdf").await.unwrap();
-        let render = renders::Model::find_or_queue(&ctx.db, &fp, "pdfbox/140dpi/metrics-test", &blob).await.unwrap();
+        let owner = {
+            use loco_rs::prelude::*;
+            visualci_server::models::_entities::users::ActiveModel {
+                pid: Set(Uuid::new_v4()),
+                email: Set(format!("metrics-{}@example.com", Uuid::new_v4())),
+                password: Set(String::new()),
+                api_key: Set(format!("lo-{}", Uuid::new_v4())),
+                name: Set("metrics".into()),
+                ..Default::default()
+            }
+            .insert(&ctx.db)
+            .await
+            .unwrap()
+        };
+        let slug = format!("metrics-{:x}", rand_suffix());
+        let org = visualci_server::models::organizations::Model::create_with_admin(&ctx.db, &slug, "Metrics", owner.id)
+            .await
+            .unwrap();
+        let project = visualci_server::models::projects::Model::create(&ctx.db, org.id, "pdfs", "PDFs").await.unwrap();
+        let render =
+            renders::Model::find_or_queue(&ctx.db, project.id, &fp, "pdfbox/140dpi/metrics-test", &blob).await.unwrap();
         assert_eq!(render.state, "queued");
         let claimed = renders::Model::claim(&ctx.db, "metrics-test").await.unwrap().expect("claimed");
         assert_eq!(claimed.id, render.id);

@@ -149,9 +149,16 @@ pub async fn user_for_sign_in(
         }
         return Ok((u.update(db).await?, false));
     }
+    // A self-managed instance's owner could send any signed-in visitor through its sign-in and back, so a new identity
+    // from one is never linked to whoever is signed in.
+    if signed_in.is_some() && !id.site.is_empty() {
+        return Err(Error::BadRequest(
+            "you're signed in already: sign out first to sign in with a self-managed GitLab".into(),
+        ));
+    }
     let mut user = signed_in.cloned();
     if user.is_none() {
-        for address in &id.verified_emails {
+        for address in id.trusted_emails() {
             user = users::Entity::find()
                 .filter(sea_orm::sea_query::Expr::cust_with_values("lower(email) = $1", [address.clone()]))
                 .one(db)
@@ -165,10 +172,15 @@ pub async fn user_for_sign_in(
     let user = match user {
         Some(u) => u,
         None => {
-            let email =
-                id.verified_emails.first().cloned().unwrap_or_else(|| {
-                    format!("{}+{}@users.noreply.{}.visualci.com", id.id, id.login, id.forge.as_str())
-                });
+            // A self-managed instance's accounts get a placeholder unique to that instance.
+            let site = if id.site.is_empty() {
+                String::new()
+            } else {
+                format!(".{}", &visualci_core::sha256_hex(id.site.as_bytes())[..10])
+            };
+            let email = id.trusted_emails().first().cloned().unwrap_or_else(|| {
+                format!("{}+{}@users.noreply{site}.{}.visualci.com", id.id, id.login, id.forge.as_str())
+            });
             users::ActiveModel {
                 pid: Set(Uuid::new_v4()),
                 email: Set(email),
@@ -176,7 +188,7 @@ pub async fn user_for_sign_in(
                 api_key: Set(format!("lo-{}", Uuid::new_v4())),
                 name: Set(id.name.clone().unwrap_or_else(|| id.login.clone())),
                 avatar_url: Set(id.avatar_url.clone()),
-                email_verified_at: Set((!id.verified_emails.is_empty()).then(|| chrono::Utc::now().into())),
+                email_verified_at: Set((!id.trusted_emails().is_empty()).then(|| chrono::Utc::now().into())),
                 heard_about_pending: Set(true),
                 ..Default::default()
             }
@@ -215,7 +227,7 @@ pub async fn after_sign_in(
     let grants = grants_from(&projects, &permissions);
     let scope = site_scope(db, settings, user.id, forge, site).await?;
     let changed = memberships::Model::apply_forge(db, user.id, forge, &grants, scope.as_deref()).await?;
-    let accepted = accept_invitations(db, user, &sign_in.identity.verified_emails).await?;
+    let accepted = accept_invitations(db, user, sign_in.identity.trusted_emails()).await?;
     Ok(changed + accepted)
 }
 

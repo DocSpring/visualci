@@ -322,7 +322,9 @@ impl Model {
                 if snapshot.render_id.is_none() {
                     let blob = snapshot.source_blob.clone().unwrap_or_default();
                     let key = settings.renderer_key(snapshot.engine.as_deref(), renderer_version);
-                    let render = renders::Model::find_or_queue(db, &snapshot.source_fingerprint, &key, &blob).await?;
+                    let render =
+                        renders::Model::find_or_queue(db, self.project_id, &snapshot.source_fingerprint, &key, &blob)
+                            .await?;
                     let mut active = snapshot.clone().into_active_model();
                     active.render_id = Set(Some(render.id));
                     snapshot = active.update(db).await?;
@@ -509,8 +511,14 @@ impl Model {
                     }
                     let blob = snapshot.source_blob.clone().unwrap_or_default();
                     let renderer_key = settings.renderer_key(snapshot.engine.as_deref(), renderer_version);
-                    let render =
-                        renders::Model::find_or_queue(db, &snapshot.source_fingerprint, &renderer_key, &blob).await?;
+                    let render = renders::Model::find_or_queue(
+                        db,
+                        self.project_id,
+                        &snapshot.source_fingerprint,
+                        &renderer_key,
+                        &blob,
+                    )
+                    .await?;
                     let mut active = snapshot.clone().into_active_model();
                     active.render_id = Set(Some(render.id));
                     *snapshot = active.update(db).await?;
@@ -1167,7 +1175,8 @@ async fn redraw_base(
     if base_key.as_deref() == Some(head_key.as_str()) {
         return Ok(Redraw::Ready(Box::new(base.clone())));
     }
-    let render = renders::Model::find_or_queue(db, &base.source_fingerprint, &head_key, &blob).await?;
+    let render =
+        renders::Model::find_or_queue(db, settings.project.id, &base.source_fingerprint, &head_key, &blob).await?;
     Ok(match render.state.as_str() {
         "done" => {
             let mut redrawn = base.clone();

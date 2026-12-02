@@ -363,7 +363,9 @@ impl Seeder<'_> {
                 let fingerprint = visualci_core::sha256_hex(source.as_bytes());
                 let blob = blobs::Model::store(self.db, self.store, source.into_bytes(), "application/pdf").await?;
                 let renderer_key = projects::renderer_key(&project.renderer, project.dpi, self.renderer_version);
-                let render = renders::Model::find_or_queue(self.db, &fingerprint, &renderer_key, &blob.sha256).await?;
+                let render =
+                    renders::Model::find_or_queue(self.db, project.id, &fingerprint, &renderer_key, &blob.sha256)
+                        .await?;
                 if render.state != "done" {
                     render.into_active_model().complete(self.db, &rendered).await?;
                 }

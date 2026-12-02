@@ -51,7 +51,7 @@ self-hostable version.
 | Snapshot | A named item in a build. `name` is stable across runs (`invoice_typical`, `signup_form/dark/1280`). Kind: `document` (pages beneath it), `image`, `text`. A text snapshot has a format: `text`, `json` or `html` (see Text snapshots) |
 | Source | What the client sent: `pdf`, `dom_snapshot` or `image`, identified by its **source fingerprint** |
 | Renderer | A pinned rendering environment: `id = engine + version + image digest + settings` (for example `pdfbox-3.0.5@sha256:…/dpi=140`). Part of every render cache key |
-| Render | `(source fingerprint, renderer id) → [page image keys + page text keys]`. Cached globally |
+| Render | `(project, source fingerprint, renderer id) → [page image keys + page text keys]`. Cached per project: the fingerprint is the client's word, so a render is never shared with another account |
 | Blob | Content-addressed bytes in R2, keyed by `sha256`, deduplicated across all tenants |
 | Baseline | The approved snapshot for a name on a lineage (see Baselines) |
 | Variant | An extra accepted image for a name (a flaky render). Matching any variant counts as a match |
@@ -335,7 +335,11 @@ configured. Instances at a relative URL root (`https://example.com/gitlab`) aren
 
 **People.** A user has one or more forge identities (`identities`: forge, the forge's user ID, login). Signing in with
 a forge finds the user by that identity, else by any of its verified emails, else creates one. Signing in with another
-forge identity while signed in links it to the same user.
+forge identity while signed in links it to the same user. Accounts come only from a forge sign-in: there are no
+passwords. A self-managed GitLab instance is added by an organization's admin and says what it likes about its
+accounts, so its emails are never trusted (they don't find an account, become a new account's address or accept an
+invitation), and a new identity from one is never linked to whoever is signed in. On GitHub, a person counts for a
+repository only as a collaborator: GitHub reports `read` on a public repository for anyone at all.
 
 **Roles.** An organization member is `admin` (settings, projects, tokens, billing, members), `member` (everything a
 build needs: uploads, review and approval) or `read` (sees builds and snapshots, changes nothing). Each membership

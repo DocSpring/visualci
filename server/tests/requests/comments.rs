@@ -5,7 +5,7 @@
 //! why and pass without running.
 
 use loco_rs::testing::prelude::*;
-use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
+use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, Set};
 use serial_test::serial;
 use visualci_server::{
     app::App,
@@ -226,6 +226,80 @@ async fn pins_stay_on_their_pixels_when_a_screenshot_grows() {
         // B1's open thread still blocks approving the snapshot on B2, naming the build it's on.
         let e = tall.clone().review(w.db, None, &builds::Via::default(), "approve", None).await.unwrap_err();
         assert!(e.to_string().contains(&format!("on build #{}", short.number)), "{e}");
+    })
+    .await;
+}
+
+/// A render is reused only within its project. Renders are found by the fingerprint the client declares, so if they
+/// were shared, one account could register another's fingerprint with a PDF of the old pages, and the other's
+/// changed document would be compared from it and pass as unchanged.
+#[tokio::test]
+#[serial]
+async fn a_render_is_never_reused_by_another_project() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let fingerprint = "f".repeat(64);
+        let doc = |bytes: &[u8], sha: &str| {
+            serde_json::from_value::<snapshots::SnapshotParams>(serde_json::json!({
+                "name": "invoice.pdf", "kind": "document", "sha256": sha, "size": bytes.len(),
+                "content_type": "application/pdf", "fingerprint": fingerprint,
+            }))
+            .unwrap()
+        };
+        let params: builds::CreateParams = serde_json::from_value(serde_json::json!({
+            "commit": "A", "branch": "main", "parent_commits": [], "environment": "ci", "mode": "ci",
+        }))
+        .unwrap();
+
+        // The attacker's project: their PDF under the victim's fingerprint, rendered (queued) at finalize.
+        let theirs = b"%PDF-1.4 the old pages".to_vec();
+        let sha = w.store.put(theirs.clone(), "application/pdf").await.unwrap();
+        visualci_server::models::blobs::Model::register(w.db, &sha, theirs.len() as i64, "application/pdf")
+            .await
+            .unwrap();
+        let build = builds::Model::create(w.db, &w.project, &params).await.unwrap();
+        build.register_snapshots(w.db, &w.project, "test", &[doc(&theirs, &sha)]).await.unwrap();
+        let build = build.finalize_shard(w.db, None, false).await.unwrap();
+        build.process(w.db, &w.store, "test").await.unwrap();
+
+        // The victim's project, in another organization, sends its own PDF with that fingerprint.
+        let other_org = organizations::Model::create_with_admin(
+            w.db,
+            &format!("other-{}", &uuid::Uuid::new_v4().to_string()[..8]),
+            "Other",
+            users::Entity::find().one(w.db).await.unwrap().unwrap().id,
+        )
+        .await
+        .unwrap();
+        let victim = projects::Model::create(w.db, other_org.id, "web", "Web").await.unwrap();
+        let mine = b"%PDF-1.4 the new pages".to_vec();
+        let mine_sha = visualci_core::sha256_hex(&mine);
+        let build = builds::Model::create(w.db, &victim, &params).await.unwrap();
+        let r = build.register_snapshots(w.db, &victim, "test", &[doc(&mine, &mine_sha)]).await.unwrap();
+        assert!(r[0].needs_upload, "its own PDF is asked for, not the other project's render reused");
+    })
+    .await;
+}
+
+/// Blobs are stored under the SHA-256 the client declares, and shared by everyone who sends the same bytes. Bytes
+/// that don't match are never confirmed or read back: otherwise one account could put its file under another's hash
+/// (before, or within the hour its upload link lasts after) and have it compared instead.
+#[tokio::test]
+#[serial]
+async fn a_blob_whose_bytes_do_not_match_its_hash_is_never_used() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let claimed = visualci_core::sha256_hex(format!("the real file {}", uuid::Uuid::new_v4()).as_bytes());
+        visualci_server::models::blobs::Model::register(w.db, &claimed, 13, "text/plain").await.unwrap();
+        let put = reqwest::Client::new().put(w.store.upload_url(&claimed)).body("forged bytes").send().await.unwrap();
+        assert!(put.status().is_success(), "{}", put.status());
+
+        let missing =
+            visualci_server::models::blobs::Model::confirm_uploads(w.db, &w.store, std::slice::from_ref(&claimed))
+                .await
+                .unwrap();
+        assert_eq!(missing, vec![claimed.clone()], "not confirmed");
+        assert!(w.store.get(&claimed).await.is_err(), "and never read back");
     })
     .await;
 }

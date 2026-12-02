@@ -8,9 +8,11 @@ use serde::{Deserialize, Serialize};
 pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i64,
-    #[sea_orm(column_type = "Text", unique_key = "renders_source_fingerprint_renderer_key")]
+    #[sea_orm(unique_key = "renders_project_source_renderer")]
+    pub project_id: Option<i64>,
+    #[sea_orm(column_type = "Text", unique_key = "renders_project_source_renderer")]
     pub source_fingerprint: String,
-    #[sea_orm(column_type = "Text", unique_key = "renders_source_fingerprint_renderer_key")]
+    #[sea_orm(column_type = "Text", unique_key = "renders_project_source_renderer")]
     pub renderer: String,
     #[sea_orm(column_type = "Text")]
     pub source_blob: String,

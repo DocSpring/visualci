@@ -1,5 +1,7 @@
-//! Renders: a source (a PDF) turned into page images by one renderer. Cached by `(source fingerprint, renderer)`, so
-//! a document that hasn't changed is never rendered twice, whichever build, branch or laptop sends it.
+//! Renders: a source (a PDF) turned into page images by one renderer. Cached per project by `(source fingerprint,
+//! renderer)`, so a document that hasn't changed is never rendered twice, whichever build, branch or laptop sends it.
+//! Never across projects: the fingerprint is the client's word, and another account's render under it would be
+//! compared in place of the project's own PDF.
 
 use loco_rs::prelude::*;
 use sea_orm::{DbBackend, Statement, sea_query::OnConflict};
@@ -42,10 +44,12 @@ impl Model {
     /// On a database error.
     pub async fn find_usable(
         db: &impl ConnectionTrait,
+        project_id: i64,
         fingerprint: &str,
         renderer: &str,
     ) -> ModelResult<Option<Self>> {
         Ok(Entity::find()
+            .filter(renders::Column::ProjectId.eq(project_id))
             .filter(renders::Column::SourceFingerprint.eq(fingerprint))
             .filter(renders::Column::Renderer.eq(renderer))
             .filter(renders::Column::State.ne("failed"))
@@ -59,24 +63,31 @@ impl Model {
     /// On a database error.
     pub async fn find_or_queue(
         db: &DatabaseConnection,
+        project_id: i64,
         fingerprint: &str,
         renderer: &str,
         source_blob: &str,
     ) -> ModelResult<Self> {
         Entity::insert(ActiveModel {
+            project_id: Set(Some(project_id)),
             source_fingerprint: Set(fingerprint.to_string()),
             renderer: Set(renderer.to_string()),
             source_blob: Set(source_blob.to_string()),
             ..Default::default()
         })
         .on_conflict(
-            OnConflict::columns([renders::Column::SourceFingerprint, renders::Column::Renderer])
-                .do_nothing()
-                .to_owned(),
+            OnConflict::columns([
+                renders::Column::ProjectId,
+                renders::Column::SourceFingerprint,
+                renders::Column::Renderer,
+            ])
+            .do_nothing()
+            .to_owned(),
         )
         .exec_without_returning(db)
         .await?;
         let render = Entity::find()
+            .filter(renders::Column::ProjectId.eq(project_id))
             .filter(renders::Column::SourceFingerprint.eq(fingerprint))
             .filter(renders::Column::Renderer.eq(renderer))
             .one(db)

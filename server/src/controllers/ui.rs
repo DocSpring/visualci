@@ -1170,7 +1170,9 @@ async fn post_comment(
     Json(p): Json<CommentParams>,
 ) -> Result<Response> {
     use crate::models::comments;
-    let (_, project, _) = member_project(&ctx, user.id, &org, &project).await?;
+    let (_, project, role) = member_project(&ctx, user.id, &org, &project).await?;
+    // Read-only members can't: a thread blocks approving its snapshot, and a reply reopens a resolved one.
+    need(role, Role::Member, "comment")?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
     let snapshot = snapshots::Model::find_by_pid(&ctx.db, pid).await.map_err(|_| Error::NotFound)?;
     if snapshot.build_id != build.id {

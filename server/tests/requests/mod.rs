@@ -1,7 +1,6 @@
 mod access;
 mod admin;
 mod api;
-mod auth;
 mod baselines;
 mod billing;
 mod changeset;
@@ -19,7 +18,6 @@ mod mcp;
 mod oauth;
 mod onboarding;
 mod open_source;
-mod prepare_data;
 mod public_projects;
 mod render_metrics;
 mod staff;

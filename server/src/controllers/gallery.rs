@@ -128,6 +128,13 @@ async fn image(
         return Ok(r);
     }
     let bytes = BlobStore::from_context(&ctx)?.get(&item.sha256).await?;
+    // The type the bytes are, never the one a client declared: this is the app's own origin, where HTML would run.
+    let content_type = match image::guess_format(&bytes) {
+        Ok(image::ImageFormat::Png) => "image/png",
+        Ok(image::ImageFormat::Jpeg) => "image/jpeg",
+        Ok(image::ImageFormat::WebP) => "image/webp",
+        _ => return Ok(status(StatusCode::NOT_FOUND, "not found")),
+    };
     // Served from VisualCI's own servers: a credit, kept even when the organization is out of them.
     let spender = Some(organizations::Spender::of(&project));
     organizations::Model::spend(
@@ -141,10 +148,9 @@ async fn image(
     .await?;
     let mut r = bytes.into_response();
     let h = r.headers_mut();
-    h.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_str(&item.content_type).unwrap_or(HeaderValue::from_static("image/png")),
-    );
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
     h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     if let Ok(v) = HeaderValue::from_str(&etag) {

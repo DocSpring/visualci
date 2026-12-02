@@ -138,7 +138,8 @@ fn permission_from_flags(flags: &Value) -> Option<Permission> {
 }
 
 /// A person's permission on a repository through an installation (organization base permission, teams and direct
-/// access all count).
+/// access all count). Only for collaborators: on a public repository GitHub answers `read` for anyone at all, which
+/// would make every GitHub user a member of every organization that links one.
 ///
 /// # Errors
 /// When GitHub can't be reached.
@@ -149,11 +150,31 @@ pub async fn permission(
     login: &str,
 ) -> Result<Option<Permission>> {
     let token = installation_token(settings, installation).await?;
+    if !is_collaborator(&token, repo, login).await? {
+        return Ok(None);
+    }
     let Some(v) = get(&token, &format!("/repos/{repo}/collaborators/{login}/permission")).await? else {
         return Ok(None);
     };
     // `role_name` says maintain and triage, which `permission` folds into write and read.
     Ok(v["role_name"].as_str().and_then(permission_from).or_else(|| v["permission"].as_str().and_then(permission_from)))
+}
+
+/// Whether `login` is a collaborator on the repository (directly, through a team, or as an organization member with
+/// a base permission): 204 yes, 404 no.
+async fn is_collaborator(token: &str, repo: &str, login: &str) -> Result<bool> {
+    let response = http()
+        .get(format!("{API}/repos/{repo}/collaborators/{login}"))
+        .bearer_auth(token)
+        .header("accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(err)?;
+    match response.status() {
+        s if s.is_success() => Ok(true),
+        reqwest::StatusCode::NOT_FOUND => Ok(false),
+        s => Err(err(format!("GET /repos/{repo}/collaborators/{login}: HTTP {s}"))),
+    }
 }
 
 /// The URL that starts GitHub sign-in.

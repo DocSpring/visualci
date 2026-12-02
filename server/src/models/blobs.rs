@@ -34,7 +34,8 @@ impl Model {
         self.uploaded_at.is_some()
     }
 
-    /// Check the store for blobs not yet confirmed and mark the ones that arrived. Returns the hashes still missing.
+    /// Check the store for blobs not yet confirmed and mark the ones that arrived with bytes matching their hash (one
+    /// that doesn't match is deleted, to be uploaded again). Returns the hashes still missing.
     ///
     /// # Errors
     /// On a database or storage error.
@@ -48,7 +49,7 @@ impl Model {
             if blob.is_uploaded() {
                 continue;
             }
-            if store.exists(sha256).await? {
+            if store.verify(sha256).await? {
                 let mut active = blob.into_active_model();
                 active.uploaded_at = Set(Some(chrono::Utc::now().into()));
                 active.update(db).await?;
