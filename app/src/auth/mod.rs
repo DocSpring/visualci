@@ -11,6 +11,7 @@
 pub mod device;
 pub mod invitations;
 pub mod me;
+pub mod orgs;
 pub mod memberships;
 pub mod oauth;
 pub mod sign_in;
@@ -270,6 +271,7 @@ pub fn routes(route: &mut laravel::prelude::Router) {
     me::routes(route);
     device::routes(route);
     staff::routes(route);
+    orgs::routes(route);
     route.get("/auth/{forge}", sign_in::start);
     route.post("/auth/{forge}/link", sign_in::link);
     route.get("/auth/{forge}/callback", sign_in::callback);
