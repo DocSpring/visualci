@@ -69,6 +69,7 @@ async fn every_renderer_route_needs_its_token_whatever_the_host(app: Application
     let metrics = app.get("/internal/renderer/metrics").header("authorization", "Bearer metrics-test-token").await;
     metrics.assert_ok();
     assert!(metrics.text().contains("visualci_renders_now{state=\"queued\"} 0"), "{}", metrics.text());
+    assert!(metrics.text().contains("visualci_gallery_purges_failed_7d 0"), "{}", metrics.text());
     Ok(())
 }
 

@@ -331,7 +331,9 @@ async fn metrics_text() -> laravel::Result<String> {
            (SELECT COALESCE(SUM(pages), 0) FROM done)::BIGINT AS pages, \
            (SELECT COUNT(*) FROM recent WHERE state = 'failed')::BIGINT AS failed_count, \
            (SELECT COUNT(*) FROM renders WHERE state = 'queued')::BIGINT AS queued, \
-           (SELECT COUNT(*) FROM renders WHERE state = 'rendering')::BIGINT AS rendering"
+           (SELECT COUNT(*) FROM renders WHERE state = 'rendering')::BIGINT AS rendering, \
+           (SELECT COUNT(*) FROM gallery_purge_failures WHERE created_at > now() - interval '7 days')::BIGINT \
+             AS gallery_purges_failed"
     )
     .select_one()
     .await?
@@ -377,6 +379,13 @@ async fn metrics_text() -> laravel::Result<String> {
         &[("{state=\"done\"}", n("done_count")), ("{state=\"failed\"}", n("failed_count"))],
     );
     gauge(&mut out, "visualci_render_pages_24h", "Pages drawn in the last 24 hours.", &[("", n("pages"))]);
+    // Alerted on a rise (a warning: Cloudflare may serve a stale public-gallery screenshot until its cache expires).
+    gauge(
+        &mut out,
+        "visualci_gallery_purges_failed_7d",
+        "Public gallery purges that used up their retries in the last 7 days.",
+        &[("", n("gallery_purges_failed"))],
+    );
     gauge(
         &mut out,
         "visualci_renders_now",
