@@ -217,7 +217,7 @@ async fn an_mcp_client_finds_the_oauth_server_and_its_consent_page_asks_for_sign
     app.get("/.well-known/oauth-authorization-server")
         .await
         .assert_ok()
-        .assert_json_path("authorization_endpoint", "http://localhost/oauth/authorize");
+        .assert_json_path("authorization_endpoint", "https://app.visualci.test/oauth/authorize");
     let page = app.get("/oauth/authorize?client_id=x&response_type=code").header("accept", "text/html").await;
     page.assert_redirect_to("/login");
     app.get("/login").with_cookies_from(&page).await.assert_ok().assert_see("Sign in with GitHub");
