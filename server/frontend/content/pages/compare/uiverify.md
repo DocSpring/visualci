@@ -42,7 +42,7 @@ month free, on any plan.
 a month for 30,000 snapshots and 1,000 AI reviews. Pro is $199 a month for 65,000 snapshots and 2,500 AI reviews. Extra
 snapshots cost $0.004 and extra AI reviews $0.03. Stories it skips as unchanged aren't billed.
 
-For 35,000 screenshots a month with 2,000 changes, VisualCI uses 55,000 credits, which fits the $29 Team plan. On UI
+For 35,000 screenshots a month with 2,000 changes, VisualCI uses at most 55,000 credits (less when runs of 500 or more are checked by group), which fits the $29 Team plan. On UI
 Verify's Starter plan the same month is $89 plus $20 for 5,000 extra snapshots, or less when stories are skipped as
 unchanged. Prices as of 1 December 2026.
 

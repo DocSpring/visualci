@@ -183,40 +183,36 @@ impl Client {
     }
 
     /// Register snapshots and upload the files the server doesn't have. Returns (registered, uploaded).
+    /// Large suites (sc-8868): send the run's manifest hash and one hash per group of names, and get back which
+    /// groups the server needs. Groups that match their baselines are carried forward on the server.
+    pub fn check_groups(
+        &self,
+        build_id: &str,
+        entries: &[visualci_core::manifest::Entry],
+        group_depth: Option<u32>,
+    ) -> Result<GroupCheck> {
+        use visualci_core::manifest;
+        let grouping = group_depth.map_or(manifest::Grouping::default(), |d| manifest::Grouping::Depth(d as usize));
+        let groups: Vec<serde_json::Value> = manifest::groups(entries, grouping)
+            .into_iter()
+            .map(|g| json!({ "key": g.key, "hash": g.hash, "count": g.count }))
+            .collect();
+        let body = json!({
+            "manifest_hash": manifest::manifest_hash(entries),
+            "group_depth": group_depth,
+            "groups": groups,
+        });
+        Ok(serde_json::from_value(self.post(&format!("/api/v1/builds/{build_id}/groups"), &body)?)?)
+    }
+
     pub fn add_snapshots(&self, build_id: &str, snapshots: &[Snapshot]) -> Result<(usize, usize)> {
         let mut uploaded = 0;
         for chunk in snapshots.chunks(BATCH) {
             let mut files = Vec::with_capacity(chunk.len());
             let mut params = Vec::with_capacity(chunk.len());
             for s in chunk {
-                let bytes = match &s.content {
-                    Some(c) => c.clone(),
-                    None => std::fs::read(&s.path).with_context(|| format!("reading {}", s.path.display()))?,
-                };
-                let (kind, fingerprint, mut content_type) = if s.content.is_some() {
-                    ("text", visualci_core::sha256_hex(&bytes), "text/plain")
-                } else {
-                    classify(&s.path, &bytes)?
-                };
-                if kind == "text" {
-                    let name = s.path.file_name().and_then(|n| n.to_str());
-                    content_type =
-                        Format::detect(s.format.as_deref(), None, if s.content.is_some() { None } else { name })
-                            .content_type();
-                }
-                params.push(json!({
-                    "name": s.name,
-                    "platform": s.platform,
-                    "kind": kind,
-                    "fingerprint": fingerprint,
-                    "sha256": visualci_core::sha256_hex(&bytes),
-                    "size": bytes.len(),
-                    "content_type": content_type,
-                    "threshold": s.threshold,
-                    "engine": s.engine,
-                    "format": s.format,
-                    "ignore": s.ignore,
-                }));
+                let (p, bytes) = registration(s)?;
+                params.push(p);
                 files.push(bytes);
             }
             let response =
@@ -293,6 +289,80 @@ pub fn mcp_url_for(api_url: &str) -> String {
         Some((scheme, rest)) if rest.starts_with("api.") => format!("{scheme}://mcp.{}/mcp", &rest[4..]),
         _ => format!("{api_url}/mcp"),
     }
+}
+
+/// What the server's answer to `check_groups` says.
+#[derive(Debug, Deserialize)]
+pub struct GroupCheck {
+    /// The whole manifest matched this build's: nothing needs sending.
+    pub same_as_build: Option<i32>,
+    pub changed: Vec<String>,
+    pub unchanged: Vec<String>,
+}
+
+/// A snapshot's registration (as `POST /builds/:id/snapshots` takes it) and its bytes.
+///
+/// # Errors
+/// When the file can't be read or classified.
+pub fn registration(s: &Snapshot) -> Result<(serde_json::Value, Vec<u8>)> {
+    let bytes = match &s.content {
+        Some(c) => c.clone(),
+        None => std::fs::read(&s.path).with_context(|| format!("reading {}", s.path.display()))?,
+    };
+    let (kind, fingerprint, mut content_type) = if s.content.is_some() {
+        ("text", visualci_core::sha256_hex(&bytes), "text/plain")
+    } else {
+        classify(&s.path, &bytes)?
+    };
+    if kind == "text" {
+        let name = s.path.file_name().and_then(|n| n.to_str());
+        content_type =
+            Format::detect(s.format.as_deref(), None, if s.content.is_some() { None } else { name }).content_type();
+    }
+    let params = json!({
+        "name": s.name,
+        "platform": s.platform,
+        "kind": kind,
+        "fingerprint": fingerprint,
+        "sha256": visualci_core::sha256_hex(&bytes),
+        "size": bytes.len(),
+        "content_type": content_type,
+        "threshold": s.threshold,
+        "engine": s.engine,
+        "format": s.format,
+        "ignore": s.ignore,
+    });
+    Ok((params, bytes))
+}
+
+/// A registration as a manifest entry, normalized as the server stores the snapshot (`models::build_groups::entry_of`):
+/// a text snapshot's format as the server detects it, the ignore rules as their full JSON.
+///
+/// # Errors
+/// When the ignore rules aren't valid.
+pub fn entry_of(params: &serde_json::Value) -> Result<visualci_core::manifest::Entry> {
+    let str_of = |k: &str| params[k].as_str().map(str::to_string);
+    let kind = str_of("kind").unwrap_or_default();
+    let name = str_of("name").unwrap_or_default();
+    let format = (kind == "text").then(|| {
+        Format::detect(params["format"].as_str(), params["content_type"].as_str(), Some(&name)).as_str().to_string()
+    });
+    let ignore: visualci_core::snapshot_text::IgnoreRules = if params["ignore"].is_null() {
+        visualci_core::snapshot_text::IgnoreRules::default()
+    } else {
+        serde_json::from_value(params["ignore"].clone()).context("reading a snapshot's ignore rules")?
+    };
+    Ok(visualci_core::manifest::Entry {
+        name,
+        platform: str_of("platform").unwrap_or_default(),
+        kind,
+        fingerprint: str_of("fingerprint").unwrap_or_default(),
+        format,
+        engine: str_of("engine"),
+        threshold: params["threshold"].as_f64(),
+        ignore_anti_aliasing: params["ignore_anti_aliasing"].as_bool(),
+        ignore: serde_json::to_value(ignore)?,
+    })
 }
 
 /// Kind, fingerprint and content type of a file.

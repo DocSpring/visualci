@@ -869,6 +869,10 @@ impl VisualCi {
         v["created_at"] = json!(build.created_at.to_rfc3339());
         // Who reviewed it and how: a person in the web app, or an agent for its person, or a project token.
         v["reviews"] = json!(crate::models::reviews::shown(&self.ctx.db, build.id, 10).await.map_err(internal)?);
+        // A large suite's groups (sc-8868): which matched their baselines and were carried forward unchanged.
+        if let Some(groups) = crate::models::build_groups::summary(&self.ctx.db, build).await.map_err(internal)? {
+            v["groups"] = groups;
+        }
         Ok(v)
     }
 

@@ -613,8 +613,7 @@ fn run() -> Result<()> {
                 eprintln!("visualci: nothing to upload (--allow-empty)");
                 return Ok(());
             }
-            let (registered, uploaded) = client.add_snapshots(&build_id(build)?, &snapshots)?;
-            eprintln!("{registered} snapshots, {uploaded} uploaded");
+            send_snapshots(&client, &build_id(build)?, &snapshots)?;
         }
         Command::Compare { names, platform, build, wait, timeout, json, connection } => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
@@ -693,8 +692,7 @@ fn run() -> Result<()> {
                 let snapshots = configured_uploads(&snapshot)?;
                 client::check_unique(&snapshots)?;
                 if !snapshots.is_empty() {
-                    let (registered, uploaded) = client.add_snapshots(&build.id, &snapshots)?;
-                    eprintln!("{registered} snapshots, {uploaded} uploaded");
+                    send_snapshots(&client, &build.id, &snapshots)?;
                 }
             }
             // Finalized whatever happened to the tests: a run that sent nothing (it failed before any snapshot) too.
@@ -714,8 +712,8 @@ fn run() -> Result<()> {
             if snapshots.is_empty() {
                 bail!("nothing to check: no snapshot files in {}", describe_paths(&paths));
             }
-            let (registered, uploaded) = client.add_snapshots(&build.id, &snapshots)?;
-            eprintln!("{registered} snapshots, {uploaded} uploaded; waiting for build #{}", build.number);
+            send_snapshots(&client, &build.id, &snapshots)?;
+            eprintln!("waiting for build #{}", build.number);
             client.finalize(&build.id, None, false)?;
             let build = client.wait(&build.id, Duration::from_secs(timeout))?;
             print_build(&client, &build)?;
@@ -814,7 +812,49 @@ impl Drop for IgnoreInterrupts {
     }
 }
 
-/// The device-code sign-in:/// The device-code sign-in: ask for a code pair, show the link and code, wait for the person to approve it in the
+/// From this many snapshots, a run first sends its manifest and group hashes (sc-8868), then only the groups that
+/// changed. `VISUALCI_GROUPS=0` turns that off, `VISUALCI_GROUPS=1` turns it on for any size.
+const GROUP_MIN: usize = 500;
+
+/// Send snapshots to a build and say what happened. A large suite (`GROUP_MIN`) asks first which groups of names
+/// match their baselines, and sends only the others: the server carries the matched ones forward, charged per group.
+fn send_snapshots(client: &Client, build_id: &str, snapshots: &[Snapshot]) -> Result<()> {
+    let grouped = match std::env::var("VISUALCI_GROUPS").as_deref() {
+        Ok("0" | "false") => false,
+        Ok("1" | "true") => true,
+        _ => snapshots.len() >= GROUP_MIN,
+    };
+    if !grouped {
+        let (registered, uploaded) = client.add_snapshots(build_id, snapshots)?;
+        eprintln!("{registered} snapshots, {uploaded} uploaded");
+        return Ok(());
+    }
+    let group_depth = config_file::discover().ok().flatten().and_then(|f| f.config.group_depth);
+    let entries = snapshots
+        .iter()
+        .map(|s| client::registration(s).and_then(|(params, _)| client::entry_of(&params)))
+        .collect::<Result<Vec<_>>>()?;
+    let check = client.check_groups(build_id, &entries, group_depth)?;
+    if let Some(n) = check.same_as_build {
+        eprintln!("{} snapshots: nothing changed since build #{n}", snapshots.len());
+        return Ok(());
+    }
+    let grouping = group_depth
+        .map_or(visualci_core::manifest::Grouping::default(), |d| visualci_core::manifest::Grouping::Depth(d as usize));
+    let changed: std::collections::HashSet<&str> = check.changed.iter().map(String::as_str).collect();
+    let send: Vec<Snapshot> =
+        snapshots.iter().filter(|s| changed.contains(grouping.key(&s.name).as_str())).cloned().collect();
+    let (registered, uploaded) = if send.is_empty() { (0, 0) } else { client.add_snapshots(build_id, &send)? };
+    eprintln!(
+        "{} snapshots: {} of {} groups unchanged; {registered} sent, {uploaded} uploaded",
+        snapshots.len(),
+        check.unchanged.len(),
+        check.unchanged.len() + check.changed.len()
+    );
+    Ok(())
+}
+
+/// The device-code sign-in:/// The device-code sign-in:/// The device-code sign-in: ask for a code pair, show the link and code, wait for the person to approve it in the
 /// browser, then keep the personal access token it gives.
 fn login(api: &str, no_browser: bool) -> Result<()> {
     let http = reqwest::blocking::Client::builder()

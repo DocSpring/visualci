@@ -675,3 +675,223 @@ async fn get_snapshot_shows_unchanged_snapshots_as_they_are() {
     })
     .await;
 }
+
+// ---- Manifest and group hashes (sc-8868) ----
+
+impl World<'_> {
+    /// A build that first sends its manifest and group hashes (as the CLI does for a large suite), then registers only
+    /// the changed groups' files. Returns the server's answer and the processed build.
+    async fn grouped_build(
+        &self,
+        commit: &str,
+        parents: &[&str],
+        files: &[(&str, [u8; 3])],
+        shard: Option<i32>,
+    ) -> (visualci_server::models::build_groups::Checked, builds::Model) {
+        use visualci_core::manifest;
+        let params: builds::CreateParams = serde_json::from_value(serde_json::json!({
+            "commit": commit, "branch": "main", "parent_commits": parents, "environment": "ci", "mode": "ci",
+        }))
+        .unwrap();
+        let build = builds::Model::create(self.db, &self.project, &params).await.unwrap();
+        // The entries, normalized as the server stores them.
+        let entries: Vec<manifest::Entry> = files
+            .iter()
+            .map(|(name, rgb)| manifest::Entry {
+                name: (*name).to_string(),
+                platform: String::new(),
+                kind: "image".into(),
+                fingerprint: visualci_core::image_hash::fingerprint_bytes(&png(*rgb)).unwrap(),
+                format: None,
+                engine: None,
+                threshold: None,
+                ignore_anti_aliasing: None,
+                ignore: serde_json::json!({ "json_paths": [], "text_patterns": [] }),
+            })
+            .collect();
+        let groups = manifest::groups(&entries, manifest::Grouping::default());
+        let check: visualci_server::models::build_groups::CheckParams = serde_json::from_value(serde_json::json!({
+            "manifest_hash": manifest::manifest_hash(&entries),
+            "groups": groups.iter().map(|g| serde_json::json!({ "key": g.key, "hash": g.hash, "count": g.count })).collect::<Vec<_>>(),
+            "shard": shard,
+        }))
+        .unwrap();
+        let answer =
+            visualci_server::models::build_groups::check(self.db, &build, &self.project, &check).await.unwrap();
+        // Only the changed groups' files go up.
+        let grouping = manifest::Grouping::default();
+        let send: Vec<(&str, [u8; 3])> = if answer.same_as_build.is_some() {
+            vec![]
+        } else {
+            files.iter().copied().filter(|(n, _)| answer.changed.contains(&grouping.key(n))).collect()
+        };
+        let mut list = Vec::new();
+        for (name, rgb) in &send {
+            let bytes = png(*rgb);
+            let sha = self.store.put(bytes.clone(), "image/png").await.unwrap();
+            let blob = visualci_server::models::blobs::Model::register(self.db, &sha, bytes.len() as i64, "image/png")
+                .await
+                .unwrap();
+            let mut active = blob.into_active_model();
+            active.uploaded_at = Set(Some(chrono::Utc::now().into()));
+            active.update(self.db).await.unwrap();
+            list.push(
+                serde_json::from_value::<snapshots::SnapshotParams>(serde_json::json!({
+                    "name": name, "kind": "image",
+                    "fingerprint": visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap(),
+                    "sha256": sha, "size": bytes.len(), "content_type": "image/png",
+                }))
+                .unwrap(),
+            );
+        }
+        let build = builds::Model::find_by_id(self.db, build.id).await.unwrap();
+        if !list.is_empty() {
+            build.register_snapshots(self.db, &self.project, "test", &list).await.unwrap();
+        }
+        let build = builds::Model::find_by_id(self.db, build.id).await.unwrap();
+        let build = build.finalize_shard(self.db, None, true).await.unwrap();
+        let id = build.id;
+        assert!(build.process(self.db, &self.store, "test").await.unwrap(), "processed");
+        (answer, builds::Model::find_by_id(self.db, id).await.unwrap())
+    }
+}
+
+fn charged(build: &builds::Model) -> builds::Usage {
+    serde_json::from_value(build.charged.clone()).unwrap()
+}
+
+/// Six screenshots in three groups (`s/one`, `s/two`, `s/three`: a name's group is all but its last two segments).
+fn six(two: [u8; 3]) -> Vec<(&'static str, [u8; 3])> {
+    vec![
+        ("s/one/a/1", RED),
+        ("s/one/a/2", GREEN),
+        ("s/two/b/1", two),
+        ("s/two/b/2", BLUE),
+        ("s/three/c/1", PURPLE),
+        ("s/three/c/2", RED),
+    ]
+}
+
+#[tokio::test]
+#[serial]
+async fn an_identical_manifest_carries_the_whole_build_forward_for_one_credit() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let (first, a) = w.grouped_build("A", &[], &six(GREEN), None).await;
+        assert_eq!(first.same_as_build, None, "nothing to match the first time");
+        assert_eq!(first.changed.len(), 3);
+        assert_eq!(a.review_state, "auto_approved");
+
+        let (answer, b) = w.grouped_build("B", &["A"], &six(GREEN), None).await;
+        assert_eq!(answer.same_as_build, Some(a.number));
+        assert!(answer.changed.is_empty());
+        assert_eq!(b.manifest_same_as_build_id, Some(a.id));
+        // Every snapshot is in the build (carried forward), unchanged, and only the manifest check was charged.
+        let states = w.states(&b).await;
+        assert_eq!(states.len(), 6);
+        assert!(states.iter().all(|(_, s)| s == "unchanged"), "{states:?}");
+        let usage = charged(&b);
+        assert_eq!((usage.snapshot_checks, usage.groups_checked), (0, 1));
+        assert_eq!(usage.credits(), 1);
+        assert_eq!(b.conclusion.as_deref(), Some("unchanged"));
+
+        // A later build anchors on it as on any other.
+        let (again, _) = w.grouped_build("C", &["B"], &six(GREEN), None).await;
+        assert_eq!(again.same_as_build, Some(b.number));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn only_a_changed_group_is_sent_and_charged_per_snapshot() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        w.grouped_build("A", &[], &six(GREEN), None).await;
+        // One screenshot of group s/two changes.
+        let (answer, b) = w.grouped_build("B", &["A"], &six(PURPLE), None).await;
+        assert_eq!(answer.same_as_build, None);
+        assert_eq!(answer.changed, ["s/two"]);
+        let mut unchanged = answer.unchanged.clone();
+        unchanged.sort();
+        assert_eq!(unchanged, ["s/one", "s/three"]);
+        let states = w.states(&b).await;
+        assert_eq!(states.len(), 6, "the unchanged groups are carried forward: {states:?}");
+        assert!(states.contains(&("s/two/b/1".to_string(), "changed".to_string())), "{states:?}");
+        assert_eq!(states.iter().filter(|(_, s)| s == "unchanged").count(), 5);
+        // Two groups matched (2 credits) and s/two's two snapshots were checked one by one.
+        let usage = charged(&b);
+        assert_eq!((usage.groups_checked, usage.snapshot_checks), (2, 2));
+        assert!(b.base_build_id.is_some());
+        let summary = visualci_server::models::build_groups::summary(w.db, &b).await.unwrap().unwrap();
+        assert_eq!(summary["unchanged_groups"], 2);
+        assert_eq!(summary["unchanged_snapshots"], 4);
+        assert_eq!(summary["changed_groups"], serde_json::json!(["s/two"]));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn a_missing_file_in_a_changed_group_is_removed_and_a_claimed_hash_needs_baseline_rows() {
+    request::<App, _, _>(|_request, ctx| async move {
+        use visualci_server::models::build_groups;
+        let Some(w) = world(&ctx).await else { return };
+        let (_, a) = w.grouped_build("A", &[], &six(GREEN), None).await;
+        // s/two/b/2 is gone: its group changed, so it's removed, not carried forward.
+        let mut files = six(GREEN);
+        files.retain(|(n, _)| *n != "s/two/b/2");
+        let (answer, b) = w.grouped_build("B", &["A"], &files, None).await;
+        assert_eq!(answer.changed, ["s/two"]);
+        assert!(w.states(&b).await.contains(&("s/two/b/2".to_string(), "removed".to_string())));
+
+        // A hash the server's own baseline rows don't give (a group the baseline doesn't have, or any made-up hash)
+        // is a changed group: nothing is carried forward on a client's word.
+        let params: builds::CreateParams = serde_json::from_value(serde_json::json!({
+            "commit": "C", "branch": "main", "parent_commits": ["B"], "environment": "ci", "mode": "ci",
+        }))
+        .unwrap();
+        let c = builds::Model::create(w.db, &w.project, &params).await.unwrap();
+        let forged: build_groups::CheckParams = serde_json::from_value(serde_json::json!({
+            "manifest_hash": "0".repeat(64),
+            "groups": [
+                { "key": "s/nine", "hash": "f".repeat(64), "count": 50 },
+                { "key": "s/one", "hash": "e".repeat(64), "count": 2 },
+            ],
+        }))
+        .unwrap();
+        let answer = build_groups::check(w.db, &c, &w.project, &forged).await.unwrap();
+        assert_eq!(answer.same_as_build, None);
+        assert!(answer.unchanged.is_empty(), "{answer:?}");
+        assert_eq!(answer.changed, ["s/nine", "s/one"]);
+        let _ = a;
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn a_group_cant_span_shards() {
+    request::<App, _, _>(|_request, ctx| async move {
+        use visualci_server::models::build_groups;
+        let Some(w) = world(&ctx).await else { return };
+        let params: builds::CreateParams = serde_json::from_value(serde_json::json!({
+            "commit": "A", "branch": "main", "parent_commits": [], "environment": "ci", "mode": "ci", "shard_total": 2,
+        }))
+        .unwrap();
+        let build = builds::Model::create(w.db, &w.project, &params).await.unwrap();
+        let shard = |n: i32, keys: &[&str]| -> build_groups::CheckParams {
+            serde_json::from_value(serde_json::json!({
+                "groups": keys.iter().map(|k| serde_json::json!({ "key": k, "hash": "a".repeat(64), "count": 1 })).collect::<Vec<_>>(),
+                "shard": n,
+            }))
+            .unwrap()
+        };
+        build_groups::check(w.db, &build, &w.project, &shard(0, &["s/one", "s/two"])).await.unwrap();
+        let err = build_groups::check(w.db, &build, &w.project, &shard(1, &["s/two", "s/three"])).await.unwrap_err();
+        assert!(err.to_string().contains("can't span shards"), "{err}");
+        // The refused shard recorded nothing: it can send its own groups again.
+        build_groups::check(w.db, &build, &w.project, &shard(1, &["s/three"])).await.unwrap();
+    })
+    .await;
+}

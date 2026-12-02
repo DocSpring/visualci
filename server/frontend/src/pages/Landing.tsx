@@ -416,7 +416,8 @@ export function Landing() {
               <h2>Priced for the size of your test suite</h2>
               <p>
                 Builds use credits: 1 for each snapshot checked, 5 for a text diff, 10 for an image diff and 20 for a
-                PDF page drawn. Pages VisualCI has drawn before are never drawn again.
+                PDF page drawn. Pages VisualCI has drawn before are never drawn again, and in a large run each group of
+                snapshots that didn't change costs 1 credit.
               </p>
               <p>
                 Free: 25,000 credits a month. Team: $29 a month for 1,000,000 credits. More credits cost $15 for 500,000.

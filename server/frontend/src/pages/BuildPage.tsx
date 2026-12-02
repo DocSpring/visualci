@@ -14,7 +14,7 @@ import {
   XIcon,
 } from '@phosphor-icons/react'
 import { useBuild, useProject, useReview } from '../api/hooks'
-import type { ApprovedElsewhere, BuildDetail, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
+import type { ApprovedElsewhere, BuildDetail, BuildGroups, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
@@ -151,6 +151,7 @@ export function BuildPage() {
           </Link>
         </p>
       )}
+      {build.groups && build.groups.unchanged_groups > 0 && <GroupsNotice groups={build.groups} />}
       {build.summary && <p className="build-summary">{build.summary}</p>}
 
       <nav className="stat-strip" aria-label="Snapshots by state">
@@ -554,3 +555,43 @@ function environmentTitle(build: BuildDetail) {
   return [info.user, info.machine].filter(Boolean).join(' on ') || build.environment
 }
 
+/** A large suite's groups: how many didn't change since the build they match, listed on demand. */
+function GroupsNotice({ groups }: { groups: BuildGroups }) {
+  const { org, project } = route.useParams()
+  const same = groups.same_as_build
+  const total = groups.unchanged_groups + groups.changed_groups.length
+  const since = same ? (
+    <Link to="/$org/$project/builds/$number" params={{ org, project, number: same }}>
+      #{same}
+    </Link>
+  ) : (
+    'the baseline'
+  )
+  return (
+    <div className="notice groups-notice">
+      <p>
+        {groups.manifest_matched ? (
+          <>Nothing changed since {since}.</>
+        ) : (
+          <>
+            {n(groups.unchanged_groups)} of {n(total)} groups unchanged since {since}.
+          </>
+        )}{' '}
+        <Help label="How large runs are compared">
+          A run of 500 or more snapshots is compared group by group first. A group that matches its baseline isn&rsquo;t
+          sent again, and costs 1 credit.
+        </Help>
+      </p>
+      {!groups.manifest_matched && (
+        <details>
+          <summary>Unchanged groups</summary>
+          <ul className="groups-list mono">
+            {groups.unchanged_group_keys.map((k) => (
+              <li key={k}>{k || '(top level)'}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  )
+}

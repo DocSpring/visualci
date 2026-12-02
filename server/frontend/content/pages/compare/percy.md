@@ -37,7 +37,7 @@ month free, on any plan.
 screenshots, with 25,000 and custom tiers; extra screenshots cost $0.036. Desktop & Mobile starts at $599 a month,
 billed annually, with extra screenshots at $0.048. Enterprise is priced by quote.
 
-For 35,000 screenshots a month with 2,000 changes, VisualCI uses 55,000 credits, which fits the $29 Team plan. On
+For 35,000 screenshots a month with 2,000 changes, VisualCI uses at most 55,000 credits (less when runs of 500 or more are checked by group), which fits the $29 Team plan. On
 Percy, that volume is above the Desktop plan's 10,000 and 25,000 tiers. Prices as of 1 December 2026.
 
 ## When to choose Percy

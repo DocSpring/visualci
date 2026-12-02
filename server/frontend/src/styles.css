@@ -870,6 +870,24 @@ select.input {
   font-size: var(--text-sm);
 }
 
+/* A large suite's unchanged groups (sc-8868): the sentence, then the groups listed on demand. */
+.groups-notice {
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.groups-notice p {
+  margin: 0;
+}
+
+.groups-list {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+  max-height: 16rem;
+  overflow: auto;
+  font-size: var(--text-xs);
+}
+
 .notice strong {
   color: var(--color-ink);
 }

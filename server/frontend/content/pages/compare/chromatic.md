@@ -43,7 +43,7 @@ month free, on any plan.
 snapshot. Pro is $399 a month for 85,000. Enterprise is priced by quote. With TurboSnap, a story that didn't change
 counts as a fifth of a snapshot.
 
-For 35,000 screenshots a month with 2,000 changes, VisualCI uses 55,000 credits, which fits the $29 Team plan.
+For 35,000 screenshots a month with 2,000 changes, VisualCI uses at most 55,000 credits (less when runs of 500 or more are checked by group), which fits the $29 Team plan.
 Chromatic's Starter plan at $179 covers the same 35,000 snapshots. Prices as of 1 December 2026.
 
 ## When to choose Chromatic
