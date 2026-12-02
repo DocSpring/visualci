@@ -26,6 +26,7 @@ path = "src/main.rs"
 laravel-rust = { version = "=0.1.4", features = ["database-postgres", "minijinja"] }
 # The same axum Laravel Rust runs on, for extractors (auth::Principal)
 axum = "0.8"
+aes-gcm = "0.11"
 base64 = "0.22"
 hex = "0.4"
 oauth-provider = "0.1.3"

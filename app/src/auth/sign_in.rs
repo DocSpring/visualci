@@ -37,6 +37,35 @@ pub struct SignedIn {
 
 const RETURN_TO: &str = "auth.return_to";
 const LINKING: &str = "auth.linking";
+/// A sign-in under way at a self-managed GitLab instance: social login's providers are fixed at boot, so these run
+/// the OAuth code flow themselves (`forge::instances`).
+const INSTANCE_LOGIN: &str = "auth.instance";
+
+/// What the session keeps between going to an instance and coming back: the forge name the sign-in started at
+/// (`gitlab-<instance id>`), so a state handed to one instance can't finish a sign-in at another, the state, and the
+/// PKCE verifier.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct InstanceLogin {
+    forge: String,
+    state: String,
+    verifier: String,
+}
+
+/// Off to a self-managed instance: the authorization URL, with the login remembered in the session.
+fn instance_redirect(instance: &crate::models::GitlabInstance, forge: &str, session: &Session) -> String {
+    let login =
+        InstanceLogin { forge: forge.to_string(), state: laravel::str::random(40), verifier: laravel::str::random(64) };
+    let url = forge::instances::authorize_url(instance, &login.state, &login.verifier);
+    session.put(INSTANCE_LOGIN, login);
+    url
+}
+
+#[laravel::query]
+pub struct CallbackQuery {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+}
 
 #[laravel::query]
 pub struct StartQuery {
@@ -85,7 +114,8 @@ pub async fn start(
     Query(q): Query<StartQuery>,
     session: Session,
 ) -> laravel::Result<Redirect> {
-    let provider = provider(&forge)?;
+    let instance = forge::instances::named(&forge).await?;
+    let provider = if instance.is_some() { None } else { Some(provider(&forge)?) };
     match q.return_to.as_deref().and_then(safe_return) {
         Some(to) => session.put(RETURN_TO, to),
         None => {
@@ -93,7 +123,11 @@ pub async fn start(
         }
     }
     let _: Option<bool> = session.pull(LINKING);
-    social::redirect(provider)
+    match (instance, provider) {
+        (Some(instance), _) => Ok(Redirect::to(instance_redirect(&instance, &forge, &session))),
+        (None, Some(provider)) => social::redirect(provider),
+        (None, None) => Err(laravel::abort(404)),
+    }
 }
 
 /// `POST /auth/{forge}/link`: link another forge account to the signed-in user. A JSON POST, which a page on another
@@ -103,6 +137,10 @@ pub async fn link(
     _user: laravel::auth::Authenticated<User>,
     session: Session,
 ) -> laravel::Result<Json<serde_json::Value>> {
+    if let Some(instance) = forge::instances::named(&forge).await? {
+        session.put(LINKING, true);
+        return Ok(Json(serde_json::json!({ "url": instance_redirect(&instance, &forge, &session) })));
+    }
     let provider = provider(&forge)?;
     session.put(LINKING, true);
     let redirect = laravel::http::Response::new(social::redirect(provider)?).into_http();
@@ -118,19 +156,35 @@ pub async fn callback(
     gitlab: laravel::config::Section<forge::gitlab::GitlabConfig>,
     hosts: laravel::config::Section<crate::http::hosts::HostUrls>,
     session: Session,
+    Query(q): Query<CallbackQuery>,
 ) -> laravel::Result<laravel::http::Response> {
-    let provider = provider(&forge)?;
+    let instance = forge::instances::named(&forge).await?;
+    let provider = if instance.is_some() { None } else { Some(provider(&forge)?) };
     let return_to: Option<String> = session.pull(RETURN_TO);
     let linking: bool = session.pull(LINKING).unwrap_or(false);
-    let profile = match social::user(provider).await {
-        Ok(profile) => profile,
-        Err(social::Error::Denied) => {
-            return Ok(laravel::http::Response::new(Redirect::to(return_to.as_deref().unwrap_or("/"))));
+    let cancelled = || Ok(laravel::http::Response::new(Redirect::to(return_to.as_deref().unwrap_or("/"))));
+    let profile = match (&instance, provider) {
+        (Some(instance), _) => {
+            let login: Option<InstanceLogin> = session.pull(INSTANCE_LOGIN);
+            if q.error.is_some() {
+                return cancelled();
+            }
+            let login = login
+                .filter(|l| l.forge == forge && !l.state.is_empty() && q.state.as_deref() == Some(l.state.as_str()))
+                .ok_or_else(|| laravel::abort_with(400, "sign-in expired; try again"))?;
+            let code = q.code.as_deref().ok_or_else(|| laravel::abort_with(400, "sign-in expired; try again"))?;
+            forge::instances::profile(instance, code, &login.verifier).await?
         }
-        Err(e) => return Err(e.into()),
+        (None, Some(provider)) => match social::user(provider).await {
+            Ok(profile) => profile,
+            Err(social::Error::Denied) => return cancelled(),
+            Err(e) => return Err(e.into()),
+        },
+        (None, None) => return Err(laravel::abort(404)),
     };
-    let sign_in = match ForgeKind::parse(&forge) {
-        Some(ForgeKind::Gitlab) => forge::gitlab::sign_in(&gitlab.url, &profile).await?,
+    let sign_in = match (&instance, ForgeKind::parse(&forge)) {
+        (Some(instance), _) => forge::gitlab::sign_in(&instance.base_url, &profile).await?,
+        (None, Some(ForgeKind::Gitlab)) => forge::gitlab::sign_in(&gitlab.url, &profile).await?,
         _ => forge::github::sign_in(&profile).await?,
     };
     let current = auth.user().await?;

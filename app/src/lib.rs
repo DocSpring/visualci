@@ -15,6 +15,7 @@ pub mod live;
 pub mod mcp;
 pub mod models;
 pub mod notify;
+pub mod secrets;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
 pub mod skills;
@@ -47,6 +48,8 @@ pub fn configure() -> ApplicationBuilder {
             )?;
             http::hosts::check(config.section::<http::hosts::HostUrls>(), config.app.env.is_production())?;
             billing::check(config.section::<billing::Stripe>(), config.app.env.is_production())?;
+            // Repository URLs on the configured GitLab (when it isn't gitlab.com) parse as GitLab projects
+            forge::register_gitlab_instance(&config.section::<forge::gitlab::GitlabConfig>().url);
             Ok(())
         })
         .with_middleware(|middleware, _| {
@@ -74,6 +77,10 @@ pub fn configure() -> ApplicationBuilder {
                     // GitHub sends deliveries of up to 25 MB
                     route
                         .post("/webhooks/github", forge::webhooks::github)
+                        .middleware(laravel::http::middleware::LimitBody::megabytes(25));
+                    // Each GitLab project's hook has its own URL and secret
+                    route
+                        .post("/webhooks/gitlab/{project}", forge::gitlab_hooks::delivery)
                         .middleware(laravel::http::middleware::LimitBody::megabytes(25));
                 })
                 .routes(http::renderer::routes)

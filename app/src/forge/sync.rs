@@ -204,16 +204,31 @@ pub struct SyncForges;
 #[job]
 impl SyncForges {
     async fn handle(self, app: laravel::config::Section<GithubApp>) -> laravel::Result<()> {
-        if app.app_id.as_deref().is_none_or(str::is_empty) {
-            let health = Err("the GitHub App isn't configured (GITHUB_APP_ID), so nobody's access is rechecked".into());
-            crate::heartbeat::push("VISUALCI_FORGE_SYNC_HEARTBEAT", health).await;
-            return Ok(());
-        }
-        let result = sync_github(&app).await;
-        let health = match &result {
-            Err(e) => Err(e.to_string()),
+        let mut problems = Vec::new();
+        // GitLab: memberships, webhooks not working yet, and the bot's token, whether or not GitHub is set up here
+        match super::gitlab_sync::sync_gitlab().await {
             Ok(s) => {
-                tracing::info!(
+                tracing::info!(people = s.people, changed = s.changed, failed = ?s.failed, "GitLab sync");
+                if !s.failed.is_empty() {
+                    problems.push(format!("GitLab couldn't be read for {}", s.failed.join(", ")));
+                }
+            }
+            Err(e) => problems.push(format!("GitLab sync: {e}")),
+        }
+        match super::gitlab_hooks::add_waiting().await {
+            Ok(0) => {}
+            Ok(added) => tracing::info!(added, "GitLab webhooks added"),
+            Err(e) => tracing::warn!(error = %e, "adding GitLab webhooks"),
+        }
+        problems.extend(super::gitlab_sync::bot_token_problem().await);
+        let result = if app.app_id.as_deref().is_none_or(str::is_empty) {
+            problems.push("the GitHub App isn't configured (GITHUB_APP_ID), so nobody's access is rechecked".into());
+            Ok(())
+        } else {
+            let result = sync_github(&app).await;
+            match &result {
+                Err(e) => problems.push(e.to_string()),
+                Ok(s) => tracing::info!(
                     people = s.people,
                     changed = s.changed,
                     unlinked = s.unlinked,
@@ -221,12 +236,13 @@ impl SyncForges {
                     branches_closed = s.branches_closed,
                     deferred = s.deferred,
                     "forge sync"
-                );
-                Ok(())
+                ),
             }
+            result.map(|_| ())
         };
+        let health = if problems.is_empty() { Ok(()) } else { Err(problems.join("; ")) };
         crate::heartbeat::push("VISUALCI_FORGE_SYNC_HEARTBEAT", health).await;
-        result.map(|_| ())
+        result
     }
 }
 

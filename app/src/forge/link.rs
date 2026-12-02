@@ -6,8 +6,10 @@
 //! link it); a maintainer can move it from another organization, whose admins are told.
 //!
 //! GitHub needs the VisualCI GitHub App installed on the repository; GitLab (gitlab.com, or the instance
-//! `VISUALCI_GITLAB_URL` names) needs VisualCI's bot as a Developer on the project. Self-managed instances that
-//! organizations add are a later port: until then their URLs are refused as unknown.
+//! `VISUALCI_GITLAB_URL` names) needs VisualCI's bot as a Developer on the project. A project on a GitLab instance
+//! the organization added (`forge::instances`) links with an access token its admin pastes, stored encrypted. Either
+//! way VisualCI then adds the project's webhook when it may (a Maintainer); otherwise the project page shows the URL
+//! and secret to add (`forge::gitlab_hooks`).
 
 use laravel::db;
 
@@ -30,7 +32,7 @@ struct Reached {
 }
 
 /// Link `project` to the repository at `url` for `by`, or unlink it when `url` is empty. Returns the project as it is
-/// now. `token` is for self-managed GitLab projects (not ported yet) and is ignored. `move_link` moves a repository
+/// now. `token` is the access token for a project on one of the organization's GitLab instances. `move_link` moves a repository
 /// linked in another organization here; without it that's refused, naming the organization.
 ///
 /// Errors are 400s that say what's missing: the forge isn't set up on this server, the URL isn't a repository
@@ -46,7 +48,6 @@ pub async fn link_repository(
     token: Option<&str>,
     move_link: bool,
 ) -> laravel::Result<Project> {
-    let _ = token;
     let config = laravel::config();
     let github = config.get::<GithubApp>().cloned().ok_or_else(|| laravel::Error::msg("no GitHub App config"))?;
     let id = project.id;
@@ -61,13 +62,30 @@ pub async fn link_repository(
         super::open_source::refresh(&github, id).await?;
         return reload(id).await;
     }
-    let repository = Repository::parse(url).ok_or_else(|| {
+    let unknown = || {
         bad(format!(
             "{url:?} isn't a repository URL VisualCI knows: https://github.com/owner/name, \
              https://gitlab.com/group/project, or a project on a GitLab instance this organization added"
         ))
-    })?;
+    };
+    // A repository on GitHub or VisualCI's GitLab, else a project on one of the organization's GitLab instances
+    let own_gitlab = config.get::<GitlabConfig>().map(|g| g.url.trim_end_matches('/').to_ascii_lowercase());
+    let (repository, instance) = match Repository::parse(url) {
+        Some(r)
+            if r.forge == ForgeKind::Gitlab && own_gitlab.as_deref() != Some(&r.site_url().to_ascii_lowercase()) =>
+        {
+            let instance = super::instances::for_site(project.organization_id, r.site_url()).await?;
+            (r, Some(instance.ok_or_else(unknown)?))
+        }
+        Some(r) => (r, None),
+        None => {
+            let r = Repository::parse_gitlab(url).ok_or_else(unknown)?;
+            let instance = super::instances::for_site(project.organization_id, r.site_url()).await?;
+            (r, Some(instance.ok_or_else(unknown)?))
+        }
+    };
     let label = repository.forge.label();
+    let mut stored_token = None;
     let identity = |site: &str| identity_of(by.id, repository.forge, site.to_string());
     let reached = match repository.forge {
         ForgeKind::Github => {
@@ -90,12 +108,41 @@ pub async fn link_repository(
             });
             Reached { installation, permission, repository_id }
         }
+        ForgeKind::Gitlab if instance.is_some() => {
+            let base = instance.as_ref().map(|i| i.base_url.clone()).unwrap_or_default();
+            let token = token.map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| {
+                bad(format!(
+                    "add an access token for {} (a project or group access token with the api scope and the Developer \
+                     role, or Maintainer to let VisualCI add its webhook)",
+                    repository.path
+                ))
+            })?;
+            if !gitlab::bot_level(&base, token, &repository.path).await?.is_some_and(|l| l >= 30) {
+                return Err(bad(format!(
+                    "VisualCI can't reach {} on {base} yet: the access token needs the api scope and at least the \
+                     Developer role on the project",
+                    repository.path
+                )));
+            }
+            stored_token = Some(
+                crate::secrets::encrypt(token)
+                    .ok_or_else(|| bad("this server can't store access tokens (no VISUALCI_SECRETS_KEY)"))?,
+            );
+            let forge_user = identity(&gitlab::site_of(&base))
+                .await?
+                .ok_or_else(|| bad(format!("sign in with {base} first, to show you can manage {}", repository.path)))?;
+            let permission = gitlab::permission(&base, token, &repository.path, &forge_user).await?;
+            let repository_id = gitlab::repository_id(&base, token, &repository.path).await.unwrap_or_else(|e| {
+                tracing::warn!(repo = repository.path, error = %e, "reading the repository's ID");
+                None
+            });
+            Reached { installation: super::gitlab_hooks::TOKEN.to_string(), permission, repository_id }
+        }
         ForgeKind::Gitlab => {
             let (Some(gitlab), Some(bot)) = (config.get::<GitlabConfig>(), config.get::<GitlabBot>()) else {
                 return Err(bad(format!("{label} isn't set up on this server")));
             };
             let base = gitlab.url.trim_end_matches('/');
-            // A project on another GitLab is one an organization added: not ported yet
             let (true, Some(token)) = (repository.site_url().eq_ignore_ascii_case(base), bot.token.as_deref()) else {
                 return Err(bad(format!("{label} isn't set up on this server")));
             };
@@ -134,12 +181,17 @@ pub async fn link_repository(
         (repository.forge.as_str(), repository.url.clone(), reached.repository_id, reached.installation, by.id);
     db::query!(
         "UPDATE projects SET forge = {forge}, repository_url = {repo_url}, repository_id = {repo_id}, \
-           forge_installation = {installation}, forge_token_enc = NULL, forge_webhook_at = NULL, \
+           forge_installation = {installation}, forge_token_enc = {stored_token}, forge_webhook_at = NULL, \
            linked_by = {user_id}, updated_at = now() WHERE id = {id}"
     )
     .update()
     .await?;
     tracing::info!(project_id = id, repo = repository.path, by = by.id, "repository linked");
+    if repository.forge == ForgeKind::Gitlab
+        && let Err(e) = super::gitlab_hooks::add_webhook(&reload(id).await?).await
+    {
+        tracing::warn!(repo = repository.path, error = %e, "adding the GitLab webhook");
+    }
     // Linking checks the repository at once: public or not, and whether it's open source
     super::open_source::refresh(&github, id).await?;
     reload(id).await

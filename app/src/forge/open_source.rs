@@ -112,13 +112,14 @@ struct Project {
     repository_url: Option<String>,
     repository_id: Option<String>,
     installation: Option<String>,
+    gitlab: bool,
 }
 
 async fn project(id: i64) -> laravel::Result<Option<Project>> {
     let Some(r) = db::query!(
         "SELECT id, organization_id, slug, public, repository_url, repository_id, forge_installation, \
-           (open_source AND public AND NOT open_source_withdrawn) AS counts \
-         FROM projects WHERE id = {id} AND (forge = 'github' OR forge IS NULL)"
+           (open_source AND public AND NOT open_source_withdrawn) AS counts, forge = 'gitlab' AS gitlab \
+         FROM projects WHERE id = {id} AND (forge IN ('github', 'gitlab') OR forge IS NULL)"
     )
     .select_one()
     .await?
@@ -134,6 +135,7 @@ async fn project(id: i64) -> laravel::Result<Option<Project>> {
         repository_url: r.try_get("repository_url")?,
         repository_id: r.try_get("repository_id")?,
         installation: r.try_get("forge_installation")?,
+        gitlab: r.try_get::<Option<bool>>("gitlab")?.unwrap_or(false),
     }))
 }
 
@@ -145,6 +147,9 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
     let Some(installation) = p.installation.as_deref() else {
         return Some(Status::no(false, "VisualCI's app or bot doesn't have access to its repository."));
     };
+    if p.gitlab {
+        return check_gitlab(p).await;
+    }
     let answer = async {
         let token = github_app::installation_token(app, installation).await?;
         // By GitHub's ID when known, so a rename can't mislead it
@@ -173,6 +178,49 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
 ///
 /// # Errors
 /// On a database error.
+/// A GitLab project, through its bot or access token. A self-managed GitLab answers for itself, and anyone can run
+/// one: only github.com and gitlab.com repositories draw on the pool (a self-managed one can still be public).
+async fn check_gitlab(p: &Project) -> Option<Status> {
+    let answer = async {
+        let Some(project) = crate::models::Project::find(p.id).await? else { return Ok(None) };
+        let Some((base, token, repository)) = super::gitlab_hooks::access(&project).await? else {
+            return Ok(Some(None));
+        };
+        let path = repository.id.clone().unwrap_or_else(|| repository.path.clone());
+        let repo = super::gitlab::project_with_licence(&base, &token, &path).await?;
+        Ok::<_, laravel::Error>(Some(Some((base, repo))))
+    };
+    match answer.await {
+        Ok(None) => None,
+        Ok(Some(None)) => Some(Status::no(false, "VisualCI's app or bot doesn't have access to its repository.")),
+        Ok(Some(Some((_, None)))) => Some(Status::no(false, "VisualCI can't see its repository.")),
+        Ok(Some(Some((base, Some(repo))))) => {
+            let public = repo["visibility"] == "public";
+            if !base.eq_ignore_ascii_case("https://gitlab.com") {
+                return Some(Status::no(
+                    public,
+                    "Only github.com and gitlab.com repositories count as open source; this one is on a self-managed \
+                     GitLab.",
+                ));
+            }
+            // GitLab names licences by a lowercase key (`mit`, `apache-2.0`): as an SPDX id where it's one we know
+            let licence = repo["license"]["key"].as_str().map(|key| {
+                OSI_LICENCES
+                    .iter()
+                    .find(|l| l.eq_ignore_ascii_case(key))
+                    .map_or_else(|| key.to_string(), |l| (*l).to_string())
+            });
+            Some(Status::of(&serde_json::json!({
+                "private": !public, "visibility": repo["visibility"], "license": { "spdx_id": licence },
+            })))
+        }
+        Err(e) => {
+            tracing::warn!(project_id = p.id, error = %e, "couldn't check a project's repository");
+            None
+        }
+    }
+}
+
 async fn record(p: &Project, status: &Status) -> laravel::Result<bool> {
     let made_private = p.public && !status.repository_public;
     let lost_pool = p.counts && !status.open_source && !made_private;
@@ -250,7 +298,7 @@ pub async fn recheck_due(app: &GithubApp) -> laravel::Result<usize> {
     let hour = laravel::now().timestamp().as_second().div_euclid(3600).rem_euclid(HOURS);
     let (day, share) = (HOURS + 1, HOURS);
     let due: Vec<i64> = db::query!(
-        "SELECT id FROM projects WHERE (forge = 'github' OR forge IS NULL) \
+        "SELECT id FROM projects WHERE (forge IN ('github', 'gitlab') OR forge IS NULL) \
            AND (repository_url IS NOT NULL OR open_source OR repository_public) \
            AND (repository_checked_at IS NULL \
              OR repository_checked_at < now() - make_interval(hours => {day}::int) \
