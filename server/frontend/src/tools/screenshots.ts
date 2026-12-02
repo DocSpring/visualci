@@ -89,10 +89,6 @@ export function enhanceScreenshots(root: HTMLElement) {
         watch(img)
       }
       card.href = v.url
-      for (const chip of card.querySelectorAll<HTMLElement>('.gx-chip')) {
-        const c = chip.dataset.chip
-        chip.toggleAttribute('data-on', c === v.theme || c === v.device)
-      }
     }
     if (dialog.open) show(current)
   }

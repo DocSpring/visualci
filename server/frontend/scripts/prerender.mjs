@@ -250,7 +250,7 @@ function pickVersion(versions, device, theme) {
 }
 
 function galleryHtml(manifest) {
-  const intro = `<p class="gx-lede">Every screen of VisualCI's web app and this site, light and dark, on a desktop and on a phone. VisualCI's own tests take them, and they come from its <a href="/docs/gallery/">public gallery</a>, so each one changes when a change to it is approved. As JSON: <a href="${GALLERY_MANIFEST}">visualci.json</a>.</p>`
+  const intro = `<p class="gx-lede">Every screen of VisualCI's web app, light and dark, on a desktop and on a phone. VisualCI's own tests take them, and they come from its <a href="/docs/gallery/">public gallery</a>, so each one changes when it is approved. As JSON: <a href="${GALLERY_MANIFEST}">visualci.json</a>.</p>`
   if (!manifest?.groups?.length) {
     return `${intro}<div id="screenshot-gallery" class="gx"><p class="muted">The screenshots couldn't be loaded when this page was built.</p></div>`
   }
@@ -258,15 +258,8 @@ function galleryHtml(manifest) {
     const cards = section.screens.map(({ screen, versions }) => {
       const shown = pickVersion(versions, 'desktop', 'light')
       const title = screenTitle(screen)
-      const has = (f) => versions.some(f)
-      const chips = [
-        has((v) => v.theme === 'light') && 'Light',
-        has((v) => v.theme === 'dark') && 'Dark',
-        has((v) => v.device === 'desktop') && 'Desktop',
-        has((v) => v.device === 'phone') && 'Phone',
-      ].filter(Boolean)
       const data = escapeHtml(JSON.stringify(versions))
-      return `<a class="gx-card" href="${escapeHtml(shown.url)}" data-title="${escapeHtml(title)}" data-versions="${data}"><span class="gx-thumb" data-device="${shown.device}"><img src="${escapeHtml(shown.url)}" width="${shown.width}" height="${shown.height}" alt="${escapeHtml(title)}" loading="lazy" decoding="async"></span><span class="gx-cap"><span class="gx-name">${escapeHtml(title)}</span><span class="gx-chips">${chips.map((c) => `<span class="gx-chip" data-chip="${c.toLowerCase()}">${c}</span>`).join('')}</span></span></a>`
+      return `<a class="gx-card" href="${escapeHtml(shown.url)}" data-title="${escapeHtml(title)}" data-versions="${data}"><span class="gx-thumb" data-device="${shown.device}"><img src="${escapeHtml(shown.url)}" width="${shown.width}" height="${shown.height}" alt="${escapeHtml(title)}" loading="lazy" decoding="async"></span><span class="gx-name">${escapeHtml(title)}</span></a>`
     })
     return `<section class="gx-section" data-section="${section.key}"><div class="gx-section-head"><h2>${escapeHtml(section.title)}</h2><span class="gx-count">${section.screens.length} screens</span></div><div class="gx-grid" data-device="desktop">${cards.join('')}</div></section>`
   })
@@ -274,7 +267,7 @@ function galleryHtml(manifest) {
 }
 
 function galleryMarkdown(manifest) {
-  const head = `VisualCI's own screenshots of its web app and this site, light and dark, on a desktop and on a phone, as approved on main, from its public gallery (${SITE}/docs/gallery.md). Each has a 2x copy for high-density screens (the same URL ending in -2x.png). The manifest: ${GALLERY_MANIFEST}`
+  const head = `VisualCI's own screenshots of its web app, light and dark, on a desktop and on a phone, as approved on main, from its public gallery (${SITE}/docs/gallery.md). Each has a 2x copy for high-density screens (the same URL ending in -2x.png). The manifest: ${GALLERY_MANIFEST}`
   if (!manifest?.groups?.length) return `${head}\n\nThe screenshots couldn't be loaded when this page was built.`
   const sections = gallerySections(manifest).map(
     (s) =>
@@ -290,7 +283,7 @@ const manifest = await galleryManifest()
 await writeStandalone({
   slug: 'screenshots',
   title: 'Screenshots',
-  description: "Every screen of VisualCI's web app and site, light and dark, on a desktop and on a phone, from its own public gallery.",
+  description: "Every screen of VisualCI's web app, light and dark, on a desktop and on a phone, from its own public gallery.",
   html: galleryHtml(manifest),
   copy: galleryMarkdown(manifest),
 })
