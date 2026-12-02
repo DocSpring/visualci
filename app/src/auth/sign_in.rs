@@ -66,13 +66,16 @@ fn safe_return(to: &str) -> Option<String> {
 /// `GET /login`: where a page that needs a signed-in person (an MCP client's consent page) sends someone who isn't,
 /// and where they come back from afterwards (sign-in returns to the page they were sent from). One line per forge.
 #[laravel::auth::page(login)]
-pub async fn login_page() -> laravel::http::Response {
-    let page = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
+pub async fn login_page(apps: laravel::config::Section<ForgeApps>) -> laravel::http::Response {
+    let forges = apps.forges();
+    let gitlab =
+        if forges.contains(&"gitlab") { "<p><a href=\"/auth/gitlab\">Sign in with GitLab</a></p>" } else { "" };
+    let head = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
                 content=\"width=device-width, initial-scale=1\"><title>Sign in · VisualCI</title><style>body{font:16px/1.5 \
                 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;color:#1a1a1a;\
                 background:#fff}@media (prefers-color-scheme:dark){body{color:#eee;background:#111}a{color:#9cf}}\
-                p{margin:0 0 8px}</style></head><body><main><p><a href=\"/auth/github\">Sign in with GitHub</a></p>\
-                <p><a href=\"/auth/gitlab\">Sign in with GitLab</a></p></main></body></html>";
+                p{margin:0 0 8px}</style></head><body><main><p><a href=\"/auth/github\">Sign in with GitHub</a></p>";
+    let page = format!("{head}{gitlab}</main></body></html>");
     laravel::http::Response::new(laravel::view::Html::raw(page))
 }
 
@@ -113,6 +116,7 @@ pub async fn callback(
     auth: Auth<User>,
     sign_ups: laravel::config::Section<SignUps>,
     gitlab: laravel::config::Section<forge::gitlab::GitlabConfig>,
+    hosts: laravel::config::Section<crate::http::hosts::HostUrls>,
     session: Session,
 ) -> laravel::Result<laravel::http::Response> {
     let provider = provider(&forge)?;
@@ -158,7 +162,7 @@ pub async fn callback(
         // needs a route for its fallback)
         None => Redirect::to(session.pull::<String>("url.intended").unwrap_or_else(|| "/".to_string())),
     };
-    Ok(laravel::http::Response::new(back))
+    Ok(laravel::http::Response::new(back).with_cookie(signed_in_hint(&hosts, true)))
 }
 
 /// `GET /auth/session`: whether this browser is signed in, for visualci.com's static pages ("Open app" instead of
@@ -170,7 +174,20 @@ pub async fn session(
     hosts: laravel::config::Section<crate::http::hosts::HostUrls>,
     headers: axum::http::HeaderMap,
 ) -> laravel::Result<laravel::http::Response> {
-    let body = match auth.user().await? {
+    let user = auth.user().await?;
+    // The site's hint follows the answer: renewed while signed in, cleared once the session has gone.
+    let hinted = headers
+        .get_all(axum::http::header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .any(|c| c.trim() == format!("{SIGNED_IN_HINT}=1"));
+    let hint = match (&user, hinted) {
+        (Some(_), _) => Some(signed_in_hint(&hosts, true)),
+        (None, true) => Some(signed_in_hint(&hosts, false)),
+        (None, false) => None,
+    };
+    let body = match user {
         Some(user) => {
             let user_id = user.id;
             let orgs = db::query!(
@@ -188,6 +205,9 @@ pub async fn session(
     let mut response = laravel::http::Response::new(Json(body))
         .with_header("cache-control", "no-store")
         .with_header("vary", "Origin, Cookie");
+    if let Some(hint) = hint {
+        response = response.with_cookie(hint);
+    }
     let site = hosts.site.as_deref().map(|s| s.trim_end_matches('/').to_string());
     if let (Some(origin), Some(site)) = (headers.get(axum::http::header::ORIGIN).and_then(|o| o.to_str().ok()), site)
         && origin == site
@@ -204,26 +224,75 @@ pub async fn session(
 pub struct ForgeApps {
     #[env("GITHUB_CLIENT_ID")]
     pub github: Option<String>,
+    #[env("GITHUB_CLIENT_SECRET")]
+    pub github_secret: Option<String>,
     #[env("GITLAB_CLIENT_ID")]
     pub gitlab: Option<String>,
+    #[env("GITLAB_CLIENT_SECRET")]
+    pub gitlab_secret: Option<String>,
+}
+
+impl ForgeApps {
+    /// The forges whose OAuth application has both its ID and its secret.
+    #[must_use]
+    pub fn forges(&self) -> Vec<&'static str> {
+        let set = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.trim().is_empty());
+        let mut forges = Vec::new();
+        if set(&self.github) && set(&self.github_secret) {
+            forges.push("github");
+        }
+        if set(&self.gitlab) && set(&self.gitlab_secret) {
+            forges.push("gitlab");
+        }
+        forges
+    }
 }
 
 /// `GET /auth/providers`: the sign-in buttons the web app shows.
 pub async fn providers(apps: laravel::config::Section<ForgeApps>) -> Json<serde_json::Value> {
-    let mut forges = Vec::new();
-    if apps.github.as_deref().is_some_and(|s| !s.is_empty()) {
-        forges.push("github");
-    }
-    if apps.gitlab.as_deref().is_some_and(|s| !s.is_empty()) {
-        forges.push("gitlab");
-    }
-    Json(serde_json::json!({ "forges": forges, "dev_login": false }))
+    Json(serde_json::json!({ "forges": apps.forges(), "dev_login": false }))
 }
 
-/// `POST /auth/logout`.
-pub async fn logout(auth: Auth<User>) -> laravel::Result<Json<serde_json::Value>> {
+/// `POST /auth/logout`: the session ends, and so does the site's hint.
+pub async fn logout(
+    auth: Auth<User>,
+    hosts: laravel::config::Section<crate::http::hosts::HostUrls>,
+) -> laravel::Result<laravel::http::Response> {
     auth.logout().await?;
-    Ok(Json(serde_json::json!({ "ok": true })))
+    Ok(laravel::http::Response::new(Json(serde_json::json!({ "ok": true }))).with_cookie(signed_in_hint(&hosts, false)))
+}
+
+/// The cookie visualci.com's static pages read to show "Open app" instead of "Sign in": `1` while signed in. It says
+/// nothing else, so it's readable by the site's script (not `HttpOnly`) and not encrypted (`EncryptCookies` passes it
+/// through). On the site's domain when the app is one of its subdomains (`Domain=visualci.com`), host-only otherwise.
+pub const SIGNED_IN_HINT: &str = "vci_signed_in";
+/// How long the hint lasts: today's session's 30 days, renewed by every `/auth/session`.
+const HINT_DAYS: i64 = 30;
+
+/// The hint, set (`on`) or cleared.
+pub fn signed_in_hint(hosts: &crate::http::hosts::HostUrls, on: bool) -> laravel::cookie::Cookie {
+    use laravel::time::ToSpan;
+    let host = |url: &Option<String>| {
+        let url = url.as_deref()?.trim();
+        let rest = url.split_once("://").map_or(url, |(_, r)| r);
+        let host = rest.split(['/', ':']).next()?.to_ascii_lowercase();
+        (!host.is_empty()).then_some(host)
+    };
+    let domain = match (host(&hosts.site), host(&hosts.app)) {
+        (Some(site), Some(app)) if app.ends_with(&format!(".{site}")) => Some(site),
+        _ => None,
+    };
+    let production = laravel::config().app.env.is_production();
+    let mut cookie = laravel::cookie::Cookie::new(SIGNED_IN_HINT, if on { "1" } else { "" })
+        .path("/")
+        .http_only(false)
+        .secure(production)
+        .same_site(laravel::cookie::SameSite::Lax)
+        .max_age(if on { HINT_DAYS.days() } else { 0.seconds() });
+    if let Some(domain) = domain {
+        cookie = cookie.domain(domain);
+    }
+    cookie
 }
 
 /// The MCP client an authorization's return address names (`/oauth/authorize?client_id=…`).

@@ -40,6 +40,8 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_middleware(|middleware, _| {
             middleware.prepend(http::hosts::route_by_host);
+            // The site's signed-in hint is read by its script: plain, not encrypted
+            middleware.replace(laravel::cookie::EncryptCookies::except([auth::sign_in::SIGNED_IN_HINT]));
         })
         .with_routing(|routing, _| {
             routing.web(auth::routes).api(http::api::routes).health("/up");

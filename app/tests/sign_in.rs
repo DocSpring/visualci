@@ -45,6 +45,8 @@ async fn a_new_person_gets_an_account_and_returns_where_they_started(app: Applic
     start.assert_redirect();
     let done = app.get("/auth/github/callback").with_cookies_from(&start).await;
     done.assert_redirect_to("/acme/web/builds/3");
+    // The site's hint: plain, so its script can read it
+    done.assert_cookie("vci_signed_in", "1");
 
     let user = User::first_where(User::email.eq("ada@example.com")).await?.expect("an account");
     assert_eq!(user.name, "Ada Lovelace");
@@ -241,4 +243,45 @@ fn with_github() -> Application {
 #[laravel::test(app = with_github)]
 async fn providers_are_the_configured_forges(app: Application) {
     app.get("/auth/providers").await.assert_ok().assert_json(json!({ "forges": ["github"], "dev_login": false }));
+}
+
+fn with_site_and_app() -> Application {
+    app::testing::configure()
+        .with_envs([("VISUALCI_SITE_URL", "https://visualci.test"), ("VISUALCI_APP_URL", "https://app.visualci.test")])
+        .create()
+}
+
+#[laravel::test(app = with_site_and_app)]
+async fn the_sites_hint_follows_the_session(app: Application) -> laravel::Result<()> {
+    // A hint left over from a session that has gone is cleared; no hint and no session sends none.
+    app.get("/auth/session").cookie("vci_signed_in", "1").await.assert_ok().assert_cookie_expired("vci_signed_in");
+    app.get("/auth/session").await.assert_ok().assert_cookie_missing("vci_signed_in");
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let renewed = app.get("/auth/session").acting_as(&ada).await;
+    renewed.assert_ok().assert_cookie("vci_signed_in", "1");
+    assert!(
+        renewed
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .any(|v| v.to_str().unwrap_or("").contains("Domain=visualci.test")),
+        "shared with the site's domain"
+    );
+    app.post("/auth/logout")
+        .acting_as(&ada)
+        .header("sec-fetch-site", "same-origin")
+        .await
+        .assert_ok()
+        .assert_cookie_expired("vci_signed_in");
+    Ok(())
+}
+
+fn with_github_id_only() -> Application {
+    app::testing::configure().with_envs([("GITHUB_CLIENT_ID", "id"), ("GITLAB_CLIENT_ID", "id")]).create()
+}
+
+#[laravel::test(app = with_github_id_only)]
+async fn a_forge_without_its_secret_is_not_offered(app: Application) {
+    app.get("/auth/providers").await.assert_ok().assert_json(json!({ "forges": [], "dev_login": false }));
+    app.get("/login").await.assert_ok().assert_dont_see("GitLab");
 }
