@@ -147,3 +147,27 @@ async fn signing_out_from_another_site_is_refused(app: Application) -> laravel::
     app.post("/auth/logout").with_cookies_from(&signed_in).header("sec-fetch-site", "same-origin").await.assert_ok();
     Ok(())
 }
+
+#[laravel::test]
+async fn gitlab_sign_in_reads_a_confirmed_address_and_the_projects(app: Application) -> laravel::Result<()> {
+    let _gitlab = client::fake().with(
+        "gitlab.com/api/v4/projects*",
+        json!([
+            { "id": 5, "web_url": "https://gitlab.com/acme/web", "permissions": { "project_access": { "access_level": 30 } } },
+            { "id": 6, "web_url": "https://gitlab.com/acme/guest", "permissions": { "project_access": { "access_level": 10 } } },
+        ]),
+    );
+    let _social = social::fake().with(
+        "gitlab",
+        social::User::fake("gl-7").name("Grace Hopper").raw(json!({
+            "username": "grace", "email": "Grace@Example.com", "confirmed_at": "2020-01-01T00:00:00Z",
+        })),
+    );
+    app.get("/auth/gitlab/callback").await.assert_redirect_to("/");
+    let user = User::first_where(User::email.eq("grace@example.com")).await?.expect("an account");
+    let user_id = user.id;
+    let login: Option<String> =
+        db::query!("SELECT login FROM identities WHERE forge = 'gitlab' AND user_id = {user_id}").scalar().await?;
+    assert_eq!(login.as_deref(), Some("grace"));
+    Ok(())
+}

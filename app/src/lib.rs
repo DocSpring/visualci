@@ -18,6 +18,11 @@ pub fn configure() -> ApplicationBuilder {
         .with_auth(|auth, _| {
             auth.session::<models::Users>();
         })
+        .with_services(|app| {
+            app.social().extend("gitlab", |config| forge::gitlab::Driver {
+                url: config.section::<forge::gitlab::GitlabConfig>().url.clone(),
+            });
+        })
         .with_middleware(|middleware, _| {
             middleware.prepend(http::hosts::route_by_host);
         })

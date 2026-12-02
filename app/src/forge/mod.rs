@@ -3,6 +3,7 @@
 //! forge's API calls are in its own module.
 
 pub mod github;
+pub mod gitlab;
 
 use crate::auth::Role;
 
