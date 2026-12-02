@@ -1,0 +1,27 @@
+{
+  "arguments": {
+    "action": "feedback",
+    "description": "A tiled watermark outlines every region. Token <token:1> leaked here.",
+    "idempotency_key": "k1",
+    "impact": "friction",
+    "kind": "confusing",
+    "title": "Diff regions cover the whole page"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"duplicate\":false,\"feedback\":{\"id\":\"<id:1>\",\"received_at\":\"<time:1>\"},\"follow_up\":\"Nobody replies to feedback. The VisualCI team may email the user if it acts on this.\"}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "duplicate": false,
+      "feedback": {
+        "id": "<id:1>",
+        "received_at": "<time:1>"
+      },
+      "follow_up": "Nobody replies to feedback. The VisualCI team may email the user if it acts on this."
+    }
+  }
+}

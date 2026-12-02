@@ -1,0 +1,18 @@
+{
+  "arguments": {
+    "comment": "<uuid:1>"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"deleted\":\"<uuid:1>\",\"thread_deleted\":false}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "deleted": "<uuid:1>",
+      "thread_deleted": false
+    }
+  }
+}

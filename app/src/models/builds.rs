@@ -1,3 +1,4 @@
+use laravel::db::Json;
 use laravel::model::model;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
@@ -16,7 +17,8 @@ pub struct Build {
     pub branch: String,
     pub pr_number: Option<i32>,
     #[default]
-    pub parent_commits: serde_json::Value,
+    /// Ancestor commits, nearest first, at most 200: JSON until laravel/rust-framework#527 (PostgreSQL arrays).
+    pub parent_commits: Json<Vec<String>>,
     #[default]
     pub mode: String,
     #[default]
@@ -26,7 +28,7 @@ pub struct Build {
     #[default]
     pub shard_total: i32,
     #[default]
-    pub shards_finalized: serde_json::Value,
+    pub shards_finalized: Json<Vec<i32>>,
     pub base_build_id: Option<i64>,
     #[default]
     pub review_state: String,

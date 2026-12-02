@@ -1,0 +1,26 @@
+{
+  "blocked": null,
+  "ci_mode": "review",
+  "conclusion": null,
+  "error": null,
+  "id": "<uuid:1>",
+  "number": 1,
+  "passed": null,
+  "project": "<org:1>/pdfs",
+  "review_state": "none",
+  "reviewable": false,
+  "state": "receiving",
+  "stats": {
+    "added": 0,
+    "changed": 0,
+    "config": 0,
+    "failed": 0,
+    "ignored": 0,
+    "pending": 0,
+    "removed": 0,
+    "total": 0,
+    "unchanged": 0
+  },
+  "url": "https://app.visualci.test/<org:1>/pdfs/builds/1",
+  "warnings": []
+}

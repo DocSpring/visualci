@@ -1,3 +1,4 @@
+use laravel::db::Json;
 use laravel::model::model;
 use laravel::time::Timestamp;
 
@@ -9,7 +10,7 @@ pub struct Review {
     pub user_id: Option<i64>,
     pub action: String,
     #[default]
-    pub snapshot_ids: serde_json::Value,
+    pub snapshot_ids: Json<Vec<i64>>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub client_name: Option<String>,

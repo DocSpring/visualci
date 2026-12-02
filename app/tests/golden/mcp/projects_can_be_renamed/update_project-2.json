@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "project": "<org:1>/monorepo",
+    "slug": "shots"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "the organization already has a project called shots",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

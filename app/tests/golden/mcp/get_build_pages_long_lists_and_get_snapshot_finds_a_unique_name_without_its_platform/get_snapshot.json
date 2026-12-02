@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "build": "1",
+    "name": "twice"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "\"twice\" is in build 1 on several platforms (chrome, firefox): pass platform",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

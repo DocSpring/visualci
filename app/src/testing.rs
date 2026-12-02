@@ -35,6 +35,7 @@ pub fn configure() -> ApplicationBuilder {
             ("S3_BUCKET", "visualci-test"),
             ("S3_ACCESS_KEY_ID", "visualci"),
             ("S3_SECRET_ACCESS_KEY", "visualci-dev-secret"),
+            ("APP_URL", "https://app.visualci.test"),
         ])
         .with_env("DATABASE_URL", url)
         .refresh_database()

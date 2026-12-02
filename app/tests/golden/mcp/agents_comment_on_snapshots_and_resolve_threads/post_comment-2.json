@@ -1,0 +1,21 @@
+{
+  "arguments": {
+    "anchor": {
+      "kind": "point",
+      "x": -2,
+      "y": 0
+    },
+    "body": "x",
+    "build": 1,
+    "snapshot": "greeting"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "anchor coordinates are pixels from the image's top left, so they can't be negative",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

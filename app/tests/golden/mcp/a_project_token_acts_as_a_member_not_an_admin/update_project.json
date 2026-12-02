@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "ci_mode": "review"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "only an admin of the organization can change a project's settings; you're member",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

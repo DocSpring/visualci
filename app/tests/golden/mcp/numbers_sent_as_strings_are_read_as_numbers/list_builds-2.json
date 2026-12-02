@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "limit": "lots"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "failed to deserialize parameters: invalid type: string \"lots\", expected u64\n\nlist_builds takes:\n- branch (string): Only builds of this branch.\n- limit (integer): How many, newest first (default 20, at most 100).\n- project (string): `org/project`. Optional with a project token.\n- waiting_for_review (boolean): Only builds whose changes wait for a review (a local build only for the person whose run it was).\nExample: {}",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

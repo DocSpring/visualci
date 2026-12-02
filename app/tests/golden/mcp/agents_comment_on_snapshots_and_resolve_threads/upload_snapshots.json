@@ -1,0 +1,31 @@
+{
+  "arguments": {
+    "build": 1,
+    "files": [
+      {
+        "content_base64": "aGVsbG8K",
+        "filename": "greeting.txt",
+        "name": "greeting"
+      }
+    ]
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"build\":1,\"snapshots\":[{\"name\":\"greeting\",\"platform\":\"\",\"stored\":false}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "build": 1,
+      "snapshots": [
+        {
+          "name": "greeting",
+          "platform": "",
+          "stored": false
+        }
+      ]
+    }
+  }
+}

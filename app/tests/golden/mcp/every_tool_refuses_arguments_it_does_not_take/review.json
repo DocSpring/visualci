@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "action": "approve",
+    "build": 1,
+    "notes": "x"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "review doesn't take `notes`.\n\nreview takes:\n- action (required; string): `approve` or `reject`.\n- build (required; integer or string)\n- comment (string): With `reject`: why, as a comment thread on each rejected snapshot (Markdown), so the next person or agent sees what's wrong. Approving a snapshot with an open thread is refused until the thread is resolved.\n- note (string): Why you approved or rejected, in a sentence. It's shown wherever the review appears (the build's reviews, the pull request comment). A note, not a thread: it never blocks anything.\n- only (string): Only the build's `added` (new) snapshots, only its `changed` ones, or only its `matching` ones (changes made only of changes merged pull requests approved: `get_build`'s `matches`), in one call. Not with `snapshots`.\n- project (string): `org/project`. Optional with a project token.\n- snapshots (array): Snapshot names to review; all changed snapshots when left out.\nExample: {\"action\":\"<action>\",\"build\":8}",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

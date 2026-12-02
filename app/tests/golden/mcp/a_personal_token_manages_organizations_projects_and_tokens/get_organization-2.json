@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "org": "nobody-else"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no organization nobody-else that this token can see",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

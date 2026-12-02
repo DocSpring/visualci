@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "name": "nope"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no skill nope; call get_skill without a name to list them",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

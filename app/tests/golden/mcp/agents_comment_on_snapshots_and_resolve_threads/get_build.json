@@ -1,0 +1,114 @@
+{
+  "arguments": {
+    "build": 1,
+    "include_unchanged": true
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"blocked\":null,\"branch\":\"feat\",\"ci_mode\":\"review\",\"commit\":\"abc\",\"conclusion\":null,\"config\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"number\":1,\"open_comment_threads\":[{\"anchor\":{\"kind\":\"point\",\"x\":20.0,\"y\":30.0},\"comments\":[{\"author\":{\"agent\":\"rmcp 3.12.0\",\"kind\":\"agent\",\"name\":null},\"body\":\"Is this change meant?\",\"created_at\":\"<time:2>\",\"id\":\"<uuid:2>\",\"updated_at\":\"<time:3>\"},{\"author\":{\"agent\":\"rmcp 3.12.0\",\"kind\":\"agent\",\"name\":null},\"body\":\"Yes.\",\"created_at\":\"<time:4>\",\"id\":\"<uuid:3>\",\"updated_at\":\"<time:4>\"}],\"id\":\"<uuid:4>\",\"page\":0,\"platform\":\"\",\"resolved\":false,\"resolved_at\":null,\"side\":\"head\",\"snapshot\":\"greeting\",\"started_in_build\":1,\"started_in_snapshot\":\"<uuid:5>\"}],\"passed\":null,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"snapshots\":[{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:5>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"greeting\",\"pages\":null,\"platform\":\"\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:5>\"}],\"state\":\"receiving\",\"stats\":{\"added\":0,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"summary\":null,\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1\",\"warnings\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "blocked": null,
+      "branch": "feat",
+      "ci_mode": "review",
+      "commit": "abc",
+      "conclusion": null,
+      "config": null,
+      "created_at": "<time:1>",
+      "environment": "ci",
+      "environment_info": {},
+      "error": null,
+      "id": "<uuid:1>",
+      "mode": "ci",
+      "name": "default",
+      "number": 1,
+      "open_comment_threads": [
+        {
+          "anchor": {
+            "kind": "point",
+            "x": 20.0,
+            "y": 30.0
+          },
+          "comments": [
+            {
+              "author": {
+                "agent": "rmcp 3.12.0",
+                "kind": "agent",
+                "name": null
+              },
+              "body": "Is this change meant?",
+              "created_at": "<time:2>",
+              "id": "<uuid:2>",
+              "updated_at": "<time:3>"
+            },
+            {
+              "author": {
+                "agent": "rmcp 3.12.0",
+                "kind": "agent",
+                "name": null
+              },
+              "body": "Yes.",
+              "created_at": "<time:4>",
+              "id": "<uuid:3>",
+              "updated_at": "<time:4>"
+            }
+          ],
+          "id": "<uuid:4>",
+          "page": 0,
+          "platform": "",
+          "resolved": false,
+          "resolved_at": null,
+          "side": "head",
+          "snapshot": "greeting",
+          "started_in_build": 1,
+          "started_in_snapshot": "<uuid:5>"
+        }
+      ],
+      "passed": null,
+      "pr_number": null,
+      "project": "<org:1>/pdfs",
+      "review_state": "none",
+      "reviewable": false,
+      "reviews": [],
+      "snapshots": [
+        {
+          "approved_elsewhere": null,
+          "change": null,
+          "changed_pages": null,
+          "environment": "",
+          "error": null,
+          "format": "text",
+          "id": "<uuid:5>",
+          "kind": "text",
+          "matched_environment": null,
+          "moved_lines": 0,
+          "name": "greeting",
+          "pages": null,
+          "platform": "",
+          "review": null,
+          "state": "pending",
+          "url": "https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:5>"
+        }
+      ],
+      "state": "receiving",
+      "stats": {
+        "added": 0,
+        "changed": 0,
+        "config": 0,
+        "failed": 0,
+        "ignored": 0,
+        "pending": 0,
+        "removed": 0,
+        "total": 0,
+        "unchanged": 0
+      },
+      "summary": null,
+      "url": "https://app.visualci.test/<org:1>/pdfs/builds/1",
+      "warnings": []
+    }
+  }
+}

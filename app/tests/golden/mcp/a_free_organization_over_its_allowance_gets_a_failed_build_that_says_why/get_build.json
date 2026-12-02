@@ -1,0 +1,56 @@
+{
+  "arguments": {
+    "build": "1"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"blocked\":{\"message\":\"Org has VisualCI credits again. Run CI again to compare this commit.\",\"reason\":\"out_of_credits\",\"resolved\":true},\"branch\":\"main\",\"ci_mode\":\"review\",\"commit\":\"abc\",\"conclusion\":null,\"config\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":\"Org has used this month's 25,000 credits on the Free plan and has no pack credits left, so this build wasn't compared. Upgrade to Team on the billing page, or wait for the allowance to renew on the 1st.\",\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"number\":1,\"passed\":false,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"snapshots\":[],\"state\":\"failed\",\"stats\":{\"added\":0,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"summary\":null,\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1\",\"warnings\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "blocked": {
+        "message": "Org has VisualCI credits again. Run CI again to compare this commit.",
+        "reason": "out_of_credits",
+        "resolved": true
+      },
+      "branch": "main",
+      "ci_mode": "review",
+      "commit": "abc",
+      "conclusion": null,
+      "config": null,
+      "created_at": "<time:1>",
+      "environment": "ci",
+      "environment_info": {},
+      "error": "Org has used this month's 25,000 credits on the Free plan and has no pack credits left, so this build wasn't compared. Upgrade to Team on the billing page, or wait for the allowance to renew on the 1st.",
+      "id": "<uuid:1>",
+      "mode": "ci",
+      "name": "default",
+      "number": 1,
+      "passed": false,
+      "pr_number": null,
+      "project": "<org:1>/pdfs",
+      "review_state": "none",
+      "reviewable": false,
+      "reviews": [],
+      "snapshots": [],
+      "state": "failed",
+      "stats": {
+        "added": 0,
+        "changed": 0,
+        "config": 0,
+        "failed": 0,
+        "ignored": 0,
+        "pending": 0,
+        "removed": 0,
+        "total": 0,
+        "unchanged": 0
+      },
+      "summary": null,
+      "url": "https://app.visualci.test/<org:1>/pdfs/builds/1",
+      "warnings": []
+    }
+  }
+}

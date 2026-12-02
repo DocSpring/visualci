@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "project": "<org:1>-b/docs",
+    "repository_url": "https://example.com/a/b"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "\"https://example.com/a/b\" isn't a repository URL VisualCI knows: https://github.com/owner/name, https://gitlab.com/group/project, or a project on a GitLab instance this organization added",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

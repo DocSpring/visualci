@@ -1,0 +1,66 @@
+{
+  "arguments": {
+    "branch": "main",
+    "commit": "abc"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"blocked\":{\"billing_url\":\"https://app.visualci.test/<org:1>/billing\",\"credits_limit\":25000,\"credits_used\":25000,\"fixes\":[{\"action\":\"upgrade\",\"label\":\"Upgrade to Team\",\"url\":\"https://app.visualci.test/<org:1>/billing\"}],\"message\":\"Org is out of VisualCI credits until 1 January 2027: it has used all 25,000 credits on the Free plan, so builds aren't compared. An admin can upgrade to Team at https://app.visualci.test/<org:1>/billing\",\"pack_credits\":0,\"plan\":\"Free\",\"reason\":\"out_of_credits\",\"renews_at\":\"<time:1>\"},\"branch\":\"main\",\"ci_mode\":\"review\",\"commit\":\"abc\",\"conclusion\":null,\"created_at\":\"<time:2>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"number\":1,\"passed\":null,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"state\":\"receiving\",\"stats\":{\"added\":0,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1\",\"warnings\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "blocked": {
+        "billing_url": "https://app.visualci.test/<org:1>/billing",
+        "credits_limit": 25000,
+        "credits_used": 25000,
+        "fixes": [
+          {
+            "action": "upgrade",
+            "label": "Upgrade to Team",
+            "url": "https://app.visualci.test/<org:1>/billing"
+          }
+        ],
+        "message": "Org is out of VisualCI credits until 1 January 2027: it has used all 25,000 credits on the Free plan, so builds aren't compared. An admin can upgrade to Team at https://app.visualci.test/<org:1>/billing",
+        "pack_credits": 0,
+        "plan": "Free",
+        "reason": "out_of_credits",
+        "renews_at": "<time:1>"
+      },
+      "branch": "main",
+      "ci_mode": "review",
+      "commit": "abc",
+      "conclusion": null,
+      "created_at": "<time:2>",
+      "environment": "ci",
+      "environment_info": {},
+      "error": null,
+      "id": "<uuid:1>",
+      "mode": "ci",
+      "name": "default",
+      "number": 1,
+      "passed": null,
+      "pr_number": null,
+      "project": "<org:1>/pdfs",
+      "review_state": "none",
+      "reviewable": false,
+      "reviews": [],
+      "state": "receiving",
+      "stats": {
+        "added": 0,
+        "changed": 0,
+        "config": 0,
+        "failed": 0,
+        "ignored": 0,
+        "pending": 0,
+        "removed": 0,
+        "total": 0,
+        "unchanged": 0
+      },
+      "url": "https://app.visualci.test/<org:1>/pdfs/builds/1",
+      "warnings": []
+    }
+  }
+}

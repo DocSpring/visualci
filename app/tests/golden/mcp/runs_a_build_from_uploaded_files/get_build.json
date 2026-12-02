@@ -1,0 +1,76 @@
+{
+  "arguments": {
+    "build": "1"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"blocked\":null,\"branch\":\"main\",\"ci_mode\":\"review\",\"commit\":\"abc\",\"conclusion\":\"changes\",\"config\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"number\":1,\"passed\":true,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"auto_approved\",\"reviewable\":true,\"reviews\":[],\"snapshots\":[{\"approved_elsewhere\":null,\"change\":{\"amount\":2,\"fraction\":1.0},\"changed_pages\":1,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:2>\",\"kind\":\"text\",\"lines_added\":2,\"lines_removed\":0,\"matched_environment\":null,\"moved_lines\":0,\"name\":\"greeting\",\"pages\":1,\"platform\":\"\",\"review\":null,\"state\":\"added\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:2>\"}],\"state\":\"completed\",\"stats\":{\"added\":1,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":1,\"unchanged\":0},\"summary\":\"1 added\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1\",\"warnings\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "blocked": null,
+      "branch": "main",
+      "ci_mode": "review",
+      "commit": "abc",
+      "conclusion": "changes",
+      "config": null,
+      "created_at": "<time:1>",
+      "environment": "ci",
+      "environment_info": {},
+      "error": null,
+      "id": "<uuid:1>",
+      "mode": "ci",
+      "name": "default",
+      "number": 1,
+      "passed": true,
+      "pr_number": null,
+      "project": "<org:1>/pdfs",
+      "review_state": "auto_approved",
+      "reviewable": true,
+      "reviews": [],
+      "snapshots": [
+        {
+          "approved_elsewhere": null,
+          "change": {
+            "amount": 2,
+            "fraction": 1.0
+          },
+          "changed_pages": 1,
+          "environment": "",
+          "error": null,
+          "format": "text",
+          "id": "<uuid:2>",
+          "kind": "text",
+          "lines_added": 2,
+          "lines_removed": 0,
+          "matched_environment": null,
+          "moved_lines": 0,
+          "name": "greeting",
+          "pages": 1,
+          "platform": "",
+          "review": null,
+          "state": "added",
+          "url": "https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:2>"
+        }
+      ],
+      "state": "completed",
+      "stats": {
+        "added": 1,
+        "changed": 0,
+        "config": 0,
+        "failed": 0,
+        "ignored": 0,
+        "pending": 0,
+        "removed": 0,
+        "total": 1,
+        "unchanged": 0
+      },
+      "summary": "1 added",
+      "url": "https://app.visualci.test/<org:1>/pdfs/builds/1",
+      "warnings": []
+    }
+  }
+}

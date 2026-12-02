@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod config;
+pub mod domain;
 pub mod forge;
 pub mod http;
 pub mod listeners;

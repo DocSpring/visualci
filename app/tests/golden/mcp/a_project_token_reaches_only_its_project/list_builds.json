@@ -1,0 +1,15 @@
+{
+  "arguments": {},
+  "result": {
+    "content": [
+      {
+        "text": "{\"builds\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "builds": []
+    }
+  }
+}
