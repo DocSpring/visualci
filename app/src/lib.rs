@@ -1,9 +1,9 @@
 //! VisualCI's server on Laravel Rust. Who owns which module, and the seams between them, are in sc-8900.
 
 pub mod auth;
+pub mod billing;
 pub mod config;
 pub mod domain;
-pub mod billing;
 pub mod forge;
 pub mod heartbeat;
 pub mod http;
