@@ -8,7 +8,7 @@ use super::postmark::{self, Postmark};
 use super::render::{About, Kind, Preference, render};
 
 /// Who gets an email.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum To {
     /// The organization's billing email, or else its admins (each one's preferences apply).
     Billing(i64),
@@ -16,6 +16,8 @@ pub enum To {
     User(i64),
     /// The organization's admins (each one's preferences apply).
     Admins(i64),
+    /// An address with no account behind it yet (an invitation).
+    Address(String),
 }
 
 /// The organization's admins who haven't turned this email off, with their user IDs.
@@ -57,7 +59,7 @@ async fn admins(org_id: i64, preference: Option<Preference>) -> laravel::Result<
 pub async fn queue(kind: &Kind, to: To, org_id: Option<i64>, dedupe_key: &str) -> laravel::Result<usize> {
     let org_id = match to {
         To::Billing(o) | To::Admins(o) => Some(o),
-        To::User(_) => org_id,
+        To::User(_) | To::Address(_) => org_id,
     };
     let recipients: Vec<(String, Option<i64>)> = match to {
         To::User(id) => db::query!("SELECT email FROM users WHERE id = {id}")
@@ -77,6 +79,7 @@ pub async fn queue(kind: &Kind, to: To, org_id: Option<i64>, dedupe_key: &str) -
             }
         }
         To::Admins(o) => admins(o, kind.preference()).await?,
+        To::Address(a) => vec![(a, None)],
     };
     let data = serde_json::to_value(kind).map_err(|e| laravel::Error::msg(e.to_string()))?;
     let name = kind.name();
