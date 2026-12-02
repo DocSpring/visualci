@@ -1,0 +1,303 @@
+//! Posting to a linked project's forge (sc-8900, the forge side), ported from today's server: a build's check (a
+//! GitHub check run, a GitLab commit status) and VisualCI's comment on a pull request (an issue comment, a merge
+//! request note). The jobs that decide what to post are `forge::checks` and `forge::pr_comment`.
+
+use laravel::http::client;
+use serde_json::{Value, json};
+
+use super::github_app::{self, GithubApp};
+use super::gitlab::{self, GitlabBot, GitlabConfig};
+use super::outbound::{self, Reply};
+use super::{ForgeKind, Repository};
+use crate::models::Project;
+
+const GITHUB: &str = "https://api.github.com";
+
+/// A check on a pull request's commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Check {
+    pub name: String,
+    pub head_sha: String,
+    /// `queued`, `in_progress` or `completed`.
+    pub status: String,
+    /// With `completed`: `success`, `failure`, `neutral` or `action_required`.
+    pub conclusion: Option<String>,
+    pub details_url: String,
+    pub title: String,
+    pub summary: String,
+}
+
+/// Where a linked project's posts go, with the credentials to post them.
+pub enum Target {
+    /// The GitHub App, through the installation on the repository.
+    Github { app: GithubApp, installation: String },
+    /// A GitLab: VisualCI's own, as its bot, or an organization's instance, with the project's access token.
+    Gitlab { base: String, token: String },
+}
+
+/// The forge a linked project posts to, and its repository. `None` when the project isn't linked, or its forge
+/// isn't set up on this server.
+///
+/// # Errors
+/// On a database error.
+pub async fn target(project: &Project) -> laravel::Result<Option<(Target, Repository)>> {
+    if project.forge.as_deref() == Some(ForgeKind::Gitlab.as_str()) {
+        return Ok(gitlab_target(project));
+    }
+    let Some(repository) = project.repository_url.as_deref().and_then(Repository::parse) else { return Ok(None) };
+    let config = laravel::config();
+    let (Some(installation), Some(app)) = (project.forge_installation.clone(), config.get::<GithubApp>().cloned())
+    else {
+        return Ok(None);
+    };
+    if repository.forge != ForgeKind::Github || !github_app::configured(&app) {
+        return Ok(None);
+    }
+    Ok(Some((Target::Github { app, installation }, repository.with_id(project.repository_id.clone()))))
+}
+
+/// A GitLab project's target: VisualCI's own GitLab, as its bot (organizations' instances come with sc-8634).
+fn gitlab_target(project: &Project) -> Option<(Target, Repository)> {
+    let repository =
+        Repository::parse(project.repository_url.as_deref()?).map(|r| r.with_id(project.repository_id.clone()))?;
+    let config = laravel::config();
+    let base = config.get::<GitlabConfig>()?.url.trim_end_matches('/').to_string();
+    let token = config.get::<GitlabBot>()?.token.clone()?;
+    (project.forge_installation.as_deref() == Some(gitlab::BOT) && repository.site_url().eq_ignore_ascii_case(&base))
+        .then_some((Target::Gitlab { base, token }, repository))
+}
+
+fn err(what: &str, status: u16, body: &str) -> laravel::Error {
+    laravel::Error::msg(format!("{what}: HTTP {status}: {}", body.chars().take(300).collect::<String>()))
+}
+
+/// The forge's rate limit was reached: try again after `retry_in` (the jobs release themselves for that long, rather
+/// than taking it for missing permission).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RateLimited {
+    pub what: String,
+    pub retry_in: std::time::Duration,
+}
+
+impl std::fmt::Display for RateLimited {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: rate limited, trying again in {} seconds", self.what, self.retry_in.as_secs())
+    }
+}
+
+impl std::error::Error for RateLimited {}
+
+/// How long a rate-limited answer says to wait: a 429, or a 403 that GitHub sends for its primary limit
+/// (`x-ratelimit-remaining: 0`) or secondary one (the body says so). From `retry-after`, else
+/// `x-ratelimit-reset`, else a minute; between a second and an hour.
+#[must_use]
+pub fn rate_limit_wait(reply: &Reply) -> Option<std::time::Duration> {
+    let limited = reply.status == 429
+        || (reply.status == 403
+            && (reply.header("x-ratelimit-remaining") == Some("0")
+                || reply.body.to_ascii_lowercase().contains("rate limit")));
+    if !limited {
+        return None;
+    }
+    let now = laravel::now().timestamp().as_second();
+    let secs = reply
+        .header("retry-after")
+        .and_then(|v| v.trim().parse::<i64>().ok())
+        .or_else(|| reply.header("x-ratelimit-reset").and_then(|v| v.trim().parse::<i64>().ok()).map(|t| t - now))
+        .unwrap_or(60)
+        .clamp(1, 3600);
+    Some(std::time::Duration::from_secs(secs.unsigned_abs()))
+}
+
+/// The error for a refused request: [`RateLimited`] when it was the rate limit.
+fn refused(what: &str, reply: &Reply) -> laravel::Error {
+    match rate_limit_wait(reply) {
+        Some(retry_in) => RateLimited { what: what.to_string(), retry_in }.into(),
+        None => err(what, reply.status, &reply.body),
+    }
+}
+
+/// A project ID in GitLab's API: its path, URL-encoded.
+fn gitlab_project(path: &str) -> String {
+    url::form_urlencoded::byte_serialize(path.as_bytes()).collect()
+}
+
+/// A check as a GitLab commit status: `pending`, `running`, `success`, `failed` (or `canceled`). A neutral result
+/// (local, superseded) passes: it shouldn't block a merge.
+#[must_use]
+pub fn status_state(check: &Check) -> &'static str {
+    match (check.status.as_str(), check.conclusion.as_deref()) {
+        ("queued", _) => "pending",
+        ("completed", Some("success" | "neutral")) => "success",
+        ("completed", Some("cancelled" | "canceled")) => "canceled",
+        ("completed", _) => "failed",
+        _ => "running",
+    }
+}
+
+/// Create or update a check on a commit; returns its ID for the next update (GitLab keeps one status per name and
+/// commit, so its "ID" is the status's name).
+///
+/// # Errors
+/// When the forge refuses it.
+pub async fn report_check(
+    target: &Target,
+    repository: &Repository,
+    existing: Option<&str>,
+    check: &Check,
+) -> laravel::Result<String> {
+    let path = &repository.path;
+    match target {
+        Target::Github { app, installation } => {
+            let token = github_app::installation_token(app, installation).await?;
+            let request = match existing {
+                Some(id) => client::patch(format!("{GITHUB}/repos/{path}/check-runs/{id}")),
+                None => client::post(format!("{GITHUB}/repos/{path}/check-runs")),
+            };
+            let request = request
+                .token(token)
+                .header("accept", "application/vnd.github+json")
+                .header("user-agent", "visualci")
+                .json(json!({
+                    "name": check.name, "head_sha": check.head_sha, "status": check.status,
+                    "conclusion": check.conclusion, "details_url": check.details_url,
+                    "output": { "title": check.title, "summary": check.summary },
+                }));
+            let reply = outbound::exchange(request, GITHUB).await?;
+            if !reply.successful() {
+                return Err(refused("GitHub check run", &reply));
+            }
+            let created: Value =
+                serde_json::from_str(&reply.body).map_err(|e| laravel::Error::msg(format!("GitHub check run: {e}")))?;
+            created["id"]
+                .as_i64()
+                .map(|i| i.to_string())
+                .ok_or_else(|| laravel::Error::msg("a check run without an id"))
+        }
+        Target::Gitlab { base, token } => {
+            let description: String = check.title.chars().take(255).collect();
+            let request =
+                client::post(format!("{base}/api/v4/projects/{}/statuses/{}", gitlab_project(path), check.head_sha))
+                    .token(token)
+                    .json(json!({
+                        "state": status_state(check), "name": check.name,
+                        "target_url": check.details_url, "description": description,
+                    }));
+            let reply = outbound::exchange(request, base).await?;
+            // Setting the state a status already has is refused ("Cannot transition status via :run from :running")
+            if reply.status == 400 && reply.body.contains("Cannot transition status") {
+                return Ok(check.name.clone());
+            }
+            if !reply.successful() {
+                return Err(refused("GitLab commit status", &reply));
+            }
+            Ok(check.name.clone())
+        }
+    }
+}
+
+/// Create or edit VisualCI's comment on a pull request (`existing` is the one it made before; one someone deleted is
+/// made again). Returns the comment's ID.
+///
+/// # Errors
+/// When the forge refuses it.
+pub async fn upsert_comment(
+    target: &Target,
+    repository: &Repository,
+    pr_number: i32,
+    existing: Option<&str>,
+    body: &str,
+) -> laravel::Result<String> {
+    let path = &repository.path;
+    let (token, comments, one, what) = match target {
+        Target::Github { app, installation } => (
+            github_app::installation_token(app, installation).await?,
+            format!("{GITHUB}/repos/{path}/issues/{pr_number}/comments"),
+            format!("{GITHUB}/repos/{path}/issues/comments"),
+            "GitHub PR comment",
+        ),
+        Target::Gitlab { base, token } => {
+            let notes = format!("{base}/api/v4/projects/{}/merge_requests/{pr_number}/notes", gitlab_project(path));
+            (token.clone(), notes.clone(), notes, "GitLab MR note")
+        }
+    };
+    let (github, base) = match target {
+        Target::Github { .. } => (true, GITHUB.to_string()),
+        Target::Gitlab { base, .. } => (false, base.clone()),
+    };
+    let send = async |request: client::PendingRequest, body: Option<&str>| {
+        let request = request.token(&token);
+        let request = match body {
+            Some(body) => request.json(json!({ "body": body })),
+            None => request.accept_json(),
+        };
+        let request = if github {
+            request.header("accept", "application/vnd.github+json").header("user-agent", "visualci")
+        } else {
+            request
+        };
+        outbound::exchange(request, &base).await
+    };
+    // No comment remembered (the first post, or one whose row wasn't saved after the forge took it): look for
+    // VisualCI's own on the pull request before posting, so a retry edits it instead of posting a second
+    let existing = match existing {
+        Some(id) => Some(id.to_string()),
+        None => {
+            let mut found = None;
+            for page in 1..=10 {
+                let reply = send(client::get(format!("{comments}?per_page=100&page={page}")), None).await?;
+                if !reply.successful() {
+                    return Err(refused(what, &reply));
+                }
+                let list: Vec<Value> = serde_json::from_str(&reply.body).unwrap_or_default();
+                found = list.iter().find(|c| ours(c, github)).and_then(|c| c["id"].as_i64()).map(|i| i.to_string());
+                if found.is_some() || list.len() < 100 {
+                    break;
+                }
+            }
+            found
+        }
+    };
+    if let Some(id) = existing {
+        let edit = if github { client::patch(format!("{one}/{id}")) } else { client::put(format!("{one}/{id}")) };
+        let reply = send(edit, Some(body)).await?;
+        if reply.successful() {
+            return Ok(id);
+        }
+        if reply.status != 404 {
+            return Err(refused(what, &reply));
+        }
+    }
+    let reply = send(client::post(comments), Some(body)).await?;
+    if !reply.successful() {
+        return Err(refused(what, &reply));
+    }
+    let created: Value = serde_json::from_str(&reply.body).map_err(|e| laravel::Error::msg(format!("{what}: {e}")))?;
+    created["id"].as_i64().map(|i| i.to_string()).ok_or_else(|| laravel::Error::msg(format!("a {what} without an id")))
+}
+
+/// Whether a comment on a pull request is VisualCI's: it starts with the marker, and on GitHub a bot (the App)
+/// wrote it, so a person quoting the marker isn't taken for it.
+fn ours(comment: &Value, github: bool) -> bool {
+    let marked = comment["body"].as_str().is_some_and(|b| b.starts_with(super::pr_comment::MARKER));
+    marked && (!github || comment["user"]["type"] == "Bot") && comment["system"] != true
+}
+
+/// A build's state, review or snapshots changed: its check, and its pull request's comment when it has one, are
+/// posted again (debounced, so a burst of changes is one post each). Only CI builds of linked projects post.
+#[laravel::event::listener]
+pub async fn post_to_the_forge(event: laravel::event::Event<crate::events::BuildChanged>) -> laravel::Result<()> {
+    let Some(build) = crate::models::Build::find(event.build_id).await? else { return Ok(()) };
+    if build.mode != "ci" {
+        return Ok(());
+    }
+    let project = Project::find_or_fail(build.project_id).await?;
+    if target(&project).await?.is_none() {
+        return Ok(());
+    }
+    super::checks::ReportCheck { build_id: build.id }.dispatch().await?;
+    if build.pr_number.is_some() {
+        super::pr_comment::PostPrComment { build_id: build.id }.dispatch().await?;
+    }
+    Ok(())
+}

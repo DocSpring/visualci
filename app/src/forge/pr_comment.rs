@@ -1,0 +1,366 @@
+//! VisualCI's comment on a pull request (sc-8900, the forge side), ported from today's `workers::pr_comment`: one per
+//! project and pull request, edited in place as its builds change. It gives each suite's newest build for the pull
+//! request: counts, the review state, before and after images of the changed screenshots and pages (week-long signed
+//! URLs, since the forge shows them long after VisualCI could refresh them), what was removed, and a link to the
+//! build.
+//!
+//! A pull request whose suites are all unchanged gets no comment (the passing check says so, and a comment would
+//! only fill inboxes), unless the project's `comment_when_unchanged` is on. A comment already there is still
+//! updated: GitHub doesn't email about edits. `BuildChanged` queues [`PostPrComment`], debounced per build.
+
+use std::collections::HashSet;
+
+use laravel::db;
+use laravel::queue::{Attempt, Queueable, job};
+use sha2::Digest;
+
+use super::ForgeKind;
+use super::report::{self, RateLimited};
+use crate::domain::builds::{Stats, stats};
+use crate::domain::changeset::{self, Target};
+use crate::domain::reviews::{self, Shown};
+use crate::models::{Build, Organization, Project};
+use crate::storage::BlobStore;
+
+/// The comment's first line, so a person (or an agent) sees whose it is.
+pub const MARKER: &str = "<!-- visualci:pr-comment -->";
+/// At most this many changed snapshots get images; the rest are counted.
+pub const MAX_IMAGES: usize = 8;
+/// At most this many removed snapshots are named.
+pub const MAX_REMOVED: usize = 20;
+
+/// One changed snapshot, with its before and after images when it has them.
+#[derive(Debug, Clone, Default)]
+pub struct Change {
+    pub name: String,
+    pub state: String,
+    /// `document`, `image` or `text`: a text snapshot has no images to show.
+    pub kind: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+/// One suite's newest build for the pull request.
+#[derive(Debug, Clone, Default)]
+pub struct Suite {
+    pub project: String,
+    pub name: String,
+    pub number: i32,
+    pub url: String,
+    pub state: String,
+    pub review_state: String,
+    pub stats: Stats,
+    pub error: Option<String>,
+    pub changes: Vec<Change>,
+    pub more_changes: usize,
+    pub removed: Vec<String>,
+    pub more_removed: usize,
+    /// "This PR vs base", across all the pull request's builds of the suite.
+    pub pr_vs_base: Option<String>,
+    /// The latest review: who made it ("Claude Code for Ada") and their note.
+    pub review: Option<Shown>,
+}
+
+fn status_line(s: &Suite) -> String {
+    match (s.state.as_str(), s.review_state.as_str()) {
+        ("failed", _) => format!("failed: {}", s.error.as_deref().unwrap_or("see the build")),
+        ("receiving" | "processing", _) => "comparing…".to_string(),
+        (_, "pending") => "waiting for review".to_string(),
+        (_, "approved" | "rejected") if s.review.is_some() && s.stats.changes() > 0 => {
+            s.review.as_ref().map(Shown::line).unwrap_or_default()
+        }
+        (_, "approved" | "auto_approved") if s.stats.changes() > 0 => "approved".to_string(),
+        (_, "rejected") => "rejected".to_string(),
+        (_, "superseded") => "superseded by a newer build".to_string(),
+        (_, "closed") => "closed without review".to_string(),
+        _ if s.stats.changes() == 0 => "no changes".to_string(),
+        _ => s.review_state.replace('_', " "),
+    }
+}
+
+fn counts(stats: &Stats) -> String {
+    let parts: Vec<String> = [
+        (stats.changed, "changed"),
+        (stats.added, "added"),
+        (stats.removed, "removed"),
+        (stats.failed, "failed"),
+        (stats.unchanged, "unchanged"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, label)| format!("{n} {label}"))
+    .collect();
+    if parts.is_empty() { "nothing sent".to_string() } else { parts.join(", ") }
+}
+
+fn builds_word(n: usize) -> String {
+    if n == 1 { "1 build".to_string() } else { format!("{n} builds") }
+}
+
+/// The comment's Markdown. `request` is the forge's short name for a pull request: `PR` (GitHub), `MR` (GitLab).
+#[must_use]
+pub fn render(suites: &[Suite], request: &str) -> String {
+    let mut out = vec![MARKER.to_string(), "### VisualCI".to_string(), String::new()];
+    for s in suites {
+        let suite = if s.name == "default" { String::new() } else { format!(" · {}", s.name) };
+        out.push(format!(
+            "**{}**{suite} · [build #{}]({}) · {} · {}",
+            s.project,
+            s.number,
+            s.url,
+            counts(&s.stats),
+            status_line(s)
+        ));
+        if let Some(note) = s.review.as_ref().and_then(|r| r.note.as_deref()) {
+            out.push(String::new());
+            out.push(format!("> {}", note.replace('\n', " ")));
+        }
+        if let Some(line) = &s.pr_vs_base {
+            out.push(String::new());
+            out.push(format!("This {request} vs base: {line}"));
+        }
+        out.push(String::new());
+        if !s.changes.is_empty() {
+            out.push("| Snapshot | Before | After |".to_string());
+            out.push("| --- | --- | --- |".to_string());
+            let img = |u: &Option<String>| {
+                u.as_ref().map_or_else(|| "–".to_string(), |u| format!("<img src=\"{u}\" width=\"280\">"))
+            };
+            for c in &s.changes {
+                let (before, after) = if c.kind == "text" {
+                    ("text".to_string(), "text, see the build".to_string())
+                } else {
+                    (img(&c.before), img(&c.after))
+                };
+                out.push(format!("| `{}` ({}) | {before} | {after} |", c.name.replace('|', "\\|"), c.state));
+            }
+            if s.more_changes > 0 {
+                out.push(format!("| and {} more in [the build]({}) | | |", s.more_changes, s.url));
+            }
+            out.push(String::new());
+        }
+        if !s.removed.is_empty() {
+            let mut names: Vec<String> = s.removed.iter().map(|n| format!("`{n}`")).collect();
+            if s.more_removed > 0 {
+                names.push(format!("and {} more", s.more_removed));
+            }
+            out.push(format!("Removed: {}", names.join(", ")));
+            out.push(String::new());
+        }
+    }
+    out.push("<sub>Updated as builds change. Agents can review with VisualCI's MCP tools.</sub>".to_string());
+    out.join("\n")
+}
+
+/// Whether to post or update the pull request's comment: always when there's something to look at, or a comment to
+/// update; when every suite is unchanged, only with the project's `comment_when_unchanged` on.
+#[must_use]
+pub fn posts(has_comment: bool, comment_when_unchanged: bool, suites: &[Suite]) -> bool {
+    has_comment || comment_when_unchanged || !all_unchanged(suites)
+}
+
+/// Whether every suite's newest build has finished with nothing to look at: no changed, added, removed or failed
+/// snapshots, and no error.
+#[must_use]
+pub fn all_unchanged(suites: &[Suite]) -> bool {
+    suites.iter().all(|s| {
+        s.state == "completed"
+            && s.error.is_none()
+            && s.stats.changed == 0
+            && s.stats.added == 0
+            && s.stats.removed == 0
+            && s.stats.failed == 0
+    })
+}
+
+/// A week-long URL for an image, unless retention has deleted it.
+async fn embed(store: &BlobStore, sha: Option<&String>) -> laravel::Result<Option<String>> {
+    let Some(sha) = sha else { return Ok(None) };
+    let kept: Option<bool> = db::query!("SELECT true FROM blobs WHERE sha256 = {sha}").scalar().await?;
+    if kept.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(store.embed_url(sha)?))
+}
+
+/// "This PR vs base" for one suite of the pull request's changeset.
+fn pr_vs_base(changes: &[changeset::Suite], name: &str) -> Option<String> {
+    let c = changes.iter().find(|c| c.name == name)?;
+    let parts: Vec<String> = ["changed", "added", "removed"]
+        .into_iter()
+        .map(|k| (c.count(k), k))
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, k)| format!("{n} {k}"))
+        .collect();
+    let since = c.base_build.map_or_else(String::new, |n| format!(" since #{n}"));
+    let pending = c.entries.iter().filter(|e| e.review == "pending").count();
+    Some(if parts.is_empty() {
+        format!("nothing{since}, across {}", builds_word(c.builds))
+    } else {
+        let waiting = if pending > 0 { format!(" · {pending} not approved yet") } else { String::new() };
+        format!("{}{since}, across {}{waiting}", parts.join(", "), builds_word(c.builds))
+    })
+}
+
+/// Each suite's newest CI build for this pull request, ready to render, suites by name.
+///
+/// # Errors
+/// On a database or blob store error.
+pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> laravel::Result<Vec<Suite>> {
+    let store = BlobStore::current().await?;
+    let project_id = project.id;
+    let all: Vec<Build> = db::query!(
+        "SELECT * FROM builds WHERE project_id = {project_id} AND pr_number = {pr_number} AND mode = 'ci' \
+         ORDER BY id DESC"
+    )
+    .select_as()
+    .await?;
+    let changes = changeset::changeset(project, &Target::Pr(pr_number)).await?;
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for build in all.into_iter().filter(|b| seen.insert(b.name.clone())) {
+        let list = crate::domain::snapshots::of_build(build.id).await?;
+        let mut changed: Vec<_> =
+            list.iter().filter(|s| matches!(s.state.as_str(), "changed" | "added" | "failed")).collect();
+        // Screenshots and PDFs first: they're what the images in the comment are for
+        changed.sort_by_key(|s| (s.kind == "text", s.state != "changed", s.name.clone()));
+        let mut shown = Vec::new();
+        for s in changed.iter().take(MAX_IMAGES) {
+            let snapshot_id = s.id;
+            let pages: Vec<crate::models::SnapshotPage> =
+                db::query!("SELECT * FROM snapshot_pages WHERE snapshot_id = {snapshot_id} ORDER BY position")
+                    .select_as()
+                    .await?;
+            let page = pages.iter().find(|p| p.state == "changed").or(pages.first());
+            shown.push(Change {
+                name: s.name.clone(),
+                state: s.state.clone(),
+                kind: s.kind.clone(),
+                before: embed(&store, page.and_then(|p| p.base_image.as_ref())).await?,
+                after: embed(&store, page.and_then(|p| p.head_image.as_ref())).await?,
+            });
+        }
+        let removed: Vec<String> = list.iter().filter(|s| s.state == "removed").map(|s| s.name.clone()).collect();
+        out.push(Suite {
+            project: format!("{}/{}", org.slug, project.slug),
+            name: build.name.clone(),
+            number: build.number,
+            url: crate::http::api::builds::BuildResponse::new(&build, project, org).url,
+            state: build.state.clone(),
+            review_state: build.review_state.clone(),
+            stats: stats(&build),
+            error: build.error.clone(),
+            more_changes: changed.len().saturating_sub(MAX_IMAGES),
+            changes: shown,
+            more_removed: removed.len().saturating_sub(MAX_REMOVED),
+            removed: removed.into_iter().take(MAX_REMOVED).collect(),
+            pr_vs_base: pr_vs_base(&changes, &build.name),
+            review: reviews::shown(build.id, 1).await?.into_iter().next(),
+        });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
+/// The advisory lock namespace for a pull request's comment ("VCI3").
+const LOCKS: i32 = 1_447_249_203;
+
+/// Post or update VisualCI's comment on a CI build's pull request.
+#[derive(Queueable)]
+pub struct PostPrComment {
+    pub build_id: i64,
+}
+
+#[job(
+    name = "forge.pr_comment",
+    tries = 5,
+    backoff = [10.seconds(), 1.minutes(), 5.minutes()],
+    debounce_for = 5.seconds(),
+    max_wait = 1.minutes()
+)]
+impl PostPrComment {
+    async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
+        let build_id = self.build_id;
+        let Some(build) = Build::find(build_id).await? else { return Ok(()) };
+        let Some(pr_number) = build.pr_number.filter(|_| build.mode == "ci") else { return Ok(()) };
+        let project_id = build.project_id;
+        // One post at a time per project and pull request (builds of two suites post to the same comment), the
+        // comment's row read and written under the lock
+        let posted = db::transaction(async |_| {
+            db::query!(
+                "SELECT pg_advisory_xact_lock({LOCKS}, hashtext({project_id}::text || ':' || {pr_number}::text))"
+            )
+            .select()
+            .await?;
+            post(project_id, pr_number, build_id).await
+        })
+        .await;
+        match posted {
+            Err(e) if e.downcast_ref::<RateLimited>().is_some() => {
+                let wait = e.downcast_ref::<RateLimited>().map(|r| r.retry_in).unwrap_or_default();
+                tracing::warn!(build_id, error = %e, "the forge's rate limit: posting the comment later");
+                attempt.release(wait);
+                Ok(())
+            }
+            // Without permission to comment (403), retrying won't help: it waits for the installation's owner
+            Err(e) if e.to_string().contains("HTTP 403") => {
+                tracing::warn!(build_id, error = %e, "no permission to comment on the pull request");
+                Ok(())
+            }
+            other => other,
+        }
+    }
+
+    fn debounce_id(&self) -> i64 {
+        self.build_id
+    }
+}
+
+/// Post or update the comment on a project's pull request. Run under the pull request's lock.
+async fn post(project_id: i64, pr_number: i32, build_id: i64) -> laravel::Result<()> {
+    let project = Project::find_or_fail(project_id).await?;
+    let Some((target, repository)) = report::target(&project).await? else { return Ok(()) };
+    let org = Organization::find_or_fail(project.organization_id).await?;
+    let request = if repository.forge == ForgeKind::Gitlab { "MR" } else { "PR" };
+    let suites = suites(&project, &org, pr_number).await?;
+    let existing = db::query!(
+        "SELECT forge_comment_id, body_sha256 FROM pr_comments WHERE project_id = {project_id} AND pr_number = {pr_number}"
+    )
+    .select_one()
+    .await?;
+    let existing: Option<(String, Option<String>)> = match existing {
+        Some(r) => Some((r.try_get("forge_comment_id")?, r.try_get("body_sha256")?)),
+        None => None,
+    };
+    // Nothing changed: the check says so, and a comment would only fill people's inboxes. One already there (an
+    // earlier build had changes) is still updated, to show the pull request is clean now
+    if !posts(existing.is_some(), project.comment_when_unchanged, &suites) {
+        return Ok(());
+    }
+    let body = render(&suites, request);
+    let hash = body_hash(&body);
+    if existing.as_ref().and_then(|e| e.1.as_deref()) == Some(hash.as_str()) {
+        return Ok(());
+    }
+    let id =
+        report::upsert_comment(&target, &repository, pr_number, existing.as_ref().map(|e| e.0.as_str()), &body).await?;
+    tracing::debug!(build_id, pr_number, comment = id, "posted the pull request comment");
+    db::query!(
+        "INSERT INTO pr_comments (project_id, pr_number, forge_comment_id, body_sha256, created_at, updated_at) \
+         VALUES ({project_id}, {pr_number}, {id}, {hash}, now(), now()) \
+         ON CONFLICT (project_id, pr_number) DO UPDATE SET forge_comment_id = EXCLUDED.forge_comment_id, \
+           body_sha256 = EXCLUDED.body_sha256, updated_at = now()"
+    )
+    .insert()
+    .await?;
+    Ok(())
+}
+
+/// The comment's hash, to skip posting a body the forge already shows: its images' signed URLs left out (their
+/// signatures change with every render, and the images behind them don't).
+#[must_use]
+pub fn body_hash(body: &str) -> String {
+    static SIGNED: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(https?://[^\s()<>\x22']+?)\?[^\s()<>\x22']*").unwrap());
+    hex::encode(sha2::Sha256::digest(SIGNED.replace_all(body, "$1").as_bytes()))
+}

@@ -1,0 +1,318 @@
+//! What VisualCI posts to a linked project's forge: a check per suite and one comment per pull request, kept up to
+//! date as builds change. The comment's Markdown is compared with golden files in `tests/goldens/`; run with
+//! `UPDATE_GOLDENS=1` to rewrite them after a change you meant, and read the diff.
+
+use app::domain::builds::Stats;
+use app::domain::reviews::Shown;
+use app::events::BuildChanged;
+use app::forge::checks::check_state;
+use app::forge::pr_comment::{Change, MARKER, Suite, posts, render};
+use app::models::{Build, User};
+use app::testing::fixtures;
+use laravel::db;
+use laravel::http::client;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+/// The golden file `tests/goldens/<name>` says `body`, or is rewritten with it under `UPDATE_GOLDENS=1`.
+fn golden(name: &str, body: &str) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens").join(name);
+    if std::env::var("UPDATE_GOLDENS").is_ok_and(|v| v == "1") {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, body).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("no golden {name}: run with UPDATE_GOLDENS=1 to write it, then read it"));
+    assert_eq!(body, expected, "the {name} golden differs: run with UPDATE_GOLDENS=1 if the change is meant");
+}
+
+fn suite(state: &str, stats: Stats) -> Suite {
+    Suite { name: "default".into(), state: state.into(), stats, ..Default::default() }
+}
+
+#[test]
+fn nothing_changed_gets_no_new_comment_unless_the_project_asks() {
+    let clean = [suite("completed", Stats { unchanged: 40, total: 40, ..Default::default() })];
+    assert!(!posts(false, false, &clean), "no comment for an unchanged pull request");
+    assert!(posts(false, true, &clean), "with comment_when_unchanged on");
+    assert!(posts(true, false, &clean), "a comment already there is still updated");
+    for stats in [
+        Stats { changed: 1, ..Default::default() },
+        Stats { added: 1, ..Default::default() },
+        Stats { removed: 1, ..Default::default() },
+        Stats { failed: 1, ..Default::default() },
+    ] {
+        assert!(posts(false, false, &[suite("completed", stats)]), "changes are always posted");
+    }
+    // One suite clean, another with a change; a build still processing or one that failed isn't "unchanged"
+    let mixed = [clean[0].clone(), suite("completed", Stats { changed: 2, ..Default::default() })];
+    assert!(posts(false, false, &mixed));
+    assert!(posts(false, false, &[suite("processing", Stats::default())]));
+    let errored = Suite { error: Some("out of credits".into()), ..suite("failed", Stats::default()) };
+    assert!(posts(false, false, &[errored]));
+}
+
+#[test]
+fn the_comment_shows_counts_images_and_removals() {
+    let image = |name: &str, state: &str, before: Option<&str>, after: Option<&str>| Change {
+        name: name.into(),
+        state: state.into(),
+        kind: "image".into(),
+        before: before.map(Into::into),
+        after: after.map(Into::into),
+    };
+    let web = Suite {
+        project: "acme/web".into(),
+        name: "default".into(),
+        number: 12,
+        url: "https://app.visualci.com/acme/web/builds/12".into(),
+        state: "completed".into(),
+        review_state: "pending".into(),
+        stats: Stats { changed: 2, removed: 1, unchanged: 40, total: 43, ..Default::default() },
+        changes: vec![
+            image("home|1440", "changed", Some("https://b"), Some("https://a")),
+            image("cart", "added", None, Some("https://c")),
+            Change { name: "api.json".into(), state: "changed".into(), kind: "text".into(), ..Default::default() },
+        ],
+        more_changes: 3,
+        removed: vec!["old".into()],
+        pr_vs_base: Some("3 changed, 1 removed since #10, across 2 builds · 1 not approved yet".into()),
+        ..Default::default()
+    };
+    let pdf = Suite {
+        project: "acme/web".into(),
+        name: "pdf".into(),
+        number: 13,
+        url: "https://app.visualci.com/acme/web/builds/13".into(),
+        state: "completed".into(),
+        review_state: "auto_approved".into(),
+        stats: Stats { unchanged: 8, total: 8, ..Default::default() },
+        ..Default::default()
+    };
+    let body = render(&[web, pdf], "PR");
+    assert!(body.starts_with(MARKER), "{body}");
+    golden("pr_comment.md", &body);
+}
+
+/// An agent's approval says it was the agent, for its person, never the person alone (Nathan, 2 Dec 2026).
+#[test]
+fn the_comment_says_who_approved_and_why() {
+    let suite = Suite {
+        project: "acme/web".into(),
+        name: "default".into(),
+        number: 12,
+        url: "https://app.visualci.com/acme/web/builds/12".into(),
+        state: "completed".into(),
+        review_state: "approved".into(),
+        stats: Stats { changed: 2, total: 2, ..Default::default() },
+        review: Some(Shown {
+            action: "approve".into(),
+            by: "Claude Code for Ada Lovelace".into(),
+            note: Some("The new header, as asked.".into()),
+            snapshots: 2,
+            created_at: String::new(),
+        }),
+        ..Default::default()
+    };
+    golden("pr_comment_approved.md", &render(&[suite], "MR"));
+}
+
+/// A GitHub App key made once per run (base64 of its PEM).
+fn app_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        use base64::Engine;
+        use rsa::pkcs1::EncodeRsaPrivateKey;
+        let key = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).expect("a key");
+        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
+        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
+    })
+}
+
+fn github_app() -> Application {
+    app::testing::configure()
+        .with_env("GITHUB_APP_ID", "1")
+        .with_env("GITHUB_APP_PRIVATE_KEY_BASE64", app_key())
+        .create()
+}
+
+/// A build's stats, every count given (a missing one makes the whole thing unreadable).
+fn counts(changed: usize, unchanged: usize) -> serde_json::Value {
+    serde_json::to_value(Stats { total: changed + unchanged, changed, unchanged, ..Default::default() }).unwrap()
+}
+
+/// `acme/web` linked to github.com/acme/web through installation 7, and a CI build of pull request 5 with `stats`.
+async fn linked_build(stats: serde_json::Value) -> laravel::Result<Build> {
+    let org = fixtures::organization("acme").await?;
+    let web = fixtures::project(&org, "web").await?;
+    let id = web.id;
+    db::query!(
+        "UPDATE projects SET forge = 'github', repository_url = 'https://github.com/acme/web', repository_id = '42', \
+           forge_installation = '7' WHERE id = {id}"
+    )
+    .update()
+    .await?;
+    let build = create!(Build {
+        pid: laravel::str::uuid7(),
+        project_id: id,
+        number: 1,
+        commit_sha: "abc123",
+        branch: "feature",
+        pr_number: Some(5),
+        mode: "ci",
+        state: "completed",
+        review_state: "pending",
+        stats: stats,
+        base_build_id: None,
+    })
+    .await?;
+    Ok(build)
+}
+
+fn github() -> client::HttpFake {
+    client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repos/acme/web/check-runs", json!({ "id": 900 }))
+        .with("api.github.com/repos/acme/web/issues/5/comments", json!({ "id": 700 }))
+}
+
+#[laravel::test(app = github_app)]
+async fn a_changed_build_gets_a_waiting_check_and_a_comment(_app: Application) -> laravel::Result<()> {
+    let build = linked_build(counts(1, 2)).await?;
+    let github = github();
+    BuildChanged { build_id: build.id }.dispatch().await?;
+
+    let sent = github.sent();
+    let check = sent.iter().find(|r| r.url().ends_with("/check-runs")).expect("a check run");
+    let check: serde_json::Value = check.json().unwrap();
+    assert_eq!(check["name"], "VisualCI");
+    assert_eq!(check["head_sha"], "abc123");
+    assert_eq!(check["status"], "in_progress");
+    assert_eq!(check["output"]["title"], "1 changes waiting for review");
+    assert!(check["output"]["summary"].as_str().unwrap().contains("**To review:**"), "{check}");
+    let comment = sent.iter().find(|r| r.url().ends_with("/issues/5/comments")).expect("a comment");
+    let body: serde_json::Value = comment.json().unwrap();
+    assert!(body["body"].as_str().unwrap().contains("· 1 changed, 2 unchanged · waiting for review"), "{body}");
+
+    let build_id = build.id;
+    let check_id: Option<String> =
+        db::query!("SELECT forge_check_id FROM builds WHERE id = {build_id}").scalar().await?;
+    assert_eq!(check_id.as_deref(), Some("900"), "the next update edits the same check run");
+    let comments: Option<i64> = db::query!("SELECT count(*) FROM pr_comments WHERE pr_number = 5").scalar().await?;
+    assert_eq!(comments, Some(1));
+    Ok(())
+}
+
+#[laravel::test(app = github_app)]
+async fn an_unchanged_pull_request_gets_a_passing_check_and_no_comment(_app: Application) -> laravel::Result<()> {
+    let build = linked_build(counts(0, 3)).await?;
+    let build_id = build.id;
+    db::query!("UPDATE builds SET conclusion = 'unchanged', review_state = 'auto_approved' WHERE id = {build_id}")
+        .update()
+        .await?;
+    let github = github();
+    BuildChanged { build_id }.dispatch().await?;
+
+    let sent = github.sent();
+    let check: serde_json::Value =
+        sent.iter().find(|r| r.url().ends_with("/check-runs")).expect("a check run").json().unwrap();
+    assert_eq!((check["status"].as_str(), check["conclusion"].as_str()), (Some("completed"), Some("success")));
+    assert!(!sent.iter().any(|r| r.url().contains("/comments")), "no comment when nothing changed");
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_check_says_what_state_the_build_is_in(_app: Application) -> laravel::Result<()> {
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let _ = ada;
+    let mut build = linked_build(counts(2, 3)).await?;
+    let project = app::models::Project::find_or_fail(build.project_id).await?;
+    let state = |b: &Build, by: Option<i32>| check_state(b, &project, by);
+    assert_eq!(state(&build, None), ("in_progress".into(), None, "2 changes waiting for review".into()));
+    build.review_state = "approved".into();
+    assert_eq!(state(&build, None), ("completed".into(), Some("success".into()), "2 changes approved".into()));
+    build.review_state = "superseded".into();
+    assert_eq!(state(&build, Some(4)), ("completed".into(), Some("neutral".into()), "Superseded by #4".into()));
+    build.state = "failed".into();
+    build.error = Some("The organization is out of credits, so the build stopped".into());
+    build.stats = counts(0, 0);
+    assert_eq!(
+        state(&build, None),
+        ("completed".into(), Some("failure".into()), "The organization is out of credits".into())
+    );
+    Ok(())
+}
+
+/// A comment the forge took whose row wasn't saved (the insert failed after the post) is found on the pull request
+/// and edited by the retry, not posted a second time. A person's comment quoting the marker isn't taken for it.
+#[laravel::test(app = github_app)]
+async fn a_retry_edits_the_comment_already_posted(_app: Application) -> laravel::Result<()> {
+    let build = linked_build(counts(1, 2)).await?;
+    let marker = app::forge::pr_comment::MARKER;
+    let github = client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repos/acme/web/check-runs", json!({ "id": 900 }))
+        .with(
+            "api.github.com/repos/acme/web/issues/5/comments?*",
+            json!([
+                { "id": 600, "body": format!("{marker} quoted"), "user": { "type": "User" } },
+                { "id": 701, "body": format!("{marker}\n### VisualCI"), "user": { "type": "Bot" } },
+            ]),
+        )
+        .with("api.github.com/repos/acme/web/issues/comments/701", json!({ "id": 701 }))
+        .with("api.github.com/repos/acme/web/issues/5/comments", json!({ "id": 702 }));
+    BuildChanged { build_id: build.id }.dispatch().await?;
+
+    let sent = github.sent();
+    assert!(sent.iter().any(|r| r.method() == "PATCH" && r.url().ends_with("/issues/comments/701")), "edited");
+    assert!(!sent.iter().any(|r| r.method() == "POST" && r.url().contains("/comments")), "no second comment");
+    let id: Option<String> =
+        db::query!("SELECT forge_comment_id FROM pr_comments WHERE pr_number = 5").scalar().await?;
+    assert_eq!(id.as_deref(), Some("701"));
+    Ok(())
+}
+
+/// The forge's rate limit is a wait, not missing permission: the jobs release themselves until it resets.
+#[laravel::test(app = github_app)]
+async fn a_rate_limit_is_waited_out(_app: Application) -> laravel::Result<()> {
+    use app::forge::outbound::Reply;
+    use app::forge::report::rate_limit_wait;
+    let reply = |status: u16, headers: &[(&'static str, String)], body: &str| {
+        let mut map = laravel::http::client::reqwest::header::HeaderMap::new();
+        for (k, v) in headers {
+            map.insert(*k, v.parse().unwrap());
+        }
+        Reply { status, headers: map, body: body.to_string() }
+    };
+    let reset = (laravel::now().timestamp().as_second() + 120).to_string();
+    let primary = reply(403, &[("x-ratelimit-remaining", "0".into()), ("x-ratelimit-reset", reset)], "{}");
+    let wait = rate_limit_wait(&primary).expect("the primary limit").as_secs();
+    assert!((115..=120).contains(&wait), "{wait}");
+    let secondary =
+        reply(403, &[("retry-after", "30".into())], r#"{"message":"You have exceeded a secondary rate limit"}"#);
+    assert_eq!(rate_limit_wait(&secondary).map(|d| d.as_secs()), Some(30));
+    assert_eq!(rate_limit_wait(&reply(429, &[], "")).map(|d| d.as_secs()), Some(60));
+    let forbidden = reply(403, &[], r#"{"message":"Resource not accessible by integration"}"#);
+    assert_eq!(rate_limit_wait(&forbidden), None, "missing permission isn't a rate limit");
+
+    // The jobs don't fail on it
+    let build = linked_build(counts(1, 2)).await?;
+    let _github = client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repos/acme/web/check-runs", client::response().status(429).header("retry-after", "5"))
+        .with("api.github.com/repos/acme/web/issues/5/comments*", client::response().status(429));
+    BuildChanged { build_id: build.id }.dispatch().await?;
+    let comments: Option<i64> = db::query!("SELECT count(*) FROM pr_comments").scalar().await?;
+    assert_eq!(comments, Some(0));
+    Ok(())
+}
+
+#[test]
+fn the_comments_hash_leaves_out_its_images_signatures() {
+    use app::forge::pr_comment::body_hash;
+    let a = "![after](https://blobs.example/ab12?X-Amz-Signature=one&X-Amz-Date=1) [Review](https://app.example/b/1)";
+    let b = "![after](https://blobs.example/ab12?X-Amz-Signature=two&X-Amz-Date=2) [Review](https://app.example/b/1)";
+    assert_eq!(body_hash(a), body_hash(b));
+    assert_ne!(body_hash(a), body_hash(&a.replace("ab12", "cd34")), "another image is another body");
+}
