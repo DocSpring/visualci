@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod billing;
 pub mod config;
+pub mod console;
 pub mod domain;
 pub mod events;
 pub mod forge;
@@ -60,6 +61,7 @@ pub fn configure() -> ApplicationBuilder {
                 .api(http::api::routes)
                 .routes(|route| {
                     route.post("/webhooks/stripe", billing::webhook::handle);
+                    route.get("/status", http::status::status);
                 })
                 .health("/up");
         })

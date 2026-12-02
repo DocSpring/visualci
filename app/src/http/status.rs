@@ -1,0 +1,47 @@
+//! `GET /status`: the deployed commit and how the background work is keeping up, for uptime checks and alerts (each
+//! number has a threshold in Gatus). The data side's numbers; subdomains' (emails, sign-up notices, forge syncs) join
+//! them in the same answer.
+
+use axum::Json;
+use laravel::db;
+use serde_json::{Value, json};
+
+/// The commit this build of the app came from (`BUILD_SHA` at compile time).
+pub const COMMIT: &str = match option_env!("BUILD_SHA") {
+    Some(sha) => sha,
+    None => "dev",
+};
+
+pub async fn status() -> laravel::Result<Json<Value>> {
+    let row = db::query!(
+        "SELECT \
+           (SELECT COUNT(*) FROM renders WHERE state = 'queued')::BIGINT AS renders_queued, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(created_at)) FROM renders \
+             WHERE state IN ('queued', 'rendering')), 0)::BIGINT AS oldest_render_seconds, \
+           (SELECT COUNT(*) FROM builds WHERE state = 'processing')::BIGINT AS builds_processing, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(finalized_at)) FROM builds WHERE state = 'processing'), 0)::BIGINT \
+             AS oldest_processing_seconds, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MAX(updated_at)) FROM renders WHERE state = 'done'), -1)::BIGINT \
+             AS last_render_seconds_ago, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(GREATEST(b.updated_at, COALESCE((SELECT MAX(s.updated_at) \
+             FROM snapshots s WHERE s.build_id = b.id), b.created_at)))) FROM builds b WHERE b.state = 'receiving'), 0)::BIGINT \
+             AS oldest_receiving_seconds"
+    )
+    .select_one()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("no status row"))?;
+    let get = |k: &str| -> laravel::Result<i64> { row.try_get::<i64>(k) };
+    Ok(Json(json!({
+        "ok": true,
+        "commit": COMMIT,
+        "renders_queued": get("renders_queued")?,
+        "oldest_render_seconds": get("oldest_render_seconds")?,
+        "builds_processing": get("builds_processing")?,
+        // The builds sweep (every five minutes) runs a build again after 10 minutes without progress and fails it
+        // after 6 hours: past that, the sweep has stopped.
+        "oldest_processing_seconds": get("oldest_processing_seconds")?,
+        "last_render_seconds_ago": get("last_render_seconds_ago")?,
+        // A build left receiving: the sweep fails it after an hour without uploads, so past two hours it has stopped.
+        "oldest_receiving_seconds": get("oldest_receiving_seconds")?,
+    })))
+}
