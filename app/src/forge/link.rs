@@ -171,8 +171,9 @@ pub struct Elsewhere {
     pub organization_id: i64,
 }
 
-/// Projects in organizations other than `organization_id` linking this repository: by the forge's ID when both
-/// sides know it, else by URL.
+/// Projects in organizations other than `organization_id` linking this repository: by the forge's ID when it's
+/// known, and by URL only for links whose ID isn't known yet. A deleted repository's name taken by a new one (a new
+/// ID) isn't the same repository, and its old links mustn't be moved or told.
 ///
 /// # Errors
 /// On a database error.
@@ -180,7 +181,8 @@ pub async fn linked_elsewhere(repository: &Repository, organization_id: i64) -> 
     let (forge, url, repo_id) = (repository.forge.as_str(), repository.url.to_lowercase(), repository.id.clone());
     let rows = db::query!(
         "SELECT id, slug, organization_id FROM projects WHERE forge = {forge} AND organization_id <> {organization_id} \
-           AND ((repository_id IS NOT NULL AND repository_id = {repo_id}) OR lower(repository_url) = {url}) \
+           AND ((repository_id IS NOT NULL AND repository_id = {repo_id}) \
+             OR ((repository_id IS NULL OR {repo_id}::text IS NULL) AND lower(repository_url) = {url})) \
          ORDER BY id"
     )
     .select()
