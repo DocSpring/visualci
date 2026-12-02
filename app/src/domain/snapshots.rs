@@ -53,9 +53,15 @@ impl SnapshotParams {
     /// # Errors
     /// A message for the client when a field is invalid.
     pub fn validate(&self) -> std::result::Result<(), String> {
-        let hex64 = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+        let hex64 = crate::storage::blobs::valid_sha256;
         if self.name.trim().is_empty() || self.name.len() > 500 {
             return Err(format!("snapshot name must be 1 to 500 characters: {:?}", self.name));
+        }
+        if self.content_type.is_empty() || self.content_type.len() > 255 {
+            return Err(format!("{}: content_type must be 1 to 255 characters", self.name));
+        }
+        if self.meta.to_string().len() > 16 * 1024 {
+            return Err(format!("{}: meta must be under 16 KB", self.name));
         }
         if self.platform.len() > 200 {
             return Err(format!("{}: platform is too long", self.name));
@@ -79,7 +85,7 @@ impl SnapshotParams {
             ));
         }
         if !hex64(&self.sha256) || !hex64(&self.fingerprint) {
-            return Err(format!("{}: sha256 and fingerprint must be hex SHA-256 digests", self.name));
+            return Err(format!("{}: sha256 and fingerprint must be lowercase hex SHA-256 digests", self.name));
         }
         if let Some(e) = &self.engine
             && !["pdfbox", "mutool"].contains(&e.as_str())
@@ -144,25 +150,6 @@ pub async fn register(
     renderer_version: &str,
     params: &SnapshotParams,
 ) -> laravel::Result<Result<Registration, String>> {
-    let earlier = Snapshot::query()
-        .filter(
-            Snapshot::build_id.eq(build.id)
-                & Snapshot::name.eq(params.name.as_str())
-                & Snapshot::platform.eq(params.platform.as_str()),
-        )
-        .first()
-        .await?;
-    if let Some(e) = earlier
-        && !e.carried_forward
-        && e.source_blob.as_deref() != Some(params.sha256.as_str())
-    {
-        let platform = if params.platform.is_empty() { String::new() } else { format!(" ({})", params.platform) };
-        return Ok(Err(format!(
-            "{}{platform} was {ALREADY_UPLOADED} with other content: snapshot names must be unique across a build's \
-             jobs and shards",
-            params.name
-        )));
-    }
     let renderer_key = settings.renderer_key(params.engine.as_deref(), renderer_version);
     let render = if params.kind == "document" {
         usable_render(build.project_id, &params.fingerprint, &renderer_key).await?
@@ -190,7 +177,9 @@ pub async fn register(
         params.threshold,
         params.ignore_anti_aliasing,
     );
-    db::query!(
+    // One statement, so two shards racing with different files can't both win: the update applies only over a row
+    // carried forward or holding the same file (a retried job), and no row back means another file already has the name.
+    let saved: Option<i64> = db::query!(
         "INSERT INTO snapshots (pid, build_id, group_key, name, platform, kind, format, source_fingerprint, source_blob, \
            render_id, engine, threshold, ignore_anti_aliasing, meta, ignore_rules, environment, state, \
            matched_environment, baseline_id) \
@@ -201,19 +190,22 @@ pub async fn register(
            render_id = EXCLUDED.render_id, engine = EXCLUDED.engine, threshold = EXCLUDED.threshold, \
            ignore_anti_aliasing = EXCLUDED.ignore_anti_aliasing, meta = EXCLUDED.meta, \
            ignore_rules = EXCLUDED.ignore_rules, environment = EXCLUDED.environment, state = EXCLUDED.state, \
-           matched_environment = NULL, baseline_id = NULL, group_key = EXCLUDED.group_key, updated_at = now()"
+           matched_environment = NULL, baseline_id = NULL, group_key = EXCLUDED.group_key, carried_forward = false, \
+           base_snapshot_id = NULL, review = NULL, error = NULL, updated_at = now() \
+         WHERE snapshots.carried_forward OR snapshots.source_blob = EXCLUDED.source_blob \
+         RETURNING id"
     )
-    .insert()
+    .scalar()
     .await?;
-    let snapshot = Snapshot::query()
-        .filter(
-            Snapshot::build_id.eq(build_id)
-                & Snapshot::name.eq(name.as_str())
-                & Snapshot::platform.eq(platform.as_str()),
-        )
-        .first()
-        .await?
-        .ok_or_else(|| laravel::Error::msg("the registered snapshot wasn't saved"))?;
+    let Some(id) = saved else {
+        let platform = if params.platform.is_empty() { String::new() } else { format!(" ({})", params.platform) };
+        return Ok(Err(format!(
+            "{}{platform} was {ALREADY_UPLOADED} with other content: snapshot names must be unique across a build's \
+             jobs and shards",
+            params.name
+        )));
+    };
+    let snapshot = Snapshot::find_or_fail(id).await?;
     Ok(Ok(Registration { snapshot, needs_upload }))
 }
 

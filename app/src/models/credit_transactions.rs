@@ -15,4 +15,6 @@ pub struct CreditTransaction {
     pub project_id: Option<i64>,
     #[default]
     pub open_source_credits: i64,
+    pub build_id: Option<i64>,
+    pub day: Option<laravel::time::civil::Date>,
 }

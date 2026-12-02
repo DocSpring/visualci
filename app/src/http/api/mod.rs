@@ -122,10 +122,23 @@ impl<S: Send + Sync> FromRequestParts<S> for ApiProject {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let has_token = parts.headers.get(axum::http::header::AUTHORIZATION).is_some();
-        let principal = Principal::from_request_parts(parts, state)
-            .await
-            .map_err(|_| ApiError::unauthorized(if has_token { "invalid token" } else { "missing project token" }))?;
+        let token = parts
+            .headers
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string();
+        let principal = Principal::from_request_parts(parts, state).await.map_err(|_| {
+            ApiError::unauthorized(if token.is_empty() {
+                "missing project token"
+            } else if token.starts_with("vcu_") {
+                "invalid personal access token"
+            } else {
+                "invalid project token"
+            })
+        })?;
         let project = match &principal {
             Principal::Project { project_id, .. } => {
                 Project::find(*project_id).await?.ok_or_else(ApiError::not_found)?
