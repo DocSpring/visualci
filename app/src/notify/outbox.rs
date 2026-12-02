@@ -209,7 +209,9 @@ pub async fn deliver(config: &Postmark, app_url: &str) -> laravel::Result<usize>
         };
         let rendered =
             render(&kind, &About { org_name: &org_name, org_slug: &org_slug, app_url: app_url.trim_end_matches('/') });
-        match postmark::send(config, token, &to, &rendered.subject, &rendered.text, &rendered.html).await {
+        match postmark::send(config, token, &to, &rendered.subject, &rendered.text, &rendered.html, kind.reply_to())
+            .await
+        {
             Ok(()) => {
                 let (subject, text, html) = (rendered.subject, rendered.text, rendered.html);
                 db::query!(

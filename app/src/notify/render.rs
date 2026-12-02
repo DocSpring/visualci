@@ -74,6 +74,12 @@ pub enum Kind {
         name: String,
         project: Option<String>,
     },
+    /// To the team (`VISUALCI_TEAM_EMAIL`): someone signed up. Plain text; replying reaches them.
+    NewSignup {
+        subject: String,
+        text: String,
+        reply_to: String,
+    },
 }
 
 impl Kind {
@@ -95,6 +101,16 @@ impl Kind {
             Self::RemovedFromOrg => "removed_from_org",
             Self::DeviceSignIn { .. } => "device_sign_in",
             Self::TokenCreated { .. } => "token_created",
+            Self::NewSignup { .. } => "new_signup",
+        }
+    }
+
+    /// Where a reply goes when it isn't VisualCI's support address.
+    #[must_use]
+    pub fn reply_to(&self) -> Option<&str> {
+        match self {
+            Self::NewSignup { reply_to, .. } => Some(reply_to),
+            _ => None,
         }
     }
 
@@ -199,6 +215,10 @@ fn text(paragraphs: &[String], button: (&str, &str)) -> String {
 /// Render an email.
 #[must_use]
 pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
+    if let Kind::NewSignup { subject, text, .. } = kind {
+        let html = format!("<pre style=\"font: 14px/1.5 sans-serif; white-space: pre-wrap\">{}</pre>", escape(text));
+        return Rendered { subject: subject.clone(), text: text.clone(), html };
+    }
     let org = about.org_name;
     let billing = format!("{}/{}/billing", about.app_url, about.org_slug);
     let (subject, paragraphs, button): (String, Vec<String>, (String, String)) = match kind {
@@ -341,6 +361,8 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
             ],
             ("Account".into(), format!("{}/account", about.app_url)),
         ),
+        // Rendered as plain text above.
+        Kind::NewSignup { subject, text, .. } => (subject.clone(), vec![text.clone()], (String::new(), String::new())),
         Kind::TokenCreated { name, project } => (
             format!("A new VisualCI token: {name}"),
             vec![
