@@ -169,6 +169,27 @@ pub async fn repository(token: &str, repo: &str) -> laravel::Result<Option<Value
     get(token, &format!("/repos/{repo}")).await
 }
 
+/// Whether a branch exists in a repository (`None` when the installation can't see the repository).
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub async fn branch_exists(token: &str, repo: &str, branch: &str) -> laravel::Result<Option<bool>> {
+    if get(token, &format!("/repos/{repo}")).await?.is_none() {
+        return Ok(None);
+    }
+    let branch: String = branch
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    Ok(Some(get(token, &format!("/repos/{repo}/branches/{branch}")).await?.is_some()))
+}
+
 /// A repository's permanent ID, by its path (`None` when the installation can't see it).
 ///
 /// # Errors

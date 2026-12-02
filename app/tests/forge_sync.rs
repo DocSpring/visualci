@@ -38,7 +38,7 @@ async fn access_github_no_longer_grants_goes_within_the_hour(_app: Application) 
     let app = GithubApp { app_id: Some("1".into()), private_key_base64: None, webhook_secret: None };
     assert_eq!(
         sync_github(&app).await?,
-        Synced { people: 1, changed: 1, unlinked: 0, open_source: 0, deferred: false }
+        Synced { people: 1, changed: 1, unlinked: 0, open_source: 0, branches_closed: 0, deferred: false }
     );
     let left: Vec<i64> = db::query!("SELECT organization_id FROM memberships WHERE user_id = {ada_id}")
         .select()
@@ -150,5 +150,51 @@ async fn a_repository_gone_private_makes_its_project_private(_app: Application) 
             .scalar()
             .await?;
     assert_eq!(emails, Some(1));
+    Ok(())
+}
+
+/// A branch deleted without a pull request (GitHub doesn't send that event): its builds waiting for review are closed
+/// through BranchClosed, and it isn't asked about again for a day.
+#[laravel::test]
+async fn a_deleted_branchs_waiting_builds_are_closed(_app: Application) -> laravel::Result<()> {
+    let org: i64 = db::query!(
+        "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
+         VALUES (gen_random_uuid(), 'acme', 'Acme', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    let project: i64 = db::query!(
+        "INSERT INTO projects (pid, organization_id, slug, name, forge, repository_url, repository_id, \
+           forge_installation, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {org}, 'web', 'Web', 'github', 'https://github.com/acme/web', '42', '7', \
+           now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    for (number, branch) in [(1, "gone"), (2, "still-here")] {
+        db::query!(
+            "INSERT INTO builds (pid, project_id, number, commit_sha, branch, mode, review_state, created_at, updated_at) \
+             VALUES (gen_random_uuid(), {project}, {number}, 'abc', {branch}, 'ci', 'pending', now(), now())"
+        )
+        .insert()
+        .await?;
+    }
+    let events = laravel::event::fake();
+    let _github = laravel::http::client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repositories/42", json!({ "full_name": "acme/web" }))
+        .with("api.github.com/repos/acme/web/branches/still-here", json!({ "name": "still-here" }))
+        .with("api.github.com/repos/acme/web/branches/*", laravel::http::client::response().status(404).json(json!({})))
+        .with("api.github.com/repos/acme/web", json!({ "id": 42 }));
+    let app = GithubApp { app_id: Some("1".into()), private_key_base64: Some(app_key().into()), webhook_secret: None };
+    assert_eq!(app::forge::sync::close_deleted_branches(&app, 500).await?, 1);
+    events.assert_dispatched_where::<app::forge::events::BranchClosed>(|e| {
+        e.project_id == project && e.branch == "gone" && e.why == "branch_deleted"
+    });
+    events.assert_dispatched_times::<app::forge::events::BranchClosed>(1);
+    // Both were asked about today: neither again until tomorrow
+    assert_eq!(app::forge::sync::close_deleted_branches(&app, 500).await?, 0);
     Ok(())
 }

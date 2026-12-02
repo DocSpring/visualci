@@ -9,7 +9,9 @@
 //! Nothing changes unless GitHub answered for every repository. When its rate limit runs low the run stops and the
 //! next one picks up; that isn't a failure. `VISUALCI_FORGE_SYNC_HEARTBEAT` fails when GitHub or the database can't
 //! answer, and when the App isn't configured. Each linked repository's visibility and licence are checked once a day per project
-//! (`open_source::recheck_due`). Self-managed GitLab (sc-8634) and closing deleted branches' builds follow.
+//! (`open_source::recheck_due`). Branches deleted without a pull request (GitHub doesn't send that event:
+//! the App has no Contents permission) are found by asking about each branch with builds waiting for review, once a
+//! day, and closed through `BranchClosed` ([`close_deleted_branches`], sc-8797). Self-managed GitLab follows (sc-8634).
 
 use laravel::db;
 use laravel::queue::{Queueable, job};
@@ -27,6 +29,8 @@ pub struct Synced {
     pub unlinked: usize,
     /// Projects made private, or no longer open source, by the daily recheck.
     pub open_source: usize,
+    /// Branches found deleted, whose builds waiting for review were closed.
+    pub branches_closed: usize,
     /// GitHub's rate limit ran low: nothing changed, the next run tries again.
     pub deferred: bool,
 }
@@ -60,7 +64,12 @@ pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
         Err(e) if github_app::rate_limited(&e) => 0,
         Err(e) => return Err(e),
     };
-    Ok(Synced { people: people.len(), changed, unlinked, open_source, deferred: false })
+    let branches_closed = match close_deleted_branches(app, 500).await {
+        Ok(n) => n,
+        Err(e) if github_app::rate_limited(&e) => 0,
+        Err(e) => return Err(e),
+    };
+    Ok(Synced { people: people.len(), changed, unlinked, open_source, branches_closed, deferred: false })
 }
 
 /// Give links without GitHub's repository ID their ID. Returns the projects whose repository the App can't see.
@@ -126,6 +135,68 @@ async fn recheck_links(reach: &Reach, unseen: &[i64]) -> laravel::Result<usize> 
     Ok(lost.len())
 }
 
+/// Ask GitHub about up to `limit` branches with CI builds waiting for review (not a fork's, not asked in the last
+/// day), and close the ones that are gone through `BranchClosed { why: "branch_deleted" }`, which the domain handles.
+/// Returns how many were gone.
+///
+/// # Errors
+/// When GitHub's rate limit is low, or on a database error; one branch GitHub can't answer for is skipped.
+pub async fn close_deleted_branches(app: &GithubApp, limit: i64) -> laravel::Result<usize> {
+    let rows = db::query!(
+        "SELECT DISTINCT b.project_id, b.branch, p.repository_id, p.repository_url, p.forge_installation \
+         FROM builds b JOIN projects p ON p.id = b.project_id \
+         LEFT JOIN branch_checks c ON c.project_id = b.project_id AND c.branch = b.branch \
+         WHERE b.review_state = 'pending' AND b.mode = 'ci' AND b.branch <> '' AND position(':' in b.branch) = 0 \
+           AND p.forge = 'github' AND p.forge_installation IS NOT NULL \
+           AND (c.checked_at IS NULL OR c.checked_at < now() - interval '1 day') \
+         ORDER BY b.project_id, b.branch LIMIT {limit}"
+    )
+    .select()
+    .await?;
+    let mut closed = 0;
+    let mut tokens: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for r in rows {
+        let (project_id, branch, installation): (i64, String, String) =
+            (r.try_get("project_id")?, r.try_get("branch")?, r.try_get("forge_installation")?);
+        let (repository_id, url): (Option<String>, Option<String>) =
+            (r.try_get("repository_id")?, r.try_get("repository_url")?);
+        let token = match tokens.get(&installation) {
+            Some(t) => t.clone(),
+            None => {
+                let t = github_app::installation_token(app, &installation).await?;
+                tokens.insert(installation.clone(), t.clone());
+                t
+            }
+        };
+        let path = match repository_id.as_deref() {
+            Some(id) => github_app::repository_path(&token, id).await?,
+            None => url.as_deref().and_then(super::Repository::parse).map(|r| r.path),
+        };
+        let Some(path) = path else { continue };
+        match github_app::branch_exists(&token, &path, &branch).await {
+            Ok(Some(false)) => {
+                super::events::BranchClosed { project_id, branch: branch.clone(), why: "branch_deleted".into() }
+                    .dispatch()
+                    .await?;
+                closed += 1;
+            }
+            Ok(_) => {}
+            Err(e) if github_app::rate_limited(&e) => return Err(e),
+            Err(e) => {
+                tracing::warn!(error = %e, repo = path, branch, "asking whether a branch exists");
+                continue;
+            }
+        }
+        db::query!(
+            "INSERT INTO branch_checks (project_id, branch, checked_at) VALUES ({project_id}, {branch}, now()) \
+             ON CONFLICT (project_id, branch) DO UPDATE SET checked_at = now()"
+        )
+        .statement()
+        .await?;
+    }
+    Ok(closed)
+}
+
 /// The hourly run.
 #[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SyncForges;
@@ -147,6 +218,7 @@ impl SyncForges {
                     changed = s.changed,
                     unlinked = s.unlinked,
                     open_source = s.open_source,
+                    branches_closed = s.branches_closed,
                     deferred = s.deferred,
                     "forge sync"
                 );
