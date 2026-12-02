@@ -1,0 +1,61 @@
+import { NotePencilIcon, XIcon } from '@phosphor-icons/react'
+import { useState } from 'react'
+import { Button } from './ui'
+
+/** A review's optional note: why, shown wherever the review appears (sc-8799). */
+export function useReviewNote() {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  return {
+    open,
+    text,
+    setText,
+    show: () => setOpen(true),
+    /** What to send: the trimmed text, or nothing. */
+    value: text.trim() || undefined,
+    /** After a review is made: empty and hidden again. */
+    clear: () => {
+      setText('')
+      setOpen(false)
+    },
+  }
+}
+
+/** "Add note": shown until it's clicked, then the field ([`ReviewNoteField`]) takes over on a row of its own. */
+export function ReviewNoteButton({ note }: { note: ReturnType<typeof useReviewNote> }) {
+  if (note.open) return null
+  return (
+    // On a phone, the pencil alone: the label would push the review buttons onto another row.
+    <Button variant="ghost" size="sm" onClick={note.show} title="Say why you approve or reject" aria-label="Add note">
+      <NotePencilIcon size={14} aria-hidden /> <span className="hide-sm">Add note</span>
+    </Button>
+  )
+}
+
+/** The note's field, on a row of its own under the review controls so nothing above it moves. It stays open, with
+ * what's typed, until a review is sent or its × removes it (which also drops what was typed, so a hidden note is never
+ * sent). */
+export function ReviewNoteField({ note }: { note: ReturnType<typeof useReviewNote> }) {
+  if (!note.open) return null
+  return (
+    <div className="review-why">
+      <span className="review-why-field">
+        <label className="sr-only" htmlFor="review-note">
+          Why (optional)
+        </label>
+        <input
+          id="review-note"
+          className="input"
+          autoFocus
+          value={note.text}
+          maxLength={2000}
+          placeholder="Why? (optional)"
+          onChange={(e) => note.setText(e.target.value)}
+        />
+        <button type="button" className="icon-btn review-why-close" onClick={note.clear} aria-label="Remove the note" title="Remove the note">
+          <XIcon size={14} />
+        </button>
+      </span>
+    </div>
+  )
+}

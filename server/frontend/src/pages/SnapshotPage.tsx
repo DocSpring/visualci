@@ -16,6 +16,7 @@ import { CommentButton, CommentHint, CommentsProvider, PageThreads, Pins } from 
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
 import { Button, Help, Kbd, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
+import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { n, percent, plural } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
 import { approvedElsewhereLabel, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from './BuildPage'
@@ -155,12 +156,15 @@ export function SnapshotPage() {
     el.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   }, [])
 
+  // The review's note (sc-8799): sent with approve or reject, then cleared.
+  const note = useReviewNote()
   const doReview = useCallback(
     (action: 'approve' | 'reject') => {
       review.mutate(
-        { action, snapshot_ids: [id] },
+        { action, snapshot_ids: [id], note: note.value },
         {
           onSuccess: () => {
+            note.clear()
             if (action === 'approve' && nextToReview) {
               navigate({
                 to: '/$org/$project/builds/$number/snapshots/$id',
@@ -171,7 +175,7 @@ export function SnapshotPage() {
         },
       )
     },
-    [review, id, nextToReview, navigate, org, project, number],
+    [review, id, nextToReview, navigate, org, project, number, note],
   )
 
   // Reset the page cursor when moving to another snapshot.
@@ -387,6 +391,7 @@ export function SnapshotPage() {
           </button>
           {canReview && (
             <>
+              <ReviewNoteButton note={note} />
               <Button
                 variant="danger"
                 size="sm"
@@ -410,6 +415,7 @@ export function SnapshotPage() {
             </>
           )}
         </div>
+        {canReview && <ReviewNoteField note={note} />}
       </div>
 
       {help && <ShortcutHelp onClose={() => setHelp(false)} canReview={canReview} isText={isText} />}

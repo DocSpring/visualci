@@ -199,7 +199,8 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   that approved it (`baselines.review_id`). Everywhere a review shows (the build's reviews, "approved on main",
   `get_build`, the PR comment, the check summary) it reads "Claude Code for Ada Lovelace", "Ada Lovelace" (the web app)
   or "a project token (CI)" (`models::reviews::by`): VisualCI is mostly used by agents, so an agent's approval never
-  reads as the person's own (Nathan, 2 Dec 2026).
+  reads as the person's own (Nathan, 2 Dec 2026). In the web app the build page's optional "Why?" field is the note for
+  whichever review is made from it (sc-8799).
 - Two pull requests that change the same snapshot and merge separately leave an image neither showed. Between merged
   approvals in a build's history the nearer merge wins, and a change whose every region is exactly a region a merged
   PR's build changed and approved (the same box, the same old and new pixels) points at that build

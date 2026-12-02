@@ -318,7 +318,7 @@ pub struct ReviewArgs {
     /// With `reject`: why, as a comment thread on each rejected snapshot (Markdown), so the next person or agent sees
     /// what's wrong. Approving a snapshot with an open thread is refused until the thread is resolved.
     pub comment: Option<String>,
-    /// Why you approved or rejected, in a sentence: kept with the review and shown wherever it appears (the build's
+    /// Why you approved or rejected, in a sentence. It's shown wherever the review appears (the build's
     /// reviews, the pull request comment). A note, not a thread: it never blocks anything.
     pub note: Option<String>,
 }
