@@ -58,18 +58,21 @@ pub enum Target {
 /// On a database error.
 pub async fn changeset(project: &Project, target: &Target) -> laravel::Result<Vec<Suite>> {
     let project_id = project.id;
-    let all: Vec<Build> = match target {
-        Target::Pr(n) => {
-            db::query!("SELECT * FROM builds WHERE project_id = {project_id} AND mode = 'ci' AND pr_number = {n} ORDER BY id")
+    let all: Vec<Build> =
+        match target {
+            Target::Pr(n) => db::query!(
+                "SELECT * FROM builds WHERE project_id = {project_id} AND mode = 'ci' AND pr_number = {n} ORDER BY id"
+            )
+            .select_as()
+            .await?,
+            Target::Branch(b) => {
+                db::query!(
+                    "SELECT * FROM builds WHERE project_id = {project_id} AND mode = 'ci' AND branch = {b} ORDER BY id"
+                )
                 .select_as()
                 .await?
-        }
-        Target::Branch(b) => {
-            db::query!("SELECT * FROM builds WHERE project_id = {project_id} AND mode = 'ci' AND branch = {b} ORDER BY id")
-                .select_as()
-                .await?
-        }
-    };
+            }
+        };
     let mut by_suite: BTreeMap<String, Vec<Build>> = BTreeMap::new();
     for b in all {
         by_suite.entry(b.name.clone()).or_default().push(b);

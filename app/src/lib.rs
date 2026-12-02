@@ -11,10 +11,12 @@ pub mod heartbeat;
 pub mod http;
 pub mod jobs;
 pub mod listeners;
+pub mod mcp;
 pub mod models;
 pub mod notify;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
+pub mod skills;
 pub mod storage;
 pub mod testing;
 
@@ -62,6 +64,9 @@ pub fn configure() -> ApplicationBuilder {
                 .routes(|route| {
                     route.post("/webhooks/stripe", billing::webhook::handle);
                     route.get("/status", http::status::status);
+                    // MCP clients: a person's OAuth token (the guard joins with the OAuth server, #57) or a personal
+                    // or project token.
+                    route.any("/mcp", mcp::handle);
                 })
                 .health("/up");
         })

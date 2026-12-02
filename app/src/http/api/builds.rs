@@ -89,7 +89,12 @@ impl BuildResponse {
     ///
     /// # Errors
     /// On a database error.
-    pub async fn with_blocked(mut self, build: &Build, project: &Project, organization: &Organization) -> laravel::Result<Self> {
+    pub async fn with_blocked(
+        mut self,
+        build: &Build,
+        project: &Project,
+        organization: &Organization,
+    ) -> laravel::Result<Self> {
         use crate::domain::{credits, processing::OUT_OF_CREDITS};
         let stopped = build.error_code.as_deref() == Some(OUT_OF_CREDITS);
         if !stopped && build.state != "receiving" {
@@ -138,7 +143,9 @@ pub async fn create(auth: Result<ApiProject, ApiError>, Body(params): Body<Creat
             // task), so they don't sit "receiving" beside this one.
             crate::domain::processing::expire_abandoned(Some(project.id)).await?;
             let build = domain::create(&project, &params, creator).await.map_err(ApiError::from)?;
-            Ok(BuildResponse::new(&build, &project, &organization).with_blocked(&build, &project, &organization).await?)
+            Ok(BuildResponse::new(&build, &project, &organization)
+                .with_blocked(&build, &project, &organization)
+                .await?)
         }
         .await,
     )
@@ -150,7 +157,9 @@ pub async fn show(auth: Result<ApiProject, ApiError>, Params(pid): Params<Uuid>)
         async {
             let ApiProject { project, organization, .. } = auth?;
             let build = own_build(&project, pid).await?;
-            Ok(BuildResponse::new(&build, &project, &organization).with_blocked(&build, &project, &organization).await?)
+            Ok(BuildResponse::new(&build, &project, &organization)
+                .with_blocked(&build, &project, &organization)
+                .await?)
         }
         .await,
     )
@@ -264,7 +273,9 @@ pub async fn finalize(
             }
             // The job may have run already (a synchronous queue): answer with the build as it is now.
             let build = Build::find(build.id).await?.unwrap_or(build);
-            Ok(BuildResponse::new(&build, &project, &organization).with_blocked(&build, &project, &organization).await?)
+            Ok(BuildResponse::new(&build, &project, &organization)
+                .with_blocked(&build, &project, &organization)
+                .await?)
         }
         .await,
     )

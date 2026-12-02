@@ -435,4 +435,3 @@ pub struct SupportSendArgs {
     pub agent: Option<serde_json::Value>,
     pub idempotency_key: Option<String>,
 }
-

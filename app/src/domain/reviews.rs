@@ -30,7 +30,13 @@ impl Default for Via {
 /// its person ("Claude Code for Ada Lovelace"), or a project token ("a project token (GitHub Actions)"). VisualCI is
 /// mostly used by agents, so an agent's review never reads as the person's own.
 #[must_use]
-pub fn by(source: &str, client: Option<&str>, agent: Option<&str>, token: Option<&str>, person: Option<&str>) -> String {
+pub fn by(
+    source: &str,
+    client: Option<&str>,
+    agent: Option<&str>,
+    token: Option<&str>,
+    person: Option<&str>,
+) -> String {
     let person = person.unwrap_or("someone");
     let agent_name = client.or(agent).map(str::trim).filter(|a| !a.is_empty());
     match source {
@@ -71,7 +77,9 @@ impl Shown {
 /// On a database error.
 pub async fn shown(build_id: i64, limit: i64) -> laravel::Result<Vec<Shown>> {
     let reviews: Vec<Review> =
-        db::query!("SELECT * FROM reviews WHERE build_id = {build_id} ORDER BY id DESC LIMIT {limit}").select_as().await?;
+        db::query!("SELECT * FROM reviews WHERE build_id = {build_id} ORDER BY id DESC LIMIT {limit}")
+            .select_as()
+            .await?;
     let user_ids: Vec<i64> = reviews.iter().filter_map(|r| r.user_id).collect();
     let people: std::collections::HashMap<i64, String> = if user_ids.is_empty() {
         std::collections::HashMap::new()
@@ -134,7 +142,8 @@ pub async fn review(
         let open = super::comments::open_on(build.project_id, &build.branch, &keys).await?;
         if let Some(t) = open.first() {
             let line = super::comments::first_line(t.id).await?;
-            let more = if open.len() > 1 { format!(" (and {} more open threads)", open.len() - 1) } else { String::new() };
+            let more =
+                if open.len() > 1 { format!(" (and {} more open threads)", open.len() - 1) } else { String::new() };
             let on = match t.build_id {
                 Some(id) if id != build.id => {
                     format!(" on build #{}", Build::find(id).await?.map(|b| b.number).unwrap_or_default())
@@ -150,7 +159,9 @@ pub async fn review(
     }
     let ids: Vec<i64> = targets.iter().map(|s| s.id).collect();
     if !ids.is_empty() {
-        db::query!("UPDATE snapshots SET review = {verdict}, updated_at = now() WHERE id IN ({...ids})").update().await?;
+        db::query!("UPDATE snapshots SET review = {verdict}, updated_at = now() WHERE id IN ({...ids})")
+            .update()
+            .await?;
     }
     let note = note.map(str::trim).filter(|n| !n.is_empty()).map(|n| n.chars().take(2000).collect::<String>());
     let review = create!(Review {
@@ -168,7 +179,8 @@ pub async fn review(
     let mut skipped = 0;
     if verdict == "approved" {
         // Each approved snapshot is a baseline for this branch (and environment, for screenshots) from now on.
-        let fresh: Vec<&Snapshot> = targets.iter().filter(|s| s.review.as_deref() != Some("approved")).copied().collect();
+        let fresh: Vec<&Snapshot> =
+            targets.iter().filter(|s| s.review.as_deref() != Some("approved")).copied().collect();
         skipped = super::baselines::record(&build, &fresh, user_id, Some(review.id), "review").await?;
     } else {
         // Rejecting what was approved withdraws the baselines that approval made.
@@ -206,7 +218,8 @@ pub async fn supersede_older(build: &Build) -> laravel::Result<Vec<i64>> {
     if !matches!(build.review_state.as_str(), "approved" | "rejected") || build.parent_commits.is_empty() {
         return Ok(Vec::new());
     }
-    let (id, project_id, name, environment) = (build.id, build.project_id, build.name.as_str(), build.environment.as_str());
+    let (id, project_id, name, environment) =
+        (build.id, build.project_id, build.name.as_str(), build.environment.as_str());
     let parents: Vec<String> = build.parent_commits.to_vec();
     let rows = db::query!(
         "UPDATE builds SET review_state = 'superseded', superseded_by_build_id = {id}, updated_at = now() \
@@ -282,10 +295,15 @@ pub async fn page_action(
     };
     update!(page { state: new_state }).await?;
     let id = snapshot.id;
-    let remaining = SnapshotPage::query().filter(SnapshotPage::snapshot_id.eq(id) & SnapshotPage::state.eq("changed")).count().await?;
+    let remaining = SnapshotPage::query()
+        .filter(SnapshotPage::snapshot_id.eq(id) & SnapshotPage::state.eq("changed"))
+        .count()
+        .await?;
     if remaining == 0 && snapshot.state == "changed" {
-        let ignored =
-            SnapshotPage::query().filter(SnapshotPage::snapshot_id.eq(id) & SnapshotPage::state.eq("ignored")).count().await?;
+        let ignored = SnapshotPage::query()
+            .filter(SnapshotPage::snapshot_id.eq(id) & SnapshotPage::state.eq("ignored"))
+            .count()
+            .await?;
         let state = if ignored > 0 { "ignored" } else { "unchanged" };
         db::query!("UPDATE snapshots SET state = {state}, updated_at = now() WHERE id = {id}").update().await?;
     }

@@ -241,7 +241,11 @@ pub async fn delete(c: Comment, author: &Author, admin: bool) -> laravel::Result
 ///
 /// # Errors
 /// On a database error.
-pub async fn resolve(mut thread: CommentThread, resolved: bool, user_id: Option<i64>) -> laravel::Result<CommentThread> {
+pub async fn resolve(
+    mut thread: CommentThread,
+    resolved: bool,
+    user_id: Option<i64>,
+) -> laravel::Result<CommentThread> {
     let resolved_at = resolved.then(|| laravel::now().timestamp());
     let resolved_by = if resolved { user_id } else { None };
     update!(thread { resolved_at, resolved_by }).await?;
@@ -252,7 +256,11 @@ pub async fn resolve(mut thread: CommentThread, resolved: bool, user_id: Option<
 ///
 /// # Errors
 /// On a database error.
-pub async fn open_on(project_id: i64, branch: &str, snapshots: &[(String, String)]) -> laravel::Result<Vec<CommentThread>> {
+pub async fn open_on(
+    project_id: i64,
+    branch: &str,
+    snapshots: &[(String, String)],
+) -> laravel::Result<Vec<CommentThread>> {
     if snapshots.is_empty() {
         return Ok(vec![]);
     }
@@ -286,7 +294,8 @@ pub async fn list(
     snapshot: Option<(&str, &str)>,
     include_resolved: bool,
 ) -> laravel::Result<Vec<serde_json::Value>> {
-    let mut q = CommentThread::query().filter(CommentThread::project_id.eq(project_id) & CommentThread::branch.eq(branch));
+    let mut q =
+        CommentThread::query().filter(CommentThread::project_id.eq(project_id) & CommentThread::branch.eq(branch));
     if let Some((name, platform)) = snapshot {
         q = q.filter(CommentThread::snapshot_name.eq(name) & CommentThread::platform.eq(platform));
     }
@@ -362,5 +371,8 @@ pub async fn open_by_branch(project_id: i64) -> laravel::Result<Vec<(String, i64
     )
     .select()
     .await?;
-    Ok(rows.iter().filter_map(|r| Some((r.try_get::<String>("branch").ok()?, r.try_get::<i64>("open").ok()?))).collect())
+    Ok(rows
+        .iter()
+        .filter_map(|r| Some((r.try_get::<String>("branch").ok()?, r.try_get::<i64>("open").ok()?)))
+        .collect())
 }
