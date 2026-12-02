@@ -4,4 +4,4 @@ mod tokens;
 mod user;
 
 pub use tokens::{ProjectToken, UserToken, token_hash};
-pub use user::User;
+pub use user::{User, Users};

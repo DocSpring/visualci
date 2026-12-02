@@ -8,6 +8,8 @@
 //!
 //! Nobody found: `401`.
 
+pub mod sign_in;
+
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use laravel::auth::Auth;
@@ -233,4 +235,13 @@ pub async fn whoami(principal: Principal) -> laravel::Result<axum::Json<serde_js
         Principal::Project { project_id, .. } => serde_json::json!({ "kind": "project", "project_id": project_id }),
     };
     Ok(axum::Json(serde_json::json!({ "principal": who, "client": client })))
+}
+
+/// The sign-in routes, on the `web` group (they need the session).
+pub fn routes(route: &mut laravel::prelude::Router) {
+    route.get("/auth/{forge}", sign_in::start);
+    route.post("/auth/{forge}/link", sign_in::link);
+    route.get("/auth/{forge}/callback", sign_in::callback);
+    route.get("/auth/session", sign_in::session);
+    route.post("/auth/logout", sign_in::logout);
 }

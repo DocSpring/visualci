@@ -1,0 +1,144 @@
+//! Signing in with GitHub (Laravel's social login and GitHub's API, both faked): a new person gets an account and
+//! its identity, a returning one is found by their GitHub ID, an existing account by a verified email, and with
+//! sign-ups closed a new person goes on the waitlist instead.
+
+use app::models::User;
+use laravel::auth::social::{self, Provider};
+use laravel::db;
+use laravel::http::client;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+/// GitHub's API as a sign-in reads it: one verified address and one repository the person can push to.
+fn github() -> client::HttpFake {
+    client::fake()
+        .with(
+            "api.github.com/user/emails*",
+            json!([
+                { "email": "Ada@Example.com", "primary": true, "verified": true },
+                { "email": "old@example.com", "primary": false, "verified": false },
+            ]),
+        )
+        .with(
+            "api.github.com/user/installations/*/repositories*",
+            json!({ "repositories": [
+            { "id": 9, "full_name": "acme/web", "permissions": { "admin": false, "push": true, "pull": true } },
+        ] }),
+        )
+        .with("api.github.com/user/installations*", json!({ "installations": [{ "id": 1 }] }))
+}
+
+fn ada() -> social::FakeUser {
+    social::User::fake("gh-1").name("Ada Lovelace").raw(json!({ "login": "ada" })).verified_email("ada@example.com")
+}
+
+async fn identities_of(user_id: i64) -> laravel::Result<i64> {
+    Ok(db::query!("SELECT count(*) FROM identities WHERE user_id = {user_id}").scalar::<i64>().await?.unwrap_or(0))
+}
+
+#[laravel::test]
+async fn a_new_person_gets_an_account_and_returns_where_they_started(app: Application) -> laravel::Result<()> {
+    let _github = github();
+    let _social = social::fake().with(Provider::GITHUB, ada());
+
+    let start = app.get("/auth/github?return_to=/acme/web/builds/3").await;
+    start.assert_redirect();
+    let done = app.get("/auth/github/callback").with_cookies_from(&start).await;
+    done.assert_redirect_to("/acme/web/builds/3");
+
+    let user = User::first_where(User::email.eq("ada@example.com")).await?.expect("an account");
+    assert_eq!(user.name, "Ada Lovelace");
+    assert!(user.email_verified_at.is_some());
+    assert_eq!(identities_of(user.id).await?, 1);
+    app.get("/auth/session")
+        .with_cookies_from(&done)
+        .await
+        .assert_ok()
+        .assert_json_path("signed_in", true)
+        .assert_json_path("name", "Ada Lovelace");
+
+    // Again: the same account, found by the GitHub ID
+    let again = app.get("/auth/github/callback").await;
+    again.assert_redirect_to("/");
+    assert_eq!(User::query().count().await?, 1);
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_existing_account_is_found_by_a_verified_email(app: Application) -> laravel::Result<()> {
+    let _github = github();
+    let _social = social::fake().with(Provider::GITHUB, ada());
+    let existing =
+        create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+
+    app.get("/auth/github/callback").await.assert_redirect_to("/");
+    assert_eq!(User::query().count().await?, 1, "no second account");
+    assert_eq!(identities_of(existing.id).await?, 1, "the GitHub account is linked to it");
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unsafe_return_address_is_ignored(app: Application) -> laravel::Result<()> {
+    let _github = github();
+    let _social = social::fake().with(Provider::GITHUB, ada());
+    let start = app.get("/auth/github?return_to=//evil.example/x").await;
+    app.get("/auth/github/callback").with_cookies_from(&start).await.assert_redirect_to("/");
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unknown_forge_is_not_found(app: Application) -> laravel::Result<()> {
+    app.get("/auth/bitbucket").await.assert_status(404);
+    Ok(())
+}
+
+fn closed() -> Application {
+    app::testing::configure().with_env("VISUALCI_WAITLIST", "true").create()
+}
+
+#[laravel::test(app = closed)]
+async fn with_sign_ups_closed_someone_new_goes_on_the_waitlist(app: Application) -> laravel::Result<()> {
+    let _github = github();
+    let _social = social::fake().with(Provider::GITHUB, ada());
+    let r = app.get("/auth/github/callback").await;
+    r.assert_ok().assert_see("VisualCI opens in about 48 hours. We'll email you at ada@example.com.");
+    assert!(User::first_where(User::email.eq("ada@example.com")).await?.is_none(), "no account");
+    let rows = db::query!("SELECT login, email, source FROM waitlist").select().await?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].try_get::<String>("login")?, "ada");
+    assert_eq!(rows[0].try_get::<String>("source")?, "web");
+    app.get("/auth/session").with_cookies_from(&r).await.assert_json_path("signed_in", false);
+
+    Ok(())
+}
+
+#[laravel::test(app = closed)]
+async fn with_sign_ups_closed_someone_with_an_account_still_signs_in(app: Application) -> laravel::Result<()> {
+    let _github = github();
+    let _social = social::fake().with(Provider::GITHUB, ada());
+    let existing =
+        create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+
+    app.get("/auth/github/callback").await.assert_redirect_to("/");
+    assert_eq!(identities_of(existing.id).await?, 1);
+    assert_eq!(db::query!("SELECT count(*) FROM waitlist").scalar::<i64>().await?, Some(0));
+    Ok(())
+}
+
+#[laravel::test]
+async fn signing_out_from_another_site_is_refused(app: Application) -> laravel::Result<()> {
+    let _github = github();
+    let _social = social::fake().with(Provider::GITHUB, ada());
+    let signed_in = app.get("/auth/github/callback").await;
+    // A form on another site posting to /auth/logout: no same-origin Sec-Fetch-Site and no CSRF token
+    app.post("/auth/logout")
+        .with_cookies_from(&signed_in)
+        .header("sec-fetch-site", "cross-site")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .await
+        .assert_status(419);
+    app.get("/auth/session").with_cookies_from(&signed_in).await.assert_json_path("signed_in", true);
+    // From the app itself it works
+    app.post("/auth/logout").with_cookies_from(&signed_in).header("sec-fetch-site", "same-origin").await.assert_ok();
+    Ok(())
+}
