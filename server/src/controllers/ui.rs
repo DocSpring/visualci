@@ -8,7 +8,8 @@ use crate::{
     access,
     blobstore::BlobStore,
     models::{
-        _entities::{credit_transactions, organizations as org_entity, snapshot_pages},
+        snapshot_pages,
+        _entities::{credit_transactions, organizations as org_entity},
         builds, feedback, heard_about, identities, invitations,
         memberships::{self, Role},
         organizations, project_tokens, projects, setup, snapshots, user_tokens,
@@ -799,22 +800,19 @@ async fn show_build(
     let flaky = snapshots::Model::flaky_in(&ctx.db, &build).await?;
     let mut matching = crate::models::matching::of_build(&ctx.db, build.id).await?;
     let inherited = crate::models::inherited::of_build(&ctx.db, &build, &project).await?;
+    let mut pages_of = snapshot_pages::of_many(&ctx.db, Some(&store), &list.iter().collect::<Vec<_>>(), false).await?;
+    // Each snapshot's thumbnail: the first changed page's image, else the first page's.
+    let thumb_of = |pages: &[snapshot_pages::Page]| {
+        let changed = pages.iter().find(|p| p.state == "changed");
+        changed.or(pages.first()).and_then(|p| p.head_image.clone().or(p.base_image.clone()))
+    };
+    let thumbs: Vec<String> = pages_of.values().filter_map(|p| thumb_of(p)).collect();
+    // Retention deletes old images: those get no thumbnail.
+    let stored = crate::models::blobs::Model::existing(&ctx.db, &thumbs).await?;
     for s in list {
-        let pages = snapshot_pages::Entity::find()
-            .filter(snapshot_pages::Column::SnapshotId.eq(s.id))
-            .order_by_asc(snapshot_pages::Column::Position)
-            .all(&ctx.db)
-            .await?;
-        let changed: Vec<&snapshot_pages::Model> = pages.iter().filter(|p| p.state == "changed").collect();
-        let thumb_sha =
-            changed.first().copied().or(pages.first()).and_then(|p| p.head_image.clone().or(p.base_image.clone()));
-        // None once retention deleted the image.
-        let thumb = match thumb_sha {
-            Some(sha) if crate::models::blobs::Model::find(&ctx.db, &sha).await?.is_some() => {
-                Some(store.download_url(&sha))
-            }
-            _ => None,
-        };
+        let pages = pages_of.remove(&s.id).unwrap_or_default();
+        let changed: Vec<&snapshot_pages::Page> = pages.iter().filter(|p| p.state == "changed").collect();
+        let thumb = thumb_of(&pages).filter(|sha| stored.contains(sha)).map(|sha| store.download_url(&sha));
         // Text snapshots: lines added and removed, for the build's list.
         let text_stats = (s.kind == "text").then(|| {
             changed.first().map_or((0, 0), |p| {
@@ -919,10 +917,7 @@ async fn show_snapshot(
     let Viewer { project, role, .. } = viewer_project(&ctx, user.as_ref(), &org, &project).await?;
     let store = BlobStore::from_context(&ctx)?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
-    let snapshot = snapshots::Model::find_by_pid(&ctx.db, pid).await.map_err(|_| Error::NotFound)?;
-    if snapshot.build_id != build.id {
-        return not_found();
-    }
+    let snapshot = snapshots::Model::find_in_build(&ctx.db, build.id, pid).await.map_err(|_| Error::NotFound)?;
     let context = match q.context.as_deref() {
         Some("all") => usize::MAX / 2,
         Some(n) => n.parse().unwrap_or(snapshots::DEFAULT_CONTEXT).min(1000),
@@ -1015,10 +1010,7 @@ async fn page_action(
     let (_, project, role) = member_project(&ctx, user.id, &org, &project).await?;
     need(role, Role::Member, "review builds")?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
-    let snapshot = snapshots::Model::find_by_pid(&ctx.db, pid).await.map_err(|_| Error::NotFound)?;
-    if snapshot.build_id != build.id {
-        return not_found();
-    }
+    let snapshot = snapshots::Model::find_in_build(&ctx.db, build.id, pid).await.map_err(|_| Error::NotFound)?;
     let build = snapshot.page_action(&ctx.db, build, &project, position, &action, Some(user.id)).await?;
     crate::workers::build_changed(&ctx, build.id).await?;
     format::json(BuildSummary::from(&build))
@@ -1260,10 +1252,7 @@ async fn post_comment(
     // Read-only members can't: a thread blocks approving its snapshot, and a reply reopens a resolved one.
     need(role, Role::Member, "comment")?;
     let build = builds::Model::find_by_number(&ctx.db, project.id, number).await.map_err(|_| Error::NotFound)?;
-    let snapshot = snapshots::Model::find_by_pid(&ctx.db, pid).await.map_err(|_| Error::NotFound)?;
-    if snapshot.build_id != build.id {
-        return not_found();
-    }
+    let snapshot = snapshots::Model::find_in_build(&ctx.db, build.id, pid).await.map_err(|_| Error::NotFound)?;
     let author = comments::Author { user_id: Some(user.id), agent: None };
     match p.thread {
         Some(thread) => {

@@ -23,6 +23,7 @@ pub mod renders;
 pub mod reviews;
 pub mod snapshot_pages;
 pub mod snapshots;
+pub mod texts;
 pub mod user_tokens;
 pub mod users;
 pub mod variants;

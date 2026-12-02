@@ -16,6 +16,7 @@ pub use super::renders::Entity as Renders;
 pub use super::reviews::Entity as Reviews;
 pub use super::snapshot_pages::Entity as SnapshotPages;
 pub use super::snapshots::Entity as Snapshots;
+pub use super::texts::Entity as Texts;
 pub use super::user_tokens::Entity as UserTokens;
 pub use super::users::Entity as Users;
 pub use super::variants::Entity as Variants;

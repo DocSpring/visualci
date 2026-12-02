@@ -50,11 +50,7 @@ fn display_name(s: &snapshots::Model) -> String {
 
 /// What changed in one snapshot: its pages and regions, its JSON fields, or its lines.
 async fn describe(db: &DatabaseConnection, s: &snapshots::Model) -> Result<String> {
-    let pages = snapshot_pages::Entity::find()
-        .filter(snapshot_pages::Column::SnapshotId.eq(s.id))
-        .order_by_asc(snapshot_pages::Column::Position)
-        .all(db)
-        .await?;
+    let pages = snapshot_pages::of_many(db, None, &[s], false).await?.remove(&s.id).unwrap_or_default();
     if s.kind == "text" {
         let page = pages.first();
         let base = page.and_then(|p| p.base_text.as_deref()).unwrap_or("");

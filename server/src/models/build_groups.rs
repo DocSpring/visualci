@@ -7,6 +7,11 @@
 //! groups (or all of them, when the whole manifest matched) are carried forward from their baselines, as a subset
 //! build's are, so every later reader (baselines, review, the gallery) sees a full build.
 //!
+//! A group whose snapshots are all the same as their baselines, held together in one earlier build, isn't stored
+//! again: the build records that group as sourced from that build (`build_groups.source_build_id`), and
+//! `effective_snapshots` reads its rows from there. Carried groups are sourced before any row is written, and after
+//! comparison every unchanged group of a CI build is (its own rows are deleted), whichever client sent it.
+//!
 //! Billing: a matched group is one credit (`CREDITS_PER_GROUP_CHECK`) instead of one per snapshot, and a whole-manifest
 //! match is one credit for the build; changed groups' snapshots are charged as usual.
 
@@ -153,7 +158,7 @@ pub async fn check(
         let inserted = txn
             .execute_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "INSERT INTO build_groups (build_id, key, hash, snapshot_count, unchanged, shard) \
+                "INSERT INTO build_groups (build_id, key, hash, snapshot_count, matched, shard) \
                  VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (build_id, key) DO NOTHING",
                 [
                     build.id.into(),
@@ -218,7 +223,7 @@ pub async fn carry(db: &impl ConnectionTrait, build: &builds::Model) -> ModelRes
     let rows = db
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT key FROM build_groups WHERE build_id = $1 AND unchanged",
+            "SELECT key FROM build_groups WHERE build_id = $1 AND matched",
             [build.id.into()],
         ))
         .await?;
@@ -240,7 +245,7 @@ pub async fn checks(db: &impl ConnectionTrait, build: &builds::Model) -> ModelRe
     let row = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT COUNT(*)::BIGINT AS n FROM build_groups WHERE build_id = $1 AND unchanged",
+            "SELECT COUNT(*)::BIGINT AS n FROM build_groups WHERE build_id = $1 AND matched",
             [build.id.into()],
         ))
         .await?;
@@ -256,7 +261,7 @@ pub async fn summary(db: &impl ConnectionTrait, build: &builds::Model) -> ModelR
     let rows = db
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT key, snapshot_count, unchanged FROM build_groups WHERE build_id = $1 ORDER BY key",
+            "SELECT key, snapshot_count, matched FROM build_groups WHERE build_id = $1 AND matched IS NOT NULL ORDER BY key",
             [build.id.into()],
         ))
         .await?;
@@ -267,7 +272,7 @@ pub async fn summary(db: &impl ConnectionTrait, build: &builds::Model) -> ModelR
     for r in &rows {
         let key: String = r.try_get("", "key")?;
         let count: i32 = r.try_get("", "snapshot_count")?;
-        if r.try_get::<bool>("", "unchanged")? {
+        if r.try_get::<bool>("", "matched")? {
             snapshots_unchanged += i64::from(count);
             unchanged.push(key);
         } else {
@@ -286,4 +291,162 @@ pub async fn summary(db: &impl ConnectionTrait, build: &builds::Model) -> ModelR
         "changed_groups": changed,
         "unchanged_group_keys": unchanged,
     })))
+}
+
+/// Whether a snapshot holds the same content, with the same settings, as another: the one can stand for the other.
+#[must_use]
+pub fn same_content(a: &snapshots::Model, b: &snapshots::Model) -> bool {
+    a.name == b.name
+        && a.platform == b.platform
+        && a.kind == b.kind
+        && a.format == b.format
+        && a.source_fingerprint == b.source_fingerprint
+        && a.render_id == b.render_id
+        && a.engine == b.engine
+        && a.threshold == b.threshold
+        && a.ignore_anti_aliasing == b.ignore_anti_aliasing
+        && a.ignore_rules == b.ignore_rules
+        && a.environment == b.environment
+        && a.meta == b.meta
+}
+
+/// A group a build could read from an earlier build instead of storing it.
+pub struct Candidate {
+    /// Its snapshots' baselines: the rows that would stand for them.
+    pub base_ids: Vec<i64>,
+    /// Its manifest hash (`manifest::groups`), for the record.
+    pub hash: String,
+}
+
+/// Of these groups, the ones one earlier build holds exactly (the same group key, every baseline its own row, and no
+/// other row of the group there), with that build.
+///
+/// # Errors
+/// On a database error.
+pub async fn holders(
+    db: &impl ConnectionTrait,
+    candidates: &BTreeMap<String, Candidate>,
+) -> ModelResult<BTreeMap<String, i64>> {
+    let (mut keys, mut ids) = (Vec::new(), Vec::new());
+    for (key, c) in candidates {
+        for id in &c.base_ids {
+            keys.push(key.clone());
+            ids.push(*id);
+        }
+    }
+    if keys.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rows = db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "WITH wanted AS (SELECT * FROM UNNEST($1::text[], $2::bigint[]) AS w(key, base_id)), \
+             found AS ( \
+               SELECT w.key, MIN(b.build_id) AS holder, COUNT(*) AS n FROM wanted w \
+               LEFT JOIN snapshots b ON b.id = w.base_id \
+               GROUP BY w.key \
+               HAVING bool_and(b.id IS NOT NULL AND b.group_key = w.key AND b.platform <> 'visualci') \
+                 AND COUNT(DISTINCT b.build_id) = 1) \
+             SELECT f.key, f.holder FROM found f \
+             WHERE (SELECT COUNT(*) FROM snapshots h WHERE h.build_id = f.holder AND h.group_key = f.key \
+                      AND h.platform <> 'visualci') = f.n \
+               AND NOT EXISTS (SELECT 1 FROM snapshots h WHERE h.build_id = f.holder AND h.group_key = f.key \
+                      AND h.state IN ('pending', 'failed', 'removed'))",
+            [keys.into(), ids.into()],
+        ))
+        .await?;
+    let mut out = BTreeMap::new();
+    for r in rows {
+        out.insert(r.try_get::<String>("", "key")?, r.try_get::<i64>("", "holder")?);
+    }
+    Ok(out)
+}
+
+/// Record groups as read from their holders. A group the client checked keeps its check.
+///
+/// # Errors
+/// On a database error.
+pub async fn record_sources(
+    db: &impl ConnectionTrait,
+    build_id: i64,
+    candidates: &BTreeMap<String, Candidate>,
+    sources: &BTreeMap<String, i64>,
+) -> ModelResult<()> {
+    for (key, holder) in sources {
+        let Some(c) = candidates.get(key) else { continue };
+        db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO build_groups (build_id, key, hash, snapshot_count, source_build_id) VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (build_id, key) DO UPDATE SET source_build_id = EXCLUDED.source_build_id",
+            [
+                build_id.into(),
+                key.clone().into(),
+                c.hash.clone().into(),
+                i32::try_from(c.base_ids.len()).unwrap_or(i32::MAX).into(),
+                (*holder).into(),
+            ],
+        ))
+        .await?;
+    }
+    Ok(())
+}
+
+/// After comparison: read every group of a CI build whose snapshots are all unchanged, and the same as their
+/// baselines, from the build that holds those baselines, and delete the build's own rows of it. Returns how many
+/// rows that saved.
+///
+/// # Errors
+/// On a database error.
+pub async fn source_unchanged(db: &DatabaseConnection, build: &builds::Model) -> ModelResult<u64> {
+    if build.mode != "ci" {
+        return Ok(0);
+    }
+    let own = snapshots::Entity::find().filter(snapshots::snapshots::Column::BuildId.eq(build.id)).all(db).await?;
+    let base_ids: Vec<i64> = own.iter().filter_map(|s| s.base_snapshot_id).collect();
+    let mut bases: HashMap<i64, snapshots::Model> = HashMap::new();
+    for chunk in base_ids.chunks(1000) {
+        for b in
+            snapshots::Entity::find().filter(snapshots::snapshots::Column::Id.is_in(chunk.to_vec())).all(db).await?
+        {
+            bases.insert(b.id, b);
+        }
+    }
+    let mut by_key: BTreeMap<String, Vec<&snapshots::Model>> = BTreeMap::new();
+    for s in &own {
+        by_key.entry(s.group_key.clone()).or_default().push(s);
+    }
+    let grouping = grouping(build.group_depth);
+    let mut candidates = BTreeMap::new();
+    for (key, list) in by_key {
+        let fits = |s: &&snapshots::Model| {
+            !s.is_config_item()
+                && s.state == "unchanged"
+                && s.matched_environment.is_none()
+                && s.base_snapshot_id.and_then(|id| bases.get(&id)).is_some_and(|b| same_content(s, b))
+        };
+        if !list.iter().all(fits) {
+            continue;
+        }
+        let entries: Vec<Entry> = list.iter().map(|s| entry_of(s)).collect();
+        let Some(g) = manifest::groups(&entries, grouping).into_iter().next() else { continue };
+        let base_ids = list.iter().filter_map(|s| s.base_snapshot_id).collect();
+        candidates.insert(key, Candidate { base_ids, hash: g.hash });
+    }
+    let sources = holders(db, &candidates).await?;
+    if sources.is_empty() {
+        return Ok(0);
+    }
+    let txn = db.begin().await?;
+    record_sources(&txn, build.id, &candidates, &sources).await?;
+    let keys: Vec<String> = sources.keys().cloned().collect();
+    let deleted = txn
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "DELETE FROM snapshots WHERE build_id = $1 AND group_key = ANY($2) AND platform <> 'visualci'",
+            [build.id.into(), keys.into()],
+        ))
+        .await?
+        .rows_affected();
+    txn.commit().await?;
+    Ok(deleted)
 }

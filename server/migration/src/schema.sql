@@ -72,6 +72,9 @@ CREATE TABLE build_groups (
     key text NOT NULL,
     hash text NOT NULL,
     snapshot_count integer NOT NULL,
+    -- The client's group check (sc-8868): whether its hash matched the baseline's. NULL for a group the server
+    -- recorded itself, because the build holds none of its rows (source_build_id).
+    matched boolean,
     source_build_id bigint,
     shard integer,
     created_at timestamp with time zone DEFAULT now() NOT NULL
@@ -710,6 +713,8 @@ CREATE TABLE snapshots (
     matched_environment text,
     baseline_id bigint,
     matches_build_id bigint,
+    -- Always false here: true only on effective_snapshots' rows read from the build a group is sourced from.
+    sourced boolean DEFAULT false NOT NULL,
     CONSTRAINT snapshots_engine_check CHECK ((engine = ANY (ARRAY['pdfbox'::text, 'mutool'::text]))),
     CONSTRAINT snapshots_kind_check CHECK ((kind = ANY (ARRAY['document'::text, 'image'::text, 'text'::text]))),
     CONSTRAINT snapshots_review_check CHECK ((review = ANY (ARRAY['approved'::text, 'rejected'::text]))),
@@ -1311,6 +1316,34 @@ ALTER TABLE ONLY build_groups
 CREATE INDEX build_groups_source_idx ON build_groups USING btree (source_build_id) WHERE source_build_id IS NOT NULL;
 CREATE INDEX snapshots_build_group_idx ON snapshots USING btree (build_id, group_key);
 
+-- Hot paths and foreign keys (every delete of a parent row checks these columns).
+CREATE INDEX snapshots_render_idx ON snapshots USING btree (render_id) WHERE render_id IS NOT NULL;
+CREATE INDEX snapshots_source_blob_idx ON snapshots USING btree (source_blob) WHERE source_blob IS NOT NULL;
+CREATE INDEX snapshots_base_snapshot_idx ON snapshots USING btree (base_snapshot_id) WHERE base_snapshot_id IS NOT NULL;
+CREATE INDEX snapshots_baseline_idx ON snapshots USING btree (baseline_id) WHERE baseline_id IS NOT NULL;
+CREATE INDEX snapshots_matches_build_idx ON snapshots USING btree (matches_build_id) WHERE matches_build_id IS NOT NULL;
+CREATE INDEX snapshot_pages_diff_idx ON snapshot_pages USING btree (diff_id) WHERE diff_id IS NOT NULL;
+CREATE INDEX renders_source_blob_idx ON renders USING btree (source_blob) WHERE source_blob IS NOT NULL;
+CREATE INDEX renders_rendering_by_project ON renders USING btree (project_id) WHERE state = 'rendering';
+CREATE INDEX diffs_overlay_blob_idx ON diffs USING btree (overlay_blob) WHERE overlay_blob IS NOT NULL;
+CREATE INDEX baselines_snapshot_idx ON baselines USING btree (snapshot_id) WHERE snapshot_id IS NOT NULL;
+CREATE INDEX baselines_build_idx ON baselines USING btree (build_id);
+CREATE INDEX baselines_by_name ON baselines USING btree (project_id, build_name, name, platform, environment, branch, id DESC);
+CREATE INDEX baselines_branch_since ON baselines USING btree (project_id, build_name, branch, build_id);
+CREATE INDEX reviews_build_idx ON reviews USING btree (build_id, id DESC);
+CREATE INDEX comment_threads_build_idx ON comment_threads USING btree (build_id) WHERE build_id IS NOT NULL;
+CREATE INDEX builds_base_build_idx ON builds USING btree (base_build_id) WHERE base_build_id IS NOT NULL;
+CREATE INDEX builds_superseded_by_idx ON builds USING btree (superseded_by_build_id) WHERE superseded_by_build_id IS NOT NULL;
+CREATE INDEX builds_manifest_same_as_idx ON builds USING btree (manifest_same_as_build_id) WHERE manifest_same_as_build_id IS NOT NULL;
+CREATE INDEX builds_pending_review ON builds USING btree (project_id, id DESC) WHERE review_state = 'pending';
+CREATE INDEX builds_active ON builds USING btree (state) WHERE state IN ('receiving', 'processing');
+CREATE INDEX builds_pull_request ON builds USING btree (project_id, pr_number, id DESC) WHERE pr_number IS NOT NULL;
+-- Retention and GC scan by age.
+CREATE INDEX builds_created_brin ON builds USING brin (created_at);
+CREATE INDEX blobs_created_brin ON blobs USING brin (created_at);
+CREATE INDEX renders_created_brin ON renders USING brin (created_at);
+CREATE INDEX texts_created_brin ON texts USING brin (created_at);
+
 -- Every snapshot of a build: its own rows, and the rows of the groups it takes from another build, under its own
 -- build id. Everything that reads a finished build's snapshots reads this.
 CREATE VIEW effective_snapshots AS
@@ -1341,9 +1374,11 @@ CREATE VIEW effective_snapshots AS
     s.environment,
     s.matched_environment,
     s.baseline_id,
-    s.matches_build_id
+    s.matches_build_id,
+    s.sourced
   FROM snapshots s
   UNION ALL
+  -- A sourced group's rows hold the same content as this build's would have: unchanged, compared with themselves.
   SELECT
     s.id,
     s.group_key,
@@ -1359,19 +1394,21 @@ CREATE VIEW effective_snapshots AS
     s.threshold,
     s.ignore_anti_aliasing,
     s.meta,
-    s.state,
-    s.base_snapshot_id,
-    s.review,
-    s.error,
+    'unchanged'::text AS state,
+    s.id AS base_snapshot_id,
+    NULL::text AS review,
+    NULL::text AS error,
     s.created_at,
     s.updated_at,
-    s.carried_forward,
+    true AS carried_forward,
     s.format,
     s.ignore_rules,
     s.environment,
-    s.matched_environment,
-    s.baseline_id,
-    s.matches_build_id
+    NULL::text AS matched_environment,
+    NULL::bigint AS baseline_id,
+    NULL::bigint AS matches_build_id,
+    true AS sourced
   FROM build_groups g
   JOIN snapshots s ON s.build_id = g.source_build_id AND s.group_key = g.key
-  WHERE g.source_build_id IS NOT NULL;
+  -- A build's visualci.yml item is its own: never read from another build.
+  WHERE g.source_build_id IS NOT NULL AND s.platform <> 'visualci';

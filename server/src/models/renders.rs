@@ -26,9 +26,27 @@ pub struct RenderPage {
     pub fingerprint: String,
     pub width: u32,
     pub height: u32,
-    /// The page's extracted text.
+    /// SHA-256 of the page's extracted text (`texts`): what `renders.pages` stores.
     #[serde(default)]
+    pub text_sha: String,
+    /// The page's extracted text: sent by the renderer, and filled from `texts` by [`with_text`]. Never stored here.
+    #[serde(default, skip_serializing)]
     pub text: String,
+}
+
+/// Fill in pages' text from `texts`.
+///
+/// # Errors
+/// On a database error.
+pub async fn with_text(db: &impl ConnectionTrait, mut pages: Vec<RenderPage>) -> ModelResult<Vec<RenderPage>> {
+    let shas: Vec<String> = pages.iter().map(|p| p.text_sha.clone()).collect();
+    let texts = super::texts::load(db, &shas).await?;
+    for p in &mut pages {
+        if let Some(t) = texts.get(&p.text_sha) {
+            p.text.clone_from(t);
+        }
+    }
+    Ok(pages)
 }
 
 impl Model {
@@ -165,6 +183,10 @@ impl ActiveModel {
     /// # Errors
     /// On a database error.
     pub async fn complete(mut self, db: &DatabaseConnection, pages: &[RenderPage]) -> ModelResult<Model> {
+        let bodies: Vec<&str> = pages.iter().map(|p| p.text.as_str()).collect();
+        let shas = super::texts::store(db, &bodies).await?;
+        let pages: Vec<RenderPage> =
+            pages.iter().zip(shas).map(|(p, text_sha)| RenderPage { text_sha, text: String::new(), ..p.clone() }).collect();
         self.state = Set("done".to_string());
         self.pages = Set(serde_json::to_value(pages).unwrap_or_default());
         self.error = Set(None);

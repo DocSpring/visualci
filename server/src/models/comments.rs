@@ -61,12 +61,11 @@ async fn image_size(
     page: i32,
     side: &str,
 ) -> ModelResult<Option<(f64, f64)>> {
-    use super::_entities::{blobs, snapshot_pages};
-    let row = snapshot_pages::Entity::find()
-        .filter(snapshot_pages::Column::SnapshotId.eq(snapshot.id))
-        .filter(snapshot_pages::Column::Position.eq(page))
-        .one(db)
-        .await?;
+    use super::_entities::blobs;
+    let pages = super::snapshot_pages::of_many(db, None, &[snapshot], false)
+        .await
+        .map_err(|e| ModelError::Message(e.to_string()))?;
+    let row = pages.get(&snapshot.id).and_then(|p| p.iter().find(|r| r.position == page)).cloned();
     let sha = row.and_then(|r| if side == "base" { r.base_image } else { r.head_image });
     let Some(sha) = sha else { return Ok(None) };
     let blob = blobs::Entity::find_by_id(sha).one(db).await?;
@@ -375,14 +374,19 @@ pub async fn list(
         .map(|b| (b.id, b.number))
         .collect();
     // Each thread's snapshot in the build it was drawn on, so the web app can link there.
-    use super::_entities::snapshots as snaps;
-    let drawn_on: std::collections::HashMap<(i64, String, String), Uuid> = snaps::Entity::find()
-        .filter(snaps::Column::BuildId.is_in(build_ids))
-        .filter(snaps::Column::Name.is_in(threads.iter().map(|t| t.snapshot_name.clone()).collect::<Vec<_>>()))
-        .all(db)
+    let names: Vec<String> = threads.iter().map(|t| t.snapshot_name.clone()).collect();
+    let drawn_on: std::collections::HashMap<(i64, String, String), Uuid> = db
+        .query_all_raw(sea_orm::Statement::from_sql_and_values(
+            sea_orm::DbBackend::Postgres,
+            "SELECT build_id, name, platform, pid FROM effective_snapshots WHERE build_id = ANY($1) AND name = ANY($2)",
+            [build_ids.into(), names.into()],
+        ))
         .await?
         .into_iter()
-        .map(|s| ((s.build_id, s.name, s.platform), s.pid))
+        .filter_map(|r| {
+            let key = (r.try_get("", "build_id").ok()?, r.try_get("", "name").ok()?, r.try_get("", "platform").ok()?);
+            Some((key, r.try_get::<Uuid>("", "pid").ok()?))
+        })
         .collect();
     Ok(threads
         .iter()

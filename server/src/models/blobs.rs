@@ -13,6 +13,28 @@ impl Model {
         Ok(Entity::find_by_id(sha256.to_string()).one(db).await?)
     }
 
+    /// Which of these blobs exist (retention deletes old ones).
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn existing(
+        db: &impl ConnectionTrait,
+        shas: &[String],
+    ) -> ModelResult<std::collections::HashSet<String>> {
+        let mut out = std::collections::HashSet::new();
+        for chunk in shas.chunks(1000) {
+            let found: Vec<String> = Entity::find()
+                .select_only()
+                .column(blobs::Column::Sha256)
+                .filter(blobs::Column::Sha256.is_in(chunk.to_vec()))
+                .into_tuple()
+                .all(db)
+                .await?;
+            out.extend(found);
+        }
+        Ok(out)
+    }
+
     /// Record a blob a client or renderer is about to upload (or already has). Returns it.
     ///
     /// # Errors

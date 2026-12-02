@@ -40,7 +40,7 @@ use crate::{
     blobstore::BlobStore,
     controllers::api::BuildResponse,
     models::{
-        _entities::{credit_transactions, organizations as org_entity, snapshot_pages, users},
+        _entities::{credit_transactions, organizations as org_entity, users},
         blobs, builds, feedback, identities, invitations,
         memberships::Role,
         organizations, project_tokens, projects, snapshots, user_tokens,
@@ -804,20 +804,12 @@ impl VisualCi {
     ) -> Result<snapshots::Model, String> {
         // An id from `get_build` names one snapshot of the build.
         if let Ok(pid) = uuid::Uuid::parse_str(name) {
-            return snapshots::Entity::find()
-                .filter(snapshots::snapshots::Column::BuildId.eq(build.id))
-                .filter(snapshots::snapshots::Column::Pid.eq(pid))
-                .one(&self.ctx.db)
+            return snapshots::Model::find_in_build(&self.ctx.db, build.id, pid)
                 .await
-                .map_err(|e| e.to_string())?
-                .ok_or_else(|| format!("no snapshot {name} in build {}", build.number));
+                .map_err(|_| format!("no snapshot {name} in build {}", build.number));
         }
-        let all = snapshots::Entity::find()
-            .filter(snapshots::snapshots::Column::BuildId.eq(build.id))
-            .filter(snapshots::snapshots::Column::Name.eq(name))
-            .all(&self.ctx.db)
-            .await
-            .map_err(|e| e.to_string())?;
+        let all =
+            snapshots::Model::named_in_build(&self.ctx.db, build.id, name).await.map_err(|e| e.to_string())?;
         if let Some(s) = all.iter().find(|s| s.platform == platform) {
             return Ok(s.clone());
         }
@@ -1651,13 +1643,10 @@ impl VisualCi {
         let build_url = format!("{}/{org}/{}/builds/{}", self.settings()?.app_url(), project.slug, build.number);
         let mut images = Vec::with_capacity(page.len());
         let mut list = Vec::with_capacity(page.len());
+        let mut pages_of =
+            crate::models::snapshot_pages::of_many(&self.ctx.db, Some(&store), &page, false).await.map_err(internal)?;
         for (i, s) in page.iter().enumerate() {
-            let first = snapshot_pages::Entity::find()
-                .filter(snapshot_pages::Column::SnapshotId.eq(s.id))
-                .order_by_asc(snapshot_pages::Column::Position)
-                .one(&self.ctx.db)
-                .await
-                .map_err(internal)?;
+            let first = pages_of.remove(&s.id).and_then(|p| p.into_iter().next());
             let sha = first.and_then(|p| p.head_image.or(p.base_image));
             let bytes = match sha {
                 Some(sha) => store.get(&sha).await.ok(),
@@ -1949,11 +1938,7 @@ impl VisualCi {
             .take(usize::try_from(limit).unwrap_or(20))
             .collect();
         let ids: Vec<i64> = recent.iter().map(|b| b.id).collect();
-        let found = snapshots::Entity::find()
-            .filter(snapshots::snapshots::Column::BuildId.is_in(ids))
-            .filter(snapshots::snapshots::Column::Name.eq(&args.name))
-            .filter(snapshots::snapshots::Column::Platform.eq(&args.platform))
-            .all(&self.ctx.db)
+        let found = snapshots::Model::in_builds(&self.ctx.db, &ids, Some((&args.name, &args.platform)))
             .await
             .map_err(internal)?;
         let history: Vec<serde_json::Value> = recent

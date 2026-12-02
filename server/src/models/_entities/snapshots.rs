@@ -12,6 +12,9 @@ pub struct Model {
     pub pid: Uuid,
     #[sea_orm(unique_key = "snapshots_build_id_name_platform_key")]
     pub build_id: i64,
+    /// The build group this snapshot belongs to ("" when the build isn't grouped).
+    #[sea_orm(column_type = "Text")]
+    pub group_key: String,
     #[sea_orm(column_type = "Text", unique_key = "snapshots_build_id_name_platform_key")]
     pub name: String,
     #[sea_orm(column_type = "Text", unique_key = "snapshots_build_id_name_platform_key")]
@@ -49,6 +52,8 @@ pub struct Model {
     #[sea_orm(column_type = "Text", nullable)]
     pub error: Option<String>,
     pub carried_forward: bool,
+    /// Always false in the table: true on an `effective_snapshots` row read from the build its group is sourced from.
+    pub sourced: bool,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

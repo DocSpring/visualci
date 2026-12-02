@@ -15,6 +15,7 @@ use super::{
     build_settings::BuildSettings,
     builds, diffs, projects,
     renders::{self, RenderPage},
+    snapshot_pages::{self as pages, NewPage, Page},
 };
 use crate::blobstore::BlobStore;
 
@@ -135,17 +136,68 @@ impl Model {
     /// On a database error.
     pub async fn for_build(db: &impl ConnectionTrait, build_id: i64) -> ModelResult<Vec<Self>> {
         Ok(Entity::find()
-            .filter(snapshots::Column::BuildId.eq(build_id))
-            .order_by_asc(snapshots::Column::Name)
-            .order_by_asc(snapshots::Column::Platform)
+            .from_raw_sql(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT * FROM effective_snapshots WHERE build_id = $1 ORDER BY name, platform",
+                [build_id.into()],
+            ))
             .all(db)
             .await?)
     }
 
+    /// A build's snapshot by pid: one of its own, or one it reads from another build (`effective_snapshots`).
+    ///
     /// # Errors
-    /// `EntityNotFound` when there's no such snapshot.
-    pub async fn find_by_pid(db: &impl ConnectionTrait, pid: Uuid) -> ModelResult<Self> {
-        Entity::find().filter(snapshots::Column::Pid.eq(pid)).one(db).await?.ok_or(ModelError::EntityNotFound)
+    /// `EntityNotFound` when the build has no such snapshot.
+    pub async fn find_in_build(db: &impl ConnectionTrait, build_id: i64, pid: Uuid) -> ModelResult<Self> {
+        Entity::find()
+            .from_raw_sql(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT * FROM effective_snapshots WHERE build_id = $1 AND pid = $2",
+                [build_id.into(), pid.into()],
+            ))
+            .one(db)
+            .await?
+            .ok_or(ModelError::EntityNotFound)
+    }
+
+    /// The snapshots of several builds (`effective_snapshots`), all of them or only one name and platform's.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn in_builds(
+        db: &impl ConnectionTrait,
+        build_ids: &[i64],
+        only: Option<(&str, &str)>,
+    ) -> ModelResult<Vec<Self>> {
+        Ok(Entity::find()
+            .from_raw_sql(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT * FROM effective_snapshots WHERE build_id = ANY($1) \
+                   AND ($2::TEXT IS NULL OR (name = $2 AND platform = $3)) ORDER BY build_id, name, platform",
+                [
+                    build_ids.to_vec().into(),
+                    only.map(|(n, _)| n.to_string()).into(),
+                    only.map(|(_, p)| p.to_string()).into(),
+                ],
+            ))
+            .all(db)
+            .await?)
+    }
+
+    /// A build's snapshots with this name, on every platform ([`Self::find_in_build`]).
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn named_in_build(db: &impl ConnectionTrait, build_id: i64, name: &str) -> ModelResult<Vec<Self>> {
+        Ok(Entity::find()
+            .from_raw_sql(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "SELECT * FROM effective_snapshots WHERE build_id = $1 AND name = $2 ORDER BY platform",
+                [build_id.into(), name.into()],
+            ))
+            .all(db)
+            .await?)
     }
 
     /// Record a snapshot in a build (replacing one with the same name and platform) and say whether its file must be
@@ -249,7 +301,7 @@ impl Model {
         match self.kind.as_str() {
             "document" => {
                 let render_id = self.render_id.ok_or_else(|| Error::string("document without a render"))?;
-                Ok(renders::Model::find_by_id(db, render_id).await?.pages())
+                Ok(renders::with_text(db, renders::Model::find_by_id(db, render_id).await?.pages()).await?)
             }
             "image" => {
                 let sha = self.source_blob.clone().ok_or_else(|| Error::string("image without a blob"))?;
@@ -261,6 +313,7 @@ impl Model {
                     fingerprint,
                     width,
                     height,
+                    text_sha: String::new(),
                     text: String::new(),
                 }])
             }
@@ -273,13 +326,15 @@ impl Model {
                     fingerprint: self.source_fingerprint.clone(),
                     width: 0,
                     height: 0,
+                    text_sha: String::new(),
                     text,
                 }])
             }
         }
     }
 
-    /// Compare with the baseline snapshot (or record it as added), storing a row per page. Sets the snapshot's state.
+    /// Compare with the baseline snapshot (or record it as added), storing its pages unless every one is the same as
+    /// the base's (`snapshot_pages::plain_unchanged`). Sets the snapshot's state.
     ///
     /// # Errors
     /// When a page can't be loaded or diffed.
@@ -309,9 +364,9 @@ impl Model {
 
         let Some(base) = base else {
             for (i, page) in head_pages.iter().enumerate() {
-                rows.push(page_row(self.id, i, "inserted", "changed", Some((i, page)), None, None));
+                rows.push(page_row(i, "inserted", "changed", Some((i, page)), None, None));
             }
-            snapshot_pages::Entity::insert_many(rows).exec_without_returning(db).await?;
+            store_pages(db, self.id, rows).await?;
             return set_state(db, self, "added", None).await;
         };
 
@@ -337,7 +392,6 @@ impl Model {
         for (position, op) in ops.iter().enumerate() {
             let row = match *op {
                 PageOp::Unchanged { base: b, head: h } => page_row(
-                    self.id,
                     position,
                     "unchanged",
                     "unchanged",
@@ -347,11 +401,11 @@ impl Model {
                 ),
                 PageOp::Inserted { head: h } => {
                     changed = true;
-                    page_row(self.id, position, "inserted", "changed", Some((h, &head_pages[h])), None, None)
+                    page_row(position, "inserted", "changed", Some((h, &head_pages[h])), None, None)
                 }
                 PageOp::Removed { base: b } => {
                     changed = true;
-                    page_row(self.id, position, "removed", "changed", None, Some((b, &base_pages[b])), None)
+                    page_row(position, "removed", "changed", None, Some((b, &base_pages[b])), None)
                 }
                 PageOp::Changed { base: b, head: h } => {
                     let (bp, hp) = (&base_pages[b], &head_pages[h]);
@@ -364,13 +418,13 @@ impl Model {
                         "ignored" => ignored = true,
                         _ => {}
                     }
-                    page_row(self.id, position, "changed", state, Some((h, hp)), Some((b, bp)), diff_id)
+                    page_row(position, "changed", state, Some((h, hp)), Some((b, bp)), diff_id)
                 }
             };
             rows.push(row);
         }
-        if !rows.is_empty() {
-            snapshot_pages::Entity::insert_many(rows).exec_without_returning(db).await?;
+        if !pages::plain_unchanged(&rows) {
+            store_pages(db, self.id, rows).await?;
         }
         let state = if changed {
             "changed"
@@ -502,6 +556,7 @@ impl Model {
             fingerprint: visualci_core::sha256_hex(t.as_bytes()),
             width: 0,
             height: 0,
+            text_sha: String::new(),
             text: t.to_string(),
         };
         let snapshot = ActiveModel {
@@ -520,7 +575,7 @@ impl Model {
         .insert(db)
         .await?;
         let (b, h) = (page(&base_text), page(&head_text));
-        page_row(snapshot.id, 0, "changed", "changed", Some((0, &h)), Some((0, &b)), None).insert(db).await?;
+        store_pages(db, snapshot.id, vec![page_row(0, "changed", "changed", Some((0, &h)), Some((0, &b)), None)]).await?;
         Ok(snapshot)
     }
 
@@ -591,19 +646,10 @@ impl Model {
         if recent.len() < 4 {
             return Ok(std::collections::HashSet::new());
         }
-        let rows: Vec<(i64, String, String, String)> = Entity::find()
-            .select_only()
-            .columns([snapshots::Column::BuildId, snapshots::Column::Name, snapshots::Column::Platform])
-            .column(snapshots::Column::SourceFingerprint)
-            .filter(snapshots::Column::BuildId.is_in(recent))
-            .filter(snapshots::Column::SourceFingerprint.ne(""))
-            .order_by_asc(snapshots::Column::BuildId)
-            .into_tuple()
-            .all(db)
-            .await?;
+        let rows = Self::in_builds(db, &recent, None).await?;
         let mut history: std::collections::HashMap<(String, String), Vec<String>> = std::collections::HashMap::new();
-        for (_, name, platform, fingerprint) in rows {
-            history.entry((name, platform)).or_default().push(fingerprint);
+        for s in rows.into_iter().filter(|s| !s.source_fingerprint.is_empty()) {
+            history.entry((s.name, s.platform)).or_default().push(s.source_fingerprint);
         }
         Ok(history.into_iter().filter(|(_, versions)| flips(versions)).map(|(key, _)| key).collect())
     }
@@ -697,29 +743,32 @@ async fn set_state(db: &DatabaseConnection, snapshot: Model, state: &str, base_i
 }
 
 fn page_row(
-    snapshot_id: i64,
     position: usize,
     op: &str,
     state: &str,
     head: Option<(usize, &RenderPage)>,
     base: Option<(usize, &RenderPage)>,
     diff_id: Option<i64>,
-) -> snapshot_pages::ActiveModel {
+) -> Page {
     let image = |p: &RenderPage| (!p.image.is_empty()).then(|| p.image.clone());
-    snapshot_pages::ActiveModel {
-        snapshot_id: Set(snapshot_id),
-        position: Set(position as i32),
-        op: Set(op.to_string()),
-        state: Set(state.to_string()),
-        head_index: Set(head.map(|(i, _)| i as i32)),
-        base_index: Set(base.map(|(i, _)| i as i32)),
-        head_image: Set(head.and_then(|(_, p)| image(p))),
-        base_image: Set(base.and_then(|(_, p)| image(p))),
-        head_text: Set(head.map(|(_, p)| p.text.clone())),
-        base_text: Set(base.map(|(_, p)| p.text.clone())),
-        diff_id: Set(diff_id),
-        ..Default::default()
+    let index = |i: usize| i32::try_from(i).unwrap_or(i32::MAX);
+    Page {
+        position: index(position),
+        op: op.to_string(),
+        state: state.to_string(),
+        head_index: head.map(|(i, _)| index(i)),
+        base_index: base.map(|(i, _)| index(i)),
+        head_image: head.and_then(|(_, p)| image(p)),
+        base_image: base.and_then(|(_, p)| image(p)),
+        head_text: head.map(|(_, p)| p.text.clone()),
+        base_text: base.map(|(_, p)| p.text.clone()),
+        diff_id,
     }
+}
+
+async fn store_pages(db: &DatabaseConnection, snapshot_id: i64, rows: Vec<Page>) -> Result<()> {
+    pages::insert(db, rows.into_iter().map(|page| NewPage { snapshot_id, page }).collect()).await?;
+    Ok(())
 }
 
 impl ActiveModel {
@@ -801,11 +850,7 @@ impl Model {
         store: &BlobStore,
         context: usize,
     ) -> Result<ReviewDetail> {
-        let rows = snapshot_pages::Entity::find()
-            .filter(snapshot_pages::Column::SnapshotId.eq(self.id))
-            .order_by_asc(snapshot_pages::Column::Position)
-            .all(db)
-            .await?;
+        let rows = pages::of(db, store, self).await?;
         self.detail_of(db, store, context, &rows).await
     }
 
@@ -869,18 +914,18 @@ impl Model {
         options: visualci_core::diff::DiffOptions,
         context: usize,
     ) -> Result<ReviewDetail> {
-        let heads = |id: i64| async move {
-            let mut rows: Vec<snapshot_pages::Model> = snapshot_pages::Entity::find()
-                .filter(snapshot_pages::Column::SnapshotId.eq(id))
-                .filter(snapshot_pages::Column::HeadIndex.is_not_null())
-                .all(db)
-                .await?;
-            rows.sort_by_key(|r| r.head_index);
-            Ok::<_, Error>(rows)
+        let heads = |snapshot: &Self| {
+            let snapshot = snapshot.clone();
+            async move {
+                let mut rows: Vec<Page> =
+                    pages::of(db, store, &snapshot).await?.into_iter().filter(|r| r.head_index.is_some()).collect();
+                rows.sort_by_key(|r| r.head_index);
+                Ok::<_, Error>(rows)
+            }
         };
-        let (old, new) = (heads(earlier.id).await?, heads(self.id).await?);
-        let key = |r: &snapshot_pages::Model| r.head_image.clone().or_else(|| r.head_text.clone()).unwrap_or_default();
-        let text = |rows: &[snapshot_pages::Model]| -> Vec<String> {
+        let (old, new) = (heads(earlier).await?, heads(self).await?);
+        let key = |r: &Page| r.head_image.clone().or_else(|| r.head_text.clone()).unwrap_or_default();
+        let text = |rows: &[Page]| -> Vec<String> {
             rows.iter().map(|r| r.head_text.clone().unwrap_or_default()).collect()
         };
         let (old_text, new_text) = (text(&old), text(&new));
@@ -891,16 +936,8 @@ impl Model {
             has_text.then_some(old_text.as_slice()),
             has_text.then_some(new_text.as_slice()),
         );
-        let now: DateTimeWithTimeZone = chrono::Utc::now().into();
-        let row = |position: usize,
-                   op: &str,
-                   state: &str,
-                   b: Option<&snapshot_pages::Model>,
-                   h: Option<&snapshot_pages::Model>,
-                   diff_id: Option<i64>| {
-            snapshot_pages::Model {
-                id: 0,
-                snapshot_id: self.id,
+        let row = |position: usize, op: &str, state: &str, b: Option<&Page>, h: Option<&Page>, diff_id: Option<i64>| {
+            Page {
                 position: i32::try_from(position).unwrap_or(i32::MAX),
                 op: op.into(),
                 state: state.into(),
@@ -911,8 +948,6 @@ impl Model {
                 head_text: h.and_then(|h| h.head_text.clone()),
                 base_text: b.and_then(|b| b.head_text.clone()),
                 diff_id,
-                created_at: now,
-                updated_at: now,
             }
         };
         let mut rows = Vec::new();
@@ -947,7 +982,7 @@ impl Model {
         db: &DatabaseConnection,
         store: &BlobStore,
         context: usize,
-        rows: &[snapshot_pages::Model],
+        rows: &[Page],
     ) -> Result<ReviewDetail> {
         let mut pages = Vec::new();
         let (mut base_texts, mut head_texts) = (Vec::new(), Vec::new());
@@ -1083,6 +1118,10 @@ impl Model {
         action: &str,
         user_id: Option<i64>,
     ) -> Result<builds::Model> {
+        // A snapshot read from another build is unchanged here, and its rows are that build's.
+        if self.sourced {
+            return Err(Error::BadRequest("only a changed page can be accepted as a variant or ignored".into()));
+        }
         let page = snapshot_pages::Entity::find()
             .filter(snapshot_pages::Column::SnapshotId.eq(self.id))
             .filter(snapshot_pages::Column::Position.eq(position))
@@ -1228,8 +1267,9 @@ pub async fn change_sizes(
     let texts = db
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "SELECT p.snapshot_id, p.base_text, p.head_text FROM snapshot_pages p \
+            "SELECT p.snapshot_id, bt.body AS base_text, ht.body AS head_text FROM snapshot_pages p \
              JOIN snapshots s ON s.id = p.snapshot_id \
+             LEFT JOIN texts bt ON bt.sha256 = p.base_text_sha LEFT JOIN texts ht ON ht.sha256 = p.head_text_sha \
              WHERE s.build_id = $1 AND s.kind = 'text' AND p.state = 'changed'",
             [build_id.into()],
         ))

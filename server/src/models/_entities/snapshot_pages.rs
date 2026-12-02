@@ -23,9 +23,9 @@ pub struct Model {
     #[sea_orm(column_type = "Text", nullable)]
     pub base_image: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
-    pub head_text: Option<String>,
+    pub head_text_sha: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
-    pub base_text: Option<String>,
+    pub base_text_sha: Option<String>,
     pub diff_id: Option<i64>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
