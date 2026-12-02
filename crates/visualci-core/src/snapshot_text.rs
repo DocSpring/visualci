@@ -74,7 +74,8 @@ impl Format {
 }
 
 /// Rules for values that change on every run.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "config", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct IgnoreRules {
     /// JSON paths whose values are ignored: `$.generated_at`, `$.items[*].id`, `$..request_id`, `$["odd key"]`.

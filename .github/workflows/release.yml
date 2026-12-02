@@ -1,4 +1,5 @@
-# Release the visualci CLI: static binaries for Linux (musl) and macOS, attached to a GitHub release v<version>.
+# Release the visualci CLI: static binaries for Linux (musl) and macOS, attached to a GitHub release v<version>; and
+# publish visualci-core to crates.io at that version when crates.io doesn't have it yet.
 # A release happens by itself once CI passes on main with a workspace version (Cargo.toml) that has no release yet, so
 # a version bump is all it takes and the docs never describe a CLI nobody can download. The cli-version job in ci.yml
 # fails when the CLI changed since its last release without a bump. Pushing a v* tag by hand still works too.
@@ -95,3 +96,25 @@ jobs:
         run: |
           gh release create "${{ needs.version.outputs.tag }}" visualci-*.tar.gz* -R "${{ github.repository }}" \
             --target "${{ needs.version.outputs.sha }}" --generate-notes
+
+  # visualci-core on crates.io (https://crates.io/crates/visualci-core), at the workspace version, once per version.
+  crate:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          code=$(curl -s -o /dev/null -w '%{http_code}' -A 'visualci-release (github.com/DocSpring/visualci)' \
+            "https://crates.io/api/v1/crates/visualci-core/$version")
+          if [ "$code" = 200 ]; then
+            echo "visualci-core $version is already on crates.io"
+          elif [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "::warning::visualci-core $version isn't on crates.io, and there's no CARGO_REGISTRY_TOKEN secret to publish it with"
+          else
+            cargo publish --locked -p visualci-core
+          fi

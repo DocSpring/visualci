@@ -30,6 +30,8 @@ jobs:
       - run: rustup show active-toolchain || rustup toolchain install
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      # The crate on crates.io also builds without its PDF and visualci.yml parts.
+      - run: cargo clippy --locked -p visualci-core --no-default-features --all-targets -- -D warnings
 
   # The CLI changed since its last release without a version bump: the docs would describe a CLI nobody can download.
   # Not needed by deploy, so it never holds back the server.

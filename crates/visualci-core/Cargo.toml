@@ -1,20 +1,35 @@
 [package]
 name = "visualci-core"
-description = "VisualCI's fingerprints, image diffs and page alignment"
+description = "VisualCI's image diff (vci-diff-1), content fingerprints for images and PDFs, page alignment and text snapshot diffs: the same code the VisualCI server runs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage = "https://visualci.com"
+documentation = "https://docs.rs/visualci-core"
+readme = "README.md"
+keywords = ["visual-regression", "image-diff", "screenshot", "pdf", "snapshot"]
+categories = ["development-tools::testing", "multimedia::images"]
+
+[features]
+default = ["pdf", "config"]
+# PDF fingerprints and pages (lopdf).
+pdf = ["dep:lopdf"]
+# visualci.yml: parsing, globs and its JSON Schema.
+config = ["dep:globset", "dep:schemars"]
 
 [dependencies]
-globset.workspace = true
+globset = { workspace = true, optional = true }
 hex.workspace = true
 image.workspace = true
-lopdf.workspace = true
+lopdf = { workspace = true, optional = true }
 regex.workspace = true
-schemars.workspace = true
+schemars = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 similar.workspace = true
 thiserror.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
