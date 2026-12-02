@@ -286,6 +286,9 @@ async fn create_org(
             "slugs use lowercase letters, digits and dashes, and can't be a reserved word such as account or api",
         );
     }
+    if let Err(e) = organizations::may_create(&ctx.db, &user, &p.name).await? {
+        return Err(Error::BadRequest(e));
+    }
     let org =
         organizations::Model::create_with_admin(&ctx.db, &p.slug, p.name.trim(), user.id).await.map_err(model_error)?;
     format::json(serde_json::json!({ "slug": org.slug }))
@@ -1029,6 +1032,12 @@ async fn invite(
     let (org, role) = member_org(&ctx, user.id, &org).await?;
     need(role, Role::Admin, "invite people")?;
     let invitee = invitations::Invitee::parse(&p.invitee).map_err(Error::BadRequest)?;
+    if !user.staff {
+        let address = invitee.address(&ctx.db).await?;
+        if let Err(e) = invitations::may_send(&ctx.db, org.id, address.as_deref()).await? {
+            return Err(Error::BadRequest(e));
+        }
+    }
     let invitation = invitations::Model::invite(&ctx.db, org.id, &invitee, p.role, user.id).await?;
     // Someone already signed up with that address or login joins now; anyone else gets an email.
     access::accept_existing(&ctx.db, &invitee).await?;

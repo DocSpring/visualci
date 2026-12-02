@@ -412,3 +412,60 @@ async fn an_invitation_never_lowers_a_role() {
     })
     .await;
 }
+
+/// Creating organizations and sending invitations are limited: five new organizations a day per person (their own at
+/// sign-up aside), names of at most 100 characters, and three invitation emails a day to one address, so inviting,
+/// withdrawing and inviting again can't send mail without end.
+#[tokio::test]
+#[serial]
+async fn organizations_and_invitations_are_rate_limited() {
+    request::<App, _, _>(|request, _ctx| async move {
+        let tag = &uuid::Uuid::new_v4().to_string()[..8];
+        let jar = cookies(
+            &request
+                .post("/auth/dev-login")
+                .json(&serde_json::json!({ "email": format!("maker-{tag}@example.com") }))
+                .await,
+        );
+        let create = |n: usize, name: String| {
+            let (request, jar) = (&request, jar.clone());
+            async move {
+                request
+                    .post("/api/ui/orgs")
+                    .add_header("cookie", jar)
+                    .json(&serde_json::json!({ "slug": format!("rl-{tag}-{n}"), "name": name }))
+                    .await
+            }
+        };
+        assert_eq!(create(0, "x".repeat(101)).await.status_code(), 400, "a name over 100 characters");
+        for n in 1..=5 {
+            let r = create(n, format!("Org {n}")).await;
+            assert_eq!(r.status_code(), 200, "{n}: {}", r.text());
+        }
+        let r = create(6, "One too many".into()).await;
+        assert_eq!(r.status_code(), 400);
+        assert!(r.text().contains("the limit"), "{}", r.text());
+
+        // Invite, withdraw, invite again: the fourth email to one address in a day is refused.
+        let org = format!("rl-{tag}-1");
+        let invitee = format!("someone-{tag}@example.com");
+        for round in 1..=4 {
+            let r = request
+                .post(&format!("/api/ui/orgs/{org}/invitations"))
+                .add_header("cookie", jar.clone())
+                .json(&serde_json::json!({ "invitee": invitee, "role": "read" }))
+                .await;
+            if round == 4 {
+                assert_eq!(r.status_code(), 400, "{}", r.text());
+                assert!(r.text().contains("too often"), "{}", r.text());
+                break;
+            }
+            assert_eq!(r.status_code(), 200, "{round}: {}", r.text());
+            let id = r.json::<serde_json::Value>()["id"].as_str().unwrap().to_string();
+            let gone =
+                request.delete(&format!("/api/ui/orgs/{org}/invitations/{id}")).add_header("cookie", jar.clone()).await;
+            assert_eq!(gone.status_code(), 200, "{}", gone.text());
+        }
+    })
+    .await;
+}

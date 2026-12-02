@@ -1158,6 +1158,12 @@ impl VisualCi {
             Ok(i) => i,
             Err(e) => return Ok(tool_error(e)),
         };
+        if !u.staff {
+            let address = invitee.address(&self.ctx.db).await.map_err(internal)?;
+            if let Err(e) = invitations::may_send(&self.ctx.db, org.id, address.as_deref()).await.map_err(internal)? {
+                return Ok(tool_error(e));
+            }
+        }
         let invitation =
             invitations::Model::invite(&self.ctx.db, org.id, &invitee, args.role, u.id).await.map_err(internal)?;
         crate::access::accept_existing(&self.ctx.db, &invitee).await.map_err(internal)?;
@@ -1190,6 +1196,12 @@ impl VisualCi {
             return Ok(tool_error(
                 "slugs use lowercase letters, digits and dashes, and can't be a reserved word such as account or api",
             ));
+        }
+        let Some(user) = users::Entity::find_by_id(user_id).one(&self.ctx.db).await.map_err(internal)? else {
+            return Ok(tool_error("missing user"));
+        };
+        if let Err(e) = organizations::may_create(&self.ctx.db, &user, &args.name).await.map_err(internal)? {
+            return Ok(tool_error(e));
         }
         match organizations::Model::create_with_admin(&self.ctx.db, &args.slug, args.name.trim(), user_id).await {
             Ok(org) => {

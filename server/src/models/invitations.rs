@@ -18,6 +18,30 @@ pub enum Invitee {
 }
 
 impl Invitee {
+    /// Where an invitation's email goes: the address it names, or the address of the account a GitHub or gitlab.com
+    /// login belongs to (none yet: no email).
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn address(&self, db: &impl ConnectionTrait) -> ModelResult<Option<String>> {
+        use super::_entities::{identities, users};
+        Ok(match self {
+            Self::Email(e) => Some(e.clone()),
+            Self::Login(f, l) => {
+                let identity = identities::Entity::find()
+                    .filter(identities::Column::Forge.eq(f.as_str()))
+                    .filter(identities::Column::Site.eq(""))
+                    .filter(sea_orm::sea_query::Expr::cust_with_values("lower(login) = $1", [l.to_lowercase()]))
+                    .one(db)
+                    .await?;
+                match identity {
+                    Some(i) => users::Entity::find_by_id(i.user_id).one(db).await?.map(|u| u.email),
+                    None => None,
+                }
+            }
+        })
+    }
+
     /// `someone@example.com`, `@octocat` or `octocat` (a GitHub login).
     ///
     /// # Errors
@@ -42,6 +66,45 @@ impl Invitee {
             Err(format!("{s:?} isn't an email address or GitHub login"))
         }
     }
+}
+
+/// Invitation emails an organization may send in a day, and one address may receive from all organizations: inviting,
+/// withdrawing and inviting again would otherwise send mail without end, from VisualCI's own domain.
+pub const DAILY_PER_ORGANIZATION: i64 = 50;
+pub const DAILY_PER_RECIPIENT: i64 = 3;
+
+/// `Err(message)` when an invitation to `address` from organization `organization_id` would go over a daily limit.
+///
+/// # Errors
+/// On a database error.
+pub async fn may_send(
+    db: &impl ConnectionTrait,
+    organization_id: i64,
+    address: Option<&str>,
+) -> ModelResult<Result<(), String>> {
+    use sea_orm::{DbBackend, Statement};
+    let row = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT \
+               (SELECT COUNT(*) FROM emails WHERE kind = 'invited' AND organization_id = $1 \
+                  AND created_at > now() - interval '24 hours')::BIGINT AS org, \
+               (SELECT COUNT(*) FROM emails WHERE kind = 'invited' AND lower(recipient) = lower($2) \
+                  AND created_at > now() - interval '24 hours')::BIGINT AS recipient",
+            [organization_id.into(), address.unwrap_or("").into()],
+        ))
+        .await?;
+    let get = |name: &str| -> i64 { row.as_ref().and_then(|r| r.try_get("", name).ok()).unwrap_or(0) };
+    if get("org") >= DAILY_PER_ORGANIZATION {
+        return Ok(Err(format!(
+            "this organization has sent {DAILY_PER_ORGANIZATION} invitations in the last 24 hours, the limit; try \
+             again tomorrow"
+        )));
+    }
+    if address.is_some() && get("recipient") >= DAILY_PER_RECIPIENT {
+        return Ok(Err("that person has been invited too often in the last 24 hours; try again tomorrow".into()));
+    }
+    Ok(Ok(()))
 }
 
 impl Model {

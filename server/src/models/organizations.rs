@@ -21,6 +21,46 @@ fn slug_from(name: &str) -> String {
     if valid_slug(&slug) { slug } else { "me".to_string() }
 }
 
+/// Organizations a person may create in a day (their own at sign-up aside): each gets the Free allowance and may draw
+/// on the open source pool, so making them by the hundred would multiply both.
+pub const DAILY_CREATE_LIMIT: u64 = 5;
+/// The longest organization name.
+pub const MAX_NAME: usize = 100;
+
+/// `Err(message)` when `user` may not create an organization named `name` now: the name is empty or too long, or they
+/// have created [`DAILY_CREATE_LIMIT`] in the last 24 hours. Staff aren't limited.
+///
+/// # Errors
+/// On a database error.
+pub async fn may_create(
+    db: &impl ConnectionTrait,
+    user: &super::_entities::users::Model,
+    name: &str,
+) -> ModelResult<Result<(), String>> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > MAX_NAME {
+        return Ok(Err(format!("an organization's name is 1 to {MAX_NAME} characters")));
+    }
+    if user.staff {
+        return Ok(Ok(()));
+    }
+    let today = memberships::Entity::find()
+        .filter(memberships::Column::UserId.eq(user.id))
+        .filter(memberships::Column::Source.eq(super::memberships::CREATED))
+        .filter(memberships::Column::CreatedAt.gt(chrono::Utc::now() - chrono::Duration::hours(24)))
+        .count(db)
+        .await?;
+    // Their own organization, made at sign-up, doesn't count.
+    let personal = u64::from(today > 0 && user.created_at > chrono::Utc::now() - chrono::Duration::hours(24));
+    if today.saturating_sub(personal) >= DAILY_CREATE_LIMIT {
+        return Ok(Err(format!(
+            "you've created {DAILY_CREATE_LIMIT} organizations in the last 24 hours, the limit; try again tomorrow, or \
+             ask support@visualci.com for more"
+        )));
+    }
+    Ok(Ok(()))
+}
+
 impl Model {
     /// A new account's own organization (on Free, named after them) and a project in it, so someone who signs up from
     /// an MCP client can send a build straight away. The slug is their GitHub login (or email name), with `-2`, `-3`
