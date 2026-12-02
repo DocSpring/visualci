@@ -22,18 +22,46 @@ impl axum::extract::FromRequestParts<AppContext> for RendererAuth {
 
     async fn from_request_parts(parts: &mut Parts, ctx: &AppContext) -> Result<Self> {
         let settings = Settings::from_context(ctx)?;
-        let given = parts
-            .headers
-            .get(axum::http::header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .unwrap_or_default();
-        let expected = settings.renderer_token.as_bytes();
-        let ok = !expected.is_empty()
-            && given.len() == expected.len()
-            && given.bytes().zip(expected).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0;
-        if ok { Ok(Self) } else { Err(Error::Unauthorized("invalid renderer token".into())) }
+        if same_secret(bearer(parts), &settings.renderer_token) {
+            Ok(Self)
+        } else {
+            Err(Error::Unauthorized("invalid renderer token".into()))
+        }
     }
+}
+
+/// The metrics scraper, with its own token: a renderer (which runs untrusted PDFs) can't read metrics, and the
+/// scraper can't claim renders.
+pub struct MetricsAuth;
+
+impl axum::extract::FromRequestParts<AppContext> for MetricsAuth {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, ctx: &AppContext) -> Result<Self> {
+        let settings = Settings::from_context(ctx)?;
+        if same_secret(bearer(parts), &settings.metrics_token) {
+            Ok(Self)
+        } else {
+            Err(Error::Unauthorized("invalid metrics token".into()))
+        }
+    }
+}
+
+fn bearer(parts: &Parts) -> &str {
+    parts
+        .headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or_default()
+}
+
+/// A constant-time comparison; an empty expected secret matches nothing.
+fn same_secret(given: &str, expected: &str) -> bool {
+    let expected = expected.as_bytes();
+    !expected.is_empty()
+        && given.len() == expected.len()
+        && given.bytes().zip(expected).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
 }
 
 #[derive(Debug, Deserialize)]
@@ -177,7 +205,7 @@ async fn complete(
 /// Prometheus metrics for the renderers, from the last 24 hours of renders: seconds per page and queue wait
 /// (quantiles), renders finished by state, pages drawn, and what's queued or rendering now. For pricing and scaling.
 /// Scraped with the renderer token.
-async fn metrics(_auth: RendererAuth, State(ctx): State<AppContext>) -> Result<Response> {
+async fn metrics(_auth: MetricsAuth, State(ctx): State<AppContext>) -> Result<Response> {
     let row = ctx
         .db
         .query_one_raw(Statement::from_string(

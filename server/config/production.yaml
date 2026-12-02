@@ -131,6 +131,8 @@ settings:
     api_url: <%= get_env(name="API_URL", default="https://api.visualci.com") %>
     mcp_url: <%= get_env(name="MCP_URL", default="https://mcp.visualci.com") %>
   renderer_token: "<%= get_env(name="RENDERER_TOKEN") %>"
+  # Only the web pods have it (the worker, migrations and CronJobs don't serve metrics): empty elsewhere.
+  metrics_token: "<%= get_env(name="METRICS_TOKEN", default="") %>"
   # Baked into both images from docker/renderer.version, so the server and the renderers always agree.
   renderer_version: "<%= get_env(name="RENDERER_VERSION") %>"
   dev_login: false

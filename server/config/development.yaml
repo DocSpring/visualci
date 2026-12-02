@@ -132,6 +132,7 @@ auth:
 settings:
   public_url: <%= get_env(name="PUBLIC_URL", default="http://localhost:5250") %>
   renderer_token: <%= get_env(name="RENDERER_TOKEN", default="dev-renderer-token") %>
+  metrics_token: <%= get_env(name="METRICS_TOKEN", default="dev-metrics-token") %>
   renderer_version: <%= get_env(name="RENDERER_VERSION", default="dev") %>
   dev_login: true
 <% if get_env(name="VISUALCI_GITLAB_CLIENT_ID", default="") != "" %>
