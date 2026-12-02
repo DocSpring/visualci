@@ -17,7 +17,7 @@ fn schedule(schedule: &mut Schedule) {
     schedule.command("demo:reset").name("demo-reset").daily_at("05:00").without_overlapping().on_one_runner();
 }
 
-/// [`crate::domain::processing::sweep`], with its heartbeat (`VISUALCI_BUILDS_SWEEP_HEARTBEAT_URL` and `_TOKEN`).
+/// [`crate::domain::processing::sweep`], with its heartbeat (`VISUALCI_BUILDS_EXPIRE_HEARTBEAT_URL` and `_TOKEN`).
 /// `/status` reports `oldest_processing_seconds` and `oldest_receiving_seconds`, which stay low while it runs.
 async fn sweep_builds() -> laravel::Result<()> {
     let outcome = crate::domain::processing::sweep().await;
@@ -25,6 +25,6 @@ async fn sweep_builds() -> laravel::Result<()> {
         Ok(swept) => tracing::info!(?swept, "builds swept"),
         Err(e) => tracing::error!(error = %e, "sweeping builds failed"),
     }
-    heartbeat::push("VISUALCI_BUILDS_SWEEP_HEARTBEAT", outcome.as_ref().map(|_| ()).map_err(ToString::to_string)).await;
+    heartbeat::push("VISUALCI_BUILDS_EXPIRE_HEARTBEAT", outcome.as_ref().map(|_| ()).map_err(ToString::to_string)).await;
     outcome.map(|_| ())
 }
