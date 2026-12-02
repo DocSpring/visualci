@@ -1033,6 +1033,27 @@ async fn a_project_token_acts_as_a_member_not_an_admin() {
     .await;
 }
 
+/// A pull request where nothing changed gets no comment by default; `comment_when_unchanged` turns that on.
+#[tokio::test]
+#[serial]
+async fn comments_when_nothing_changed_are_off_until_turned_on() {
+    request::<App, _, _>(|request, ctx| async move {
+        let f = fixture(&ctx).await;
+        let project = format!("{}/pdfs", f.org);
+        let (err, s) = call(&request, &f.user_token, "get_project", serde_json::json!({ "project": project })).await;
+        assert!(!err && s["settings"]["comment_when_unchanged"] == false, "off by default: {s}");
+        let (err, s) = call(
+            &request,
+            &f.user_token,
+            "update_project",
+            serde_json::json!({ "project": project, "comment_when_unchanged": true }),
+        )
+        .await;
+        assert!(!err && s["settings"]["comment_when_unchanged"] == true, "{s}");
+    })
+    .await;
+}
+
 /// With "Tokens can approve" off, a project token can't approve, accept a variant or ignore a change; it can still
 /// reject. A person's token can turn it off and on.
 #[tokio::test]

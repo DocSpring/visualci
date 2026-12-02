@@ -164,6 +164,27 @@ async fn embed(db: &DatabaseConnection, store: &BlobStore, sha: Option<&String>)
 }
 
 /// Each suite's newest build for this pull request, ready to render.
+/// Whether to post or update the pull request's comment: always when there's something to look at, or a comment to
+/// update; when every suite is unchanged, only with the project's `comment_when_unchanged` on.
+#[must_use]
+pub fn posts(has_comment: bool, comment_when_unchanged: bool, suites: &[Suite]) -> bool {
+    has_comment || comment_when_unchanged || !all_unchanged(suites)
+}
+
+/// Whether every suite's newest build has finished with nothing to look at: no changed, added, removed or failed
+/// snapshots, and no error.
+#[must_use]
+pub fn all_unchanged(suites: &[Suite]) -> bool {
+    suites.iter().all(|s| {
+        s.state == "completed"
+            && s.error.is_none()
+            && s.stats.changed == 0
+            && s.stats.added == 0
+            && s.stats.removed == 0
+            && s.stats.failed == 0
+    })
+}
+
 async fn suites(ctx: &AppContext, project: &projects::Model, org: &str, pr_number: i32) -> Result<Vec<Suite>> {
     use crate::models::_entities::builds::Column as B;
     let db = &ctx.db;
@@ -258,13 +279,20 @@ impl BackgroundWorker<PrCommentWorkerArgs> for PrCommentWorker {
         };
         let org = organizations::Entity::find_by_id(project.organization_id).one(db).await?.ok_or(Error::NotFound)?;
         let request = if repository.forge == crate::forge::ForgeKind::Gitlab { "MR" } else { "PR" };
-        let body = render(&suites(&self.ctx, &project, &org.slug, pr_number).await?, request);
-        let hash = hex::encode(sha2::Sha256::digest(body.as_bytes()));
+        let suites = suites(&self.ctx, &project, &org.slug, pr_number).await?;
         let existing = pr_comments::Entity::find()
             .filter(pr_comments::Column::ProjectId.eq(project.id))
             .filter(pr_comments::Column::PrNumber.eq(pr_number))
             .one(db)
             .await?;
+        // Nothing changed: the VisualCI check says so, and a comment would only fill people's inboxes. One already
+        // there (an earlier build had changes) is still updated, to show the pull request is clean now; GitHub
+        // doesn't email about edits.
+        if !posts(existing.is_some(), project.comment_when_unchanged, &suites) {
+            return Ok(());
+        }
+        let body = render(&suites, request);
+        let hash = hex::encode(sha2::Sha256::digest(body.as_bytes()));
         if existing.as_ref().and_then(|e| e.body_sha256.as_deref()) == Some(hash.as_str()) {
             return Ok(());
         }
@@ -312,6 +340,32 @@ impl BackgroundWorker<PrCommentWorkerArgs> for PrCommentWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn suite(state: &str, stats: builds::Stats) -> Suite {
+        Suite { name: "default".into(), state: state.into(), stats, ..Default::default() }
+    }
+
+    #[test]
+    fn nothing_changed_gets_no_new_comment_unless_the_project_asks() {
+        let clean = [suite("completed", builds::Stats { unchanged: 40, total: 40, ..Default::default() })];
+        assert!(!posts(false, false, &clean), "no comment for an unchanged pull request");
+        assert!(posts(false, true, &clean), "with comment_when_unchanged on");
+        assert!(posts(true, false, &clean), "a comment already there is still updated");
+        for stats in [
+            builds::Stats { changed: 1, ..Default::default() },
+            builds::Stats { added: 1, ..Default::default() },
+            builds::Stats { removed: 1, ..Default::default() },
+            builds::Stats { failed: 1, ..Default::default() },
+        ] {
+            assert!(posts(false, false, &[suite("completed", stats)]), "changes are always posted");
+        }
+        // One suite clean, another with a change; a build still processing or one that failed isn't "unchanged"
+        let mixed = [clean[0].clone(), suite("completed", builds::Stats { changed: 2, ..Default::default() })];
+        assert!(posts(false, false, &mixed));
+        assert!(posts(false, false, &[suite("processing", builds::Stats::default())]));
+        let errored = Suite { error: Some("out of credits".into()), ..suite("failed", builds::Stats::default()) };
+        assert!(posts(false, false, &[errored]));
+    }
 
     #[test]
     fn renders_counts_images_and_removals() {

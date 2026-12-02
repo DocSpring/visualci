@@ -232,6 +232,8 @@ export type ProjectSettings = {
   gallery_enabled: boolean
   /** Whether project tokens (CI's agents) may approve changes; off keeps approving with people. */
   tokens_can_approve: boolean
+  /** Whether VisualCI comments on pull requests when nothing changed (off: only the check). */
+  comment_when_unchanged: boolean
   /** Anyone, signed in or not, can read its builds and diffs. */
   public: boolean
   /** GitHub says its repository is public (checked on linking and once a day). Only then can it be public. */
