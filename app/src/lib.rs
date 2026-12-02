@@ -2,7 +2,6 @@
 
 pub mod auth;
 pub mod billing;
-pub mod commands;
 pub mod config;
 pub mod console;
 pub mod domain;
@@ -74,12 +73,7 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_commands(|commands, _| {
-            commands.add::<commands::GroupsCheck>();
-            commands.add::<commands::RetentionPrune>();
-        })
-        .with_schedule(|schedule, _| {
-            // Each pushes its result to its heartbeat (commands.rs).
-            schedule.command("retention:prune").daily_at("03:00").without_overlapping().on_one_runner();
-            schedule.command("groups:check").daily_at("04:00").without_overlapping().on_one_runner();
+            commands.add::<console::retention::RetentionPrune>();
+            commands.add::<console::retention::GroupsCheck>();
         })
 }

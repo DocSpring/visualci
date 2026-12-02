@@ -25,7 +25,10 @@ pub async fn status() -> laravel::Result<Json<Value>> {
              AS last_render_seconds_ago, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(GREATEST(b.updated_at, COALESCE((SELECT MAX(s.updated_at) \
              FROM snapshots s WHERE s.build_id = b.id), b.created_at)))) FROM builds b WHERE b.state = 'receiving'), 0)::BIGINT \
-             AS oldest_receiving_seconds"
+             AS oldest_receiving_seconds, \
+           (SELECT COUNT(*) FROM build_groups g WHERE g.source_build_id IS NOT NULL AND NOT EXISTS ( \
+             SELECT 1 FROM snapshots s WHERE s.build_id = g.source_build_id AND s.group_key = g.key))::BIGINT \
+             AS empty_groups"
     )
     .select_one()
     .await?
@@ -43,5 +46,7 @@ pub async fn status() -> laravel::Result<Json<Value>> {
         "last_render_seconds_ago": get("last_render_seconds_ago")?,
         // A build left receiving: the sweep fails it after an hour without uploads, so past two hours it has stopped.
         "oldest_receiving_seconds": get("oldest_receiving_seconds")?,
+        // Groups a build reads from another build that has no rows for them (`groups:check`): always 0.
+        "empty_groups": get("empty_groups")?,
     })))
 }

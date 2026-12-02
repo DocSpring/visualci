@@ -1,10 +1,9 @@
-//! Console commands the scheduler runs (`configure`'s schedule), each pushing its result to its heartbeat. The builds
-//! sweep (expiry) is the processing side's.
+//! Retention's commands, run daily by the schedule (`console`), each pushing its result to its heartbeat.
 
 use laravel::console::{Console, clap, command};
 
 use crate::domain::{downloads, retention};
-use crate::heartbeat;
+use super::heartbeat;
 use crate::storage::BlobStore;
 
 /// `retention:prune`, daily: delete the images, PDFs, render rows and page texts nothing needs any more (see

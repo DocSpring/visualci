@@ -183,6 +183,7 @@ async fn the_nightly_check_finds_groups_that_resolve_to_no_rows(app: Application
     .await?;
     assert_eq!(retention::empty_groups().await?, vec![(reader_id, "gone/".to_string())]);
     app.command("groups:check").await.assert_failed().assert_error_output_contains("1 groups resolve to no rows");
+    assert_eq!(app.get("/status").await.json()["empty_groups"], 1, "and /status counts it");
 
     // Retention's command: a dry run counts, and fewer than 30 days is refused.
     app.command("retention:prune --dry-run").await.assert_successful().assert_output_contains("would delete");
