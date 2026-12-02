@@ -79,3 +79,36 @@ async fn production_doesnt_boot_with_a_host_url_that_names_no_host() {
     let booted = app.boot().await;
     assert!(booted.is_err(), "a bare app.visualci.test would route nothing to the app");
 }
+
+/// Every host is trusted (Laravel's TrustHosts would refuse the API and MCP hosts), so nothing may build a URL from a
+/// forged Host header: in production such a request reaches nothing that builds one (sign-in's callback, OAuth
+/// metadata, the device code, redirects), and nothing it gets back names the forged host.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forged_host_gets_no_url_with_its_name() {
+    let app = production();
+    app.boot().await.expect("it boots");
+    let paths = [
+        "/",
+        "/up",
+        "/auth/github",
+        "/auth/github/callback",
+        "/auth/session",
+        "/login",
+        "/oauth/authorize?client_id=x&response_type=code",
+        "/.well-known/oauth-authorization-server",
+        "/.well-known/oauth-protected-resource/mcp",
+        "/api/v1/version",
+        "/account",
+    ];
+    for path in paths {
+        let response = app.get(path).header("host", "evil.example").await;
+        let headers = format!("{:?}", response.headers());
+        assert!(!headers.contains("evil.example"), "{path}: {headers}");
+        assert!(!response.text().contains("evil.example"), "{path}");
+        if path != "/up" {
+            response.assert_status(404);
+        }
+    }
+    let device = app.post("/api/v1/device/code").header("host", "evil.example").json(json!({})).await;
+    device.assert_status(404);
+}
