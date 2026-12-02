@@ -1,0 +1,25 @@
+# VisualCI's server on Laravel Rust (sc-8900), replacing server/ at cutover. Until then CI builds and tests it, and
+# nothing deploys it. The split between agents and the seams are in sc-8900; the storage in docs/design-storage.md.
+[package]
+name = "visualci-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# Laravel Rust's convention: the library is `app`.
+[lib]
+name = "app"
+
+[[bin]]
+name = "visualci-app"
+path = "src/main.rs"
+
+[dependencies]
+# Pinned exactly: each 0.x minor of Laravel Rust may break, and upgrades are deliberate.
+laravel-rust = { version = "=0.1.4", features = ["database-postgres", "minijinja"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
