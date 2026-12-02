@@ -107,7 +107,7 @@ Each line stands alone, for forms with a features list.
 - **Open source:** 1,000,000 credits a month for public open source projects, on any plan. Automatic: VisualCI checks
   with GitHub or GitLab that the repository is public with an OSI-approved licence, and the project must be public on
   VisualCI, so its builds are public. Nobody applies. Use this line in open source directories (awesome lists,
-  OpenAlternative): "Free for open source: 1,000,000 credits a month for public open source projects, on any plan."
+  OpenAlternative): "Free for open source: 1,000,000 credits a month for public open source projects."
 - Credits: 1 per snapshot checked, 5 per text diff, 10 per image diff, 20 per PDF page drawn. Work VisualCI has done
   before costs nothing.
 

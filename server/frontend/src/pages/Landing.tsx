@@ -399,7 +399,7 @@ export function Landing() {
               </p>
               <p>
                 Free for open source: <a href={siteUrl('/docs/reference/credits/#open-source-projects')}>1,000,000 credits a month</a> for public open
-                source projects, on any plan.
+                source projects.
               </p>
             </div>
           </div>
