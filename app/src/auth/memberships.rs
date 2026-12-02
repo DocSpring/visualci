@@ -30,9 +30,9 @@ struct LinkedProject {
     site: String,
 }
 
-/// The projects linked to a repository on `forge`, with the site each is on ('' for github.com and VisualCI's own
-/// GitLab, a self-managed instance's base URL otherwise).
-async fn linked_projects(forge: ForgeKind, own_gitlab: &str) -> laravel::Result<Vec<LinkedProject>> {
+/// The projects linked to a repository on `forge`, with the site each is on: '' for github.com and gitlab.com, and a
+/// self-managed GitLab's base URL otherwise, as a sign-in's identity names it.
+async fn linked_projects(forge: ForgeKind) -> laravel::Result<Vec<LinkedProject>> {
     let forge_name = forge.as_str();
     let rows = db::query!(
         "SELECT organization_id, repository_url FROM projects \
@@ -40,7 +40,6 @@ async fn linked_projects(forge: ForgeKind, own_gitlab: &str) -> laravel::Result<
     )
     .select()
     .await?;
-    let own = own_gitlab.trim_end_matches('/').to_ascii_lowercase();
     let mut out = Vec::new();
     for row in rows {
         let (organization_id, repository_url): (i64, String) =
@@ -48,8 +47,8 @@ async fn linked_projects(forge: ForgeKind, own_gitlab: &str) -> laravel::Result<
         let site = match forge {
             ForgeKind::Github => String::new(),
             ForgeKind::Gitlab => match Repository::parse_gitlab(&repository_url) {
-                Some(r) if r.site_url().to_ascii_lowercase() != own => r.site_url().to_ascii_lowercase(),
-                Some(_) => String::new(),
+                Some(r) if r.site_url().eq_ignore_ascii_case("https://gitlab.com") => String::new(),
+                Some(r) => r.site_url().to_ascii_lowercase(),
                 None => continue,
             },
         };
@@ -81,11 +80,10 @@ pub async fn apply(
     forge: ForgeKind,
     site: &str,
     repositories: &[(Repository, Permission)],
-    own_gitlab: &str,
 ) -> laravel::Result<usize> {
     let permissions: HashMap<String, Permission> =
         repositories.iter().map(|(r, p)| (r.url.to_lowercase(), *p)).collect();
-    let all = linked_projects(forge, own_gitlab).await?;
+    let all = linked_projects(forge).await?;
     let here: Vec<&LinkedProject> = all.iter().filter(|p| p.site == site).collect();
     let elsewhere: HashSet<i64> = all.iter().filter(|p| p.site != site).map(|p| p.organization_id).collect();
     let grants = grants_from(&here, &permissions);
@@ -140,20 +138,9 @@ pub async fn apply(
     Ok(changed)
 }
 
-/// VisualCI's own GitLab (`VISUALCI_GITLAB_URL`, default gitlab.com): its projects' memberships are decided by
-/// sign-ins there, like github.com's.
-#[derive(Clone, Debug, laravel::config::Section)]
-pub struct OwnGitlab {
-    #[env("VISUALCI_GITLAB_URL", default = "https://gitlab.com")]
-    pub url: String,
-}
-
 /// After a sign-in: memberships follow the repositories the forge says they can reach.
 #[listener]
-pub async fn follow_the_forge(
-    event: Event<SignedIn>,
-    gitlab: laravel::config::Section<OwnGitlab>,
-) -> laravel::Result<()> {
-    apply(event.user_id, event.forge, &event.site, &event.repositories, &gitlab.url).await?;
+pub async fn follow_the_forge(event: Event<SignedIn>) -> laravel::Result<()> {
+    apply(event.user_id, event.forge, &event.site, &event.repositories).await?;
     Ok(())
 }

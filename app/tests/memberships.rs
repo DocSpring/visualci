@@ -58,14 +58,14 @@ async fn sign_ins_add_change_and_remove_the_forges_memberships(_app: Application
         (repo("globex/app"), Permission::Read),
         (repo("initech/x"), Permission::Read),
     ];
-    assert_eq!(apply(ada.id, ForgeKind::Github, "", &reach, "https://gitlab.com").await?, 2);
+    assert_eq!(apply(ada.id, ForgeKind::Github, "", &reach).await?, 2);
     assert_eq!(role(acme, ada.id).await?.as_deref(), Some("admin"));
     assert_eq!(role(globex, ada.id).await?.as_deref(), Some("read"));
     assert_eq!(role(invited, ada.id).await?.as_deref(), Some("admin"), "an invitation's membership stays as it is");
 
     // Next sign-in: write on acme's web only, nothing at globex
     let reach = vec![(repo("acme/web"), Permission::Write)];
-    assert_eq!(apply(ada.id, ForgeKind::Github, "", &reach, "https://gitlab.com").await?, 2);
+    assert_eq!(apply(ada.id, ForgeKind::Github, "", &reach).await?, 2);
     assert_eq!(role(acme, ada.id).await?.as_deref(), Some("member"));
     assert_eq!(role(globex, ada.id).await?, None, "the forge's membership goes");
     assert_eq!(role(invited, ada.id).await?.as_deref(), Some("admin"), "the invited one doesn't");
