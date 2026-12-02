@@ -51,13 +51,6 @@ pub fn configure() -> ApplicationBuilder {
         .with_middleware(|middleware, _| {
             if let Err(e) = middleware.try_trust_proxies(config::trusted_proxies()) {
                 tracing::error!(error = %e, "TRUSTED_PROXIES: trusting no proxies");
-            // The load balancers in front (TRUSTED_PROXIES, comma-separated addresses or networks): the client's
-            // address comes from their X-Forwarded-For, for the device sign-in's page and its per-address limit
-            if let Ok(proxies) = std::env::var("TRUSTED_PROXIES")
-                && let Err(e) =
-                    middleware.try_trust_proxies(proxies.split(',').map(str::trim).filter(|p| !p.is_empty()))
-            {
-                tracing::warn!("TRUSTED_PROXIES: {e}; trusting no proxies");
             }
             middleware.prepend(http::hosts::route_by_host);
             // The site's signed-in hint is read by its script: plain, not encrypted
