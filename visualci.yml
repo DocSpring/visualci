@@ -1,6 +1,7 @@
 # yaml-language-server: $schema=https://visualci.com/visualci.schema.json
 # VisualCI's own screenshots, published as its public gallery (https://visualci.com/docs/gallery/): each URL serves the
-# approved version on main. The manifest is https://app.visualci.com/g/docspring/visualci.json.
+# approved version on main. The manifest is https://app.visualci.com/g/docspring/visualci.json. Only the app is
+# published: the landing page and the docs home are taken to catch regressions, not to show.
 gallery:
   groups:
     - name: App
@@ -9,6 +10,3 @@ gallery:
     - name: Phone
       title: The web app on a phone
       include: ["screenshots/app/**/390-light", "screenshots/app/**/390-dark"]
-    - name: Site
-      title: visualci.com and its docs
-      include: ["screenshots/landing/*", "screenshots/docs/**"]
