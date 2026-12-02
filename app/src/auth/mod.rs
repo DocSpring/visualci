@@ -11,6 +11,7 @@
 pub mod invitations;
 pub mod memberships;
 pub mod oauth;
+pub mod setup;
 pub mod sign_in;
 pub mod tokens;
 
@@ -270,4 +271,5 @@ pub fn routes(route: &mut laravel::prelude::Router) {
     route.get("/auth/session", sign_in::session);
     route.get("/auth/providers", sign_in::providers);
     route.post("/auth/logout", sign_in::logout);
+    setup::routes(route);
 }
