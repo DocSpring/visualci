@@ -15,7 +15,11 @@ async fn an_approved_code_gives_the_cli_one_token(app: Application) -> laravel::
     let user_code = pair.json()["user_code"].as_str().unwrap().to_string();
     assert!(pair.json()["verification_uri_complete"].as_str().unwrap().ends_with(&format!("/device?code={user_code}")));
 
-    let poll = || app.post("/api/v1/device/token").json(json!({ "device_code": device.clone() }));
+    // Each poll as if the interval had passed (a quicker one gets slow_down, tested below)
+    let poll = || async {
+        db::query!("UPDATE device_logins SET last_polled_at = NULL").update().await.unwrap();
+        app.post("/api/v1/device/token").json(json!({ "device_code": device.clone() })).await
+    };
     poll().await.assert_ok().assert_json_path("status", "pending");
 
     let typed = user_code.to_lowercase().replace('-', "");
@@ -23,6 +27,7 @@ async fn an_approved_code_gives_the_cli_one_token(app: Application) -> laravel::
         .acting_as(&ada)
         .await
         .assert_ok()
+        .assert_json_path("label", "VisualCI command-line sign-in")
         .assert_json_path("client", "visualci CLI on ada-laptop");
     app.post(format!("/api/ui/device/{user_code}"))
         .acting_as(&ada)
@@ -64,5 +69,31 @@ async fn a_denied_code_says_so(app: Application) -> laravel::Result<()> {
         .json(json!({ "device_code": "nothing-like-it" }))
         .await
         .assert_json_path("status", "expired");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_quick_poll_is_told_to_slow_down(app: Application) -> laravel::Result<()> {
+    let pair = app.post("/api/v1/device/code").json(json!({})).await;
+    let device = pair.json()["device_code"].as_str().unwrap().to_string();
+    let poll = || app.post("/api/v1/device/token").json(json!({ "device_code": device.clone() }));
+    poll().await.assert_json_path("status", "pending");
+    poll().await.assert_json_path("status", "slow_down");
+    Ok(())
+}
+
+#[laravel::test]
+async fn one_address_gets_a_few_codes_and_old_ones_are_pruned(app: Application) -> laravel::Result<()> {
+    for _ in 0..app::auth::device::CODES_PER_ADDRESS {
+        app.post("/api/v1/device/code").json(json!({})).await.assert_ok();
+    }
+    app.post("/api/v1/device/code").json(json!({})).await.assert_status(429);
+    db::query!(
+        "UPDATE device_logins SET expires_at = now() - interval '2 days', created_at = now() - interval '2 days'"
+    )
+    .update()
+    .await?;
+    assert_eq!(app::auth::device::prune().await?, app::auth::device::CODES_PER_ADDRESS as u64);
+    app.post("/api/v1/device/code").json(json!({})).await.assert_ok();
     Ok(())
 }

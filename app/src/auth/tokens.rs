@@ -28,7 +28,7 @@ async fn notice(kind: &Kind, user_id: i64, org_id: Option<i64>, key: &str) {
 }
 
 /// A new token: the prefix and 40 letters and digits. Returns it, its hash and what's shown of it.
-fn generate(prefix: &str) -> (String, String, String) {
+pub(crate) fn generate(prefix: &str) -> (String, String, String) {
     let token = format!("{prefix}{}", laravel::str::random(40));
     let shown = token[..prefix.len() + 6].to_string();
     (token.clone(), token_hash(&token), shown)
