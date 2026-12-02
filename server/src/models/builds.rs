@@ -1017,6 +1017,35 @@ fn stats_of(snapshots: &[snapshots::Model]) -> Stats {
 pub const OUT_OF_CREDITS: &str = "out_of_credits";
 
 impl Model {
+    /// While the build processes (each time its worker runs, as its renders finish): charge what it has used so far,
+    /// and when that leaves its organization out of credits (after trying an automatic reload), stop it as at
+    /// finalize, dropping the renders it queued that no other build waits on. Credits are only checked before a build
+    /// starts otherwise, and one large build (thousands of PDF pages) could spend far past them. Charged work stays
+    /// charged.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn charge_or_stop(self, ctx: &AppContext) -> Result<Self> {
+        if self.state != "processing" {
+            return Ok(self);
+        }
+        self.charge(&ctx.db).await?;
+        let build = self.stop_if_out_of_credits(ctx).await?;
+        if build.state == "failed" {
+            ctx.db
+                .execute_raw(Statement::from_sql_and_values(
+                    DbBackend::Postgres,
+                    "UPDATE renders SET state = 'failed', error = 'its build ran out of credits', updated_at = now() \
+                     WHERE state = 'queued' AND id IN (SELECT render_id FROM snapshots WHERE build_id = $1) \
+                       AND NOT EXISTS (SELECT 1 FROM snapshots s JOIN builds b ON b.id = s.build_id \
+                         WHERE s.render_id = renders.id AND s.build_id <> $1 AND b.state IN ('receiving', 'processing'))",
+                    [build.id.into()],
+                ))
+                .await?;
+        }
+        Ok(build)
+    }
+
     /// Fail a build that's just been finalized when its organization is out of credits, after trying an automatic
     /// reload on Team.
     ///

@@ -43,6 +43,6 @@ On Team, a pack is 500,000 credits for $15, paid up front. Pack credits don't ex
 - **Buy packs** on the organization's billing page, 1 to 20 at a time.
 - **Automatic reloads** buy a pack with the default card (the billing page's Payment methods tab) when fewer than 100,000 credits are left. Each organization sets how many packs reloads may buy in a month: 4 by default, 0 to 50.
 
-An organization that has used its allowance and has no pack credits gets a failed build that says so, instead of a comparison.
+An organization that has used its allowance and has no pack credits gets a failed build that says so, instead of a comparison. A build that runs out part-way (a large build's PDF pages) stops there the same way: what it already did is charged, and the rest isn't done.
 
 `get_organization` over MCP shows the plan, the credits used this month, pack credits and what each thing costs. Choosing a plan and paying stay with a person, in the web app.

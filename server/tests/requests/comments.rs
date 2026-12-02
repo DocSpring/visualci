@@ -332,3 +332,52 @@ async fn a_blob_is_confirmed_with_its_real_size() {
     })
     .await;
 }
+
+/// A build that runs its organization out of credits while it processes stops there: it fails with the
+/// out-of-credits reason, and the renders it queued that nothing else needs are dropped, instead of drawing every page
+/// of a large build on credit the organization doesn't have.
+#[tokio::test]
+#[serial]
+async fn a_build_that_runs_out_of_credits_while_processing_stops() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        // The organization has used this month's allowance.
+        visualci_server::models::organizations::Model::spend(
+            w.db,
+            w.project.organization_id,
+            1_000_000,
+            "build",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        let pdf = format!("%PDF-1.4 {}", uuid::Uuid::new_v4()).into_bytes();
+        let sha = w.store.put(pdf.clone(), "application/pdf").await.unwrap();
+        visualci_server::models::blobs::Model::register(w.db, &sha, pdf.len() as i64, "application/pdf").await.unwrap();
+        let params: builds::CreateParams = serde_json::from_value(serde_json::json!({
+            "commit": "A", "branch": "main", "parent_commits": [], "environment": "ci", "mode": "ci",
+        }))
+        .unwrap();
+        let build = builds::Model::create(w.db, &w.project, &params).await.unwrap();
+        let doc: snapshots::SnapshotParams = serde_json::from_value(serde_json::json!({
+            "name": "invoice.pdf", "kind": "document", "sha256": sha, "size": pdf.len(),
+            "content_type": "application/pdf", "fingerprint": visualci_core::sha256_hex(&pdf),
+        }))
+        .unwrap();
+        build.register_snapshots(w.db, &w.project, "test", &[doc]).await.unwrap();
+        let build = build.finalize_shard(w.db, None, false).await.unwrap();
+        let id = build.id;
+        assert!(!build.process(w.db, &w.store, "test").await.unwrap(), "waiting for its render");
+        let build = builds::Model::find_by_id(w.db, id).await.unwrap();
+
+        let build = build.charge_or_stop(&ctx).await.unwrap();
+        assert_eq!(build.state, "failed");
+        assert_eq!(build.error_code.as_deref(), Some("out_of_credits"));
+        let snapshot = snapshots::Model::for_build(w.db, id).await.unwrap().remove(0);
+        let render =
+            visualci_server::models::renders::Model::find_by_id(w.db, snapshot.render_id.unwrap()).await.unwrap();
+        assert_eq!(render.state, "failed", "its queued render isn't drawn");
+    })
+    .await;
+}

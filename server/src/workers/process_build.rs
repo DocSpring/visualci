@@ -34,6 +34,13 @@ impl BackgroundWorker<ProcessBuildWorkerArgs> for ProcessBuildWorker {
         let build = builds::Model::find_by_id(db, args.build_id).await?;
         let project = projects::Model::find_by_id(db, build.project_id).await?;
         let build_id = build.id;
+        // Out of credits part-way (a large build's pages): stop here rather than draw the rest.
+        let build = build.charge_or_stop(&self.ctx).await?;
+        if build.state == "failed" {
+            lock.commit().await?;
+            crate::workers::build_changed(&self.ctx, build_id).await?;
+            return Ok(());
+        }
         let result = build.process(db, &store, &settings.renderer_version).await;
         lock.commit().await?;
         match result {
