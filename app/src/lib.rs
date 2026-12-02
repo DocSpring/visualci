@@ -20,6 +20,11 @@ pub fn configure() -> ApplicationBuilder {
         .with_auth(|auth, _| {
             auth.session::<models::Users>();
         })
+        .booted(async |app| {
+            let config = app.config();
+            http::security::check(config, config.app.env.is_production())?;
+            Ok(())
+        })
         .with_middleware(|middleware, _| {
             middleware.prepend(http::hosts::route_by_host);
             // Outermost, so every response gets the security headers, the host check's 404s included
