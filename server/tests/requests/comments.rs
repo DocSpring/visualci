@@ -303,3 +303,32 @@ async fn a_blob_whose_bytes_do_not_match_its_hash_is_never_used() {
     })
     .await;
 }
+
+/// Whoever registers a hash first declares its size, so the size a blob is confirmed with is its real one: a false
+/// size can't stop the real owner's upload, and a size no snapshot can have is refused at registration.
+#[tokio::test]
+#[serial]
+async fn a_blob_is_confirmed_with_its_real_size() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let bytes = format!("twenty-odd real bytes {}", uuid::Uuid::new_v4()).into_bytes();
+        let sha = visualci_core::sha256_hex(&bytes);
+        visualci_server::models::blobs::Model::register(w.db, &sha, 1, "text/plain").await.unwrap();
+        let put = reqwest::Client::new().put(w.store.upload_url(&sha)).body(bytes.clone()).send().await.unwrap();
+        assert!(put.status().is_success());
+        let missing =
+            visualci_server::models::blobs::Model::confirm_uploads(w.db, &w.store, std::slice::from_ref(&sha)).await.unwrap();
+        assert!(missing.is_empty(), "the real upload is confirmed despite the false size");
+        let blob = visualci_server::models::blobs::Model::find(w.db, &sha).await.unwrap().unwrap();
+        assert_eq!(blob.size, bytes.len() as i64);
+
+        for size in [0_i64, 65 * 1024 * 1024] {
+            let params: snapshots::SnapshotParams = serde_json::from_value(serde_json::json!({
+                "name": "x", "kind": "text", "sha256": sha, "fingerprint": sha, "size": size, "content_type": "text/plain",
+            }))
+            .unwrap();
+            assert!(params.validate().unwrap_err().contains("size"), "{size}");
+        }
+    })
+    .await;
+}

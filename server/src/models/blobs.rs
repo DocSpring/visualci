@@ -49,9 +49,10 @@ impl Model {
             if blob.is_uploaded() {
                 continue;
             }
-            if store.verify(sha256).await? {
+            if let Some(size) = store.verify(sha256).await? {
                 let mut active = blob.into_active_model();
                 active.uploaded_at = Set(Some(chrono::Utc::now().into()));
+                active.size = Set(i64::try_from(size).unwrap_or(i64::MAX));
                 active.update(db).await?;
             } else {
                 missing.push(sha256.clone());

@@ -51,7 +51,7 @@ All requests go to `https://api.visualci.com/api/v1` with `Authorization: Bearer
 - `fingerprint` is the PDF fingerprint for documents, the pixel fingerprint for images, and the SHA-256 of the text for text. `visualci fingerprint <file>` prints the first two.
 - Optional: `threshold`, `ignore_anti_aliasing`, `engine` (`pdfbox` or `mutool`), `format` (`text`, `json` or `html`; without it the content type decides), `ignore` (`{"json_paths": [...], "text_patterns": [...]}`, set in the test, for this snapshot only).
 
-The response lists each snapshot with an `upload_url`. PUT the file's bytes there with its `content_type`. `upload_url` is `null` when VisualCI already has the file.
+The response lists each snapshot with an `upload_url`. PUT the file's bytes there with its `content_type`, within 15 minutes (register again for a fresh link). `upload_url` is `null` when VisualCI already has the file. A file can be at most 64 MiB, and its bytes must match its `sha256`: anything else is discarded and reported missing.
 
 ## Finalize
 

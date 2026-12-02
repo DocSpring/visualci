@@ -79,6 +79,13 @@ impl SnapshotParams {
         if self.kind == "image" && !IMAGE_TYPES.contains(&self.content_type.as_str()) {
             return Err(format!("{}: an image's content_type must be one of {IMAGE_TYPES:?}", self.name));
         }
+        if self.size <= 0 || u64::try_from(self.size).is_ok_and(|s| s > crate::blobstore::MAX_BLOB_BYTES) {
+            return Err(format!(
+                "{}: size must be between 1 and {} bytes",
+                self.name,
+                crate::blobstore::MAX_BLOB_BYTES
+            ));
+        }
         if !hex64(&self.sha256) || !hex64(&self.fingerprint) {
             return Err(format!("{}: sha256 and fingerprint must be hex SHA-256 digests", self.name));
         }

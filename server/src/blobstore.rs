@@ -10,6 +10,12 @@ use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
 use crate::settings::StorageSettings;
 
 const URL_TTL: Duration = Duration::from_secs(3600);
+/// An upload link lasts minutes, not an hour: the client uploads right after registering, and someone who got the link
+/// for a hash before its real owner uploaded can't hold it long enough to overwrite the object later. Bytes are checked
+/// against their hash whenever the server reads them, but a browser fetches blobs straight from the bucket.
+const UPLOAD_TTL: Duration = Duration::from_secs(900);
+/// The largest blob the server reads (and a client may declare): a PDF, screenshot or text file.
+pub const MAX_BLOB_BYTES: u64 = 64 * 1024 * 1024;
 /// Images embedded where VisualCI can't refresh the URL (a pull request comment, an agent's own comment): a week, the
 /// longest a presigned URL can last.
 const EMBED_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
@@ -48,7 +54,7 @@ impl BlobStore {
 
     /// A URL a client can PUT the blob's bytes to. The client sends `Content-Type: content_type`.
     pub fn upload_url(&self, sha256: &str) -> String {
-        self.public_bucket.put_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL).to_string()
+        self.public_bucket.put_object(Some(&self.credentials), &key(sha256)).sign(UPLOAD_TTL).to_string()
     }
 
     /// A URL a browser or renderer can GET the blob from.
@@ -83,37 +89,53 @@ impl BlobStore {
         if !response.status().is_success() {
             return Err(Error::string(&format!("blob {sha256}: HTTP {}", response.status())));
         }
-        let bytes = response.bytes().await.map_err(|e| Error::string(&e.to_string()))?.to_vec();
+        if response.content_length().is_some_and(|n| n > MAX_BLOB_BYTES) {
+            return Err(Error::string(&format!("blob {sha256}: larger than {MAX_BLOB_BYTES} bytes")));
+        }
+        let mut response = response;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|e| Error::string(&e.to_string()))? {
+            if bytes.len() + chunk.len() > MAX_BLOB_BYTES as usize {
+                return Err(Error::string(&format!("blob {sha256}: larger than {MAX_BLOB_BYTES} bytes")));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
         if visualci_core::sha256_hex(&bytes) != sha256 {
             return Err(Error::string(&format!("blob {sha256}: its bytes don't match its SHA-256")));
         }
         Ok(bytes)
     }
 
-    /// Whether the stored object is there and its bytes hash to `sha256`, read in chunks so a large PDF is never held
-    /// whole. An object that doesn't match is deleted, so the hash can be uploaded again.
+    /// The stored object's size when it's there, no larger than [`MAX_BLOB_BYTES`], and its bytes hash to `sha256`,
+    /// read in chunks so a large PDF is never held whole; else `None`. An object that doesn't match is deleted, so the
+    /// hash can be uploaded again. (Not the size a client declared: whoever registers a hash first declares it.)
     ///
     /// # Errors
     /// When the store can't be reached.
-    pub async fn verify(&self, sha256: &str) -> Result<bool> {
+    pub async fn verify(&self, sha256: &str) -> Result<Option<u64>> {
         use sha2::Digest;
         let url = self.bucket.get_object(Some(&self.credentials), &key(sha256)).sign(URL_TTL);
         let mut response = self.http.get(url).send().await.map_err(|e| Error::string(&e.to_string()))?;
         if response.status().as_u16() == 404 {
-            return Ok(false);
+            return Ok(None);
         }
         if !response.status().is_success() {
             return Err(Error::string(&format!("blob {sha256}: HTTP {}", response.status())));
         }
+        let limit = MAX_BLOB_BYTES;
         let mut hasher = sha2::Sha256::new();
-        while let Some(chunk) = response.chunk().await.map_err(|e| Error::string(&e.to_string()))? {
+        let mut read: u64 = 0;
+        let mut too_big = response.content_length().is_some_and(|n| n > limit);
+        while !too_big && let Some(chunk) = response.chunk().await.map_err(|e| Error::string(&e.to_string()))? {
+            read += chunk.len() as u64;
+            too_big = read > limit;
             hasher.update(&chunk);
         }
-        if hex::encode(hasher.finalize()) == sha256 {
-            return Ok(true);
+        if !too_big && hex::encode(hasher.finalize()) == sha256 {
+            return Ok(Some(read));
         }
         self.delete(sha256).await?;
-        Ok(false)
+        Ok(None)
     }
 
     /// Store bytes under their SHA-256 and return it.
