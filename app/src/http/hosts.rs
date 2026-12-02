@@ -9,8 +9,9 @@
 //! and so does any path a host doesn't serve. The one redirect is the app's `/` for a visitor without a session, which
 //! goes to the landing page. `/up` answers on every host.
 //!
-//! Requests for any other host (a pod's own address for probes, the cluster-internal address the renderers use, a dev
-//! server) get every path, and so does everything when the hosts aren't configured.
+//! In production, a request for any other host (a pod's own address for probes, the cluster-internal address the
+//! renderers use) reaches only `/up` and the renderers' `/internal` paths. Elsewhere (a dev server) it gets every path,
+//! and so does everything when the hosts aren't configured.
 
 use laravel::config::Section;
 use laravel::http::{Next, Request, Response, middleware};
@@ -106,25 +107,115 @@ pub fn serves(host: Host, path: &str) -> bool {
     }
 }
 
+/// The path the host check judges: percent-decoded, repeated slashes collapsed and lowercased, so `/%61pi/v1`,
+/// `//api/v1` and `/API/v1` are all `/api/v1` and can't reach another host's routes through a lenient router.
+#[must_use]
+pub fn normalized(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(byte) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("zz"), 16)
+        {
+            decoded.push(byte);
+            i += 3;
+        } else {
+            decoded.push(bytes[i]);
+            i += 1;
+        }
+    }
+    let text = String::from_utf8_lossy(&decoded).to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if !(c == '/' && out.ends_with('/')) {
+            out.push(c);
+        }
+    }
+    if out.is_empty() { "/".to_string() } else { out }
+}
+
+/// In production, either none of the four host URLs is set (one host serves everything: a self-hosted VisualCI, whose
+/// URLs all come from `APP_URL`) or all four are, each with a host name and no two the same. Setting only some would
+/// leave the others' paths on every host, and a URL without a host, or a repeated one, would route nothing to it.
+/// Called at boot.
+///
+/// # Errors
+/// In production, when only some are set, or one has no host name (`app.visualci.com` without `https://`) or repeats
+/// another.
+pub fn check(hosts: &HostUrls, production: bool) -> laravel::Result<()> {
+    let set = |u: &Option<String>| u.as_deref().is_some_and(|u| !u.trim().is_empty());
+    if !production || ![&hosts.site, &hosts.app, &hosts.api, &hosts.mcp].into_iter().any(set) {
+        return Ok(());
+    }
+    let urls = [
+        ("VISUALCI_SITE_URL", &hosts.site),
+        ("VISUALCI_APP_URL", &hosts.app),
+        ("VISUALCI_API_URL", &hosts.api),
+        ("VISUALCI_MCP_URL", &hosts.mcp),
+    ];
+    let mut problems = Vec::new();
+    let mut seen: Vec<(String, &str)> = Vec::new();
+    for (name, url) in urls {
+        match url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+            None => problems.push(format!("{name} isn't set (set all four host URLs, or none for one host)")),
+            Some(url) => match name_of(url) {
+                None => problems.push(format!("{name} has no host name ({url:?}: it needs https://)")),
+                Some(host) => match seen.iter().find(|(h, _)| *h == host) {
+                    Some((_, other)) => problems.push(format!("{name} has the same host as {other} ({host})")),
+                    None => seen.push((host, name)),
+                },
+            },
+        }
+    }
+    if problems.is_empty() {
+        return Ok(());
+    }
+    Err(laravel::Error::msg(format!("routing by hostname in production: {}", problems.join("; "))))
+}
+
+/// Whether every host's URL is set.
+fn configured(hosts: &HostUrls) -> bool {
+    [&hosts.site, &hosts.app, &hosts.api, &hosts.mcp].iter().all(|u| u.as_deref().is_some_and(|u| !u.trim().is_empty()))
+}
+
+/// What a request for any other host may reach in production: the health check (probes on a pod's own address) and
+/// the renderers' paths (the cluster-internal address they call). Anything else is a 404, so a host header nobody
+/// configured can't reach the app's, the API's or the MCP server's routes.
+#[must_use]
+pub fn unknown_host_serves(path: &str) -> bool {
+    path == "/up" || under(path, "/internal")
+}
+
 /// Global middleware: each host serves only its own paths.
 #[middleware]
 pub async fn route_by_host(hosts: Section<HostUrls>, request: Request, next: Next) -> Response {
-    let Some(here) = hosts.classify(&request.host().to_ascii_lowercase()) else { return next.run(request).await };
-    let path = request.path().to_string();
+    let path = normalized(request.path());
+    let Some(here) = hosts.classify(&request.host().to_ascii_lowercase()) else {
+        if configured(&hosts) && laravel::config().app.env.is_production() && !unknown_host_serves(&path) {
+            return not_found(&hosts);
+        }
+        return next.run(request).await;
+    };
     // `/` on the app is the list of your organizations; without a session, the landing page
     if here == Host::App && path == "/" && request.cookie(&hosts.session_cookie).is_none() {
         return Response::new(laravel::http::Redirect::to(format!("{}/", hosts.site())).status(307))
             .with_header("cache-control", "no-store");
     }
     if !serves(here, &path) {
-        let site = hosts.site();
-        let page = format!(
-            "<!doctype html><meta charset=\"utf-8\"><title>Not found · VisualCI</title>\
-             <p>There's nothing here. See <a href=\"{site}/\">VisualCI</a> or <a href=\"{site}/docs/\">the docs</a>.</p>\n"
-        );
-        return Response::new(laravel::view::Html::raw(page)).with_status(404).with_header("cache-control", "no-store");
+        return not_found(&hosts);
     }
     next.run(request).await
+}
+
+fn not_found(hosts: &HostUrls) -> Response {
+    let site = hosts.site();
+    let page = format!(
+        "<!doctype html><meta charset=\"utf-8\"><title>Not found · VisualCI</title>\
+         <p>There's nothing here. See <a href=\"{site}/\">VisualCI</a> or <a href=\"{site}/docs/\">the docs</a>.</p>\n"
+    );
+    Response::new(laravel::view::Html::raw(page)).with_status(404).with_header("cache-control", "no-store")
 }
 
 #[cfg(test)]
@@ -152,6 +243,36 @@ mod tests {
         }
         assert!(serves(Host::Mcp, "/mcp") && serves(Host::Mcp, "/up"));
         assert!(!serves(Host::Mcp, "/") && !serves(Host::Mcp, "/api/v1/builds"));
+    }
+
+    #[test]
+    fn odd_paths_are_judged_as_what_they_reach() {
+        for odd in ["/%61pi/v1/builds", "//api/v1/builds", "/API/v1", "/api//v1/x", "/%2Fapi/v1"] {
+            let path = normalized(odd);
+            assert!(!serves(Host::App, &path), "{odd} ({path}) on the app host");
+            assert!(serves(Host::Api, &path), "{odd} ({path}) on the API host");
+        }
+        assert_eq!(normalized(""), "/");
+        assert_eq!(normalized("/a%zz"), "/a%zz", "an invalid escape stays as it is");
+    }
+
+    #[test]
+    fn production_needs_all_four_urls() {
+        let urls = |app: Option<&str>| HostUrls {
+            site: Some("https://visualci.com".into()),
+            app: app.map(str::to_string),
+            api: Some("https://api.visualci.com".into()),
+            mcp: Some("https://mcp.visualci.com".into()),
+            session_cookie: "visualci_session".into(),
+        };
+        assert!(check(&urls(None), true).is_err(), "only some of them");
+        assert!(check(&urls(None), false).is_ok(), "development serves every path");
+        let none = HostUrls { site: None, app: None, api: None, mcp: None, session_cookie: "visualci_session".into() };
+        assert!(check(&none, true).is_ok(), "one host serves everything");
+        assert!(check(&urls(Some("https://app.visualci.com")), true).is_ok());
+        // A bare host name, or the same host twice, would route nothing to it
+        assert!(check(&urls(Some("app.visualci.com")), true).is_err());
+        assert!(check(&urls(Some("https://api.visualci.com")), true).is_err());
     }
 
     #[test]

@@ -36,12 +36,17 @@ pub fn configure() -> ApplicationBuilder {
                 config.section::<http::hosts::HostUrls>(),
                 config.app.env.is_production(),
             )?;
+            http::hosts::check(config.section::<http::hosts::HostUrls>(), config.app.env.is_production())?;
             Ok(())
         })
         .with_middleware(|middleware, _| {
             middleware.prepend(http::hosts::route_by_host);
             // The site's signed-in hint is read by its script: plain, not encrypted
             middleware.replace(laravel::cookie::EncryptCookies::except([auth::sign_in::SIGNED_IN_HINT]));
+            // Laravel's TrustHosts would trust APP_URL's host alone, refusing the API and MCP hosts and the pods' own
+            // addresses (probes). `route_by_host` is the host check instead: each configured host reaches only its
+            // own paths, and in production any other host only `/up` and the renderers' paths.
+            middleware.trust_hosts(["*"]);
         })
         .with_routing(|routing, _| {
             routing.web(auth::routes).api(http::api::routes).health("/up");

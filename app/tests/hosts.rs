@@ -22,6 +22,119 @@ async fn each_host_serves_only_its_own_paths(app: Application) {
     app.get("/up").header("host", "mcp.visualci.test").await.assert_ok();
     // The app's front page sends a visitor without a session to the landing page
     app.get("/").header("host", "app.visualci.test").await.assert_redirect_to("https://visualci.test/");
-    // Any other host (a pod's own address) gets every path
+    // Encoded, doubled or upper-case paths can't reach the API through the app host
+    for odd in ["/%61pi/v1/version", "//api/v1/version", "/API/v1/version"] {
+        app.get(odd).header("host", "app.visualci.test").await.assert_status(404);
+    }
+    // Outside production, any other host (a dev server's address) gets every path
     app.get("/api/v1/version").header("host", "10.0.0.7").await.assert_ok();
+}
+
+/// The app in production, without the test database (nothing here needs it, and tests only refresh one in testing).
+fn in_production() -> laravel::foundation::ApplicationBuilder {
+    app::configure().for_testing(env!("CARGO_MANIFEST_DIR")).with_envs([
+        ("APP_ENV", "production"),
+        ("SESSION_DRIVER", "memory"),
+        ("CACHE_STORE", "memory"),
+        ("QUEUE_CONNECTION", "sync"),
+        ("DB_CONNECTION", "pgsql"),
+        ("DATABASE_URL", "postgres://loco:loco@127.0.0.1:55433/visualci_app_test"),
+        ("S3_ENDPOINT", "http://127.0.0.1:59000"),
+        ("S3_BUCKET", "visualci-test"),
+        ("S3_ACCESS_KEY_ID", "visualci"),
+        ("S3_SECRET_ACCESS_KEY", "visualci-dev-secret"),
+    ])
+}
+
+fn production() -> Application {
+    in_production()
+        .with_envs([
+            ("VISUALCI_SITE_URL", "https://visualci.test"),
+            ("VISUALCI_APP_URL", "https://app.visualci.test"),
+            ("VISUALCI_API_URL", "https://api.visualci.test"),
+            ("VISUALCI_MCP_URL", "https://mcp.visualci.test"),
+            ("OAUTH_ISSUER", "https://mcp.visualci.test"),
+            ("OAUTH_AUTHORIZATION_ENDPOINT", "https://app.visualci.test/oauth/authorize"),
+        ])
+        .create()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn in_production_an_unknown_host_reaches_only_health_and_the_renderers() {
+    let app = production();
+    app.boot().await.expect("it boots");
+    app.get("/up").header("host", "10.0.0.7").await.assert_ok();
+    for path in ["/api/v1/version", "/auth/session", "/mcp", "/", "/%61pi/v1/version"] {
+        app.get(path).header("host", "10.0.0.7").await.assert_status(404);
+    }
+    app.get("/api/v1/version").header("host", "api.visualci.test").await.assert_ok();
+}
+
+fn misconfigured() -> laravel::foundation::ApplicationBuilder {
+    in_production().with_envs([
+        ("VISUALCI_SITE_URL", "https://visualci.test"),
+        ("VISUALCI_APP_URL", "app.visualci.test"),
+        ("VISUALCI_API_URL", "https://api.visualci.test"),
+        ("VISUALCI_MCP_URL", "https://mcp.visualci.test"),
+    ])
+}
+
+#[tokio::test]
+async fn production_doesnt_boot_with_a_host_url_that_names_no_host() {
+    let app = misconfigured().create();
+    let booted = app.boot().await;
+    assert!(booted.is_err(), "a bare app.visualci.test would route nothing to the app");
+}
+
+/// Every host is trusted (Laravel's TrustHosts would refuse the API and MCP hosts), so nothing may build a URL from a
+/// forged Host header: in production such a request reaches nothing that builds one (sign-in's callback, OAuth
+/// metadata, the device code, redirects), and nothing it gets back names the forged host.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forged_host_gets_no_url_with_its_name() {
+    let app = production();
+    app.boot().await.expect("it boots");
+    let paths = [
+        "/",
+        "/up",
+        "/auth/github",
+        "/auth/github/callback",
+        "/auth/session",
+        "/login",
+        "/oauth/authorize?client_id=x&response_type=code",
+        "/.well-known/oauth-authorization-server",
+        "/.well-known/oauth-protected-resource/mcp",
+        "/api/v1/version",
+        "/account",
+    ];
+    for path in paths {
+        let response = app.get(path).header("host", "evil.example").await;
+        let headers = format!("{:?}", response.headers());
+        assert!(!headers.contains("evil.example"), "{path}: {headers}");
+        assert!(!response.text().contains("evil.example"), "{path}");
+        if path != "/up" {
+            response.assert_status(404);
+        }
+    }
+    let device = app.post("/api/v1/device/code").header("host", "evil.example").json(json!({})).await;
+    device.assert_status(404);
+}
+
+/// A self-hosted VisualCI on one host: none of the four URLs set, so it boots, and any Host gets every path.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_host_serves_everything_in_production() {
+    let app = in_production().with_env("APP_URL", "https://visualci.example.com").create();
+    app.boot().await.expect("it boots on one host");
+    app.get("/api/v1/version").header("host", "visualci.example.com").await.assert_ok();
+    app.get("/auth/session").header("host", "10.0.0.7").await.assert_ok();
+}
+
+#[tokio::test]
+async fn production_doesnt_boot_with_only_some_host_urls() {
+    let app = in_production()
+        .with_envs([
+            ("VISUALCI_APP_URL", "https://app.visualci.test"),
+            ("VISUALCI_API_URL", "https://api.visualci.test"),
+        ])
+        .create();
+    assert!(app.boot().await.is_err(), "the site's and MCP's paths would be on every host");
 }
