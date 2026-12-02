@@ -136,6 +136,11 @@ fn etag(rgb: [u8; 3]) -> String {
 
 #[laravel::test]
 async fn only_approved_default_branch_screenshots_in_a_group_are_served(app: Application) -> laravel::Result<()> {
+    // On the heap: this test's future is larger than a test thread's stack.
+    Box::pin(only_approved_served(app)).await
+}
+
+async fn only_approved_served(app: Application) -> laravel::Result<()> {
     let w = world().await?;
     let base = format!("/g/{}/web", w.org.slug);
     w.build(&app, "A", "main", &[], &[("web/home", RED), ("web/about", GREEN), ("private/x", BLUE)]).await;

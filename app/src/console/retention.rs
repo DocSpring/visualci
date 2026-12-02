@@ -2,8 +2,8 @@
 
 use laravel::console::{Console, clap, command};
 
-use crate::domain::{downloads, retention};
 use super::heartbeat;
+use crate::domain::{downloads, retention};
 use crate::storage::BlobStore;
 
 /// `retention:prune`, daily: delete the images, PDFs, render rows and page texts nothing needs any more (see
