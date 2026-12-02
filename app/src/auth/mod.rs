@@ -1,2 +1,236 @@
-//! Who a request acts for (owned by `visualci subdomains`, sc-8900): `Principal`, a user or a project token, with its
-//! access checks. A placeholder until the auth stub lands.
+//! Who a request acts for (owned by `visualci subdomains`, sc-8900): a [`Principal`], a person or a project token,
+//! with the access checks every API, MCP and web handler uses.
+//!
+//! A handler takes `Principal` like any extractor. It's found, in order, from:
+//! 1. the signed-in user: the session on web routes, or the OAuth token on MCP routes (behind `Authenticate::via`
+//!    with oauth-provider-laravel's guard, which also names the client, see [`Client`]);
+//! 2. a bearer token: a personal token (`vcu_…`) acts as its user, a project token (`vci_…`) for its project.
+//!
+//! Nobody found: `401`.
+
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
+use laravel::auth::Auth;
+use laravel::db;
+
+use crate::models::{ProjectToken, User, UserToken, token_hash};
+
+/// What someone may do in a project's organization, lowest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Sees builds and snapshots; changes nothing.
+    Read,
+    /// Everything a build needs: uploads, review and approval.
+    Member,
+    /// Also settings, projects, tokens, billing and members.
+    Admin,
+}
+
+impl Role {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Member => "member",
+            Self::Admin => "admin",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "read" => Some(Self::Read),
+            "member" => Some(Self::Member),
+            "admin" => Some(Self::Admin),
+            _ => None,
+        }
+    }
+}
+
+/// Anything that belongs to a project: the domain's `Project` model implements it (and builds or snapshots can, by
+/// their project), so the checks here don't depend on those models.
+pub trait InProject {
+    fn project_id(&self) -> i64;
+    fn organization_id(&self) -> i64;
+}
+
+/// A project as the checks need it, for callers that only have the IDs.
+#[derive(Clone, Copy, Debug)]
+pub struct ProjectRef {
+    pub id: i64,
+    pub organization_id: i64,
+}
+
+impl InProject for ProjectRef {
+    fn project_id(&self) -> i64 {
+        self.id
+    }
+    fn organization_id(&self) -> i64 {
+        self.organization_id
+    }
+}
+
+/// Who a request acts for.
+#[derive(Clone, Debug)]
+pub enum Principal {
+    /// A person: signed in, through an MCP client's OAuth token, or with a personal token.
+    User { user: Box<User>, via: Via },
+    /// A project token: CI, for one project.
+    Project { project_id: i64, token_id: i64, token_name: String },
+}
+
+/// How a person's request reached us.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Via {
+    /// The web app's session.
+    Session,
+    /// An MCP (or other OAuth) client they approved.
+    OAuth { client_id: String },
+    /// One of their personal tokens.
+    Token { token_id: i64, name: String },
+}
+
+/// What acted, for attributing a review or an upload (`reviews.source`, `client_id`, `token_name`): "Claude Code for
+/// Ada", "a project token (CI)". The client's display name is looked up from `client_id` by whoever shows it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Client {
+    /// `web`, `mcp`, `token` (a personal token) or `project_token`.
+    pub source: &'static str,
+    pub client_id: Option<String>,
+    pub token_name: Option<String>,
+}
+
+impl Principal {
+    /// The person, when it's one.
+    #[must_use]
+    pub fn user(&self) -> Option<&User> {
+        match self {
+            Self::User { user, .. } => Some(user),
+            Self::Project { .. } => None,
+        }
+    }
+
+    /// What acted.
+    #[must_use]
+    pub fn client(&self) -> Client {
+        match self {
+            Self::User { via: Via::Session, .. } => Client { source: "web", client_id: None, token_name: None },
+            Self::User { via: Via::OAuth { client_id }, .. } => {
+                Client { source: "mcp", client_id: Some(client_id.clone()), token_name: None }
+            }
+            Self::User { via: Via::Token { name, .. }, .. } => {
+                Client { source: "token", client_id: None, token_name: Some(name.clone()) }
+            }
+            Self::Project { token_name, .. } => {
+                Client { source: "project_token", client_id: None, token_name: Some(token_name.clone()) }
+            }
+        }
+    }
+
+    /// Their role in the project's organization, or `None` when they have none. A project token is a member of its
+    /// own project and nothing else.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn role_in(&self, project: &impl InProject) -> laravel::Result<Option<Role>> {
+        match self {
+            Self::Project { project_id, .. } => Ok((*project_id == project.project_id()).then_some(Role::Member)),
+            Self::User { user, .. } => {
+                let (org, user_id) = (project.organization_id(), user.id);
+                let role: Option<String> =
+                    db::query!("SELECT role FROM memberships WHERE organization_id = {org} AND user_id = {user_id}")
+                        .scalar()
+                        .await?;
+                Ok(role.as_deref().and_then(Role::parse))
+            }
+        }
+    }
+
+    /// Whether they have at least `role` in the project.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn can(&self, role: Role, project: &impl InProject) -> laravel::Result<bool> {
+        Ok(self.role_in(project).await?.is_some_and(|r| r >= role))
+    }
+
+    /// The IDs of the projects they can see: every project of their organizations, or a project token's own.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn project_ids_visible(&self) -> laravel::Result<Vec<i64>> {
+        match self {
+            Self::Project { project_id, .. } => Ok(vec![*project_id]),
+            Self::User { user, .. } => {
+                let user_id = user.id;
+                db::query!(
+                    "SELECT p.id FROM projects p JOIN memberships m ON m.organization_id = p.organization_id \
+                     WHERE m.user_id = {user_id} ORDER BY p.id"
+                )
+                .select_as::<i64>()
+                .await
+            }
+        }
+    }
+
+    /// The principal a request's bearer token names, if it names one.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn from_token(token: &str) -> laravel::Result<Option<Self>> {
+        let hash = token_hash(token);
+        if token.starts_with("vci_") {
+            let Some(t) = ProjectToken::first_where(ProjectToken::token_hash.eq(&hash)).await? else { return Ok(None) };
+            return Ok(Some(Self::Project { project_id: t.project_id, token_id: t.id, token_name: t.name }));
+        }
+        if token.starts_with("vcu_") {
+            let Some(t) = UserToken::first_where(UserToken::token_hash.eq(&hash)).await? else { return Ok(None) };
+            let Some(user) = User::find(t.user_id).await? else { return Ok(None) };
+            return Ok(Some(Self::User { user: Box::new(user), via: Via::Token { token_id: t.id, name: t.name } }));
+        }
+        Ok(None)
+    }
+}
+
+impl laravel::auth::Authorizable for Principal {}
+
+impl<S: Send + Sync> FromRequestParts<S> for Principal {
+    type Rejection = laravel::Error;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        // The session's user, or the OAuth token's behind Authenticate::via (a route without a session or guard has
+        // no user here)
+        if let Ok(auth) = <Auth<User> as FromRequestParts<S>>::from_request_parts(parts, state).await
+            && let Some(user) = auth.user().await?
+        {
+            let via = match parts.extensions.get::<oauth_provider_laravel::Grant>() {
+                Some(grant) => Via::OAuth { client_id: grant.client_id().to_string() },
+                None => Via::Session,
+            };
+            return Ok(Self::User { user: Box::new(user), via });
+        }
+        let bearer = parts
+            .headers
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .map(str::trim);
+        if let Some(token) = bearer
+            && let Some(principal) = Self::from_token(token).await?
+        {
+            return Ok(principal);
+        }
+        Err(laravel::abort(401))
+    }
+}
+
+/// `GET /api/v1/whoami`: who the request acts for, and how.
+pub async fn whoami(principal: Principal) -> laravel::Result<axum::Json<serde_json::Value>> {
+    let client = principal.client();
+    let who = match &principal {
+        Principal::User { user, .. } => serde_json::json!({ "kind": "user", "id": user.pid, "name": user.name }),
+        Principal::Project { project_id, .. } => serde_json::json!({ "kind": "project", "project_id": project_id }),
+    };
+    Ok(axum::Json(serde_json::json!({ "principal": who, "client": client })))
+}

@@ -7,5 +7,6 @@ pub fn routes(route: &mut Router) {
     route.get("/v1/version", async || {
         Json(json!({ "visualci": env!("CARGO_PKG_VERSION"), "laravel": laravel::VERSION }))
     });
+    route.get("/v1/whoami", crate::auth::whoami);
     route.fallback(async || laravel::abort(404));
 }
