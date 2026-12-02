@@ -18,3 +18,5 @@ pub mod projects;
 pub mod renders;
 pub mod snapshots;
 pub mod detail;
+pub mod comments;
+pub mod reviews;
