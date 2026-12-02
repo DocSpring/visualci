@@ -179,16 +179,23 @@ account with the Read role, which can see builds but can't approve them (see [Ac
 ## Repositories without pull requests
 
 Where agents push straight to the default branch, there's no pull request for a pending check to hold up, so
-unreviewed changes can pile up on main without anyone noticing. Three things keep them in view:
+unreviewed changes can pile up on main without anyone noticing. Someone has to review main's builds: name who in the
+repository's AGENTS.md (usually "the agent that pushed reviews its push's build"). Three things keep them in view:
 
 - The commit's VisualCI check stays pending until the build is reviewed, as on a pull request (with the VisualCI
   GitHub App installed on the repository; without it there's no check).
 - `whoami` lists the newest builds waiting for a review, and `list_builds` with `waiting_for_review: true` lists a
-  project's. A pull request closed without merging, or a deleted branch, takes its builds off those lists: they
-  become `closed` (reopening the pull request puts its newest build back). Add a line to your agents' instructions: after a push, review its VisualCI build.
+  project's. Add a line to your agents' instructions: after a push, review its VisualCI build.
 - To hold the push's CI run until the review, set `ci_mode: wait` in [visualci.yml](/docs/reference/config/) and
   finish with `visualci build finalize --wait`: CI waits (up to `--timeout`) while the agent reviews, then passes or
   fails on the result. `strict` fails the run on any unreviewed change instead.
+
+We recommend the default `review` mode with the agent that pushed reviewing its build: CI and deploys never wait, and
+an approval later still makes the change the baseline. Choose `wait` when a deploy must not go out with an unreviewed
+visual change, and only if an agent or a person is there to review within the timeout: otherwise every push times out.
+
+A local run's build (from a laptop, `visualci test` or `visualci check`) waits only in its own person's lists, and
+leaves them after a week with nothing happening to it (it's kept, closed, in the build list).
 
 Snapshot tests work the same way. With VisualCI, the tests write their snapshots and pass (Jest's `-u`,
 `INSTA_UPDATE=always INSTA_FORCE_PASS=1`, syrupy's `--snapshot-update`), and the review happens on VisualCI. If a

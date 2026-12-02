@@ -58,6 +58,8 @@ pub struct Model {
     pub environment_info: Json,
     #[sea_orm(column_type = "JsonBinary")]
     pub charged: Json,
+    /// The person whose token made the build, if one did (not a project token).
+    pub created_by_user_id: Option<i64>,
     pub finalized_at: Option<DateTimeWithTimeZone>,
     pub completed_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,

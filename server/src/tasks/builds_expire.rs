@@ -20,6 +20,11 @@ impl Task for BuildsExpire {
     async fn run(&self, ctx: &AppContext, _vars: &task::Vars) -> Result<()> {
         let outcome = async {
             let expired = crate::workers::expire_abandoned(ctx, None).await?;
+            // Local builds nobody looked at for a week leave the waiting lists.
+            let idle = crate::models::builds::Model::close_idle_local(&ctx.db).await?;
+            if !idle.is_empty() {
+                println!("builds:expire: {} idle local builds closed", idle.len());
+            }
             // Emails that weren't sent at once (Postmark down, or queued where nothing could send them): the
             // ten-minute sweep sends them.
             let emails = crate::notify::deliver_pending(ctx).await?;

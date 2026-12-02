@@ -84,6 +84,15 @@ impl axum::extract::FromRequestParts<AppContext> for ProjectAuth {
     }
 }
 
+/// The request's bearer token, if any.
+fn bearer(headers: &axum::http::HeaderMap) -> Option<&str> {
+    headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+}
+
 /// An unknown token is a 401; anything else (the database) is the server's fault, and saying "invalid token" would
 /// send someone off to rotate a token that's fine.
 fn token_error(e: loco_rs::model::ModelError, message: &str) -> Error {
@@ -205,6 +214,7 @@ fn model_error(e: ModelError) -> Error {
 async fn create_build(
     ProjectAuth(project): ProjectAuth,
     State(ctx): State<AppContext>,
+    headers: axum::http::HeaderMap,
     Body(params): Body<builds::CreateParams>,
 ) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
@@ -212,6 +222,12 @@ async fn create_build(
     // `builds:expire`), so they don't sit "receiving" beside this one.
     crate::workers::expire_abandoned(&ctx, Some(project.id)).await?;
     let build = builds::Model::create(&ctx.db, &project, &params).await.map_err(model_error)?;
+    // A person's token: the build is theirs (a local one waits for review in their lists only).
+    if let Some(token) = bearer(&headers).filter(|t| t.starts_with(user_tokens::PREFIX))
+        && let Ok((user, _)) = user_tokens::Model::authenticate(&ctx.db, token).await
+    {
+        builds::Model::set_creator(&ctx.db, build.id, user.id).await?;
+    }
     let slug = org_slug(&ctx, &project).await?;
     format::json(
         BuildResponse::new(&build, &project, &slug, &settings)

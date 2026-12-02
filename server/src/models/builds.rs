@@ -1018,6 +1018,58 @@ impl Model {
     }
 }
 
+/// The warning on a local build closed after `LOCAL_IDLE_DAYS` with no activity.
+pub const LOCAL_IDLE: &str = "Closed without review: a local build, idle for 7 days.";
+/// How long a local build waits for its own person's review before it leaves the waiting lists.
+pub const LOCAL_IDLE_DAYS: i32 = 7;
+
+impl Model {
+    /// Whether this build waits for a review in `user`'s waiting lists (whoami, `list_builds` with
+    /// `waiting_for_review`): a CI build's pending changes wait for everyone; a local build's only for the person whose
+    /// run it was (never for a project token, `user` None).
+    #[must_use]
+    pub fn waits_for(&self, user: Option<i64>) -> bool {
+        self.review_state == "pending" && (self.mode != "local" || (user.is_some() && self.created_by_user_id == user))
+    }
+
+    /// Record the person whose token made this build.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn set_creator(db: &impl ConnectionTrait, build_id: i64, user_id: i64) -> ModelResult<()> {
+        db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "UPDATE builds SET created_by_user_id = $2 WHERE id = $1",
+            [build_id.into(), user_id.into()],
+        ))
+        .await?;
+        Ok(())
+    }
+
+    /// Local builds still waiting for review with nothing happening to them (no review, comment or snapshot change)
+    /// for `LOCAL_IDLE_DAYS`: they become `closed`, with the LOCAL_IDLE note, and leave the waiting lists. They stay in
+    /// the build list; a new local run on the branch waits afresh. Returns their ids.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn close_idle_local(db: &impl ConnectionTrait) -> ModelResult<Vec<i64>> {
+        let rows = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "UPDATE builds b SET review_state = 'closed', warnings = b.warnings || jsonb_build_array($1::TEXT), \
+                   updated_at = now() \
+                 WHERE b.mode = 'local' AND b.review_state = 'pending' \
+                   AND GREATEST(b.updated_at, \
+                     COALESCE((SELECT MAX(s.updated_at) FROM snapshots s WHERE s.build_id = b.id), b.created_at)) \
+                     < now() - make_interval(days => $2) \
+                 RETURNING b.id",
+                [LOCAL_IDLE.into(), LOCAL_IDLE_DAYS.into()],
+            ))
+            .await?;
+        Ok(rows.iter().filter_map(|r| r.try_get::<i64>("", "id").ok()).collect())
+    }
+}
+
 /// The warning on a build that stopped waiting for review because its pull request was closed without merging.
 pub const CLOSED_PULL_REQUEST: &str = "Closed without review: the pull request was closed without merging.";
 /// The same, for a build whose branch was deleted.

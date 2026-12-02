@@ -1049,3 +1049,121 @@ async fn a_project_can_keep_approving_with_people() {
     })
     .await;
 }
+
+#[tokio::test]
+#[serial]
+async fn a_local_build_waits_only_for_its_person_and_closes_after_a_week_idle() {
+    request::<App, _, _>(|request, ctx| async move {
+        use sea_orm::{ActiveModelTrait, ConnectionTrait, Set};
+        use uuid::Uuid;
+        use visualci_server::models::{_entities::memberships, builds};
+        let f = fixture(&ctx).await;
+        let org = organizations::Model::find_by_slug(&ctx.db, &f.org).await.unwrap();
+        // Another member of the organization, with a token of their own.
+        let bob = users::ActiveModel {
+            pid: Set(Uuid::new_v4()),
+            email: Set(format!("{}@example.com", Uuid::new_v4())),
+            password: Set(String::new()),
+            api_key: Set(format!("lo-{}", Uuid::new_v4())),
+            name: Set("bob".to_string()),
+            ..Default::default()
+        }
+        .insert(&ctx.db)
+        .await
+        .unwrap();
+        memberships::ActiveModel {
+            organization_id: Set(org.id),
+            user_id: Set(bob.id),
+            role: Set("member".to_string()),
+            source: Set(visualci_server::models::memberships::CREATED.to_string()),
+            ..Default::default()
+        }
+        .insert(&ctx.db)
+        .await
+        .unwrap();
+        let bob_token = user_tokens::Model::generate(&ctx.db, bob.id, "agent").await.unwrap().1;
+
+        // The owner's local run, and a CI build, both waiting for review.
+        let project = format!("{}/pdfs", f.org);
+        let create = |token: String, mode: &'static str, branch: &'static str| {
+            let (request, project) = (&request, project.clone());
+            async move {
+                let (err, b) = call(
+                    request,
+                    &token,
+                    "create_build",
+                    serde_json::json!({ "project": project, "commit": "abc123", "branch": branch, "mode": mode }),
+                )
+                .await;
+                assert!(!err, "{b}");
+                b["number"].as_i64().unwrap()
+            }
+        };
+        let local = create(f.user_token.clone(), "local", "my-branch").await;
+        let ci = create(f.project_token.clone(), "ci", "main").await;
+        let pid = projects::Model::find_by_slugs(&ctx.db, &f.org, "pdfs").await.unwrap().id;
+        ctx.db
+            .execute_raw(sea_orm::Statement::from_sql_and_values(
+                sea_orm::DbBackend::Postgres,
+                "UPDATE builds SET state = 'completed', conclusion = 'changes', review_state = 'pending' \
+                 WHERE project_id = $1",
+                [pid.into()],
+            ))
+            .await
+            .unwrap();
+
+        let waiting = |token: String| {
+            let (request, project) = (&request, project.clone());
+            async move {
+                let (_, me) = call(request, &token, "whoami", serde_json::json!({})).await;
+                let mut from_whoami: Vec<i64> =
+                    me["waiting_for_review"].as_array().unwrap().iter().map(|b| b["build"].as_i64().unwrap()).collect();
+                from_whoami.sort_unstable();
+                let args = if token.starts_with("vci_") {
+                    serde_json::json!({ "waiting_for_review": true })
+                } else {
+                    serde_json::json!({ "project": project, "waiting_for_review": true })
+                };
+                let (_, list) = call(request, &token, "list_builds", args).await;
+                let mut from_list: Vec<i64> =
+                    list["builds"].as_array().unwrap().iter().map(|b| b["number"].as_i64().unwrap()).collect();
+                from_list.sort_unstable();
+                assert_eq!(from_whoami, from_list, "whoami and list_builds agree");
+                from_whoami
+            }
+        };
+        let mut both = vec![local, ci];
+        both.sort_unstable();
+        assert_eq!(waiting(f.user_token.clone()).await, both, "the owner's own local run waits for them");
+        assert_eq!(waiting(bob_token.clone()).await, vec![ci], "not for another member");
+        assert_eq!(waiting(f.project_token.clone()).await, vec![ci], "nor for a project token");
+
+        // A week with nothing happening: the local build leaves the waiting lists, saying why; the CI build stays.
+        ctx.db
+            .execute_raw(sea_orm::Statement::from_sql_and_values(
+                sea_orm::DbBackend::Postgres,
+                "UPDATE builds SET updated_at = now() - interval '8 days', created_at = now() - interval '8 days' \
+                 WHERE project_id = $1",
+                [pid.into()],
+            ))
+            .await
+            .unwrap();
+        ctx.db
+            .execute_raw(sea_orm::Statement::from_sql_and_values(
+                sea_orm::DbBackend::Postgres,
+                "UPDATE snapshots SET updated_at = now() - interval '8 days' WHERE build_id IN \
+                 (SELECT id FROM builds WHERE project_id = $1)",
+                [pid.into()],
+            ))
+            .await
+            .unwrap();
+        let closed = builds::Model::close_idle_local(&ctx.db).await.unwrap();
+        assert_eq!(closed.len(), 1);
+        let b = builds::Model::find_by_id(&ctx.db, closed[0]).await.unwrap();
+        assert_eq!((b.number as i64, b.review_state.as_str()), (local, "closed"));
+        let warnings: Vec<String> = serde_json::from_value(b.warnings).unwrap();
+        assert_eq!(warnings.last().map(String::as_str), Some(builds::LOCAL_IDLE));
+        assert_eq!(waiting(f.user_token.clone()).await, vec![ci]);
+    })
+    .await;
+}
