@@ -156,3 +156,80 @@ fn level_of(project: &Value) -> i64 {
         .max()
         .unwrap_or(0)
 }
+
+/// VisualCI's bot user on the GitLab of [`GitlabConfig`] (`VISUALCI_GITLAB_BOT_TOKEN`, a personal access token with
+/// the `api` scope). GitLab has no app installations: a project gives VisualCI access by adding the bot as a member,
+/// and every server-side call about it (access checks, commit statuses, merge request notes) uses the bot's token.
+#[derive(Clone, laravel::config::Section)]
+pub struct GitlabBot {
+    #[env("VISUALCI_GITLAB_BOT_TOKEN")]
+    pub token: Option<String>,
+    /// The bot's username, for telling people whom to invite.
+    #[env("VISUALCI_GITLAB_BOT_USERNAME", default = "visualci")]
+    pub username: String,
+}
+
+/// The `installation` of a project VisualCI reaches through its bot.
+pub const BOT: &str = "bot";
+
+/// A project's ID for the API: its path, URL-encoded (`group%2Fsub%2Fproject`).
+fn project_id(path: &str) -> String {
+    url::form_urlencoded::byte_serialize(path.as_bytes()).collect()
+}
+
+/// GET an API path (`/projects/...`) as JSON; `None` on 404.
+async fn get(base: &str, token: &str, path: &str) -> laravel::Result<Option<Value>> {
+    let base = base.trim_end_matches('/');
+    let response = client::get(format!("{base}/api/v4{path}")).token(token).accept_json().await?;
+    if response.status() == 404 {
+        return Ok(None);
+    }
+    if !response.successful() {
+        return Err(laravel::Error::msg(format!("GitLab GET {path}: HTTP {}", response.status())));
+    }
+    Ok(Some(response.json()?))
+}
+
+/// The bot's access level on a project (`group/sub/project`), when it's a member.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the bot's token.
+pub async fn bot_level(base: &str, token: &str, path: &str) -> laravel::Result<Option<i64>> {
+    Ok(get(base, token, &format!("/projects/{}", project_id(path))).await?.map(|p| level_of(&p)).filter(|l| *l > 0))
+}
+
+/// The bot's access to a project as an installation: a Developer or higher can post statuses and notes.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the bot's token.
+pub async fn installation_for(base: &str, token: &str, path: &str) -> laravel::Result<Option<String>> {
+    Ok(bot_level(base, token, path).await?.filter(|l| *l >= 30).map(|_| BOT.to_string()))
+}
+
+/// A person's permission on a project, inherited access included, by their permanent GitLab user ID.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the token.
+pub async fn permission(base: &str, token: &str, path: &str, user_id: &str) -> laravel::Result<Option<Permission>> {
+    let Ok(user_id) = user_id.parse::<i64>() else { return Ok(None) };
+    let member = get(base, token, &format!("/projects/{}/members/all/{user_id}", project_id(path))).await?;
+    Ok(member.and_then(|m| m["access_level"].as_i64()).and_then(permission_from_level))
+}
+
+/// A project's permanent ID (`None` when the token can't see it).
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the token.
+pub async fn repository_id(base: &str, token: &str, path: &str) -> laravel::Result<Option<String>> {
+    Ok(get(base, token, &format!("/projects/{}", project_id(path)))
+        .await?
+        .and_then(|p| p["id"].as_i64())
+        .map(|i| i.to_string()))
+}
+
+/// How a project gives VisualCI access: invite the bot as a Developer.
+#[must_use]
+pub fn install_hint(base: &str, bot: &str, path: &str) -> String {
+    let base = base.trim_end_matches('/');
+    format!("invite @{bot} to {path} as a Developer ({base}/{path}/-/project_members), then link it")
+}
