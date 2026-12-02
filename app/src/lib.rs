@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod config;
+pub mod console;
 pub mod domain;
 pub mod events;
 pub mod forge;
@@ -51,6 +52,12 @@ pub fn configure() -> ApplicationBuilder {
             middleware.trust_hosts(["*"]);
         })
         .with_routing(|routing, _| {
-            routing.web(auth::routes).api(http::api::routes).health("/up");
+            routing
+                .web(auth::routes)
+                .routes(|route| {
+                    route.get("/status", http::status::status);
+                })
+                .api(http::api::routes)
+                .health("/up");
         })
 }

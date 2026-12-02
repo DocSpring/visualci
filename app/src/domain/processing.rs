@@ -609,30 +609,21 @@ pub async fn stop_if_out_of_credits(mut build: Build) -> laravel::Result<Build> 
     Ok(build)
 }
 
-/// While the build processes (each time its job runs, as its renders finish): charge what it has used so far, and when
-/// that leaves its organization out of credits, stop it, dropping the renders it queued that no other build waits on.
-/// Charged work stays charged.
+/// A build stopped: its queued renders that no other receiving or processing build waits on aren't drawn.
 ///
 /// # Errors
 /// On a database error.
-pub async fn charge_or_stop(build: Build) -> laravel::Result<Build> {
-    if build.state != "processing" {
-        return Ok(build);
-    }
-    charge(&build).await?;
-    let build = stop_if_out_of_credits(build).await?;
-    if build.state == "failed" {
-        let id = build.id;
-        db::query!(
-            "UPDATE renders SET state = 'failed', error = 'its build ran out of credits', updated_at = now() \
-             WHERE state = 'queued' AND id IN (SELECT render_id FROM snapshots WHERE build_id = {id}) \
-               AND NOT EXISTS (SELECT 1 FROM snapshots s JOIN builds b ON b.id = s.build_id \
-                 WHERE s.render_id = renders.id AND s.build_id <> {id} AND b.state IN ('receiving', 'processing'))"
-        )
-        .update()
-        .await?;
-    }
-    Ok(build)
+pub async fn drop_unneeded_renders(build_id: i64) -> laravel::Result<()> {
+    let id = build_id;
+    db::query!(
+        "UPDATE renders SET state = 'failed', error = 'its build ran out of credits', updated_at = now() \
+         WHERE state = 'queued' AND id IN (SELECT render_id FROM snapshots WHERE build_id = {id}) \
+           AND NOT EXISTS (SELECT 1 FROM snapshots s JOIN builds b ON b.id = s.build_id \
+             WHERE s.render_id = renders.id AND s.build_id <> {id} AND b.state IN ('receiving', 'processing'))"
+    )
+    .update()
+    .await?;
+    Ok(())
 }
 
 /// How long a build may wait for its next upload or shard before it's given up on.
@@ -777,4 +768,70 @@ pub async fn compare_now(
     // Charge for what this did (snapshot checks, diffs, pages drawn); finalizing charges only the rest.
     charge(build).await?;
     Ok(Ok(out))
+}
+
+/// The warning on a local build nobody reviewed for [`LOCAL_IDLE_DAYS`].
+pub const LOCAL_IDLE: &str = "Closed without review: a local build, idle for 7 days.";
+/// How long a local build waits for its own person's review before it leaves the waiting lists.
+pub const LOCAL_IDLE_DAYS: i32 = 7;
+/// A build still processing this long after its last change is run again: its job's dispatch may have been lost.
+pub const RESTART_AFTER_MINUTES: i32 = 10;
+/// A build still processing this long after it was finalized fails: something keeps it from finishing.
+pub const GIVE_UP_AFTER_HOURS: i32 = 6;
+/// The error on a build that never finished processing.
+pub const STUCK: &str = "This build didn't finish comparing within 6 hours, so VisualCI stopped it. Re-run the CI job \
+to send it again; if it happens again, tell us with `support_send`.";
+
+/// What a sweep did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Swept {
+    pub expired: usize,
+    pub idle_local_closed: usize,
+    pub restarted: usize,
+    pub stuck_failed: usize,
+}
+
+/// The sweep the scheduler runs every few minutes: expire abandoned builds ([`expire_abandoned`]), close local builds
+/// idle for a week, run again builds processing with no change for [`RESTART_AFTER_MINUTES`] (a lost dispatch, a
+/// crashed worker), and fail builds still processing [`GIVE_UP_AFTER_HOURS`] after they were finalized.
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn sweep() -> laravel::Result<Swept> {
+    let expired = expire_abandoned(None).await?;
+    let days = LOCAL_IDLE_DAYS;
+    let idle: Vec<i64> = db::query!(
+        "UPDATE builds b SET review_state = 'closed', warnings = b.warnings || jsonb_build_array({LOCAL_IDLE}::TEXT), \
+           updated_at = now() \
+         WHERE b.mode = 'local' AND b.review_state = 'pending' \
+           AND GREATEST(b.updated_at, \
+             COALESCE((SELECT MAX(s.updated_at) FROM snapshots s WHERE s.build_id = b.id), b.created_at)) \
+             < now() - make_interval(days => {days}) \
+         RETURNING b.id"
+    )
+    .select_as()
+    .await?;
+    let hours = GIVE_UP_AFTER_HOURS;
+    let stuck: Vec<i64> = db::query!(
+        "UPDATE builds SET state = 'failed', conclusion = 'failed', review_state = 'none', error = {STUCK}, \
+           completed_at = now(), updated_at = now() \
+         WHERE state = 'processing' AND COALESCE(finalized_at, created_at) < now() - make_interval(hours => {hours}) \
+         RETURNING id"
+    )
+    .select_as()
+    .await?;
+    let minutes = RESTART_AFTER_MINUTES;
+    let restart: Vec<i64> = db::query!(
+        "SELECT id FROM builds WHERE state = 'processing' AND updated_at < now() - make_interval(mins => {minutes}) \
+         ORDER BY id"
+    )
+    .select_as()
+    .await?;
+    for id in idle.iter().chain(&stuck) {
+        crate::events::BuildChanged { build_id: *id }.dispatch().await?;
+    }
+    for id in &restart {
+        crate::jobs::process_build::ProcessBuild { build_id: *id }.dispatch().await?;
+    }
+    Ok(Swept { expired, idle_local_closed: idle.len(), restarted: restart.len(), stuck_failed: stuck.len() })
 }
