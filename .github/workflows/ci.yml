@@ -141,7 +141,7 @@ jobs:
             tmp/visual/site/docs/quick-start.md --prefix site/docs/ --format text
             server/frontend/src --from vitest --prefix components/
             tmp/json-snapshots/json --prefix json/ --format json
-            tmp/json-snapshots/emails --prefix emails/
+            tmp/json-snapshots/emails --prefix emails/ --keep-extension
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
