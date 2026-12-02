@@ -877,6 +877,9 @@ async fn reviews_of(ctx: &AppContext, build_id: i64) -> Result<Vec<serde_json::V
             serde_json::json!({
                 "action": r.action,
                 "snapshots": r.snapshot_ids.len(),
+                "by": r.by(u.as_ref().map(|u| u.name.as_str())),
+                "source": r.source,
+                "note": r.note,
                 "user": u.map(|u| serde_json::json!({ "name": u.name, "login": logins.get(&u.id).and_then(|l| l.first()).map(|i| i.login.clone()) })),
                 "client": r.client_name,
                 "agent": r.agent,
@@ -955,6 +958,8 @@ struct ReviewParams {
     snapshot_ids: Option<Vec<Uuid>>,
     /// `added` or `changed`: only the build's new, or only its changed, snapshots.
     only: Option<String>,
+    /// Why, kept with the review.
+    note: Option<String>,
 }
 
 #[debug_handler]
@@ -977,8 +982,10 @@ async fn review(
         (None, Some(only)) => Some(snapshots::Model::picked_by(&ctx.db, build.id, only).await.map_err(model_error)?),
         (None, None) => None,
     };
-    let build =
-        build.review(&ctx.db, Some(user.id), &builds::Via::default(), &p.action, ids).await.map_err(model_error)?;
+    let build = build
+        .review(&ctx.db, Some(user.id), &builds::Via::default(), &p.action, ids, p.note.as_deref())
+        .await
+        .map_err(model_error)?;
     crate::workers::build_changed(&ctx, build.id).await?;
     // The older pending builds this review covers stop waiting, and their checks say so.
     for id in build.supersede_older(&ctx.db).await.map_err(model_error)? {

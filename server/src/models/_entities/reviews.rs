@@ -17,6 +17,13 @@ pub struct Model {
     pub client_name: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
     pub agent: Option<String>,
+    /// `web`, `oauth`, `personal_token` or `project_token`.
+    #[sea_orm(column_type = "Text")]
+    pub source: String,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub token_name: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub note: Option<String>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

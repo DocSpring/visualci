@@ -75,6 +75,10 @@ pub enum Principal {
     Staff(users::Model),
 }
 
+/// The name of the personal or project token a request came with, for "Approved by … with the token `CI`".
+#[derive(Clone)]
+pub struct TokenName(pub String);
+
 #[derive(Clone)]
 pub struct VisualCi {
     ctx: AppContext,
@@ -312,6 +316,9 @@ pub struct ReviewArgs {
     /// With `reject`: why, as a comment thread on each rejected snapshot (Markdown), so the next person or agent sees
     /// what's wrong. Approving a snapshot with an open thread is refused until the thread is resolved.
     pub comment: Option<String>,
+    /// Why you approved or rejected, in a sentence: kept with the review and shown wherever it appears (the build's
+    /// reviews, the pull request comment). A note, not a thread: it never blocks anything.
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -729,7 +736,13 @@ impl VisualCi {
             },
             None => None,
         };
-        builds::Via { client, agent: header.or(peer).filter(|a| !a.is_empty()) }
+        let token = parts.and_then(|p| p.extensions.get::<TokenName>()).map(|t| t.0.clone());
+        let source = match (&client, principal_of(rc)) {
+            (Some(_), _) => "oauth",
+            (None, Some(Principal::Project(_))) => "project_token",
+            _ => "personal_token",
+        };
+        builds::Via { source, client, agent: header.or(peer).filter(|a| !a.is_empty()), token }
     }
 
     /// Who's commenting: an agent (an MCP call), acting for its person or project token.
@@ -852,6 +865,8 @@ impl VisualCi {
         v["environment"] = json!(build.environment);
         v["environment_info"] = build.environment_info_for(member);
         v["created_at"] = json!(build.created_at.to_rfc3339());
+        // Who reviewed it and how: a person in the web app, or an agent for its person, or a project token.
+        v["reviews"] = json!(crate::models::reviews::shown(&self.ctx.db, build.id, 10).await.map_err(internal)?);
         Ok(v)
     }
 
@@ -1942,7 +1957,11 @@ impl VisualCi {
         // A review with a project token is recorded without a user.
         let via = self.via(&rc).await;
         let rejected_ids = ids.clone();
-        match build.clone().review(&self.ctx.db, Self::user_id(&rc), &via, &args.action, ids).await {
+        match build
+            .clone()
+            .review(&self.ctx.db, Self::user_id(&rc), &via, &args.action, ids, args.note.as_deref())
+            .await
+        {
             Ok(reviewed) => {
                 if let Some(body) = &args.comment {
                     let author = self.author(&rc).await;
@@ -2601,13 +2620,17 @@ pub async fn auth(State(ctx): State<AppContext>, mut request: Request, next: Nex
         },
         Some(t) => {
             let principal = if t.starts_with(user_tokens::PREFIX) {
-                user_tokens::Model::authenticate(&ctx.db, t).await.ok().map(Principal::User)
+                user_tokens::Model::authenticate(&ctx.db, t).await.ok().map(|(u, name)| (Principal::User(u), name))
             } else {
-                project_tokens::Model::authenticate(&ctx.db, t).await.ok().map(Principal::Project)
+                project_tokens::Model::authenticate(&ctx.db, t)
+                    .await
+                    .ok()
+                    .map(|(p, name)| (Principal::Project(p), name))
             };
             match principal {
-                Some(principal) => {
+                Some((principal, name)) => {
                     request.extensions_mut().insert(principal);
+                    request.extensions_mut().insert(TokenName(name));
                     return next.run(request).await;
                 }
                 None => Refusal::Invalid("The token is unknown or revoked.".into()),

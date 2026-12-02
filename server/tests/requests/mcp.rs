@@ -166,15 +166,15 @@ async fn every_tool_refuses_arguments_it_does_not_take() {
             assert!(text.starts_with(&format!("{name} doesn't take `not_an_argument`.")), "{name}: {text}");
             assert!(text.contains(&format!("{name} takes:")) && text.contains("Example:"), "{name}: {text}");
         }
-        // The case that hid the problem: a note on an approval.
+        // A misspelt argument: refused, naming it, never silently dropped.
         let (err, text) = call(
             &request,
             &f.user_token,
             "review",
-            serde_json::json!({ "build": 1, "action": "approve", "note": "x" }),
+            serde_json::json!({ "build": 1, "action": "approve", "notes": "x" }),
         )
         .await;
-        assert!(err && text.as_str().unwrap().contains("doesn't take `note`"), "{text}");
+        assert!(err && text.as_str().unwrap().contains("doesn't take `notes`"), "{text}");
     })
     .await;
 }
@@ -977,6 +977,10 @@ async fn agents_comment_on_snapshots_and_resolve_threads() {
         assert!(!err && d["thread_deleted"] == false, "{d}");
         let (err, _) = call(&request, t, "review", serde_json::json!({ "build": 1, "action": "approve", "comment": "nope" })).await;
         assert!(err, "a comment goes with reject");
+
+        // `note` is an argument of `review` (its use is tested in comments.rs, on a finished build).
+        let (err, r) = call(&request, t, "review", serde_json::json!({ "build": 1, "action": "approve", "note": "why" })).await;
+        assert!(err && r.to_string().contains("finalize"), "the build isn't finished, but the note was read: {r}");
     })
     .await;
 }

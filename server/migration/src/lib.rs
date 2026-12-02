@@ -40,6 +40,7 @@ mod m20261202_000033_linked_by;
 mod m20261202_000034_render_job_token;
 mod m20261202_000035_invitation_for_user;
 mod m20261202_000036_tokens_can_approve;
+mod m20261202_000037_review_source;
 
 pub struct Migrator;
 
@@ -86,6 +87,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261202_000034_render_job_token::Migration),
             Box::new(m20261202_000035_invitation_for_user::Migration),
             Box::new(m20261202_000036_tokens_can_approve::Migration),
+            Box::new(m20261202_000037_review_source::Migration),
             // inject-above (do not remove this comment)
         ]
     }

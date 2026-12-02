@@ -194,6 +194,12 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   (environment `""`). A screenshot with no baseline in its own environment compares with the closest one
   (local-linux falls back to ci, then local-mac). One that differs from its own baseline but exactly matches an
   approved image of another environment passes, and records `matched_environment` ("matched local-mac").
+- Every review records how it was made (`reviews.source`: `web`, `oauth`, `personal_token`, `project_token`, with
+  the OAuth client's name, the agent and the token's name) and an optional `note`, and a baseline points at the review
+  that approved it (`baselines.review_id`). Everywhere a review shows (the build's reviews, "approved on main",
+  `get_build`, the PR comment, the check summary) it reads "Claude Code for Ada Lovelace", "Ada Lovelace" (the web app)
+  or "a project token (CI)" (`models::reviews::by`): VisualCI is mostly used by agents, so an agent's approval never
+  reads as the person's own (Nathan, 2 Dec 2026).
 - Partial approval per snapshot. "Accept as variant" adds the image to the name's variants without replacing the
   baseline. "Ignore this change" stores the diff fingerprint.
 - GitHub App: check run per project and build name, named `VisualCI` (default build name) or `VisualCI: <name>`, so a

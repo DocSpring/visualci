@@ -334,6 +334,11 @@ export type AppliedIgnoreRule = IgnoreRules & { source: 'file' | 'test' | 'proje
 export type BuildReview = {
   action: 'approve' | 'reject' | 'variant' | 'ignore'
   snapshots: number
+  /** Who, as people read it: "Claude Code for Ada Lovelace", "Ada Lovelace" (the web app), "a project token (CI)". */
+  by: string
+  source: 'web' | 'oauth' | 'personal_token' | 'project_token'
+  /** The reviewer's note: why. */
+  note: string | null
   user: { name: string; login: string | null } | null
   client: string | null
   agent: string | null

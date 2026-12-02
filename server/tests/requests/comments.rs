@@ -132,10 +132,16 @@ async fn an_open_thread_blocks_approval_and_follows_the_branch() {
         let t = comments::start(w.db, &b1, &x, &place, &person(1), "Why is the header blue now?").await.unwrap();
 
         // Approving x is refused, naming the thread; approving only y works; rejecting x works.
-        let e = b1.clone().review(w.db, None, &builds::Via::default(), "approve", None).await.unwrap_err();
+        let e = b1.clone().review(w.db, None, &builds::Via::default(), "approve", None, None).await.unwrap_err();
         assert!(e.to_string().contains("open comment thread"), "approving everything includes x: {e}");
-        b1.clone().review(w.db, None, &builds::Via::default(), "approve", ids(w.db, &b1, "y").await).await.unwrap();
-        b1.clone().review(w.db, None, &builds::Via::default(), "reject", ids(w.db, &b1, "x").await).await.unwrap();
+        b1.clone()
+            .review(w.db, None, &builds::Via::default(), "approve", ids(w.db, &b1, "y").await, None)
+            .await
+            .unwrap();
+        b1.clone()
+            .review(w.db, None, &builds::Via::default(), "reject", ids(w.db, &b1, "x").await, None)
+            .await
+            .unwrap();
 
         // The next build of the branch still has the thread on x.
         let b2 = w.build("B2", "feat", Some(3), &["B1", "A"], &[("x", png(BLUE)), ("y", png(PURPLE))]).await;
@@ -158,7 +164,10 @@ async fn an_open_thread_blocks_approval_and_follows_the_branch() {
         let t = comments::resolve(w.db, comments::thread(w.db, w.project.id, t.pid).await.unwrap(), true, Some(1))
             .await
             .unwrap();
-        b2.clone().review(w.db, None, &builds::Via::default(), "approve", ids(w.db, &b2, "x").await).await.unwrap();
+        b2.clone()
+            .review(w.db, None, &builds::Via::default(), "approve", ids(w.db, &b2, "x").await, None)
+            .await
+            .unwrap();
         comments::reply(w.db, t.clone(), &person(1), "One more thing").await.unwrap();
         assert_eq!(
             comments::open_on(w.db, w.project.id, "feat", &[("x".into(), String::new())]).await.unwrap().len(),
@@ -225,7 +234,7 @@ async fn pins_stay_on_their_pixels_when_a_screenshot_grows() {
         assert!(tall_snap.previous_on_branch(w.db, &short).await.unwrap().is_none(), "nothing before B1");
 
         // B1's open thread still blocks approving the snapshot on B2, naming the build it's on.
-        let e = tall.clone().review(w.db, None, &builds::Via::default(), "approve", None).await.unwrap_err();
+        let e = tall.clone().review(w.db, None, &builds::Via::default(), "approve", None, None).await.unwrap_err();
         assert!(e.to_string().contains(&format!("on build #{}", short.number)), "{e}");
     })
     .await;
@@ -417,7 +426,7 @@ async fn a_review_can_take_only_the_added_or_only_the_changed_snapshots() {
     request::<App, _, _>(|_request, ctx| async move {
         let Some(w) = world(&ctx).await else { return };
         let a = w.build("A", "main", None, &[], &[("x", png(RED)), ("y", png(GREEN))]).await;
-        a.review(w.db, None, &builds::Via::default(), "approve", None).await.unwrap();
+        a.review(w.db, None, &builds::Via::default(), "approve", None, None).await.unwrap();
         let b = w.build("B", "main", None, &["A"], &[("x", png(BLUE)), ("y", png(GREEN)), ("z", png(RED))]).await;
         let name_of = |ids: Vec<i64>| async move {
             let all = snapshots::Model::for_build(w.db, b.id).await.unwrap();
@@ -430,7 +439,7 @@ async fn a_review_can_take_only_the_added_or_only_the_changed_snapshots() {
         let e = snapshots::Model::picked_by(w.db, b.id, "removed").await.unwrap_err();
         assert!(e.to_string().contains("added or changed"), "{e}");
 
-        b.clone().review(w.db, None, &builds::Via::default(), "approve", Some(added)).await.unwrap();
+        b.clone().review(w.db, None, &builds::Via::default(), "approve", Some(added), None).await.unwrap();
         let review_of = |name: &'static str| async move {
             let all = snapshots::Model::for_build(w.db, b.id).await.unwrap();
             all.into_iter().find(|s| s.name == name).unwrap().review
@@ -441,6 +450,44 @@ async fn a_review_can_take_only_the_added_or_only_the_changed_snapshots() {
         let c = w.build("C", "main", None, &["B"], &[("x", png(PURPLE)), ("y", png(GREEN))]).await;
         let e = snapshots::Model::picked_by(w.db, c.id, "added").await.unwrap_err();
         assert!(e.to_string().contains("no added snapshots"), "{e}");
+    })
+    .await;
+}
+
+/// A review says who made it and how, and keeps its note: an agent for its person never reads as the person's own
+/// review, and an "approved on main" names the agent too (sc-8769).
+#[tokio::test]
+#[serial]
+async fn a_review_says_who_made_it_and_keeps_its_note() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let a = w.build("A", "main", None, &[], &[("x", png(RED))]).await;
+        a.review(w.db, None, &builds::Via::default(), "approve", None, None).await.unwrap();
+        let b = w.build("B", "feat", Some(7), &["A"], &[("x", png(BLUE))]).await;
+        let via = builds::Via {
+            source: "oauth",
+            client: Some("Claude Code".into()),
+            agent: Some("claude-code 2.1".into()),
+            token: None,
+        };
+        let person = {
+            use sea_orm::QueryOrder;
+            users::Entity::find().order_by_desc(users::Column::Id).one(w.db).await.unwrap().unwrap()
+        };
+        b.clone()
+            .review(w.db, Some(person.id), &via, "approve", None, Some("  The blue one, as asked.  "))
+            .await
+            .unwrap();
+        let shown = visualci_server::models::reviews::shown(w.db, b.id, 5).await.unwrap();
+        assert_eq!(shown[0].by, format!("Claude Code for {}", person.name));
+        assert_eq!(shown[0].note.as_deref(), Some("The blue one, as asked."));
+        assert_eq!(shown[0].line(), format!("approved by Claude Code for {}", person.name));
+
+        // The same image on another branch: "approved in PR #7 by Claude Code for …".
+        let c = w.build("C", "other", None, &["A"], &[("x", png(BLUE))]).await;
+        let elsewhere = visualci_server::models::baselines::approved_elsewhere(w.db, c.id).await.unwrap();
+        let e = elsewhere.values().next().expect("approved elsewhere");
+        assert_eq!(e.approved_by.as_deref(), Some(format!("Claude Code for {}", person.name).as_str()));
     })
     .await;
 }

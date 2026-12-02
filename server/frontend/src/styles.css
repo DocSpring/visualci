@@ -4133,6 +4133,13 @@ svg.regions-dim {
   font-size: var(--text-base);
 }
 
+/* The reviewer's note: why, on a line of its own under who and when. */
+.review-note {
+  flex-basis: 100%;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
 /* The footer's link columns: two on phones, one on the narrowest. */
 @media (max-width: 380px) {
   .site-footer {

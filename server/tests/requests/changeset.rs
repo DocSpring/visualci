@@ -107,7 +107,7 @@ async fn a_change_approved_in_an_earlier_build_still_counts() {
         let main = w.build("A", "main", None, &[], &[("x", RED), ("y", GREEN), ("z", BLUE)]).await;
         // The PR's first build: x changed, z removed, w added; all approved.
         let b1 = w.build("B1", "feat", Some(7), &["A"], &[("x", BLUE), ("y", GREEN), ("w", PURPLE)]).await;
-        let b1 = b1.review(w.db, None, &builds::Via::default(), "approve", None).await.unwrap();
+        let b1 = b1.review(w.db, None, &builds::Via::default(), "approve", None, None).await.unwrap();
         // The second build compares with those approvals: nothing changed there.
         let b2 = w.build("B2", "feat", Some(7), &["B1", "A"], &[("x", BLUE), ("y", GREEN), ("w", PURPLE)]).await;
         assert_eq!(b2.stats().changes(), 0, "the per-build view shows nothing");
