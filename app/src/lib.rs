@@ -36,6 +36,7 @@ pub fn configure() -> ApplicationBuilder {
                 config.section::<http::hosts::HostUrls>(),
                 config.app.env.is_production(),
             )?;
+            http::hosts::check(config.section::<http::hosts::HostUrls>(), config.app.env.is_production())?;
             Ok(())
         })
         .with_middleware(|middleware, _| {

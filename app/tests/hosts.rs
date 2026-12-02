@@ -22,6 +22,10 @@ async fn each_host_serves_only_its_own_paths(app: Application) {
     app.get("/up").header("host", "mcp.visualci.test").await.assert_ok();
     // The app's front page sends a visitor without a session to the landing page
     app.get("/").header("host", "app.visualci.test").await.assert_redirect_to("https://visualci.test/");
+    // Encoded, doubled or upper-case paths can't reach the API through the app host
+    for odd in ["/%61pi/v1/version", "//api/v1/version", "/API/v1/version"] {
+        app.get(odd).header("host", "app.visualci.test").await.assert_status(404);
+    }
     // Any other host (a pod's own address) gets every path
     app.get("/api/v1/version").header("host", "10.0.0.7").await.assert_ok();
 }

@@ -106,11 +106,64 @@ pub fn serves(host: Host, path: &str) -> bool {
     }
 }
 
+/// The path the host check judges: percent-decoded, repeated slashes collapsed and lowercased, so `/%61pi/v1`,
+/// `//api/v1` and `/API/v1` are all `/api/v1` and can't reach another host's routes through a lenient router.
+#[must_use]
+pub fn normalized(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(byte) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("zz"), 16)
+        {
+            decoded.push(byte);
+            i += 3;
+        } else {
+            decoded.push(bytes[i]);
+            i += 1;
+        }
+    }
+    let text = String::from_utf8_lossy(&decoded).to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if !(c == '/' && out.ends_with('/')) {
+            out.push(c);
+        }
+    }
+    if out.is_empty() { "/".to_string() } else { out }
+}
+
+/// In production, all four host URLs must be set: without them every host would serve every path. Called at boot.
+///
+/// # Errors
+/// In production, when any of them is missing.
+pub fn check(hosts: &HostUrls, production: bool) -> laravel::Result<()> {
+    let missing: Vec<&str> = [
+        ("VISUALCI_SITE_URL", &hosts.site),
+        ("VISUALCI_APP_URL", &hosts.app),
+        ("VISUALCI_API_URL", &hosts.api),
+        ("VISUALCI_MCP_URL", &hosts.mcp),
+    ]
+    .into_iter()
+    .filter(|(_, url)| url.as_deref().is_none_or(|u| u.trim().is_empty()))
+    .map(|(name, _)| name)
+    .collect();
+    if production && !missing.is_empty() {
+        return Err(laravel::Error::msg(format!(
+            "routing by hostname needs every host's URL in production: {} not set",
+            missing.join(", ")
+        )));
+    }
+    Ok(())
+}
+
 /// Global middleware: each host serves only its own paths.
 #[middleware]
 pub async fn route_by_host(hosts: Section<HostUrls>, request: Request, next: Next) -> Response {
     let Some(here) = hosts.classify(&request.host().to_ascii_lowercase()) else { return next.run(request).await };
-    let path = request.path().to_string();
+    let path = normalized(request.path());
     // `/` on the app is the list of your organizations; without a session, the landing page
     if here == Host::App && path == "/" && request.cookie(&hosts.session_cookie).is_none() {
         return Response::new(laravel::http::Redirect::to(format!("{}/", hosts.site())).status(307))
@@ -152,6 +205,31 @@ mod tests {
         }
         assert!(serves(Host::Mcp, "/mcp") && serves(Host::Mcp, "/up"));
         assert!(!serves(Host::Mcp, "/") && !serves(Host::Mcp, "/api/v1/builds"));
+    }
+
+    #[test]
+    fn odd_paths_are_judged_as_what_they_reach() {
+        for odd in ["/%61pi/v1/builds", "//api/v1/builds", "/API/v1", "/api//v1/x", "/%2Fapi/v1"] {
+            let path = normalized(odd);
+            assert!(!serves(Host::App, &path), "{odd} ({path}) on the app host");
+            assert!(serves(Host::Api, &path), "{odd} ({path}) on the API host");
+        }
+        assert_eq!(normalized(""), "/");
+        assert_eq!(normalized("/a%zz"), "/a%zz", "an invalid escape stays as it is");
+    }
+
+    #[test]
+    fn production_needs_all_four_urls() {
+        let urls = |app: Option<&str>| HostUrls {
+            site: Some("https://visualci.com".into()),
+            app: app.map(str::to_string),
+            api: Some("https://api.visualci.com".into()),
+            mcp: Some("https://mcp.visualci.com".into()),
+            session_cookie: "visualci_session".into(),
+        };
+        assert!(check(&urls(None), true).is_err());
+        assert!(check(&urls(None), false).is_ok(), "development serves every path");
+        assert!(check(&urls(Some("https://app.visualci.com")), true).is_ok());
     }
 
     #[test]
