@@ -632,7 +632,7 @@ async fn show_project(
         // A GitLab project's webhook (merge events): its URL and, for admins, its secret, to add it by hand when
         // VisualCI's bot is a Developer rather than a Maintainer.
         "gitlab_webhook": (project.forge.as_deref() == Some("gitlab")).then(|| serde_json::json!({
-            "url": format!("{}/webhooks/gitlab", settings.api_url()),
+            "url": format!("{}/webhooks/gitlab/{}", settings.api_url(), project.pid),
             "secret": if role == Role::Admin { crate::secrets::webhook_secret(&settings, &project.pid) } else { None },
         })),
         "gallery": crate::models::gallery::public_list(&ctx.db, settings.app_url(), &org, &project).await?,
@@ -799,7 +799,8 @@ async fn show_build(
             platform: s.platform,
             kind: s.kind,
             environment: s.environment,
-            baseline_note: s.baseline_id.and_then(|id| notes.get(&id).cloned()),
+            // It names who approved locally and on which machine: members only, like the build's environment.
+            baseline_note: s.baseline_id.filter(|_| member).and_then(|id| notes.get(&id).cloned()),
             matched_environment: s.matched_environment,
             state: s.state,
             review: s.review,

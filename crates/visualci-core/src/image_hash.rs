@@ -16,9 +16,27 @@ pub fn fingerprint_rgba(image: &RgbaImage) -> String {
     hex::encode(h.finalize())
 }
 
+/// The largest image decoded: wide enough for any screen, tall enough for a long full-page screenshot.
+pub const MAX_WIDTH: u32 = 20_000;
+pub const MAX_HEIGHT: u32 = 60_000;
+/// The most a decoder may allocate. A small file can declare a huge image, and decoding it would exhaust the server.
+pub const MAX_ALLOC: u64 = 256 * 1024 * 1024;
+
+/// Decode an image file (PNG, JPEG, WebP) within [`MAX_WIDTH`], [`MAX_HEIGHT`] and [`MAX_ALLOC`]: anything bigger is
+/// refused from its header, before it's decompressed.
+pub fn decode(bytes: &[u8]) -> Result<image::DynamicImage, image::ImageError> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_WIDTH);
+    limits.max_image_height = Some(MAX_HEIGHT);
+    limits.max_alloc = Some(MAX_ALLOC);
+    reader.limits(limits);
+    reader.decode()
+}
+
 /// Decode an image file (PNG, JPEG, WebP) and fingerprint its pixels.
 pub fn fingerprint_bytes(bytes: &[u8]) -> Result<String, image::ImageError> {
-    Ok(fingerprint_rgba(&image::load_from_memory(bytes)?.to_rgba8()))
+    Ok(fingerprint_rgba(&decode(bytes)?.to_rgba8()))
 }
 
 #[cfg(test)]
@@ -26,6 +44,18 @@ mod tests {
     use super::*;
     use image::{ImageFormat, Rgba};
     use std::io::Cursor;
+
+    #[test]
+    fn an_image_too_large_to_decode_safely_is_refused() {
+        let wide = image::RgbaImage::new(MAX_WIDTH + 1, 1);
+        let mut png = Vec::new();
+        wide.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
+        assert!(decode(&png).is_err());
+        let ok = image::RgbaImage::new(100, 100);
+        let mut png = Vec::new();
+        ok.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
+        assert_eq!(decode(&png).unwrap().width(), 100);
+    }
 
     #[test]
     fn same_pixels_same_fingerprint_whatever_the_encoding() {

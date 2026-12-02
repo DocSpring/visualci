@@ -330,7 +330,9 @@ async fn runs_a_build_from_uploaded_files() {
         // One text snapshot was sent and nothing was drawn or diffed: one snapshot check, one credit.
         let (_, build) = call(&request, t, "get_build", serde_json::json!({ "build": "1" })).await;
         if build["state"] == "completed" {
-            let (_, org) = call(&request, t, "get_organization", serde_json::json!({ "org": f.org })).await;
+            // The usage history is the organization's people's to see (it names every project's builds).
+            let (_, org) =
+                call(&request, &f.user_token, "get_organization", serde_json::json!({ "org": f.org })).await;
             assert_eq!(org["usage"]["credits_this_month"], 1, "{org}");
             assert_eq!(org["usage_history"][0]["credits"], 1, "{org}");
         }
@@ -902,6 +904,37 @@ async fn agents_comment_on_snapshots_and_resolve_threads() {
         assert!(!err && d["thread_deleted"] == false, "{d}");
         let (err, _) = call(&request, t, "review", serde_json::json!({ "build": 1, "action": "approve", "comment": "nope" })).await;
         assert!(err, "a comment goes with reject");
+    })
+    .await;
+}
+
+/// A project token is CI's: it sends builds, reviews and comments, but can't mint tokens, change the project's
+/// settings or see the organization's members, so a leaked CI secret can't keep itself alive or loosen the checks.
+#[tokio::test]
+#[serial]
+async fn a_project_token_acts_as_a_member_not_an_admin() {
+    request::<App, _, _>(|request, ctx| async move {
+        let f = fixture(&ctx).await;
+        let t = &f.project_token;
+        let (err, r) = call(&request, t, "create_project_token", serde_json::json!({ "name": "spare" })).await;
+        assert!(err, "no new tokens: {r}");
+        let (err, r) = call(&request, t, "update_project", serde_json::json!({ "ci_mode": "review" })).await;
+        assert!(err, "no settings: {r}");
+        let (err, org) = call(&request, t, "get_organization", serde_json::json!({ "org": f.org })).await;
+        assert!(!err, "{org}");
+        assert_eq!(org["members"], serde_json::json!([]), "no members' emails");
+        assert_eq!(org["projects"].as_array().map(Vec::len), Some(1), "only its own project: {org}");
+        let (_, orgs) = call(&request, t, "list_organizations", serde_json::json!({})).await;
+        assert_eq!(orgs["organizations"][0]["projects"], serde_json::json!(["pdfs"]));
+        // A person's token still can.
+        let (err, r) = call(
+            &request,
+            &f.user_token,
+            "create_project_token",
+            serde_json::json!({ "project": format!("{}/pdfs", f.org), "name": "spare" }),
+        )
+        .await;
+        assert!(!err, "{r}");
     })
     .await;
 }

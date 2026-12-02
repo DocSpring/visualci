@@ -292,8 +292,9 @@ interface the rest of the server uses, as an enum (`Forge::Github`, `Forge::Gitl
 - **sign-in**: the authorization URL and the code exchange, giving the forge identity, its verified emails and the
   repositories the person can reach with their permission on each;
 - **repository permission** for one identity on one repository, from the forge's app or installation credentials;
-- **webhooks**: one verified endpoint per forge (`/webhooks/github`, `/webhooks/gitlab`), normalised into merges,
-  installation changes and membership changes;
+- **webhooks**: verified endpoints (`/webhooks/github` for the App; `/webhooks/gitlab/<project>` for each GitLab
+  project's own hook and secret, acting on that project only, since several organizations may link one repository),
+  normalised into merges, installation changes and membership changes;
 - **the PR check** (GitHub's check runs; a commit status named `VisualCI` on GitLab: pending, running, success or
   failed, a neutral result counting as success);
 - **the repository from CI**: the CLI sends the repository URL its CI names (`GITHUB_SERVER_URL`/`GITHUB_REPOSITORY`,
@@ -330,8 +331,9 @@ encrypted in `projects.forge_token_enc` with installation `token`; every call fo
 `Forge::for_project`, which builds the instance's forge with that token. Sign-in and the hourly sync (which goes
 through each instance too) change memberships only in organizations without this forge's projects on another site,
 so gitlab.com and an instance never undo each other's grants; an organization with projects on both keeps the higher
-role either gives until the next sign-in. Webhooks work as on gitlab.com, and `/webhooks/gitlab` needs no GitLab
-configured. Instances at a relative URL root (`https://example.com/gitlab`) aren't supported.
+role either gives until the next sign-in. Webhooks work as on gitlab.com, and `/webhooks/gitlab/<project>` needs no
+GitLab configured. An instance's URL must be a name, not an address, and VisualCI calls it only at public addresses,
+with no redirects and limits on time and size (`forge::outbound`). Instances at a relative URL root (`https://example.com/gitlab`) aren't supported.
 
 **People.** A user has one or more forge identities (`identities`: forge, the forge's user ID, login). Signing in with
 a forge finds the user by that identity, else by any of its verified emails, else creates one. Signing in with another

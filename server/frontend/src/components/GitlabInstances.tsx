@@ -3,9 +3,10 @@ import { GitlabLogoIcon, TrashIcon } from '@phosphor-icons/react'
 import { errorMessage } from '../api/client'
 import { useGitlabInstances } from '../api/hooks'
 import type { GitlabInstance } from '../api/types'
+import { LinkForgeButton } from './LinkForgeButton'
 import { Button, CopyButton, Field, Help } from './ui'
 
-/** An organization's self-managed GitLab instances: everyone sees where to sign in; admins add and remove them. */
+/** An organization's self-managed GitLab instances: everyone can link their account there; admins add and remove them. */
 export function GitlabInstances({ org, instances, isAdmin }: { org: string; instances: GitlabInstance[]; isAdmin: boolean }) {
   const api = useGitlabInstances(org)
   const [adding, setAdding] = useState(false)
@@ -34,9 +35,9 @@ export function GitlabInstances({ org, instances, isAdmin }: { org: string; inst
           <div className="instance-head">
             <GitlabLogoIcon size={16} aria-hidden />
             <strong className="mono">{i.base_url.replace(/^https?:\/\//, '')}</strong>
-            <a className="btn btn-sm btn-secondary" href={i.sign_in_url}>
-              Sign in with it
-            </a>
+            <LinkForgeButton forge={`gitlab-${i.id}`} returnTo={`/${org}`}>
+              Link your account there
+            </LinkForgeButton>
             {isAdmin && (
               <button
                 type="button"

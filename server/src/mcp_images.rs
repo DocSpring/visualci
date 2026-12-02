@@ -32,7 +32,7 @@ pub fn crop_box(regions: &[Region], width: u32, height: u32) -> Option<Region> {
 /// JPEG when the PNG would be large. Returns the bytes and their media type. Bytes that don't decode go out as they
 /// are.
 pub fn prepare(bytes: &[u8], crop: Option<&[Region]>, max_width: u32) -> (Vec<u8>, &'static str) {
-    let Ok(mut img) = image::load_from_memory(bytes) else { return (bytes.to_vec(), "image/png") };
+    let Ok(mut img) = visualci_core::image_hash::decode(bytes) else { return (bytes.to_vec(), "image/png") };
     if let Some(regions) = crop
         && let Some(b) = crop_box(regions, img.width(), img.height())
     {
@@ -69,7 +69,7 @@ pub fn contact_sheet(images: &[Option<Vec<u8>>], columns: u32, width: u32) -> (V
     let thumbs: Vec<Option<DynamicImage>> = images
         .iter()
         .map(|b| {
-            b.as_ref().and_then(|b| image::load_from_memory(b).ok()).map(|img| {
+            b.as_ref().and_then(|b| visualci_core::image_hash::decode(b).ok()).map(|img| {
                 let h = (u64::from(img.height()) * u64::from(cell_w) / u64::from(img.width().max(1))).max(1);
                 let h = u32::try_from(h).unwrap_or(u32::MAX).min(cell_w * 2);
                 img.resize(cell_w, h, FilterType::Triangle)

@@ -13,6 +13,7 @@
 
 pub mod github;
 pub mod gitlab;
+pub mod outbound;
 
 use loco_rs::prelude::*;
 

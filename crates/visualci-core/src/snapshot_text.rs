@@ -529,6 +529,19 @@ fn diff_values(
 const VOID: &[&str] =
     &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"];
 const RAW: &[&str] = &["script", "style", "pre", "textarea"];
+/// Indentation stops growing past this depth, and nesting past `MAX_DEPTH` isn't tracked, so a document of deeply
+/// nested tags normalizes in time and space linear in its size (unbounded, `<b>` × 100k made gigabytes).
+const MAX_INDENT: usize = 32;
+const MAX_DEPTH: usize = 256;
+
+/// Where `needle` (ASCII, lowercase) first appears in `hay`, ignoring ASCII case, without copying `hay`.
+fn find_ignore_case(hay: &str, needle: &str) -> Option<usize> {
+    let (h, n) = (hay.as_bytes(), needle.as_bytes());
+    if n.is_empty() || h.len() < n.len() {
+        return None;
+    }
+    (0..=h.len() - n.len()).find(|&i| h[i..i + n.len()].eq_ignore_ascii_case(n))
+}
 
 /// HTML with one tag or text node per line, indented by depth, tag and attribute names lowercased, attributes
 /// sorted, and whitespace in text collapsed. The contents of `pre`, `textarea`, `script` and `style` are kept as they
@@ -541,7 +554,7 @@ pub fn normalize_html(html: &str) -> String {
     let mut i = 0;
 
     let line = |out: &mut String, depth: usize, s: &str| {
-        out.extend(std::iter::repeat_n("  ", depth));
+        out.extend(std::iter::repeat_n("  ", depth.min(MAX_INDENT)));
         out.push_str(s);
         out.push('\n');
     };
@@ -607,8 +620,7 @@ pub fn normalize_html(html: &str) -> String {
         }
         if RAW.contains(&tag.name.as_str()) {
             let close = format!("</{}", tag.name);
-            let lower = html[i..].to_ascii_lowercase();
-            let end = lower.find(&close).map_or(bytes.len(), |n| i + n);
+            let end = find_ignore_case(&html[i..], &close).map_or(bytes.len(), |n| i + n);
             let content = &html[i..end];
             if tag.name == "pre" || tag.name == "textarea" {
                 if !content.is_empty() {
@@ -630,7 +642,9 @@ pub fn normalize_html(html: &str) -> String {
             }
             continue;
         }
-        stack.push(tag.name);
+        if stack.len() < MAX_DEPTH {
+            stack.push(tag.name);
+        }
     }
     flush(&mut out, &mut text, stack.len());
     out
@@ -755,6 +769,20 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn deeply_nested_html_normalizes_in_linear_space() {
+        let html = "<b>".repeat(20_000);
+        let out = normalize_html(&html);
+        assert!(out.len() < 20_000 * (2 * MAX_INDENT + 8), "{} bytes", out.len());
+        // Many raw tags don't each copy the rest of the document.
+        let scripts = "<script>x</script>".repeat(20_000);
+        let start = std::time::Instant::now();
+        let out = normalize_html(&scripts);
+        assert_eq!(out.lines().count(), 60_000);
+        assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
+        assert!(normalize_html("<SCRIPT>a</SCRIPT>").contains("</script>"), "raw tags still close in any case");
+    }
 
     fn rules(paths: &[&str], patterns: &[&str]) -> CompiledRules {
         IgnoreRules {

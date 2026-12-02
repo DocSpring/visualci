@@ -598,8 +598,10 @@ impl VisualCi {
         }
     }
 
-    /// The caller's role in a project's organization: a person's membership; a project token acts for its own
-    /// project as an admin would; staff (the admin endpoint) too.
+    /// The caller's role in a project's organization: a person's membership; a project token acts for its own project
+    /// as a member would (sends builds, reviews, comments), never as an admin (no tokens, settings or members: a CI
+    /// secret that leaks must not mint itself new tokens or loosen the project's checks); staff (the admin endpoint)
+    /// as an admin.
     async fn role_in(
         &self,
         rc: &RequestContext<RoleServer>,
@@ -616,7 +618,7 @@ impl VisualCi {
                     None => None,
                 }
             }
-            Some(Principal::Project(p)) if p.id == project.id => Some(Role::Admin),
+            Some(Principal::Project(p)) if p.id == project.id => Some(Role::Member),
             Some(Principal::Staff(_)) => Some(Role::Admin),
             _ => None,
         })
@@ -1014,12 +1016,18 @@ impl VisualCi {
                 .collect(),
             None => return Ok(tool_error("missing token")),
         };
+        // A project token sees its own project, not the rest of the organization.
+        let only = match principal_of(&rc) {
+            Some(Principal::Project(p)) => Some(p.id),
+            _ => None,
+        };
         let mut list = Vec::new();
         for org in orgs {
             let projects: Vec<String> = projects::Model::for_organization(&self.ctx.db, org.id)
                 .await
                 .map_err(internal)?
                 .into_iter()
+                .filter(|p| only.is_none_or(|id| id == p.id))
                 .map(|p| p.slug)
                 .collect();
             let role = match Self::user_id(&rc) {
@@ -1049,8 +1057,17 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let (org, role) = need!(self.org(&rc, &args.org));
+        // A project token sees its own project and the organization's plan and usage: not the members (their emails)
+        // or the other projects.
+        let only = match principal_of(&rc) {
+            Some(Principal::Project(p)) => Some(p.id),
+            _ => None,
+        };
         let mut list = Vec::new();
         for p in projects::Model::for_organization(&self.ctx.db, org.id).await.map_err(internal)? {
+            if only.is_some_and(|id| id != p.id) {
+                continue;
+            }
             let last = builds::Model::recent(&self.ctx.db, p.id, 1).await.map_err(internal)?;
             let last = match last.first() {
                 Some(b) => Some(self.build_json(&p, b, true).await?),
@@ -1059,24 +1076,30 @@ impl VisualCi {
             list.push(json!({ "project": format!("{}/{}", org.slug, p.slug), "name": p.name, "last_build": last }));
         }
         let usage = org.usage(&self.ctx.db).await.map_err(internal)?;
-        let history: Vec<serde_json::Value> = credit_transactions::Entity::find()
-            .filter(credit_transactions::Column::OrganizationId.eq(org.id))
-            .filter(credit_transactions::Column::Kind.is_in(["build", "render", "gallery"]))
-            .order_by_desc(credit_transactions::Column::Id)
-            .limit(50)
-            .all(&self.ctx.db)
-            .await
-            .map_err(internal)?
-            .into_iter()
-            .map(|t| json!({ "credits": -t.amount, "kind": t.kind, "reference": t.reference, "created_at": t.created_at.to_rfc3339() }))
-            .collect();
+        // The usage history names other projects' builds.
+        let history: Vec<serde_json::Value> = if only.is_some() {
+            Vec::new()
+        } else {
+            credit_transactions::Entity::find()
+                .filter(credit_transactions::Column::OrganizationId.eq(org.id))
+                .filter(credit_transactions::Column::Kind.is_in(["build", "render", "gallery"]))
+                .order_by_desc(credit_transactions::Column::Id)
+                .limit(50)
+                .all(&self.ctx.db)
+                .await
+                .map_err(internal)?
+                .into_iter()
+                .map(|t| json!({ "credits": -t.amount, "kind": t.kind, "reference": t.reference, "created_at": t.created_at.to_rfc3339() }))
+                .collect()
+        };
         let url = format!("{}/{}/billing", self.settings()?.app_url(), org.slug);
         let user_pid = match principal_of(&rc) {
             Some(Principal::User(u)) => Some(u.pid),
             _ => None,
         };
         let setup = crate::models::setup::state(&self.ctx.db, &org, user_pid).await.map_err(internal)?;
-        let members = org.members_json(&self.ctx.db).await.map_err(internal)?;
+        let members =
+            if only.is_some() { Vec::new() } else { org.members_json(&self.ctx.db).await.map_err(internal)? };
         let pending: Vec<serde_json::Value> = if role == "admin" || role == "staff" {
             invitations::Model::pending(&self.ctx.db, org.id)
                 .await
@@ -1968,6 +1991,9 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(self.project(&rc, args.project.as_deref()));
+        if let Err(e) = self.need_role(&rc, &project, Role::Read, "change comments").await? {
+            return Ok(tool_error(e));
+        }
         let Some(body) = &args.body else { return Ok(tool_error("give the new `body`")) };
         let Ok(pid) = uuid::Uuid::parse_str(&args.comment) else {
             return Ok(tool_error("comment is the comment's id"));
@@ -2026,6 +2052,9 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let project = need!(self.project(&rc, args.project.as_deref()));
+        if let Err(e) = self.need_role(&rc, &project, Role::Read, "change comments").await? {
+            return Ok(tool_error(e));
+        }
         let Ok(pid) = uuid::Uuid::parse_str(&args.comment) else {
             return Ok(tool_error("comment is the comment's id"));
         };

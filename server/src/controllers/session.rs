@@ -114,19 +114,62 @@ async fn forge_named(ctx: &AppContext, settings: &Settings, name: &str) -> Resul
     ForgeKind::parse(name).and_then(|k| Forge::configured(settings, k)).ok_or_else(missing)
 }
 
-#[debug_handler]
-async fn forge_start(
-    State(ctx): State<AppContext>,
+/// What the state cookie holds: the forge the sign-in started at, the state sent to it, and, for an explicit link
+/// (`POST /auth/<forge>/link`), the user it's for. A state handed to one forge (any organization's self-managed
+/// GitLab sees it) can't finish a sign-in at another, and a callback links a new identity only to the user who asked.
+fn state_value(forge: &str, state: &str, link_for: Option<Uuid>) -> String {
+    match link_for {
+        Some(pid) => format!("{forge}|{state}|{pid}"),
+        None => format!("{forge}|{state}"),
+    }
+}
+
+/// The cookie's link target when it belongs to this forge and state (`Some(None)`: a plain sign-in), else `None`.
+fn check_state(cookie: Option<&str>, forge: &str, state: &str) -> Option<Option<Uuid>> {
+    let mut parts = cookie?.split('|');
+    let (f, s) = (parts.next()?, parts.next()?);
+    if f != forge || s != state || state.is_empty() {
+        return None;
+    }
+    match parts.next() {
+        None => Some(None),
+        Some(pid) => Uuid::parse_str(pid).ok().map(Some),
+    }
+}
+
+/// Whether the callback acts for the signed-in user (`current`: id and pid): yes for their own identity, or for a new
+/// identity they asked to link; signed out, no. Signed in without asking, a sign-in may only be the same person
+/// again: anything else would link someone's identity to the visitor, or swap the visitor into another account, from
+/// a link they followed.
+fn may_finish(current: Option<(i64, Uuid)>, link_for: Option<Uuid>, owner: Option<i64>) -> Result<bool> {
+    let Some((id, pid)) = current else { return Ok(false) };
+    let linking = link_for == Some(pid);
+    match owner {
+        Some(o) if o == id => Ok(true),
+        Some(_) if linking => Err(Error::BadRequest("that account is linked to another VisualCI user".into())),
+        None if linking => Ok(true),
+        _ => Err(Error::BadRequest(
+            "you're signed in already: to add this account, use Link on your account page; to use it instead, sign \
+             out first"
+                .into(),
+        )),
+    }
+}
+
+/// Redirect to the forge, with the state cookie (and where to return to).
+fn start(
+    ctx: &AppContext,
     jar: CookieJar,
-    Path(name): Path<String>,
-    Query(params): Query<StartParams>,
-) -> Result<Response> {
-    let settings = Settings::from_context(&ctx)?;
-    let forge = forge_named(&ctx, &settings, &name).await?;
+    forge: &Forge,
+    name: &str,
+    link_for: Option<Uuid>,
+    return_to: Option<&str>,
+) -> Result<(CookieJar, String)> {
+    let settings = Settings::from_context(ctx)?;
     let state = Uuid::new_v4().to_string();
     let redirect_uri = format!("{}/auth/{name}/callback", settings.app_url());
     let jar = jar.add(
-        Cookie::build((STATE_COOKIE, state.clone()))
+        Cookie::build((STATE_COOKIE, state_value(name, &state, link_for)))
             .path("/")
             .http_only(true)
             .secure(ctx.environment == Environment::Production)
@@ -134,7 +177,7 @@ async fn forge_start(
             .max_age(time_seconds(600))
             .build(),
     );
-    let jar = match params.return_to.as_deref().and_then(safe_return) {
+    let jar = match return_to.and_then(safe_return) {
         Some(to) => jar.add(
             Cookie::build((RETURN_COOKIE, to))
                 .path("/")
@@ -146,7 +189,38 @@ async fn forge_start(
         ),
         None => jar.remove(Cookie::from(RETURN_COOKIE)),
     };
-    redirect_with(jar, &forge.authorize_url(&redirect_uri, &state))
+    Ok((jar, forge.authorize_url(&redirect_uri, &state)))
+}
+
+/// Sign in with a forge (`GET /auth/<forge>`). Never links: see [`link_start`].
+#[debug_handler]
+async fn forge_start(
+    State(ctx): State<AppContext>,
+    jar: CookieJar,
+    Path(name): Path<String>,
+    Query(params): Query<StartParams>,
+) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    let forge = forge_named(&ctx, &settings, &name).await?;
+    let (jar, url) = start(&ctx, jar, &forge, &name, None, params.return_to.as_deref())?;
+    redirect_with(jar, &url)
+}
+
+/// Link another forge account to the signed-in user (`POST /auth/<forge>/link`, from the account page): a JSON POST,
+/// which a page on another site can't make with the session cookie, so nobody can start a link for someone else.
+/// Returns the forge's URL to go to.
+#[debug_handler]
+async fn link_start(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    jar: CookieJar,
+    Path(name): Path<String>,
+    Json(params): Json<StartParams>,
+) -> Result<Response> {
+    let settings = Settings::from_context(&ctx)?;
+    let forge = forge_named(&ctx, &settings, &name).await?;
+    let (jar, url) = start(&ctx, jar, &forge, &name, Some(user.pid), params.return_to.as_deref())?;
+    Ok((jar, Json(serde_json::json!({ "url": url }))).into_response())
 }
 
 #[derive(Deserialize)]
@@ -155,8 +229,8 @@ struct CallbackParams {
     state: String,
 }
 
-/// The end of a forge sign-in. Signed in already, it links the forge identity to the current user; otherwise it signs
-/// in the identity's user (found by identity or verified email, or created). Either way, memberships follow the
+/// The end of a forge sign-in: signs in the identity's user (found by identity or a trusted verified email, or
+/// created), or links the identity to the signed-in user who asked to link it. Either way, memberships follow the
 /// repositories the forge says they can reach, and pending invitations for them are accepted.
 #[debug_handler]
 async fn forge_callback(
@@ -167,16 +241,19 @@ async fn forge_callback(
 ) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
     let forge = forge_named(&ctx, &settings, &name).await?;
-    if jar.get(STATE_COOKIE).map(|c| c.value()) != Some(params.state.as_str()) {
+    let Some(link_for) = check_state(jar.get(STATE_COOKIE).map(|c| c.value()), &name, &params.state) else {
         return bad_request("sign-in expired; try again");
-    }
+    };
     let current = match jar.get(SESSION_COOKIE) {
         Some(_) => user_from_jar(&ctx, &jar).await.ok(),
         None => None,
     };
     let redirect_uri = format!("{}/auth/{name}/callback", settings.app_url());
     let sign_in = forge.sign_in(&params.code, &redirect_uri).await?;
-    let (user, created) = access::user_for_sign_in(&ctx.db, &sign_in, current.as_ref()).await?;
+    let owner = access::identity_owner(&ctx.db, &sign_in.identity).await?;
+    let acts_for_current = may_finish(current.as_ref().map(|u| (u.id, u.pid)), link_for, owner)?;
+    let link_to = current.as_ref().filter(|_| acts_for_current);
+    let (user, created) = access::user_for_sign_in(&ctx.db, &sign_in, link_to).await?;
     access::after_sign_in(&ctx.db, &settings, &user, &sign_in).await?;
     let return_to = jar.get(RETURN_COOKIE).and_then(|c| safe_return(c.value()));
     let jar = jar.remove(Cookie::from(STATE_COOKIE)).remove(Cookie::from(RETURN_COOKIE));
@@ -378,8 +455,40 @@ pub fn routes() -> Routes {
         .prefix("/auth")
         .add("/providers", get(providers))
         .add("/{forge}", get(forge_start))
+        .add("/{forge}/link", post(link_start))
         .add("/{forge}/callback", get(forge_callback))
         .add("/dev-login", post(dev_login))
         .add("/logout", post(logout))
         .add("/session", get(session))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_state_finishes_only_the_sign_in_at_the_forge_that_started_it() {
+        let cookie = state_value("gitlab-1", "s1", None);
+        assert_eq!(check_state(Some(&cookie), "gitlab-1", "s1"), Some(None));
+        assert_eq!(check_state(Some(&cookie), "github", "s1"), None, "another forge's callback");
+        assert_eq!(check_state(Some(&cookie), "gitlab-1", "s2"), None);
+        assert_eq!(check_state(None, "github", "s1"), None);
+        let pid = Uuid::new_v4();
+        assert_eq!(check_state(Some(&state_value("github", "s", Some(pid))), "github", "s"), Some(Some(pid)));
+    }
+
+    #[test]
+    fn a_new_identity_is_linked_only_to_the_user_who_asked() {
+        let me = (1, Uuid::new_v4());
+        // Signed out: whoever the identity is (or a new account).
+        assert!(!may_finish(None, None, Some(9)).unwrap());
+        // Signed in, following a link nobody asked for: only my own identity again.
+        assert!(may_finish(Some(me), None, Some(1)).unwrap());
+        assert!(may_finish(Some(me), None, None).is_err(), "a new identity isn't linked to me");
+        assert!(may_finish(Some(me), None, Some(9)).is_err(), "nor am I swapped into another account");
+        // Asked to link: a new identity becomes mine; someone else's stays theirs.
+        assert!(may_finish(Some(me), Some(me.1), None).unwrap());
+        assert!(may_finish(Some(me), Some(me.1), Some(9)).is_err());
+        assert!(may_finish(Some(me), Some(Uuid::new_v4()), None).is_err(), "a link started for someone else");
+    }
 }

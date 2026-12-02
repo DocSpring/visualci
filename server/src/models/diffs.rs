@@ -51,8 +51,8 @@ impl Model {
 
         let (base_bytes, head_bytes) = (store.get(base_image).await?, store.get(head_image).await?);
         let (result, overlay_png) = tokio::task::spawn_blocking(move || -> std::result::Result<_, String> {
-            let base = image::load_from_memory(&base_bytes).map_err(|e| e.to_string())?.to_rgba8();
-            let head = image::load_from_memory(&head_bytes).map_err(|e| e.to_string())?.to_rgba8();
+            let base = visualci_core::image_hash::decode(&base_bytes).map_err(|e| e.to_string())?.to_rgba8();
+            let head = visualci_core::image_hash::decode(&head_bytes).map_err(|e| e.to_string())?.to_rgba8();
             let (result, overlay) = visualci_core::diff::diff(&base, &head, options);
             let overlay_png = if result.is_identical() {
                 None

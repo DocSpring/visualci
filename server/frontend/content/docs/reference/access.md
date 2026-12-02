@@ -8,8 +8,11 @@ Everyone in an organization has one of three roles:
 | Role | Can |
 | --- | --- |
 | Admin | Everything a member can, plus project settings, new projects, project tokens, billing and members. |
-| Member | Send builds, and review and approve changes. |
+| Member | Send builds, review and approve changes, and comment. |
 | Read | See builds and snapshots. Changes nothing. |
+
+A project token (`vci_...`, for CI) acts as a member of its one project: it sends builds, reviews and comments, but
+can't change settings, make tokens or see the organization's members.
 
 ## Access follows GitHub
 

@@ -13,8 +13,9 @@ use crate::settings::GitlabSettings;
 
 const USER_AGENT: &str = "visualci";
 
+/// Public addresses only, no redirects, time limits: an organization's admin chooses a self-managed instance's URL.
 fn http() -> reqwest::Client {
-    reqwest::Client::builder().user_agent(USER_AGENT).build().unwrap_or_default()
+    super::outbound::client(USER_AGENT)
 }
 
 fn err(e: impl std::fmt::Display) -> Error {
@@ -41,7 +42,7 @@ async fn get(settings: &GitlabSettings, token: &str, path: &str) -> Result<Optio
     if !response.status().is_success() {
         return Err(err(format!("GET {path}: HTTP {}", response.status())));
     }
-    Ok(Some(response.json().await.map_err(err)?))
+    Ok(Some(super::outbound::json(response).await.map_err(err)?))
 }
 
 /// Every page of a list (GitLab pages with `page` and `per_page`, up to 100).
@@ -109,7 +110,7 @@ pub async fn sign_in(settings: &GitlabSettings, code: &str, redirect_uri: &str) 
         error_description: Option<String>,
         error: Option<String>,
     }
-    let token: TokenResponse = http()
+    let response = http()
         .post(format!("{}/oauth/token", base(settings)))
         .form(&[
             ("client_id", settings.client_id.as_str()),
@@ -120,10 +121,8 @@ pub async fn sign_in(settings: &GitlabSettings, code: &str, redirect_uri: &str) 
         ])
         .send()
         .await
-        .map_err(err)?
-        .json()
-        .await
         .map_err(err)?;
+    let token: TokenResponse = super::outbound::json(response).await.map_err(err)?;
     let token = token
         .access_token
         .ok_or_else(|| err(token.error_description.or(token.error).unwrap_or_else(|| "no access token".into())))?;
@@ -265,7 +264,7 @@ pub async fn upsert_mr_note(
         let text = response.text().await.unwrap_or_default();
         return Err(err(format!("MR note: HTTP {status}: {}", text.chars().take(300).collect::<String>())));
     }
-    let created: Value = response.json().await.map_err(err)?;
+    let created: Value = super::outbound::json(response).await.map_err(err)?;
     created["id"].as_i64().map(|i| i.to_string()).ok_or_else(|| err("a note without an id"))
 }
 
@@ -289,12 +288,13 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent> {
             else {
                 return Err(Error::BadRequest("a merged merge request without its branches or merge commit".into()));
             };
-            ForgeEvent::Merged {
-                repository,
-                head: head.to_string(),
-                base: base.to_string(),
-                merge_commit: merge.to_string(),
-            }
+            // A fork's branch is named `<fork path>:<branch>` (the CLI names it so too): a fork's `feature` is never the
+            // project's own `feature`, whose approvals the merge would otherwise carry over.
+            let head = match mr["source"]["path_with_namespace"].as_str() {
+                Some(fork) if mr["source_project_id"] != mr["target_project_id"] => format!("{fork}:{head}"),
+                _ => head.to_string(),
+            };
+            ForgeEvent::Merged { repository, head, base: base.to_string(), merge_commit: merge.to_string() }
         }
         // Group membership changed (a group webhook): `user_add_to_group`, `user_remove_from_group`,
         // `user_update_for_group`, `user_access_request_*`.
@@ -397,7 +397,7 @@ pub async fn ensure_hook(settings: &GitlabSettings, path: &str, token: &str, url
     if matches!(response.status().as_u16(), 401 | 403 | 404) {
         return Ok(false);
     }
-    let existing: Vec<Value> = response.json().await.map_err(err)?;
+    let existing: Vec<Value> = super::outbound::json(response).await.map_err(err)?;
     let request = match existing.iter().find(|h| h["url"] == url).and_then(|h| h["id"].as_i64()) {
         Some(id) => http().put(format!("{hooks}/{id}")),
         None => http().post(&hooks),
@@ -511,6 +511,17 @@ mod tests {
             ("acme/web/app", "feat", "main", "5q5q"),
             "a squash merge lands as its squash commit"
         );
+        // From a fork: the fork's branch, never the project's own branch of that name.
+        let fork = serde_json::json!({
+            "project": { "web_url": "https://gitlab.com/acme/web/app" },
+            "object_attributes": { "action": "merge", "source_branch": "feat", "target_branch": "main",
+                "merge_commit_sha": "m", "source_project_id": 2, "target_project_id": 1,
+                "source": { "path_with_namespace": "mallory/app" } },
+        });
+        let ForgeEvent::Merged { head, .. } = read_event("Merge Request Hook", &fork).unwrap() else {
+            panic!("a merge")
+        };
+        assert_eq!(head, "mallory/app:feat");
         let opened = serde_json::json!({ "object_attributes": { "action": "open" } });
         assert_eq!(read_event("Merge Request Hook", &opened).unwrap(), ForgeEvent::Ignored);
         let member = serde_json::json!({ "event_name": "user_remove_from_group", "user_id": 41 });

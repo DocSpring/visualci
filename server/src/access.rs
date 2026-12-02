@@ -112,10 +112,24 @@ fn grants_from(projects: &[projects::Model], permissions: &HashMap<String, Permi
     grants
 }
 
+/// The user an identity already belongs to, if any.
+///
+/// # Errors
+/// On a database error.
+pub async fn identity_owner(db: &DatabaseConnection, id: &crate::forge::Identity) -> Result<Option<i64>> {
+    Ok(identities::Entity::find()
+        .filter(identities::Column::Forge.eq(id.forge.as_str()))
+        .filter(identities::Column::Site.eq(&id.site))
+        .filter(identities::Column::ForgeUserId.eq(&id.id))
+        .one(db)
+        .await?
+        .map(|i| i.user_id))
+}
+
 /// The user a forge sign-in belongs to, and whether it was created just now:
 /// 1. the user with this forge identity;
-/// 2. else the signed-in user, who links it as another identity;
-/// 3. else the user with one of its verified emails, who gains the identity;
+/// 2. else the signed-in user, who asked to link it (the caller decides: see `session::may_finish`);
+/// 3. else the user with one of its trusted verified emails (`Identity::trusted_emails`), who gains the identity;
 /// 4. else a new user.
 ///
 /// # Errors
@@ -148,13 +162,6 @@ pub async fn user_for_sign_in(
             u.avatar_url = Set(id.avatar_url.clone());
         }
         return Ok((u.update(db).await?, false));
-    }
-    // A self-managed instance's owner could send any signed-in visitor through its sign-in and back, so a new identity
-    // from one is never linked to whoever is signed in.
-    if signed_in.is_some() && !id.site.is_empty() {
-        return Err(Error::BadRequest(
-            "you're signed in already: sign out first to sign in with a self-managed GitLab".into(),
-        ));
     }
     let mut user = signed_in.cloned();
     if user.is_none() {
@@ -264,7 +271,17 @@ pub async fn accept_invitations(
             continue;
         }
         let role = Role::parse(&invitation.role).unwrap_or(Role::Read);
-        memberships::Model::grant(db, invitation.organization_id, user.id, role, memberships::INVITE).await?;
+        // An invitation adds someone or raises their role, never lowers it: otherwise an admin could demote the last
+        // admin (themselves included) or take a forge-derived row out of the forge's hands by inviting downwards.
+        let current = memberships::Entity::find()
+            .filter(memberships::memberships::Column::OrganizationId.eq(invitation.organization_id))
+            .filter(memberships::memberships::Column::UserId.eq(user.id))
+            .one(db)
+            .await?
+            .map(|m| m.role());
+        if current.is_none_or(|r| r < role) {
+            memberships::Model::grant(db, invitation.organization_id, user.id, role, memberships::INVITE).await?;
+        }
         let mut a = invitation.into_active_model();
         a.accepted_by = Set(Some(user.id));
         a.accepted_at = Set(Some(chrono::Utc::now().into()));
@@ -503,7 +520,7 @@ pub async fn add_gitlab_webhook(
     if project.forge_webhook_at.is_some() {
         return Ok((project, false));
     }
-    let url = format!("{}/webhooks/gitlab", settings.api_url());
+    let url = format!("{}/webhooks/gitlab/{}", settings.api_url(), project.pid);
     let token = crate::forge::gitlab::token(&s, &installation)?;
     if !crate::forge::gitlab::ensure_hook(&s, &repository.path, token, &url, &secret).await? {
         return Ok((project, false));

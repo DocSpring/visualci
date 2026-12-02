@@ -1,5 +1,5 @@
 //! Forges' webhooks, at `/webhooks/<forge>` on the API host (`/webhooks/github` for the VisualCI GitHub App,
-//! `/webhooks/gitlab` for GitLab project hooks, each with its project's own secret). Each forge verifies its own
+//! `/webhooks/gitlab/<project>` for GitLab project hooks, each with its project's own URL and secret). Each forge verifies its own
 //! deliveries and reads them into `ForgeEvent`s (`forge::Forge::parse_webhook`), which
 //! `access::handle_event` acts on:
 //!
@@ -26,10 +26,9 @@ async fn webhook(
     body: axum::body::Bytes,
 ) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
-    // GitLab hooks are checked per project, and a project may be on a self-managed instance, so they don't need
-    // VisualCI's own GitLab configured.
+    // GitLab hooks each have their own project's URL (`gitlab_project`).
     if ForgeKind::parse(&name) == Some(ForgeKind::Gitlab) {
-        return gitlab(&ctx, &settings, &headers, &body).await;
+        return not_found();
     }
     let Some(forge) = ForgeKind::parse(&name).and_then(|k| Forge::configured(&settings, k)) else {
         return not_found();
@@ -46,42 +45,52 @@ async fn webhook(
     format::json(outcome)
 }
 
-/// A GitLab project hook's delivery. Each linked project's hook has its own secret (`secrets::webhook_secret`), so
-/// the delivery is checked against the projects linked to the repository it names; a delivery that matches none is
-/// refused. Group hooks (membership) name no project, and are left to the hourly sync.
-async fn gitlab(
-    ctx: &AppContext,
-    settings: &Settings,
-    headers: &axum::http::HeaderMap,
-    body: &[u8],
+/// A GitLab project hook's delivery, at its project's own URL (`/webhooks/gitlab/<project pid>`), checked against that
+/// project's secret (`secrets::webhook_secret`) and the repository it links, and acted on for that project only.
+/// Several organizations' projects may link one repository, and each project's admins see its secret: a delivery that
+/// reached every project linking the repository would let any of them forge merges into the others. A project may be
+/// on a self-managed instance, so this doesn't need VisualCI's own GitLab configured. Group hooks (membership) name no
+/// project, and are left to the hourly sync.
+#[debug_handler]
+async fn gitlab_project(
+    State(ctx): State<AppContext>,
+    Path(pid): Path<uuid::Uuid>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
 ) -> Result<Response> {
     use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
+    let settings = Settings::from_context(&ctx)?;
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or_default();
     let (kind, token) = (header("x-gitlab-event"), header("x-gitlab-token"));
-    let event: serde_json::Value = serde_json::from_slice(body).map_err(|e| Error::BadRequest(e.to_string()))?;
-    let Some(repository) = event["project"]["web_url"].as_str().and_then(crate::forge::Repository::parse_gitlab) else {
-        return Err(Error::Unauthorized("not a project hook VisualCI added".into()));
-    };
-    let mut forge = None;
-    for project in access::linked(&ctx.db, &repository).await? {
-        let Some(secret) = crate::secrets::webhook_secret(settings, &project.pid) else { continue };
-        if crate::forge::gitlab::token_matches(&secret, token) {
-            if forge.is_none() {
-                forge = Forge::for_project(&ctx.db, settings, &project).await?.map(|(f, _, _)| f);
-            }
-            let mut a = project.into_active_model();
-            a.forge_webhook_at = Set(Some(chrono::Utc::now().into()));
-            a.update(&ctx.db).await?;
-        }
+    let refused = || Err(Error::Unauthorized("not this project's hook".into()));
+    let Ok(project) = crate::models::projects::Model::find_by_pid(&ctx.db, pid).await else { return refused() };
+    let Some(secret) = crate::secrets::webhook_secret(&settings, &project.pid) else { return refused() };
+    if !crate::forge::gitlab::token_matches(&secret, token) {
+        return refused();
     }
-    let Some(forge) = forge else {
-        return Err(Error::Unauthorized("bad token".into()));
+    let event: serde_json::Value = serde_json::from_slice(&body).map_err(|e| Error::BadRequest(e.to_string()))?;
+    let named = event["project"]["web_url"].as_str().and_then(crate::forge::Repository::parse_gitlab);
+    let linked = project.repository_url.as_deref().and_then(crate::forge::Repository::parse_gitlab);
+    let (Some(repository), Some(linked)) = (named, linked) else { return refused() };
+    if repository.url.to_lowercase() != linked.url.to_lowercase() {
+        return refused();
+    }
+    let Some((forge, _, _)) = Forge::for_project(&ctx.db, &settings, &project).await? else { return refused() };
+    let mut a = project.clone().into_active_model();
+    a.forge_webhook_at = Set(Some(chrono::Utc::now().into()));
+    a.update(&ctx.db).await?;
+    let outcome = match crate::forge::gitlab::read_event(kind, &event)? {
+        crate::forge::ForgeEvent::Merged { head, base, merge_commit, .. } => {
+            let recorded =
+                crate::models::baselines::record_merge(&ctx.db, project.id, &head, &base, &merge_commit).await?;
+            serde_json::json!({ "recorded": recorded })
+        }
+        other => access::handle_event(&ctx, &forge, other).await?,
     };
-    let outcome = access::handle_event(ctx, &forge, crate::forge::gitlab::read_event(kind, &event)?).await?;
-    tracing::info!(forge = "gitlab", kind, repo = repository.path, outcome = %outcome, "webhook");
+    tracing::info!(forge = "gitlab", kind, repo = repository.path, project = %project.pid, outcome = %outcome, "webhook");
     format::json(outcome)
 }
 
 pub fn routes() -> Routes {
-    Routes::new().add("/webhooks/{forge}", post(webhook))
+    Routes::new().add("/webhooks/gitlab/{project}", post(gitlab_project)).add("/webhooks/{forge}", post(webhook))
 }

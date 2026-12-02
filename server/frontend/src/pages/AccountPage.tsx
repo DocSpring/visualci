@@ -13,6 +13,7 @@ import {
 } from '../api/hooks'
 import { errorMessage } from '../api/client'
 import type { Notifications, Token } from '../api/types'
+import { LinkForgeButton } from '../components/LinkForgeButton'
 import { QueryState } from '../components/QueryState'
 import { Button, CodeBlock, CopyButton, Help, Pill } from '../components/ui'
 import { fullDate, timeAgo } from '../lib/format'
@@ -71,9 +72,9 @@ export function AccountPage() {
               {me.forges.length > 0 && (
                 <div className="section-actions">
                   {me.forges.map((f) => (
-                    <a key={f} className="btn btn-sm btn-secondary" href={`/auth/${f}?return_to=%2Faccount`}>
+                    <LinkForgeButton key={f} forge={f} returnTo="/account">
                       Link {me.user.identities.some((i) => i.forge === f) ? 'another' : 'a'} {forgeLabel(f)} account
-                    </a>
+                    </LinkForgeButton>
                   ))}
                 </div>
               )}

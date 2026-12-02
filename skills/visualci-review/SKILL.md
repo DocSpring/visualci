@@ -33,7 +33,7 @@ A connected client can do everything you can, in every organization you belong t
 Where a sign-in isn't possible, send a token as `Authorization: Bearer <token>`:
 
 - a **personal access token** (`vcu_...`), created on your [account page](https://app.visualci.com/account): everything you can do, in every organization you belong to;
-- or a **project token** (`vci_...`), from a project's **Tokens** tab: that one project. With a project token, tools take no `project` argument.
+- or a **project token** (`vci_...`), from a project's **Tokens** tab: that one project, as a member (builds, reviews, comments; not settings, tokens or members). With a project token, tools take no `project` argument.
 
 ```sh
 claude mcp add --transport http visualci https://mcp.visualci.com/mcp \

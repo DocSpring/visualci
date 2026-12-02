@@ -39,11 +39,20 @@ pub fn detect(env: &dyn Fn(&str) -> Option<String>, read_file: &dyn Fn(&str) -> 
             pr_number: pr(&["BUILDKITE_PULL_REQUEST"]),
         }
     } else if get("GITLAB_CI").is_some() {
+        let branch = first(&["CI_MERGE_REQUEST_SOURCE_BRANCH_NAME", "CI_COMMIT_BRANCH", "CI_COMMIT_REF_NAME"]);
+        // A fork's merge request: the branch is the fork's, named `<fork path>:<branch>` as VisualCI names it from
+        // GitLab's merge event (like GitHub's `owner:branch`), so a fork's `main` is never the project's `main`.
+        let fork = get("CI_MERGE_REQUEST_SOURCE_PROJECT_ID")
+            .filter(|source| get("CI_MERGE_REQUEST_PROJECT_ID").as_ref() != Some(source))
+            .and_then(|_| get("CI_MERGE_REQUEST_SOURCE_PROJECT_PATH"));
         CiContext {
             provider: Some("gitlab"),
             // Merged results pipelines run on a merge commit; the source branch's commit is set alongside it.
             commit: first(&["CI_MERGE_REQUEST_SOURCE_BRANCH_SHA", "CI_COMMIT_SHA"]),
-            branch: first(&["CI_MERGE_REQUEST_SOURCE_BRANCH_NAME", "CI_COMMIT_BRANCH", "CI_COMMIT_REF_NAME"]),
+            branch: match (fork, branch) {
+                (Some(fork), Some(branch)) => Some(format!("{fork}:{branch}")),
+                (_, branch) => branch,
+            },
             pr_number: pr(&["CI_MERGE_REQUEST_IID"]),
         }
     } else if get("JENKINS_URL").is_some() || get("JENKINS_HOME").is_some() {
@@ -388,6 +397,17 @@ mod tests {
             ("CI_MERGE_REQUEST_IID", "5"),
         ]);
         assert_eq!(c, ctx("gitlab", "head", "feature", Some(5)));
+        // From a fork: the fork's branch, named with the fork's path.
+        let c = run(&[
+            ("GITLAB_CI", "true"),
+            ("CI_COMMIT_SHA", "head"),
+            ("CI_MERGE_REQUEST_SOURCE_BRANCH_NAME", "main"),
+            ("CI_MERGE_REQUEST_IID", "6"),
+            ("CI_MERGE_REQUEST_PROJECT_ID", "1"),
+            ("CI_MERGE_REQUEST_SOURCE_PROJECT_ID", "2"),
+            ("CI_MERGE_REQUEST_SOURCE_PROJECT_PATH", "mallory/app"),
+        ]);
+        assert_eq!(c, ctx("gitlab", "head", "mallory/app:main", Some(6)));
     }
 
     #[test]

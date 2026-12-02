@@ -85,8 +85,9 @@ impl Model {
             return Ok((fp.clone(), w as u32, h as u32));
         }
         let bytes = store.get(&self.sha256).await?;
-        let image =
-            image::load_from_memory(&bytes).map_err(|e| Error::string(&format!("{}: {e}", self.sha256)))?.to_rgba8();
+        let image = visualci_core::image_hash::decode(&bytes)
+            .map_err(|e| Error::string(&format!("{}: {e}", self.sha256)))?
+            .to_rgba8();
         let fp = visualci_core::image_hash::fingerprint_rgba(&image);
         let (w, h) = image.dimensions();
         let mut active = self.into_active_model();

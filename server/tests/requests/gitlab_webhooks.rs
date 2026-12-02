@@ -1,7 +1,8 @@
-//! GitLab's project webhooks (`/webhooks/gitlab`): each linked project's hook has its own secret, derived from the
-//! server's key (`secrets::webhook_secret`). A delivery with that secret records that the hook works and acts on the
-//! event (a merged merge request records its approvals on the target branch); any other token, or a repository no
-//! project links, is refused.
+//! GitLab's project webhooks (`/webhooks/gitlab/<project>`): each linked project's hook has its own URL and secret,
+//! derived from the server's key (`secrets::webhook_secret`). A delivery with that secret, naming the project's own
+//! repository, records that the hook works and acts on the event for that project only (a merged merge request
+//! records its approvals on the target branch); any other token, or another repository, is refused. Projects in
+//! different organizations may link the same repository: one's secret never reaches the other.
 
 use loco_rs::testing::prelude::*;
 use serial_test::serial;
@@ -44,9 +45,14 @@ fn merged(project: &projects::Model) -> serde_json::Value {
     })
 }
 
-async fn send(request: &axum_test::TestServer, token: &str, body: &serde_json::Value) -> axum_test::TestResponse {
+async fn send(
+    request: &axum_test::TestServer,
+    project: &projects::Model,
+    token: &str,
+    body: &serde_json::Value,
+) -> axum_test::TestResponse {
     request
-        .post("/webhooks/gitlab")
+        .post(&format!("/webhooks/gitlab/{}", project.pid))
         .add_header("x-gitlab-event", "Merge Request Hook")
         .add_header("x-gitlab-token", token)
         .add_header("content-type", "application/json")
@@ -67,20 +73,42 @@ async fn a_projects_own_secret_is_the_only_one_accepted() {
         // Another project's secret, a wrong one, or none: refused, and nothing is recorded.
         let theirs = secrets::webhook_secret(&settings, &other.pid).unwrap();
         for token in [theirs.as_str(), "wrong", ""] {
-            assert_eq!(send(&request, token, &merged(&p)).await.status_code(), 401, "{token:?}");
+            assert_eq!(send(&request, &p, token, &merged(&p)).await.status_code(), 401, "{token:?}");
         }
         assert!(projects::Model::find_by_id(&ctx.db, p.id).await.unwrap().forge_webhook_at.is_none());
 
         // Its own: accepted, the merge is handled, and the project page can say the hook works.
-        let ok = send(&request, &secret, &merged(&p)).await;
+        let ok = send(&request, &p, &secret, &merged(&p)).await;
         assert_eq!(ok.status_code(), 200, "{}", ok.text());
         assert_eq!(ok.json::<serde_json::Value>()["recorded"], 0);
         assert!(projects::Model::find_by_id(&ctx.db, p.id).await.unwrap().forge_webhook_at.is_some());
 
-        // A repository no project links: refused.
+        // Another repository than the project's: refused.
         let mut unknown = merged(&p);
         unknown["project"]["web_url"] = serde_json::json!("https://gitlab.com/someone/else");
-        assert_eq!(send(&request, &secret, &unknown).await.status_code(), 401);
+        assert_eq!(send(&request, &p, &secret, &unknown).await.status_code(), 401);
+
+        // Another organization's project linking the same repository: its secret works only at its own URL, so its
+        // admins (who see it) can't send events to this project.
+        {
+            use sea_orm::{ActiveModelTrait, IntoActiveModel, Set};
+            let mut twin = linked_project(&ctx).await.into_active_model();
+            twin.repository_url = Set(p.repository_url.clone());
+            let twin = twin.update(&ctx.db).await.unwrap();
+            let twins = secrets::webhook_secret(&settings, &twin.pid).unwrap();
+            assert_eq!(send(&request, &p, &twins, &merged(&p)).await.status_code(), 401);
+            assert_eq!(send(&request, &twin, &twins, &merged(&p)).await.status_code(), 200);
+        }
+
+        // The shared path is gone.
+        let old = request
+            .post("/webhooks/gitlab")
+            .add_header("x-gitlab-event", "Merge Request Hook")
+            .add_header("x-gitlab-token", secret.as_str())
+            .add_header("content-type", "application/json")
+            .text(merged(&p).to_string())
+            .await;
+        assert!(old.status_code().is_client_error(), "{}", old.status_code());
     })
     .await;
 }

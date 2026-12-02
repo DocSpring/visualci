@@ -15,10 +15,14 @@ pub fn normalise_base(input: &str, allow_http: bool) -> Option<String> {
     let url = url::Url::parse(s).ok()?;
     let ok_scheme = url.scheme() == "https" || (allow_http && url.scheme() == "http");
     let host = url.host_str()?.to_ascii_lowercase();
+    // An IP address never goes through the resolver that keeps requests to public addresses
+    // (`forge::outbound`), so only a name is accepted (development's local GitLab aside).
+    let ip_literal = !matches!(url.host(), Some(url::Host::Domain(_)));
     if !ok_scheme
         || url.path() != "/" && !url.path().is_empty()
         || url.query().is_some()
         || host.ends_with("gitlab.com")
+        || ip_literal && !allow_http
     {
         return None;
     }
@@ -137,5 +141,8 @@ mod tests {
         assert_eq!(normalise_base("https://git.example.com/gitlab", false), None, "no relative URL root");
         assert_eq!(normalise_base("https://gitlab.com", false), None, "gitlab.com is VisualCI's own");
         assert_eq!(normalise_base("not a url", false), None);
+        for ip in ["https://10.0.0.5", "https://127.0.0.1:8443", "https://[::1]", "https://169.254.169.254"] {
+            assert_eq!(normalise_base(ip, false), None, "{ip}: an address, not a name");
+        }
     }
 }

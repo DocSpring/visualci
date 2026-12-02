@@ -33,6 +33,7 @@ struct World {
     org: organizations::Model,
     repo: String,
     admin_jar: String,
+    admin_email: String,
 }
 
 /// An organization (made by a dev-login admin) whose project is linked to a GitHub repository the app is installed on.
@@ -50,7 +51,7 @@ async fn world(request: &axum_test::TestServer, ctx: &loco_rs::prelude::AppConte
     a.repository_url = Set(Some(repo.clone()));
     a.forge_installation = Set(Some("5".into()));
     a.update(&ctx.db).await.unwrap();
-    World { org, repo, admin_jar }
+    World { org, repo, admin_jar, admin_email: email }
 }
 
 /// Sign in as a GitHub identity that can reach `repositories` (`[(url, permission)]`).
@@ -367,14 +368,6 @@ async fn a_self_managed_instance_can_not_claim_someone_elses_email() {
         let settings = visualci_server::settings::Settings::from_context(&ctx).unwrap();
         access::after_sign_in(&ctx.db, &settings, &user, &sign_in).await.unwrap();
         assert!(membership(&ctx, w.org.id, &user.email).await.is_none(), "the invitation stays pending");
-
-        // Nor is a new self-managed identity linked to whoever is signed in: the instance's owner can send any
-        // signed-in visitor through its sign-in and back, and would then sign in as them.
-        let victim_user = visualci_server::models::users::Model::find_by_email(&ctx.db, &victim).await.unwrap();
-        let mut other = sign_in.clone();
-        other.identity.id = format!("2-{tag}");
-        let refused = access::user_for_sign_in(&ctx.db, &other, Some(&victim_user)).await;
-        assert!(refused.is_err(), "not linked to the signed-in victim");
     })
     .await;
 }
@@ -398,6 +391,24 @@ async fn there_is_no_password_sign_up_or_login() {
             visualci_server::models::users::Model::find_by_email(&ctx.db, &email).await.is_err(),
             "no account made"
         );
+    })
+    .await;
+}
+
+/// An invitation adds someone or raises their role, never lowers it: the only admin inviting their own address as
+/// read-only keeps the organization's admin.
+#[tokio::test]
+#[serial]
+async fn an_invitation_never_lowers_a_role() {
+    request::<App, _, _>(|request, ctx| async move {
+        let w = world(&request, &ctx).await;
+        let r = request
+            .post(&format!("/api/ui/orgs/{}/invitations", w.org.slug))
+            .add_header("cookie", w.admin_jar.clone())
+            .json(&serde_json::json!({ "invitee": w.admin_email, "role": "read" }))
+            .await;
+        assert_eq!(r.status_code(), 200, "{}", r.text());
+        assert_eq!(membership(&ctx, w.org.id, &w.admin_email).await.unwrap().role(), Role::Admin);
     })
     .await;
 }

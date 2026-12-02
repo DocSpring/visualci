@@ -224,10 +224,15 @@ pub async fn comment(
     Ok((c, t))
 }
 
-/// Whether `author` wrote the comment: the same person, or the same project token's agent.
+/// Whether `author` wrote the comment: the same person, or, for an agent's comment made with a project token (no
+/// person), the project's tokens. Never a person's comment whose account is gone (its user is cleared): that stays
+/// theirs, for an admin to delete.
 #[must_use]
 pub fn wrote(c: &comments::Model, author: &Author) -> bool {
-    c.user_id.is_some() && c.user_id == author.user_id || c.user_id.is_none() && author.user_id.is_none()
+    match c.user_id {
+        Some(id) => author.user_id == Some(id),
+        None => author.user_id.is_none() && c.author_kind == "agent",
+    }
 }
 
 /// Edit a comment (its author only).
@@ -422,4 +427,34 @@ pub async fn open_by_branch(db: &impl ConnectionTrait, project_id: i64) -> Model
         .iter()
         .filter_map(|r| Some((r.try_get::<String>("", "branch").ok()?, r.try_get::<i64>("", "open").ok()?)))
         .collect())
+}
+
+#[cfg(test)]
+mod wrote_tests {
+    use super::*;
+
+    fn comment(user_id: Option<i64>, kind: &str) -> comments::Model {
+        comments::Model {
+            id: 1,
+            pid: Uuid::new_v4(),
+            thread_id: 1,
+            user_id,
+            author_kind: kind.into(),
+            agent: None,
+            body: "x".into(),
+            created_at: chrono::Utc::now().into(),
+            updated_at: chrono::Utc::now().into(),
+        }
+    }
+
+    #[test]
+    fn a_person_s_comment_stays_theirs_even_once_their_account_is_gone() {
+        let token = Author { user_id: None, agent: Some("ci".into()) };
+        let me = Author { user_id: Some(7), agent: None };
+        assert!(wrote(&comment(Some(7), "person"), &me));
+        assert!(!wrote(&comment(Some(8), "person"), &me));
+        assert!(wrote(&comment(None, "agent"), &token), "a project token's agent's comment");
+        assert!(!wrote(&comment(None, "person"), &token), "a deleted person's comment isn't a token's");
+        assert!(!wrote(&comment(None, "agent"), &me));
+    }
 }

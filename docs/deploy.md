@@ -70,8 +70,11 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
   Checks and Pull requests (write: VisualCI's PR comment), Metadata and Email addresses (read) on repositories and Members (read) on
   organizations, and subscribes to `pull_request`, `member`, `membership`, `organization` and `team` (access follows
   repository permission; see "Access and forges" in design.md). Its webhook is `https://api.visualci.com/webhooks/github`.
-- web egress: Postgres, R2 (HTTPS), api.github.com and github.com, gitlab.com, api.stripe.com.
-- worker egress: Postgres, R2, api.github.com, gitlab.com, api.cloudflare.com (gallery purges).
+- web egress: Postgres, R2 (HTTPS), api.github.com and github.com, gitlab.com, api.stripe.com, and any public HTTPS
+  address (self-managed GitLab instances, which organizations add). The server itself refuses private, loopback and
+  link-local addresses for forge calls, follows no redirects and caps their time and size (`server/src/forge/outbound.rs`).
+- worker egress: Postgres, R2, api.github.com, gitlab.com, any public HTTPS address (self-managed GitLab), api.cloudflare.com
+  (gallery purges).
 - renderer egress: web:5150 and R2 only. No Tailscale, no cluster DNS beyond web, no metadata service.
 
 ## Public galleries
