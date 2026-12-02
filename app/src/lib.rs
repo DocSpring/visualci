@@ -68,6 +68,7 @@ pub fn configure() -> ApplicationBuilder {
                     // or project token.
                     route.any("/mcp", mcp::handle);
                 })
+                .routes(http::renderer::routes)
                 .health("/up");
         })
 }
