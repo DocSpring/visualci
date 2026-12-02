@@ -1,0 +1,22 @@
+{
+  "arguments": {
+    "ignore_rules": [
+      {
+        "json_paths": [
+          "$.a"
+        ],
+        "snapshots": ""
+      }
+    ],
+    "project": "<org:1>-b/docs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "ignore rule 1: every ignore rule names the snapshots it applies to in `snapshots` (a glob such as `api/**`); rules without one aren't allowed",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

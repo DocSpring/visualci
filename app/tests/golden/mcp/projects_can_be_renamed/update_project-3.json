@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "project": "<org:1>/monorepo",
+    "slug": "Not OK"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "slug must be lowercase letters, digits and dashes, at most 60 characters",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

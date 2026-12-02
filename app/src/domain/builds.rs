@@ -1,0 +1,349 @@
+//! Builds: one CI (or local) run of a project. A build receives snapshots, waits for their renders, compares them with
+//! its baselines and concludes `unchanged`, `changes` or `failed`.
+
+use laravel::db::{self, Json};
+use laravel::model::{create, update};
+use serde::{Deserialize, Serialize};
+
+use super::build_settings::BuildSettings;
+use crate::models::{Build, Project};
+
+/// Credits, by what each thing costs to run. A snapshot check (the fingerprint lookup for every snapshot a build
+/// sends, changed or not) is the unit. A text diff is cheap, an image diff costs more, drawing a PDF page the most.
+pub const CREDITS_PER_SNAPSHOT_CHECK: i64 = 1;
+/// A group whose hash matched its baseline's, or a whole build whose manifest matched.
+pub const CREDITS_PER_GROUP_CHECK: i64 = 1;
+pub const CREDITS_PER_TEXT_DIFF: i64 = 5;
+pub const CREDITS_PER_IMAGE_DIFF: i64 = 10;
+pub const CREDITS_PER_RENDERED_PAGE: i64 = 20;
+
+/// The most ancestor commits a build keeps.
+pub const MAX_PARENT_COMMITS: usize = 200;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateParams {
+    pub commit: String,
+    pub branch: String,
+    #[serde(default, deserialize_with = "super::lenient::optional")]
+    pub pr_number: Option<i32>,
+    /// Ancestor commits, nearest first, for finding the baseline.
+    #[serde(default)]
+    pub parent_commits: Vec<String>,
+    #[serde(default = "default_mode")]
+    pub mode: String,
+    #[serde(default = "default_name")]
+    pub name: String,
+    #[serde(default = "default_shards", deserialize_with = "super::lenient::number")]
+    pub shard_total: i32,
+    /// The build only has some of the project's snapshots: missing ones aren't "removed".
+    #[serde(default)]
+    pub subset: bool,
+    /// Parallel shards that each create the build pass the same nonce (the CI workflow's id, say) and all get the
+    /// same build back.
+    pub nonce: Option<String>,
+    /// The repository's `visualci.yml`, as JSON. Its fields override the project's settings for this build.
+    #[serde(default)]
+    pub config: Option<serde_json::Value>,
+    /// Where the build ran: `ci`, `local-mac`, `local-linux`. Screenshots keep a baseline set per environment.
+    /// Default: `ci` for CI builds, `local` for local ones.
+    #[serde(default)]
+    pub environment: Option<String>,
+    /// Details for the UI: `{provider, job_url}` in CI, `{user, machine, dirty}` on a laptop.
+    #[serde(default)]
+    pub environment_info: Option<serde_json::Value>,
+}
+
+fn default_mode() -> String {
+    "ci".to_string()
+}
+fn default_name() -> String {
+    "default".to_string()
+}
+const fn default_shards() -> i32 {
+    1
+}
+
+/// The longest reason a build may give for having no snapshots on purpose.
+pub const EMPTY_REASON_MAX: usize = 200;
+
+/// Why a build that was sent no snapshots failed.
+pub const EMPTY_BUILD: &str = "No snapshots were sent, so nothing was compared. Check the paths the upload was given \
+                               (or visualci.yml's uploads), or finalize with --allow-empty when an empty build is on \
+                               purpose.";
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Stats {
+    pub total: usize,
+    pub unchanged: usize,
+    pub changed: usize,
+    pub added: usize,
+    pub removed: usize,
+    pub ignored: usize,
+    pub failed: usize,
+    pub pending: usize,
+    /// The "visualci.yml" item, when the build's settings hide more than its base's. Not counted in `total`.
+    #[serde(default)]
+    pub config: usize,
+}
+
+impl Stats {
+    /// Everything that needs review: changed, added and removed snapshots, and a config change.
+    #[must_use]
+    pub fn changes(&self) -> usize {
+        self.changed + self.added + self.removed + self.config
+    }
+}
+
+/// A request a client got wrong: the API answers 422 (or 409 for [`Invalid::Conflict`]) with the message.
+#[derive(Debug)]
+pub enum Invalid {
+    Message(String),
+    Conflict(String),
+}
+
+impl std::fmt::Display for Invalid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Message(m) | Self::Conflict(m) => f.write_str(m),
+        }
+    }
+}
+
+/// The outcome of a domain call: `Err(Ok(invalid))` for the client's mistake, `Err(Err(e))` for the server's.
+pub type Outcome<T> = Result<T, Result<Invalid, laravel::Error>>;
+
+fn invalid<T>(message: impl Into<String>) -> Outcome<T> {
+    Err(Ok(Invalid::Message(message.into())))
+}
+
+fn server<T>(e: laravel::Error) -> Outcome<T> {
+    Err(Err(e))
+}
+
+/// Make a build (or, for a nonce that already made one, return that build).
+///
+/// # Errors
+/// `Invalid` for bad parameters; else on a database error.
+pub async fn create(project: &Project, params: &CreateParams, creator: Option<i64>) -> Outcome<Build> {
+    if !["ci", "local"].contains(&params.mode.as_str()) {
+        return invalid("mode must be ci or local");
+    }
+    if params.commit.is_empty() || params.branch.is_empty() {
+        return invalid("commit and branch are required");
+    }
+    if !(1..=1000).contains(&params.shard_total) {
+        return invalid("shard_total must be 1 to 1000");
+    }
+    let environment = params
+        .environment
+        .clone()
+        .filter(|e| !e.is_empty())
+        .unwrap_or_else(|| if params.mode == "ci" { "ci".into() } else { "local".into() });
+    // A CI build's environment is ci and a local build's isn't, so a laptop's screenshots never land in CI's set.
+    let local_env = environment == "local" || environment.starts_with("local-");
+    if (params.mode == "local" && environment == "ci") || (params.mode == "ci" && local_env) {
+        return invalid(format!(
+            "a {} build can't have environment {environment:?}: local builds can't use ci, and CI builds can't use a \
+             local environment",
+            params.mode
+        ));
+    }
+    if !super::environments::valid(&environment) {
+        return invalid("environment must be lowercase letters, digits and dashes (ci, local-mac, local-linux)");
+    }
+    let environment_info = match &params.environment_info {
+        Some(v @ serde_json::Value::Object(_)) if v.to_string().len() <= 4096 => v.clone(),
+        Some(serde_json::Value::Null) | None => serde_json::json!({}),
+        Some(_) => return invalid("environment_info must be an object under 4 KB"),
+    };
+    let config = match &params.config {
+        Some(v) if !v.is_null() => match super::build_settings::validate_config(v) {
+            Ok(c) => Some(c),
+            Err(m) => return invalid(m),
+        },
+        _ => None,
+    };
+    let parents: Vec<String> = params.parent_commits.iter().take(MAX_PARENT_COMMITS).cloned().collect();
+    let project_id = project.id;
+    let made = db::transaction(async |_| {
+        // Numbering (and nonce lookups) one at a time per project.
+        db::query!("SELECT id FROM projects WHERE id = {project_id} FOR UPDATE").select().await?;
+        if let Some(nonce) = &params.nonce {
+            let existing = Build::query()
+                .filter(Build::project_id.eq(project_id) & Build::nonce.eq(nonce.as_str()))
+                .first()
+                .await?;
+            if let Some(existing) = existing {
+                return Ok((existing, false));
+            }
+        }
+        let next: i32 =
+            db::query!("SELECT (COALESCE(MAX(number), 0) + 1)::INT FROM builds WHERE project_id = {project_id}")
+                .scalar()
+                .await?
+                .unwrap_or(1);
+        let build = create!(Build {
+            pid: laravel::str::uuid7(),
+            project_id: project_id,
+            number: next,
+            name: params.name.as_str(),
+            nonce: params.nonce.clone(),
+            commit_sha: params.commit.as_str(),
+            branch: params.branch.as_str(),
+            pr_number: params.pr_number,
+            parent_commits: Json(parents.clone()),
+            mode: params.mode.as_str(),
+            subset: params.subset,
+            shard_total: params.shard_total,
+            config: config.clone(),
+            environment: environment.as_str(),
+            environment_info: environment_info.clone(),
+            created_by_user_id: creator,
+            base_build_id: None,
+            conclusion: None,
+            error: None,
+            finalized_at: None,
+            completed_at: None,
+            superseded_by_build_id: None,
+            forge_check_id: None,
+            error_code: None,
+            group_depth: None,
+            manifest_same_as_build_id: None,
+            empty_reason: None,
+        })
+        .await?;
+        Ok((build, true))
+    })
+    .await;
+    let (mut build, new) = match made {
+        Ok(made) => made,
+        Err(e) => return server(e),
+    };
+    if !new {
+        return Ok(build);
+    }
+    // Warnings the CLI prints when the build is created: a ci_mode the file can't loosen, a build from another
+    // repository than the project's.
+    let mut warnings = BuildSettings::new(project, &build).config_warnings();
+    if let Some(w) = repository_warning(project, &build) {
+        warnings.push(w);
+    }
+    if !warnings.is_empty() {
+        let warnings = serde_json::json!(warnings);
+        if let Err(e) = update!(build { warnings }).await {
+            return server(e);
+        }
+    }
+    Ok(build)
+}
+
+/// A CI build whose repository (as its CI named it) isn't the one the project links to: usually a project token copied
+/// into another repository's CI.
+fn repository_warning(project: &Project, build: &Build) -> Option<String> {
+    let linked = crate::forge::Repository::parse(project.repository_url.as_deref()?)?;
+    let seen = crate::forge::Repository::parse(build.environment_info.get("repository_url")?.as_str()?)?;
+    (!seen.url.eq_ignore_ascii_case(&linked.url)).then(|| {
+        format!(
+            "this build came from {} but the project is linked to {}: check that the token belongs to this repository's project",
+            seen.url, linked.url
+        )
+    })
+}
+
+/// Whether CI should treat the build as passing under the project's CI mode. `None` while it's still running or (in
+/// `wait` mode) waiting for review.
+#[must_use]
+pub fn passed(build: &Build, ci_mode: &str) -> Option<bool> {
+    if build.state == "failed" {
+        return Some(false);
+    }
+    if build.state != "completed" {
+        return None;
+    }
+    match build.conclusion.as_deref() {
+        Some("failed") => Some(false),
+        Some("unchanged") | None => Some(true),
+        _ => match (ci_mode, build.review_state.as_str()) {
+            (_, "approved" | "auto_approved") => Some(true),
+            (_, "rejected") => Some(false),
+            ("strict", _) => Some(false),
+            ("wait", _) => None,
+            _ => Some(true),
+        },
+    }
+}
+
+/// Whether the build can be reviewed now (it has finished comparing).
+#[must_use]
+pub fn reviewable(build: &Build) -> bool {
+    build.state == "completed"
+}
+
+#[must_use]
+pub fn stats(build: &Build) -> Stats {
+    serde_json::from_value(build.stats.clone()).unwrap_or_default()
+}
+
+/// Whether this build waits for a review in a person's waiting lists: a CI build's pending changes wait for everyone,
+/// a local build's only for the person whose run it was (never for a project token, `user` None).
+#[must_use]
+pub fn waits_for(build: &Build, user: Option<i64>) -> bool {
+    build.review_state == "pending" && (build.mode != "local" || (user.is_some() && build.created_by_user_id == user))
+}
+
+/// Let the build finish with no snapshots of its own, and say why ("inputs unchanged"). Only while it's receiving.
+///
+/// # Errors
+/// `Invalid` for a reason that's empty or longer than [`EMPTY_REASON_MAX`] characters.
+pub async fn allow_empty_because(mut build: Build, reason: &str) -> Outcome<Build> {
+    let reason = reason.trim();
+    if reason.is_empty() || reason.chars().count() > EMPTY_REASON_MAX {
+        return invalid(format!("empty_reason must be 1 to {EMPTY_REASON_MAX} characters, like \"inputs unchanged\""));
+    }
+    if build.state != "receiving" {
+        return Ok(build);
+    }
+    let empty_reason = Some(reason.to_string());
+    if let Err(e) = update!(build { allow_empty: true, empty_reason }).await {
+        return server(e);
+    }
+    Ok(build)
+}
+
+/// Mark a shard finished. Returns the build, now `processing` when every shard has finished.
+///
+/// # Errors
+/// `Invalid` for a shard outside the build.
+pub async fn finalize_shard(build: Build, shard: Option<i32>, allow_empty: bool) -> Outcome<Build> {
+    if build.state != "receiving" {
+        return Ok(build);
+    }
+    let shard = shard.unwrap_or(0);
+    if shard < 0 || shard >= build.shard_total {
+        return invalid(format!("shard {shard} is outside 0..{}", build.shard_total));
+    }
+    let id = build.id;
+    let result = async {
+        // Any shard can say the build may be empty.
+        if allow_empty && !build.allow_empty {
+            db::query!("UPDATE builds SET allow_empty = true WHERE id = {id}").update().await?;
+        }
+        let shard_json = serde_json::json!([shard]);
+        db::query!(
+            "UPDATE builds SET shards_finalized = shards_finalized || {shard_json}, updated_at = now() \
+             WHERE id = {id} AND NOT (shards_finalized @> {shard_json})"
+        )
+        .update()
+        .await?;
+        db::query!(
+            "UPDATE builds SET state = 'processing', finalized_at = now(), updated_at = now() \
+             WHERE id = {id} AND state = 'receiving' AND jsonb_array_length(shards_finalized) >= shard_total"
+        )
+        .update()
+        .await?;
+        Build::find_or_fail(id).await
+    }
+    .await;
+    result.or_else(server)
+}

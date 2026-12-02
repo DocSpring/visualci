@@ -1,0 +1,22 @@
+{
+  "arguments": {
+    "ignore_rules": [
+      {
+        "json_paths": [
+          "$.items["
+        ],
+        "snapshots": "**"
+      }
+    ],
+    "project": "<org:1>-b/docs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "ignore rule 1: the ignore rule for \"**\": JSON path \"$.items[\": expected an index, `*` or a quoted key in `[...]`",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

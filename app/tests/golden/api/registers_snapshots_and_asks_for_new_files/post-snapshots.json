@@ -1,0 +1,10 @@
+{
+  "snapshots": [
+    {
+      "content_type": "application/pdf",
+      "name": "invoice",
+      "platform": "",
+      "upload_url": "http://127.0.0.1:59000/visualci-test/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?<presigned>"
+    }
+  ]
+}

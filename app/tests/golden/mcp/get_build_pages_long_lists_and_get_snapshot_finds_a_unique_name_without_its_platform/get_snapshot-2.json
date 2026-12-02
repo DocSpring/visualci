@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "build": "1",
+    "name": "api/1",
+    "platform": "chrome"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "\"api/1\" isn't in build 1 on platform \"chrome\"; it is on no platform",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "arguments": {
+    "project": "<org:1>-b/docs",
+    "token_id": 3
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"deleted\":3}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "deleted": 3
+    }
+  }
+}

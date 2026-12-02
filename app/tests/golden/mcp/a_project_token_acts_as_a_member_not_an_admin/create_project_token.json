@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "name": "spare"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "only an admin of the organization can create project tokens; you're member",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

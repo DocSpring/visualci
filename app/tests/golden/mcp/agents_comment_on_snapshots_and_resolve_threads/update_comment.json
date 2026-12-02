@@ -1,0 +1,19 @@
+{
+  "arguments": {
+    "body": "Is this change meant?",
+    "comment": "<uuid:1>"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"body\":\"Is this change meant?\",\"comment\":\"<uuid:1>\"}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "body": "Is this change meant?",
+      "comment": "<uuid:1>"
+    }
+  }
+}

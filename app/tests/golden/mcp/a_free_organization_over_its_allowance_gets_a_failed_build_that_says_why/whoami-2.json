@@ -1,0 +1,19 @@
+{
+  "arguments": {},
+  "result": {
+    "content": [
+      {
+        "text": "{\"blocked\":null,\"kind\":\"project\",\"open_comment_threads\":[],\"project\":\"<org:1>/pdfs\",\"waiting_for_review\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "blocked": null,
+      "kind": "project",
+      "open_comment_threads": [],
+      "project": "<org:1>/pdfs",
+      "waiting_for_review": []
+    }
+  }
+}

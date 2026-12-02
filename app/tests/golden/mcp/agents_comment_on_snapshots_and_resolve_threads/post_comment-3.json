@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "body": "Yes.",
+    "build": 1,
+    "thread": "<uuid:1>"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"comment\":\"<uuid:2>\",\"thread\":\"<uuid:1>\"}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "comment": "<uuid:2>",
+      "thread": "<uuid:1>"
+    }
+  }
+}

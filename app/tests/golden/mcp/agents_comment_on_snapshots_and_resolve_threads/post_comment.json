@@ -1,0 +1,27 @@
+{
+  "arguments": {
+    "anchor": {
+      "kind": "point",
+      "x": 20,
+      "y": 30
+    },
+    "body": "Is this greeting **meant** to change?",
+    "build": 1,
+    "page": 0,
+    "snapshot": "greeting"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"branch\":\"feat\",\"snapshot\":\"greeting\",\"thread\":\"<uuid:1>\"}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "branch": "feat",
+      "snapshot": "greeting",
+      "thread": "<uuid:1>"
+    }
+  }
+}

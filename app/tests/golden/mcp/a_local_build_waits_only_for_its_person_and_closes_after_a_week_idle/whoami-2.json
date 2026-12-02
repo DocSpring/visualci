@@ -1,0 +1,66 @@
+{
+  "arguments": {},
+  "result": {
+    "content": [
+      {
+        "text": "{\"email\":\"<uuid:1>@example.com\",\"identities\":[],\"kind\":\"user\",\"name\":\"bob\",\"organizations\":[{\"blocked\":null,\"name\":\"Org\",\"projects\":[\"<org:1>/pdfs\",\"<org:1>/shots\"],\"role\":\"member\",\"setup\":{\"complete\":false,\"dismissed\":false,\"next\":\"install_github_app\",\"steps\":[{\"done\":true,\"key\":\"connect_agent\"},{\"done\":true,\"key\":\"create_project\"},{\"done\":false,\"key\":\"install_github_app\"},{\"done\":true,\"key\":\"add_to_ci\"},{\"done\":false,\"key\":\"review_changes\"}]},\"slug\":\"<org:1>\"}],\"waiting_for_review\":[{\"branch\":\"main\",\"build\":2,\"commit\":\"abc123\",\"project\":\"<org:1>/pdfs\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\"}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "email": "<uuid:1>@example.com",
+      "identities": [],
+      "kind": "user",
+      "name": "bob",
+      "organizations": [
+        {
+          "blocked": null,
+          "name": "Org",
+          "projects": [
+            "<org:1>/pdfs",
+            "<org:1>/shots"
+          ],
+          "role": "member",
+          "setup": {
+            "complete": false,
+            "dismissed": false,
+            "next": "install_github_app",
+            "steps": [
+              {
+                "done": true,
+                "key": "connect_agent"
+              },
+              {
+                "done": true,
+                "key": "create_project"
+              },
+              {
+                "done": false,
+                "key": "install_github_app"
+              },
+              {
+                "done": true,
+                "key": "add_to_ci"
+              },
+              {
+                "done": false,
+                "key": "review_changes"
+              }
+            ]
+          },
+          "slug": "<org:1>"
+        }
+      ],
+      "waiting_for_review": [
+        {
+          "branch": "main",
+          "build": 2,
+          "commit": "abc123",
+          "project": "<org:1>/pdfs",
+          "url": "https://app.visualci.test/<org:1>/pdfs/builds/2"
+        }
+      ]
+    }
+  }
+}

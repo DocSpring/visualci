@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "build": "1",
+    "name": "missing"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no snapshot \"missing\" in build 1",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

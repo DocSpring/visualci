@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "action": "feedback",
+    "description": "x",
+    "title": "Something"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "support_send with action feedback needs title (3 to 200 characters), kind (bug, crash, wrong_result, confusing, missing_feature, docs, question, other) and description (1 to 4000 characters). Problem: kind is missing.",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

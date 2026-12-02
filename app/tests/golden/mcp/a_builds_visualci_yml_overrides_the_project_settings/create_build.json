@@ -1,0 +1,24 @@
+{
+  "arguments": {
+    "branch": "main",
+    "commit": "abc",
+    "config": {
+      "ignore": [
+        {
+          "json_paths": [
+            "$.generated_at"
+          ]
+        }
+      ]
+    }
+  },
+  "result": {
+    "content": [
+      {
+        "text": "visualci.yml: missing field `snapshots`",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

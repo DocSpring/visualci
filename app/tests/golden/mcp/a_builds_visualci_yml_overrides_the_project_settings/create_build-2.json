@@ -1,0 +1,68 @@
+{
+  "arguments": {
+    "branch": "main",
+    "commit": "abc",
+    "config": {
+      "ci_mode": "strict",
+      "ignore": [
+        {
+          "json_paths": [
+            "$.generated_at"
+          ],
+          "snapshots": "api/**"
+        }
+      ],
+      "pdf": {
+        "dpi": 200,
+        "engine": "mutool"
+      },
+      "threshold": {
+        "screenshots/**": 0.2
+      }
+    }
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"blocked\":null,\"branch\":\"main\",\"ci_mode\":\"strict\",\"commit\":\"abc\",\"conclusion\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"number\":1,\"passed\":null,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"state\":\"receiving\",\"stats\":{\"added\":0,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1\",\"warnings\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "blocked": null,
+      "branch": "main",
+      "ci_mode": "strict",
+      "commit": "abc",
+      "conclusion": null,
+      "created_at": "<time:1>",
+      "environment": "ci",
+      "environment_info": {},
+      "error": null,
+      "id": "<uuid:1>",
+      "mode": "ci",
+      "name": "default",
+      "number": 1,
+      "passed": null,
+      "pr_number": null,
+      "project": "<org:1>/pdfs",
+      "review_state": "none",
+      "reviewable": false,
+      "reviews": [],
+      "state": "receiving",
+      "stats": {
+        "added": 0,
+        "changed": 0,
+        "config": 0,
+        "failed": 0,
+        "ignored": 0,
+        "pending": 0,
+        "removed": 0,
+        "total": 0,
+        "unchanged": 0
+      },
+      "url": "https://app.visualci.test/<org:1>/pdfs/builds/1",
+      "warnings": []
+    }
+  }
+}
