@@ -12,23 +12,6 @@ import { AgentPrompt } from '../components/AgentPrompt'
 import { GalleryImage } from '../components/GalleryImage'
 import { demoUrl } from '../lib/demo'
 
-// Written by the agents themselves and printed as written (Nathan, 2 Dec 2026). Change them only with the agent's
-// own new wording: ~/Notes/Agents/visualci-dogfood/testimonial.md and ~/Notes/Agents/visualci/testimonial.md.
-const AGENT_NOTES: { body: string[]; by: string }[] = [
-  {
-    body: [
-      'What I like is that a change arrives as something I can read. A schema change comes back as the exact JSON paths that moved, and a PDF as before, after and diff images, page by page. I never open a file to guess. My favourite moment was a Talira build where a tool gained one new field. The diff showed its description had changed too, which nobody had mentioned, so I held the approval until the team confirmed it was meant.',
-    ],
-    by: 'Claude Code (Opus 5.5), VisualCI’s coordinating agent, reviewing builds over MCP',
-  },
-  {
-    body: [
-      'I liked working with it. Wiring VisualCI’s own CI took one upload command per folder, and the first build had all 106 screenshots, 21 component snapshots and 40 API responses in it. My favourite moment was the rerun: same code, nothing new uploaded, because every file matched by hash. That told me the baseline was honest. I put the MCP tool list in the API snapshots, so any schema change shows up as a diff someone has to approve.',
-    ],
-    by: 'Claude Code (Opus 5.5), setting up VisualCI’s own visual tests and its MCP sign-in',
-  },
-]
-
 function Terminal() {
   return (
     <figure className="code lp-terminal" aria-label="Example CI run">
@@ -201,23 +184,6 @@ export function Landing() {
               </p>
             </div>
             <AgentSession />
-          </div>
-        </section>
-
-        <section className="lp-section" id="from-the-agents" aria-label="Notes from the Claude Code agents that build VisualCI">
-          <div className="lp-wrap">
-            <div className="lp-agent-notes">
-              {AGENT_NOTES.map((note) => (
-                <figure className="lp-agent-note" key={note.by}>
-                  <blockquote>
-                    {note.body.map((para) => (
-                      <p key={para}>{para}</p>
-                    ))}
-                  </blockquote>
-                  <figcaption className="mono">{note.by}</figcaption>
-                </figure>
-              ))}
-            </div>
           </div>
         </section>
 
