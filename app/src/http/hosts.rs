@@ -136,13 +136,17 @@ pub fn normalized(path: &str) -> String {
     if out.is_empty() { "/".to_string() } else { out }
 }
 
-/// In production, all four host URLs must be set, each with a host name, and no two the same: otherwise every host
-/// would serve every path, or one host would be taken for another. Called at boot.
+/// In production, either none of the four host URLs is set (one host serves everything: a self-hosted VisualCI, whose
+/// URLs all come from `APP_URL`) or all four are, each with a host name and no two the same. Setting only some would
+/// leave the others' paths on every host, and a URL without a host, or a repeated one, would route nothing to it.
+/// Called at boot.
 ///
 /// # Errors
-/// In production, when one is missing, has no host name (`app.visualci.com` without `https://`), or repeats another.
+/// In production, when only some are set, or one has no host name (`app.visualci.com` without `https://`) or repeats
+/// another.
 pub fn check(hosts: &HostUrls, production: bool) -> laravel::Result<()> {
-    if !production {
+    let set = |u: &Option<String>| u.as_deref().is_some_and(|u| !u.trim().is_empty());
+    if !production || ![&hosts.site, &hosts.app, &hosts.api, &hosts.mcp].into_iter().any(set) {
         return Ok(());
     }
     let urls = [
@@ -155,7 +159,7 @@ pub fn check(hosts: &HostUrls, production: bool) -> laravel::Result<()> {
     let mut seen: Vec<(String, &str)> = Vec::new();
     for (name, url) in urls {
         match url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
-            None => problems.push(format!("{name} isn't set")),
+            None => problems.push(format!("{name} isn't set (set all four host URLs, or none for one host)")),
             Some(url) => match name_of(url) {
                 None => problems.push(format!("{name} has no host name ({url:?}: it needs https://)")),
                 Some(host) => match seen.iter().find(|(h, _)| *h == host) {
@@ -261,8 +265,10 @@ mod tests {
             mcp: Some("https://mcp.visualci.com".into()),
             session_cookie: "visualci_session".into(),
         };
-        assert!(check(&urls(None), true).is_err());
+        assert!(check(&urls(None), true).is_err(), "only some of them");
         assert!(check(&urls(None), false).is_ok(), "development serves every path");
+        let none = HostUrls { site: None, app: None, api: None, mcp: None, session_cookie: "visualci_session".into() };
+        assert!(check(&none, true).is_ok(), "one host serves everything");
         assert!(check(&urls(Some("https://app.visualci.com")), true).is_ok());
         // A bare host name, or the same host twice, would route nothing to it
         assert!(check(&urls(Some("app.visualci.com")), true).is_err());

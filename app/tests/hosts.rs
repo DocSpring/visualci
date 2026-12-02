@@ -112,3 +112,23 @@ async fn a_forged_host_gets_no_url_with_its_name() {
     let device = app.post("/api/v1/device/code").header("host", "evil.example").json(json!({})).await;
     device.assert_status(404);
 }
+
+/// A self-hosted VisualCI on one host: none of the four URLs set, so it boots, and any Host gets every path.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_host_serves_everything_in_production() {
+    let app = in_production().with_env("APP_URL", "https://visualci.example.com").create();
+    app.boot().await.expect("it boots on one host");
+    app.get("/api/v1/version").header("host", "visualci.example.com").await.assert_ok();
+    app.get("/auth/session").header("host", "10.0.0.7").await.assert_ok();
+}
+
+#[tokio::test]
+async fn production_doesnt_boot_with_only_some_host_urls() {
+    let app = in_production()
+        .with_envs([
+            ("VISUALCI_APP_URL", "https://app.visualci.test"),
+            ("VISUALCI_API_URL", "https://api.visualci.test"),
+        ])
+        .create();
+    assert!(app.boot().await.is_err(), "the site's and MCP's paths would be on every host");
+}
