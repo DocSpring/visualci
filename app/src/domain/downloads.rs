@@ -17,7 +17,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use visualci_core::bundle;
-use visualci_core::diff::Region;
 
 use super::pages;
 use crate::models::{Build, Diff, Download, Snapshot};
@@ -242,31 +241,6 @@ fn extension(bytes: &[u8]) -> &'static str {
     }
 }
 
-/// Margin around the changed regions in a `regions` file.
-const CROP_MARGIN: u32 = 32;
-
-/// The image cropped to its changed regions (with a margin) at full size, as PNG: a download's `regions` file. `None`
-/// when the bytes don't decode or there are no regions.
-fn crop_png(bytes: &[u8], regions: &[Region]) -> Option<Vec<u8>> {
-    let img = visualci_core::image_hash::decode(bytes).ok()?;
-    let (width, height) = (img.width(), img.height());
-    let first = regions.first()?;
-    let (mut x0, mut y0, mut x1, mut y1) = (first.x, first.y, first.x + first.width, first.y + first.height);
-    for r in &regions[1..] {
-        x0 = x0.min(r.x);
-        y0 = y0.min(r.y);
-        x1 = x1.max(r.x + r.width);
-        y1 = y1.max(r.y + r.height);
-    }
-    let x0 = x0.saturating_sub(CROP_MARGIN).min(width.saturating_sub(1));
-    let y0 = y0.saturating_sub(CROP_MARGIN).min(height.saturating_sub(1));
-    let x1 = (x1 + CROP_MARGIN).min(width).max(x0 + 1);
-    let y1 = (y1 + CROP_MARGIN).min(height).max(y0 + 1);
-    let mut png = std::io::Cursor::new(Vec::new());
-    img.crop_imm(x0, y0, x1 - x0, y1 - y0).write_to(&mut png, image::ImageFormat::Png).ok()?;
-    Some(png.into_inner())
-}
-
 fn too_big() -> String {
     format!(
         "The archive would be larger than {} GB: download part of the build with a narrower glob (like `v2/**`) or \
@@ -350,7 +324,7 @@ async fn write_archive(
                     }
                     let mut bytes = store.get(sha).await.map_err(text)?;
                     if *side == "regions" {
-                        bytes = crop_png(&bytes, regions).unwrap_or(bytes);
+                        bytes = crate::mcp::images::crop_png(&bytes, regions).unwrap_or(bytes);
                     }
                     let path = format!("{page_dir}/{side}.{}", extension(&bytes));
                     writer.add(&path, &bytes).map_err(text)?;
