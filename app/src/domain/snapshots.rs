@@ -127,7 +127,7 @@ pub struct Registration {
 /// # Errors
 /// On a database error.
 pub async fn usable_render(project_id: i64, fingerprint: &str, renderer: &str) -> laravel::Result<Option<Render>> {
-    Render::query()
+    let found = Render::query()
         .filter(
             Render::project_id.eq(project_id)
                 & Render::source_fingerprint.eq(fingerprint)
@@ -135,7 +135,12 @@ pub async fn usable_render(project_id: i64, fingerprint: &str, renderer: &str) -
                 & Render::state.ne("failed"),
         )
         .first()
-        .await
+        .await?;
+    // Reused: retention leaves its images and texts alone while this build is new.
+    if let Some(r) = &found {
+        super::renders::mark_used(r.id).await?;
+    }
+    Ok(found)
 }
 
 /// Record a snapshot in a build (replacing one with the same name and platform), and say whether its file must be
