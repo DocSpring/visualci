@@ -21,3 +21,15 @@ pub struct Storage {
     #[env("S3_SECRET_ACCESS_KEY", required)]
     pub secret_access_key: String,
 }
+
+/// The renderers' API (`/internal/renderer`): the shared token renderers claim work with, the metrics scraper's own
+/// token, and the renderer image's version, part of every render's cache key.
+#[derive(Clone, Debug, Section)]
+pub struct Renderer {
+    /// Required: without it, nobody could claim renders, and an empty token would match nothing anyway.
+    #[env("RENDERER_TOKEN", required)]
+    pub token: String,
+    /// Empty turns the metrics endpoint off (no token matches it).
+    #[env("METRICS_TOKEN", default = "")]
+    pub metrics_token: String,
+}

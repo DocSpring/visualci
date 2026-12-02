@@ -113,3 +113,48 @@ pub async fn fail(mut render: Render, error: &str) -> laravel::Result<Render> {
     update!(render { state: "failed", error, completed_at: Some(now), render_ms }).await?;
     Ok(render)
 }
+
+/// Hand the oldest waiting render for `renderer_version` to a renderer, with the token its claim gets (the renderer
+/// needs it to upload the render's pages and complete it), or `None` when there's nothing to do. Projects take turns:
+/// the next render is the oldest from the project with the fewest being drawn now, so one account's flood of PDFs can't
+/// hold the renderers from everyone else. A claim older than [`CLAIM_TIMEOUT_SECONDS`] is handed out again.
+///
+/// # Errors
+/// On a database error.
+pub async fn claim(renderer_version: &str) -> laravel::Result<Option<(Render, String)>> {
+    let token = laravel::str::random(40);
+    let hash = visualci_core::sha256_hex(token.as_bytes());
+    let (timeout, attempts) = (CLAIM_TIMEOUT_SECONDS, MAX_ATTEMPTS);
+    let render: Option<Render> = db::query!(
+        "UPDATE renders SET state = 'rendering', claimed_at = now(), attempts = attempts + 1, updated_at = now(), \
+           claim_token_hash = {hash}, \
+           wait_ms = COALESCE(wait_ms, (EXTRACT(EPOCH FROM (now() - created_at)) * 1000)::BIGINT) \
+         WHERE id = (SELECT r.id FROM renders r \
+           WHERE r.renderer LIKE '%/' || {renderer_version} \
+             AND (r.state = 'queued' OR (r.state = 'rendering' AND r.claimed_at < now() - make_interval(secs => {timeout}))) \
+             AND r.attempts < {attempts} \
+           ORDER BY (SELECT COUNT(*) FROM renders o WHERE o.project_id IS NOT DISTINCT FROM r.project_id \
+                      AND o.state = 'rendering'), r.id \
+           LIMIT 1 FOR UPDATE SKIP LOCKED) \
+         RETURNING *"
+    )
+    .select_one_as()
+    .await?;
+    Ok(render.map(|r| (r, token)))
+}
+
+/// Whether `token` is this render's current claim's.
+#[must_use]
+pub fn claimed_with(render: &Render, token: &str) -> bool {
+    render.state == "rendering"
+        && render.claim_token_hash.as_deref().is_some_and(|h| h == visualci_core::sha256_hex(token.as_bytes()))
+}
+
+/// The engine and DPI from the renderer key (`pdfbox/140dpi/<version>`).
+#[must_use]
+pub fn engine_and_dpi(render: &Render) -> (String, u32) {
+    let mut parts = render.renderer.split('/');
+    let engine = parts.next().unwrap_or("pdfbox").to_string();
+    let dpi = parts.next().and_then(|d| d.trim_end_matches("dpi").parse().ok()).unwrap_or(140);
+    (engine, dpi)
+}
