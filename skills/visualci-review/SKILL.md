@@ -44,7 +44,7 @@ claude mcp add --transport http visualci https://mcp.visualci.com/mcp \
 
 1. CI sends a build and finishes. When something changed, the CI job still passes, and the pull request's VisualCI check stays pending.
 2. The agent calls `list_builds` or `get_build` to see what needs attention: changed, added, removed and failed snapshots.
-3. For each change, it calls `get_snapshot`. For PDFs and images that returns the base, head and diff images of the changed pages, the changed regions, the page's text diff, and lines that moved to another page. For text, JSON and HTML snapshots it returns the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff.
+3. For each change, it calls `get_snapshot`. For PDFs and images that returns the base, head and diff images of the changed pages, the changed regions, the page's text diff, and lines that moved to another page. For text, JSON and HTML snapshots it returns the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff. A contact sheet is for finding the changes, not for judging them: its thumbnails are too small to show a button covering a tab or a missing style. Open every sizeable UI change with `get_snapshot` and `crop: "changed"`, which shows the changed regions at full size.
 4. The agent checks each change against the code and the task:
    - **Intended:** it calls `review` with `approve`. The approved snapshots become the baseline, and the check turns green. No new commit or CI run is needed.
    - **A bug:** it fixes the code and pushes again. The next build is compared with the same baseline.

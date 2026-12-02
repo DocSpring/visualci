@@ -141,9 +141,10 @@ async function main() {
   let count = 0
   for (const [name, target, signedIn, variants] of pages()) {
     if (opts.only && !name.includes(opts.only)) continue
-    // Each screenshot at 1x (the baseline VisualCI compares) and again at 2x (`<variant>-2x`), which the public gallery
-    // serves for high-density screens: visualci.com's own pages use it in their srcset.
-    for (const [variant, scale] of variants.flatMap((v) => [[v, 1], [v, 2]])) {
+    // Each screenshot at 1x (the baseline VisualCI compares). The app's, which the public gallery publishes, again at 2x
+    // (`<variant>-2x`) for high-density screens: visualci.com's own pages use it in their srcset.
+    const scales = name.startsWith('app/') ? [1, 2] : [1]
+    for (const [variant, scale] of variants.flatMap((v) => scales.map((x) => [v, x]))) {
       const ctx = await context(variant, signedIn, scale)
       const page = await ctx.newPage()
       const api = async (path) => {
