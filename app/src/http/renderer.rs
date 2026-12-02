@@ -16,7 +16,6 @@ use serde_json::json;
 
 use crate::config::Renderer;
 use crate::domain::renders::{self, RenderPage};
-use crate::jobs::process_build::ProcessBuild;
 use crate::models::Render;
 use crate::storage::BlobStore;
 
@@ -148,8 +147,15 @@ pub async fn uploads(Params(id): Params<i64>, headers: HeaderMap, body: axum::bo
         Ok(p) => p,
         Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, "invalid body", e.to_string()),
     };
+    if params.files.len() > renders::MAX_UPLOADS {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "Bad Request",
+            format!("{} files: a request names at most {}", params.files.len(), renders::MAX_UPLOADS),
+        );
+    }
     let max = i64::try_from(crate::storage::blobs::MAX_BLOB_BYTES).unwrap_or(i64::MAX);
-    for f in params.files.iter().take(5000) {
+    for f in &params.files {
         // Page images only: a render uploads PNGs, never a type a browser would run.
         if f.content_type != "image/png"
             || f.size <= 0
@@ -166,19 +172,73 @@ pub async fn uploads(Params(id): Params<i64>, headers: HeaderMap, body: axum::bo
     let result = async {
         let store = BlobStore::current().await?;
         let mut urls = serde_json::Map::new();
-        for f in params.files.iter().take(5000) {
+        let mut kinds = serde_json::Map::new();
+        for f in &params.files {
             let blob = crate::domain::blobs::register(&f.sha256, f.size, &f.content_type).await?;
-            if !crate::domain::blobs::is_uploaded(&blob) {
+            if crate::domain::blobs::is_uploaded(&blob) {
+                // Already stored (perhaps another tenant's): the renderer shows it drew the same PNG by uploading the
+                // bytes to a key of this render's own, checked when it completes.
+                urls.insert(f.sha256.clone(), store.upload_url_for_key(&renders::proof_key(id, &f.sha256)).into());
+                kinds.insert(f.sha256.clone(), "proof".into());
+            } else {
                 urls.insert(f.sha256.clone(), store.upload_url(&f.sha256)?.into());
+                kinds.insert(f.sha256.clone(), "blob".into());
             }
         }
-        Ok::<_, laravel::Error>(json!({ "upload_urls": urls }))
+        if let Err(m) = renders::record_uploads(id, &kinds).await? {
+            return Ok(Err(m));
+        }
+        Ok::<_, laravel::Error>(Ok(json!({ "upload_urls": urls })))
     }
     .await;
     match result {
-        Ok(body) => axum::Json(body).into_response(),
+        Ok(Ok(body)) => axum::Json(body).into_response(),
+        Ok(Err(m)) => error(StatusCode::BAD_REQUEST, "Bad Request", m),
         Err(e) => server(&e),
     }
+}
+
+/// Check that every page image is a PNG this render uploaded: a blob it uploaded (confirmed against its hash), or a
+/// proof of one already stored (its bytes hash to it; the proof object is deleted). Returns what's wrong, if anything.
+async fn check_images(store: &BlobStore, render: &Render, pages: &[RenderPage]) -> laravel::Result<Option<String>> {
+    let kinds = render.uploads.as_object().cloned().unwrap_or_default();
+    let mut blobs = Vec::new();
+    let mut proofs = Vec::new();
+    for p in pages {
+        match kinds.get(&p.image).and_then(|k| k.as_str()) {
+            Some("proof") => proofs.push(p.image.clone()),
+            _ => blobs.push(p.image.clone()),
+        }
+    }
+    blobs.sort();
+    blobs.dedup();
+    proofs.sort();
+    proofs.dedup();
+    let missing = crate::domain::blobs::confirm_uploads(store, &blobs).await?;
+    if !missing.is_empty() {
+        return Ok(Some(format!("page images not uploaded: {}", missing.join(", "))));
+    }
+    for sha in &proofs {
+        let key = renders::proof_key(render.id, sha);
+        let proven = store.verify_object(&key, sha).await?.is_some();
+        store.delete_object(&key).await?;
+        if !proven {
+            return Ok(Some(format!("page image {sha} wasn't uploaded for this render")));
+        }
+    }
+    let all: Vec<String> = blobs.iter().chain(&proofs).cloned().collect();
+    for chunk in all.chunks(1000) {
+        let wrong = crate::models::Blob::query()
+            .filter(
+                crate::models::Blob::sha256.is_in(chunk.to_vec()) & crate::models::Blob::content_type.ne("image/png"),
+            )
+            .first()
+            .await?;
+        if let Some(b) = wrong {
+            return Ok(Some(format!("page image {} isn't a PNG", b.sha256)));
+        }
+    }
+    Ok(None)
 }
 
 #[derive(Debug, Deserialize)]
@@ -204,50 +264,30 @@ pub async fn complete(Params(id): Params<i64>, headers: HeaderMap, body: axum::b
     };
     let result = async {
         let store = BlobStore::current().await?;
+        if params.error.is_none()
+            && let Err(m) = renders::validate_pages(&render, &params.pages)
+        {
+            // A renderer that sends this has been taken over by its PDF, or is broken: the render fails.
+            let failed = renders::fail(render, &m).await?;
+            renders::wake_waiting(&failed).await?;
+            return Ok(Err(m));
+        }
         let result = if let Some(error) = params.error {
             renders::fail(render, &error).await?
         } else if params.pages.is_empty() {
             renders::fail(render, "the renderer produced no pages").await?
+        } else if let Some(problem) = check_images(&store, &render, &params.pages).await? {
+            renders::fail(render, &problem).await?
         } else {
-            let images: Vec<String> = params.pages.iter().map(|p| p.image.clone()).collect();
-            let missing = crate::domain::blobs::confirm_uploads(&store, &images).await?;
-            if missing.is_empty() {
-                renders::complete(render, &params.pages).await?
-            } else {
-                renders::fail(render, &format!("page images not uploaded: {}", missing.join(", "))).await?
-            }
+            renders::complete(render, &params.pages).await?
         };
-        // Wake every build waiting on this render: renders are per project, so that's the project's processing builds
-        // (the ones whose snapshots use it, and the ones waiting for their base's PDF to be drawn again with their own
-        // renderer settings). Processing a build that's still waiting does nothing.
-        let render_id = result.id;
-        let waiting: Vec<i64> = match result.project_id {
-            Some(project_id) => {
-                db::query!("SELECT id FROM builds WHERE project_id = {project_id} AND state = 'processing'")
-                    .select()
-                    .await?
-                    .iter()
-                    .filter_map(|r| r.try_get("id").ok())
-                    .collect()
-            }
-            None => db::query!(
-                "SELECT DISTINCT b.id FROM builds b JOIN snapshots s ON s.build_id = b.id \
-                 WHERE s.render_id = {render_id} AND b.state = 'processing'"
-            )
-            .select()
-            .await?
-            .iter()
-            .filter_map(|r| r.try_get("id").ok())
-            .collect(),
-        };
-        for build_id in waiting {
-            ProcessBuild { build_id }.dispatch().await?;
-        }
-        Ok::<_, laravel::Error>(json!({ "state": result.state }))
+        renders::wake_waiting(&result).await?;
+        Ok::<_, laravel::Error>(Ok(json!({ "state": result.state })))
     }
     .await;
     match result {
-        Ok(body) => axum::Json(body).into_response(),
+        Ok(Ok(body)) => axum::Json(body).into_response(),
+        Ok(Err(m)) => error(StatusCode::BAD_REQUEST, "Bad Request", m),
         Err(e) => server(&e),
     }
 }
