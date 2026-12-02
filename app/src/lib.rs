@@ -47,6 +47,7 @@ pub fn configure() -> ApplicationBuilder {
             )?;
             http::hosts::check(config.section::<http::hosts::HostUrls>(), config.app.env.is_production())?;
             billing::check(config.section::<billing::Stripe>(), config.app.env.is_production())?;
+            http::security::check(config, config.app.env.is_production())?;
             Ok(())
         })
         .with_middleware(|middleware, _| {

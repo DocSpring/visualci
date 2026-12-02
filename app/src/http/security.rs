@@ -5,8 +5,10 @@
 //! anywhere (`/g/`: CORS and CORP cross-origin).
 //!
 //! The app's `index.html` has inline scripts (the theme, before the page draws; Plausible's queue in production).
-//! Their SHA-256 hashes are read from the built page (`VISUALCI_FRONTEND_DIR`, default `frontend/dist`) the first
-//! time a response goes out, so the policy always matches the page it's served with. There's no `form-action`:
+//! Their SHA-256 hashes are read at boot from the built page the server serves, `public/index.html` under the
+//! application's base path (the frontend in the same image), so the policy always matches the page it's served with.
+//! In production a page with no inline scripts (or none at all) stops the boot ([`check`]): the theme script would be
+//! blocked. There's no `form-action`:
 //! Chrome applies it to every redirect after a form posts, which would block an MCP client's OAuth callback.
 
 use std::sync::OnceLock;
@@ -67,11 +69,9 @@ pub fn policy(hashes: &[String], storage: Option<&str>) -> String {
     )
 }
 
-/// The built app and the storage's public endpoint, for the policy.
+/// The storage's public endpoint, for the policy's images.
 #[derive(Clone, laravel::config::Section)]
 pub struct Frontend {
-    #[env("VISUALCI_FRONTEND_DIR", default = "frontend/dist")]
-    pub dir: String,
     #[env("S3_PUBLIC_ENDPOINT")]
     pub storage_endpoint: Option<String>,
 }
@@ -83,16 +83,40 @@ fn origin(url: &str) -> Option<String> {
     Some(format!("{}://{}", scheme.to_ascii_lowercase(), authority.to_ascii_lowercase()))
 }
 
-fn built_policy(frontend: &Frontend) -> HeaderValue {
-    let html = std::fs::read_to_string(std::path::Path::new(&frontend.dir).join("index.html")).unwrap_or_default();
-    let storage = frontend.storage_endpoint.as_deref().and_then(origin);
-    HeaderValue::from_str(&policy(&inline_script_hashes(&html), storage.as_deref()))
-        .unwrap_or(HeaderValue::from_static("default-src 'self'"))
+/// The policy for the page at `page`, or a message when it's missing or has no inline scripts to allow.
+///
+/// # Errors
+/// That message.
+pub fn policy_for(page: &std::path::Path, storage: Option<&str>) -> Result<String, String> {
+    let html = std::fs::read_to_string(page).unwrap_or_default();
+    let hashes = inline_script_hashes(&html);
+    if hashes.is_empty() {
+        return Err(format!("{} has no inline scripts: the policy would block the theme script", page.display()));
+    }
+    Ok(policy(&hashes, storage))
+}
+
+/// Build the policy from the served page (`public/index.html` under the base path), once, at boot.
+///
+/// # Errors
+/// In production, when the page is missing or has no inline scripts to allow; elsewhere that's only logged.
+pub fn check(config: &laravel::config::Config, production: bool) -> laravel::Result<()> {
+    let storage = config.section::<Frontend>().storage_endpoint.as_deref().and_then(origin);
+    let value = match policy_for(&config.app.public_path("index.html"), storage.as_deref()) {
+        Ok(p) => p,
+        Err(message) if production => return Err(laravel::Error::msg(message)),
+        Err(message) => {
+            tracing::warn!("{message}");
+            policy(&[], storage.as_deref())
+        }
+    };
+    let _ = POLICY.set(HeaderValue::from_str(&value).unwrap_or(HeaderValue::from_static("default-src 'self'")));
+    Ok(())
 }
 
 /// Global middleware: adds the headers a response doesn't already have, and drops `x-powered-by`.
 #[middleware]
-pub async fn security_headers(frontend: laravel::config::Section<Frontend>, request: Request, next: Next) -> Response {
+pub async fn security_headers(request: Request, next: Next) -> Response {
     let gallery = request.path().starts_with("/g/");
     let mut response = next.run(request).await;
     let h = response.headers_mut();
@@ -105,8 +129,8 @@ pub async fn security_headers(frontend: laravel::config::Section<Frontend>, requ
     h.entry(header::REFERRER_POLICY).or_insert(HeaderValue::from_static("strict-origin-when-cross-origin"));
     // Laravel's own default is SAMEORIGIN; VisualCI's pages are never framed (the policy's `frame-ancestors 'none'`)
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    let policy = POLICY.get_or_init(|| built_policy(&frontend));
-    h.entry(header::CONTENT_SECURITY_POLICY).or_insert(policy.clone());
+    let policy = POLICY.get().cloned().unwrap_or(HeaderValue::from_static("default-src 'self'"));
+    h.entry(header::CONTENT_SECURITY_POLICY).or_insert(policy);
     response
 }
 
@@ -139,5 +163,18 @@ mod tests {
         assert!(p.contains("frame-ancestors 'none'"));
         assert!(!p.contains("unsafe-eval") && !p.contains("form-action"));
         assert_eq!(origin("http://Docspring-Dev.hs:5190/bucket").as_deref(), Some("http://docspring-dev.hs:5190"));
+    }
+
+    #[test]
+    fn a_page_without_inline_scripts_has_no_policy() {
+        assert!(policy_for(std::path::Path::new("/nonexistent/index.html"), None).is_err());
+        let dir = std::env::temp_dir().join(format!("visualci-csp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let page = dir.join("index.html");
+        std::fs::write(&page, "<html><script src=\"/assets/app.js\"></script></html>").unwrap();
+        assert!(policy_for(&page, None).is_err(), "only external scripts");
+        std::fs::write(&page, "<html><script>theme()</script></html>").unwrap();
+        assert!(policy_for(&page, None).unwrap().contains("'sha256-"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
