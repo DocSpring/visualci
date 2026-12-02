@@ -66,10 +66,10 @@ visualci test -- cargo test
 
 `cargo test` runs each file in `tests/` as its own process. [`visualci test`](https://visualci.com/docs/reference/cli.md#visualci-test) creates one build for the whole run, so every one of them adds to it, and finalizes the build when `cargo test` ends, even when tests fail. It exits with `cargo test`'s status when that failed.
 
-- **Under `visualci test`** (in CI, or on your machine), a changed snapshot doesn't fail its test. The run ends with what changed, with links, and on a pull request the VisualCI check waits until the change is reviewed.
-- **Plain `cargo test`** with `VISUALCI_TOKEN` set (and no `VISUALCI_BUILD_ID`) is a local run: each test process makes a local build, and each test fails once, listing every snapshot it changed with a link to review it. `SNAPSHOT_FAIL_FAST=1` (or `VISUALCI_FAIL_FAST=1`) fails a browser test at its first changed screenshot instead.
+- **In CI**, a changed snapshot doesn't fail its test: the pull request's VisualCI check waits until the change is reviewed.
+- **On your machine**, each test fails once, listing every snapshot it changed with a link to review it. Approving it there makes it your branch's baseline. `SNAPSHOT_FAIL_FAST=1` (or `VISUALCI_FAIL_FAST=1`) fails a browser test at its first changed screenshot instead.
 
-Approving a local run's change on VisualCI makes it your branch's baseline.
+The crate tells the two apart by `VISUALCI_MODE` (`local` or `ci`), which `visualci test` sets from CLI 0.2.12 on, and otherwise by whether `CI` is set. Plain `cargo test` with `VISUALCI_TOKEN` set works too, but each test process then makes its own local build: `visualci test` puts the whole run in one.
 
 With `VISUALCI_TOKEN` set, nothing is written to `tests/__snapshots__` or `tests/__screenshots__`: the baselines live on VisualCI. If you kept them in git before, remove those folders. The first build becomes the baseline, or in a project that already has builds, the snapshots show as added once, to approve. `VISUALCI_DISABLED=1` compares with the files again, without sending anything.
 
