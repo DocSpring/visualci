@@ -93,6 +93,9 @@ impl Default for Via {
     }
 }
 
+/// The longest reason a build may give for having no snapshots on purpose.
+pub const EMPTY_REASON_MAX: usize = 200;
+
 /// Why a build that was sent no snapshots failed.
 pub const EMPTY_BUILD: &str = "No snapshots were sent, so nothing was compared. Check the paths the upload was given \
                                (or visualci.yml's uploads), or finalize with --allow-empty when an empty build is on \
@@ -385,6 +388,27 @@ impl Model {
         // Charge for what this did (snapshot checks, diffs, pages drawn); finalizing charges only the rest.
         self.charge(db).await?;
         Ok(out)
+    }
+
+    /// Let the build finish with no snapshots of its own, and say why ("inputs unchanged": the CI run skipped the
+    /// suite's jobs). Its summary shows the reason and the build its baseline came from. Only while it's receiving.
+    ///
+    /// # Errors
+    /// `Message` for a reason that's empty or longer than [`EMPTY_REASON_MAX`] characters.
+    pub async fn allow_empty_because(self, db: &DatabaseConnection, reason: &str) -> ModelResult<Self> {
+        let reason = reason.trim();
+        if reason.is_empty() || reason.chars().count() > EMPTY_REASON_MAX {
+            return Err(ModelError::Message(format!(
+                "empty_reason must be 1 to {EMPTY_REASON_MAX} characters, like \"inputs unchanged\""
+            )));
+        }
+        if self.state != "receiving" {
+            return Ok(self);
+        }
+        let mut active = self.into_active_model();
+        active.allow_empty = Set(true);
+        active.empty_reason = Set(Some(reason.to_string()));
+        Ok(active.update(db).await?)
     }
 
     /// Mark a shard finished. Returns the build, now `processing` when every shard has finished.

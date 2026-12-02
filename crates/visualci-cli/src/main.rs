@@ -259,6 +259,10 @@ enum BuildCommand {
         /// sent none fails.
         #[arg(long)]
         allow_empty: bool,
+        /// Why the build has no snapshots, like "inputs unchanged": implies --allow-empty, and the build's summary
+        /// (its check and its page) shows it with the build its baseline came from.
+        #[arg(long)]
+        empty_reason: Option<String>,
         #[command(flatten)]
         connection: Connection,
     },
@@ -495,10 +499,18 @@ fn run() -> Result<()> {
             }
             println!("{}", build.id);
         }
-        Command::Build(BuildCommand::Finalize { build, shard, wait, timeout, allow_empty, connection }) => {
+        Command::Build(BuildCommand::Finalize {
+            build,
+            shard,
+            wait,
+            timeout,
+            allow_empty,
+            empty_reason,
+            connection,
+        }) => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             let id = build_id(build)?;
-            let mut build = client.finalize(&id, shard, allow_empty)?;
+            let mut build = client.finalize(&id, shard, allow_empty, empty_reason.as_deref())?;
             if wait {
                 build = client.wait(&id, Duration::from_secs(timeout))?;
             }
@@ -696,7 +708,7 @@ fn run() -> Result<()> {
                 }
             }
             // Finalized whatever happened to the tests: a run that sent nothing (it failed before any snapshot) too.
-            let mut build = client.finalize(&build.id, None, true)?;
+            let mut build = client.finalize(&build.id, None, true, None)?;
             if !no_wait {
                 build = client.wait(&build.id, Duration::from_secs(timeout))?;
             }
@@ -714,7 +726,7 @@ fn run() -> Result<()> {
             }
             send_snapshots(&client, &build.id, &snapshots)?;
             eprintln!("waiting for build #{}", build.number);
-            client.finalize(&build.id, None, false)?;
+            client.finalize(&build.id, None, false, None)?;
             let build = client.wait(&build.id, Duration::from_secs(timeout))?;
             print_build(&client, &build)?;
             if build.blocked_message().is_some() {

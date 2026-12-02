@@ -311,6 +311,9 @@ struct FinalizeParams {
     /// The build may have no snapshots on purpose; otherwise one that was sent none fails.
     #[serde(default)]
     allow_empty: bool,
+    /// Why it has none ("inputs unchanged"): implies allow_empty, and shows in the build's summary.
+    #[serde(default)]
+    empty_reason: Option<String>,
 }
 
 #[debug_handler]
@@ -332,7 +335,12 @@ async fn finalize(
     };
     let shard = params.shard;
     let was_receiving = build.state == "receiving";
-    let build = build.finalize_shard(&ctx.db, shard, params.allow_empty).await.map_err(model_error)?;
+    let build = match params.empty_reason.as_deref() {
+        Some(reason) => build.allow_empty_because(&ctx.db, reason).await.map_err(model_error)?,
+        None => build,
+    };
+    let allow_empty = params.allow_empty || params.empty_reason.is_some();
+    let build = build.finalize_shard(&ctx.db, shard, allow_empty).await.map_err(model_error)?;
     let build = if was_receiving { build.stop_if_out_of_credits(&ctx).await? } else { build };
     if was_receiving && build.state == "processing" {
         ProcessBuildWorker::perform_later(&ctx, ProcessBuildWorkerArgs { build_id: build.id }).await?;

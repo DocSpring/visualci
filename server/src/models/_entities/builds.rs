@@ -65,6 +65,7 @@ pub struct Model {
     pub manifest_same_as_build_id: Option<i64>,
     /// The person whose token made the build, if one did (not a project token).
     pub created_by_user_id: Option<i64>,
+    pub empty_reason: Option<String>,
     pub finalized_at: Option<DateTimeWithTimeZone>,
     pub completed_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,

@@ -504,6 +504,32 @@ async fn a_build_sent_no_snapshots_fails_unless_it_may_be_empty() {
     .await;
 }
 
+// A CI run that skipped a suite's jobs (their inputs didn't change) finishes its build empty on purpose, and says why
+#[tokio::test]
+#[serial]
+async fn a_build_empty_on_purpose_says_why_and_where_its_baseline_came_from() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let a = w.build("A", "main", &[], "ci", &[("x", File::Image(RED))]).await;
+        let params: builds::CreateParams = serde_json::from_value(serde_json::json!({
+            "commit": "B", "branch": "main", "parent_commits": ["A"], "subset": true,
+        }))
+        .unwrap();
+        let build = builds::Model::create(w.db, &w.project, &params).await.unwrap();
+        assert!(build.clone().allow_empty_because(w.db, "  ").await.is_err(), "a reason says something");
+        let build = build.allow_empty_because(w.db, "inputs unchanged").await.unwrap();
+        let build = build.finalize_shard(w.db, None, true).await.unwrap();
+        let id = build.id;
+        assert!(build.process(w.db, &w.store, "test").await.unwrap());
+        let b = builds::Model::find_by_id(w.db, id).await.unwrap();
+        assert_eq!(b.conclusion.as_deref(), Some("unchanged"), "{:?}", b.error);
+        assert_eq!(w.states(&b).await, st(&[("x", "unchanged")]), "carried from A");
+        let line = visualci_server::summary::summary_line(w.db, &b).await.unwrap().unwrap();
+        assert_eq!(line, format!("No snapshots this run (inputs unchanged): baseline from #{}", a.number));
+    })
+    .await;
+}
+
 #[tokio::test]
 #[serial]
 async fn approving_a_build_supersedes_the_older_pending_builds_it_covers() {
