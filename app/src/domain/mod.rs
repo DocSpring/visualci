@@ -9,6 +9,7 @@ pub mod changeset;
 pub mod comments;
 pub mod compare;
 pub mod credits;
+pub mod demo;
 pub mod detail;
 pub mod diffs;
 pub mod downloads;
