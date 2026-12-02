@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "server", "server/migration"]
 
 [workspace.package]
-version = "0.2.10"
+version = "0.2.11"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/DocSpring/visualci"
@@ -32,3 +32,4 @@ sha2 = "0.10"
 similar = "2"
 thiserror = "2"
 visualci-core = { path = "crates/visualci-core" }
+snapshot-diff = { path = "crates/snapshot-diff", version = "0.1.0" }

@@ -10,7 +10,10 @@ pub mod config;
 pub mod diff;
 pub mod image_hash;
 pub mod pdf;
-pub mod snapshot_text;
+/// Text snapshots: the `snapshot-diff` crate.
+pub mod snapshot_text {
+    pub use snapshot_diff::*;
+}
 pub mod text;
 
 /// Hex SHA-256 of some bytes.

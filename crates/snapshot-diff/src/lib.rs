@@ -1,6 +1,24 @@
-//! Text snapshots: plain text, JSON, HTML and serialized component trees. Each format is normalized before it's
-//! compared, so a change in key order, attribute order or whitespace isn't a change, and a project's ignore rules
-//! blank out volatile values (timestamps, IDs) first.
+//! Normalized diffs for text snapshots: plain text, JSON, HTML and serialized component trees.
+//!
+//! Each format is normalized before it's compared, so a change in key order, attribute order or whitespace isn't a
+//! change, and ignore rules blank out volatile values (timestamps, IDs) first:
+//!
+//! - [`normalize`]: a snapshot in its canonical form (JSON with sorted keys and two-space indents, HTML with sorted
+//!   attributes and collapsed whitespace, text with normalized line endings), after the [`IgnoreRules`].
+//! - [`json_changes`]: what changed between two JSON values, by path (`items[3].price: 10 → 12`).
+//! - [`unified`]: a unified diff of two normalized snapshots, for a test failure's message.
+//!
+//! ```
+//! use snapshot_diff::{normalize, unified, CompiledRules, Format, IgnoreRules};
+//!
+//! let rules = IgnoreRules { json_paths: vec!["$.created_at".into()], ..Default::default() }.compile().unwrap();
+//! let base = normalize(Format::Json, r#"{"total": 65, "created_at": "2026-01-01"}"#, &rules);
+//! let head = normalize(Format::Json, r#"{"created_at": "2026-12-02", "total": 71}"#, &rules);
+//! assert!(unified(&base.text, &head.text, 3).contains("-  \"total\": 65"));
+//! # let _: CompiledRules = rules;
+//! ```
+//!
+//! Used by [VisualCI](https://visualci.com).
 
 use std::fmt::Write as _;
 
@@ -74,7 +92,8 @@ impl Format {
 }
 
 /// Rules for values that change on every run.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct IgnoreRules {
     /// JSON paths whose values are ignored: `$.generated_at`, `$.items[*].id`, `$..request_id`, `$["odd key"]`.
