@@ -23,7 +23,7 @@ pub fn routes(route: &mut Router) {
 /// The renderer version documents are drawn with: part of the render cache key.
 #[must_use]
 pub fn renderer_version() -> String {
-    std::env::var("VISUALCI_RENDERER_VERSION").unwrap_or_else(|_| "1".to_string())
+    std::env::var("RENDERER_VERSION").unwrap_or_else(|_| "1".to_string())
 }
 
 /// The web app's address, for links (`APP_URL`).
