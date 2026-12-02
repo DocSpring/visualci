@@ -967,7 +967,7 @@ struct ReviewParams {
     snapshot_ids: Option<Vec<Uuid>>,
     /// `added` or `changed`: only the build's new, or only its changed, snapshots.
     only: Option<String>,
-    /// Why, kept with the review.
+    /// Why: the review's note.
     note: Option<String>,
 }
 

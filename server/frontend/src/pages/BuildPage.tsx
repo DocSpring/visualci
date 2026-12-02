@@ -19,6 +19,7 @@ import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { PresignedImg, useExpiredRefetch } from '../components/PresignedImg'
 import { BuildResult, Button, CodeBlock, Help, Pill, ReviewPill, StatePill, type Tone } from '../components/ui'
+import { ReviewNoteButton, ReviewNoteField, useReviewNote } from '../components/ReviewNote'
 import { fullDate, n, plural, shortSha, timeAgo } from '../lib/format'
 import { usePersistentState } from '../lib/theme'
 
@@ -67,6 +68,10 @@ export function BuildPage() {
   const q = useBuild(org, project, number)
   const projectQ = useProject(org, project)
   const review = useReview(org, project, number)
+  // The review's note (sc-8799): every review action on this page sends it, and it clears once one is made.
+  const note = useReviewNote()
+  const send = (v: { action: 'approve' | 'reject'; snapshot_ids?: string[]; only?: 'added' | 'changed' | 'matching' }) =>
+    review.mutate({ ...v, note: note.value }, { onSuccess: note.clear })
   const onExpired = useExpiredRefetch(q.refetch)
   const [order, setOrder] = useReviewOrder()
 
@@ -104,23 +109,25 @@ export function BuildPage() {
         </div>
         {canReviewBuild && (
           <div className="build-actions">
+            <ReviewNoteButton note={note} />
             <Button
               variant="danger"
               loading={review.isPending && review.variables?.action === 'reject' && !review.variables.snapshot_ids && !review.variables.only}
-              onClick={() => review.mutate({ action: 'reject' })}
+              onClick={() => send({ action: 'reject' })}
             >
               <XIcon size={15} weight="bold" /> Reject
             </Button>
             <Button
               variant="approve"
               loading={review.isPending && review.variables?.action === 'approve' && !review.variables.snapshot_ids && !review.variables.only}
-              onClick={() => review.mutate({ action: 'approve' })}
+              onClick={() => send({ action: 'approve' })}
             >
               <CheckIcon size={15} weight="bold" /> Approve all
             </Button>
             <Help>Approved snapshots become the baseline for later builds on {build.branch}.</Help>
           </div>
         )}
+        {canReviewBuild && <ReviewNoteField note={note} />}
       </div>
 
       <BuildMeta org={org} project={project} build={build} repo={repo} />
@@ -192,6 +199,7 @@ export function BuildPage() {
                 s={s}
                 onExpired={onExpired}
                 review={review}
+                send={send}
               />
             ))}
           </ul>
@@ -221,7 +229,7 @@ export function BuildPage() {
                   size="sm"
                   variant="ghost"
                   loading={review.isPending && review.variables?.only === g.state}
-                  onClick={() => review.mutate({ action: 'approve', only: g.state as 'changed' | 'added' })}
+                  onClick={() => send({ action: 'approve', only: g.state as 'changed' | 'added' })}
                 >
                   <CheckIcon size={14} weight="bold" /> Approve all {g.state}
                 </Button>
@@ -231,7 +239,7 @@ export function BuildPage() {
                   size="sm"
                   variant="ghost"
                   loading={review.isPending && review.variables?.only === 'matching'}
-                  onClick={() => review.mutate({ action: 'approve', only: 'matching' })}
+                  onClick={() => send({ action: 'approve', only: 'matching' })}
                   title="Changes made only of changes merged pull requests approved"
                 >
                   <CheckIcon size={14} weight="bold" /> Approve all matching
@@ -248,6 +256,7 @@ export function BuildPage() {
                   s={s}
                   onExpired={onExpired}
                   review={review}
+                  send={send}
                 />
               ))}
             </ul>
@@ -424,6 +433,7 @@ function SnapshotItem({
   s,
   onExpired,
   review,
+  send,
 }: {
   org: string
   project: string
@@ -431,6 +441,7 @@ function SnapshotItem({
   s: SnapshotRow
   onExpired: () => void
   review: ReturnType<typeof useReview>
+  send: (v: { action: 'approve' | 'reject'; snapshot_ids?: string[] }) => void
 }) {
   const KindIcon = kindIcon[s.kind] ?? FileTextIcon
   const busy = review.isPending && review.variables?.snapshot_ids?.[0] === s.id
@@ -514,7 +525,7 @@ function SnapshotItem({
               title="Approve this snapshot"
               aria-label={`Approve ${s.name}`}
               disabled={busy}
-              onClick={() => review.mutate({ action: 'approve', snapshot_ids: [s.id] })}
+              onClick={() => send({ action: 'approve', snapshot_ids: [s.id] })}
             >
               <CheckIcon size={16} weight="bold" />
             </button>
@@ -525,7 +536,7 @@ function SnapshotItem({
               title="Reject this snapshot"
               aria-label={`Reject ${s.name}`}
               disabled={busy}
-              onClick={() => review.mutate({ action: 'reject', snapshot_ids: [s.id] })}
+              onClick={() => send({ action: 'reject', snapshot_ids: [s.id] })}
             >
               <XIcon size={16} weight="bold" />
             </button>
