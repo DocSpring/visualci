@@ -66,13 +66,24 @@ pub async fn create(
     Authenticated(user): Authenticated<User>,
     Valid(p): Valid<CreateInput>,
 ) -> laravel::Result<Json<Value>> {
+    let slug = create_org(&user, &p.slug, &p.name).await?;
+    Ok(Json(json!({ "slug": slug })))
+}
+
+/// A new organization with `user` as its admin; returns its slug. Errors: 422 for a slug or name it refuses or over
+/// the daily limit, 409 for a slug that's taken.
+///
+/// # Errors
+/// Those, and database errors.
+pub async fn create_org(user: &User, slug: &str, name: &str) -> laravel::Result<String> {
+    let p = CreateInput { slug: slug.to_string(), name: name.to_string() };
     if !valid_slug(&p.slug) {
         return Err(laravel::abort_with(
             422,
             "slugs use lowercase letters, digits and dashes, and can't be a reserved word such as account or api",
         ));
     }
-    if let Err(e) = may_create(&user, &p.name).await? {
+    if let Err(e) = may_create(user, &p.name).await? {
         return Err(laravel::abort_with(422, e));
     }
     let (slug, name, user_id) = (p.slug, p.name.trim().to_string(), user.id);
@@ -99,5 +110,5 @@ pub async fn create(
     if created.is_none() {
         return Err(laravel::abort_with(409, "that slug is taken"));
     }
-    Ok(Json(json!({ "slug": slug })))
+    Ok(slug)
 }

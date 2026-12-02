@@ -289,8 +289,20 @@ pub async fn invite(
     Valid(p): Valid<InviteInput>,
 ) -> laravel::Result<Json<Value>> {
     let (org_id, _) = admin_org(&user, &org, "invite people").await?;
-    let role = Role::parse(&p.role).ok_or_else(|| laravel::abort_with(422, "role is admin, member or read"))?;
-    let invitee = Invitee::parse(&p.invitee).map_err(|e| laravel::abort_with(422, e))?;
+    Ok(Json(invite_to(org_id, &user, &p.invitee, &p.role).await?))
+}
+
+/// Invite `invitee` (an email address or GitHub login) to organization `org_id` as `role`, sent by `by`, or change
+/// the role of their pending invitation; returns the invitation as the members page and the MCP server show it. The
+/// caller checks that `by` is an admin there. Errors: 422 for an invitee or role it can't read, 429 over a daily
+/// limit (staff aren't limited).
+///
+/// # Errors
+/// Those, and database errors.
+pub async fn invite_to(org_id: i64, by: &User, invitee: &str, role: &str) -> laravel::Result<Value> {
+    let user = by;
+    let role = Role::parse(role).ok_or_else(|| laravel::abort_with(422, "role is admin, member or read"))?;
+    let invitee = Invitee::parse(invitee).map_err(|e| laravel::abort_with(422, e))?;
     let account = invitee.account().await?;
     let to = address(&invitee, account).await?;
     if !user.staff
@@ -341,7 +353,7 @@ pub async fn invite(
         .select_one()
         .await?
         .ok_or_else(|| laravel::abort(404))?;
-    Ok(Json(json_of(&row.try_get::<String>("j")?)?))
+    json_of(&row.try_get::<String>("j")?)
 }
 
 /// `POST /api/ui/invitations/{id}/accept`: join with its role, or keep a higher one already held (an invitation
