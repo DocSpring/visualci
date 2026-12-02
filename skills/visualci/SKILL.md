@@ -56,6 +56,8 @@ A build with nothing to compare against is approved automatically and becomes th
 
 When something changed, the CI job still passes and the GitHub check stays pending. Your agent reads the changes with `get_build` and `get_snapshot`, then approves them with `review`, or fixes the code and pushes again. Approved snapshots become the baseline for later builds on that branch.
 
+Two things make that loop hold: [require the VisualCI check](https://visualci.com/docs/agents.md#make-the-check-block-merges), so a pull request can't merge before its review, and [add a VisualCI section to AGENTS.md](https://visualci.com/docs/agents.md#add-a-visualci-section-to-agents-md), so every agent working in the repository reviews its own builds.
+
 ## Next
 
 - [Set up your CI provider](https://visualci.com/docs/ci/github-actions.md)

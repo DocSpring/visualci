@@ -59,8 +59,18 @@ Run the tests, then `visualci check <paths>` locally, or push and let CI send th
 the baseline. Ask the person to install the VisualCI GitHub App on the repository
 (https://github.com/apps/visualci-com/installations/new) for a check on each pull request.
 
-## 7. Tell the next agent
+## 7. Make the check block merges
 
-Add to the repository's AGENTS.md (or CLAUDE.md): "VisualCI checks screenshots and snapshots on every push. A change
-never fails CI: the VisualCI check waits. After a push, read the build over the VisualCI MCP server (`get_build`, then
-`get_snapshot`), approve intended changes with `review`, and fix the code when a change wasn't meant."
+A pending check only holds up a merge when the repository requires it. On GitHub, once a pull request has run
+VisualCI, ask the person (a repository admin) to require the `VisualCI` check on the default branch, or run the
+`gh api` command at https://visualci.com/docs/agents/#make-the-check-block-merges with their go-ahead. Other
+providers: set `ci_mode: wait` or `strict` in visualci.yml.
+
+## 8. Tell the next agent
+
+Add the VisualCI section from https://visualci.com/docs/agents/#add-a-visualci-section-to-agents-md to the
+repository's root AGENTS.md (or CLAUDE.md, if that's what its agents read), as it is. It tells every agent working
+there to review its own builds over MCP, approve what it meant and fix what it didn't, and never merge past a pending
+VisualCI check.
+
+If you added the MCP server during this session, tell the person its tools load in the next session they start.

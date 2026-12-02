@@ -141,6 +141,8 @@ merging before that:
    each named suite). Set its source to the VisualCI app, so a workflow can't post a check with the same name.
 5. Choose **Create**.
 
+To add the same ruleset from the command line, see [Make the check block merges](/docs/agents/#make-the-check-block-merges).
+
 The older **Settings → Branches → Branch protection rules** page works the same way: **Require status checks to pass
 before merging**, then search for the check by name.
 
