@@ -34,3 +34,30 @@ pub fn configure() -> ApplicationBuilder {
         .with_env("DATABASE_URL", url)
         .refresh_database()
 }
+
+/// Rows most tests need: an organization, a project in it, and a member.
+pub mod fixtures {
+    use laravel::model::create;
+
+    use crate::models::{Membership, Organization, Project, User};
+
+    /// # Errors
+    /// On a database error.
+    pub async fn organization(slug: &str) -> laravel::Result<Organization> {
+        create!(Organization { pid: laravel::str::uuid7(), slug: slug, name: slug }).await
+    }
+
+    /// # Errors
+    /// On a database error.
+    pub async fn project(organization: &Organization, slug: &str) -> laravel::Result<Project> {
+        create!(Project { pid: laravel::str::uuid7(), organization_id: organization.id, slug: slug, name: slug }).await
+    }
+
+    /// `role` is `admin`, `member` or `read`.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn member(organization: &Organization, user: &User, role: &str) -> laravel::Result<Membership> {
+        create!(Membership { organization_id: organization.id, user_id: user.id, role: role, source: "created" }).await
+    }
+}
