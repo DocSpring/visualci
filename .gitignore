@@ -5,3 +5,4 @@
 server/frontend/dist
 server/frontend/dist-site
 server/.github/
+.dev-host
