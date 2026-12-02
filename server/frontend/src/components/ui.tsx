@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { CheckIcon, CopyIcon, QuestionIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import type { BuildSummary, ReviewState, SnapshotReview, SnapshotState, Stats } from '../api/types'
 import { errorMessage } from '../api/client'
@@ -222,16 +222,61 @@ export function Avatar({ name, url, size = 26 }: { name: string; url: string | n
 
 /**
  * A small (?) with one short sentence in a tooltip, for the rare thing that needs explaining. It's a button, so it
- * takes keyboard focus, and the tooltip describes it for screen readers.
+ * takes keyboard focus, and the tooltip describes it for screen readers. The tooltip opens on hover, focus or a tap,
+ * and sits above the button (below when there's no room), always inside the screen: near the edge of a phone it
+ * shifts in rather than being cut off. Closed, it takes no space.
  */
 export function Help({ children, label = 'What is this?' }: { children: ReactNode; label?: string }) {
   const id = useId()
+  const button = useRef<HTMLButtonElement>(null)
+  const tip = useRef<HTMLSpanElement>(null)
+  const [open, setOpen] = useState(false)
+  const [place, setPlace] = useState<{ left: number; top: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!open || !button.current || !tip.current) return setPlace(null)
+    const b = button.current.getBoundingClientRect()
+    const t = tip.current.getBoundingClientRect()
+    const margin = 8
+    const left = Math.min(Math.max(b.left + b.width / 2 - t.width / 2, margin), window.innerWidth - t.width - margin)
+    const above = b.top - t.height - 6
+    setPlace({ left: Math.max(left, margin), top: above >= margin ? above : b.bottom + 6 })
+  }, [open])
+  useEffect(() => {
+    if (!open) return
+    const close = () => setOpen(false)
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('scroll', close, { passive: true, capture: true })
+    window.addEventListener('resize', close)
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('scroll', close, { capture: true })
+      window.removeEventListener('resize', close)
+      window.removeEventListener('keydown', key)
+    }
+  }, [open])
   return (
-    <span className="help">
-      <button type="button" className="help-btn" aria-label={label} aria-describedby={id}>
+    <span className="help" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <button
+        ref={button}
+        type="button"
+        className="help-btn"
+        aria-label={label}
+        aria-describedby={id}
+        aria-expanded={open}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onClick={() => setOpen((o) => !o)}
+      >
         <QuestionIcon size={14} weight="bold" aria-hidden />
       </button>
-      <span role="tooltip" id={id} className="help-tip">
+      <span
+        ref={tip}
+        role="tooltip"
+        id={id}
+        className="help-tip"
+        data-open={open || undefined}
+        style={place ? { left: place.left, top: place.top } : undefined}
+      >
         {children}
       </span>
     </span>
