@@ -67,8 +67,12 @@ async fn renders_record_their_wait_and_duration_and_metrics_report_them() {
 
         let unauthorized = request.get("/internal/renderer/metrics").await;
         assert_eq!(unauthorized.status_code(), 401);
-        let response =
+        // The renderers' token doesn't open metrics: a renderer runs untrusted PDFs (sc-8726).
+        let renderer =
             request.get("/internal/renderer/metrics").add_header("authorization", "Bearer dev-renderer-token").await;
+        assert_eq!(renderer.status_code(), 401);
+        let response =
+            request.get("/internal/renderer/metrics").add_header("authorization", "Bearer dev-metrics-token").await;
         assert_eq!(response.status_code(), 200, "{}", response.text());
         let text = response.text();
         assert!(text.contains("# TYPE visualci_render_page_seconds summary"), "{text}");

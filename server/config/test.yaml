@@ -117,6 +117,7 @@ settings:
     api_url: https://api.visualci.test
     mcp_url: https://mcp.visualci.test
   renderer_token: <%= get_env(name="RENDERER_TOKEN", default="dev-renderer-token") %>
+  metrics_token: <%= get_env(name="METRICS_TOKEN", default="dev-metrics-token") %>
   renderer_version: <%= get_env(name="RENDERER_VERSION", default="dev") %>
   dev_login: true
   # The GitHub webhook tests sign deliveries with webhook_secret; nothing in the tests calls GitHub.

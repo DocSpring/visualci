@@ -14,6 +14,10 @@ pub struct Settings {
     pub storage: StorageSettings,
     /// Shared secret the renderers authenticate with.
     pub renderer_token: String,
+    /// The metrics scraper's own secret for `/internal/renderer/metrics`: the renderers never hold it, and the
+    /// renderer token doesn't open metrics. Empty: metrics refuse everyone.
+    #[serde(default)]
+    pub metrics_token: String,
     /// 32 random bytes, base64 (`VISUALCI_SECRETS_KEY`): derives each project's GitLab webhook secret. Lives in
     /// 1Password and nowhere else, so a rebuilt cluster derives the same secrets.
     #[serde(default)]

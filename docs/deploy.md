@@ -41,6 +41,7 @@ web and worker tolerate `talira.ai/products=true:NoSchedule` and select `talira.
 | `JWT_SECRET` | random, generated in the cluster |
 | `HOST`, `PUBLIC_URL` | `https://visualci.com` |
 | `RENDERER_TOKEN` | random, generated in the cluster; the same value in the renderer's `VISUALCI_RENDERER_TOKEN` |
+| `METRICS_TOKEN` | random, generated in the cluster (Secret `visualci-metrics-token`); the web pods and the metrics scraper only, never the renderers. Optional elsewhere: without it, metrics refuse every request |
 | `S3_ENDPOINT` | `https://<account>.r2.cloudflarestorage.com` (DocSpring Products account) |
 | `S3_BUCKET` | `visualci` |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | an R2 token scoped to that bucket |
@@ -102,7 +103,7 @@ The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI
   `/status` also catches a person left unchecked.
 - Image retention (`retention:prune`, a daily CronJob at 03:30 UTC) pushes its result to the internal Gatus endpoint
   "VisualCI / Image retention", which alerts on a failed run and on a day with none.
-- Render metrics: `/internal/renderer/metrics` (cluster-internal host, renderer token), Prometheus text, scraped by
+- Render metrics: `/internal/renderer/metrics` (cluster-internal host, `METRICS_TOKEN`; the renderer token is refused), Prometheus text, scraped by
   the PodMonitor visualci-renders. Each web pod reports the same database's numbers: aggregate with `max`, not `sum`.
 - What's deployed: `curl -s https://api.visualci.com/status` gives the server's `commit` (it also serves the app),
   and `curl -s https://visualci.com/version.txt` the static site's.
