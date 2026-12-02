@@ -45,6 +45,9 @@ pub fn configure() -> ApplicationBuilder {
             Ok(())
         })
         .with_middleware(|middleware, _| {
+            if let Err(e) = middleware.try_trust_proxies(config::trusted_proxies()) {
+                tracing::error!(error = %e, "TRUSTED_PROXIES: trusting no proxies");
+            }
             middleware.prepend(http::hosts::route_by_host);
             // The site's signed-in hint is read by its script: plain, not encrypted
             middleware.replace(laravel::cookie::EncryptCookies::except([auth::sign_in::SIGNED_IN_HINT]));

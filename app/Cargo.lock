@@ -4724,6 +4724,7 @@ dependencies = [
  "hex",
  "image",
  "include_dir",
+ "ipnet",
  "laravel-rust",
  "oauth-provider",
  "oauth-provider-laravel",

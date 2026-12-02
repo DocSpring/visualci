@@ -337,16 +337,28 @@ pub async fn spend(
 
 /// Spend credits for gallery images served from VisualCI's own servers, as [`spend`] does, but added to one row per
 /// project and UTC day (`kind = 'gallery'`, `day`), not one row per image: a busy public page would otherwise write a
-/// row for every request. Kept even when the organization is out of credits, so a customer's page keeps working.
+/// row for every request. Kept even when the organization is out of credits, so a customer's page keeps working. Past
+/// `daily_cap` credits in the project's day, nothing more is charged (`false`): a customer isn't billed without limit
+/// for a page someone hammers.
 ///
 /// # Errors
 /// On a database error.
-pub async fn spend_gallery(project: &crate::models::Project, credits: i64) -> laravel::Result<()> {
+pub async fn spend_gallery(project: &crate::models::Project, credits: i64, daily_cap: i64) -> laravel::Result<bool> {
     let spender = Spender::of(project);
     let (organization_id, project_id) = (project.organization_id, project.id);
     // The day as allowances count time (`now`).
     let day = now().in_tz("UTC").map_err(|e| laravel::Error::msg(e.to_string()))?.date();
     db::transaction(async |_| {
+        let today: i64 = db::query!(
+            "SELECT -amount FROM credit_transactions \
+             WHERE organization_id = {organization_id} AND project_id = {project_id} AND day = {day} AND kind = 'gallery'"
+        )
+        .scalar()
+        .await?
+        .unwrap_or(0);
+        if today + credits > daily_cap {
+            return Ok(false);
+        }
         let (balance, from_pool) = take(organization_id, credits, Some(spender)).await?;
         let amount = -credits;
         db::query!(
@@ -360,7 +372,7 @@ pub async fn spend_gallery(project: &crate::models::Project, credits: i64) -> la
         )
         .insert()
         .await?;
-        Ok(())
+        Ok(true)
     })
     .await
 }

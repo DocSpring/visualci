@@ -28,7 +28,9 @@ pub async fn status() -> laravel::Result<Json<Value>> {
              AS oldest_receiving_seconds, \
            (SELECT COUNT(*) FROM build_groups g WHERE g.source_build_id IS NOT NULL AND NOT EXISTS ( \
              SELECT 1 FROM snapshots s WHERE s.build_id = g.source_build_id AND s.group_key = g.key))::BIGINT \
-             AS empty_groups"
+             AS empty_groups, \
+           (SELECT COUNT(*) FROM gallery_purge_failures WHERE created_at > now() - interval '7 days')::BIGINT \
+             AS gallery_purges_failed"
     )
     .select_one()
     .await?
@@ -48,5 +50,7 @@ pub async fn status() -> laravel::Result<Json<Value>> {
         "oldest_receiving_seconds": get("oldest_receiving_seconds")?,
         // Groups a build reads from another build that has no rows for them (`groups:check`): always 0.
         "empty_groups": get("empty_groups")?,
+        // Gallery purges that used up their retries in the last week: Cloudflare may serve stale screenshots.
+        "gallery_purges_failed": get("gallery_purges_failed")?,
     })))
 }
