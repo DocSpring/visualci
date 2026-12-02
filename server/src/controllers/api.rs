@@ -277,6 +277,7 @@ async fn add_snapshots(
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FinalizeParams {
+    #[serde(default, deserialize_with = "crate::lenient::optional")]
     shard: Option<i32>,
     /// The build may have no snapshots on purpose; otherwise one that was sent none fails.
     #[serde(default)]

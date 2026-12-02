@@ -690,6 +690,10 @@ impl ServerHandler for VisualCiAdmin {
         {
             return Ok(refused);
         }
+        let mut request = request;
+        if let Some(t) = self.get_tool(&name) {
+            super::coerce_numbers(&t, request.arguments.as_mut());
+        }
         let arguments = Value::Object(request.arguments.clone().unwrap_or_default());
         let user = staff_user(&context).map(|u| u.id);
         let via = self.inner.via(&context).await;

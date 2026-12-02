@@ -31,6 +31,7 @@ pub const CREDITS_PER_RENDERED_PAGE: i64 = 20;
 pub struct CreateParams {
     pub commit: String,
     pub branch: String,
+    #[serde(default, deserialize_with = "crate::lenient::optional")]
     pub pr_number: Option<i32>,
     /// Ancestor commits, nearest first, for finding the baseline.
     #[serde(default)]
@@ -39,7 +40,7 @@ pub struct CreateParams {
     pub mode: String,
     #[serde(default = "default_name")]
     pub name: String,
-    #[serde(default = "default_shards")]
+    #[serde(default = "default_shards", deserialize_with = "crate::lenient::number")]
     pub shard_total: i32,
     /// The build only has some of the project's snapshots: missing ones aren't "removed".
     #[serde(default)]
