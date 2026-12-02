@@ -5,6 +5,8 @@
 
 use axum::http::{Method, Uri};
 
+use super::hosts::{Host, HostUrls};
+
 /// Whether the path's last segment names a file (`logo.png`), other than an HTML page.
 #[must_use]
 pub fn names_a_file(path: &str) -> bool {
@@ -14,14 +16,31 @@ pub fn names_a_file(path: &str) -> bool {
         .is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty() && !ext.eq_ignore_ascii_case("html"))
 }
 
-/// The web group's fallback.
-pub async fn app_shell(method: Method, uri: Uri) -> laravel::Result<laravel::http::Response> {
+/// The web group's fallback. Only the app host serves the app's pages (or every host, when the hosts aren't
+/// configured): another host's unknown paths, such as an MCP or API path that doesn't exist, are a 404, never the app.
+pub async fn app_shell(
+    method: Method,
+    uri: Uri,
+    headers: axum::http::HeaderMap,
+    hosts: laravel::config::Section<HostUrls>,
+) -> laravel::Result<laravel::http::Response> {
     let path = uri.path();
     if !(method == Method::GET || method == Method::HEAD) || names_a_file(path) || path.starts_with("/api/") {
         return Err(laravel::abort(404));
     }
-    let page = laravel::config().app.public_path("index.html");
-    let html = tokio::fs::read_to_string(&page).await.map_err(|_| laravel::abort(404))?;
+    let configured = [&hosts.site, &hosts.app, &hosts.api, &hosts.mcp].iter().all(|u| u.is_some());
+    let host = headers.get(axum::http::header::HOST).and_then(|h| h.to_str().ok()).unwrap_or_default();
+    let host = host.rsplit_once(':').filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(h, _)| h);
+    if configured && hosts.classify(&host.to_ascii_lowercase()) != Some(Host::App) {
+        return Err(laravel::abort(404));
+    }
+    // The page the security policy was built from at boot; read now only when there was none then (a dev server)
+    let html = match super::security::index_html() {
+        Some(html) => html.to_string(),
+        None => tokio::fs::read_to_string(laravel::config().app.public_path("index.html"))
+            .await
+            .map_err(|_| laravel::abort(404))?,
+    };
     Ok(laravel::http::Response::new(laravel::view::Html::raw(html)).with_header("cache-control", "no-cache"))
 }
 
