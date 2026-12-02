@@ -22,6 +22,8 @@ Look at the repository and list what it already produces:
   rspec-snapshot `.snap`;
 - screenshots: Playwright, Cypress, Capybara or other browser tests that save images;
 - PDFs a test suite generates.
+- a Laravel Rust app: its tests can take screenshots and snapshots with the snapshot-testing-laravel crate
+  (https://visualci.com/docs/snapshots/laravel-rust.md).
 
 Prefer what exists. If there's nothing, propose a handful of screenshots of the main screens, and ask the person before
 adding tests.
