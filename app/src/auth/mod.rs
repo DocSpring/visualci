@@ -8,7 +8,6 @@
 //!
 //! Nobody found: `401`.
 
-pub mod oauth;
 pub mod device;
 pub mod invitations;
 pub mod me;
