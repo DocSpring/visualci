@@ -115,6 +115,45 @@ impl Client {
         read(response, path)
     }
 
+    /// The MCP server: `$VISUALCI_MCP_URL`, else the API's URL with its `api.` host renamed `mcp.` (production), else
+    /// the API's own host (a development server answers both).
+    fn mcp_url(&self) -> String {
+        if let Ok(url) = std::env::var("VISUALCI_MCP_URL")
+            && !url.is_empty()
+        {
+            return url;
+        }
+        mcp_url_for(&self.api_url)
+    }
+
+    /// Call one of the MCP server's tools (`get_build`, `review`...) with this client's token, the same call an agent
+    /// makes, and return its result: `content` (text and images), `structuredContent` and `isError`. A personal
+    /// token also sends the project.
+    pub fn tool(&self, name: &str, mut arguments: serde_json::Value) -> Result<serde_json::Value> {
+        if let Some(project) = &self.project
+            && !self.token.starts_with("vci_")
+        {
+            arguments["project"] = json!(project);
+        }
+        let body = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": name, "arguments": arguments },
+        });
+        let response = self
+            .http
+            .post(self.mcp_url())
+            .bearer_auth(&self.token)
+            .header("accept", "application/json, text/event-stream")
+            .header("x-agent", concat!("visualci-cli/", env!("CARGO_PKG_VERSION")))
+            .json(&body)
+            .send()?;
+        let mut value = read(response, name)?;
+        if let Some(error) = value.get("error") {
+            bail!("{name}: {}", error["message"].as_str().map_or_else(|| error.to_string(), str::to_string));
+        }
+        Ok(value["result"].take())
+    }
+
     pub fn create_build(&self, params: &serde_json::Value) -> Result<Build> {
         Ok(serde_json::from_value(self.post("/api/v1/builds", params)?)?)
     }
@@ -244,6 +283,16 @@ fn read(response: reqwest::blocking::Response, path: &str) -> Result<serde_json:
         bail!("{path}: HTTP {status}: {message}");
     }
     Ok(serde_json::from_str(&text)?)
+}
+
+/// The MCP server's URL for an API URL: `https://api.visualci.com` serves MCP at `https://mcp.visualci.com/mcp`; any
+/// other host at its own `/mcp`.
+pub fn mcp_url_for(api_url: &str) -> String {
+    let api_url = api_url.trim_end_matches('/');
+    match api_url.split_once("://") {
+        Some((scheme, rest)) if rest.starts_with("api.") => format!("{scheme}://mcp.{}/mcp", &rest[4..]),
+        _ => format!("{api_url}/mcp"),
+    }
 }
 
 /// Kind, fingerprint and content type of a file.
@@ -436,6 +485,13 @@ fn looks_binary(head: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn finds_the_mcp_server_from_the_api_url() {
+        assert_eq!(super::mcp_url_for("https://api.visualci.com"), "https://mcp.visualci.com/mcp");
+        assert_eq!(super::mcp_url_for("https://api.visualci.com/"), "https://mcp.visualci.com/mcp");
+        assert_eq!(super::mcp_url_for("http://127.0.0.1:5250"), "http://127.0.0.1:5250/mcp");
+    }
+
     use super::*;
 
     #[test]
