@@ -1,6 +1,7 @@
 //! Security headers on every response: `nosniff`, a referrer policy, no framing, and a Content-Security-Policy that
-//! lets the app's pages run only VisualCI's own scripts (and Plausible's), so script injected into a page or served
-//! from the app's origin by mistake doesn't run. A route that sets its own policy (the gallery's sandbox) keeps it.
+//! lets the app's pages run only VisualCI's own scripts (and Plausible's and Cloudflare's analytics), so script
+//! injected into a page or served from the app's origin by mistake doesn't run. A route that sets its own policy (the
+//! gallery's sandbox) keeps it.
 //!
 //! The app's `index.html` has two inline scripts (the theme, before the page draws; Plausible's queue in production).
 //! Their SHA-256 hashes are read from the built page at startup, so the policy always matches the page it's served
@@ -23,6 +24,9 @@ const INDEX: &str = "frontend/dist/index.html";
 
 /// Plausible, DocSpring's self-hosted analytics (`frontend/analytics.ts`).
 const ANALYTICS: &str = "https://pa.docspring.com";
+/// Cloudflare's Web Analytics beacon, which Cloudflare adds to pages it serves, and where it reports.
+const CLOUDFLARE_SCRIPT: &str = "https://static.cloudflareinsights.com";
+const CLOUDFLARE_REPORT: &str = "https://cloudflareinsights.com";
 
 static POLICY: OnceLock<HeaderValue> = OnceLock::new();
 
@@ -52,7 +56,7 @@ pub fn inline_script_hashes(html: &str) -> Vec<String> {
 #[must_use]
 pub fn policy(hashes: &[String], storage: Option<&str>) -> String {
     let scripts = std::iter::once("'self'".to_string())
-        .chain(std::iter::once(ANALYTICS.to_string()))
+        .chain([ANALYTICS.to_string(), CLOUDFLARE_SCRIPT.to_string()])
         .chain(hashes.iter().cloned())
         .collect::<Vec<_>>()
         .join(" ");
@@ -64,7 +68,7 @@ pub fn policy(hashes: &[String], storage: Option<&str>) -> String {
         .join(" ");
     format!(
         "default-src 'self'; script-src {scripts}; style-src 'self' 'unsafe-inline'; img-src {images}; \
-         font-src 'self' data:; connect-src 'self' {ANALYTICS}; frame-src 'self'; object-src 'none'; \
+         font-src 'self' data:; connect-src 'self' {ANALYTICS} {CLOUDFLARE_REPORT}; frame-src 'self'; object-src 'none'; \
          base-uri 'self'; frame-ancestors 'none'"
     )
 }
@@ -110,7 +114,12 @@ mod tests {
     #[test]
     fn the_policy_allows_the_app_and_nothing_else() {
         let p = policy(&["'sha256-abc'".into()], Some("http://docspring-dev.hs:5190"));
-        assert!(p.contains("script-src 'self' https://pa.docspring.com 'sha256-abc';"), "{p}");
+        assert!(
+            p.contains(
+                "script-src 'self' https://pa.docspring.com https://static.cloudflareinsights.com 'sha256-abc';"
+            ),
+            "{p}"
+        );
         assert!(p.contains("img-src 'self' data: blob: https: http://docspring-dev.hs:5190;"), "{p}");
         assert!(p.contains("frame-ancestors 'none'"));
         assert!(!p.contains("unsafe-eval") && !p.contains("form-action"));
