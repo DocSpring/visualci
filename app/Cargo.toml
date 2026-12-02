@@ -41,7 +41,6 @@ tracing = "0.1"
 # VisualCI's own crates, shared with the CLI.
 visualci-core = { path = "../crates/visualci-core" }
 snapshot-diff = { path = "../crates/snapshot-diff" }
-tracing = "0.1"
 
 [dev-dependencies]
 regex = "1"

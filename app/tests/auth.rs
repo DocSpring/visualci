@@ -57,6 +57,9 @@ async fn tokens_name_their_user_or_project(app: Application) -> laravel::Result<
         .assert_ok()
         .assert_json_path("principal.project_id", docs_id)
         .assert_json_path("client.source", "project_token");
+    let used: Option<bool> =
+        db::query!("SELECT last_used_at IS NOT NULL FROM project_tokens WHERE token_hash = {jh}").scalar().await?;
+    assert_eq!(used, Some(true), "a token's use is recorded");
     app.get("/api/v1/whoami").header("authorization", "Bearer vci_nope").await.assert_status(401);
     app.get("/api/v1/whoami").await.assert_status(401);
     Ok(())
@@ -77,6 +80,8 @@ async fn roles_come_from_memberships_and_a_project_token_is_a_member_of_its_proj
     assert!(!ada.can(Role::Admin, &mine).await?);
     assert!(!ada.can(Role::Read, &theirs).await?);
 
+    // As on today's server: a project token is a member of its own project, so CI (or an agent with the token) can
+    // upload, finalize and review, but not change settings
     let ci = Principal::Project { project_id: mine.id, token_id: 1, token_name: "CI".into() };
     assert!(ci.can(Role::Member, &mine).await? && !ci.can(Role::Admin, &mine).await?);
     let sibling = ProjectRef { id: mine.id + 1000, organization_id: acme.id };
