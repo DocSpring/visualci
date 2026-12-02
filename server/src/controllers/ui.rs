@@ -195,7 +195,34 @@ async fn staff_emails(CurrentUser(user): CurrentUser, State(ctx): State<AppConte
             })
         })
         .collect();
-    format::json(serde_json::json!({ "emails": list }))
+    let failed = crate::notify::failed_unresolved(&ctx.db).await?;
+    format::json(serde_json::json!({ "emails": list, "failed": failed }))
+}
+
+#[derive(Deserialize)]
+struct ResolveEmail {
+    action: crate::notify::Resolve,
+}
+
+/// Staff retry a failed email or dismiss it as handled.
+#[debug_handler]
+async fn staff_resolve_email(
+    CurrentUser(user): CurrentUser,
+    State(ctx): State<AppContext>,
+    Path(id): Path<i64>,
+    Json(p): Json<ResolveEmail>,
+) -> Result<Response> {
+    if !user.staff {
+        return not_found();
+    }
+    if !crate::notify::resolve(&ctx.db, id, p.action).await? {
+        return Err(Error::NotFound);
+    }
+    tracing::info!(email_id = id, action = ?p.action, staff = user.id, "staff resolved a failed email");
+    if p.action == crate::notify::Resolve::Retry {
+        crate::notify::deliver_soon(&ctx);
+    }
+    format::json(serde_json::json!({ "id": id }))
 }
 
 #[debug_handler]
@@ -1241,6 +1268,7 @@ pub fn routes() -> Routes {
         .add("/staff/feedback", get(staff_feedback))
         .add("/staff/signups", get(staff_signups))
         .add("/staff/emails", get(staff_emails))
+        .add("/staff/emails/{id}/resolve", post(staff_resolve_email))
         .add("/me/notifications", patch(update_notifications))
         .add("/orgs/{org}/billing-email", put(update_billing_email))
         .add("/me/heard-about", post(heard_about_answer))

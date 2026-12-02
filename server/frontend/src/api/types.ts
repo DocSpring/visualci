@@ -84,6 +84,17 @@ export type Me = {
 export type Notifications = { low_credits: boolean; receipts: boolean }
 
 /** One email template rendered with sample data (staff preview). */
+/** A failed email nobody has retried or dismissed: /status pages until it's resolved. */
+export type FailedEmail = {
+  id: number
+  kind: string
+  recipient: string
+  org: string | null
+  attempts: number
+  last_error: string | null
+  created_at: string
+  failed_at: string
+}
 export type EmailPreview = { label: string; kind: string; subject: string; text: string; html: string; can_turn_off: boolean }
 
 export type HeardAboutOption = { key: string; label: string; short_label: string; detail_label: string | null }

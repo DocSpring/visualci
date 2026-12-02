@@ -1329,6 +1329,35 @@ select.input {
   margin-top: var(--space-2);
 }
 
+/* Staff: failed emails, each retried or dismissed. */
+.failed-emails {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-8);
+}
+
+.failed-email {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+}
+
+.failed-email-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .failed-email {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 /* Row lists */
 .rows {
   list-style: none;

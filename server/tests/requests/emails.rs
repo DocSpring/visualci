@@ -1,5 +1,6 @@
 //! Transactional emails (sc-8629): the outbox sends each email once per event and period, low-credit warnings at 80%
-//! and 95%, people's preferences, the billing email, and the staff preview. Nothing reaches Postmark: tests have no
+//! and 95%, people's preferences, the billing email, the staff preview, and failed emails that page until staff retry
+//! or dismiss them. Nothing reaches Postmark: tests have no
 //! email settings, so emails stay queued.
 
 use loco_rs::prelude::*;
@@ -114,6 +115,79 @@ async fn low_credit_warnings_go_once_each_to_the_admins_or_the_billing_email() {
         assert_eq!(request.get("/api/ui/staff/emails").add_header("cookie", jar).await.status_code(), 404);
         let status: serde_json::Value = request.get("/status").await.json();
         assert!(status.get("oldest_unsent_email_seconds").is_some());
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn a_failed_email_counts_in_status_until_staff_retry_or_dismiss_it() {
+    request::<App, _, _>(|request, ctx| async move {
+        let failed = |n: &str| {
+            let n = n.to_string();
+            let db = ctx.db.clone();
+            async move {
+                db.query_one_raw(sea_orm::Statement::from_sql_and_values(
+                    sea_orm::DbBackend::Postgres,
+                    "INSERT INTO emails (kind, dedupe_key, recipient, data, state, attempts, last_error) \
+                     VALUES ('welcome', $1, 'ada@example.com', '{}', 'failed', 5, 'Postmark said no') RETURNING id",
+                    [n.into()],
+                ))
+                .await
+                .unwrap()
+                .unwrap()
+                .try_get::<i64>("", "id")
+                .unwrap()
+            }
+        };
+        let unresolved =
+            || async { request.get("/status").await.json::<serde_json::Value>()["emails_failed_unresolved"].clone() };
+        let before = unresolved().await.as_i64().unwrap();
+        let (a, b) = (failed(&uuid::Uuid::new_v4().to_string()).await, failed(&uuid::Uuid::new_v4().to_string()).await);
+        assert_eq!(unresolved().await, before + 2);
+
+        // Staff only: a member gets nothing.
+        let email = format!("{}@example.com", uuid::Uuid::new_v4());
+        let jar = cookies(&request.post("/auth/dev-login").json(&serde_json::json!({ "email": email })).await);
+        let path = |id: i64| format!("/api/ui/staff/emails/{id}/resolve");
+        let refused = request
+            .post(&path(a))
+            .add_header("cookie", jar.clone())
+            .json(&serde_json::json!({ "action": "dismiss" }))
+            .await;
+        assert_eq!(refused.status_code(), 404);
+        let user = users::Model::find_by_email(&ctx.db, &email).await.unwrap();
+        let mut staff = user.into_active_model();
+        staff.staff = Set(true);
+        staff.update(&ctx.db).await.unwrap();
+
+        let list: serde_json::Value =
+            request.get("/api/ui/staff/emails").add_header("cookie", jar.clone()).await.json();
+        assert!(
+            list["failed"].as_array().unwrap().iter().any(|e| e["id"] == a && e["last_error"] == "Postmark said no")
+        );
+
+        // Dismissed: handled, never sent. Retried: pending again, with five more attempts.
+        let ok = request
+            .post(&path(a))
+            .add_header("cookie", jar.clone())
+            .json(&serde_json::json!({ "action": "dismiss" }))
+            .await;
+        assert_eq!(ok.status_code(), 200, "{}", ok.text());
+        let ok = request
+            .post(&path(b))
+            .add_header("cookie", jar.clone())
+            .json(&serde_json::json!({ "action": "retry" }))
+            .await;
+        assert_eq!(ok.status_code(), 200, "{}", ok.text());
+        assert_eq!(unresolved().await, before);
+        let again = request
+            .post(&path(a))
+            .add_header("cookie", jar.clone())
+            .json(&serde_json::json!({ "action": "retry" }))
+            .await;
+        assert_eq!(again.status_code(), 404, "a dismissed email can't be retried");
+        assert!(!notify::resolve(&ctx.db, b, notify::Resolve::Dismiss).await.unwrap(), "b is pending now");
     })
     .await;
 }

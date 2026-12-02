@@ -130,6 +130,16 @@ pub struct ListEmailsArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ResolveEmailArgs {
+    /// The failed email's id, from list_emails.
+    pub id: i64,
+    /// `retry` sends it again (five more attempts); `dismiss` marks it handled without sending.
+    pub action: crate::notify::Resolve,
+    /// Why, for the log: what was wrong and what was done about it.
+    pub reason: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct OpenSourceWithdrawnArgs {
     /// The project, as `org/project`.
     pub project: String,
@@ -434,8 +444,9 @@ impl VisualCiAdmin {
             .db
             .query_all_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "SELECT e.kind, e.recipient, e.subject, e.state, e.attempts, e.last_error, o.slug AS org, \
-                   e.created_at::TEXT AS created_at, e.sent_at::TEXT AS sent_at \
+                "SELECT e.id, e.kind, e.recipient, e.subject, e.state, e.attempts, e.last_error, o.slug AS org, \
+                   e.created_at::TEXT AS created_at, e.sent_at::TEXT AS sent_at, \
+                   e.dismissed_at::TEXT AS dismissed_at \
                  FROM emails e LEFT JOIN organizations o ON o.id = e.organization_id \
                  WHERE ($1::BIGINT IS NULL OR e.organization_id = $1 OR e.user_id IN \
                    (SELECT user_id FROM memberships WHERE organization_id = $1)) \
@@ -449,6 +460,7 @@ impl VisualCiAdmin {
             .iter()
             .map(|r| {
                 json!({
+                    "id": r.try_get::<i64>("", "id").ok(),
                     "kind": r.try_get::<String>("", "kind").ok(),
                     "org": r.try_get::<Option<String>>("", "org").ok().flatten(),
                     "recipient": r.try_get::<String>("", "recipient").ok(),
@@ -458,10 +470,35 @@ impl VisualCiAdmin {
                     "last_error": r.try_get::<Option<String>>("", "last_error").ok().flatten(),
                     "created_at": r.try_get::<String>("", "created_at").ok(),
                     "sent_at": r.try_get::<Option<String>>("", "sent_at").ok().flatten(),
+                    "dismissed_at": r.try_get::<Option<String>>("", "dismissed_at").ok().flatten(),
                 })
             })
             .collect();
         Ok(CallToolResult::structured(json!({ "emails": list })))
+    }
+
+    #[tool(
+        description = "Retry a failed email (action: retry, five more attempts) or dismiss it as handled (action: dismiss). Either way it stops counting in /status's emails_failed_unresolved, which pages while any failed email is left. Needs a reason.",
+        annotations(
+            title = "Resolve a failed email",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn resolve_email(&self, Parameters(a): Parameters<ResolveEmailArgs>) -> Result<CallToolResult, ErrorData> {
+        if a.reason.trim().is_empty() {
+            return Ok(tool_error("give a reason"));
+        }
+        let done = crate::notify::resolve(&self.ctx.db, a.id, a.action).await.map_err(internal)?;
+        if !done {
+            return Ok(tool_error(format!("no failed, undismissed email {}", a.id)));
+        }
+        tracing::info!(email_id = a.id, action = ?a.action, reason = a.reason, "staff resolved a failed email");
+        if a.action == crate::notify::Resolve::Retry {
+            crate::notify::deliver_soon(&self.ctx);
+        }
+        Ok(CallToolResult::structured(json!({ "id": a.id, "action": a.action })))
     }
 
     #[tool(

@@ -612,6 +612,65 @@ pub async fn deliver_pending(ctx: &AppContext) -> Result<usize> {
     Ok(sent)
 }
 
+/// What staff do with a failed email: send it again (five more attempts), or dismiss it as handled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Resolve {
+    Retry,
+    Dismiss,
+}
+
+/// Retry or dismiss a failed email. `false` when there's no failed, undismissed email with that id. Either way it
+/// stops counting in `/status`'s `emails_failed_unresolved`.
+///
+/// # Errors
+/// On a database error.
+pub async fn resolve(db: &impl ConnectionTrait, id: i64, action: Resolve) -> Result<bool> {
+    let sql = match action {
+        Resolve::Retry => {
+            "UPDATE emails SET state = 'pending', attempts = 0, claimed_at = NULL, updated_at = now() \
+             WHERE id = $1 AND state = 'failed' AND dismissed_at IS NULL"
+        }
+        Resolve::Dismiss => {
+            "UPDATE emails SET dismissed_at = now(), updated_at = now() \
+             WHERE id = $1 AND state = 'failed' AND dismissed_at IS NULL"
+        }
+    };
+    let done = db.execute_raw(Statement::from_sql_and_values(DbBackend::Postgres, sql, [id.into()])).await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Failed emails nobody has retried or dismissed yet, newest first (at most 100).
+///
+/// # Errors
+/// On a database error.
+pub async fn failed_unresolved(db: &impl ConnectionTrait) -> Result<Vec<serde_json::Value>> {
+    let rows = db
+        .query_all_raw(Statement::from_string(
+            DbBackend::Postgres,
+            "SELECT e.id, e.kind, e.recipient, e.attempts, e.last_error, o.slug AS org, \
+               e.created_at, e.updated_at AS failed_at \
+             FROM emails e LEFT JOIN organizations o ON o.id = e.organization_id \
+             WHERE e.state = 'failed' AND e.dismissed_at IS NULL ORDER BY e.id DESC LIMIT 100"
+                .to_string(),
+        ))
+        .await?;
+    rows.iter()
+        .map(|r| {
+            Ok(serde_json::json!({
+                "id": r.try_get::<i64>("", "id")?,
+                "kind": r.try_get::<String>("", "kind")?,
+                "recipient": r.try_get::<String>("", "recipient")?,
+                "org": r.try_get::<Option<String>>("", "org")?,
+                "attempts": r.try_get::<i32>("", "attempts")?,
+                "last_error": r.try_get::<Option<String>>("", "last_error")?,
+                "created_at": r.try_get::<DateTimeWithTimeZone>("", "created_at")?.to_rfc3339(),
+                "failed_at": r.try_get::<DateTimeWithTimeZone>("", "failed_at")?.to_rfc3339(),
+            }))
+        })
+        .collect()
+}
+
 /// How long the oldest unsent email has waited, for `/status`.
 ///
 /// # Errors

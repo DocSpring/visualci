@@ -27,8 +27,8 @@ async fn status(State(ctx): State<AppContext>) -> Result<Response> {
                  AS oldest_receiving_seconds, \
                COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(created_at)) FROM emails WHERE state = 'pending'), 0)::BIGINT \
                  AS oldest_unsent_email_seconds, \
-               (SELECT COUNT(*) FROM emails WHERE state = 'failed' AND updated_at > now() - interval '1 day')::BIGINT \
-                 AS emails_failed_today"
+               (SELECT COUNT(*) FROM emails WHERE state = 'failed' AND dismissed_at IS NULL)::BIGINT \
+                 AS emails_failed_unresolved"
                 .to_string(),
         ))
         .await?
@@ -55,7 +55,7 @@ async fn status(State(ctx): State<AppContext>) -> Result<Response> {
         // ten-minute builds:expire sweep, so anything past half an hour means sending is broken. 0 without email.
         "oldest_unsent_email_seconds": if email { get("oldest_unsent_email_seconds")? } else { 0 },
         // Emails given up on after five attempts in the last day.
-        "emails_failed_today": get("emails_failed_today")?,
+        "emails_failed_unresolved": get("emails_failed_unresolved")?,
     }))
 }
 

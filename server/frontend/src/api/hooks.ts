@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { ApiError, del, get, patch, post, request } from './client'
 import type {
   EmailPreview,
+  FailedEmail,
   Notifications,
   Token,
   Anchor,
@@ -380,7 +381,17 @@ export function useDisconnect() {
 export function useStaffEmails() {
   return useQuery({
     queryKey: ['staff', 'emails'],
-    queryFn: () => get<{ emails: EmailPreview[] }>('/api/ui/staff/emails'),
+    queryFn: () => get<{ emails: EmailPreview[]; failed: FailedEmail[] }>('/api/ui/staff/emails'),
+  })
+}
+
+/** Retry a failed email, or dismiss it as handled (staff). */
+export function useResolveEmail() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { id: number; action: 'retry' | 'dismiss' }) =>
+      post(`/api/ui/staff/emails/${v.id}/resolve`, { action: v.action }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['staff', 'emails'] }),
   })
 }
 
