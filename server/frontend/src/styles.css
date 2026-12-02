@@ -4893,7 +4893,6 @@ html.vci-signed-in .site-auth-out {
 }
 
 .gx-card {
-  cursor: zoom-in;
   display: grid;
   gap: var(--space-3);
   align-content: start;
@@ -4905,6 +4904,7 @@ html.vci-signed-in .site-auth-out {
 /* Every card in a grid has one shape; a tall full-page screenshot shows its top, never squashed. */
 .gx-thumb {
   display: block;
+  cursor: zoom-in;
   aspect-ratio: 16 / 10;
   overflow: hidden;
   border: 1px solid var(--color-rule);
@@ -4956,6 +4956,7 @@ html.vci-signed-in .site-auth-out {
 
 .gx-name {
   justify-self: start;
+  cursor: pointer;
   font-weight: 500;
   overflow-wrap: anywhere;
   text-underline-offset: 3px;
@@ -5049,13 +5050,10 @@ html.vci-signed-in .site-auth-out {
   }
 }
 
+/* With reduced motion the image still sits 2px higher on hover, without moving there. */
 @media (prefers-reduced-motion: reduce) {
   .gx-thumb {
     transition: none;
-  }
-
-  .gx-card:hover .gx-thumb {
-    transform: none;
   }
 }
 
