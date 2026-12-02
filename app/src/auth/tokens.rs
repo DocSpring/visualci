@@ -28,7 +28,7 @@ async fn notice(kind: &Kind, user_id: i64, org_id: Option<i64>, key: &str) {
 }
 
 /// A new token: the prefix and 40 letters and digits. Returns it, its hash and what's shown of it.
-fn generate(prefix: &str) -> (String, String, String) {
+pub(crate) fn generate(prefix: &str) -> (String, String, String) {
     let token = format!("{prefix}{}", laravel::str::random(40));
     let shown = token[..prefix.len() + 6].to_string();
     (token.clone(), token_hash(&token), shown)
@@ -66,6 +66,23 @@ pub async fn list_user_tokens(Authenticated(user): Authenticated<User>) -> larav
     Ok(Json(json!({ "tokens": tokens })))
 }
 
+/// A new personal token for `user_id`, named `name`, and its id. Only its hash is stored, so this is the one time
+/// it's seen.
+///
+/// # Errors
+/// On a database error.
+pub async fn make_user_token(user_id: i64, name: &str) -> laravel::Result<(String, i64)> {
+    let (token, hash, shown) = generate("vcu_");
+    let id: i64 = db::query!(
+        "INSERT INTO user_tokens (user_id, name, token_hash, token_prefix, created_at, updated_at) \
+         VALUES ({user_id}, {name}, {hash}, {shown}, now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("no token id"))?;
+    Ok((token, id))
+}
+
 /// Make a personal token. It's shown once.
 pub async fn create_user_token(
     Authenticated(user): Authenticated<User>,
@@ -75,15 +92,8 @@ pub async fn create_user_token(
     if name.is_empty() {
         return Err(laravel::abort_with(422, "give the token a name"));
     }
-    let (token, hash, shown) = generate("vcu_");
     let user_id = user.id;
-    let id: i64 = db::query!(
-        "INSERT INTO user_tokens (user_id, name, token_hash, token_prefix, created_at, updated_at) \
-         VALUES ({user_id}, {name}, {hash}, {shown}, now(), now()) RETURNING id"
-    )
-    .scalar()
-    .await?
-    .ok_or_else(|| laravel::Error::msg("no token id"))?;
+    let (token, id) = make_user_token(user_id, &name).await?;
     let kind = Kind::TokenCreated { name: name.clone(), project: None };
     notice(&kind, user_id, None, &format!("token_created:user:{id}")).await;
     Ok(Json(json!({ "token": token })))
