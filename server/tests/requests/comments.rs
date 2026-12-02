@@ -579,6 +579,45 @@ async fn a_pr_build_says_which_changes_are_mains_unreviewed_ones() {
     .await;
 }
 
+/// A merged pull request's approvals count only for builds whose history has the merge. A main build of an older
+/// commit, built after the merge (main's CI runs late), and a pull request built on top of it, don't show the merge's
+/// new snapshot as removed; the merge commit's own build finds it approved (sc-8806: main's #122 and PR 27's #123
+/// showed PR 25's slider screenshots removed).
+#[tokio::test]
+#[serial]
+async fn a_merge_does_not_leak_into_older_builds_of_its_base_branch() {
+    request::<App, _, _>(|_request, ctx| async move {
+        let Some(w) = world(&ctx).await else { return };
+        let a = w.build("A", "main", None, &[], &[("x", png(RED))]).await;
+        a.review(w.db, None, &builds::Via::default(), "approve", None, None).await.unwrap();
+        // PR 1 adds y; it's approved and merged at M1.
+        let p1 = w.build("P1", "one", Some(1), &["A"], &[("x", png(RED)), ("y", png(BLUE))]).await;
+        p1.review(w.db, None, &builds::Via::default(), "approve", None, None).await.unwrap();
+        visualci_server::models::baselines::record_merge(w.db, w.project.id, "one", "main", "M1").await.unwrap();
+
+        let states = |b: builds::Model| async move {
+            snapshots::Model::for_build(w.db, b.id)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|s| (s.name, s.state))
+                .collect::<Vec<_>>()
+        };
+        // Main's build of an older commit, B (before the merge), processed after it.
+        let b = w.build("B", "main", None, &["A"], &[("x", png(RED))]).await;
+        assert_eq!(states(b).await, vec![("x".to_string(), "unchanged".to_string())], "y isn't B's to remove");
+        // A pull request on top of B.
+        let q = w.build("Q", "two", Some(2), &["B", "A"], &[("x", png(RED))]).await;
+        assert_eq!(states(q).await, vec![("x".to_string(), "unchanged".to_string())]);
+        // The merge commit's own build: y as PR 1 approved it.
+        let m = w.build("M1", "main", None, &["B", "A"], &[("x", png(RED)), ("y", png(BLUE))]).await;
+        let mut got = states(m).await;
+        got.sort();
+        assert_eq!(got, vec![("x".to_string(), "unchanged".to_string()), ("y".to_string(), "unchanged".to_string())]);
+    })
+    .await;
+}
+
 fn png_color(v: u8) -> [u8; 3] {
     [v, v, v]
 }
