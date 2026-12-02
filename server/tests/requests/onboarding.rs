@@ -199,3 +199,41 @@ async fn the_site_can_ask_whether_this_browser_is_signed_in() {
     })
     .await;
 }
+
+#[tokio::test]
+#[serial]
+async fn signing_in_leaves_a_hint_the_site_can_read_and_the_session_clears_it() {
+    request::<App, _, _>(|request, _ctx| async move {
+        let hint = |res: &axum_test::TestResponse| {
+            res.headers()
+                .get_all("set-cookie")
+                .iter()
+                .filter_map(|v| v.to_str().ok())
+                .find(|v| v.starts_with("vci_signed_in="))
+                .map(str::to_string)
+        };
+        let email = format!("{}@example.com", uuid::Uuid::new_v4());
+        let res = request.post("/auth/dev-login").json(&serde_json::json!({ "email": email })).await;
+        let set = hint(&res).expect("signing in sets the hint");
+        assert!(set.starts_with("vci_signed_in=1;"), "{set}");
+        assert!(set.contains("Domain=visualci.test"), "shared with the site: {set}");
+        assert!(!set.contains("HttpOnly"), "the site's script reads it: {set}");
+        let jar = cookies(&res);
+
+        // Signed in: the session renews it.
+        let res = request.get("/auth/session").add_header("cookie", jar.clone()).await;
+        assert!(hint(&res).is_some_and(|c| c.starts_with("vci_signed_in=1;")));
+
+        // The session has gone but the hint is left: the answer clears it.
+        let res = request.get("/auth/session").add_header("cookie", "vci_signed_in=1").await;
+        let cleared = hint(&res).expect("clears a stale hint");
+        assert!(cleared.contains("Max-Age=0"), "{cleared}");
+        // No hint and no session: nothing to clear.
+        assert!(hint(&request.get("/auth/session").await).is_none());
+
+        // Signing out clears it.
+        let res = request.post("/auth/logout").add_header("cookie", jar).await;
+        assert!(hint(&res).is_some_and(|c| c.contains("Max-Age=0")));
+    })
+    .await;
+}

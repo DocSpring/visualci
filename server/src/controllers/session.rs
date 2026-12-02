@@ -18,6 +18,10 @@ const STATE_COOKIE: &str = "vci_oauth_state";
 /// Where to go after a forge sign-in: a path on this site (an MCP client's authorization request, for one).
 const RETURN_COOKIE: &str = "vci_return_to";
 const SESSION_SECONDS: u64 = 30 * 24 * 3600;
+/// A hint for visualci.com's static pages, readable by their script: `1` while this browser has a session, so the
+/// site's Sign in buttons show "Open app" from the first paint. It holds nothing about who; `/auth/session` still
+/// decides, and clears it when the session has gone.
+pub const SIGNED_IN_HINT_COOKIE: &str = "vci_signed_in";
 
 /// The signed-in user.
 pub struct CurrentUser(pub users::Model);
@@ -72,6 +76,26 @@ fn session_cookie(ctx: &AppContext, user: &users::Model) -> Result<Cookie<'stati
         .same_site(SameSite::Lax)
         .max_age(time_seconds(SESSION_SECONDS))
         .build())
+}
+
+/// The signed-in hint (`SIGNED_IN_HINT_COOKIE`), set (`on`) or cleared. Shared with the site's host: on
+/// `Domain=visualci.com` when the app is one of its subdomains, host-only otherwise (a dev server on one origin).
+fn signed_in_hint(ctx: &AppContext, on: bool) -> Cookie<'static> {
+    let host = |url: &str| url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string));
+    let domain = Settings::from_context(ctx).ok().and_then(|s| s.hosts).and_then(|h| {
+        let (site, app) = (host(&h.site_url)?, host(&h.app_url)?);
+        app.ends_with(&format!(".{site}")).then_some(site)
+    });
+    let mut cookie = Cookie::build((SIGNED_IN_HINT_COOKIE, if on { "1" } else { "" }))
+        .path("/")
+        .http_only(false)
+        .secure(ctx.environment == Environment::Production)
+        .same_site(SameSite::Lax)
+        .max_age(if on { time_seconds(SESSION_SECONDS) } else { time::Duration::ZERO });
+    if let Some(domain) = domain {
+        cookie = cookie.domain(domain);
+    }
+    cookie.build()
 }
 
 fn time_seconds(s: u64) -> time::Duration {
@@ -271,7 +295,7 @@ async fn signed_in(
     return_to: Option<&str>,
     provider: &str,
 ) -> Result<CookieJar> {
-    let mut jar = jar.add(session_cookie(ctx, user)?);
+    let mut jar = jar.add(session_cookie(ctx, user)?).add(signed_in_hint(ctx, true));
     if created {
         crate::models::organizations::Model::create_personal(&ctx.db, user).await?;
         let client = return_to.and_then(crate::oauth::connecting_client);
@@ -408,9 +432,17 @@ async fn dev_login(
 async fn session(
     State(ctx): State<AppContext>,
     headers: axum::http::HeaderMap,
+    jar: CookieJar,
     user: Option<CurrentUser>,
 ) -> Result<Response> {
     let settings = Settings::from_context(&ctx)?;
+    // The site's hint follows the answer: renewed while signed in, cleared once the session has gone.
+    let hinted = jar.get(SIGNED_IN_HINT_COOKIE).is_some_and(|c| c.value() == "1");
+    let jar = match (&user, hinted) {
+        (Some(_), _) => jar.add(signed_in_hint(&ctx, true)),
+        (None, true) => jar.add(signed_in_hint(&ctx, false)),
+        (None, false) => jar,
+    };
     let body = match user {
         Some(CurrentUser(user)) => {
             let orgs = crate::models::organizations::Model::for_user(&ctx.db, user.id).await?;
@@ -420,7 +452,7 @@ async fn session(
         }
         None => serde_json::json!({ "signed_in": false }),
     };
-    let mut res = Json(body).into_response();
+    let mut res = (jar, Json(body)).into_response();
     let h = res.headers_mut();
     h.insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
     h.insert(axum::http::header::VARY, axum::http::HeaderValue::from_static("Origin, Cookie"));
@@ -435,8 +467,8 @@ async fn session(
 }
 
 #[debug_handler]
-async fn logout(State(_ctx): State<AppContext>, jar: CookieJar) -> Result<Response> {
-    let jar = jar.remove(Cookie::build(SESSION_COOKIE).path("/").build());
+async fn logout(State(ctx): State<AppContext>, jar: CookieJar) -> Result<Response> {
+    let jar = jar.remove(Cookie::build(SESSION_COOKIE).path("/").build()).add(signed_in_hint(&ctx, false));
     Ok((jar, Json(serde_json::json!({ "ok": true }))).into_response())
 }
 

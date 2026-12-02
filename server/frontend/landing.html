@@ -27,6 +27,9 @@
         var t = localStorage.getItem('vci-theme')
         if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t
       } catch (e) {}
+      // Signed in on the app (its vci_signed_in hint cookie): "Open app" instead of "Sign in" from the first paint.
+      // /auth/session still answers on every load and switches it back when the session has gone.
+      if (/(?:^|; )vci_signed_in=1(?:;|$)/.test(document.cookie)) document.documentElement.classList.add('vci-signed-in')
     </script>
   </head>
   <body>

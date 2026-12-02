@@ -4274,6 +4274,13 @@ a.stat-cell:hover {
   min-width: 13rem;
 }
 
+/* Before the session is known, the page holds both: the hint cookie's class on <html> (set by the head script) shows
+   one. */
+html:not(.vci-signed-in) .site-auth-in,
+html.vci-signed-in .site-auth-out {
+  display: none !important;
+}
+
 .site-auth-avatar {
   width: 16px;
   height: 16px;

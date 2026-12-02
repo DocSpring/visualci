@@ -7,11 +7,15 @@ import { Button, Skeleton } from './ui'
 import { appUrl } from '../lib/hosts'
 import { openAppHref, useAppSession, type AppSession } from '../lib/appSession'
 
-/** "Open app" in place of a Sign in button, for a browser signed in to app.visualci.com. */
-export function OpenAppButton({ session, large }: { session: AppSession; large?: boolean }) {
+/** "Open app" in place of a Sign in button, for a browser signed in to app.visualci.com. Before the session is known
+ * (`session` null) it's the hint's version: in the page beside Sign in, and shown by CSS when the hint cookie says so. */
+export function OpenAppButton({ session, large }: { session: AppSession | null; large?: boolean }) {
   return (
-    <a className={`btn btn-primary site-auth${large ? ' btn-lg' : ''}`} href={openAppHref(session)}>
-      {session.avatar_url && <img className="site-auth-avatar" src={session.avatar_url} alt="" width={16} height={16} />}
+    <a
+      className={`btn btn-primary site-auth${large ? ' btn-lg' : ''}${session ? '' : ' site-auth-in'}`}
+      href={session ? openAppHref(session) : appUrl('/')}
+    >
+      {session?.avatar_url && <img className="site-auth-avatar" src={session.avatar_url} alt="" width={16} height={16} />}
       Open app
     </a>
   )
@@ -23,23 +27,40 @@ export function OpenAppButton({ session, large }: { session: AppSession; large?:
 export function SignIn({ compact, returnTo }: { compact?: boolean; returnTo?: string }) {
   // Signed in on the app already: the site's sign-in becomes "Open app".
   const session = useAppSession()
+  const box = compact ? 'signin signin-compact' : 'signin'
   if (session?.signed_in) {
     return (
-      <div className={compact ? 'signin signin-compact' : 'signin'}>
+      <div className={box}>
         <OpenAppButton session={session} large />
       </div>
     )
   }
+  // Not known yet: both, and the hint's class picks one before the first paint.
+  const hint = session ? null : (
+    <div className={`${box} site-auth-in`}>
+      <OpenAppButton session={null} large />
+    </div>
+  )
   if (import.meta.env.PROD) {
     return (
-      <div className={compact ? 'signin signin-compact' : 'signin'}>
-        {PRODUCTION_FORGES.map((f) => (
-          <ForgeButton key={f} forge={f} returnTo={returnTo} />
-        ))}
-      </div>
+      <>
+        {hint}
+        <div className={`${box}${hint ? ' site-auth-out' : ''}`}>
+          {PRODUCTION_FORGES.map((f) => (
+            <ForgeButton key={f} forge={f} returnTo={returnTo} />
+          ))}
+        </div>
+      </>
     )
   }
-  return <DevSignIn compact={compact} returnTo={returnTo} />
+  return (
+    <>
+      {hint}
+      <div className={hint ? 'site-auth-out' : undefined}>
+        <DevSignIn compact={compact} returnTo={returnTo} />
+      </div>
+    </>
+  )
 }
 
 function ForgeButton({ forge, returnTo }: { forge: ForgeName; returnTo?: string }) {

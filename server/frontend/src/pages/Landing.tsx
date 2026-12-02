@@ -121,10 +121,13 @@ export function SignInButton({ fallback = '#start' }: { fallback?: string }) {
   const providers = useProviders(!import.meta.env.PROD).data
   const session = useAppSession()
   if (session?.signed_in) return <OpenAppButton session={session} />
+  // Not known yet: both, and the hint's class picks one before the first paint.
+  const unknown = !session
+  const out = unknown ? ' site-auth-out' : ''
   const forges = import.meta.env.PROD ? PRODUCTION_FORGES : (providers?.forges ?? [])
-  if (forges.length === 1) {
-    return (
-      <a className="btn btn-primary site-auth" href={appUrl(`/auth/${forges[0]}`)}>
+  const signIn =
+    forges.length === 1 ? (
+      <a className={`btn btn-primary site-auth${out}`} href={appUrl(`/auth/${forges[0]}`)}>
         {forges[0] === 'gitlab' ? (
           <GitlabLogoIcon size={16} weight="fill" aria-hidden />
         ) : (
@@ -132,12 +135,17 @@ export function SignInButton({ fallback = '#start' }: { fallback?: string }) {
         )}{' '}
         Sign in
       </a>
+    ) : (
+      <a className={`btn btn-primary site-auth${out}`} href={fallback}>
+        Sign in
+      </a>
     )
-  }
+  if (!unknown) return signIn
   return (
-    <a className="btn btn-primary site-auth" href={fallback}>
-      Sign in
-    </a>
+    <>
+      <OpenAppButton session={null} />
+      {signIn}
+    </>
   )
 }
 
