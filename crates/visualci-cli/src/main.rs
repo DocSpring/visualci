@@ -836,7 +836,7 @@ fn send_snapshots(client: &Client, build_id: &str, snapshots: &[Snapshot]) -> Re
         .collect::<Result<Vec<_>>>()?;
     let check = client.check_groups(build_id, &entries, group_depth)?;
     if let Some(n) = check.same_as_build {
-        eprintln!("{} snapshots, all the same as build #{n}: nothing to send", snapshots.len());
+        eprintln!("{} snapshots: nothing changed since build #{n}", snapshots.len());
         return Ok(());
     }
     let grouping = group_depth
@@ -846,10 +846,10 @@ fn send_snapshots(client: &Client, build_id: &str, snapshots: &[Snapshot]) -> Re
         snapshots.iter().filter(|s| changed.contains(grouping.key(&s.name).as_str())).cloned().collect();
     let (registered, uploaded) = if send.is_empty() { (0, 0) } else { client.add_snapshots(build_id, &send)? };
     eprintln!(
-        "{} snapshots: {} groups unchanged ({} snapshots not sent), {registered} sent, {uploaded} uploaded",
+        "{} snapshots: {} of {} groups unchanged; {registered} sent, {uploaded} uploaded",
         snapshots.len(),
         check.unchanged.len(),
-        snapshots.len() - send.len()
+        check.unchanged.len() + check.changed.len()
     );
     Ok(())
 }

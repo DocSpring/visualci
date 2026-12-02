@@ -555,34 +555,43 @@ function environmentTitle(build: BuildDetail) {
   return [info.user, info.machine].filter(Boolean).join(' on ') || build.environment
 }
 
-/** A large suite's matched groups: carried forward from the build they're the same as, listed on demand. */
+/** A large suite's groups: how many didn't change since the build they match, listed on demand. */
 function GroupsNotice({ groups }: { groups: BuildGroups }) {
   const { org, project } = route.useParams()
   const same = groups.same_as_build
+  const total = groups.unchanged_groups + groups.changed_groups.length
+  const since = same ? (
+    <Link to="/$org/$project/builds/$number" params={{ org, project, number: same }}>
+      #{same}
+    </Link>
+  ) : (
+    'the baseline'
+  )
   return (
     <div className="notice groups-notice">
       <p>
-        <strong>{groups.manifest_matched ? 'Nothing changed:' : `${n(groups.unchanged_groups)} ${groups.unchanged_groups === 1 ? 'group' : 'groups'} unchanged:`}</strong>{' '}
-        {n(groups.unchanged_snapshots)} snapshots {groups.manifest_matched ? 'are' : 'in them are'} the same as{' '}
-        {same ? (
-          <Link to="/$org/$project/builds/$number" params={{ org, project, number: same }}>
-            #{same}
-          </Link>
+        {groups.manifest_matched ? (
+          <>Nothing changed since {since}.</>
         ) : (
-          'their baselines'
-        )}
-        , checked by group and carried forward.
-        {groups.changed_groups.length > 0 &&
-          ` ${n(groups.changed_groups.length)} ${groups.changed_groups.length === 1 ? 'group changed and was' : 'groups changed and were'} compared snapshot by snapshot.`}
+          <>
+            {n(groups.unchanged_groups)} of {n(total)} groups unchanged since {since}.
+          </>
+        )}{' '}
+        <Help label="How large runs are compared">
+          A run of 500 or more snapshots is compared group by group first. A group that matches its baseline isn&rsquo;t
+          sent again, and costs 1 credit.
+        </Help>
       </p>
-      <details>
-        <summary>Unchanged groups</summary>
-        <ul className="groups-list mono">
-          {groups.unchanged_group_keys.map((k) => (
-            <li key={k}>{k || '(top level)'}</li>
-          ))}
-        </ul>
-      </details>
+      {!groups.manifest_matched && (
+        <details>
+          <summary>Unchanged groups</summary>
+          <ul className="groups-list mono">
+            {groups.unchanged_group_keys.map((k) => (
+              <li key={k}>{k || '(top level)'}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   )
 }
