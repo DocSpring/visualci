@@ -20,3 +20,6 @@ pub mod snapshots;
 pub mod detail;
 pub mod comments;
 pub mod reviews;
+pub mod inherited;
+pub mod summary;
+pub mod changeset;

@@ -219,6 +219,79 @@ pub async fn supersede_older(build: &Build) -> laravel::Result<Vec<i64>> {
     Ok(rows.iter().filter_map(|r| r.try_get::<i64>("id").ok()).collect())
 }
 
+/// Accept a changed page as a variant (an alternative baseline image for that page: both versions are fine), or ignore
+/// its change (this exact diff, by fingerprint, in every later build). The snapshot stops being changed when none of
+/// its pages are. Returns the build, recounted. A snapshot the build reads from an earlier build is unchanged there,
+/// and its rows are that build's: it's refused.
+///
+/// # Errors
+/// `Ok(Err(message))` when the page isn't a changed page or the action is unknown; `Err` on a database error.
+pub async fn page_action(
+    snapshot: Snapshot,
+    build: Build,
+    project_id: i64,
+    position: i32,
+    action: &str,
+    user_id: Option<i64>,
+) -> laravel::Result<Result<Build, String>> {
+    use crate::models::{IgnoredChange, SnapshotPage, Variant};
+    let refused = || Ok(Err("only a changed page can be accepted as a variant or ignored".to_string()));
+    if snapshot.sourced {
+        return refused();
+    }
+    let Some(mut page) = SnapshotPage::query()
+        .filter(SnapshotPage::snapshot_id.eq(snapshot.id) & SnapshotPage::position.eq(position))
+        .first()
+        .await?
+    else {
+        return refused();
+    };
+    if page.state != "changed" || page.op != "changed" {
+        return refused();
+    }
+    let new_state = match action {
+        "variant" => {
+            let Some(image) = page.head_image.clone() else { return Ok(Err("the page has no image".into())) };
+            create!(Variant {
+                project_id: project_id,
+                name: snapshot.name.as_str(),
+                platform: snapshot.platform.as_str(),
+                page_index: page.head_index.unwrap_or(0),
+                image: image,
+                created_by: user_id,
+            })
+            .await?;
+            "variant"
+        }
+        "ignore" => {
+            let Some(diff_id) = page.diff_id else { return Ok(Err("the page has no diff to ignore".into())) };
+            let Some(fingerprint) = crate::models::Diff::find_or_fail(diff_id).await?.fingerprint else {
+                return Ok(Err("the diff has no fingerprint".into()));
+            };
+            create!(IgnoredChange {
+                project_id: project_id,
+                name: snapshot.name.as_str(),
+                platform: snapshot.platform.as_str(),
+                fingerprint: fingerprint,
+                created_by: user_id,
+            })
+            .await?;
+            "ignored"
+        }
+        _ => return Ok(Err("action must be variant or ignore".into())),
+    };
+    update!(page { state: new_state }).await?;
+    let id = snapshot.id;
+    let remaining = SnapshotPage::query().filter(SnapshotPage::snapshot_id.eq(id) & SnapshotPage::state.eq("changed")).count().await?;
+    if remaining == 0 && snapshot.state == "changed" {
+        let ignored =
+            SnapshotPage::query().filter(SnapshotPage::snapshot_id.eq(id) & SnapshotPage::state.eq("ignored")).count().await?;
+        let state = if ignored > 0 { "ignored" } else { "unchanged" };
+        db::query!("UPDATE snapshots SET state = {state}, updated_at = now() WHERE id = {id}").update().await?;
+    }
+    Ok(Ok(super::processing::recount(build).await?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::by;
