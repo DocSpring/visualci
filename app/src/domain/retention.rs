@@ -234,17 +234,25 @@ async fn candidates(days: i32) -> laravel::Result<Candidates> {
 /// - a render goes only once no snapshot names it, and its snapshots' links go only when they're over a day old;
 /// - a text goes only while it's over a day old (storing it again renews that) and no render reused in the last day
 ///   names it;
-/// - a blob is marked `deleting` (rows locked, skipping any a registration holds), then its object is deleted and the
-///   row with it, each under the row's lock and only while it's still marked. Registering the hash again clears the
-///   mark and has the file uploaded again ([`super::blobs::register`]), so a build reusing the file keeps it.
+/// - an overlay goes only when its diff wasn't reused in the last day;
+/// - a blob is marked `deleting` (rows locked, skipping any a registration holds) unless something registered it in the
+///   last day or anything names it, then its object is deleted and the row with it, under the row's lock, only while
+///   it's still marked and still unnamed. Registering the hash clears the mark and has the file uploaded again
+///   ([`super::blobs::register`]), so a build reusing the file keeps it. Marks left over (a skipped row, a store that
+///   refused) are cleared at the end of the batch, and any from a run that stopped are cleared at the start: no mark
+///   outlives its run.
 ///
 /// With `dry_run`, only count.
 ///
 /// # Errors
-/// On a database error. A failed store delete is counted in the report, not returned: the blob stays marked, so it
-/// counts as not uploaded until it's registered again or the next prune deletes it.
+/// On a database error. A failed store delete is counted in the report, not returned: the blob stays, and the next
+/// prune tries again.
 pub async fn prune(store: Option<&BlobStore>, days: i32, dry_run: bool) -> laravel::Result<Report> {
     let grace = TEXT_GRACE_HOURS;
+    // Marks a run that stopped part way left behind (prunes never overlap: the schedule runs one at a time).
+    if !dry_run {
+        db::query!("UPDATE blobs SET deleting = false WHERE deleting").update().await?;
+    }
     let found = candidates(days).await?;
     let mut report = Report::default();
     if dry_run {
@@ -295,11 +303,18 @@ pub async fn prune(store: Option<&BlobStore>, days: i32, dry_run: bool) -> larav
             )
             .update()
             .await?;
-            db::query!("UPDATE diffs SET overlay_blob = NULL WHERE overlay_blob IN ({...shas})").update().await?;
+            db::query!(
+                "UPDATE diffs SET overlay_blob = NULL \
+                 WHERE overlay_blob IN ({...shas}) AND (used_at IS NULL OR used_at < now() - make_interval(hours => {grace}))"
+            )
+            .update()
+            .await?;
             let rows = db::query!(
                 "UPDATE blobs SET deleting = true, updated_at = now() WHERE sha256 IN ( \
                    SELECT b.sha256 FROM blobs b WHERE b.sha256 IN ({...shas}) \
+                     AND b.updated_at < now() - make_interval(hours => {grace}) \
                      AND NOT EXISTS (SELECT 1 FROM snapshots s WHERE s.source_blob = b.sha256) \
+                     AND NOT EXISTS (SELECT 1 FROM diffs d WHERE d.overlay_blob = b.sha256) \
                      AND NOT EXISTS (SELECT 1 FROM renders r WHERE r.source_blob = b.sha256) \
                      AND NOT EXISTS (SELECT 1 FROM renders r, jsonb_array_elements(r.pages) pg \
                        WHERE r.used_at >= now() - make_interval(hours => {grace}) AND pg->>'image' = b.sha256) \
@@ -314,8 +329,8 @@ pub async fn prune(store: Option<&BlobStore>, days: i32, dry_run: bool) -> larav
                 .collect())
         })
         .await?;
-        for (sha256, size) in marked {
-            match delete_marked(store, &sha256).await? {
+        for (sha256, size) in &marked {
+            match delete_marked(store, sha256).await? {
                 Deleted::Yes => {
                     report.blobs += 1;
                     report.bytes += size;
@@ -323,6 +338,13 @@ pub async fn prune(store: Option<&BlobStore>, days: i32, dry_run: bool) -> larav
                 Deleted::KeptForNow => {}
                 Deleted::StoreFailed => report.store_errors += 1,
             }
+        }
+        // No mark outlives its run: what wasn't deleted (named again, locked by a registration, or the store refused)
+        // is a blob like any other again. Waits for a registration holding a row.
+        let left: Vec<String> = marked.into_iter().map(|(s, _)| s).collect();
+        for chunk in left.chunks(BATCH) {
+            let chunk = chunk.to_vec();
+            db::query!("UPDATE blobs SET deleting = false WHERE sha256 IN ({...chunk}) AND deleting").update().await?;
         }
     }
     Ok(report)
@@ -346,6 +368,17 @@ async fn delete_marked(store: Option<&BlobStore>, sha256: &str) -> laravel::Resu
                 .scalar()
                 .await?;
         if locked.is_none() {
+            return Ok(Deleted::KeptForNow);
+        }
+        // Named since it was marked (a snapshot or diff committed after a registration that found it uploaded): it stays.
+        let named: Option<i64> = db::query!(
+            "SELECT 1::BIGINT WHERE EXISTS (SELECT 1 FROM snapshots WHERE source_blob = {sha256}) \
+               OR EXISTS (SELECT 1 FROM renders WHERE source_blob = {sha256}) \
+               OR EXISTS (SELECT 1 FROM diffs WHERE overlay_blob = {sha256})"
+        )
+        .scalar()
+        .await?;
+        if named.is_some() {
             return Ok(Deleted::KeptForNow);
         }
         if let Some(store) = store

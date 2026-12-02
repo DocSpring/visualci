@@ -31,6 +31,18 @@ async fn find(base_image: &str, head_image: &str, key: &str) -> laravel::Result<
         .await
 }
 
+/// Note that a comparison reuses this diff now (at most once an hour): retention leaves its overlay alone for a day
+/// after.
+async fn mark_used(diff_id: i64) -> laravel::Result<()> {
+    db::query!(
+        "UPDATE diffs SET used_at = now() \
+         WHERE id = {diff_id} AND (used_at IS NULL OR used_at < now() - interval '1 hour')"
+    )
+    .update()
+    .await?;
+    Ok(())
+}
+
 /// The diff of two images, computed (with its overlay stored as a blob) on first use. A diff whose overlay retention
 /// deleted is computed again, and keeps its row.
 ///
@@ -44,7 +56,10 @@ pub async fn find_or_compute(
 ) -> laravel::Result<Diff> {
     let key = options_key(&options);
     let stale = match find(base_image, head_image, &key).await? {
-        Some(diff) if diff.overlay_blob.is_some() || result(&diff).is_none_or(|r| r.is_identical()) => return Ok(diff),
+        Some(diff) if diff.overlay_blob.is_some() || result(&diff).is_none_or(|r| r.is_identical()) => {
+            mark_used(diff.id).await?;
+            return Ok(diff);
+        }
         other => other,
     };
     let (base_bytes, head_bytes) = (store.get(base_image).await?, store.get(head_image).await?);
