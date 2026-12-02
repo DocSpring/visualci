@@ -5233,6 +5233,7 @@ version = "0.2.10"
 dependencies = [
  "anyhow",
  "image",
+ "lopdf",
  "reqwest",
  "serde",
  "serde_json",
