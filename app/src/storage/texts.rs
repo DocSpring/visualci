@@ -30,9 +30,15 @@ pub async fn store(bodies: &[&str]) -> laravel::Result<Vec<String>> {
     let rows: Vec<Row> = unique.into_iter().map(|(s, b)| Row { sha256: s.to_string(), body: b.to_string() }).collect();
     // Two parameters a row, well under PostgreSQL's 65,535.
     for chunk in rows.chunks(10_000) {
-        db::query!("INSERT INTO texts (sha256, body) VALUES {...chunk(sha256, body)} ON CONFLICT DO NOTHING")
-            .insert()
-            .await?;
+        // A text stored again that's older than a day gets a new `created_at`: retention deletes only texts older than
+        // a day that nothing names, and the page or render naming it now may not be in its keep sets.
+        db::query!(
+            "INSERT INTO texts (sha256, body) VALUES {...chunk(sha256, body)} \
+             ON CONFLICT (sha256) DO UPDATE SET created_at = now() \
+             WHERE texts.created_at < now() - interval '12 hours'"
+        )
+        .insert()
+        .await?;
     }
     Ok(shas)
 }

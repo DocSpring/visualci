@@ -210,3 +210,68 @@ async fn retention_keeps_what_a_snapshot_registered_now_names(app: Application) 
     assert!(blob_of(&old).await.is_some(), "and still there");
     Ok(())
 }
+
+/// A file a new build registers while a prune has it marked for deletion keeps its row, and the build is asked to
+/// upload it again: the prune deletes only rows still marked, and never what a new snapshot names.
+#[laravel::test]
+async fn a_blob_registered_again_while_marked_is_uploaded_again_and_kept(app: Application) -> laravel::Result<()> {
+    Box::pin(registered_while_marked(app)).await
+}
+
+async fn registered_while_marked(app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let old = build(&app, &token, "old", [9, 9, 9]).await;
+    age(&old).await?;
+    let sha = visualci_core::sha256_hex(&png([9, 9, 9]));
+    // The prune's first step: marked for deletion.
+    db::query!("UPDATE blobs SET deleting = true WHERE sha256 = {sha}").update().await?;
+
+    // A new build registers the same file: the mark goes, and the build is asked to upload it again.
+    let auth = format!("Bearer {token}");
+    let created = app
+        .post("/api/v1/builds")
+        .header("authorization", &auth)
+        .json(json!({ "commit": "0123456789abcdef", "branch": "again", "parent_commits": [] }))
+        .await;
+    let id = created.json()["id"].as_str().unwrap().to_string();
+    let bytes = png([9, 9, 9]);
+    let registered = app
+        .post(format!("/api/v1/builds/{id}/snapshots"))
+        .header("authorization", &auth)
+        .json(json!({ "snapshots": [{
+            "name": "web/home", "kind": "image", "sha256": sha, "size": bytes.len(), "content_type": "image/png",
+            "fingerprint": visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap(),
+        }]}))
+        .await;
+    registered.assert_ok();
+    assert!(registered.json()["snapshots"][0]["upload_url"].is_string(), "uploaded again: {}", registered.text());
+    let blob = Blob::query().filter(Blob::sha256.eq(sha.clone())).first().await?.unwrap();
+    assert!(!blob.deleting && blob.uploaded_at.is_none(), "the mark is gone, and the file is awaited");
+
+    // The prune leaves it: a new snapshot names it, and it's no longer marked.
+    retention::prune(Some(&store), retention::RETENTION_DAYS, false).await?;
+    assert!(Blob::query().filter(Blob::sha256.eq(sha.clone())).first().await?.is_some(), "the row stays");
+    assert!(store.exists(&sha).await?, "and the object");
+    Ok(())
+}
+
+/// A prune works through more than one batch, each in its own transaction.
+#[laravel::test]
+async fn a_prune_deletes_in_batches(_app: Application) -> laravel::Result<()> {
+    let n = i64::try_from(retention::BATCH).unwrap() + 5;
+    db::query!(
+        "INSERT INTO blobs (sha256, size, content_type, created_at) \
+         SELECT encode(sha256(i::text::bytea), 'hex'), 1, 'image/png', now() - interval '200 days' \
+         FROM generate_series(1, {n}) i"
+    )
+    .insert()
+    .await?;
+    let counted = retention::prune(None, retention::RETENTION_DAYS, true).await?;
+    assert_eq!(counted.blobs, u64::try_from(n).unwrap(), "{counted}");
+    let report = retention::prune(None, retention::RETENTION_DAYS, false).await?;
+    assert_eq!(report.blobs, u64::try_from(n).unwrap(), "{report}");
+    let left: Option<i64> = db::query!("SELECT COUNT(*) FROM blobs").scalar().await?;
+    assert_eq!(left, Some(0));
+    Ok(())
+}

@@ -16,8 +16,8 @@
 //! - page texts any page row or remaining render names, and any text from the last 24 hours (a comparison in flight).
 //!
 //! A build that registers snapshots while a prune runs isn't in its keep sets, so the prune leaves alone what any
-//! snapshot touched in the last day names, and an object whose blob row came back after the delete (a build uploading
-//! it again).
+//! snapshot touched in the last day names, and the images and texts of a render reused in the last day. A blob is
+//! marked before its object goes, and registering it again clears the mark ([`prune`] has the steps).
 //!
 //! Ignored-change fingerprints are rows, not blobs, and are never deleted. Neither are build, snapshot or page rows: a
 //! build other builds read groups from keeps its rows (deleting them would cascade, drop baselines and leave every
@@ -176,108 +176,188 @@ async fn keep_texts() -> laravel::Result<()> {
     Ok(())
 }
 
-/// Delete what nothing needs: rows in one transaction, then the objects in the store. With `dry_run`, only count.
-///
-/// # Errors
-/// On a database error. A failed store delete is counted in the report, not returned: the object is an orphan the
-/// next run can't see, which costs storage but breaks nothing.
-pub async fn prune(store: Option<&BlobStore>, days: i32, dry_run: bool) -> laravel::Result<Report> {
+/// How many renders, texts or blobs one transaction deletes.
+pub const BATCH: usize = 1000;
+
+/// What a prune may delete, found in one pass over the keep sets.
+struct Candidates {
+    renders: Vec<i64>,
+    texts: Vec<String>,
+    blobs: Vec<(String, i64)>,
+}
+
+/// Find what nothing keeps, in one read-only transaction (the keep sets are its temporary tables).
+async fn candidates(days: i32) -> laravel::Result<Candidates> {
     let grace = TEXT_GRACE_HOURS;
-    let (report, deleted) = db::transaction(async |_| {
+    db::transaction(async |_| {
         keep_sets(days).await?;
         keep_texts().await?;
-        let mut report = Report::default();
-        if dry_run {
-            let row = db::query!(
-                "SELECT \
-                   (SELECT count(*) FROM renders WHERE NOT EXISTS \
-                     (SELECT 1 FROM keep_renders k WHERE k.id = renders.id))::BIGINT AS renders, \
-                   (SELECT count(*) FROM blobs WHERE NOT EXISTS \
-                     (SELECT 1 FROM keep_blobs k WHERE k.sha256 = blobs.sha256))::BIGINT AS blobs, \
-                   (SELECT COALESCE(sum(size), 0) FROM blobs WHERE NOT EXISTS \
-                     (SELECT 1 FROM keep_blobs k WHERE k.sha256 = blobs.sha256))::BIGINT AS bytes, \
-                   (SELECT count(*) FROM texts WHERE created_at < now() - make_interval(hours => {grace}) \
-                     AND NOT EXISTS (SELECT 1 FROM keep_texts k WHERE k.sha256 = texts.sha256))::BIGINT AS texts"
+        let renders = db::query!(
+            "SELECT id FROM renders WHERE NOT EXISTS (SELECT 1 FROM keep_renders k WHERE k.id = renders.id) ORDER BY id"
+        )
+        .select()
+        .await?
+        .iter()
+        .filter_map(|r| r.try_get::<i64>("id").ok())
+        .collect();
+        let texts = db::query!(
+            "SELECT sha256 FROM texts WHERE created_at < now() - make_interval(hours => {grace}) \
+               AND NOT EXISTS (SELECT 1 FROM keep_texts k WHERE k.sha256 = texts.sha256) ORDER BY sha256"
+        )
+        .select()
+        .await?
+        .iter()
+        .filter_map(|r| r.try_get::<String>("sha256").ok())
+        .collect();
+        let blobs = db::query!(
+            "SELECT sha256, size FROM blobs WHERE NOT EXISTS (SELECT 1 FROM keep_blobs k WHERE k.sha256 = blobs.sha256) \
+             ORDER BY sha256"
+        )
+        .select()
+        .await?
+        .iter()
+        .filter_map(|r| Some((r.try_get::<String>("sha256").ok()?, r.try_get::<i64>("size").ok()?)))
+        .collect();
+        // Gone with the transaction anyway, unless the caller's is still open (a test's).
+        db::query!("DROP TABLE IF EXISTS keep_builds, keep_snapshots, keep_renders, keep_blobs, keep_texts")
+            .statement()
+            .await?;
+        Ok(Candidates { renders, texts, blobs })
+    })
+    .await
+}
+
+/// Delete what nothing needs, a batch of [`BATCH`] at a time, each batch in its own transaction, so a large prune never
+/// holds locks across the whole database. The candidates come from one pass over the keep sets; each batch checks
+/// again what may have changed since (a build registering now isn't in the keep sets):
+///
+/// - a render goes only once no snapshot names it, and its snapshots' links go only when they're over a day old;
+/// - a text goes only while it's over a day old (storing it again renews that) and no render reused in the last day
+///   names it;
+/// - a blob is marked `deleting` (rows locked, skipping any a registration holds), then its object is deleted and the
+///   row with it, each under the row's lock and only while it's still marked. Registering the hash again clears the
+///   mark and has the file uploaded again ([`super::blobs::register`]), so a build reusing the file keeps it.
+///
+/// With `dry_run`, only count.
+///
+/// # Errors
+/// On a database error. A failed store delete is counted in the report, not returned: the blob stays marked, so it
+/// counts as not uploaded until it's registered again or the next prune deletes it.
+pub async fn prune(store: Option<&BlobStore>, days: i32, dry_run: bool) -> laravel::Result<Report> {
+    let grace = TEXT_GRACE_HOURS;
+    let found = candidates(days).await?;
+    let mut report = Report::default();
+    if dry_run {
+        report.renders = found.renders.len() as u64;
+        report.texts = found.texts.len() as u64;
+        report.blobs = found.blobs.len() as u64;
+        report.bytes = found.blobs.iter().map(|(_, size)| size).sum();
+        return Ok(report);
+    }
+
+    for chunk in found.renders.chunks(BATCH) {
+        let ids = chunk.to_vec();
+        report.renders += db::transaction(async |_| {
+            db::query!(
+                "UPDATE snapshots SET render_id = NULL \
+                 WHERE render_id IN ({...ids}) AND updated_at < now() - make_interval(hours => {grace})"
+            )
+            .update()
+            .await?;
+            db::query!(
+                "DELETE FROM renders WHERE id IN ({...ids}) \
+                   AND (used_at IS NULL OR used_at < now() - make_interval(hours => {grace})) \
+                   AND NOT EXISTS (SELECT 1 FROM snapshots s WHERE s.render_id = renders.id)"
+            )
+            .delete()
+            .await
+        })
+        .await?;
+    }
+
+    for chunk in found.texts.chunks(BATCH) {
+        let shas = chunk.to_vec();
+        report.texts += db::query!(
+            "DELETE FROM texts WHERE sha256 IN ({...shas}) AND created_at < now() - make_interval(hours => {grace}) \
+               AND NOT EXISTS (SELECT 1 FROM renders r, jsonb_array_elements(r.pages) pg \
+                 WHERE r.used_at >= now() - make_interval(hours => {grace}) AND pg->>'text_sha' = texts.sha256)"
+        )
+        .delete()
+        .await?;
+    }
+
+    for chunk in found.blobs.chunks(BATCH) {
+        let shas: Vec<String> = chunk.iter().map(|(s, _)| s.clone()).collect();
+        let marked: Vec<(String, i64)> = db::transaction(async |_| {
+            db::query!(
+                "UPDATE snapshots SET source_blob = NULL \
+                 WHERE source_blob IN ({...shas}) AND updated_at < now() - make_interval(hours => {grace})"
+            )
+            .update()
+            .await?;
+            db::query!("UPDATE diffs SET overlay_blob = NULL WHERE overlay_blob IN ({...shas})").update().await?;
+            let rows = db::query!(
+                "UPDATE blobs SET deleting = true, updated_at = now() WHERE sha256 IN ( \
+                   SELECT b.sha256 FROM blobs b WHERE b.sha256 IN ({...shas}) \
+                     AND NOT EXISTS (SELECT 1 FROM snapshots s WHERE s.source_blob = b.sha256) \
+                     AND NOT EXISTS (SELECT 1 FROM renders r WHERE r.source_blob = b.sha256) \
+                     AND NOT EXISTS (SELECT 1 FROM renders r, jsonb_array_elements(r.pages) pg \
+                       WHERE r.used_at >= now() - make_interval(hours => {grace}) AND pg->>'image' = b.sha256) \
+                   FOR UPDATE SKIP LOCKED) \
+                 RETURNING sha256, size"
             )
             .select()
             .await?;
-            let row = row.first().ok_or_else(|| laravel::Error::msg("no counts"))?;
-            let count =
-                |c: &str| -> laravel::Result<i64> { row.try_get(c).map_err(|e| laravel::Error::msg(e.to_string())) };
-            report.renders = u64::try_from(count("renders")?).unwrap_or_default();
-            report.blobs = u64::try_from(count("blobs")?).unwrap_or_default();
-            report.bytes = count("bytes")?;
-            report.texts = u64::try_from(count("texts")?).unwrap_or_default();
-            // Nothing written: the temporary tables go with the transaction.
-            return Ok((report, Vec::new()));
-        }
-        db::query!(
-            "UPDATE snapshots SET render_id = NULL \
-             WHERE render_id IS NOT NULL AND updated_at < now() - make_interval(hours => {grace}) \
-               AND NOT EXISTS (SELECT 1 FROM keep_renders k WHERE k.id = snapshots.render_id)"
-        )
-        .update()
+            Ok(rows
+                .iter()
+                .filter_map(|r| Some((r.try_get::<String>("sha256").ok()?, r.try_get::<i64>("size").ok()?)))
+                .collect())
+        })
         .await?;
-        db::query!(
-            "UPDATE snapshots SET source_blob = NULL \
-             WHERE source_blob IS NOT NULL AND updated_at < now() - make_interval(hours => {grace}) \
-               AND NOT EXISTS (SELECT 1 FROM keep_blobs k WHERE k.sha256 = snapshots.source_blob)"
-        )
-        .update()
-        .await?;
-        db::query!(
-            "UPDATE diffs SET overlay_blob = NULL \
-             WHERE overlay_blob IS NOT NULL \
-               AND NOT EXISTS (SELECT 1 FROM keep_blobs k WHERE k.sha256 = diffs.overlay_blob)"
-        )
-        .update()
-        .await?;
-        report.renders = db::query!(
-            "DELETE FROM renders WHERE NOT EXISTS (SELECT 1 FROM keep_renders k WHERE k.id = renders.id) \
-                 AND NOT EXISTS (SELECT 1 FROM snapshots s WHERE s.render_id = renders.id \
-                   AND s.updated_at >= now() - make_interval(hours => {grace}))"
-        )
-        .delete()
-        .await?;
-        report.texts = db::query!(
-            "DELETE FROM texts WHERE created_at < now() - make_interval(hours => {grace}) \
-               AND NOT EXISTS (SELECT 1 FROM keep_texts k WHERE k.sha256 = texts.sha256)"
-        )
-        .delete()
-        .await?;
-        let deleted = db::query!(
-            "DELETE FROM blobs WHERE NOT EXISTS (SELECT 1 FROM keep_blobs k WHERE k.sha256 = blobs.sha256) \
-               AND NOT EXISTS (SELECT 1 FROM snapshots s WHERE s.source_blob = blobs.sha256 \
-                 AND s.updated_at >= now() - make_interval(hours => {grace})) \
-             RETURNING sha256, size"
-        )
-        .select()
-        .await?;
-        let deleted: Vec<(String, i64)> = deleted
-            .iter()
-            .filter_map(|r| Some((r.try_get::<String>("sha256").ok()?, r.try_get::<i64>("size").ok()?)))
-            .collect();
-        Ok((report, deleted))
-    })
-    .await?;
-    let mut report = report;
-    for (sha256, size) in deleted {
-        report.blobs += 1;
-        report.bytes += size;
-        // Registered again since the rows went (a build reusing the file, which uploads it anew): the object stays.
-        let sha = sha256.as_str();
-        let again: Option<String> = db::query!("SELECT sha256 FROM blobs WHERE sha256 = {sha}").scalar().await?;
-        if again.is_some() {
-            continue;
-        }
-        if let Some(store) = store
-            && let Err(e) = store.delete(&sha256).await
-        {
-            tracing::warn!(sha256, error = %e, "retention: store delete failed");
-            report.store_errors += 1;
+        for (sha256, size) in marked {
+            match delete_marked(store, &sha256).await? {
+                Deleted::Yes => {
+                    report.blobs += 1;
+                    report.bytes += size;
+                }
+                Deleted::KeptForNow => {}
+                Deleted::StoreFailed => report.store_errors += 1,
+            }
         }
     }
     Ok(report)
+}
+
+enum Deleted {
+    Yes,
+    /// Registered again since it was marked, or a registration holds its row: it stays.
+    KeptForNow,
+    /// The store refused: it stays marked.
+    StoreFailed,
+}
+
+/// Delete a marked blob's object and then its row, holding the row's lock throughout, and only while it's still
+/// marked. A registration of the same hash waits for the lock and then inserts a fresh row (to be uploaded again), or,
+/// when it came first, has cleared the mark and this leaves it alone.
+async fn delete_marked(store: Option<&BlobStore>, sha256: &str) -> laravel::Result<Deleted> {
+    db::transaction(async |_| {
+        let locked: Option<String> =
+            db::query!("SELECT sha256 FROM blobs WHERE sha256 = {sha256} AND deleting FOR UPDATE SKIP LOCKED")
+                .scalar()
+                .await?;
+        if locked.is_none() {
+            return Ok(Deleted::KeptForNow);
+        }
+        if let Some(store) = store
+            && let Err(e) = store.delete(sha256).await
+        {
+            tracing::warn!(sha256, error = %e, "retention: store delete failed");
+            return Ok(Deleted::StoreFailed);
+        }
+        db::query!("DELETE FROM blobs WHERE sha256 = {sha256} AND deleting").delete().await?;
+        Ok(Deleted::Yes)
+    })
+    .await
 }
 
 /// Every group a build reads from another build that has no rows there: `(build id, group key)`. Each should be none;
