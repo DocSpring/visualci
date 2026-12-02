@@ -205,16 +205,18 @@ impl BlobStore {
         }
     }
 
-    /// The store the configuration names (`S3_*`), built once per process.
+    /// The application's store (`S3_*`): one per application, from the container, so its HTTP connections belong to
+    /// the application's runtime (each test has its own).
     ///
     /// # Errors
     /// When the endpoint or bucket can't be read.
-    pub fn current() -> Result<Self> {
-        static STORE: std::sync::OnceLock<BlobStore> = std::sync::OnceLock::new();
-        if let Some(store) = STORE.get() {
-            return Ok(store.clone());
-        }
-        let store = Self::new(laravel::config().section::<Storage>())?;
-        Ok(STORE.get_or_init(|| store).clone())
+    pub async fn current() -> Result<Self> {
+        Ok(BlobStore::clone(&*laravel::resolve::<BlobStore>().await?))
     }
+}
+
+/// The store's factory: the container builds it once per application.
+#[laravel::container::singleton]
+async fn blob_store(config: laravel::config::Section<Storage>) -> laravel::Result<BlobStore> {
+    BlobStore::new(&config)
 }

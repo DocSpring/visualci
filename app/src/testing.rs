@@ -63,7 +63,7 @@ pub mod fixtures {
     /// # Errors
     /// When the store (`S3_ENDPOINT`, RustFS or MinIO on port 59000 in development and CI) isn't reachable.
     pub async fn blob_store() -> laravel::Result<crate::storage::BlobStore> {
-        let store = crate::storage::BlobStore::current()?;
+        let store = crate::storage::BlobStore::current().await?;
         store.ensure_bucket().await.map_err(|e| {
             laravel::Error::msg(format!(
                 "the blob store isn't reachable (S3_ENDPOINT, RustFS or MinIO on 127.0.0.1:59000 in CI): {e}"
