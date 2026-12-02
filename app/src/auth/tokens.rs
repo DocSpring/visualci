@@ -133,8 +133,23 @@ pub async fn create_project_token(
     Params((org, project)): Params<(String, String)>,
     Valid(p): Valid<CreateToken>,
 ) -> laravel::Result<Json<Value>> {
-    let (project_id, org_id, project_slug) = admin_project(&user, &org, &project, "create project tokens").await?;
-    let name = p.name.trim().to_string();
+    let (project_id, _, _) = admin_project(&user, &org, &project, "create project tokens").await?;
+    let (token, _) = make_project_token(&user, project_id, p.name.trim()).await?;
+    Ok(Json(json!({ "token": token })))
+}
+
+/// A new token for project `project_id`, made by `by`, and its id. It's shown once: only its hash is stored. `by` gets
+/// a security notice. The caller checks that `by` is an admin of the project's organization.
+///
+/// # Errors
+/// On a database error, or when there's no such project.
+pub async fn make_project_token(by: &User, project_id: i64, name: &str) -> laravel::Result<(String, i64)> {
+    let row = db::query!("SELECT organization_id, slug FROM projects WHERE id = {project_id}")
+        .select_one()
+        .await?
+        .ok_or_else(|| laravel::abort(404))?;
+    let (org_id, project_slug): (i64, String) = (row.try_get("organization_id")?, row.try_get("slug")?);
+    let name = name.trim().to_string();
     let (token, hash, shown) = generate("vci_");
     let id: i64 = db::query!(
         "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
@@ -144,8 +159,8 @@ pub async fn create_project_token(
     .await?
     .ok_or_else(|| laravel::Error::msg("no token id"))?;
     let kind = Kind::TokenCreated { name, project: Some(project_slug) };
-    notice(&kind, user.id, Some(org_id), &format!("token_created:project:{id}")).await;
-    Ok(Json(json!({ "token": token })))
+    notice(&kind, by.id, Some(org_id), &format!("token_created:project:{id}")).await;
+    Ok((token, id))
 }
 
 /// Delete a project token (admins).
@@ -154,6 +169,18 @@ pub async fn delete_project_token(
     Params((org, project, id)): Params<(String, String, i64)>,
 ) -> laravel::Result<Json<Value>> {
     let (project_id, _, _) = admin_project(&user, &org, &project, "delete project tokens").await?;
-    db::query!("DELETE FROM project_tokens WHERE id = {id} AND project_id = {project_id}").delete().await?;
+    remove_project_token(project_id, id).await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Delete project `project_id`'s token `id`; `false` when it has no such token. The caller checks the person may.
+///
+/// # Errors
+/// On a database error.
+pub async fn remove_project_token(project_id: i64, id: i64) -> laravel::Result<bool> {
+    let deleted: Option<i64> =
+        db::query!("DELETE FROM project_tokens WHERE id = {id} AND project_id = {project_id} RETURNING id")
+            .scalar()
+            .await?;
+    Ok(deleted.is_some())
 }

@@ -11,9 +11,9 @@
 pub mod device;
 pub mod invitations;
 pub mod me;
-pub mod orgs;
 pub mod memberships;
 pub mod oauth;
+pub mod orgs;
 pub mod sign_in;
 pub mod staff;
 pub mod tokens;
