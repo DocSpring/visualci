@@ -38,7 +38,7 @@ pub use diffs::Diff;
 pub use feedback::Feedback;
 pub use ignored_changes::IgnoredChange;
 pub use memberships::Membership;
-pub use organizations::Organization;
+pub use organizations::{Organization, slug_from, valid_slug};
 pub use pr_comments::PrComment;
 pub use projects::Project;
 pub use renders::Render;
