@@ -120,6 +120,48 @@ async fn shards_with_the_same_nonce_share_a_build() {
     .await;
 }
 
+/// The same snapshot name twice in one build: the same file again is a retry and fine; other content is a naming bug
+/// in the suite (two jobs or shards sending one name), so it's a 409 naming the snapshot, never a silent overwrite
+/// (docspring/docspring's pdf build #6 ended in a database error instead, 1 Dec 2026).
+#[tokio::test]
+#[serial]
+async fn a_snapshot_sent_twice_with_other_content_is_a_conflict() {
+    request::<App, _, _>(|request, ctx| async move {
+        let auth = format!("Bearer {}", project_token(&ctx).await);
+        let build: serde_json::Value = request
+            .post("/api/v1/builds")
+            .add_header("authorization", auth.clone())
+            .json(&build_params(None))
+            .await
+            .json();
+        let id = build["id"].as_str().unwrap().to_string();
+        let send = |sha: char| {
+            let body = serde_json::json!({ "snapshots": [{
+                "name": "invoice", "platform": "chrome", "kind": "image", "fingerprint": "b".repeat(64),
+                "sha256": sha.to_string().repeat(64), "size": 10, "content_type": "image/png"
+            }]});
+            let (request, auth, id) = (&request, auth.clone(), id.clone());
+            async move {
+                request
+                    .post(&format!("/api/v1/builds/{id}/snapshots"))
+                    .add_header("authorization", auth)
+                    .json(&body)
+                    .await
+            }
+        };
+        assert_eq!(send('a').await.status_code(), 200);
+        assert_eq!(send('a').await.status_code(), 200, "the same file again (a retried job) is fine");
+        let other = send('c').await;
+        assert_eq!(other.status_code(), 409, "{}", other.text());
+        assert!(
+            other.text().contains("invoice (chrome) was already uploaded to this build with other content"),
+            "{}",
+            other.text()
+        );
+    })
+    .await;
+}
+
 #[tokio::test]
 #[serial]
 async fn registers_snapshots_and_asks_for_new_files() {

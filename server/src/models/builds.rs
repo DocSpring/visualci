@@ -618,15 +618,36 @@ impl Model {
                     state: Set("pending".to_string()),
                     carried_forward: Set(true),
                     ..Default::default()
+                };
+                // A second run of this processing (the job retried, or run twice at once) finds the row there already.
+                let inserted = snapshots::Entity::insert(carried)
+                    .on_conflict(
+                        sea_orm::sea_query::OnConflict::columns([
+                            snapshots::snapshots::Column::BuildId,
+                            snapshots::snapshots::Column::Name,
+                            snapshots::snapshots::Column::Platform,
+                        ])
+                        .do_nothing()
+                        .to_owned(),
+                    )
+                    .exec_without_returning(db)
+                    .await?;
+                if inserted == 0 {
+                    continue;
                 }
-                .insert(db)
-                .await?;
+                let carried = snapshots::Entity::find()
+                    .filter(snapshots::snapshots::Column::BuildId.eq(self.id))
+                    .filter(snapshots::snapshots::Column::Name.eq(name.clone()))
+                    .filter(snapshots::snapshots::Column::Platform.eq(platform.clone()))
+                    .one(db)
+                    .await?
+                    .ok_or_else(|| Error::string("the carried snapshot wasn't saved"))?;
                 if let Err(e) = carried.clone().compare(db, store, &settings, Some(base_snapshot)).await {
                     tracing::warn!(build = self.id, snapshot = carried.id, error = %e, "carrying a snapshot forward failed");
                     carried.into_active_model().mark_failed(db, &format!("comparison failed: {e}")).await?;
                 }
             } else {
-                snapshots::ActiveModel {
+                let removed = snapshots::ActiveModel {
                     pid: Set(Uuid::new_v4()),
                     build_id: Set(self.id),
                     name: Set(name.clone()),
@@ -640,9 +661,19 @@ impl Model {
                     base_snapshot_id: Set(Some(base_snapshot.id)),
                     baseline_id: Set(baseline_rows.get(&(name.clone(), platform.clone())).copied()),
                     ..Default::default()
-                }
-                .insert(db)
-                .await?;
+                };
+                snapshots::Entity::insert(removed)
+                    .on_conflict(
+                        sea_orm::sea_query::OnConflict::columns([
+                            snapshots::snapshots::Column::BuildId,
+                            snapshots::snapshots::Column::Name,
+                            snapshots::snapshots::Column::Platform,
+                        ])
+                        .do_nothing()
+                        .to_owned(),
+                    )
+                    .exec_without_returning(db)
+                    .await?;
             }
         }
 

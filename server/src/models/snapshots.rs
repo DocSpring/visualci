@@ -58,6 +58,9 @@ pub struct SnapshotParams {
     pub ignore: Option<IgnoreRules>,
 }
 
+/// Part of the error for a snapshot name sent twice to one build with different content (the API answers 409).
+pub const ALREADY_UPLOADED: &str = "already uploaded to this build";
+
 impl SnapshotParams {
     /// # Errors
     /// A message for the client when a field is invalid.
@@ -155,6 +158,25 @@ impl Model {
         renderer_version: &str,
         params: &SnapshotParams,
     ) -> ModelResult<Registration> {
+        // The same name twice in one build: the same file again is a retry (a CI job run again) and fine; other
+        // content is a naming bug in the suite (two jobs or shards sending one name), so it's refused, not overwritten.
+        let earlier = Entity::find()
+            .filter(snapshots::Column::BuildId.eq(build.id))
+            .filter(snapshots::Column::Name.eq(params.name.clone()))
+            .filter(snapshots::Column::Platform.eq(params.platform.clone()))
+            .one(db)
+            .await?;
+        if let Some(e) = earlier
+            && !e.carried_forward
+            && e.source_blob.as_deref() != Some(params.sha256.as_str())
+        {
+            let platform = if params.platform.is_empty() { String::new() } else { format!(" ({})", params.platform) };
+            return Err(ModelError::Message(format!(
+                "{}{platform} was {ALREADY_UPLOADED} with other content: snapshot names must be unique across a \
+                 build's jobs and shards",
+                params.name
+            )));
+        }
         let renderer_key = settings.renderer_key(params.engine.as_deref(), renderer_version);
         let render = if params.kind == "document" {
             renders::Model::find_usable(db, build.project_id, &params.fingerprint, &renderer_key).await?
