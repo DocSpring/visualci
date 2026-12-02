@@ -195,6 +195,10 @@ async fn own_build(ctx: &AppContext, project: &projects::Model, pid: Uuid) -> Re
 
 fn model_error(e: ModelError) -> Error {
     match e {
+        // A snapshot name sent twice to one build with different content: a conflict, not a bad request.
+        ModelError::Message(m) if m.contains(snapshots::ALREADY_UPLOADED) => {
+            Error::CustomError(axum::http::StatusCode::CONFLICT, loco_rs::controller::ErrorDetail::new("conflict", m))
+        }
         ModelError::Message(m) => Error::BadRequest(m),
         ModelError::EntityNotFound => Error::NotFound,
         other => Error::Model(other),

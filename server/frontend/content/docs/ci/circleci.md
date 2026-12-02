@@ -45,6 +45,8 @@ The build is compared once every shard has finalized. The [Ruby helpers](/docs/s
 
 If some containers can be skipped (for example, tests split by changed files), add `--subset` when creating the build, so snapshots that weren't sent aren't counted as removed.
 
+Snapshot names must be unique across the build's jobs and containers. Sending the same file under a name again is fine (a job that's run again does it), but two containers sending different content under one name is refused with a 409 that names the snapshot: give each test's snapshot a name of its own.
+
 ## Orb
 
 A VisualCI orb (`visualci/visualci`) is coming. It will turn the steps above into `visualci/upload` and `visualci/finalize`. Until it's published, use the steps above.
