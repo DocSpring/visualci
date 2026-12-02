@@ -48,6 +48,8 @@ pub fn configure() -> ApplicationBuilder {
             )?;
             http::hosts::check(config.section::<http::hosts::HostUrls>(), config.app.env.is_production())?;
             billing::check(config.section::<billing::Stripe>(), config.app.env.is_production())?;
+            // Repository URLs on the configured GitLab (when it isn't gitlab.com) parse as GitLab projects
+            forge::register_gitlab_instance(&config.section::<forge::gitlab::GitlabConfig>().url);
             Ok(())
         })
         .with_middleware(|middleware, _| {

@@ -119,12 +119,12 @@ async fn all_pages(base: &str, token: &str, path: &str) -> laravel::Result<Vec<V
     let mut items = Vec::new();
     for page in 1..=50 {
         let sep = if path.contains('?') { '&' } else { '?' };
-        let response =
-            client::get(format!("{base}/api/v4{path}{sep}per_page=100&page={page}")).token(token).accept_json().await?;
-        if !response.successful() {
-            return Err(laravel::Error::msg(format!("GitLab {path}: HTTP {}", response.status())));
+        let (status, body) =
+            super::outbound::get_json(base, token, &format!("/api/v4{path}{sep}per_page=100&page={page}")).await?;
+        if !(200..300).contains(&status) {
+            return Err(laravel::Error::msg(format!("GitLab {path}: HTTP {status}")));
         }
-        let batch: Vec<Value> = response.json()?;
+        let batch: Vec<Value> = serde_json::from_value(body).map_err(|e| laravel::Error::msg(e.to_string()))?;
         let done = batch.len() < 100;
         items.extend(batch);
         if done {
@@ -179,15 +179,12 @@ fn project_id(path: &str) -> String {
 
 /// GET an API path (`/projects/...`) as JSON; `None` on 404.
 async fn get(base: &str, token: &str, path: &str) -> laravel::Result<Option<Value>> {
-    let base = base.trim_end_matches('/');
-    let response = client::get(format!("{base}/api/v4{path}")).token(token).accept_json().await?;
-    if response.status() == 404 {
-        return Ok(None);
+    let (status, body) = super::outbound::get_json(base, token, &format!("/api/v4{path}")).await?;
+    match status {
+        404 => Ok(None),
+        200..300 => Ok(Some(body)),
+        _ => Err(laravel::Error::msg(format!("GitLab GET {path}: HTTP {status}"))),
     }
-    if !response.successful() {
-        return Err(laravel::Error::msg(format!("GitLab GET {path}: HTTP {}", response.status())));
-    }
-    Ok(Some(response.json()?))
 }
 
 /// The bot's access level on a project (`group/sub/project`), when it's a member.

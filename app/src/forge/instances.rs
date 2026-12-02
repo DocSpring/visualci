@@ -11,6 +11,7 @@
 //! too).
 
 use laravel::auth::Authenticated;
+use laravel::auth::social;
 use laravel::db;
 use laravel::prelude::*;
 use serde_json::{Value, json};
@@ -53,9 +54,16 @@ pub fn normalise_base(input: &str, allow_http: bool) -> Option<String> {
 /// On a database error.
 pub async fn for_site(organization_id: i64, base_url: &str) -> laravel::Result<Option<GitlabInstance>> {
     let base = base_url.trim_end_matches('/').to_ascii_lowercase();
-    db::query!("SELECT * FROM gitlab_instances WHERE organization_id = {organization_id} AND base_url = {base}")
-        .select_one_as()
-        .await
+    let found: Option<GitlabInstance> =
+        db::query!("SELECT * FROM gitlab_instances WHERE organization_id = {organization_id} AND base_url = {base}")
+            .select_one_as()
+            .await?;
+    Ok(found.inspect(recognise))
+}
+
+/// An instance's project URLs parse as GitLab repositories from now on, in this process.
+fn recognise(instance: &GitlabInstance) {
+    super::register_gitlab_instance(&instance.base_url);
 }
 
 /// An organization's instances, oldest first.
@@ -63,7 +71,12 @@ pub async fn for_site(organization_id: i64, base_url: &str) -> laravel::Result<O
 /// # Errors
 /// On a database error.
 pub async fn for_organization(organization_id: i64) -> laravel::Result<Vec<GitlabInstance>> {
-    db::query!("SELECT * FROM gitlab_instances WHERE organization_id = {organization_id} ORDER BY id").select_as().await
+    let all: Vec<GitlabInstance> =
+        db::query!("SELECT * FROM gitlab_instances WHERE organization_id = {organization_id} ORDER BY id")
+            .select_as()
+            .await?;
+    all.iter().for_each(recognise);
+    Ok(all)
 }
 
 /// An instance by its pid, for sign-in.
@@ -72,7 +85,9 @@ pub async fn for_organization(organization_id: i64) -> laravel::Result<Vec<Gitla
 /// On a database error.
 pub async fn by_pid(pid: &laravel::str::Uuid) -> laravel::Result<Option<GitlabInstance>> {
     let pid = pid.to_string();
-    db::query!("SELECT * FROM gitlab_instances WHERE pid = {pid}::uuid").select_one_as().await
+    let found: Option<GitlabInstance> =
+        db::query!("SELECT * FROM gitlab_instances WHERE pid = {pid}::uuid").select_one_as().await?;
+    Ok(found.inspect(recognise))
 }
 
 /// The organization's instances as its page shows them: where people sign in, and the callback URL its OAuth
@@ -149,6 +164,7 @@ pub async fn upsert(
     )
     .select_one_as()
     .await?
+    .inspect(recognise)
     .ok_or_else(|| laravel::Error::msg("no instance row"))
 }
 
@@ -174,6 +190,82 @@ pub async fn remove(
     let pid = laravel::str::Uuid::parse_str(&id).map_err(|_| laravel::abort(404))?.to_string();
     db::query!("DELETE FROM gitlab_instances WHERE organization_id = {org_id} AND pid = {pid}::uuid").delete().await?;
     Ok(Json(json!({ "gitlab_instances": json_for(org_id).await? })))
+}
+
+/// The instance a sign-in path names (`/auth/gitlab-<instance id>`): `None` for any other forge name, a 404 when no
+/// instance has that ID.
+///
+/// # Errors
+/// That, and database errors.
+pub async fn named(forge: &str) -> laravel::Result<Option<GitlabInstance>> {
+    let Some(pid) = forge.strip_prefix("gitlab-") else { return Ok(None) };
+    let pid = laravel::str::Uuid::parse_str(pid).map_err(|_| laravel::abort(404))?;
+    Ok(Some(by_pid(&pid).await?.ok_or_else(|| laravel::abort_with(404, "that GitLab sign-in isn't set up"))?))
+}
+
+/// Where the instance sends someone back after they authorise VisualCI's OAuth application there.
+#[must_use]
+pub fn callback_url(instance: &GitlabInstance) -> String {
+    format!("{}/auth/gitlab-{}/callback", laravel::config().app.url.trim_end_matches('/'), instance.pid)
+}
+
+/// The instance's authorization URL for a sign-in, with its state and PKCE challenge (S256 of `verifier`).
+#[must_use]
+pub fn authorize_url(instance: &GitlabInstance, state: &str, verifier: &str) -> String {
+    use base64::Engine;
+    use sha2::Digest;
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
+    let mut url = url::Url::parse(&format!("{}/oauth/authorize", instance.base_url)).expect("a normalised base URL");
+    url.query_pairs_mut()
+        .append_pair("client_id", &instance.client_id)
+        .append_pair("redirect_uri", &callback_url(instance))
+        .append_pair("response_type", "code")
+        .append_pair("scope", "read_user read_api")
+        .append_pair("state", state)
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256");
+    url.into()
+}
+
+/// Finish a sign-in at an instance: exchange the code for a token, and read the person's profile, as social login
+/// does for the configured forges. Requests go through [`super::outbound`].
+///
+/// # Errors
+/// 400s when the instance's secret can't be read here or the instance refuses the code; connection errors.
+pub async fn profile(instance: &GitlabInstance, code: &str, verifier: &str) -> laravel::Result<social::User> {
+    let base = instance.base_url.as_str();
+    let secret = crate::secrets::decrypt(&instance.client_secret_enc)
+        .ok_or_else(|| laravel::abort_with(400, format!("sign-in with {base} isn't configured on this server")))?;
+    let exchange = laravel::http::client::post(format!("{base}/oauth/token")).accept_json().form(json!({
+        "client_id": instance.client_id, "client_secret": secret, "code": code,
+        "grant_type": "authorization_code", "redirect_uri": callback_url(instance), "code_verifier": verifier,
+    }));
+    let (status, token) = super::outbound::send_json(exchange, base).await?;
+    let access = token["access_token"].as_str().filter(|_| (200..300).contains(&status)).ok_or_else(|| {
+        tracing::warn!(base, status, "a GitLab instance refused a sign-in's code");
+        laravel::abort_with(400, format!("{base} refused the sign-in; try again"))
+    })?;
+    let (status, user) = super::outbound::get_json(base, access, "/api/v4/user").await?;
+    if !(200..300).contains(&status) || user["id"].as_i64().is_none() {
+        return Err(laravel::abort_with(400, format!("{base} didn't say who signed in (HTTP {status})")));
+    }
+    // GitLab lists a person's addresses only once their account is confirmed, so the primary one counts then
+    let confirmed = !user["confirmed_at"].is_null();
+    Ok(social::User {
+        provider: social::Provider::from(format!("gitlab-{}", instance.pid)),
+        id: user["id"].as_i64().map(|i| i.to_string()).unwrap_or_default(),
+        name: user["name"].as_str().map(str::to_owned),
+        nickname: user["username"].as_str().map(str::to_owned),
+        email: user["email"].as_str().map(|address| social::Email { address: address.to_owned(), verified: confirmed }),
+        avatar: user["avatar_url"].as_str().map(str::to_owned),
+        token: social::Token {
+            access: access.to_string(),
+            refresh: token["refresh_token"].as_str().map(str::to_owned),
+            expires_at: None,
+            scopes: Vec::new(),
+        },
+        raw: user,
+    })
 }
 
 #[cfg(test)]

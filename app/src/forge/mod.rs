@@ -9,6 +9,7 @@ pub mod gitlab;
 pub mod instances;
 pub mod link;
 pub mod open_source;
+pub mod outbound;
 pub mod sync;
 pub mod webhooks;
 
