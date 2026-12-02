@@ -7,6 +7,7 @@ pub mod github;
 pub mod github_app;
 pub mod gitlab;
 pub mod gitlab_hooks;
+pub mod gitlab_sync;
 pub mod instances;
 pub mod link;
 pub mod open_source;

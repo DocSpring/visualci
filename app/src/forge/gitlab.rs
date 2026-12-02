@@ -187,6 +187,54 @@ async fn get(base: &str, token: &str, path: &str) -> laravel::Result<Option<Valu
     }
 }
 
+/// A project's members, inherited ones included (a group's), by its ID.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the token.
+pub async fn members(base: &str, token: &str, project_id: &str) -> laravel::Result<Vec<Value>> {
+    all_pages(base, token, &format!("/projects/{project_id}/members/all")).await
+}
+
+/// Days until a personal access token expires (`None`: it never does).
+///
+/// # Errors
+/// When the token is unknown to GitLab, revoked or already expired, or GitLab can't be reached.
+pub async fn token_days_left(base: &str, token: &str) -> laravel::Result<Option<i64>> {
+    let me = get(base, token, "/personal_access_tokens/self")
+        .await?
+        .ok_or_else(|| laravel::Error::msg("it isn't known to GitLab"))?;
+    if me["active"] == false || me["revoked"] == true {
+        return Err(laravel::Error::msg("it's revoked or expired"));
+    }
+    let Some(expires) = me["expires_at"].as_str() else { return Ok(None) };
+    let day = days_since_epoch(expires).ok_or_else(|| laravel::Error::msg(format!("an expiry date {expires:?}")))?;
+    let today = laravel::now().timestamp().as_second().div_euclid(86_400);
+    Ok(Some(day - today))
+}
+
+/// Days from 1970-01-01 to a `YYYY-MM-DD` date (the proleptic Gregorian calendar).
+fn days_since_epoch(date: &str) -> Option<i64> {
+    let mut parts = date.splitn(3, '-').map(str::parse::<i64>);
+    let (y, m, d) = (parts.next()?.ok()?, parts.next()?.ok()?, parts.next()?.ok()?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some(era * 146_097 + doe - 719_468)
+}
+
+/// A project (`group/sub/project`, or its ID) with the licence GitLab detected; `None` when the token can't see it.
+///
+/// # Errors
+/// When GitLab can't be reached or refuses the token.
+pub async fn project_with_licence(base: &str, token: &str, path: &str) -> laravel::Result<Option<Value>> {
+    get(base, token, &format!("/projects/{}?license=true", project_id(path))).await
+}
+
 /// The bot's access level on a project (`group/sub/project`), when it's a member.
 ///
 /// # Errors
@@ -229,4 +277,18 @@ pub async fn repository_id(base: &str, token: &str, path: &str) -> laravel::Resu
 pub fn install_hint(base: &str, bot: &str, path: &str) -> String {
     let base = base.trim_end_matches('/');
     format!("invite @{bot} to {path} as a Developer ({base}/{path}/-/project_members), then link it")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_days_to_a_date() {
+        assert_eq!(days_since_epoch("1970-01-01"), Some(0));
+        assert_eq!(days_since_epoch("2000-03-01"), Some(11_017));
+        assert_eq!(days_since_epoch("2026-12-03"), Some(20_790));
+        assert_eq!(days_since_epoch("2026-13-01"), None);
+        assert_eq!(days_since_epoch("soon"), None);
+    }
 }
