@@ -78,5 +78,6 @@ pub fn configure() -> ApplicationBuilder {
         .with_commands(|commands, _| {
             commands.add::<console::retention::RetentionPrune>();
             commands.add::<console::retention::GroupsCheck>();
+            commands.add::<console::demo::DemoReset>();
         })
 }
