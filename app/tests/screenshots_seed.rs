@@ -30,6 +30,7 @@ async fn seeded() -> laravel::Result<()> {
     let failed =
         Snapshot::query().filter(Snapshot::name.eq("invoice_long.pdf")).first().await?.expect("the missing pdf");
     assert_eq!(failed.state, "failed");
+    assert_eq!(failed.error.as_deref(), Some("the PDF was never uploaded"), "server/'s wording for a document");
     // Fixed ids and prefixes.
     // Ids don't restart in a reused test database (sequences survive the rollback), so each pid is checked against
     // its own row's id.

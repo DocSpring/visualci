@@ -1072,6 +1072,12 @@ async fn invite_member_checks(app: Application) -> laravel::Result<()> {
     let member =
         create!(User { pid: laravel::str::uuid7(), name: "member", email: "member@example.com", staff: false }).await?;
     app::testing::fixtures::member(&org, &member, "member").await?;
+    // Both memberships at one fixed time, so the golden never depends on a second ticking over between them and the
+    // invitation (`since` has seconds).
+    let org_id = org.id;
+    db::query!("UPDATE memberships SET created_at = '2026-11-20 15:00:00+00' WHERE organization_id = {org_id}")
+        .update()
+        .await?;
     let member_token = token("user_tokens", member.id, "member", "vcu").await?;
     let invite = json!({ "org": f.org, "invitee": "ada@example.com", "role": "member" });
 

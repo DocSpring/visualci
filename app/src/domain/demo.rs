@@ -284,7 +284,7 @@ enum Item {
         name: &'static str,
         pages: Vec<PdfPage>,
     },
-    /// A PDF registered but never uploaded: the build's snapshot fails with "the file was never uploaded".
+    /// A PDF registered but never uploaded: the build's snapshot fails with "the PDF was never uploaded".
     MissingPdf {
         name: &'static str,
     },
