@@ -148,6 +148,13 @@ pub async fn from_webhook(app: &GithubApp, kind: &str, event: &Value) -> laravel
             db::query!("UPDATE github_installations SET suspended_at = NULL WHERE installation_id = {id}")
                 .update()
                 .await?;
+            if action == "created"
+                && let Some(sender) = event["sender"]["id"].as_i64().map(|i| i.to_string())
+            {
+                db::query!("UPDATE github_installations SET installed_by = {sender} WHERE installation_id = {id}")
+                    .update()
+                    .await?;
+            }
             // Whoever installed it can reach it: the setup page and checklist offer it to them before they sign in
             // again
             if let Some(sender) = event["sender"]["id"].as_i64().map(|i| i.to_string())
@@ -286,7 +293,8 @@ pub async fn set_up(app: &GithubApp, user: &User, installation_id: &str) -> lara
     }
     let id = installation_id.to_string();
     let row = db::query!(
-        "SELECT account_id, account_login, account_type, organization_id, suspended_at IS NOT NULL AS suspended \
+        "SELECT account_id, account_login, account_type, organization_id, installed_by, \
+           suspended_at IS NOT NULL AS suspended \
          FROM github_installations WHERE installation_id = {id}"
     )
     .select_one()
@@ -294,6 +302,7 @@ pub async fn set_up(app: &GithubApp, user: &User, installation_id: &str) -> lara
     .ok_or_else(|| laravel::abort(404))?;
     let (account_id, login, account_type): (String, String, String) =
         (row.try_get("account_id")?, row.try_get("account_login")?, row.try_get("account_type")?);
+    let installed_by: Option<String> = row.try_get("installed_by")?;
     if row.try_get::<bool>("suspended")? {
         return Err(refused(
             409,
@@ -306,21 +315,29 @@ pub async fn set_up(app: &GithubApp, user: &User, installation_id: &str) -> lara
         None => {
             db::query!(
                 "SELECT organization_id FROM github_installations \
-             WHERE account_id = {account_id} AND organization_id IS NOT NULL ORDER BY updated_at DESC LIMIT 1"
+                 WHERE account_id = {account_id} AND organization_id IS NOT NULL ORDER BY updated_at DESC LIMIT 1"
             )
             .scalar()
             .await?
         }
     };
-    let own_account = account_type == "User" && github_id(user.id).await?.as_deref() == Some(account_id.as_str());
     let (organization, created, note) = match mapped {
+        // Already set up: only that organization's admins add to it
         Some(o) => (Organization::find(o).await?.ok_or_else(|| laravel::abort(404))?, false, None),
-        None if own_account => (personal(user, &account_id).await?, false, None),
         None => {
-            let token = github_app::installation_token(app, installation_id).await?;
-            let name = github_app::account_name(&token, &login, &account_type).await?;
-            let (org, note) = create_for_account(user, &login, &name).await?;
-            (org, true, note)
+            // A new claim: checked live on GitHub before anything is written, since reaching one repository through
+            // an installation says nothing about owning the account it's on
+            let own =
+                may_claim(app, user, installation_id, &account_id, &login, &account_type, installed_by.as_deref())
+                    .await?;
+            if own {
+                (personal(user).await?, false, None)
+            } else {
+                let token = github_app::installation_token(app, installation_id).await?;
+                let name = github_app::account_name(&token, &login, &account_type).await?;
+                let (org, note) = create_for_account(user, &login, &name).await?;
+                (org, true, note)
+            }
         }
     };
     if role_in(organization.id, user.id).await? != Some(Role::Admin) {
@@ -333,12 +350,21 @@ pub async fn set_up(app: &GithubApp, user: &User, installation_id: &str) -> lara
         ));
     }
     let (org_id, user_id) = (organization.id, user.id);
-    db::query!(
-        "UPDATE github_installations SET organization_id = {org_id}, set_up_by = {user_id}, updated_at = now() \
-         WHERE installation_id = {id}"
+    // Only if nobody mapped it elsewhere meanwhile (two people setting it up at once)
+    let mapped_now = db::query!(
+        "UPDATE github_installations SET organization_id = {org_id}, \
+           set_up_by = COALESCE(set_up_by, {user_id}), updated_at = now() \
+         WHERE installation_id = {id} AND (organization_id IS NULL OR organization_id = {org_id})"
     )
     .update()
     .await?;
+    if mapped_now == 0 {
+        if created {
+            db::query!("DELETE FROM memberships WHERE organization_id = {org_id}").delete().await?;
+            db::query!("DELETE FROM organizations WHERE id = {org_id}").delete().await?;
+        }
+        return Err(refused(409, format!("someone else has just set VisualCI up for {login}: reload the page")));
+    }
     let granted = {
         let token = github_app::installation_token(app, installation_id).await?;
         github_app::installation_repositories(&token, REPOSITORY_LIMIT + 1).await?
@@ -374,23 +400,56 @@ async fn github_id(user_id: i64) -> laravel::Result<Option<String>> {
     .await
 }
 
-/// The person's own organization: the first one they created that isn't set up for another GitHub account, else a
-/// new one.
-async fn personal(user: &User, account_id: &str) -> laravel::Result<Organization> {
+/// The person's own organization, the one signing up made (a new one if it's gone).
+async fn personal(user: &User) -> laravel::Result<Organization> {
     let user_id = user.id;
-    let found: Option<i64> = db::query!(
-        "SELECT o.id FROM organizations o JOIN memberships m ON m.organization_id = o.id \
-         WHERE m.user_id = {user_id} AND m.source = 'created' AND m.role = 'admin' \
-           AND NOT EXISTS (SELECT 1 FROM github_installations g \
-                           WHERE g.organization_id = o.id AND g.account_id <> {account_id}) \
-         ORDER BY o.id LIMIT 1"
-    )
-    .scalar()
-    .await?;
+    let found: Option<Option<i64>> =
+        db::query!("SELECT personal_organization_id FROM users WHERE id = {user_id}").scalar().await?;
+    let found = found.flatten();
     match found {
         Some(id) => Organization::find(id).await?.ok_or_else(|| laravel::abort(404)),
         None => Organization::create_personal(user).await,
     }
+}
+
+/// Whether `user` may set up an installation nobody has set up yet, checked live on GitHub: `Ok(true)` for their own
+/// account, `Ok(false)` for a GitHub organization they own or installed the App on. Anything else is a 403: another
+/// person's account, or an organization where they're only a member.
+async fn may_claim(
+    app: &GithubApp,
+    user: &User,
+    installation_id: &str,
+    account_id: &str,
+    login: &str,
+    account_type: &str,
+    installed_by: Option<&str>,
+) -> laravel::Result<bool> {
+    let Some(me) = github_id(user.id).await? else {
+        return Err(refused(403, "sign in with GitHub first"));
+    };
+    if account_type != "Organization" {
+        if me == account_id {
+            return Ok(true);
+        }
+        return Err(refused(
+            403,
+            format!("the VisualCI GitHub App is installed on {login}'s own GitHub account: only {login} can set it up"),
+        ));
+    }
+    if installed_by == Some(me.as_str()) {
+        return Ok(false);
+    }
+    let token = github_app::installation_token(app, installation_id).await?;
+    if github_app::organization_role(&token, login, &me).await?.as_deref() == Some("admin") {
+        return Ok(false);
+    }
+    Err(refused(
+        403,
+        format!(
+            "only an owner of {login} on GitHub, or whoever installed the VisualCI GitHub App there, can set it up: \
+             ask one of them"
+        ),
+    ))
 }
 
 /// A new organization for a GitHub account, with `user` as its admin: slug the lowercased login, else

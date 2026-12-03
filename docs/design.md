@@ -371,10 +371,16 @@ looked up by the person's permanent forge user ID, never a stored login, which c
 App makes the projects. `github_installations` records every installation VisualCI hears of (from a sign-in, which
 lists the ones the person can reach into `user_installations`, and from the `installation` webhook: created,
 suspended, removed, with removed rows kept so a reinstall finds its organization again). The App's Setup URL,
-`GET /github/setup?installation_id=…` on the app host, maps the installation to an organization: the person's own
-account to their personal organization; a GitHub organization to the one it was set up for before, else a new one
-whose slug is the lowercased login (`<login>-github` when taken), with the installer as admin and everyone else joining
-through the hourly sync. Each granted repository the installer can Maintain becomes a project linked through the usual
+`GET /github/setup?installation_id=…&state=…` on the app host, maps the installation to an organization: the person's
+own account to their personal organization (`users.personal_organization_id`); a GitHub organization to the one it was
+set up for before (only its admins add to it), else a new one whose slug is the lowercased login (`<login>-github` when
+taken), with the installer as admin and everyone else joining through the hourly sync. Reaching a repository through an
+installation proves nothing about its account, so a new claim is checked live before anything is written: the
+person's own account, or for a GitHub organization its owner (`GET /orgs/{org}/memberships/{user}`, which needs the
+App's Members: read permission) or whoever installed the App there (the `installation` webhook's sender,
+`installed_by`); another person's account is refused. The mapping is written only where none exists, so two people
+setting it up at once can't both win. The GET sets up only the install this browser started (`/github/install` puts a
+`state` in the session and sends it to GitHub); anything else lands on the checklist, where a click sets it up. Each granted repository the installer can Maintain becomes a project linked through the usual
 link checks; the rest are listed with the reason. Repositories added to a set-up installation later become projects
 in its organization. The checklist (`install_github_app`, `add_to_ci`, `connect_agent`, `review_changes`) offers
 installations the person can reach that aren't set up yet (`POST /api/ui/installations/{id}/setup`).

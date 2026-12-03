@@ -3,7 +3,8 @@
 //! `github_installations` is every installation of the VisualCI GitHub App VisualCI has heard of, from a person's
 //! sign-in (GitHub lists the installations they can reach) or from the `installation` webhook, and the organization
 //! it was set up for once someone has. `user_installations` is which installations each person can reach, as of their
-//! last sign-in: the setup page and the checklist's "already installed on X" offers read it.
+//! last sign-in: the setup page and the checklist's "already installed on X" offers read it. `users.personal_organization_id`
+//! is the organization signing up made.
 
 use laravel::db::AnyTransaction;
 
@@ -24,6 +25,9 @@ CREATE TABLE github_installations (
     -- The organization it was set up for: none until someone sets it up.
     organization_id BIGINT REFERENCES organizations(id) ON DELETE SET NULL,
     set_up_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    -- The GitHub user ID of whoever installed it (the `installation` webhook's sender): they may set it up for a
+    -- GitHub organization without being one of its owners.
+    installed_by TEXT,
     suspended_at TIMESTAMPTZ,
     -- Removed on GitHub. Kept so the account's organization is found again if the App is installed again.
     deleted_at TIMESTAMPTZ,
@@ -42,4 +46,7 @@ CREATE TABLE user_installations (
     PRIMARY KEY (user_id, installation_id)
 );
 CREATE INDEX user_installations_installation ON user_installations (installation_id);
+
+-- The organization signing up made: an installation on the person's own GitHub account is set up there.
+ALTER TABLE users ADD COLUMN personal_organization_id BIGINT REFERENCES organizations(id) ON DELETE SET NULL;
 "#;

@@ -187,6 +187,26 @@ pub async fn account_name(token: &str, login: &str, account_type: &str) -> larav
         .unwrap_or_else(|| login.to_string()))
 }
 
+/// A GitHub user's role in a GitHub organization (`admin` for an owner, `member`), read live with an installation's
+/// token: `None` when they aren't an active member, or the App can't read the organization's members (it needs the
+/// Members: read permission).
+///
+/// # Errors
+/// When GitHub can't be reached.
+pub async fn organization_role(token: &str, org: &str, user_id: &str) -> laravel::Result<Option<String>> {
+    let Ok(id) = user_id.parse::<u64>() else { return Ok(None) };
+    let Some(user) = get(token, &format!("/user/{id}")).await? else { return Ok(None) };
+    let Some(login) = user["login"].as_str() else { return Ok(None) };
+    match get(token, &format!("/orgs/{org}/memberships/{login}")).await {
+        Ok(Some(m)) if m["state"] == "active" => Ok(m["role"].as_str().map(str::to_string)),
+        Ok(_) => Ok(None),
+        Err(e) => {
+            tracing::warn!(org, error = %e, "reading an organization membership");
+            Ok(None)
+        }
+    }
+}
+
 /// Where people install the App on their repositories.
 #[must_use]
 pub fn install_url() -> String {

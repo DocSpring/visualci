@@ -93,6 +93,10 @@ impl Organization {
                     source: "created",
                 })
                 .await?;
+                let org_id = org.id;
+                laravel::db::query!("UPDATE users SET personal_organization_id = {org_id} WHERE id = {user_id}")
+                    .update()
+                    .await?;
                 Ok(org)
             })
             .await;

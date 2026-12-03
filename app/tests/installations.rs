@@ -94,6 +94,7 @@ fn granted(owner: &str) -> client::HttpFake {
             ] }),
         )
         .with(&format!("api.github.com/orgs/{owner}"), json!({ "login": owner, "name": "Acme Inc" }))
+        .with(&format!("api.github.com/orgs/{owner}/memberships/ada"), json!({ "state": "active", "role": "admin" }))
         .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
         .with(&format!("api.github.com/repos/{owner}/web/installation"), json!({ "id": 7 }))
         .with(&format!("api.github.com/repos/{owner}/docs/installation"), json!({ "id": 7 }))
@@ -189,6 +190,39 @@ async fn a_taken_slug_becomes_login_github_with_a_note(_app: Application) -> lar
 }
 
 #[laravel::test(app = github)]
+async fn a_member_who_is_not_an_owner_cannot_claim_a_github_organization(_app: Application) -> laravel::Result<()> {
+    let (ada, _) = ada().await?;
+    remember(ada.id, &[installation("7", "5005", "acme", "Organization")]).await?;
+    let _github = client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
+        .with("api.github.com/orgs/acme/memberships/ada", json!({ "state": "active", "role": "member" }));
+    let err = installations::set_up(&github_app(), &ada, "7").await.expect_err("only a member");
+    assert_eq!(err.status().as_u16(), 403);
+    assert!(err.to_string().contains("only an owner of acme"), "{err}");
+    assert!(Organization::query().filter(Organization::slug.eq("acme")).first().await?.is_none(), "nothing made");
+    let mapped: Option<Option<i64>> =
+        db::query!("SELECT organization_id FROM github_installations WHERE installation_id = '7'").scalar().await?;
+    assert_eq!(mapped, Some(None), "nothing mapped");
+
+    // Whoever installed it may, owner or not
+    db::query!("UPDATE github_installations SET installed_by = '1001' WHERE installation_id = '7'").update().await?;
+    let _github = granted("acme");
+    assert_eq!(installations::set_up(&github_app(), &ada, "7").await?.organization, "acme");
+    Ok(())
+}
+
+#[laravel::test(app = github)]
+async fn nobody_claims_another_persons_account(_app: Application) -> laravel::Result<()> {
+    let (ada, _) = ada().await?;
+    remember(ada.id, &[installation("7", "9009", "torvalds", "User")]).await?;
+    let err = installations::set_up(&github_app(), &ada, "7").await.expect_err("his account");
+    assert_eq!(err.status().as_u16(), 403);
+    assert!(Organization::query().filter(Organization::slug.eq("torvalds")).first().await?.is_none());
+    Ok(())
+}
+
+#[laravel::test(app = github)]
 async fn someone_else_cannot_set_up_an_installation_they_cannot_reach(_app: Application) -> laravel::Result<()> {
     let (ada, _) = ada().await?;
     remember(ada.id, &[installation("7", "5005", "acme", "Organization")]).await?;
@@ -200,10 +234,12 @@ async fn someone_else_cannot_set_up_an_installation_they_cannot_reach(_app: Appl
 
 #[laravel::test(app = github)]
 async fn the_setup_url_signs_in_refreshes_once_and_lands_on_the_organization(app: Application) -> laravel::Result<()> {
-    // Signed out: off to sign in, and back here after
-    let r = app.get("/github/setup?installation_id=7&setup_action=install").await;
-    r.assert_status(302)
-        .assert_header("location", "/auth/github?return_to=%2Fgithub%2Fsetup%3Finstallation_id%3D7%26refreshed%3D1");
+    // Signed out: off to sign in, and back here after, with GitHub's state
+    let r = app.get("/github/setup?installation_id=7&setup_action=install&state=abc123").await;
+    r.assert_status(302).assert_header(
+        "location",
+        "/auth/github?return_to=%2Fgithub%2Fsetup%3Finstallation_id%3D7%26state%3Dabc123%26refreshed%3D1",
+    );
     let (ada, org) = ada().await?;
     // Signed in, but her list doesn't have it: one more sign-in refreshes it
     let r = app.get("/github/setup?installation_id=7").acting_as(&ada).await;
@@ -213,7 +249,22 @@ async fn the_setup_url_signs_in_refreshes_once_and_lands_on_the_organization(app
 
     remember(ada.id, &[installation("7", "1001", "ada", "User")]).await?;
     let _github = granted("ada");
-    let r = app.get("/github/setup?installation_id=7").acting_as(&ada).await;
+    // Without the state this browser's install sent (a link from another site): nothing set up, the offer instead
+    let r = app.get("/github/setup?installation_id=7&state=forged").acting_as(&ada).await;
+    r.assert_status(302).assert_header("location", &format!("/{}?setup=install_github_app", org.slug));
+    assert!(projects(org.id).await?.is_empty());
+
+    // The install this browser started: set up, landing on the next step
+    let install = app.get("/github/install").acting_as(&ada).await;
+    install.assert_status(302);
+    let to = install.header("location").expect("to GitHub").to_string();
+    assert!(to.starts_with("https://github.com/apps/visualci-com/installations/new?state="), "{to}");
+    let state = to.rsplit('=').next().unwrap().to_string();
+    let r = app
+        .get(format!("/github/setup?installation_id=7&state={state}"))
+        .acting_as(&ada)
+        .with_cookies_from(&install)
+        .await;
     r.assert_status(302).assert_header("location", &format!("/{}?setup=add_to_ci&installation=7", org.slug));
     // No installation ID: an owner still has to approve it
     app.get("/github/setup?setup_action=request").acting_as(&ada).await.assert_ok().assert_see("Waiting for GitHub");

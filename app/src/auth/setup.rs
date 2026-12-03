@@ -83,7 +83,7 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
         "next": next,
         "complete": complete,
         "dismissed": row.try_get::<Option<bool>>("dismissed")?.unwrap_or(false),
-        "install_url": crate::forge::github_app::INSTALL_URL,
+        "install_url": "/github/install",
         "installations": offers,
         "github": set_up,
     }))
