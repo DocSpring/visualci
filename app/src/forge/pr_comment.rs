@@ -38,6 +38,9 @@ pub struct Change {
     pub kind: String,
     pub before: Option<String>,
     pub after: Option<String>,
+    /// How many areas of the shown page an ignore rule masked: left out of its diff, and named in the row, since the
+    /// images are shown as they are.
+    pub masked: usize,
 }
 
 /// One suite's newest build for the pull request.
@@ -132,7 +135,12 @@ pub fn render(suites: &[Suite], request: &str) -> String {
                 } else {
                     (img(&c.before), img(&c.after))
                 };
-                out.push(format!("| `{}` ({}) | {before} | {after} |", c.name.replace('|', "\\|"), c.state));
+                let masked = match c.masked {
+                    0 => String::new(),
+                    1 => ", 1 masked area not compared".to_string(),
+                    n => format!(", {n} masked areas not compared"),
+                };
+                out.push(format!("| `{}` ({}{masked}) | {before} | {after} |", c.name.replace('|', "\\|"), c.state));
             }
             if s.more_changes > 0 {
                 out.push(format!("| and {} more in [the build]({}) | | |", s.more_changes, s.url));
@@ -232,12 +240,20 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
                     .select_as()
                     .await?;
             let page = pages.iter().find(|p| p.state == "changed").or(pages.first());
+            let masked = match page.and_then(|p| p.diff_id) {
+                Some(id) => crate::models::Diff::find(id)
+                    .await?
+                    .and_then(|d| crate::domain::diffs::result(&d))
+                    .map_or(0, |r| r.masked.len()),
+                None => 0,
+            };
             shown.push(Change {
                 name: s.name.clone(),
                 state: s.state.clone(),
                 kind: s.kind.clone(),
                 before: embed(&store, page.and_then(|p| p.base_image.as_ref())).await?,
                 after: embed(&store, page.and_then(|p| p.head_image.as_ref())).await?,
+                masked,
             });
         }
         let removed: Vec<String> = list.iter().filter(|s| s.state == "removed").map(|s| s.name.clone()).collect();

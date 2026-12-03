@@ -8,6 +8,45 @@
       ],
       "type": "string"
     },
+    "Edges": {
+      "additionalProperties": false,
+      "description": "Bands along an image's edges, each the given number of pixels deep.",
+      "properties": {
+        "bottom": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "left": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "right": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "top": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Gallery": {
       "additionalProperties": false,
       "description": "The public gallery: named groups of screenshots.",
@@ -86,6 +125,39 @@
       ],
       "type": "string"
     },
+    "Rect": {
+      "additionalProperties": false,
+      "description": "A rectangle in an image's pixels, from its top-left corner.",
+      "properties": {
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "x": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "y": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
     "ScopedIgnoreRule": {
       "additionalProperties": false,
       "description": "An ignore rule for the snapshots whose names match a glob.",
@@ -96,6 +168,24 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "rects": {
+          "description": "Images: rectangles whose pixels aren't compared, in pixels of the image from its top-left corner.",
+          "items": {
+            "$ref": "#/$defs/Rect"
+          },
+          "type": "array"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Edges"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Images: bands along the image's edges whose pixels aren't compared, in pixels of the image: `{ bottom: 150 }`."
         },
         "snapshots": {
           "description": "The snapshots this rule applies to, as a glob over snapshot names: `api/invoices/**`, `emails/*.html`.",

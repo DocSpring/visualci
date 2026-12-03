@@ -135,6 +135,107 @@ pub struct ScopedIgnoreRule {
     /// Regular expressions; matching text is ignored in every text format.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub text_patterns: Vec<String>,
+    /// Images: bands along the image's edges whose pixels aren't compared, in pixels of the image: `{ bottom: 150 }`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<Edges>,
+    /// Images: rectangles whose pixels aren't compared, in pixels of the image from its top-left corner.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rects: Vec<Rect>,
+}
+
+/// At most this many masked areas (edge bands and rectangles) across all ignore rules.
+pub const MAX_MASKED_AREAS: usize = 100;
+/// The largest coordinate or size a mask may name, in pixels.
+pub const MAX_MASK_PIXELS: u32 = 100_000;
+
+/// Bands along an image's edges, each the given number of pixels deep.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Edges {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right: Option<u32>,
+}
+
+/// A rectangle in an image's pixels, from its top-left corner.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Rect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The parts of an image left out of its diff: every edge band and rectangle of the ignore rules that apply to a
+/// snapshot. Resolved to pixels against each diff's canvas, since an edge band depends on the image's size.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageMask {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edges: Vec<Edges>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rects: Vec<Rect>,
+}
+
+impl ImageMask {
+    pub fn is_empty(&self) -> bool {
+        self.edges.is_empty() && self.rects.is_empty()
+    }
+
+    /// Add a rule's areas.
+    pub fn add(&mut self, rule: &ScopedIgnoreRule) {
+        self.edges.extend(rule.region);
+        self.rects.extend(rule.rects.iter().copied());
+    }
+
+    /// A short hash of the mask, for diff cache keys; `None` when it's empty.
+    pub fn key(&self) -> Option<String> {
+        (!self.is_empty()).then(|| {
+            let json = serde_json::to_string(self).unwrap_or_default();
+            crate::sha256_hex(json.as_bytes())[..16].to_string()
+        })
+    }
+
+    /// The masked areas as rectangles inside a `width` × `height` canvas: an edge band is the band along that edge,
+    /// and a rectangle is clipped to the canvas. Areas that fall outside it are left out.
+    pub fn resolve(&self, width: u32, height: u32) -> Vec<crate::diff::Region> {
+        use crate::diff::Region;
+        let mut out = Vec::new();
+        let mut push = |x: u32, y: u32, w: u32, h: u32| {
+            if x >= width || y >= height {
+                return;
+            }
+            let (w, h) = (w.min(width - x), h.min(height - y));
+            if w > 0 && h > 0 {
+                out.push(Region { x, y, width: w, height: h });
+            }
+        };
+        for e in &self.edges {
+            if let Some(d) = e.top {
+                push(0, 0, width, d);
+            }
+            if let Some(d) = e.bottom {
+                let d = d.min(height);
+                push(0, height - d, width, d);
+            }
+            if let Some(d) = e.left {
+                push(0, 0, d, height);
+            }
+            if let Some(d) = e.right {
+                let d = d.min(width);
+                push(width - d, 0, d, height);
+            }
+        }
+        for r in &self.rects {
+            push(r.x, r.y, r.width, r.height);
+        }
+        out
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -237,8 +338,32 @@ impl ScopedIgnoreRule {
                 .into());
         }
         glob(&self.snapshots)?;
-        if self.json_paths.is_empty() && self.text_patterns.is_empty() {
-            return Err(format!("the ignore rule for {:?} has no json_paths or text_patterns", self.snapshots));
+        if self.json_paths.is_empty() && self.text_patterns.is_empty() && self.region.is_none() && self.rects.is_empty()
+        {
+            return Err(format!(
+                "the ignore rule for {:?} ignores nothing: give json_paths or text_patterns (text snapshots), or region \
+                 or rects (images)",
+                self.snapshots
+            ));
+        }
+        let rule = |e: String| format!("the ignore rule for {:?}: {e}", self.snapshots);
+        let in_range = |v: u32| (1..=MAX_MASK_PIXELS).contains(&v);
+        if let Some(e) = &self.region {
+            let sides = [e.top, e.bottom, e.left, e.right];
+            if sides.iter().all(Option::is_none) {
+                return Err(rule("region names no edge: give top, bottom, left or right, in pixels".into()));
+            }
+            if sides.into_iter().flatten().any(|v| !in_range(v)) {
+                return Err(rule(format!("region's top, bottom, left and right are 1 to {MAX_MASK_PIXELS} pixels")));
+            }
+        }
+        for (i, r) in self.rects.iter().enumerate() {
+            if !in_range(r.width) || !in_range(r.height) || r.x > MAX_MASK_PIXELS || r.y > MAX_MASK_PIXELS {
+                return Err(rule(format!(
+                    "rects[{i}]: width and height are 1 to {MAX_MASK_PIXELS} pixels, and x and y at most \
+                     {MAX_MASK_PIXELS}"
+                )));
+            }
         }
         IgnoreRules { json_paths: self.json_paths.clone(), text_patterns: self.text_patterns.clone() }
             .compile()
@@ -284,10 +409,23 @@ pub fn validate_ignore_rules(rules: &[ScopedIgnoreRule]) -> Result<(), String> {
     if total > MAX_IGNORE_RULES {
         return Err(format!("at most {MAX_IGNORE_RULES} JSON paths and patterns in all"));
     }
+    let areas: usize = rules.iter().map(|r| usize::from(r.region.is_some()) + r.rects.len()).sum();
+    if areas > MAX_MASKED_AREAS {
+        return Err(format!("at most {MAX_MASKED_AREAS} regions and rects in all"));
+    }
     for (i, rule) in rules.iter().enumerate() {
         rule.validate().map_err(|e| format!("ignore rule {}: {e}", i + 1))?;
     }
     Ok(())
+}
+
+/// The masked areas of every rule that applies to the named snapshot, merged.
+pub fn mask_for(rules: &[ScopedIgnoreRule], name: &str) -> ImageMask {
+    let mut out = ImageMask::default();
+    for rule in rules.iter().filter(|r| r.applies_to(name)) {
+        out.add(rule);
+    }
+    out
 }
 
 /// The JSON paths and patterns of every rule that applies to the named snapshot, merged.
@@ -428,7 +566,7 @@ mod tests {
     }
 
     fn rule(glob: &str, path: &str) -> ScopedIgnoreRule {
-        ScopedIgnoreRule { snapshots: glob.into(), json_paths: vec![path.into()], text_patterns: vec![] }
+        ScopedIgnoreRule { snapshots: glob.into(), json_paths: vec![path.into()], ..Default::default() }
     }
 
     #[test]
@@ -457,7 +595,7 @@ mod tests {
         let e = Config::from_json(&json!({"ignore": [{"snapshots": " ", "json_paths": ["$.a"]}]})).unwrap_err();
         assert!(e.contains("names the snapshots"), "{e}");
         let e = Config::from_json(&json!({"ignore": [{"snapshots": "a/**"}]})).unwrap_err();
-        assert!(e.contains("no json_paths"), "{e}");
+        assert!(e.contains("ignores nothing"), "{e}");
     }
 
     #[test]
@@ -493,6 +631,65 @@ mod tests {
         let c = Config { ignore: Some(rules), ..Default::default() };
         assert_eq!(c.ignore_rules_for("emails/welcome.html").unwrap().json_paths, vec!["$.c"]);
         assert_eq!(Config::default().ignore_rules_for("x"), None);
+    }
+
+    #[test]
+    fn image_masks_parse_and_apply_by_glob() {
+        let c = Config::from_json(&json!({"ignore": [
+            {"snapshots": "ios/**", "region": {"bottom": 150}},
+            {"snapshots": "screenshots/app/**", "rects": [{"x": 0, "y": 0, "width": 300, "height": 40}]},
+            {"snapshots": "api/**", "json_paths": ["$.id"]},
+        ]}))
+        .unwrap();
+        let rules = c.ignore.unwrap();
+        let ios = mask_for(&rules, "ios/usage-dark");
+        assert_eq!(ios.edges, vec![Edges { bottom: Some(150), ..Default::default() }]);
+        assert!(ios.rects.is_empty());
+        assert_eq!(mask_for(&rules, "screenshots/app/home").rects, vec![Rect { x: 0, y: 0, width: 300, height: 40 }]);
+        assert!(mask_for(&rules, "android/usage-dark").is_empty());
+        assert!(mask_for(&rules, "api/x").is_empty());
+        assert_eq!(mask_for(&rules, "android/x").key(), None);
+        assert!(ios.key().is_some_and(|k| k.len() == 16));
+        // A rule's text parts don't apply to images, nor its mask to text.
+        assert!(rules_for(&rules, "ios/usage-dark").is_empty());
+    }
+
+    #[test]
+    fn image_masks_resolve_against_the_canvas() {
+        use crate::diff::Region;
+        let mask = ImageMask {
+            edges: vec![Edges { bottom: Some(150), right: Some(500), ..Default::default() }],
+            rects: vec![Rect { x: 90, y: 90, width: 50, height: 50 }, Rect { x: 200, y: 0, width: 5, height: 5 }],
+        };
+        assert_eq!(
+            mask.resolve(100, 400),
+            vec![
+                Region { x: 0, y: 250, width: 100, height: 150 },
+                Region { x: 0, y: 0, width: 100, height: 400 },
+                Region { x: 90, y: 90, width: 10, height: 50 },
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_bad_masks() {
+        for (rule, needle) in [
+            (json!({"snapshots": "a/**", "region": {}}), "names no edge"),
+            (json!({"snapshots": "a/**", "region": {"bottom": 0}}), "1 to 100000"),
+            (json!({"snapshots": "a/**", "region": {"middle": 4}}), "unknown field"),
+            // "invalid value", or "invalid number" with serde_json's arbitrary_precision,
+            // which the app's dependencies turn on.
+            (json!({"snapshots": "a/**", "region": {"bottom": -4}}), "invalid"),
+            (json!({"snapshots": "a/**", "rects": [{"x": 0, "y": 0, "width": 0, "height": 4}]}), "rects[0]"),
+            (json!({"snapshots": "a/**", "rects": [{"x": 0, "y": 0, "width": 4}]}), "missing field `height`"),
+            (json!({"region": {"bottom": 4}}), "snapshots"),
+        ] {
+            let e = Config::from_json(&json!({ "ignore": [rule] })).unwrap_err();
+            assert!(e.contains(needle), "{needle}: {e}");
+        }
+        let many: Vec<_> = (0..101).map(|i| json!({"snapshots": format!("a{i}"), "region": {"top": 1}})).collect();
+        let e = Config::from_json(&json!({ "ignore": many })).unwrap_err();
+        assert!(e.contains("at most 100 regions"), "{e}");
     }
 
     #[test]

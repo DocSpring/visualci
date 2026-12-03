@@ -7,7 +7,7 @@
 
 use globset::GlobMatcher;
 use serde::Serialize;
-use visualci_core::config::{self, Config, ScopedIgnoreRule, Threshold};
+use visualci_core::config::{self, Config, ImageMask, ScopedIgnoreRule, Threshold};
 use visualci_core::snapshot_text::{CompiledRules, IgnoreRules};
 
 use crate::models::{Build, Project, Snapshot};
@@ -81,12 +81,15 @@ impl<'a> BuildSettings<'a> {
         (self.source, self.rules.iter().map(|(_, r)| r.clone()).collect())
     }
 
-    /// Every ignore rule that applies to a snapshot, with its source.
+    /// Every text ignore rule that applies to a snapshot, with its source.
     pub fn applied_rules(&self, snapshot: &Snapshot) -> Vec<AppliedRule> {
         let mut out: Vec<AppliedRule> = self
             .rules
             .iter()
-            .filter(|(m, _)| m.as_ref().is_some_and(|m| m.is_match(&snapshot.name)))
+            .filter(|(m, r)| {
+                m.as_ref().is_some_and(|m| m.is_match(&snapshot.name))
+                    && !(r.json_paths.is_empty() && r.text_patterns.is_empty())
+            })
             .map(|(_, r)| AppliedRule {
                 source: self.source,
                 snapshots: Some(r.snapshots.clone()),
@@ -119,6 +122,17 @@ impl<'a> BuildSettings<'a> {
                     tracing::warn!(snapshot = snapshot.id, rule = ?r.snapshots, error = %e, "skipping an invalid ignore rule")
                 }
             }
+        }
+        out
+    }
+
+    /// The areas of a snapshot's images left out of its diffs: the `region` and `rects` of every rule in force whose
+    /// glob matches its name. Like text rules, they're the build's own (its file's, else the project's), read when the
+    /// build is compared or looked at.
+    pub fn image_mask(&self, snapshot: &Snapshot) -> ImageMask {
+        let mut out = ImageMask::default();
+        for (_, r) in self.rules.iter().filter(|(m, _)| m.as_ref().is_some_and(|m| m.is_match(&snapshot.name))) {
+            out.add(r);
         }
         out
     }
@@ -200,8 +214,8 @@ impl<'a> BuildSettings<'a> {
         })
     }
 
-    /// Whether these settings could hide a change the base build's settings would show: an ignore rule (glob and path
-    /// or pattern) the base didn't have, or a higher threshold for some glob.
+    /// Whether these settings could hide a change the base build's settings would show: an ignore rule (glob and path,
+    /// pattern, region or rectangle) the base didn't have, or a higher threshold for some glob.
     pub fn hides_more_than(&self, base: &BuildSettings<'_>) -> bool {
         let pairs = |s: &BuildSettings<'_>| -> std::collections::HashSet<(String, String)> {
             s.rules
@@ -211,6 +225,8 @@ impl<'a> BuildSettings<'a> {
                         .iter()
                         .map(|p| (r.snapshots.clone(), format!("json:{p}")))
                         .chain(r.text_patterns.iter().map(|p| (r.snapshots.clone(), format!("text:{p}"))))
+                        .chain(r.region.iter().map(|e| (r.snapshots.clone(), format!("region:{e:?}"))))
+                        .chain(r.rects.iter().map(|x| (r.snapshots.clone(), format!("rect:{x:?}"))))
                         .collect::<Vec<_>>()
                 })
                 .collect()

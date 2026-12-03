@@ -82,6 +82,8 @@
   --color-region: oklch(60% 0.26 345);
   --color-region-fill: oklch(60% 0.26 345 / 0.12);
   --color-dim-veil: oklch(18% 0.01 260 / 0.6);
+  --color-mask: oklch(42% 0.03 262 / 0.6);
+  --color-mask-edge: oklch(42% 0.03 262 / 0.75);
 
   --color-band: oklch(20% 0.018 262);
   --color-band-ink: oklch(94% 0.008 262);
@@ -140,6 +142,8 @@
     --color-region: oklch(70% 0.24 345);
     --color-region-fill: oklch(70% 0.24 345 / 0.14);
     --color-dim-veil: oklch(8% 0.01 260 / 0.72);
+    --color-mask: oklch(82% 0.02 262 / 0.55);
+    --color-mask-edge: oklch(82% 0.02 262 / 0.7);
     --color-band: oklch(12.5% 0.01 262);
     --color-band-rule: oklch(25% 0.014 262);
     --color-code-bg: oklch(13% 0.01 262);
@@ -184,6 +188,8 @@
   --color-region: oklch(70% 0.24 345);
   --color-region-fill: oklch(70% 0.24 345 / 0.14);
   --color-dim-veil: oklch(8% 0.01 260 / 0.72);
+  --color-mask: oklch(82% 0.02 262 / 0.55);
+  --color-mask-edge: oklch(82% 0.02 262 / 0.7);
   --color-band: oklch(12.5% 0.01 262);
   --color-band-rule: oklch(25% 0.014 262);
   --color-code-bg: oklch(13% 0.01 262);
@@ -2739,6 +2745,19 @@ a.stat-cell:hover {
   border-radius: 2px;
   outline: 3px solid var(--color-region-fill);
   outline-offset: 2px;
+}
+
+/* Masked areas: left out of the diff by an ignore rule's region or rects, hatched so they read as "not compared". */
+.masked-areas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.masked-area {
+  position: absolute;
+  border: 1px dashed var(--color-mask-edge);
+  background: repeating-linear-gradient(135deg, var(--color-mask) 0 2px, transparent 2px 8px);
 }
 
 /* Outline: a ring just outside each region, nothing over the change itself. */

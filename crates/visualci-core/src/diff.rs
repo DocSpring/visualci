@@ -11,6 +11,10 @@
 //! The result lists changed regions (bounding boxes of 16 px tiles with changes, joined when they touch) and a diff
 //! fingerprint (a hash of the changed-tile map) that ignore rules match on, so the same flaky change is recognised
 //! from run to run.
+//!
+//! Masked areas (an ignore rule's `region` and `rects`) are left out: a pixel there is never counted as changed, nor
+//! part of a region or the fingerprint. The overlay hatches them, and the result lists them with the changed pixels
+//! they hid.
 
 use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
@@ -60,6 +64,12 @@ pub struct DiffResult {
     pub regions: Vec<Region>,
     /// Hash of the changed-tile map; `None` when nothing changed.
     pub fingerprint: Option<String>,
+    /// The masked areas, in canvas pixels: left out of the counts, regions and fingerprint.
+    #[serde(default)]
+    pub masked: Vec<Region>,
+    /// Pixels inside the masked areas that differ: changes the mask hid.
+    #[serde(default)]
+    pub masked_pixels: u64,
 }
 
 impl DiffResult {
@@ -76,8 +86,27 @@ impl DiffResult {
 /// Compare two images. Returns the result and an overlay image: the head image faded, changed pixels red,
 /// anti-aliased pixels yellow.
 pub fn diff(base: &RgbaImage, head: &RgbaImage, options: DiffOptions) -> (DiffResult, RgbaImage) {
+    diff_masked(base, head, options, &[])
+}
+
+/// [`diff`], leaving out the masked areas (in canvas pixels): their pixels never count as changed, and the overlay
+/// hatches them.
+pub fn diff_masked(
+    base: &RgbaImage,
+    head: &RgbaImage,
+    options: DiffOptions,
+    masked: &[Region],
+) -> (DiffResult, RgbaImage) {
     let width = base.width().max(head.width());
     let height = base.height().max(head.height());
+    let mut mask = vec![false; (width as usize) * (height as usize)];
+    for r in masked {
+        for y in r.y..(r.y.saturating_add(r.height)).min(height) {
+            for x in r.x..(r.x.saturating_add(r.width)).min(width) {
+                mask[(y * width + x) as usize] = true;
+            }
+        }
+    }
     let size_changed = base.dimensions() != head.dimensions();
     let max_delta = 35215.0 * options.threshold * options.threshold;
     let exact = options.threshold <= 0.0;
@@ -86,6 +115,7 @@ pub fn diff(base: &RgbaImage, head: &RgbaImage, options: DiffOptions) -> (DiffRe
     let mut changed = vec![false; (width as usize) * (height as usize)];
     let mut changed_pixels = 0u64;
     let mut anti_aliased_pixels = 0u64;
+    let mut masked_pixels = 0u64;
 
     for y in 0..height {
         for x in 0..width {
@@ -113,7 +143,12 @@ pub fn diff(base: &RgbaImage, head: &RgbaImage, options: DiffOptions) -> (DiffRe
                 // Outside one of the images: the canvas grew or shrank there.
                 _ => (true, false),
             };
-            let out = if is_changed {
+            let out = if mask[(y * width + x) as usize] {
+                if is_changed || is_aa {
+                    masked_pixels += 1;
+                }
+                hatched(shown, x, y)
+            } else if is_changed {
                 changed[(y * width + x) as usize] = true;
                 changed_pixels += 1;
                 Rgba([255, 0, 0, 255])
@@ -145,8 +180,15 @@ pub fn diff(base: &RgbaImage, head: &RgbaImage, options: DiffOptions) -> (DiffRe
         anti_aliased_pixels,
         regions,
         fingerprint,
+        masked: masked.to_vec(),
+        masked_pixels,
     };
     (result, overlay)
+}
+
+/// A masked pixel in the overlay: diagonal grey stripes over the faded image.
+fn hatched(p: Rgba<u8>, x: u32, y: u32) -> Rgba<u8> {
+    if (x + y) % 12 < 3 { Rgba([112, 120, 136, 255]) } else { faded(p) }
 }
 
 fn pixel(img: &RgbaImage, x: u32, y: u32) -> Option<Rgba<u8>> {
@@ -370,6 +412,36 @@ mod tests {
         assert!(!r.exceeds(0.000001));
         assert_eq!(r.regions, vec![Region { x: 496, y: 688, width: 16, height: 16 }]);
         assert_eq!(*overlay.get_pixel(500, 700), Rgba([255, 0, 0, 255]));
+    }
+
+    #[test]
+    fn changes_inside_the_mask_are_left_out() {
+        let base = RgbaImage::from_pixel(64, 64, Rgba([255, 255, 255, 255]));
+        let mut head = base.clone();
+        // A change at the bottom only: inside a 16 px bottom band.
+        head.put_pixel(10, 60, Rgba([0, 0, 0, 255]));
+        head.put_pixel(40, 50, Rgba([0, 0, 0, 255]));
+        let band = [Region { x: 0, y: 48, width: 64, height: 16 }];
+        let (r, overlay) = diff_masked(&base, &head, DiffOptions::EXACT, &band);
+        assert!(r.is_identical(), "{r:?}");
+        assert_eq!((r.changed_pixels, r.masked_pixels, r.fingerprint.clone()), (0, 2, None));
+        assert!(r.regions.is_empty());
+        assert_eq!(r.masked, band);
+        assert_eq!(*overlay.get_pixel(0, 48), Rgba([112, 120, 136, 255]), "masked pixels are hatched");
+
+        // Another change outside it: only that one is a region, and the fingerprint is the same as the change alone.
+        head.put_pixel(5, 5, Rgba([0, 0, 0, 255]));
+        let (r, _) = diff_masked(&base, &head, DiffOptions::EXACT, &band);
+        assert_eq!((r.changed_pixels, r.masked_pixels), (1, 2));
+        assert_eq!(r.regions, vec![Region { x: 0, y: 0, width: 16, height: 16 }]);
+        let mut alone = base.clone();
+        alone.put_pixel(5, 5, Rgba([0, 0, 0, 255]));
+        let (a, _) = diff(&base, &alone, DiffOptions::EXACT);
+        assert_eq!(r.fingerprint, a.fingerprint);
+
+        // Without the mask, all three count.
+        let (r, _) = diff(&base, &head, DiffOptions::EXACT);
+        assert_eq!((r.changed_pixels, r.masked_pixels, r.regions.len()), (3, 0, 3));
     }
 
     #[test]

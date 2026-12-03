@@ -118,6 +118,7 @@ pub async fn review_detail_against(
     store: &BlobStore,
     earlier: &Snapshot,
     options: visualci_core::diff::DiffOptions,
+    mask: &visualci_core::config::ImageMask,
     context: usize,
 ) -> laravel::Result<ReviewDetail> {
     let heads = async |s: &Snapshot| -> laravel::Result<Vec<Page>> {
@@ -161,8 +162,12 @@ pub async fn review_detail_against(
                 let (bp, hp) = (&old[b], &new[h]);
                 match (&bp.head_image, &hp.head_image) {
                     (Some(bi), Some(hi)) => {
-                        let diff = super::diffs::find_or_compute(store, bi, hi, options).await?;
-                        let state = if super::diffs::is_change(&diff) { "changed" } else { "within_threshold" };
+                        let diff = super::diffs::find_or_compute(store, bi, hi, options, mask).await?;
+                        let state = if super::diffs::is_change(&diff) {
+                            "changed"
+                        } else {
+                            super::diffs::unchanged_state(&diff)
+                        };
                         row(position, "changed", state, Some(bp), Some(hp), Some(diff.id))
                     }
                     _ => {
