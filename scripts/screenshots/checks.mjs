@@ -31,11 +31,13 @@ try {
     if (!res.ok()) throw new Error(`dev-login: HTTP ${res.status()}`)
     const page = await ctx.newPage()
     await page.goto('/#start')
-    await page.getByRole('heading', { name: 'How did you hear about VisualCI?' }).waitFor({ timeout: 10000 })
-    await page.getByRole('heading', { name: /Set up VisualCI/ }).waitFor()
+    await page.getByRole('heading', { name: /Set up VisualCI/ }).waitFor({ timeout: 10000 })
+    // The survey waits until the GitHub App is installed: a new account's first step is the App.
+    if ((await page.getByRole('heading', { name: 'How did you hear about VisualCI?' }).count()) > 0)
+      throw new Error('a new account sees the "How did you hear" survey before installing the GitHub App')
     const url = new URL(page.url())
     if (url.pathname === '/' || url.hash) throw new Error(`a new account stayed on ${page.url()}`)
-    console.log(`new account: lands on ${url.pathname} with the card and the checklist`)
+    console.log(`new account: lands on ${url.pathname} with the checklist and no survey yet`)
 
     // Sign out from there.
     await page.locator('summary[aria-label="Account"]').click()
