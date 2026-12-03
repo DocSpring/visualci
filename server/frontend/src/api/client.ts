@@ -35,7 +35,8 @@ export async function request<T>(method: HttpMethod, path: string, body?: unknow
   try {
     res = await fetch(path, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      // Accept: the app answers errors as JSON (with their description) only to a request that asks for it
+      headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
       credentials: 'same-origin',
       body: body === undefined ? undefined : JSON.stringify(body),
     })
