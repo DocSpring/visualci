@@ -13,7 +13,7 @@ visual:
   variables:
     GIT_DEPTH: 0 # VisualCI finds the baseline through the commit's ancestors
   script:
-    - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.20 VISUALCI_INSTALL_DIR=/usr/local/bin sh
+    - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.22 VISUALCI_INSTALL_DIR=/usr/local/bin sh
     - export VISUALCI_BUILD_ID=$(visualci build create)
     - npm test -- -u
     - visualci upload --from auto src tests

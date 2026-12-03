@@ -16,7 +16,7 @@ jobs:
       - checkout
       - run:
           name: Install VisualCI
-          command: curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.20 VISUALCI_INSTALL_DIR="$HOME/bin" sh
+          command: curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.22 VISUALCI_INSTALL_DIR="$HOME/bin" sh
       - run:
           name: Start a VisualCI build
           command: echo "export VISUALCI_BUILD_ID=$($HOME/bin/visualci build create)" >> "$BASH_ENV"
