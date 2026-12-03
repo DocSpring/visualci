@@ -603,7 +603,8 @@ pub async fn import(user: &User, organization_id: i64, repository_ids: &[String]
             continue;
         }
         let permission: String = row.try_get("permission")?;
-        if row.try_get::<bool>("archived")? || !Permission::parse(&permission).is_some_and(|p| p >= Permission::Maintain)
+        if row.try_get::<bool>("archived")?
+            || !Permission::parse(&permission).is_some_and(|p| p >= Permission::Maintain)
         {
             return Err(refused(422, format!("{name}: only an admin or maintainer can add it (you're {permission})")));
         }
@@ -676,8 +677,8 @@ impl ImportRepositories {
             return Ok(());
         }
         let organization_id: i64 = row.try_get("organization_id")?;
-        let requested: Vec<Value> =
-            serde_json::from_str(&row.try_get::<String>("requested")?).map_err(|e| laravel::Error::msg(e.to_string()))?;
+        let requested: Vec<Value> = serde_json::from_str(&row.try_get::<String>("requested")?)
+            .map_err(|e| laravel::Error::msg(e.to_string()))?;
         let user = match row.try_get::<Option<i64>>("user_id")? {
             Some(u) => User::find(u).await?,
             None => None,
@@ -732,11 +733,7 @@ async fn finish(id: i64, error: Option<&str>) -> laravel::Result<()> {
 
 /// Make one repository into a project of the organization, linked through `link_repository`'s checks (the person's
 /// permission, the installation): `Ok(Ok)` with the project (or the one already linked), `Ok(Err)` with why not.
-async fn add_one(
-    organization_id: i64,
-    by: &User,
-    repository: &Repository,
-) -> laravel::Result<Result<Linked, Skipped>> {
+async fn add_one(organization_id: i64, by: &User, repository: &Repository) -> laravel::Result<Result<Linked, Skipped>> {
     let path = repository.path.clone();
     if let Some(project) = linked_here(repository, organization_id).await? {
         return Ok(Ok(Linked { project, repository: path }));

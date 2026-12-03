@@ -73,8 +73,13 @@ export function OrgPage() {
                 Show setup steps
               </Button>
             )}
+            {canCreate && o.setup.github.length > 0 && (
+              <Link to="/$org/repositories" params={{ org }} className="btn btn-sm">
+                <PlusIcon size={14} weight="bold" /> Add repositories
+              </Link>
+            )}
             {canCreate && !creating && o.projects.length > 0 && (
-              <Button size="sm" onClick={() => setCreating(true)}>
+              <Button size="sm" variant="ghost" onClick={() => setCreating(true)}>
                 <PlusIcon size={14} weight="bold" /> New project
               </Button>
             )}
@@ -105,10 +110,21 @@ export function OrgPage() {
           // The GitHub App makes the projects: the empty state points at the same step as the checklist, and the
           // hand-made path stays a small link (in the checklist's first step, or here when the checklist is hidden)
           <Empty title="No projects yet">
-            <p className="muted">Install the GitHub App to add your repositories: each one you maintain becomes a project.</p>
-            <a className="btn btn-primary" href={o.setup.install_url}>
-              Install on GitHub
-            </a>
+            {o.setup.github.length > 0 ? (
+              <>
+                <p className="muted">The GitHub App is installed. Pick the repositories to test: each one becomes a project.</p>
+                <Link to="/$org/repositories" params={{ org }} className="btn btn-primary">
+                  Pick repositories
+                </Link>
+              </>
+            ) : (
+              <>
+                <p className="muted">Install the GitHub App, then pick the repositories to test: each one becomes a project.</p>
+                <a className="btn btn-primary" href={o.setup.install_url}>
+                  Install on GitHub
+                </a>
+              </>
+            )}
             {canCreate && !showSetup && (
               <p className="muted">
                 Not on GitHub?{' '}

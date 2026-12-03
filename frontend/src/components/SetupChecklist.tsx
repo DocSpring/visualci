@@ -20,34 +20,16 @@ const TITLES: Record<SetupStepKey, string> = {
 }
 
 /** "Set up for acme: 3 projects." */
-function projectCount(r: InstallationSetUp): string {
-  const n = r.linked.length + r.already.length
-  return n === 1 ? '1 project' : `${n} projects`
-}
-
-/** What setting an installation up did: its projects, and the repositories it couldn't add, with why. */
-function SetUpResult({ result }: { result: InstallationSetUp }) {
+/** An installation set up for this organization: its repositories are picked in the repository picker. */
+function SetUpResult({ org, result }: { org: string; result: InstallationSetUp }) {
   return (
     <div className="setup-result">
       <p>
-        Set up for <strong>{result.account_login}</strong>: {projectCount(result)}.
-        {result.note && <span className="muted"> {result.note}.</span>}
+        Set up for <strong>{result.account_login}</strong>.{result.note && <span className="muted"> {result.note}.</span>}{' '}
+        <Link to="/$org/repositories" params={{ org }} search={{ installation: result.installation_id }}>
+          Pick its repositories
+        </Link>
       </p>
-      {result.skipped.length > 0 && (
-        <details className="setup-skipped">
-          <summary>
-            {result.skipped.length === 1 ? '1 repository' : `${result.skipped.length} repositories`} not added
-          </summary>
-          <ul>
-            {result.skipped.map((s) => (
-              <li key={s.repository}>
-                <span className="mono">{s.repository}</span> <span className="muted">{s.reason}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {result.truncated && <p className="muted">Only the first 100 repositories were looked at. Add the rest by hand.</p>}
     </div>
   )
 }
@@ -63,16 +45,15 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
   const go = (id: string) => {
     setPending(id)
     setUp.mutate(id, {
-      onSuccess: (r) => {
-        if (r.organization !== org) navigate({ to: '/$org', params: { org: r.organization }, search: { setup: 'add_to_ci', installation: r.installation_id } })
-      },
+      // Set up: on to its repository picker (in whichever organization it's set up for)
+      onSuccess: (r) => navigate({ to: '/$org/repositories', params: { org: r.organization }, search: { installation: r.installation_id } }),
       onSettled: () => setPending(null),
     })
   }
   return (
     <>
       {results.map((r) => (
-        <SetUpResult key={r.installation_id} result={r} />
+        <SetUpResult key={r.installation_id} org={org} result={r} />
       ))}
       {offers.length > 0 && (
         <ul className="setup-offers">
@@ -110,8 +91,9 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
           {offers.length || results.length ? 'Install on another account' : 'Install on GitHub'}
         </a>
         <Help>
-          Pick the repositories to test. Each one you maintain becomes a project here, with checks on its pull requests
-          and access that follows people’s permission on it. It can’t read your code.
+          Install it on your GitHub account or organization, then pick the repositories to test. Each one you pick becomes
+          a project here, with checks on its pull requests and access that follows people’s permission on it. It can’t read
+          your code.
         </Help>
       </div>
       {onCreateProject && (
@@ -309,7 +291,7 @@ export function SetupChecklist({
       </div>
       {just && (
         <p className="setup-landed" role="status">
-          VisualCI is set up for <strong>{just.account_login}</strong>: {projectCount(just)}. Next, add it to CI.
+          VisualCI is set up for <strong>{just.account_login}</strong>. Next, add it to CI.
         </p>
       )}
       <ol className="setup-steps">

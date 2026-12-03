@@ -4,6 +4,7 @@ import type { SetupStepKey } from './api/types'
 import { AppGate, NotFound } from './components/AppShell'
 import { Home } from './pages/Home'
 import { OrgPage } from './pages/OrgPage'
+import { RepositoriesPage } from './pages/RepositoriesPage'
 import { BillingPage } from './pages/BillingPage'
 import { ProjectPage, type ProjectTab } from './pages/ProjectPage'
 import { BuildPage } from './pages/BuildPage'
@@ -58,6 +59,18 @@ const orgRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): { setup?: SetupStepKey; installation?: string } => ({
     ...(SETUP_STEPS.includes(search.setup as SetupStepKey) ? { setup: search.setup as SetupStepKey } : {}),
     ...(search.installation != null && /^\d{1,20}$/.test(String(search.installation)) ? { installation: String(search.installation) } : {}),
+  }),
+})
+
+// The repository picker: the GitHub App's set-up lands here, and "Add repositories" opens it later
+const repositoriesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '$org/repositories',
+  component: RepositoriesPage,
+  validateSearch: (search: Record<string, unknown>): { installation?: string; q?: string; page?: number } => ({
+    ...(search.installation != null && /^\d{1,20}$/.test(String(search.installation)) ? { installation: String(search.installation) } : {}),
+    ...(typeof search.q === 'string' && search.q !== '' ? { q: search.q.slice(0, 100) } : {}),
+    ...(Number(search.page) > 1 ? { page: Math.floor(Number(search.page)) } : {}),
   }),
 })
 
@@ -127,7 +140,7 @@ const snapshotRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   authorizeRoute,
-  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, staffEmailsRoute, orgRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, pullRoute, snapshotRoute]),
+  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, staffEmailsRoute, orgRoute, repositoriesRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, pullRoute, snapshotRoute]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {

@@ -35,6 +35,11 @@ export function pages() {
     ['app/snapshot/text', snapshot('web', 3, 'cli/help.txt'), true, ALL],
     // The slider view, last of the snapshot pages: a ?mode= link is remembered, like the buttons.
     ['app/snapshot/slider', async (api) => `${await snapshot('web', 3, 'dashboard/1440-light')(api)}?mode=slider`, true, ALL],
+    // The repository picker: Acme's 60 repositories (web already a project, some only written to, some archived), a
+    // search, and side-project's pick half made
+    ['app/repositories', '/acme/repositories', true, ALL],
+    ['app/repositories/search', '/acme/repositories?q=pdf', true, ['1440-light', '390-light']],
+    ['app/repositories/progress', '/side-project/repositories', true, ALL],
     ['app/billing/team', '/acme/billing', true, ALL],
     ['app/billing/free', '/side-project/billing', true, ALL],
     ['app/account', '/account', true, ALL],

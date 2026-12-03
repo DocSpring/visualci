@@ -2,8 +2,8 @@
 //! installation mapped to an organization with no projects, and the repository picker, whose queued job makes the
 //! repositories people choose into projects. An organization with 300 repositories sets up in a few GitHub calls.
 
-use app::forge::{Installation, Permission, Reachable, Repository};
 use app::forge::installations::{self, remember};
+use app::forge::{Installation, Permission, Reachable, Repository};
 use app::models::{Organization, User};
 use hmac::{Hmac, Mac};
 use laravel::db;
@@ -127,7 +127,13 @@ fn reach(repositories: &[(&str, &str, Permission)]) -> Vec<Reachable> {
         .collect()
 }
 
-fn ui(app: &Application, user: &User, method: &str, path: &str, body: Option<serde_json::Value>) -> laravel::testing::TestRequest {
+fn ui(
+    app: &Application,
+    user: &User,
+    method: &str,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> laravel::testing::TestRequest {
     let r = if method == "POST" { app.post(path) } else { app.get(path) };
     let r = r.acting_as(user).header("sec-fetch-site", "same-origin").header("accept", "application/json");
     match body {
@@ -148,7 +154,9 @@ async fn projects(org_id: i64) -> laravel::Result<Vec<(String, Option<String>, O
 }
 
 #[laravel::test(app = github)]
-async fn installed_on_her_own_account_it_maps_to_her_organization_and_she_picks(app: Application) -> laravel::Result<()> {
+async fn installed_on_her_own_account_it_maps_to_her_organization_and_she_picks(
+    app: Application,
+) -> laravel::Result<()> {
     let (ada, org) = ada().await?;
     assert!(projects(org.id).await?.is_empty(), "signing up makes no Default project");
     let listed = reach(&[("ada/web", "42", Permission::Maintain), ("ada/docs", "43", Permission::Write)]);
@@ -410,7 +418,10 @@ fn acme_all(id: &str) -> client::HttpFake {
                 json!({ "role_name": "admin" }),
             )
             .with(&format!("api.github.com/repositories/{repo_id}"), json!({ "full_name": format!("acme/{name}") }))
-            .with(&format!("api.github.com/repos/acme/{name}"), json!({ "id": repo_id, "private": true, "license": null }));
+            .with(
+                &format!("api.github.com/repos/acme/{name}"),
+                json!({ "id": repo_id, "private": true, "license": null }),
+            );
     }
     fake
 }
@@ -436,7 +447,9 @@ fn three_hundred() -> Vec<Reachable> {
 /// Nathan's case, at scale: an organization with 300 repositories, installed on all of them. Setting it up takes a few
 /// GitHub calls and makes no projects; the picker pages and searches them with none; picking two makes exactly two.
 #[laravel::test(app = github)]
-async fn three_hundred_repositories_set_up_in_a_few_calls_and_two_picked_make_two(app: Application) -> laravel::Result<()> {
+async fn three_hundred_repositories_set_up_in_a_few_calls_and_two_picked_make_two(
+    app: Application,
+) -> laravel::Result<()> {
     let (ada, _) = ada().await?;
     remember(ada.id, &[installation("7", "5005", "acme", "Organization")], &three_hundred()).await?;
     let github = acme_all("7");
@@ -496,16 +509,27 @@ async fn a_reinstall_moves_projects_to_the_new_installation_with_no_new_organiza
     let account = json!({ "id": 5005, "login": "acme", "type": "Organization" });
     let web = json!([{ "full_name": "acme/web", "id": 42 }]);
     let _github = acme_all("8").with("api.github.com/repos/acme/web/collaborators*", json!([]));
-    deliver(&app, "installation", json!({ "action": "deleted", "installation": { "id": 7, "account": account },
-        "sender": { "id": 1001 }, "repositories": web }))
+    deliver(
+        &app,
+        "installation",
+        json!({ "action": "deleted", "installation": { "id": 7, "account": account },
+        "sender": { "id": 1001 }, "repositories": web }),
+    )
     .await
     .assert_ok();
-    deliver(&app, "installation", json!({ "action": "created", "installation": { "id": 8, "account": account },
-        "sender": { "id": 1001 }, "repositories": web }))
+    deliver(
+        &app,
+        "installation",
+        json!({ "action": "created", "installation": { "id": 8, "account": account },
+        "sender": { "id": 1001 }, "repositories": web }),
+    )
     .await
     .assert_ok()
     .assert_json_path("linked", 1);
-    assert_eq!(projects(org.id).await?, vec![("web".into(), Some("https://github.com/acme/web".into()), Some("8".into()))]);
+    assert_eq!(
+        projects(org.id).await?,
+        vec![("web".into(), Some("https://github.com/acme/web".into()), Some("8".into()))]
+    );
 
     let done = installations::set_up(&github_app(), &ada, "8").await?;
     assert_eq!(done.organization, "acme", "found again by the account");
@@ -514,7 +538,9 @@ async fn a_reinstall_moves_projects_to_the_new_installation_with_no_new_organiza
     assert_eq!(orgs_after, orgs_before, "no new organization");
     assert_eq!(projects(org.id).await?.len(), 1, "no new projects");
     let old: Option<bool> =
-        db::query!("SELECT deleted_at IS NOT NULL FROM github_installations WHERE installation_id = '7'").scalar().await?;
+        db::query!("SELECT deleted_at IS NOT NULL FROM github_installations WHERE installation_id = '7'")
+            .scalar()
+            .await?;
     assert_eq!(old, Some(true));
     Ok(())
 }
@@ -526,26 +552,37 @@ async fn a_strangers_installation_stays_unclaimed_without_errors(app: Applicatio
     let account = json!({ "id": 7777, "login": "stranger", "type": "User" });
     let repo = json!({ "id": 9001, "full_name": "stranger/site" });
     let _github = client::fake().with("api.github.com/app/installations/77", json!({ "id": 77 }));
-    deliver(&app, "installation", json!({ "action": "created", "installation": { "id": 77, "account": account },
-        "sender": { "id": 7777 }, "repositories": [repo] }))
+    deliver(
+        &app,
+        "installation",
+        json!({ "action": "created", "installation": { "id": 77, "account": account },
+        "sender": { "id": 7777 }, "repositories": [repo] }),
+    )
     .await
     .assert_ok()
     .assert_json_path("installations.installation", "recorded");
     for (kind, event) in [
-        ("push", json!({ "ref": "refs/heads/main", "deleted": true, "repository": repo, "installation": { "id": 77 } })),
-        ("workflow_run", json!({ "action": "completed", "repository": repo, "installation": { "id": 77 },
-            "workflow_run": { "head_sha": "abc", "conclusion": "failure", "html_url": "https://github.com/stranger/site/actions/runs/1" } })),
-        ("installation_repositories", json!({ "action": "added", "installation": { "id": 77, "account": account },
-            "sender": { "id": 7777 }, "repositories_added": [repo] })),
+        (
+            "push",
+            json!({ "ref": "refs/heads/main", "deleted": true, "repository": repo, "installation": { "id": 77 } }),
+        ),
+        (
+            "workflow_run",
+            json!({ "action": "completed", "repository": repo, "installation": { "id": 77 },
+            "workflow_run": { "head_sha": "abc", "conclusion": "failure", "html_url": "https://github.com/stranger/site/actions/runs/1" } }),
+        ),
+        (
+            "installation_repositories",
+            json!({ "action": "added", "installation": { "id": 77, "account": account },
+            "sender": { "id": 7777 }, "repositories_added": [repo] }),
+        ),
     ] {
         deliver(&app, kind, event).await.assert_ok();
     }
-    let row = db::query!(
-        "SELECT organization_id, installed_by FROM github_installations WHERE installation_id = '77'"
-    )
-    .select_one()
-    .await?
-    .expect("recorded");
+    let row = db::query!("SELECT organization_id, installed_by FROM github_installations WHERE installation_id = '77'")
+        .select_one()
+        .await?
+        .expect("recorded");
     assert_eq!(row.try_get::<Option<i64>>("organization_id")?, None, "unclaimed");
     assert_eq!(row.try_get::<Option<String>>("installed_by")?.as_deref(), Some("7777"));
     let queued: Option<i64> = db::query!("SELECT COUNT(*) FROM failed_jobs").scalar().await?;
@@ -589,4 +626,3 @@ async fn two_installations_each_get_their_own_picker(app: Application) -> larave
     assert_eq!(none["total"], 0, "her own installation's repositories aren't Acme's");
     Ok(())
 }
-

@@ -124,19 +124,50 @@ export type InstallationOffer = {
   organization: string | null
 }
 
-/** What setting an installation up did. */
+/** What setting an installation up did: the organization it's set up for. It makes no projects: people pick them. */
 export type InstallationSetUp = {
   installation_id: string
   account_login: string
   organization: string
   organization_created: boolean
   note: string | null
-  linked: { project: string; repository: string }[]
-  already: { project: string; repository: string }[]
-  skipped: { repository: string; reason: string }[]
-  truncated: boolean
-  /** Where to go next (the organization's page with the next step open). Only in the API's answer. */
+  /** Where to go next (the repository picker). Only in the API's answer. */
   landing?: string
+}
+
+/** A repository in the picker: what the person can reach through one of the organization's installations. */
+export type PickerRepository = {
+  installation_id: string
+  repository_id: string
+  full_name: string
+  permission: 'read' | 'triage' | 'write' | 'maintain' | 'admin'
+  private: boolean
+  archived: boolean
+  /** Maintained (or administered), not archived and not a project here yet. */
+  can_add: boolean
+  /** The project already linked to it here. */
+  project: string | null
+}
+
+/** A pick of repositories being made into projects in the background, and how far it's got. */
+export type RepositoryImport = {
+  id: number
+  total: number
+  linked: { project: string; repository: string }[]
+  skipped: { repository: string; reason: string }[]
+  finished: boolean
+  error: string | null
+}
+
+/** A page of the repository picker. */
+export type RepositoryPicker = {
+  repositories: PickerRepository[]
+  total: number
+  page: number
+  per_page: number
+  query: string
+  installations: { installation_id: string; account_login: string }[]
+  running: RepositoryImport | null
 }
 
 /** The "Set up VisualCI" checklist: each step ticks itself from what happened. */
