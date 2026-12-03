@@ -5285,3 +5285,56 @@ html.vci-signed-in .site-auth-out {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* The blog (scripts/blog.mjs): a post's date and author under its title, and the list at /blog/, in the docs' design. */
+.docs-content .blog-meta {
+  margin: 0 0 var(--space-6);
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.docs-content .blog-list {
+  margin: var(--space-6) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docs-content .blog-item {
+  margin: 0;
+  padding: var(--space-5) 0;
+  border-top: 1px solid var(--color-rule);
+}
+
+.docs-content .blog-item + .blog-item {
+  margin-top: 0;
+}
+
+.docs-content .blog-item-title {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--color-ink);
+}
+
+.docs-content .blog-item-title:hover {
+  color: var(--color-accent);
+}
+
+.docs-content .blog-item-title:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.docs-content .blog-item .blog-meta {
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+.docs-content .blog-item-description {
+  margin: 0;
+}
+
+.docs-content img {
+  max-width: 100%;
+  height: auto;
+}
