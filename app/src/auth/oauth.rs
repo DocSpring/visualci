@@ -74,7 +74,9 @@ pub fn granted_scopes(resource: &str, staff: bool) -> Result<Vec<String>, &'stat
     }
 }
 
-fn is_admin_resource(resource: &str) -> bool {
+/// Whether `resource` is an admin MCP endpoint (`.../mcp/admin`).
+#[must_use]
+pub fn is_admin_resource(resource: &str) -> bool {
     resource.trim_end_matches('/').ends_with("/mcp/admin")
 }
 

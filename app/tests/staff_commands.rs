@@ -39,27 +39,35 @@ async fn user_set_staff_turns_staff_on_and_off(app: Application) -> laravel::Res
 async fn user_set_staff_false_revokes_admin_connections(app: Application) -> laravel::Result<()> {
     let ada = person("Ada", "ada@example.com").await?;
     let subject = ada.pid.to_string();
-    let row = |family: &str, n: &str, scope: &str| {
-        let (family, scope, access, refresh) =
-            (family.to_string(), scope.to_string(), format!("access-{n}"), format!("refresh-{n}"));
+    // Admin tokens are bound to the admin endpoint; mcp tokens to the MCP endpoint.
+    let admin_resource = app::mcp::admin::resource();
+    let mcp_resource = admin_resource.trim_end_matches("/admin").to_string();
+    let row = |family: &str, n: &str, scope: &str, resource: &str| {
+        let (family, scope, access, refresh, resource) = (
+            family.to_string(),
+            scope.to_string(),
+            format!("access-{n}"),
+            format!("refresh-{n}"),
+            resource.to_string(),
+        );
         let subject = subject.clone();
         async move {
             db::query!(
                 "INSERT INTO oauth_tokens (family_id, client_key, client_id, subject, access_hash, refresh_hash, \
                    resource, scope, created_at, access_expires_at, refresh_expires_at) \
-                 VALUES ({family}, 'k', 'c', {subject}, {access}, {refresh}, 'https://mcp.test/mcp', {scope}, 1, \
+                 VALUES ({family}, 'k', 'c', {subject}, {access}, {refresh}, {resource}, {scope}, 1, \
                    9999999999999999, 9999999999999999)"
             )
             .insert()
             .await
         }
     };
-    row("fam-admin", "1", "admin").await?;
-    row("fam-mcp", "2", "mcp").await?;
+    row("fam-admin", "1", "admin", &admin_resource).await?;
+    row("fam-mcp", "2", "mcp", &mcp_resource).await?;
     db::query!(
         "INSERT INTO oauth_codes (code_hash, family_id, client_key, client_id, subject, redirect_uri, code_challenge, \
            resource, scope, created_at, expires_at) \
-         VALUES ('code-1', 'fam-code', 'k', 'c', {subject}, 'http://127.0.0.1/cb', 'x', 'https://mcp.test/mcp/admin', \
+         VALUES ('code-1', 'fam-code', 'k', 'c', {subject}, 'http://127.0.0.1/cb', 'x', {admin_resource}, \
            'admin', 1, 9999999999999999)"
     )
     .insert()
