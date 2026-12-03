@@ -48,7 +48,7 @@ pub fn landing(outcome: &SetUp) -> String {
 pub async fn install(session: Session) -> Redirect {
     let state = laravel::str::random(32);
     session.put(STATE, state.clone());
-    Redirect::to(format!("{}?state={state}", github_app::INSTALL_URL))
+    Redirect::to(format!("{}?state={state}", github_app::install_url()))
 }
 
 /// Back to this page after signing in with GitHub. The ID is digits and the state letters and digits, so both are
