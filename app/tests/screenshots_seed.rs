@@ -31,9 +31,15 @@ async fn seeded() -> laravel::Result<()> {
         Snapshot::query().filter(Snapshot::name.eq("invoice_long.pdf")).first().await?.expect("the missing pdf");
     assert_eq!(failed.state, "failed");
     // Fixed ids and prefixes.
-    let first: String = db::query!("SELECT pid::text FROM organizations ORDER BY id LIMIT 1").scalar().await?.unwrap();
-    let expected: String = db::query!("SELECT md5('organizations:1')::uuid::text").scalar().await?.unwrap();
-    assert_eq!(first, expected);
+    // Ids don't restart in a reused test database (sequences survive the rollback), so each pid is checked against
+    // its own row's id.
+    let mismatched: i64 = db::query!(
+        "SELECT COUNT(*) FROM organizations WHERE pid <> md5('organizations:' || id)::uuid"
+    )
+    .scalar()
+    .await?
+    .unwrap_or(1);
+    assert_eq!(mismatched, 0, "every organization's pid comes from its id");
     let prefix: String = db::query!("SELECT token_prefix FROM user_tokens LIMIT 1").scalar().await?.unwrap();
     assert!(prefix.starts_with("vcu_") && prefix.len() == 10, "{prefix}");
     // A second run refuses: it needs an empty database.
