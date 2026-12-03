@@ -311,6 +311,8 @@ async fn the_development_sign_in_signs_in_by_email(app: Application) -> laravel:
 #[laravel::test]
 async fn the_development_sign_in_is_off_without_its_flag(app: Application) -> laravel::Result<()> {
     app.get("/auth/providers").await.assert_ok().assert_json_path("dev_login", false);
-    app.post("/auth/dev-login").json(json!({ "email": "owner@visualci.test" })).await.assert_status(404);
+    // No such route: only the sign-in start, GET /auth/{forge}, matches the path
+    app.post("/auth/dev-login").json(json!({ "email": "owner@visualci.test" })).await.assert_status(405);
+    assert_eq!(User::query().count().await?, 0);
     Ok(())
 }
