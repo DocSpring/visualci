@@ -380,7 +380,7 @@ notice on the project), so nobody keeps posting VisualCI's checks to a repositor
 looked up by the person's permanent forge user ID, never a stored login, which can be renamed and taken.
 
 **Onboarding through the GitHub App (sc-9027).** Signing up makes an empty personal organization; installing the GitHub
-App makes the projects. `github_installations` records every installation VisualCI hears of (from a sign-in, which
+App maps the installation to an organization, and people pick which repositories become projects. `github_installations` records every installation VisualCI hears of (from a sign-in, which
 lists the ones the person can reach into `user_installations`, and from the `installation` webhook: created,
 suspended, removed, with removed rows kept so a reinstall finds its organization again). The App's Setup URL,
 `GET /github/setup?installation_id=…&state=…` on the app host, maps the installation to an organization: the person's
@@ -392,9 +392,15 @@ person's own account, or for a GitHub organization its owner (`GET /orgs/{org}/m
 App's Members: read permission) or whoever installed the App there (the `installation` webhook's sender,
 `installed_by`); another person's account is refused. The mapping is written only where none exists, so two people
 setting it up at once can't both win. The GET sets up only the install this browser started (`/github/install` puts a
-`state` in the session and sends it to GitHub); anything else lands on the checklist, where a click sets it up. Each granted repository the installer can Maintain becomes a project linked through the usual
-link checks; the rest are listed with the reason. Repositories added to a set-up installation later become projects
-in its organization. The checklist (`install_github_app`, `add_to_ci`, `connect_agent`, `review_changes`) offers
+`state` in the session and sends it to GitHub); anything else lands on the checklist, where a click sets it up. Setting up makes no projects and takes a few GitHub
+calls at most, so it answers at once even for an organization with hundreds of repositories (3 Dec 2026: making a
+project per repository inside the request ran past the 30 s limit on DocSpring's 255). It lands on the repository
+picker (`/{org}/repositories`), which reads `user_repositories`: every repository each person can reach through each
+installation, with their permission, as of their last GitHub sign-in (which lists them anyway), so it pages and
+searches with no GitHub call. The repositories they pick (Maintain or Admin, not archived, at most 50 at a time) become
+a `repository_imports` row and a queued job (`ImportRepositories`) links them one by one through the usual link checks,
+saving progress after each; the picker shows it, and `/status` reports `stalled_repository_import_seconds`. Nothing
+becomes a project on its own: repositories added to an installation later wait in the picker too. The checklist (`install_github_app`, `add_to_ci`, `connect_agent`, `review_changes`) offers
 installations the person can reach that aren't set up yet (`POST /api/ui/installations/{id}/setup`).
 
 **GitLab.** GitLab is parked in app/ (sign-in and the bot's token are read, the rest of this is the design to finish).
