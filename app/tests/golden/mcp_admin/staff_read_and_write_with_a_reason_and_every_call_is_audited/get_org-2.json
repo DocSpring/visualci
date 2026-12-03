@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "org": "nope"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no organization nope",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

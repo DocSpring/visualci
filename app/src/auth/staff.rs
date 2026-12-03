@@ -103,8 +103,36 @@ pub async fn resolve(
     Valid(p): Valid<ResolveInput>,
 ) -> laravel::Result<Json<Value>> {
     staff_only(&user)?;
-    let done: Option<i64> = match p.action.as_str() {
-        "retry" => {
+    let action = match p.action.as_str() {
+        "retry" => Resolve::Retry,
+        "dismiss" => Resolve::Dismiss,
+        _ => return Err(laravel::abort_with(422, "action is retry or dismiss")),
+    };
+    let done = resolve_failed(id, action).await?;
+    if !done {
+        return Err(laravel::abort(404));
+    }
+    tracing::info!(email_id = id, action = %p.action, staff = user.id, "staff resolved a failed email");
+    Ok(Json(json!({ "id": id })))
+}
+
+/// What staff do with a failed email: send it again from scratch, or dismiss it as handled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Resolve {
+    Retry,
+    Dismiss,
+}
+
+/// Retry (back to pending, its attempts reset, and the delivery job queued) or dismiss a failed email nobody has
+/// dismissed yet. Either way it stops counting in `/status`'s `emails_failed_unresolved`. `false` when there's no
+/// such email.
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn resolve_failed(id: i64, action: Resolve) -> laravel::Result<bool> {
+    let done: Option<i64> = match action {
+        Resolve::Retry => {
             db::query!(
                 "UPDATE emails SET state = 'pending', attempts = 0, claimed_at = NULL, updated_at = now() \
                  WHERE id = {id} AND state = 'failed' AND dismissed_at IS NULL RETURNING id"
@@ -112,7 +140,7 @@ pub async fn resolve(
             .scalar()
             .await?
         }
-        "dismiss" => {
+        Resolve::Dismiss => {
             db::query!(
                 "UPDATE emails SET dismissed_at = now(), updated_at = now() \
                  WHERE id = {id} AND state = 'failed' AND dismissed_at IS NULL RETURNING id"
@@ -120,14 +148,11 @@ pub async fn resolve(
             .scalar()
             .await?
         }
-        _ => return Err(laravel::abort_with(422, "action is retry or dismiss")),
     };
-    done.ok_or_else(|| laravel::abort(404))?;
-    tracing::info!(email_id = id, action = %p.action, staff = user.id, "staff resolved a failed email");
-    if p.action == "retry" {
+    if done.is_some() && action == Resolve::Retry {
         DeliverEmails.dispatch().await?;
     }
-    Ok(Json(json!({ "id": id })))
+    Ok(done.is_some())
 }
 
 #[laravel::query]
@@ -143,7 +168,18 @@ pub async fn feedback(
     Query(q): Query<FeedbackQuery>,
 ) -> laravel::Result<Json<Value>> {
     staff_only(&user)?;
-    let before = q.before;
+    let items = feedback_page(q.before, 100, false).await?;
+    Ok(Json(json!({ "feedback": items })))
+}
+
+/// Customers' feedback for staff, newest first: at most `limit` (1 to 100) older than `before`, only the unhandled
+/// ones when asked, each with who sent it and whether someone handled it. The staff page and the admin MCP server's
+/// `list_feedback` and `get_feedback` read it.
+///
+/// # Errors
+/// On a database error.
+pub async fn feedback_page(before: Option<i64>, limit: i64, unhandled: bool) -> laravel::Result<Vec<Value>> {
+    let limit = limit.clamp(1, 100);
     let rows = db::query!(
         "SELECT json_build_object('id', f.id, 'pid', f.pid::text, 'title', f.title, 'kind', f.kind, \
            'description', f.description, 'impact', f.impact, 'task', f.task, 'tool', f.tool, 'error', f.error, \
@@ -157,13 +193,10 @@ pub async fn feedback(
            'handled_by', h.email, 'handled_note', f.handled_note)::text AS j \
          FROM feedback f LEFT JOIN users u ON u.id = f.user_id LEFT JOIN users h ON h.id = f.handled_by \
            LEFT JOIN projects p ON p.id = f.project_id LEFT JOIN organizations o ON o.id = p.organization_id \
-         WHERE ({before}::bigint IS NULL OR f.id < {before}) ORDER BY f.id DESC LIMIT 100"
+         WHERE ({before}::bigint IS NULL OR f.id < {before}) AND (NOT {unhandled} OR f.handled_at IS NULL) \
+         ORDER BY f.id DESC LIMIT {limit}"
     )
     .select()
     .await?;
-    let items = rows
-        .iter()
-        .map(|r| Ok(serde_json::from_str::<Value>(&r.try_get::<String>("j")?)?))
-        .collect::<laravel::Result<Vec<_>>>()?;
-    Ok(Json(json!({ "feedback": items })))
+    rows.iter().map(|r| Ok(serde_json::from_str::<Value>(&r.try_get::<String>("j")?)?)).collect()
 }

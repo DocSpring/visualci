@@ -10,15 +10,19 @@
 //! `<VISUALCI_APP_URL>/oauth/authorize`). [`check`] stops a production boot when they don't say so. A token's
 //! subject is the person's pid, never their row ID.
 //!
-//! Only the `mcp` scope for now. Today's `admin` scope, for the staff-only `/mcp/admin` endpoint, must be granted to
-//! staff alone, and the package's consent step grants what a client asks for: it comes with a consent hook that checks
-//! `users.staff`.
+//! Two scopes, each for one resource: `mcp` for `<mcp url>/mcp`, and `admin` for the staff-only `<mcp url>/mcp/admin`
+//! ([`crate::mcp::admin`]). Each resource's metadata advertises only its own scope, so clients don't ask everyone for
+//! `admin`. The package's consent step grants what a client asks for, so [`consent_scopes`] (in the `web` group,
+//! after the session) decides first: the consent page asks for what's granted, and an approval asking for more is
+//! refused. What's granted is as today's server's `granted_scopes` did: `admin` alone on the admin resource and
+//! only for staff (anyone else gets a refusal page), and `mcp` alone everywhere else, whatever was asked for.
 //!
 //! The account page lists the apps connected to the person's account (`GET /api/ui/me/connections`) and disconnects
 //! one (`DELETE /api/ui/me/connections?client_id=`), which revokes every token that app holds for them.
 
-use laravel::auth::Authenticated;
+use laravel::auth::{Auth, Authenticated};
 use laravel::container::Inject;
+use laravel::http::{Next, Request, Response, middleware};
 use laravel::prelude::*;
 use oauth_provider_laravel::{OAuth, OAuthConfig, OAuthServiceProvider, OAuthTokens};
 use serde_json::{Value, json};
@@ -29,16 +33,120 @@ use crate::models::{User, Users};
 /// The guard MCP routes put behind `RequireToken`: `Authenticate::via::<Tokens>()`.
 pub type Tokens = OAuthTokens<Users>;
 
-/// The service provider `configure()` registers.
+/// The scope `/mcp` needs.
+pub const MCP_SCOPE: &str = "mcp";
+/// The scope `/mcp/admin` needs: only staff can grant it ([`granted_scopes`]).
+pub const ADMIN_SCOPE: &str = "admin";
+
+/// The service provider `configure()` registers. Every MCP resource (`<url>/mcp`, from `OAUTH_RESOURCES` or the
+/// default) gets its admin endpoint (`<url>/mcp/admin`) as a resource too, each advertising only its own scope.
 #[must_use]
 pub fn provider() -> OAuthServiceProvider<Users> {
     OAuthServiceProvider::<Users>::new().configure(|config| {
-        config.with_service_name("VisualCI").with_scopes(&["mcp"]).with_prefixes(oauth_provider::Prefixes {
-            access: "vca_".into(),
-            refresh: "vcr_".into(),
-            client_secret: "vcs_".into(),
-        })
+        let mut config = config.with_service_name("VisualCI").with_scopes(&[MCP_SCOPE, ADMIN_SCOPE]).with_prefixes(
+            oauth_provider::Prefixes { access: "vca_".into(), refresh: "vcr_".into(), client_secret: "vcs_".into() },
+        );
+        let mcp: Vec<String> = config.resources.iter().filter(|r| r.ends_with("/mcp")).cloned().collect();
+        for resource in mcp {
+            let admin = format!("{resource}/admin");
+            if !config.resources.contains(&admin) {
+                config.resources.push(admin.clone());
+            }
+            config = config.with_resource_scopes(&resource, &[MCP_SCOPE]).with_resource_scopes(&admin, &[ADMIN_SCOPE]);
+        }
+        config
     })
+}
+
+/// Why someone who isn't staff can't connect to the admin endpoint.
+pub const ADMIN_REFUSAL: &str = "Admin access to all organizations is only for VisualCI staff.";
+
+/// The scopes to grant for a request to `resource`: `admin` alone on an admin resource (`.../mcp/admin`), and only for
+/// staff (`Err` says why not); `mcp` everywhere else, whatever else was asked for.
+///
+/// # Errors
+/// [`ADMIN_REFUSAL`], for someone who isn't staff asking for the admin resource.
+pub fn granted_scopes(resource: &str, staff: bool) -> Result<Vec<String>, &'static str> {
+    if is_admin_resource(resource) {
+        if staff { Ok(vec![ADMIN_SCOPE.to_string()]) } else { Err(ADMIN_REFUSAL) }
+    } else {
+        Ok(vec![MCP_SCOPE.to_string()])
+    }
+}
+
+fn is_admin_resource(resource: &str) -> bool {
+    resource.trim_end_matches('/').ends_with("/mcp/admin")
+}
+
+/// The consent step's hook, in the `web` group after the session, on the authorization endpoint: `GET` shows the
+/// consent page with the request's `scope` replaced by what [`granted_scopes`] grants the signed-in person, so the
+/// page shows it and its form carries it; `POST` (the approval, which grants the posted `scope`) is refused unless it
+/// posts exactly that. Someone who isn't staff asking for the admin endpoint gets a `403` page saying why. Anything
+/// the package would refuse anyway (a bad request, a signed-out person) passes through untouched for it to answer.
+///
+/// The approval is checked rather than rewritten: the session middleware may have read its body already, and the
+/// package reads that copy.
+#[middleware]
+pub async fn consent_scopes(auth: Auth<User>, oauth: Inject<OAuth>, request: Request, next: Next) -> Response {
+    let endpoint = url::Url::parse(&oauth.config().authorization_endpoint)
+        .map_or_else(|_| "/oauth/authorize".to_string(), |u| u.path().to_string());
+    let get = request.method() == laravel::http::Method::GET;
+    if request.path() != endpoint || !(get || request.method() == laravel::http::Method::POST) {
+        return next.run(request).await;
+    }
+    let Ok(Some(user)) = auth.user().await else { return next.run(request).await };
+    let (mut parts, body) = request.into_http().into_parts();
+    let (raw, body) = if get {
+        (parts.uri.query().unwrap_or_default().to_string(), body)
+    } else {
+        match axum::body::to_bytes(body, 64 * 1024).await {
+            Ok(bytes) => (String::from_utf8_lossy(&bytes).into_owned(), axum::body::Body::from(bytes)),
+            Err(_) => {
+                return Response::new("The form is too large.")
+                    .with_status(laravel::http::StatusCode::PAYLOAD_TOO_LARGE);
+            }
+        }
+    };
+    let refused = |why: &str| {
+        Response::new(laravel::view("oauth::error", laravel::view::data! { message => why, status => 403 }))
+            .with_status(laravel::http::StatusCode::FORBIDDEN)
+            .with_header("cache-control", "private, no-store")
+    };
+    let granted = match oauth_provider::parse_params(&raw) {
+        Ok(params) => match oauth.provider().authorization(&params).await {
+            Ok(req) => match granted_scopes(&req.resource, user.staff) {
+                Ok(granted) => Some((granted.join(" "), req.scopes.join(" "))),
+                Err(why) => return refused(why),
+            },
+            Err(_) => None,
+        },
+        Err(_) => None,
+    };
+    let Some((granted, asked)) = granted else {
+        return next.run(Request::from_http(axum::http::Request::from_parts(parts, body))).await;
+    };
+    if get {
+        let pairs: Vec<(String, String)> = url::form_urlencoded::parse(raw.as_bytes())
+            .filter(|(k, _)| k != "scope")
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .chain([("scope".to_string(), granted)])
+            .collect();
+        let query = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(&pairs).finish();
+        // Laravel's `Request::uri` reads the original URI when routing kept one: change both.
+        if let Ok(uri) = format!("{}?{query}", parts.uri.path()).parse::<axum::http::Uri>() {
+            parts.uri = uri;
+        }
+        if let Some(original) = parts.extensions.get_mut::<axum::extract::OriginalUri>()
+            && let Ok(uri) = format!("{}?{query}", original.0.path()).parse()
+        {
+            original.0 = uri;
+        }
+    } else if asked != granted {
+        return refused(&format!(
+            "The app asked for \"{asked}\", and this account can grant \"{granted}\" here. Start connecting it again."
+        ));
+    }
+    next.run(Request::from_http(axum::http::Request::from_parts(parts, body))).await
 }
 
 /// At boot: with routing by hostname, the issuer must be the MCP host and the consent page the app host's

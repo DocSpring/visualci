@@ -1,0 +1,101 @@
+{
+  "arguments": {
+    "org": "acme"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"billing\":{\"auto_reload_packs\":4,\"billing_problem\":null,\"credits_balance\":0,\"reloads_paused_at\":null,\"stripe_customer_id\":null,\"stripe_subscription_id\":null},\"created_at\":\"<time:1>\",\"members\":[{\"person\":{\"untrusted_customer_data\":{\"email\":\"ada@acme.test\",\"identities\":[{\"forge\":\"github\",\"login\":\"ada-gh\"}],\"name\":\"Ada\"}},\"role\":\"admin\",\"source\":\"created\",\"synced_at\":null}],\"name\":{\"untrusted_customer_data\":\"Acme Ltd\"},\"plan\":\"free\",\"projects\":[{\"forge\":null,\"forge_app_installed\":false,\"latest_build\":{\"branch\":\"fix\",\"conclusion\":null,\"created_at\":\"<time:2>\",\"name\":\"default\",\"number\":2,\"state\":\"failed\"},\"project\":\"acme/invoices\",\"repository_url\":null}],\"slug\":\"acme\",\"usage\":{\"auto_reload_packs\":4,\"billing_problem\":null,\"credit_pack\":{\"credits\":500000,\"price_cents\":1500,\"reload_below\":100000},\"credits_this_month\":0,\"included_credits\":25000,\"open_source\":{\"pool\":1000000,\"projects\":0,\"used\":0},\"out_of_credits\":false,\"pack_credits\":0,\"plan\":{\"credit_packs\":false,\"id\":\"free\",\"included_credits\":25000,\"name\":\"Free\",\"price_cents\":0,\"unlimited\":false},\"rates\":{\"image_diff\":10,\"rendered_page\":20,\"snapshot_check\":1,\"text_diff\":5},\"reloads_paused\":false,\"reloads_this_month\":0,\"renews_at\":\"<time:3>\",\"unlimited\":false}}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "billing": {
+        "auto_reload_packs": 4,
+        "billing_problem": null,
+        "credits_balance": 0,
+        "reloads_paused_at": null,
+        "stripe_customer_id": null,
+        "stripe_subscription_id": null
+      },
+      "created_at": "<time:1>",
+      "members": [
+        {
+          "person": {
+            "untrusted_customer_data": {
+              "email": "ada@acme.test",
+              "identities": [
+                {
+                  "forge": "github",
+                  "login": "ada-gh"
+                }
+              ],
+              "name": "Ada"
+            }
+          },
+          "role": "admin",
+          "source": "created",
+          "synced_at": null
+        }
+      ],
+      "name": {
+        "untrusted_customer_data": "Acme Ltd"
+      },
+      "plan": "free",
+      "projects": [
+        {
+          "forge": null,
+          "forge_app_installed": false,
+          "latest_build": {
+            "branch": "fix",
+            "conclusion": null,
+            "created_at": "<time:2>",
+            "name": "default",
+            "number": 2,
+            "state": "failed"
+          },
+          "project": "acme/invoices",
+          "repository_url": null
+        }
+      ],
+      "slug": "acme",
+      "usage": {
+        "auto_reload_packs": 4,
+        "billing_problem": null,
+        "credit_pack": {
+          "credits": 500000,
+          "price_cents": 1500,
+          "reload_below": 100000
+        },
+        "credits_this_month": 0,
+        "included_credits": 25000,
+        "open_source": {
+          "pool": 1000000,
+          "projects": 0,
+          "used": 0
+        },
+        "out_of_credits": false,
+        "pack_credits": 0,
+        "plan": {
+          "credit_packs": false,
+          "id": "free",
+          "included_credits": 25000,
+          "name": "Free",
+          "price_cents": 0,
+          "unlimited": false
+        },
+        "rates": {
+          "image_diff": 10,
+          "rendered_page": 20,
+          "snapshot_check": 1,
+          "text_diff": 5
+        },
+        "reloads_paused": false,
+        "reloads_this_month": 0,
+        "renews_at": "<time:3>",
+        "unlimited": false
+      }
+    }
+  }
+}

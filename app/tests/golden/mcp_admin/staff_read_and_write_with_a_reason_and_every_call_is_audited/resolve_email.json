@@ -1,0 +1,20 @@
+{
+  "arguments": {
+    "action": "dismiss",
+    "id": 1,
+    "reason": "the address bounced; told them"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"action\":\"dismiss\",\"id\":1}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "action": "dismiss",
+      "id": 1
+    }
+  }
+}

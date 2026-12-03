@@ -1,0 +1,21 @@
+{
+  "arguments": {
+    "project": "acme/invoices",
+    "reason": "a closed-source mirror",
+    "withdrawn": true
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"draws_from_pool\":false,\"project\":\"acme/invoices\",\"withdrawn\":true}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "draws_from_pool": false,
+      "project": "acme/invoices",
+      "withdrawn": true
+    }
+  }
+}

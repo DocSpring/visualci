@@ -512,15 +512,21 @@ index, llms.txt lists them, and the MCP server's `get_skill` returns them.
 ## Admin tools
 
 DocSpring's own ops agents (triage, support) work on customers' issues through a staff-only MCP endpoint,
-`mcp.visualci.com/mcp/admin`, never through the regular `/mcp`. app/ doesn't serve it yet: it has only the `mcp`
-scope (`app/src/auth/oauth.rs`) and the `admin_audit` table. This section is the design it follows.
+`mcp.visualci.com/mcp/admin` (`app/src/mcp/admin.rs`), never through the regular `/mcp`.
 
-- Staff are users with `users.staff`. Only staff can grant the `admin` OAuth
-  scope, which is bound to that endpoint's own resource; the regular endpoint's challenge names only `mcp`, so
-  clients never ask everyone for admin. Personal and project tokens don't open it.
-- Tools: feedback, users and organizations with billing, recent failures, and the regular build and snapshot tools
-  for any organization. Writes are few and need a `reason`: set a plan, mark feedback handled, re-run a stuck build.
-  Nothing deletes data or moves money (deleting an organization is left to a person).
+- Staff are users with `users.staff` (`user:set-staff`). The OAuth server has two resources, `<mcp url>/mcp` and
+  `<mcp url>/mcp/admin`, each advertising only its own scope (`mcp`, `admin`), so clients never ask everyone for
+  admin. The consent step (`app/src/auth/oauth.rs`, `consent_scopes`) decides what's granted whatever a client asked
+  for: `admin` alone on the admin resource and only for staff (anyone else gets a refusal page), `mcp` alone on
+  `/mcp`. The endpoint takes only an OAuth token for its own resource with the `admin` scope, for someone who is
+  still staff (a 403 once they aren't). Personal and project tokens don't open it: they get a 401 saying so.
+- Tools: feedback (`list_feedback`, `get_feedback`), users and organizations with billing (`find_user`, `find_org`,
+  `get_org`), recent failures (`recent_failures`), emails (`list_emails`), and the regular build and snapshot tools
+  for any organization (`get_project`, `list_builds`, `get_build`, `get_snapshot`, `snapshot_history`, where staff
+  act as an admin of every organization). Writes are few and need a `reason`: `set_plan`, `mark_feedback_handled`,
+  `rerun_build` (a build stuck processing), `resolve_email` (retry or dismiss a failed one) and
+  `set_open_source_withdrawn`. Nothing deletes data or moves money (deleting an organization is left to a person, with
+  `org:delete`).
 - Every call is written to `admin_audit` (user, OAuth app, agent, tool, arguments, reason, outcome). Customer-written
   content comes back under `untrusted_customer_data`, or after a note saying it's untrusted.
 - In Executor it's its own app, `visualci-admin`, connected once by Nathan and given only to ops agents.

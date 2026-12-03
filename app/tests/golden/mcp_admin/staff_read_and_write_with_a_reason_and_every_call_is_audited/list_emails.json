@@ -1,0 +1,31 @@
+{
+  "arguments": {
+    "org": "acme"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"emails\":[{\"attempts\":5,\"created_at\":\"<time:1>\",\"dismissed_at\":null,\"id\":1,\"kind\":\"credits_low\",\"last_error\":\"Postmark: HTTP 422\",\"org\":\"acme\",\"recipient\":\"ada@acme.test\",\"sent_at\":null,\"state\":\"failed\",\"subject\":\"Acme is low on credits\"}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "emails": [
+        {
+          "attempts": 5,
+          "created_at": "<time:1>",
+          "dismissed_at": null,
+          "id": 1,
+          "kind": "credits_low",
+          "last_error": "Postmark: HTTP 422",
+          "org": "acme",
+          "recipient": "ada@acme.test",
+          "sent_at": null,
+          "state": "failed",
+          "subject": "Acme is low on credits"
+        }
+      ]
+    }
+  }
+}

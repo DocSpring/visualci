@@ -1,0 +1,44 @@
+{
+  "arguments": {
+    "query": "ada-gh"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"users\":[{\"created_at\":\"<time:1>\",\"id\":2,\"organizations\":[{\"org\":\"acme\",\"plan\":\"free\",\"role\":\"admin\",\"source\":\"created\",\"synced_at\":null}],\"profile\":{\"untrusted_customer_data\":{\"email\":\"ada@acme.test\",\"identities\":[{\"forge\":\"github\",\"login\":\"ada-gh\"}],\"name\":\"Ada\"}},\"staff\":false}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "users": [
+        {
+          "created_at": "<time:1>",
+          "id": 2,
+          "organizations": [
+            {
+              "org": "acme",
+              "plan": "free",
+              "role": "admin",
+              "source": "created",
+              "synced_at": null
+            }
+          ],
+          "profile": {
+            "untrusted_customer_data": {
+              "email": "ada@acme.test",
+              "identities": [
+                {
+                  "forge": "github",
+                  "login": "ada-gh"
+                }
+              ],
+              "name": "Ada"
+            }
+          },
+          "staff": false
+        }
+      ]
+    }
+  }
+}

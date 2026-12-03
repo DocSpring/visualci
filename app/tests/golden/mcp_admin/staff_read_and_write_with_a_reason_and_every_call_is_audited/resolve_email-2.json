@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "action": "retry",
+    "id": 1,
+    "reason": "again"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no failed, undismissed email 1",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

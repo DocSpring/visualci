@@ -1,0 +1,21 @@
+{
+  "arguments": {
+    "build": 1,
+    "project": "acme/invoices",
+    "reason": "its worker died"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"build\":1,\"project\":\"acme/invoices\",\"queued\":true}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "build": 1,
+      "project": "acme/invoices",
+      "queued": true
+    }
+  }
+}

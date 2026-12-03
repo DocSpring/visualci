@@ -1,0 +1,19 @@
+[
+  "find_org",
+  "find_user",
+  "get_build",
+  "get_feedback",
+  "get_org",
+  "get_project",
+  "get_snapshot",
+  "list_builds",
+  "list_emails",
+  "list_feedback",
+  "mark_feedback_handled",
+  "recent_failures",
+  "rerun_build",
+  "resolve_email",
+  "set_open_source_withdrawn",
+  "set_plan",
+  "snapshot_history"
+]

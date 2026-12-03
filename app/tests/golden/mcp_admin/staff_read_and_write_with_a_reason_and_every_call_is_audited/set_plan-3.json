@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "org": "acme",
+    "plan": "gold",
+    "reason": "a test plan"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "plan must be free, team or staff",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}
