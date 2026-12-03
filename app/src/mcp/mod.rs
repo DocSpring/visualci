@@ -114,10 +114,13 @@ fn user_id(rc: &RequestContext<RoleServer>) -> Option<i64> {
     principal_of(rc).and_then(|p| p.user().map(|u| u.id))
 }
 
-/// Kind, fingerprint and content type of an uploaded file, as the CLI works them out.
-fn classify(filename: Option<&str>, bytes: &[u8]) -> Result<(&'static str, String, &'static str), String> {
+/// Kind, fingerprint and content type of an uploaded file. Only a text's fingerprint (its SHA-256) is worked out here:
+/// nothing is parsed or decoded in this process (docs/design.md: customer PDFs are parsed only on the render node).
+/// Images and PDFs are registered by their hash alone (sc-8999), and the server fingerprints them in processing (an
+/// image) or takes the renderer's fingerprint once it's drawn (a PDF).
+fn classify(filename: Option<&str>, bytes: &[u8]) -> (&'static str, Option<String>, &'static str) {
     if bytes.starts_with(b"%PDF") {
-        return Ok(("document", visualci_core::pdf::fingerprint_bytes(bytes).document, "application/pdf"));
+        return ("document", None, "application/pdf");
     }
     let ext = filename.and_then(|f| f.rsplit('.').next()).unwrap_or("").to_ascii_lowercase();
     let image_type = match ext.as_str() {
@@ -129,11 +132,10 @@ fn classify(filename: Option<&str>, bytes: &[u8]) -> Result<(&'static str, Strin
         _ => None,
     };
     if let Some(content_type) = image_type {
-        let fp = visualci_core::image_hash::fingerprint_bytes(bytes).map_err(|e| format!("decoding the image: {e}"))?;
-        return Ok(("image", fp, content_type));
+        return ("image", None, content_type);
     }
     let format = visualci_core::snapshot_text::Format::detect(None, None, filename);
-    Ok(("text", visualci_core::sha256_hex(bytes), format.content_type()))
+    ("text", Some(visualci_core::sha256_hex(bytes)), format.content_type())
 }
 
 /// `let Some(x) = ... else return tool_error` for the `Result<Result<T, String>, ErrorData>` helpers.
@@ -1894,10 +1896,7 @@ impl VisualCi {
             if total > MAX_UPLOAD_BYTES {
                 return Ok(tool_error("more than 64 MB of files in one call: split them over several calls"));
             }
-            let (kind, fingerprint, content_type) = match classify(f.filename.as_deref(), &bytes) {
-                Ok(c) => c,
-                Err(e) => return Ok(tool_error(format!("{}: {e}", f.name))),
-            };
+            let (kind, fingerprint, content_type) = classify(f.filename.as_deref(), &bytes);
             decoded.push((bytes, kind, fingerprint, content_type));
         }
         let params: Vec<snaps::SnapshotParams> = args
@@ -1908,7 +1907,7 @@ impl VisualCi {
                 name: f.name.clone(),
                 platform: f.platform.clone(),
                 kind: (*kind).to_string(),
-                fingerprint: Some(fingerprint.clone()),
+                fingerprint: fingerprint.clone(),
                 sha256: visualci_core::sha256_hex(bytes),
                 size: i64::try_from(bytes.len()).unwrap_or(i64::MAX),
                 content_type: (*content_type).to_string(),
