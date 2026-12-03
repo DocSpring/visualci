@@ -110,8 +110,9 @@ pub async fn check_for(build: &Build, project: &Project, org: &Organization) -> 
     })
 }
 
-/// The advisory lock namespace for posting a build's check ("VCI2").
-const LOCKS: i32 = 1_447_249_202;
+/// How long one post of a build's check may hold the build: GitHub's slowest answer (30 s, `outbound`'s deadline) and
+/// then some. A post that dies early releases it at once.
+const HOLD_SECONDS: i64 = 120;
 
 /// Post a CI build's check to its project's forge, and remember the check's ID for the next update.
 #[derive(Queueable)]
@@ -128,29 +129,22 @@ pub struct ReportCheck {
 )]
 impl ReportCheck {
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
+        use laravel::time::ToSpan;
         let build_id = self.build_id;
-        // One post at a time per build, from the build as it is once the lock is held: a slow post can't land after
-        // a newer one and leave the forge showing an older state
-        let posted = laravel::db::transaction(async |_| {
-            laravel::db::query!("SELECT pg_advisory_xact_lock({LOCKS}, ({build_id} % 2147483647)::int)")
-                .select()
-                .await?;
-            let Some(build) = Build::find(build_id).await? else { return Ok(()) };
-            if build.mode != "ci" {
-                return Ok(());
-            }
-            let project = Project::find_or_fail(build.project_id).await?;
-            let Some((target, repository)) = report::target(&project).await? else { return Ok(()) };
-            let org = Organization::find_or_fail(project.organization_id).await?;
-            let check = check_for(&build, &project, &org).await?;
-            let id = report::report_check(&target, &repository, build.forge_check_id.as_deref(), &check).await?;
-            if build.forge_check_id.as_deref() != Some(id.as_str()) {
-                laravel::db::query!("UPDATE builds SET forge_check_id = {id} WHERE id = {build_id}").update().await?;
-            }
-            Ok(())
-        })
-        .await;
+        // One post at a time per build, from the build as it is once the lock is held: a slow post can't land after a
+        // newer one and leave the forge showing an older state. The lock is a row in the cache store, taken and
+        // released in statements of their own (as builds.process's), so the post to the forge runs outside any
+        // transaction and holds no database connection or lock while it waits for GitHub.
+        let posted = laravel::cache::lock(&format!("forge.check:{build_id}"), HOLD_SECONDS.seconds())?
+            .block(10.seconds())
+            .get(|| post(build_id))
+            .await;
         match posted {
+            // Another post of this build is still going: try again once it's done
+            Err(e) if e.is::<laravel::cache::LockTimeout>() => {
+                attempt.release(10.seconds());
+                Ok(())
+            }
             Err(e) if e.downcast_ref::<RateLimited>().is_some() => {
                 let wait = e.downcast_ref::<RateLimited>().map(|r| r.retry_in).unwrap_or_default();
                 tracing::warn!(build_id, error = %e, "the forge's rate limit: posting the check later");
@@ -164,4 +158,22 @@ impl ReportCheck {
     fn debounce_id(&self) -> i64 {
         self.build_id
     }
+}
+
+/// Post the build's check as it is now: read it, post it (no transaction open), then record the check's ID. Run
+/// under the build's lock ([`ReportCheck`]).
+async fn post(build_id: i64) -> laravel::Result<()> {
+    let Some(build) = Build::find(build_id).await? else { return Ok(()) };
+    if build.mode != "ci" {
+        return Ok(());
+    }
+    let project = Project::find_or_fail(build.project_id).await?;
+    let Some((target, repository)) = report::target(&project).await? else { return Ok(()) };
+    let org = Organization::find_or_fail(project.organization_id).await?;
+    let check = check_for(&build, &project, &org).await?;
+    let id = report::report_check(&target, &repository, build.forge_check_id.as_deref(), &check).await?;
+    if build.forge_check_id.as_deref() != Some(id.as_str()) {
+        laravel::db::query!("UPDATE builds SET forge_check_id = {id} WHERE id = {build_id}").update().await?;
+    }
+    Ok(())
 }

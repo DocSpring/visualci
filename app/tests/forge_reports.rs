@@ -170,10 +170,31 @@ async fn linked_build(stats: serde_json::Value) -> laravel::Result<Build> {
     Ok(build)
 }
 
+/// GitHub's rules for a check run's body (its REST schema): `conclusion`, when there, is one of its values and never
+/// null, and a completed check has one. GitHub answers 422 otherwise, as it did to every check waiting for review on
+/// 3 Dec 2026 (`"conclusion": null`).
+fn github_check_run_problem(body: &serde_json::Value) -> Option<String> {
+    const CONCLUSIONS: [&str; 7] =
+        ["success", "failure", "neutral", "cancelled", "timed_out", "action_required", "skipped"];
+    let status = body["status"].as_str().unwrap_or("queued");
+    match body.get("conclusion") {
+        Some(serde_json::Value::String(c)) if CONCLUSIONS.contains(&c.as_str()) => None,
+        Some(other) => Some(format!("For properties/conclusion, {other} is not a member of {CONCLUSIONS:?}")),
+        None if status == "completed" => Some("a completed check run needs a conclusion".to_string()),
+        None => None,
+    }
+}
+
 fn github() -> client::HttpFake {
     client::fake()
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
-        .with("api.github.com/repos/acme/web/check-runs", json!({ "id": 900 }))
+        .with("api.github.com/repos/acme/web/check-runs", |request: &client::Request| {
+            let body: serde_json::Value = request.json().unwrap_or_default();
+            match github_check_run_problem(&body) {
+                Some(problem) => client::response().status(422).json(json!({ "message": problem })),
+                None => client::response().json(json!({ "id": 900 })),
+            }
+        })
         .with("api.github.com/repos/acme/web/issues/5/comments", json!({ "id": 700 }))
 }
 
@@ -189,6 +210,7 @@ async fn a_changed_build_gets_a_waiting_check_and_a_comment(_app: Application) -
     assert_eq!(check["name"], "VisualCI");
     assert_eq!(check["head_sha"], "abc123");
     assert_eq!(check["status"], "in_progress");
+    assert!(check.get("conclusion").is_none(), "no conclusion yet, so none sent (GitHub refuses null): {check}");
     assert_eq!(check["output"]["title"], "1 changes waiting for review");
     assert!(check["output"]["summary"].as_str().unwrap().contains("**To review:**"), "{check}");
     let comment = sent.iter().find(|r| r.url().ends_with("/issues/5/comments")).expect("a comment");
@@ -315,4 +337,23 @@ fn the_comments_hash_leaves_out_its_images_signatures() {
     let b = "![after](https://blobs.example/ab12?X-Amz-Signature=two&X-Amz-Date=2) [Review](https://app.example/b/1)";
     assert_eq!(body_hash(a), body_hash(b));
     assert_ne!(body_hash(a), body_hash(&a.replace("ab12", "cd34")), "another image is another body");
+}
+
+/// A check or comment the forge kept refusing until it used up its retries shows on /status (and the metrics), so it
+/// alerts instead of leaving a pull request waiting for a check that never comes (3 Dec 2026).
+#[laravel::test]
+async fn refused_checks_show_on_the_status(app: Application) -> laravel::Result<()> {
+    assert_eq!(app.get("/status").await.json()["forge_posts_failed"], 0);
+    let job = laravel::str::uuid7().to_string();
+    let payload = r#"{"displayName":"forge.check","data":{"build_id":91}}"#;
+    db::query!(
+        "INSERT INTO failed_jobs (job_id, connection, queue, payload, error, failed_at) \
+         VALUES ({job}, 'database', 'default', {payload}, 'GitHub check run: HTTP 422', now())"
+    )
+    .update()
+    .await?;
+    let status = app.get("/status").await.json().clone();
+    assert_eq!(status["forge_posts_failed"], 1, "{status}");
+    assert_eq!(status["forge_posts_retrying"], 0, "{status}");
+    Ok(())
 }

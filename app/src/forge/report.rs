@@ -135,6 +135,21 @@ pub fn status_state(check: &Check) -> &'static str {
     }
 }
 
+/// A check as GitHub's check-run body. `conclusion` is there only when there is one: GitHub refuses `null` ("nil is
+/// not a string", a 422), so a check waiting for review (in progress, no conclusion) leaves it out. (3 Dec 2026: every
+/// build waiting for review got no check, so pull requests waited for a VisualCI check that never came.)
+#[must_use]
+pub fn github_check_run(check: &Check) -> Value {
+    let mut body = json!({
+        "name": check.name, "head_sha": check.head_sha, "status": check.status, "details_url": check.details_url,
+        "output": { "title": check.title, "summary": check.summary },
+    });
+    if let Some(conclusion) = &check.conclusion {
+        body["conclusion"] = json!(conclusion);
+    }
+    body
+}
+
 /// Create or update a check on a commit; returns its ID for the next update (GitLab keeps one status per name and
 /// commit, so its "ID" is the status's name).
 ///
@@ -154,15 +169,9 @@ pub async fn report_check(
                 Some(id) => client::patch(format!("{GITHUB}/repos/{path}/check-runs/{id}")),
                 None => client::post(format!("{GITHUB}/repos/{path}/check-runs")),
             };
-            let request = request
-                .token(token)
-                .header("accept", "application/vnd.github+json")
-                .header("user-agent", "visualci")
-                .json(json!({
-                    "name": check.name, "head_sha": check.head_sha, "status": check.status,
-                    "conclusion": check.conclusion, "details_url": check.details_url,
-                    "output": { "title": check.title, "summary": check.summary },
-                }));
+            let request =
+                request.token(token).header("accept", "application/vnd.github+json").header("user-agent", "visualci");
+            let request = request.json(github_check_run(check));
             let reply = outbound::exchange(request, GITHUB).await?;
             if !reply.successful() {
                 return Err(refused("GitHub check run", &reply));
