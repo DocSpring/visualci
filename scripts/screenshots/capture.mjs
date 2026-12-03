@@ -12,7 +12,7 @@ import { chromium } from 'playwright'
 
 import { EMAIL, NOW, pages } from './pages.mjs'
 
-/** VisualCI's production gallery, as server/frontend/src/components/GalleryImage.tsx names it. */
+/** VisualCI's production gallery, as frontend/src/components/GalleryImage.tsx names it. */
 const GALLERY = 'https://app.visualci.com/g/docspring/visualci'
 const GALLERY_PATH = new URL(GALLERY).pathname
 

@@ -112,6 +112,6 @@ Two places need more care. Organization memberships are kept in step with reposi
 
 This is the kind of work coding agents are good at. A prompt to start from:
 
-> Clone github.com/DocSpring/visualci. Read AGENTS.md and docs/design.md. Keep the Laravel Rust app in `app/` and the React app in `server/frontend/`, and delete everything specific to visual testing: snapshots, builds, diffs, baselines, renderers, forge sync, the CLI and the client libraries. Keep sign-in, organizations, invitations, tokens, billing, email, the MCP server and OAuth, live updates, heartbeats, host routing and the test setup. Rename "project" to "workspace". Prune the initial migration to match. Keep the tests passing as you go, and keep the Apache-2.0 licence notice.
+> Clone github.com/DocSpring/visualci. Read AGENTS.md and docs/design.md. Keep the Laravel Rust app in `app/` and the React app in `frontend/`, and delete everything specific to visual testing: snapshots, builds, diffs, baselines, renderers, forge sync, the CLI and the client libraries. Keep sign-in, organizations, invitations, tokens, billing, email, the MCP server and OAuth, live updates, heartbeats, host routing and the test setup. Rename "project" to "workspace". Prune the initial migration to match. Keep the tests passing as you go, and keep the Apache-2.0 licence notice.
 
 Then build your product on what's left. If you do, [tell us](mailto:support@visualci.com) what you made.

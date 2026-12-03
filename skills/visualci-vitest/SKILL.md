@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/snapshots/vitest.md
 ---
 
-<!-- Generated from server/frontend/content/docs/snapshots/vitest.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/snapshots/vitest.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # Vitest
 

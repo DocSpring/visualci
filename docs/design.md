@@ -495,7 +495,7 @@ review is the publish step. Only images from the `ci` environment are published.
 ## Agent skills
 
 One skill per CI provider and test tool, plus setup, review, local runs and visualci.yml, each generated from its docs
-page (`server/frontend/scripts/skills.mjs`, checked in CI). They're published four ways: the repository is a Claude
+page (`frontend/scripts/skills.mjs`, checked in CI). They're published four ways: the repository is a Claude
 Code plugin with the MCP server, `npx skills add` reads `skills/` or visualci.com's `/.well-known/agent-skills/`
 index, llms.txt lists them, and the MCP server's `get_skill` returns them.
 
@@ -542,19 +542,19 @@ scope (`app/src/auth/oauth.rs`) and the `admin_audit` table. This section is the
 - Backend: **Laravel Rust + Postgres** (app/; its own CNPG cluster: one instance, WAL and base backups to its own R2
   bucket), with Laravel Rust's database queue, cache and sessions in the same Postgres. One image runs the web
   server (`serve`), the worker (`queue:work`), the scheduler (`schedule:work`) and the migrations (`migrate --force`).
-- Frontend: React + TanStack (Router, Query), from the original note, in `server/frontend`: app/ serves its build as
+- Frontend: React + TanStack (Router, Query), from the original note, in `frontend`: app/ serves its build as
   `public/`, and visualci.com is its static build.
 - Workers: app/'s queue worker (diffs) on products-1, and the renderer images (PDFBox/mutool, Chromium) on render-1 with
   gVisor.
 - Storage: R2 bucket `visualci` in the DocSpring Products account, presigned uploads straight from CI.
 - Hosts: `visualci.com` (landing page, docs, llms.txt, install.sh) is a static site, a Cloudflare Worker with static
-  assets (`server/frontend/site`), deployed by CI. `app.visualci.com` (the web app and sign-in; the session cookie is
+  assets (`frontend/site`), deployed by CI. `app.visualci.com` (the web app and sign-in; the session cookie is
   host-only there), `api.visualci.com` (`/api/v1`, the CLI's default) and `mcp.visualci.com` (`/mcp`) go through the
   `products-cluster` tunnel (DocSpring Products account) → Contour → visualci, one app that routes by `Host`
   (`app/src/http/hosts.rs`). Each host serves only its own paths; anything else is a 404.
 - The pages find the hosts in meta tags (`visualci-site-url` and the rest): app/ writes them into the app's
   page from `VISUALCI_*_URL` (`app/src/http/app_shell.rs`), and the build into the site's pages
-  (`server/frontend/scripts/hosts.mjs`). With no tags (one host, self-hosted) one origin serves everything.
+  (`frontend/scripts/hosts.mjs`). With no tags (one host, self-hosted) one origin serves everything.
 - Journeys (`scripts/journeys/run.sh`, CI's `journeys` job): production's configuration on four `.test` hosts behind
   Caddy with TLS, database sessions, and a GitHub stub (`GITHUB_URL`, refused outside testing and local), clicked
   through in a browser: signing in from the site, "Open app", signing out, returning to a page after sign-in, MCP on

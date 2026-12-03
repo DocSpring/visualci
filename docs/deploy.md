@@ -71,7 +71,7 @@ GitLab is parked in app/: production sets none of its variables (`GITLAB_CLIENT_
 ## Network
 
 - visualci.com: the Cloudflare Worker `visualci-site` (DocSpring Products account) with static assets, on the zone
-  route `visualci.com/*` (`server/frontend/site/wrangler.jsonc`). CI's site job deploys it on main, before the app,
+  route `visualci.com/*` (`frontend/site/wrangler.jsonc`). CI's site job deploys it on main, before the app,
   with the repo secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID` (1Password
   `nathans-ai-agents/visualci-cloudflare-workers-ci-token`). A request with `Accept: text/markdown` for a docs page is
   rewritten to its `.md` by a URL rewrite rule on the zone (talira-ai/infra).

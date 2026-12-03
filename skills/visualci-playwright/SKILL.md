@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/screenshots/playwright.md
 ---
 
-<!-- Generated from server/frontend/content/docs/screenshots/playwright.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/screenshots/playwright.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # Playwright
 

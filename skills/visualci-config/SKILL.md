@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/reference/config.md
 ---
 
-<!-- Generated from server/frontend/content/docs/reference/config.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/reference/config.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # visualci.yml
 

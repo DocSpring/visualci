@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/snapshots/syrupy.md
 ---
 
-<!-- Generated from server/frontend/content/docs/snapshots/syrupy.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/snapshots/syrupy.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # syrupy (pytest)
 

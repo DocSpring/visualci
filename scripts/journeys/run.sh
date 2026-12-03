@@ -11,8 +11,8 @@
 #   mcp.visualci.test, github.test;
 # - DATABASE_URL (a Postgres it may drop and create the database of), and S3_ENDPOINT (RustFS or MinIO, default
 #   http://127.0.0.1:59000);
-# - the app built (VISUALCI_APP_BIN, default app/target/debug/visualci-app);
-# - the frontend built for these hosts: in server/frontend,
+# - the app built (VISUALCI_APP_BIN, default target/debug/visualci-app);
+# - the frontend built for these hosts: in frontend,
 #   `VISUALCI_SITE_URL=https://visualci.test VISUALCI_APP_URL=https://app.visualci.test
 #    VISUALCI_API_URL=https://api.visualci.test VISUALCI_MCP_URL=https://mcp.visualci.test pnpm build &&
 #    node scripts/site.mjs` (dist for the app, dist-site for the site);
@@ -26,7 +26,7 @@ out=$root/tmp/journeys
 run=$root/tmp/journeys-run
 port=${PORT:-5151}
 stub_port=${GITHUB_STUB_PORT:-5198}
-app=${VISUALCI_APP_BIN:-$root/app/target/debug/visualci-app}
+app=${VISUALCI_APP_BIN:-$root/target/debug/visualci-app}
 s3=${S3_ENDPOINT:-http://127.0.0.1:59000}
 bucket=${S3_BUCKET:-visualci-journeys}
 : "${DATABASE_URL:?DATABASE_URL is needed: a Postgres the journeys may drop and create the database of}"
@@ -40,15 +40,15 @@ for name in visualci.test app.visualci.test api.visualci.test mcp.visualci.test 
   [ "$(getent hosts "$name" | awk '{print $1}' | head -1)" = 127.0.0.1 ] ||
     fail "$name doesn't resolve to 127.0.0.1: add '127.0.0.1 $name' to /etc/hosts"
 done
-[ -x "$app" ] || fail "no app at $app: build it (cd app && cargo build --bin visualci-app) or set VISUALCI_APP_BIN"
-site=$root/server/frontend/dist-site
+[ -x "$app" ] || fail "no app at $app: build it (cargo build -p visualci-app) or set VISUALCI_APP_BIN"
+site=$root/frontend/dist-site
 grep -q 'content="https://app.visualci.test"' "$site/index.html" 2>/dev/null ||
   fail "$site isn't built for the .test hosts (see the header of this script)"
 command -v docker >/dev/null || fail "Docker is needed for Caddy"
 
 rm -rf "$out" "$run"
 mkdir -p "$out/screenshots" "$run/storage/app" "$run/storage/framework" "$run/storage/logs"
-ln -sfn "$root/server/frontend/dist" "$run/public"
+ln -sfn "$root/frontend/dist" "$run/public"
 
 # A fresh database every run
 db=${DATABASE_URL##*/}

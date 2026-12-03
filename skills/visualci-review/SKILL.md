@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/agents.md
 ---
 
-<!-- Generated from server/frontend/content/docs/agents.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/agents.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # Coding agents
 

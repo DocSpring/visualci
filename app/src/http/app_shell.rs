@@ -54,7 +54,7 @@ pub async fn app_shell(
 }
 
 /// The page with the four hosts as meta tags after its `<meta charset>`, which the frontend reads
-/// (server/frontend/src/lib/hosts.ts; the site's prerendered pages get the same tags from scripts/hosts.mjs). Meta
+/// (frontend/src/lib/hosts.ts; the site's prerendered pages get the same tags from scripts/hosts.mjs). Meta
 /// tags change none of the script hashes the security policy was built from.
 #[must_use]
 pub fn with_hosts(html: &str, hosts: &HostUrls) -> String {

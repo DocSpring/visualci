@@ -130,10 +130,10 @@ uploads:
     }
 
     /// visualci.com/visualci.schema.json is this file; regenerate it with
-    /// `visualci config schema > server/frontend/public/visualci.schema.json`.
+    /// `visualci config schema > frontend/public/visualci.schema.json`.
     #[test]
     fn the_published_schema_is_current() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server/frontend/public/visualci.schema.json");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../frontend/public/visualci.schema.json");
         let published: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert_eq!(published, Config::json_schema(), "regenerate visualci.schema.json with `visualci config schema`");
     }

@@ -7,7 +7,7 @@
 #   scripts/ci/visual.sh capture    seed, serve, take screenshots and component snapshots into tmp/visual
 #   scripts/ci/visual.sh upload     send tmp/visual (and $VISUAL_JSON_DIR) to VisualCI as one build, and finalize it
 #
-# Needs: app/target/debug/visualci-app and target/debug/visualci (cargo build), server/frontend/dist (pnpm build), and
+# Needs: target/debug/visualci-app and target/debug/visualci (cargo build), frontend/dist (pnpm build), and
 # scripts/screenshots/node_modules with Playwright's Chromium. Settings: PORT (5151), DATABASE_URL (a database this
 # script drops and recreates), S3_ENDPOINT and S3_BUCKET (made if missing), VISUAL_JSON_DIR (the request tests' JSON
 # snapshots), VISUALCI_TOKEN.
@@ -20,7 +20,7 @@ port=${PORT:-5151}
 export DATABASE_URL=${DATABASE_URL:-postgres://loco:loco@127.0.0.1:55433/visualci_screenshots}
 s3=${S3_ENDPOINT:-http://127.0.0.1:59000}
 bucket=${S3_BUCKET:-visualci-screenshots}
-app=${VISUALCI_APP_BIN:-$root/app/target/debug/visualci-app}
+app=${VISUALCI_APP_BIN:-$root/target/debug/visualci-app}
 cli=$root/target/debug/visualci
 
 # The bucket, as production's R2 bucket exists (the app makes none): the AWS CLI where it's installed (GitHub's
@@ -51,7 +51,7 @@ capture() {
   rm -rf "$out" "$run"
   mkdir -p "$out" "$run/storage/app" "$run/storage/framework" "$run/storage/logs"
   # The app serves the built React app and the site from its public folder.
-  ln -sfn "$root/server/frontend/dist" "$run/public"
+  ln -sfn "$root/frontend/dist" "$run/public"
   # A fresh database every time, so the seeded ids are the same.
   local db=${DATABASE_URL##*/}
   psql "${DATABASE_URL%/*}/postgres" -qc "DROP DATABASE IF EXISTS $db WITH (FORCE)"
@@ -109,7 +109,7 @@ EOF
     rm -f "$out/site/visualci.schema.json"
   fi
   # Component snapshots, written fresh: the baselines are on VisualCI.
-  cd "$root/server/frontend"
+  cd "$root/frontend"
   find src -name __snapshots__ -type d -prune -exec rm -rf {} +
   npx vitest run -u
 }
@@ -123,7 +123,7 @@ upload() {
   "$cli" upload "$out/site" --prefix site/
   # `upload` skips .md files in a directory, so the docs page goes up by name.
   "$cli" snapshot site/docs/quick-start "$out/site/docs/quick-start.md" --format text
-  "$cli" upload "$root/server/frontend/src" --from vitest --prefix components/
+  "$cli" upload "$root/frontend/src" --from vitest --prefix components/
   if [ -n "${VISUAL_JSON_DIR:-}" ] && [ -d "$VISUAL_JSON_DIR" ]; then
     "$cli" upload "$VISUAL_JSON_DIR" --prefix json/ --format json
   fi

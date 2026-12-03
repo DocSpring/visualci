@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/screenshots/deterministic.md
 ---
 
-<!-- Generated from server/frontend/content/docs/screenshots/deterministic.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/screenshots/deterministic.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # Deterministic screenshots
 

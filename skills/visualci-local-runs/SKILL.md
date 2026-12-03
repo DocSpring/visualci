@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/local-runs.md
 ---
 
-<!-- Generated from server/frontend/content/docs/local-runs.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/local-runs.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # Local runs
 

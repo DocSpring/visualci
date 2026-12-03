@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/snapshots/jest.md
 ---
 
-<!-- Generated from server/frontend/content/docs/snapshots/jest.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/snapshots/jest.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # Jest
 
