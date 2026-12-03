@@ -26,6 +26,52 @@ pub async fn register(sha256: &str, size: i64, content_type: &str) -> laravel::R
     Blob::find_or_fail(sha256.to_string()).await
 }
 
+/// A file a client is about to name: its hash, size and content type.
+pub struct NewBlob {
+    pub sha256: String,
+    pub size: i64,
+    pub content_type: String,
+}
+
+/// [`register`] for many files at once, in two statements whatever their number: the upsert, and one read of every row
+/// back, by hash. A hash listed twice is registered once, with its first size and content type.
+///
+/// # Errors
+/// On a database error.
+pub async fn register_many(files: &[NewBlob]) -> laravel::Result<std::collections::HashMap<String, Blob>> {
+    let mut seen = std::collections::HashSet::new();
+    let files: Vec<&NewBlob> = files.iter().filter(|f| seen.insert(f.sha256.as_str())).collect();
+    let mut out = std::collections::HashMap::with_capacity(files.len());
+    // Three bindings a file: well inside PostgreSQL's 65,535.
+    for chunk in files.chunks(10_000) {
+        db::query!(
+            "INSERT INTO blobs (sha256, size, content_type) VALUES {...chunk(sha256, size, content_type)} \
+             ON CONFLICT (sha256) DO UPDATE SET deleting = false, updated_at = now(), \
+               uploaded_at = CASE WHEN blobs.deleting THEN NULL ELSE blobs.uploaded_at END \
+             WHERE blobs.deleting OR blobs.updated_at < now() - interval '1 hour'"
+        )
+        .insert()
+        .await?;
+        let shas: Vec<String> = chunk.iter().map(|f| f.sha256.clone()).collect();
+        out.extend(
+            Blob::query().filter(Blob::sha256.is_in(shas)).get().await?.into_iter().map(|b| (b.sha256.clone(), b)),
+        );
+    }
+    Ok(out)
+}
+
+/// The source fingerprint a snapshot of this kind gets from its blob, when the server knows it: an image's pixel
+/// fingerprint, a PDF's fingerprint (the renderer's), and a text's SHA-256 (always known).
+#[must_use]
+pub fn known_fingerprint(kind: &str, blob: Option<&Blob>, sha256: &str) -> Option<String> {
+    match kind {
+        "text" => Some(sha256.to_string()),
+        "image" => blob.and_then(|b| b.pixel_fingerprint.clone()),
+        "document" => blob.and_then(|b| b.pdf_fingerprint.clone()),
+        _ => None,
+    }
+}
+
 #[must_use]
 pub fn is_uploaded(blob: &Blob) -> bool {
     blob.uploaded_at.is_some() && !blob.deleting
@@ -44,18 +90,36 @@ pub async fn existing(shas: &[String]) -> laravel::Result<std::collections::Hash
 }
 
 /// Check the store for blobs not yet confirmed, and mark the ones that arrived with bytes matching their hash (one
-/// that doesn't match is deleted, to be uploaded again). Returns the hashes still missing.
+/// that doesn't match is deleted, to be uploaded again). Returns the hashes still missing. The rows are read in one
+/// query, so a build whose files are all stored already costs no request to the store and no query per file.
 ///
 /// # Errors
 /// On a database or storage error.
 pub async fn confirm_uploads(store: &BlobStore, hashes: &[String]) -> laravel::Result<Vec<String>> {
+    let mut rows = std::collections::HashMap::new();
+    for chunk in hashes.chunks(10_000) {
+        rows.extend(
+            Blob::query()
+                .filter(Blob::sha256.is_in(chunk.to_vec()))
+                .get()
+                .await?
+                .into_iter()
+                .map(|b| (b.sha256.clone(), b)),
+        );
+    }
     let mut missing = Vec::new();
+    let mut checked = std::collections::HashSet::new();
     for sha256 in hashes {
-        let Some(mut blob) = Blob::find(sha256.clone()).await? else {
+        let Some(blob) = rows.get_mut(sha256) else {
             missing.push(sha256.clone());
             continue;
         };
-        if is_uploaded(&blob) {
+        if is_uploaded(blob) {
+            continue;
+        }
+        // A hash listed twice is checked once.
+        if !checked.insert(sha256.clone()) {
+            missing.push(sha256.clone());
             continue;
         }
         if let Some(size) = store.verify(sha256).await? {

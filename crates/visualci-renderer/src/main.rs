@@ -167,9 +167,9 @@ async fn main() -> Result<()> {
                 eprintln!("render {id}: {} at {} dpi", job.engine, job.dpi);
                 let result = tokio::time::timeout(RENDER_TIMEOUT, render(&api, &job)).await;
                 let body = match result {
-                    Ok(Ok(pages)) => {
+                    Ok(Ok((pages, document_fingerprint))) => {
                         eprintln!("render {id}: {} pages", pages.len());
-                        serde_json::json!({ "pages": pages })
+                        serde_json::json!({ "pages": pages, "document_fingerprint": document_fingerprint })
                     }
                     Ok(Err(e)) => {
                         eprintln!("render {id} failed: {e:#}");
@@ -202,7 +202,9 @@ fn chrono_now() -> String {
     format!("{:?}", std::time::SystemTime::now())
 }
 
-async fn render(api: &Api, job: &Job) -> Result<Vec<Page>> {
+/// Draw the job's PDF: its pages, and the document's fingerprint as the CLI computes it (the server keeps it on the
+/// PDF's blob, so a later run can send the file's hash alone).
+async fn render(api: &Api, job: &Job) -> Result<(Vec<Page>, String)> {
     let dir = tempfile::tempdir()?;
     let pdf_path = dir.path().join("source.pdf");
     // Read in chunks and stop at the limit, rather than take whatever the bucket sends into memory first.
@@ -277,7 +279,7 @@ async fn render(api: &Api, job: &Job) -> Result<Vec<Page>> {
                 .with_context(|| format!("uploading page image {sha}"))?;
         }
     }
-    Ok(pages)
+    Ok((pages, fingerprint.document))
 }
 
 /// Rasterize every page. Returns the PNG paths in page order.

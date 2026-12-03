@@ -68,7 +68,9 @@ pub async fn of_build(build: &Build, project: &Project) -> laravel::Result<Optio
                 if s.state == "removed" {
                     p.state == "removed"
                 } else {
-                    p.state != "removed" && p.source_fingerprint == s.source_fingerprint
+                    p.state != "removed"
+                        && !s.source_fingerprint.is_empty()
+                        && p.source_fingerprint == s.source_fingerprint
                 }
             })
         })

@@ -251,6 +251,9 @@ struct CompleteParams {
     #[serde(default)]
     pages: Vec<RenderPage>,
     error: Option<String>,
+    /// The PDF's fingerprint, as the renderer computed it from the file (sc-8999). Older renderers don't send it.
+    #[serde(default)]
+    document_fingerprint: Option<String>,
 }
 
 /// `POST /internal/renderer/renders/{id}/complete`: the render's pages (their images uploaded first), or its error.
@@ -284,7 +287,7 @@ pub async fn complete(Params(id): Params<i64>, headers: HeaderMap, body: axum::b
         } else if let Some(problem) = check_images(&store, &render, &params.pages).await? {
             renders::fail(render, &problem).await?
         } else {
-            renders::complete(render, &params.pages).await?
+            renders::complete(render, &params.pages, params.document_fingerprint.as_deref()).await?
         };
         renders::wake_waiting(&result).await?;
         Ok::<_, laravel::Error>(Ok(json!({ "state": result.state })))

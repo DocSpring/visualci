@@ -1,0 +1,449 @@
+//! Snapshots sent by their file's SHA-256 alone (sc-8999): the server answers known or unknown per file, computes an
+//! image's pixel fingerprint and a PDF's fingerprint (from its renderer) for new files, keeps a re-encoded file as its
+//! own blob with the same fingerprint, and registers known files in the same few queries however many there are.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use app::models::{Blob, Build, Render, Snapshot};
+use app::testing::fixtures;
+use laravel::db;
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+
+const RENDERER: &str = "Bearer renderer-test-token";
+
+async fn project_token() -> laravel::Result<String> {
+    let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
+    let project = fixtures::project(&org, "web").await?;
+    let token = format!("vci_{}", laravel::str::uuid7().simple());
+    let (hash, project_id) = (app::models::token_hash(&token), project.id);
+    db::query!(
+        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
+    )
+    .insert()
+    .await?;
+    Ok(token)
+}
+
+/// A 16x16 PNG of one colour, as RGBA.
+fn png(rgb: [u8; 3]) -> Vec<u8> {
+    let image = image::RgbaImage::from_pixel(16, 16, image::Rgba([rgb[0], rgb[1], rgb[2], 255]));
+    let mut bytes = Vec::new();
+    image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).expect("a PNG encodes");
+    bytes
+}
+
+/// The same pixels as [`png`], encoded differently (RGB, no alpha channel): other bytes, the same fingerprint, as after
+/// a browser upgrade.
+fn reencoded(rgb: [u8; 3]) -> Vec<u8> {
+    let image = image::RgbImage::from_pixel(16, 16, image::Rgb(rgb));
+    let mut bytes = Vec::new();
+    image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).expect("a PNG encodes");
+    bytes
+}
+
+fn pixel_fingerprint(bytes: &[u8]) -> String {
+    visualci_core::image_hash::fingerprint_bytes(bytes).expect("an image")
+}
+
+async fn put(url: &str, bytes: Vec<u8>, content_type: &str) {
+    let r = reqwest::Client::new().put(url).header("content-type", content_type).body(bytes).send().await.unwrap();
+    assert!(r.status().is_success(), "uploading: {}", r.status());
+}
+
+async fn create(app: &Application, token: &str, commit: &str, parent: &str) -> String {
+    let created = app
+        .post("/api/v1/builds")
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "commit": commit, "branch": "main", "parent_commits": [parent] }))
+        .await;
+    created.assert_ok();
+    created.json()["id"].as_str().unwrap().to_string()
+}
+
+/// Register these snapshots (each with its bytes) and upload the files the server asks for. Returns the answer.
+async fn register(app: &Application, token: &str, id: &str, snapshots: Vec<(Value, Vec<u8>)>) -> Value {
+    let (params, files): (Vec<Value>, Vec<Vec<u8>>) = snapshots.into_iter().unzip();
+    let registered = app
+        .post(format!("/api/v1/builds/{id}/snapshots"))
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "snapshots": params }))
+        .await;
+    registered.assert_ok();
+    let answer = registered.json().clone();
+    for (a, bytes) in answer["snapshots"].as_array().unwrap().iter().zip(files) {
+        if let Some(url) = a["upload_url"].as_str() {
+            put(url, bytes, a["content_type"].as_str().unwrap()).await;
+        }
+    }
+    answer
+}
+
+async fn finalize(app: &Application, token: &str, id: &str) -> Value {
+    let done =
+        app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", format!("Bearer {token}")).await;
+    done.assert_ok();
+    done.json().clone()
+}
+
+/// An image snapshot as a CLI that doesn't decode sends it: no fingerprint.
+fn image_by_sha(name: &str, bytes: &[u8]) -> (Value, Vec<u8>) {
+    let params = json!({
+        "name": name, "kind": "image", "sha256": visualci_core::sha256_hex(bytes), "size": bytes.len(),
+        "content_type": "image/png"
+    });
+    (params, bytes.to_vec())
+}
+
+fn upload_urls(answer: &Value) -> Vec<bool> {
+    answer["snapshots"].as_array().unwrap().iter().map(|s| s["upload_url"].is_string()).collect()
+}
+
+async fn snapshot(number: i32, name: &str) -> laravel::Result<Snapshot> {
+    let build = Build::query().filter(Build::number.eq(number)).first().await?.expect("the build");
+    Ok(app::domain::snapshots::named_in_build(build.id, name).await?.into_iter().next().expect("the snapshot"))
+}
+
+#[laravel::test]
+async fn a_known_file_needs_no_upload_and_an_unknown_one_does(app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let (known, unknown) = (png([1, 2, 3]), png([4, 5, 6]));
+    app::domain::blobs::put(&store, known.clone(), "image/png").await?;
+    let id = create(&app, &token, "c1", "c0").await;
+    let answer = register(&app, &token, &id, vec![image_by_sha("known", &known), image_by_sha("new", &unknown)]).await;
+    assert_eq!(upload_urls(&answer), vec![false, true], "{answer}");
+    // Neither file has a fingerprint yet: processing computes them once the files have arrived.
+    assert_eq!(snapshot(1, "known").await?.source_fingerprint, "");
+    let done = finalize(&app, &token, &id).await;
+    assert_eq!(done["state"], "completed", "{done}");
+    for (name, bytes) in [("known", &known), ("new", &unknown)] {
+        let s = snapshot(1, name).await?;
+        assert_eq!((s.state.as_str(), s.source_fingerprint.clone()), ("added", pixel_fingerprint(bytes)), "{name}");
+        let blob = Blob::find(visualci_core::sha256_hex(bytes)).await?.expect("the blob");
+        assert_eq!(blob.pixel_fingerprint, Some(pixel_fingerprint(bytes)), "{name}: kept on the blob");
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_server_fingerprints_a_new_image_and_a_later_run_matches_it_by_hash(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let red = png([255, 0, 0]);
+
+    let id = create(&app, &token, "c1", "c0").await;
+    assert_eq!(upload_urls(&register(&app, &token, &id, vec![image_by_sha("home", &red)]).await), vec![true]);
+    let first = finalize(&app, &token, &id).await;
+    assert_eq!(first["state"], "completed", "{first}");
+
+    // The same file again: no upload, its fingerprint is filled in at registration, and it compares unchanged.
+    let id = create(&app, &token, "c2", "c1").await;
+    assert_eq!(upload_urls(&register(&app, &token, &id, vec![image_by_sha("home", &red)]).await), vec![false]);
+    assert_eq!(snapshot(2, "home").await?.source_fingerprint, pixel_fingerprint(&red));
+    let second = finalize(&app, &token, &id).await;
+    assert_eq!((second["state"].as_str(), second["conclusion"].as_str()), (Some("completed"), Some("unchanged")));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_reencoded_image_is_its_own_blob_with_the_same_fingerprint(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let (before, after) = (png([0, 120, 200]), reencoded([0, 120, 200]));
+    assert_ne!(before, after, "the re-encoded file has other bytes");
+    assert_eq!(pixel_fingerprint(&before), pixel_fingerprint(&after), "and the same pixels");
+
+    let id = create(&app, &token, "c1", "c0").await;
+    register(&app, &token, &id, vec![image_by_sha("home", &before)]).await;
+    finalize(&app, &token, &id).await;
+
+    // The browser was upgraded: new bytes, uploaded and kept under their own hash, compared unchanged.
+    let id = create(&app, &token, "c2", "c1").await;
+    assert_eq!(upload_urls(&register(&app, &token, &id, vec![image_by_sha("home", &after)]).await), vec![true]);
+    let second = finalize(&app, &token, &id).await;
+    assert_eq!((second["state"].as_str(), second["conclusion"].as_str()), (Some("completed"), Some("unchanged")));
+    let (old, new) = (visualci_core::sha256_hex(&before), visualci_core::sha256_hex(&after));
+    let blobs = Blob::query().filter(Blob::sha256.is_in(vec![old.clone(), new.clone()])).get().await?;
+    assert_eq!(blobs.len(), 2, "both files are kept");
+    assert!(blobs.iter().all(|b| b.pixel_fingerprint == Some(pixel_fingerprint(&before))), "with one fingerprint");
+
+    // Later runs send the new bytes: matched by their hash, with no upload.
+    let id = create(&app, &token, "c3", "c2").await;
+    assert_eq!(upload_urls(&register(&app, &token, &id, vec![image_by_sha("home", &after)]).await), vec![false]);
+    let third = finalize(&app, &token, &id).await;
+    assert_eq!(third["conclusion"], "unchanged", "{third}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_fingerprint_sent_with_the_file_is_still_used(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let green = png([0, 200, 0]);
+    let with_fingerprint = |name: &str| {
+        let (mut params, bytes) = image_by_sha(name, &green);
+        params["fingerprint"] = json!(pixel_fingerprint(&green));
+        (params, bytes)
+    };
+    let id = create(&app, &token, "c1", "c0").await;
+    assert_eq!(upload_urls(&register(&app, &token, &id, vec![with_fingerprint("home")]).await), vec![true]);
+    assert_eq!(snapshot(1, "home").await?.source_fingerprint, pixel_fingerprint(&green));
+    assert_eq!(finalize(&app, &token, &id).await["state"], "completed");
+    let id = create(&app, &token, "c2", "c1").await;
+    assert_eq!(upload_urls(&register(&app, &token, &id, vec![with_fingerprint("home")]).await), vec![false]);
+    assert_eq!(finalize(&app, &token, &id).await["conclusion"], "unchanged");
+
+    // A fingerprint that isn't a hex SHA-256 is still refused.
+    let id = create(&app, &token, "c3", "c2").await;
+    let (mut bad, _) = image_by_sha("home", &green);
+    bad["fingerprint"] = json!("nope");
+    let refused = app
+        .post(format!("/api/v1/builds/{id}/snapshots"))
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "snapshots": [bad] }))
+        .await;
+    refused.assert_status(400);
+    assert!(refused.text().contains("sha256 and fingerprint must be lowercase hex"), "{}", refused.text());
+    Ok(())
+}
+
+/// Count every query the app runs while `counting` is set.
+fn count_queries() -> (Arc<AtomicBool>, Arc<AtomicUsize>) {
+    let (counting, count) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+    let (on, n) = (counting.clone(), count.clone());
+    db::listen(move |_| {
+        if on.load(Ordering::SeqCst) {
+            n.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    (counting, count)
+}
+
+#[laravel::test]
+async fn registering_known_files_takes_the_same_queries_for_ten_or_a_hundred(app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let files: Vec<Vec<u8>> = (0..100u8).map(|i| png([i, 255 - i, 7])).collect();
+    for bytes in &files {
+        let blob = app::domain::blobs::put(&store, bytes.clone(), "image/png").await?;
+        app::domain::blobs::image_info(blob, &store).await?;
+    }
+    let (counting, count) = count_queries();
+    let mut queries = Vec::new();
+    for (n, commit) in [(10, "c1"), (100, "c2")] {
+        let id = create(&app, &token, commit, "c0").await;
+        let snapshots: Vec<(Value, Vec<u8>)> =
+            files.iter().take(n).enumerate().map(|(i, b)| image_by_sha(&format!("suite/{i:03}"), b)).collect();
+        count.store(0, Ordering::SeqCst);
+        counting.store(true, Ordering::SeqCst);
+        let answer = register(&app, &token, &id, snapshots).await;
+        counting.store(false, Ordering::SeqCst);
+        assert_eq!(upload_urls(&answer), vec![false; n], "every file is known");
+        queries.push(count.load(Ordering::SeqCst));
+    }
+    println!("registering 10 known files: {} queries; 100: {}", queries[0], queries[1]);
+    assert_eq!(queries[0], queries[1], "the query count doesn't grow with the number of snapshots");
+    assert!(queries[1] < 20, "{} queries", queries[1]);
+    // Their fingerprints came from the blobs, at registration.
+    let s = snapshot(2, "suite/099").await?;
+    assert_eq!(s.source_fingerprint, pixel_fingerprint(&files[99]));
+    Ok(())
+}
+
+// PDFs: the renderer computes the fingerprint from the file in its sandbox, and reports it when it completes.
+
+/// A PDF document snapshot sent by its hash alone.
+fn pdf_by_sha(name: &str, bytes: &[u8]) -> (Value, Vec<u8>) {
+    let params = json!({
+        "name": name, "kind": "document", "sha256": visualci_core::sha256_hex(bytes), "size": bytes.len(),
+        "content_type": "application/pdf"
+    });
+    (params, bytes.to_vec())
+}
+
+/// Claim the next render, upload its one page and complete it, reporting `document_fingerprint`. Returns its id.
+async fn render_next(app: &Application, page_png: &[u8], document_fingerprint: &str) -> i64 {
+    let claimed = app
+        .post("/internal/renderer/claim")
+        .header("authorization", RENDERER)
+        .json(json!({ "renderer_version": "1" }))
+        .await;
+    claimed.assert_ok();
+    let job = claimed.json()["job"].clone();
+    let (id, claim) = (job["id"].as_i64().expect("a render to claim"), job["token"].as_str().unwrap().to_string());
+    let sha = visualci_core::sha256_hex(page_png);
+    let uploads = app
+        .post(format!("/internal/renderer/renders/{id}/uploads"))
+        .header("authorization", RENDERER)
+        .header("x-render-token", &claim)
+        .json(json!({ "files": [{ "sha256": sha, "size": page_png.len(), "content_type": "image/png" }] }))
+        .await;
+    uploads.assert_ok();
+    if let Some(url) = uploads.json()["upload_urls"][&sha].as_str() {
+        put(url, page_png.to_vec(), "image/png").await;
+    }
+    let page = json!({
+        "image": sha, "image_fingerprint": pixel_fingerprint(page_png), "fingerprint": "e".repeat(64),
+        "width": 16, "height": 16, "text": "Invoice"
+    });
+    let done = app
+        .post(format!("/internal/renderer/renders/{id}/complete"))
+        .header("authorization", RENDERER)
+        .header("x-render-token", &claim)
+        .json(json!({ "pages": [page], "document_fingerprint": document_fingerprint }))
+        .await;
+    done.assert_ok();
+    assert_eq!(done.json()["state"], "done");
+    id
+}
+
+#[laravel::test]
+async fn the_renderer_fingerprints_a_pdf_and_later_runs_match_it_by_hash(app: Application) -> laravel::Result<()> {
+    Box::pin(pdf_fingerprints(app)).await
+}
+
+async fn pdf_fingerprints(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let page = png([30, 30, 30]);
+    // What the PDF draws, the same in both files: only the bytes (a creation date) differ.
+    let drawn = "d".repeat(64);
+    let (pdf, pdf_again) = (b"%PDF-1.4 invoice, made Monday".to_vec(), b"%PDF-1.4 invoice, made Tuesday".to_vec());
+    let (sha, sha_again) = (visualci_core::sha256_hex(&pdf), visualci_core::sha256_hex(&pdf_again));
+
+    // #1: a new file is uploaded and drawn under its own hash; the renderer reports its fingerprint, which the blob,
+    // the render and the snapshot take.
+    let id = create(&app, &token, "c1", "c0").await;
+    assert_eq!(upload_urls(&register(&app, &token, &id, vec![pdf_by_sha("invoice", &pdf)]).await), vec![true]);
+    assert_eq!(finalize(&app, &token, &id).await["state"], "processing", "waiting for its render");
+    let queued = Render::query().first().await?.expect("a render");
+    assert_eq!(queued.source_fingerprint, sha, "drawn under the file's hash");
+    let render_id = render_next(&app, &page, &drawn).await;
+    assert_eq!(Blob::find(sha.clone()).await?.and_then(|b| b.pdf_fingerprint), Some(drawn.clone()));
+    assert_eq!(Render::find_or_fail(render_id).await?.source_fingerprint, drawn, "the render moved to its fingerprint");
+    let first = snapshot(1, "invoice").await?;
+    assert_eq!((first.state.as_str(), first.source_fingerprint.as_str()), ("added", drawn.as_str()));
+
+    // #2: the same file: no upload, the render found by the blob's fingerprint, unchanged.
+    let id = create(&app, &token, "c2", "c1").await;
+    assert_eq!(upload_urls(&register(&app, &token, &id, vec![pdf_by_sha("invoice", &pdf)]).await), vec![false]);
+    let second = snapshot(2, "invoice").await?;
+    assert_eq!((second.source_fingerprint.as_str(), second.render_id), (drawn.as_str(), Some(render_id)));
+    assert_eq!(finalize(&app, &token, &id).await["conclusion"], "unchanged");
+
+    // #3: the same drawing in other bytes: uploaded and kept as its own blob, drawn once under its hash (the project
+    // already has a render under the fingerprint, which stays), and unchanged.
+    let id = create(&app, &token, "c3", "c2").await;
+    assert_eq!(upload_urls(&register(&app, &token, &id, vec![pdf_by_sha("invoice", &pdf_again)]).await), vec![true]);
+    assert_eq!(finalize(&app, &token, &id).await["state"], "processing");
+    let again_id = render_next(&app, &page, &drawn).await;
+    assert_eq!(Render::find_or_fail(again_id).await?.source_fingerprint, sha_again);
+    assert_eq!(Blob::find(sha_again.clone()).await?.and_then(|b| b.pdf_fingerprint), Some(drawn.clone()));
+    let third = snapshot(3, "invoice").await?;
+    assert_eq!((third.state.as_str(), third.source_fingerprint.as_str()), ("unchanged", drawn.as_str()));
+    assert!(Blob::find(sha.clone()).await?.is_some(), "the first file is kept");
+
+    // #4: the new bytes again: matched by their hash, with no upload and no render.
+    let id = create(&app, &token, "c4", "c3").await;
+    assert_eq!(upload_urls(&register(&app, &token, &id, vec![pdf_by_sha("invoice", &pdf_again)]).await), vec![false]);
+    assert_eq!(finalize(&app, &token, &id).await["conclusion"], "unchanged");
+    assert_eq!(Render::query().count().await?, 2, "no third render");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_renderer_that_reports_no_fingerprint_leaves_the_files_hash(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let pdf = b"%PDF-1.4 from an older renderer".to_vec();
+    let sha = visualci_core::sha256_hex(&pdf);
+    let id = create(&app, &token, "c1", "c0").await;
+    register(&app, &token, &id, vec![pdf_by_sha("invoice", &pdf)]).await;
+    finalize(&app, &token, &id).await;
+    // An older renderer: its completion has no document_fingerprint.
+    let claimed = app
+        .post("/internal/renderer/claim")
+        .header("authorization", RENDERER)
+        .json(json!({ "renderer_version": "1" }))
+        .await;
+    let job = claimed.json()["job"].clone();
+    let (render_id, claim) = (job["id"].as_i64().unwrap(), job["token"].as_str().unwrap().to_string());
+    let page = png([1, 1, 1]);
+    let page_sha = visualci_core::sha256_hex(&page);
+    let uploads = app
+        .post(format!("/internal/renderer/renders/{render_id}/uploads"))
+        .header("authorization", RENDERER)
+        .header("x-render-token", &claim)
+        .json(json!({ "files": [{ "sha256": page_sha, "size": page.len(), "content_type": "image/png" }] }))
+        .await;
+    if let Some(url) = uploads.json()["upload_urls"][&page_sha].as_str() {
+        put(url, page.clone(), "image/png").await;
+    }
+    app.post(format!("/internal/renderer/renders/{render_id}/complete"))
+        .header("authorization", RENDERER)
+        .header("x-render-token", &claim)
+        .json(json!({ "pages": [{ "image": page_sha, "image_fingerprint": pixel_fingerprint(&page),
+            "fingerprint": "e".repeat(64), "width": 16, "height": 16, "text": "" }] }))
+        .await
+        .assert_ok();
+    let s = snapshot(1, "invoice").await?;
+    assert_eq!((s.state.as_str(), s.source_fingerprint.as_str()), ("added", sha.as_str()));
+    assert_eq!(Blob::find(sha).await?.and_then(|b| b.pdf_fingerprint), None);
+    Ok(())
+}
+
+#[laravel::test]
+async fn groups_can_name_images_by_their_files_hash(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let shot = png([9, 9, 9]);
+    let id = create(&app, &token, "c1", "c0").await;
+    register(&app, &token, &id, vec![image_by_sha("suite/home/hero/desktop", &shot)]).await;
+    finalize(&app, &token, &id).await;
+
+    // The client hashes the image's entry by its file's SHA-256 and says so.
+    let entry = visualci_core::manifest::Entry {
+        name: "suite/home/hero/desktop".into(),
+        platform: String::new(),
+        kind: "image".into(),
+        fingerprint: visualci_core::sha256_hex(&shot),
+        format: None,
+        engine: None,
+        threshold: None,
+        ignore_anti_aliasing: None,
+        ignore: json!({ "json_paths": [], "text_patterns": [] }),
+    };
+    let groups: Vec<Value> = visualci_core::manifest::groups(std::slice::from_ref(&entry), Default::default())
+        .into_iter()
+        .map(|g| json!({ "key": g.key, "hash": g.hash, "count": g.count }))
+        .collect();
+    let id = create(&app, &token, "c2", "c1").await;
+    let checked = app
+        .post(format!("/api/v1/builds/{id}/groups"))
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "groups": groups, "image_hash": "sha256" }))
+        .await;
+    checked.assert_ok();
+    assert_eq!(checked.json()["unchanged"], json!(["suite/home"]), "{}", checked.json());
+
+    // Hashed the published CLIs' way (by pixel fingerprint) without saying so, the same entry doesn't match.
+    let id = create(&app, &token, "c3", "c1").await;
+    let mismatched = app
+        .post(format!("/api/v1/builds/{id}/groups"))
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "groups": groups }))
+        .await;
+    assert_eq!(mismatched.json()["changed"], json!(["suite/home"]), "{}", mismatched.json());
+    let refused = app
+        .post(format!("/api/v1/builds/{id}/groups"))
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "groups": [], "image_hash": "md5" }))
+        .await;
+    refused.assert_status(400);
+    Ok(())
+}

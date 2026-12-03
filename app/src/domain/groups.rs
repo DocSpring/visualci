@@ -44,6 +44,11 @@ pub struct CheckParams {
     /// The shard sending these groups, for a sharded build: groups must not span shards.
     #[serde(default)]
     pub shard: Option<i32>,
+    /// What an image's entry hashes (sc-8999): `fingerprint` (the default: its pixel fingerprint, which published CLIs
+    /// decode every image for), or `sha256` (its file's hash, so the client decodes nothing). Documents and texts hash
+    /// their fingerprints either way.
+    #[serde(default)]
+    pub image_hash: Option<String>,
 }
 
 /// The server's answer.
@@ -60,11 +65,23 @@ pub struct Checked {
 /// A stored snapshot as a manifest entry: the same fields, normalized the same way, as the CLI hashes.
 #[must_use]
 pub fn entry_of(s: &Snapshot) -> Entry {
+    entry_with(s, false)
+}
+
+/// [`entry_of`], with an image's entry naming its file's SHA-256 instead of its pixel fingerprint when
+/// `images_by_sha256` (a client that sent `image_hash: sha256`).
+#[must_use]
+pub fn entry_with(s: &Snapshot, images_by_sha256: bool) -> Entry {
+    let fingerprint = if images_by_sha256 && s.kind == "image" {
+        s.source_blob.clone().unwrap_or_default()
+    } else {
+        s.source_fingerprint.clone()
+    };
     Entry {
         name: s.name.clone(),
         platform: s.platform.clone(),
         kind: s.kind.clone(),
-        fingerprint: s.source_fingerprint.clone(),
+        fingerprint,
         format: s.format.clone(),
         engine: s.engine.clone(),
         threshold: s.threshold,
@@ -89,11 +106,20 @@ pub async fn check(build: &Build, project: &Project, params: &CheckParams) -> la
     if build.group_depth.is_some() && build.group_depth != params.group_depth {
         return Ok(Err("every shard must group names the same way (group_depth)".into()));
     }
+    let images_by_sha256 = match params.image_hash.as_deref() {
+        None | Some("fingerprint") => false,
+        Some("sha256") => true,
+        Some(other) => return Ok(Err(format!("image_hash must be fingerprint or sha256, not {other:?}"))),
+    };
     let grouping = grouping(params.group_depth);
     // The baseline's side, from the server's own rows: each snapshot's approved version.
     let (resolved, anchor) = super::baselines::resolve(build, project).await?;
-    let entries: Vec<Entry> =
-        resolved.values().map(|r| &r.snapshot).filter(|s| s.platform != CONFIG_PLATFORM).map(entry_of).collect();
+    let entries: Vec<Entry> = resolved
+        .values()
+        .map(|r| &r.snapshot)
+        .filter(|s| s.platform != CONFIG_PLATFORM)
+        .map(|s| entry_with(s, images_by_sha256))
+        .collect();
     let baseline_groups: HashMap<String, String> =
         manifest::groups(&entries, grouping).into_iter().map(|g| (g.key, g.hash)).collect();
     let manifest_matched = !entries.is_empty()

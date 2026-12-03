@@ -304,6 +304,97 @@ async fn approved_settings_build(mut build: Build) -> laravel::Result<Build> {
     Ok(build)
 }
 
+/// Images sent without a fingerprint (sc-8999) take their blob's pixel fingerprint before anything compares them,
+/// computed from the file (and kept on the blob, [`super::blobs::image_info`]) where the blob has none yet: a new file,
+/// or a re-encoded one with the same pixels, which stays its own blob under its own hash. Each file is decoded once,
+/// outside any transaction, and the snapshots are updated in one statement. A file that isn't an image fails its
+/// snapshots, as comparing it would.
+///
+/// # Errors
+/// On a database or storage error.
+async fn fill_image_fingerprints(
+    snapshots: &mut [Snapshot],
+    missing: &[String],
+    store: &BlobStore,
+) -> laravel::Result<()> {
+    let needs = |s: &Snapshot| {
+        s.kind == "image"
+            && s.source_fingerprint.is_empty()
+            && !matches!(s.state.as_str(), "failed" | "removed")
+            && s.source_blob.as_ref().is_some_and(|b| !missing.contains(b))
+    };
+    let mut shas: Vec<String> = snapshots.iter().filter(|s| needs(s)).filter_map(|s| s.source_blob.clone()).collect();
+    if shas.is_empty() {
+        return Ok(());
+    }
+    shas.sort_unstable();
+    shas.dedup();
+    let mut found: HashMap<String, Result<String, String>> = HashMap::new();
+    for chunk in shas.chunks(10_000) {
+        for blob in crate::models::Blob::query().filter(crate::models::Blob::sha256.is_in(chunk.to_vec())).get().await?
+        {
+            let sha = blob.sha256.clone();
+            let fingerprint = match blob.pixel_fingerprint.clone() {
+                Some(fp) => Ok(fp),
+                None => super::blobs::image_info(blob, store).await.map(|(fp, _, _)| fp).map_err(|e| e.to_string()),
+            };
+            found.insert(sha, fingerprint);
+        }
+    }
+    let mut rows: Vec<(i64, String)> = Vec::new();
+    for snapshot in snapshots.iter_mut().filter(|s| needs(s)) {
+        match snapshot.source_blob.as_ref().and_then(|b| found.get(b)) {
+            Some(Ok(fp)) => {
+                snapshot.source_fingerprint.clone_from(fp);
+                rows.push((snapshot.id, fp.clone()));
+            }
+            Some(Err(e)) => mark_failed(snapshot, &format!("the image couldn't be read: {e}")).await?,
+            None => mark_failed(snapshot, "the file was never uploaded").await?,
+        }
+    }
+    for chunk in rows.chunks(10_000) {
+        db::query!(
+            "UPDATE snapshots s SET source_fingerprint = v.fingerprint, updated_at = now() \
+             FROM (VALUES {...chunk(0, 1)}) AS v (id, fingerprint) WHERE s.id = v.id"
+        )
+        .update()
+        .await?;
+    }
+    Ok(())
+}
+
+/// Queue (or find) a document's render. A PDF sent without a fingerprint (sc-8999) takes its blob's, from an earlier
+/// render of the file; a file never drawn before is drawn under its own hash (the same bytes always draw the same), and
+/// the renderer reports its fingerprint ([`super::renders::complete`]).
+///
+/// # Errors
+/// On a database error.
+async fn queue_render(project_id: i64, renderer: &str, snapshot: &mut Snapshot) -> laravel::Result<Render> {
+    let blob = snapshot.source_blob.clone().unwrap_or_default();
+    if snapshot.source_fingerprint.is_empty()
+        && let Some(source_fingerprint) = crate::models::Blob::find(blob.clone()).await?.and_then(|b| b.pdf_fingerprint)
+    {
+        update!(snapshot { source_fingerprint }).await?;
+    }
+    let key = if snapshot.source_fingerprint.is_empty() { blob.clone() } else { snapshot.source_fingerprint.clone() };
+    super::renders::find_or_queue(project_id, &key, renderer, &blob).await
+}
+
+/// Once a document's render is done: a PDF sent without a fingerprint takes the one the renderer reported for its
+/// file, or the file's hash when it reported none (an older renderer), as the CLI fingerprints a PDF it can't parse.
+///
+/// # Errors
+/// On a database error.
+async fn fill_document_fingerprint(snapshot: &mut Snapshot) -> laravel::Result<()> {
+    if !snapshot.source_fingerprint.is_empty() {
+        return Ok(());
+    }
+    let blob = snapshot.source_blob.clone().unwrap_or_default();
+    let reported = crate::models::Blob::find(blob.clone()).await?.and_then(|b| b.pdf_fingerprint);
+    let source_fingerprint = reported.unwrap_or(blob);
+    update!(snapshot { source_fingerprint }).await
+}
+
 /// Process a finalized build as far as it can go: confirm uploads, queue renders, and once every render is done,
 /// compare and conclude. Returns whether the build concluded (false while renders are outstanding). The caller holds
 /// [`exclusive`]; this runs outside any transaction, so storage requests, decoding and diffing never hold a database
@@ -336,6 +427,7 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
         .filter_map(|s| s.source_blob.clone())
         .collect();
     let missing = super::blobs::confirm_uploads(store, &needed).await?;
+    fill_image_fingerprints(&mut snapshots, &missing, store).await?;
 
     let mut waiting = false;
     for snapshot in &mut snapshots {
@@ -349,16 +441,14 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
                     mark_failed(snapshot, "the PDF was never uploaded").await?;
                     continue;
                 }
-                let blob = snapshot.source_blob.clone().unwrap_or_default();
                 let key = settings.renderer_key(snapshot.engine.as_deref(), renderer_version);
-                let render =
-                    super::renders::find_or_queue(project.id, &snapshot.source_fingerprint, &key, &blob).await?;
+                let render = queue_render(project.id, &key, snapshot).await?;
                 let render_id = Some(render.id);
                 update!(snapshot { render_id }).await?;
             }
             let render = Render::find_or_fail(snapshot.render_id.unwrap_or_default()).await?;
             match render.state.as_str() {
-                "done" => {}
+                "done" => fill_document_fingerprint(snapshot).await?,
                 "failed" => {
                     let error = format!("rendering failed: {}", render.error.unwrap_or_default());
                     mark_failed(snapshot, &error).await?;
@@ -896,7 +986,7 @@ pub async fn compare_now(
         }
     }
     let settings = BuildSettings::new(&project, build);
-    let snapshots: Vec<Snapshot> = super::snapshots::of_build(build.id)
+    let mut snapshots: Vec<Snapshot> = super::snapshots::of_build(build.id)
         .await?
         .into_iter()
         .filter(|s| wanted.iter().any(|(n, p)| *n == s.name && *p == s.platform))
@@ -907,6 +997,7 @@ pub async fn compare_now(
     let needed: Vec<String> =
         snapshots.iter().filter(|s| s.render_id.is_none()).filter_map(|s| s.source_blob.clone()).collect();
     let missing = super::blobs::confirm_uploads(store, &needed).await?;
+    fill_image_fingerprints(&mut snapshots, &missing, store).await?;
     let (resolved, _) = baselines::resolve(build, &project).await?;
     let mut out = Vec::with_capacity(snapshots.len());
     for mut snapshot in snapshots {
@@ -916,16 +1007,14 @@ pub async fn compare_now(
         }
         if snapshot.kind == "document" {
             if snapshot.render_id.is_none() {
-                let blob = snapshot.source_blob.clone().unwrap_or_default();
                 let key = settings.renderer_key(snapshot.engine.as_deref(), renderer_version);
-                let render =
-                    super::renders::find_or_queue(project.id, &snapshot.source_fingerprint, &key, &blob).await?;
+                let render = queue_render(project.id, &key, &mut snapshot).await?;
                 let render_id = Some(render.id);
                 update!(snapshot { render_id }).await?;
             }
             let render = Render::find_or_fail(snapshot.render_id.unwrap_or_default()).await?;
             match render.state.as_str() {
-                "done" => {}
+                "done" => fill_document_fingerprint(&mut snapshot).await?,
                 "failed" => {
                     let error = format!("rendering failed: {}", render.error.unwrap_or_default());
                     mark_failed(&mut snapshot, &error).await?;
