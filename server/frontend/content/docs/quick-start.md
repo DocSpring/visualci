@@ -47,9 +47,9 @@ Snapshot names come from file paths. `visualci build create` reads the commit, b
 
 ## 4. Review the changes
 
-A build with nothing to compare against is approved automatically and becomes the baseline. After that, each build is compared with the approved build of its nearest ancestor commit, or the default branch's latest approved build.
+The first build on your default branch has nothing to compare against, so it's approved automatically and becomes the baseline. After that, each build is compared with the approved build of its nearest ancestor commit, or the default branch's latest approved build. Nothing else becomes a baseline without a review: a pull request's first build, with nothing on the default branch to compare against, waits for review like any change.
 
-When something changed, the CI job still passes and the GitHub check stays pending. Your agent reads the changes with `get_build` and `get_snapshot`, then approves them with `review`, or fixes the code and pushes again. Approved snapshots become the baseline for later builds on that branch.
+When something changed, the CI job still passes and the GitHub check stays pending. Your agent reads the changes with `get_build` and `get_snapshot`, then approves them with `review`, or fixes the code and pushes again. Approved snapshots become the baseline for later builds on that branch, and reach the default branch when the pull request merges (squash merges too). Other branches never compare with them before then.
 
 Two things make that loop hold: [require the VisualCI check](/docs/agents/#make-the-check-block-merges), so a pull request can't merge before its review, and [add a VisualCI section to AGENTS.md](/docs/agents/#add-a-visualci-section-to-agents-md), so every agent working in the repository reviews its own builds.
 

@@ -10,6 +10,9 @@
 //!    build, commit, branch, environment and mode it came from. Rows newer than the anchor are laid on top: CI
 //!    approvals on the build's ancestry, and any approval on the build's own branch. A local approval counts on its
 //!    own branch only, never through ancestry.
+//! 3. **Merges**: a pull request's approvals reach its base branch only when it merges ([`record_merge`] copies them
+//!    to the merge commit), and count through that commit's place in a build's history. Nothing is taken from an
+//!    unrelated branch, and only the default branch's first build is approved without review.
 //!
 //! Documents and text are the same everywhere and keep one shared set (environment `""`). Screenshots keep a set per
 //! environment: CI's comes from the anchor and CI approvals; a laptop's from its own approvals on the branch (or CI
@@ -266,50 +269,6 @@ pub async fn resolve(
         });
         if let Some(p) = pick {
             chosen.insert(key, p);
-        }
-    }
-
-    // Last: a snapshot this build sent that has no baseline on its history takes the suite's latest current CI
-    // approval of it from any branch. That's a squash-merged pull request's approval: its commits aren't ancestors of
-    // the default branch's, but what it approved is what the default branch now has.
-    let sent: Vec<(String, String, String)> = Snapshot::query()
-        .filter(Snapshot::build_id.eq(build.id) & Snapshot::carried_forward.eq(false))
-        .get()
-        .await?
-        .into_iter()
-        .filter(|s| !is_config_item(s))
-        .map(|s| (s.name, s.platform, s.environment))
-        .collect();
-    let missing: Vec<&(String, String, String)> =
-        sent.iter().filter(|(n, p, _)| !chosen.contains_key(&(n.clone(), p.clone()))).collect();
-    if !missing.is_empty() {
-        let mut names: Vec<String> = missing.iter().map(|(n, _, _)| n.clone()).collect();
-        names.sort();
-        names.dedup();
-        let mut rows: Vec<Baseline> = Vec::new();
-        for chunk in names.chunks(10_000) {
-            let chunk = chunk.to_vec();
-            let found: Vec<Baseline> = db::query!(
-                "SELECT DISTINCT ON (name, platform, environment) * FROM baselines bl \
-                 WHERE project_id = {project_id} AND build_name = {build_name} AND build_id <> {id} AND mode = 'ci' \
-                   AND name IN ({...chunk}) \
-                   AND NOT EXISTS (SELECT 1 FROM baselines b2 WHERE b2.project_id = bl.project_id \
-                     AND b2.build_name = bl.build_name AND b2.name = bl.name AND b2.platform = bl.platform \
-                     AND b2.environment = bl.environment AND b2.branch = bl.branch AND b2.id > bl.id) \
-                 ORDER BY name, platform, environment, id DESC"
-            )
-            .select_as()
-            .await?;
-            rows.extend(found);
-        }
-        for (name, platform, environment) in missing {
-            let order = search_order(environment);
-            let row = order.iter().find_map(|env| {
-                rows.iter().find(|r| &r.name == name && &r.platform == platform && &r.environment == env)
-            });
-            if let Some(r) = row.filter(|r| r.snapshot_id.is_some()) {
-                chosen.insert((name.clone(), platform.clone()), (Some(r.clone()), r.snapshot_id));
-            }
         }
     }
 
