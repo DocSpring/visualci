@@ -2,6 +2,8 @@
 
 use laravel::db;
 
+use crate::billing::{CREDIT_PACK, plan_by_id};
+
 /// Add (or, with a negative amount, take away) pack credits, recording the transaction. Returns the new balance.
 ///
 /// # Errors
@@ -55,61 +57,9 @@ pub async fn add_purchased_credits(organization_id: i64, credits: i64, reference
     }
 }
 
-/// A plan. Builds use credits: 1 per snapshot checked, 5 per text diff, 10 per image diff and 20 per PDF page drawn.
-#[derive(Debug, Clone, Copy, serde::Serialize)]
-pub struct Plan {
-    pub id: &'static str,
-    pub name: &'static str,
-    /// US cents per month.
-    pub price_cents: i64,
-    /// Credits included each calendar month (UTC).
-    pub included_credits: i64,
-    /// Whether the organization can buy credit packs for builds past the allowance. Without them, builds stop until
-    /// the month renews.
-    pub credit_packs: bool,
-    /// No allowance or limit at all: builds never stop for credits. Usage is still recorded.
-    pub unlimited: bool,
-}
-
-pub const FREE: Plan =
-    Plan { id: "free", name: "Free", price_cents: 0, included_credits: 25_000, credit_packs: false, unlimited: false };
-pub const TEAM: Plan = Plan {
-    id: "team",
-    name: "Team",
-    price_cents: 2_900,
-    included_credits: 1_000_000,
-    credit_packs: true,
-    unlimited: false,
-};
-/// DocSpring's own organizations: unlimited, free, and never offered.
-pub const STAFF: Plan =
-    Plan { id: "staff", name: "Staff", price_cents: 0, included_credits: 0, credit_packs: false, unlimited: true };
-
-/// The plans anyone can choose (Staff isn't one of them).
-pub const PLANS: &[Plan] = &[FREE, TEAM];
-
-/// The plan with this id (an organization's `plan` column). Anything unknown is Free.
-#[must_use]
-pub fn plan_by_id(id: &str) -> Plan {
-    [TEAM, STAFF].into_iter().find(|p| p.id == id).unwrap_or(FREE)
-}
-
 /// Credits a month each organization gets for its open source projects, on any plan: their builds use this pool
 /// first, then the plan's allowance and packs like any other project.
 pub const OPEN_SOURCE_POOL: i64 = 1_000_000;
-
-/// A prepaid credit pack, used after the month's allowance. Pack credits don't expire.
-#[derive(Debug, Clone, Copy, serde::Serialize)]
-pub struct CreditPack {
-    pub credits: i64,
-    pub price_cents: i64,
-    /// An automatic reload buys a pack when the credits left (allowance and packs) fall below this.
-    pub reload_below: i64,
-}
-
-pub const CREDIT_PACK: CreditPack = CreditPack { credits: 500_000, price_cents: 1_500, reload_below: 100_000 };
-/// Most automatic reloads an organization can allow in a month.
-pub const MAX_AUTO_RELOAD_PACKS: i32 = 50;
 
 /// What each thing costs in credits, for the billing page and the MCP server.
 #[must_use]

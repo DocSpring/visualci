@@ -1,12 +1,12 @@
-//! Billing (sc-8900, the billing side; ported from today's server as it moves over). For now, the credit pack the
-//! emails quote.
+//! Billing: the plans and the credit pack (the catalogue), Stripe's settings, and its routes and webhook. The credit
+//! ledger (balances, spending, usage) is `domain::credits`.
 
-/// A pack of credits bought on top of a plan.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A prepaid credit pack, used after the month's allowance. Pack credits don't expire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct CreditPack {
     pub credits: i64,
     pub price_cents: i64,
-    /// Automatic packs buy one when the balance falls below this.
+    /// An automatic reload buys a pack when the credits left (allowance and packs) fall below this.
     pub reload_below: i64,
 }
 
@@ -20,8 +20,8 @@ pub mod routes;
 pub mod stripe;
 pub mod webhook;
 
-/// A plan an organization can be on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A plan. Builds use credits: 1 per snapshot checked, 5 per text diff, 10 per image diff and 20 per PDF page drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Plan {
     pub id: &'static str,
     pub name: &'static str,
@@ -29,9 +29,10 @@ pub struct Plan {
     pub price_cents: i64,
     /// Credits included each calendar month (UTC).
     pub included_credits: i64,
-    /// Whether the organization can buy credit packs past the allowance.
+    /// Whether the organization can buy credit packs for builds past the allowance. Without them, builds stop until
+    /// the month renews.
     pub credit_packs: bool,
-    /// No allowance or limit at all: builds never stop for credits.
+    /// No allowance or limit at all: builds never stop for credits. Usage is still recorded.
     pub unlimited: bool,
 }
 
@@ -48,6 +49,9 @@ pub const TEAM: Plan = Plan {
 /// DocSpring's own organizations: unlimited, free, and never offered.
 pub const STAFF: Plan =
     Plan { id: "staff", name: "Staff", price_cents: 0, included_credits: 0, credit_packs: false, unlimited: true };
+
+/// The plans anyone can choose (Staff isn't one of them).
+pub const PLANS: &[Plan] = &[FREE, TEAM];
 
 /// The plan with this id (an organization's `plan` column). Anything unknown is Free.
 #[must_use]
@@ -103,42 +107,4 @@ pub fn check(stripe: &Stripe, production: bool) -> laravel::Result<()> {
         ));
     }
     Ok(())
-}
-
-/// Add purchased credits once per `reference` (a Checkout session or an invoice): `true` when added, `false` when
-/// that reference was already credited. Two callers that both get here (an automatic reload and its `invoice.paid`
-/// webhook) are kept apart by the `credit_transactions_purchase_once` index.
-///
-/// # Errors
-/// On a database error.
-pub async fn add_purchased_credits(org_id: i64, credits: i64, reference: &str) -> laravel::Result<bool> {
-    let added = laravel::db::transaction(async |tx| {
-        let balance: Option<i64> = laravel::db::query!(
-            tx,
-            "UPDATE organizations SET credits_balance = credits_balance + {credits}, updated_at = now() \
-             WHERE id = {org_id} RETURNING credits_balance"
-        )
-        .scalar()
-        .await?;
-        let Some(balance) = balance else { return Ok(false) };
-        let inserted: Option<i64> = laravel::db::query!(
-            tx,
-            "INSERT INTO credit_transactions (organization_id, amount, balance_after, kind, reference) \
-             VALUES ({org_id}, {credits}, {balance}, 'purchase', {reference}) \
-             ON CONFLICT (organization_id, reference) WHERE kind = 'purchase' DO NOTHING RETURNING id"
-        )
-        .scalar()
-        .await?;
-        if inserted.is_none() {
-            // Already credited: undo this transaction's balance change
-            return Err(laravel::Error::msg("already credited"));
-        }
-        Ok(true)
-    })
-    .await;
-    match added {
-        Ok(added) => Ok(added),
-        Err(e) if e.to_string().contains("already credited") => Ok(false),
-        Err(e) => Err(e),
-    }
 }

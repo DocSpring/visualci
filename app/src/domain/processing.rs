@@ -874,7 +874,7 @@ pub async fn stop_if_out_of_credits(mut build: Build) -> laravel::Result<Build> 
     if !credits::out_of_credits_for(&org, spender).await? {
         return Ok(build);
     }
-    let plan = credits::plan_by_id(&org.plan);
+    let plan = crate::billing::plan_by_id(&org.plan);
     let what_now = if plan.credit_packs {
         "Buy a credit pack on the billing page, or raise the limit on automatic reloads."
     } else {

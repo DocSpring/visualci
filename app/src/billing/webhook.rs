@@ -16,7 +16,8 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 use sha2::Sha256;
 
-use super::{CREDIT_PACK, FREE, Stripe, TEAM, add_purchased_credits, plan_by_id};
+use super::{CREDIT_PACK, FREE, Stripe, TEAM, plan_by_id};
+use crate::domain::credits::add_purchased_credits;
 use crate::notify::{self, Kind, To};
 
 /// `POST /webhooks/stripe`.

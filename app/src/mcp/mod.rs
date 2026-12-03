@@ -848,7 +848,7 @@ impl VisualCi {
             .await
             .map_err(internal)?
             .ok_or_else(|| internal("the new organization wasn't saved"))?;
-        let plan = domain::credits::plan_by_id(&org.plan);
+        let plan = crate::billing::plan_by_id(&org.plan);
         Ok(structured(json!({ "slug": org.slug, "name": org.name, "plan": plan.name })))
     }
 
