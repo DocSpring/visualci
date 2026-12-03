@@ -5,7 +5,8 @@
 //!   the domain as `forge::events`, once per linked project;
 //! - installation changes attach or detach the App's installation on linked projects, so checks stop without errors,
 //!   and recheck the access of the people whose memberships those organizations' repositories decide;
-//! - membership changes (collaborators, teams, organization members) recheck the people they name ([`RecheckAccess`]).
+//! - membership changes (collaborators, teams, organization members) recheck the people they name ([`RecheckAccess`]);
+//! - a GitHub Actions run that was cancelled, failed or timed out closes the builds it was still sending.
 //!
 //! Every event is safe to receive twice. GitLab's project hooks come with the self-managed instances' port.
 
@@ -62,6 +63,14 @@ pub enum ForgeEvent {
     /// Renamed or transferred: the same repository (by ID) at a new URL.
     Moved {
         repository: Repository,
+    },
+    /// A GitHub Actions run ended without succeeding (`cancelled`, `failure` or `timed_out`): builds it was still
+    /// sending are closed at once instead of after the hour the sweep waits.
+    RunEnded {
+        repository: Repository,
+        head_sha: String,
+        run_url: String,
+        conclusion: String,
     },
     Ignored,
 }
@@ -194,6 +203,21 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent, String> {
             Some(installation) => ForgeEvent::AccessAll { installation },
             None => ForgeEvent::Ignored,
         },
+        // A workflow run that ended without succeeding: the builds it was still sending won't be finalized
+        ("workflow_run", "completed") => {
+            let run = &event["workflow_run"];
+            match (repository(event), run["head_sha"].as_str(), run["html_url"].as_str(), run["conclusion"].as_str()) {
+                (Some(repository), Some(sha), Some(url), Some(c @ ("cancelled" | "failure" | "timed_out"))) => {
+                    ForgeEvent::RunEnded {
+                        repository,
+                        head_sha: sha.to_string(),
+                        run_url: url.to_string(),
+                        conclusion: c.to_string(),
+                    }
+                }
+                _ => ForgeEvent::Ignored,
+            }
+        }
         _ => ForgeEvent::Ignored,
     })
 }
@@ -372,6 +396,12 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent) -> laravel::Result<Value
             .collect::<Result<_, _>>()?;
             recheck_organizations(orgs).await?;
             json!({ "rechecking": "installation" })
+        }
+        ForgeEvent::RunEnded { repository, head_sha, run_url, conclusion } => {
+            let projects: Vec<i64> = linked(&repository).await?.iter().map(|p| p.id).collect();
+            let closed =
+                crate::domain::processing::close_for_ended_run(&projects, &head_sha, &run_url, &conclusion).await?;
+            json!({ "closed": closed })
         }
         ForgeEvent::Ignored => json!({ "ignored": true }),
     })
