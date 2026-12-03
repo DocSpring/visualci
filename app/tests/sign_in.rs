@@ -289,3 +289,28 @@ async fn a_forge_without_its_secret_is_not_offered(app: Application) {
     app.get("/auth/providers").await.assert_ok().assert_json(json!({ "forges": [], "dev_login": false }));
     app.get("/login").await.assert_ok().assert_dont_see("GitLab");
 }
+
+fn dev_login() -> Application {
+    app::testing::configure().with_env("DEV_LOGIN", "true").create()
+}
+
+/// The development sign-in, for local work and CI's screenshots: signs in by email (making the account), posted
+/// without a browser's same-origin header; the providers say it's there. Off unless DEV_LOGIN is set.
+#[laravel::test(app = dev_login)]
+async fn the_development_sign_in_signs_in_by_email(app: Application) -> laravel::Result<()> {
+    app.get("/auth/providers").await.assert_ok().assert_json_path("dev_login", true);
+    let signed_in = app.post("/auth/dev-login").json(json!({ "email": "Owner@VisualCI.test" })).await;
+    signed_in.assert_ok().assert_json_path("ok", true);
+    let user = User::first_where(User::email.eq("owner@visualci.test")).await?.expect("the account made");
+    assert!(user.email_verified_at.is_some());
+    app.get("/api/ui/me").acting_as(&user).await.assert_ok();
+    app.post("/auth/dev-login").json(json!({ "email": "not an email" })).await.assert_status(422);
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_development_sign_in_is_off_without_its_flag(app: Application) -> laravel::Result<()> {
+    app.get("/auth/providers").await.assert_ok().assert_json_path("dev_login", false);
+    app.post("/auth/dev-login").json(json!({ "email": "owner@visualci.test" })).await.assert_status(404);
+    Ok(())
+}

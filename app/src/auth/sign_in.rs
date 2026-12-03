@@ -249,8 +249,68 @@ impl ForgeApps {
 }
 
 /// `GET /auth/providers`: the sign-in buttons the web app shows.
-pub async fn providers(apps: laravel::config::Section<ForgeApps>) -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "forges": apps.forges(), "dev_login": false }))
+pub async fn providers(
+    apps: laravel::config::Section<ForgeApps>,
+    dev: laravel::config::Section<DevLogin>,
+) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "forges": apps.forges(), "dev_login": dev.allowed() }))
+}
+
+/// Development and tests only: sign in as anyone by email (`DEV_LOGIN=true`), for local work and CI's screenshots.
+/// Never in production, whatever the flag says.
+#[derive(Clone, Debug, laravel::config::Section)]
+pub struct DevLogin {
+    #[env("DEV_LOGIN", default = false)]
+    pub enabled: bool,
+}
+
+impl DevLogin {
+    /// Whether the development sign-in is on here: the flag, outside production.
+    #[must_use]
+    pub fn allowed(&self) -> bool {
+        self.enabled && !laravel::config().app.env.is_production()
+    }
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct DevLoginInput {
+    #[validate(required, email)]
+    email: String,
+}
+
+/// `POST /auth/dev-login` (development and tests only): signs in as the user with this email, made if there's none
+/// (verified, and asked how they heard about VisualCI like any new account). A 404 unless [`DevLogin::allowed`].
+pub async fn dev_login(
+    dev: laravel::config::Section<DevLogin>,
+    auth: Auth<User>,
+    hosts: laravel::config::Section<crate::http::hosts::HostUrls>,
+    Valid(p): Valid<DevLoginInput>,
+) -> laravel::Result<laravel::http::Response> {
+    if !dev.allowed() {
+        return Err(laravel::abort(404));
+    }
+    let email = p.email.trim().to_lowercase();
+    let user = match User::query().filter(User::email.eq(&email)).first().await? {
+        Some(user) => user,
+        None => {
+            let name = email.split('@').next().unwrap_or("dev").to_string();
+            let user = create!(User {
+                pid: laravel::str::uuid7(),
+                name: name,
+                email: email.clone(),
+                email_verified_at: Some(laravel::now()),
+                staff: false,
+            })
+            .await?;
+            let user_id = user.id;
+            db::query!("UPDATE users SET heard_about_pending = true WHERE id = {user_id}").update().await?;
+            SignedUp { user_id, via: "dev".to_string() }.dispatch().await?;
+            user
+        }
+    };
+    auth.login(&user).await?;
+    Ok(laravel::http::Response::new(Json(serde_json::json!({ "ok": true }))).with_cookie(signed_in_hint(&hosts, true)))
 }
 
 /// `POST /auth/logout`: the session ends, and so does the site's hint.

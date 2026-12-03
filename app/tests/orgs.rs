@@ -34,3 +34,39 @@ async fn the_creator_is_the_admin_and_creations_are_limited(app: Application) ->
     make("acme-7", "Acme").await.assert_status(422);
     Ok(())
 }
+
+/// An organization's page: its projects with their newest build, usage, members, and for admins the billing email and
+/// invitations; a 404 for anyone outside it. `org-exists` says whether a slug is taken.
+#[laravel::test]
+async fn members_see_the_organizations_page(app: Application) -> laravel::Result<()> {
+    use app::testing::fixtures;
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let bob = create!(User { pid: laravel::str::uuid7(), name: "Bob", email: "bob@example.com", staff: false }).await?;
+    let eve = create!(User { pid: laravel::str::uuid7(), name: "Eve", email: "eve@example.com", staff: false }).await?;
+    let org = fixtures::organization("acme").await?;
+    fixtures::member(&org, &ada, "admin").await?;
+    fixtures::member(&org, &bob, "member").await?;
+    fixtures::project(&org, "web").await?;
+    let org_id = org.id;
+    db::query!("UPDATE organizations SET billing_email = 'billing@acme.test' WHERE id = {org_id}").update().await?;
+
+    let page = app.get("/api/ui/orgs/acme").acting_as(&ada).await;
+    page.assert_ok()
+        .assert_json_path("slug", "acme")
+        .assert_json_path("role", "admin")
+        .assert_json_path("billing_email", "billing@acme.test")
+        .assert_json_path("projects.0.slug", "web")
+        .assert_json_path("projects.0.last_build", json!(null))
+        .assert_json_path("usage_by_project.0.project", "web")
+        .assert_json_path("gitlab_instances_enabled", false);
+    assert_eq!(page.json()["members"].as_array().map(Vec::len), Some(2));
+    assert!(page.json()["usage"]["plan"]["name"].is_string(), "{}", page.json()["usage"]);
+
+    let as_member = app.get("/api/ui/orgs/acme").acting_as(&bob).await;
+    as_member.assert_ok().assert_json_path("role", "member").assert_json_path("billing_email", json!(null));
+    app.get("/api/ui/orgs/acme").acting_as(&eve).await.assert_status(404);
+
+    app.get("/api/ui/org-exists/acme").acting_as(&eve).await.assert_ok().assert_json_path("exists", true);
+    app.get("/api/ui/org-exists/nobody").acting_as(&eve).await.assert_ok().assert_json_path("exists", false);
+    Ok(())
+}

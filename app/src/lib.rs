@@ -61,6 +61,9 @@ pub fn configure() -> ApplicationBuilder {
             // addresses (probes). `route_by_host` is the host check instead: each configured host reaches only its
             // own paths, and in production any other host only `/up` and the renderers' paths.
             middleware.trust_hosts(["*"]);
+            // The development sign-in (refused in production and unless DEV_LOGIN is on) is posted by CI's screenshot
+            // scripts, which send no Sec-Fetch-Site and hold no CSRF token yet
+            middleware.replace(laravel::http::middleware::PreventRequestForgery::new().except(["auth/dev-login"]));
             // Outermost, so every response gets the security headers, the host check's 404s included
             middleware.prepend(http::security::security_headers);
         })

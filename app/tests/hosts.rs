@@ -157,3 +157,27 @@ async fn every_response_carries_the_security_headers(app: Application) {
         .assert_status(404)
         .assert_header("x-frame-options", "DENY");
 }
+
+/// The development sign-in never works in production, even with its flag set.
+#[tokio::test(flavor = "multi_thread")]
+async fn production_refuses_the_development_sign_in() {
+    let app = in_production()
+        .with_envs([
+            ("DEV_LOGIN", "true"),
+            ("VISUALCI_SITE_URL", "https://visualci.test"),
+            ("VISUALCI_APP_URL", "https://app.visualci.test"),
+            ("VISUALCI_API_URL", "https://api.visualci.test"),
+            ("VISUALCI_MCP_URL", "https://mcp.visualci.test"),
+            ("OAUTH_ISSUER", "https://mcp.visualci.test"),
+            ("OAUTH_AUTHORIZATION_ENDPOINT", "https://app.visualci.test/oauth/authorize"),
+        ])
+        .create();
+    app.boot().await.expect("it boots");
+    let host = "app.visualci.test";
+    app.get("/auth/providers").header("host", host).await.assert_ok().assert_json_path("dev_login", false);
+    app.post("/auth/dev-login")
+        .header("host", host)
+        .json(json!({ "email": "owner@visualci.test" }))
+        .await
+        .assert_status(404);
+}

@@ -47,3 +47,37 @@ async fn staff_see_sign_ups_and_emails_and_resolve_failures(app: Application) ->
     app.get("/api/ui/staff/emails").acting_as(&grace).await.assert_json_path("failed", json!([]));
     Ok(())
 }
+
+/// "What do you need from VisualCI?" becomes feedback of kind `request`, which staff read with the rest.
+#[laravel::test]
+async fn requests_reach_staffs_feedback_list(app: Application) -> laravel::Result<()> {
+    let grace =
+        create!(User { pid: laravel::str::uuid7(), name: "Grace", email: "grace@example.com", staff: true }).await?;
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ask = |text: &str| {
+        app.post("/api/ui/requests")
+            .acting_as(&ada)
+            .header("sec-fetch-site", "same-origin")
+            .json(json!({ "text": text }))
+    };
+    ask("   ").await.assert_status(422);
+    ask("Bitbucket support\nWe use Bitbucket Pipelines.")
+        .await
+        .assert_ok()
+        .assert_json_path("email", "ada@example.com");
+
+    app.get("/api/ui/staff/feedback").acting_as(&ada).await.assert_status(404);
+    let list = app.get("/api/ui/staff/feedback").acting_as(&grace).await;
+    list.assert_ok()
+        .assert_json_path("feedback.0.kind", "request")
+        .assert_json_path("feedback.0.title", "Bitbucket support")
+        .assert_json_path("feedback.0.channel", "web")
+        .assert_json_path("feedback.0.user.email", "ada@example.com");
+    let id = list.json()["feedback"][0]["id"].as_i64().unwrap();
+    app.get(format!("/api/ui/staff/feedback?before={id}"))
+        .acting_as(&grace)
+        .await
+        .assert_ok()
+        .assert_json_path("feedback", json!([]));
+    Ok(())
+}
