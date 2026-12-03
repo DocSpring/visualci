@@ -5,7 +5,7 @@ suite rewrote every snapshot and page row whether or not anything changed.
 
 VisualCI's server is being rebuilt on Laravel Rust (sc-8900) on a fresh database. No old data is carried over except
 the tokens agents and CI already use, seeded at cutover. The domain tables below are
-`app/database/migrations/2026_12_03_000200_create_domain_tables.rs`. The design itself doesn't depend on a framework.
+`app/database/migrations/0001_01_01_000000_initial_schema.rs`. The design itself doesn't depend on a framework.
 
 ## Numbers that motivated it
 
