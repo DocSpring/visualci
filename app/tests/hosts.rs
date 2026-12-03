@@ -187,5 +187,6 @@ async fn production_has_no_development_sign_in() {
         .header("sec-fetch-site", "same-origin")
         .json(json!({ "email": "owner@visualci.test" }))
         .await
-        .assert_status(404);
+        // No such route: only the sign-in start, GET /auth/{forge}, matches the path
+        .assert_status(405);
 }
