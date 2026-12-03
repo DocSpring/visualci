@@ -73,7 +73,9 @@ async function paint(page) {
       // Hidden ones (the other theme's copy) and those on the first screen need nothing
       if (!img.getClientRects().length || img.getBoundingClientRect().bottom <= window.innerHeight) continue
       img.decoding = 'sync'
-      img.scrollIntoView({ block: 'center' })
+      // The window only: scrollIntoView also scrolls the image's own frame (a thumbnail's overflow: hidden box), and the
+      // shot then showed another part of the picture
+      window.scrollTo(0, img.getBoundingClientRect().top + window.scrollY - window.innerHeight / 2)
       await new Promise((r) => setTimeout(r, 250))
       await img.decode().catch(() => {})
     }
