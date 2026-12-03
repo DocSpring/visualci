@@ -53,6 +53,19 @@ pub async fn create_project(auth: Auth<User>, Params(org): Params<String>, Body(
             let user = required(&auth).await?;
             let (org, role) = member_org(&user, &org).await?;
             need(role, Role::Admin, "create projects")?;
+            if !projects::valid_slug(&p.slug) {
+                return Err(UiError::bad_request(
+                    "project slugs use lowercase letters, digits and dashes, and can't be billing",
+                ));
+            }
+            // Today's words for a slug the organization already has.
+            let taken = Project::query()
+                .filter(Project::organization_id.eq(org.id) & Project::slug.eq(p.slug.as_str()))
+                .exists()
+                .await?;
+            if taken {
+                return Err(UiError::bad_request("that name is taken"));
+            }
             let project = projects::create(org.id, &p.slug, &p.name).await?.map_err(UiError::bad_request)?;
             Ok(json!({ "slug": project.slug }))
         }

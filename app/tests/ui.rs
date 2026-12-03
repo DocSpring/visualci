@@ -236,6 +236,14 @@ async fn read_only(app: Application) -> laravel::Result<()> {
         .await;
     r.assert_ok();
     assert_eq!(r.json(), json!({ "slug": "docs" }));
+    let r = app
+        .post("/api/ui/orgs/visualci/projects")
+        .acting_as(&owner)
+        .header("sec-fetch-site", "same-origin")
+        .json(json!({ "slug": "docs", "name": "Docs again" }))
+        .await;
+    r.assert_status(400);
+    assert_eq!(r.json(), json!({ "error": "Bad Request", "description": "that name is taken" }));
     // An admin's settings change, and a repository link waits for the forge port.
     let r = app.patch(base).acting_as(&owner).header("sec-fetch-site", "same-origin").json(json!({ "dpi": 150 })).await;
     r.assert_ok();
