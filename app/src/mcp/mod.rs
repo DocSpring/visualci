@@ -2241,13 +2241,21 @@ fn example_value(name: &str, kind: &str) -> serde_json::Value {
 type Service = StreamableHttpService<VisualCi, LocalSessionManager>;
 
 /// The MCP endpoint as a service: stateless, so any web process can answer any request. It answers only for our own
-/// hosts (DNS rebinding protection): the app's host and localhost for development.
+/// hosts (DNS rebinding protection): the MCP host (`VISUALCI_MCP_URL`, where clients connect), the other configured
+/// hosts, the app's address and localhost for development.
 fn service() -> Service {
     static SERVICE: OnceLock<Service> = OnceLock::new();
     SERVICE
         .get_or_init(|| {
             let mut hosts = vec!["localhost".to_string(), "127.0.0.1".to_string()];
-            for url in [app_url(), laravel::config().app.url.clone()] {
+            let config = laravel::config();
+            let configured = config.section::<crate::http::hosts::HostUrls>();
+            let urls = [&configured.mcp, &configured.api, &configured.app, &configured.site]
+                .into_iter()
+                .flatten()
+                .cloned()
+                .chain([app_url(), config.app.url.clone()]);
+            for url in urls {
                 if let Some(host) = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string)) {
                     hosts.push(host);
                 }
