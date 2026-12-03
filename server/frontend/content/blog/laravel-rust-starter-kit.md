@@ -75,7 +75,7 @@ VisualCI charges credits per snapshot. Those rates are set in a few places that 
 
 - **Heartbeats** (`app/src/heartbeat.rs`). Every scheduled job pushes a heartbeat to an uptime checker when it finishes, so a job that stops running raises an alert. The repo's rules for coding agents require a heartbeat for every background process.
 - **A demo reset** that rebuilds a public demo every night through the real code paths.
-- **Live updates** (`app/src/live.rs`) without WebSockets: Postgres `LISTEN`/`NOTIFY` reaches every replica, and each process streams server-sent events to whoever is watching. A notification only says "look again", so it never carries data a viewer mightn't be allowed to see. Each process checks its own listener every minute and restarts it when it has gone quiet.
+- **Live updates between replicas** (`app/src/live.rs`) without WebSockets: Postgres `LISTEN`/`NOTIFY` reaches every replica, and a notification only says "look again", so it never carries data a subscriber mightn't be allowed to see. Each process checks its own listener every minute and restarts it when it has gone quiet. The server-sent event streams that carry these to the browser and the CLI are in review ([#94](https://github.com/DocSpring/visualci/pull/94)).
 
 ### Storage
 

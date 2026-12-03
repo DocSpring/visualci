@@ -81,7 +81,7 @@ Both pull requests are still open. Until they merge, VisualCI uses the workaroun
 
 ### Live updates without Laravel Cloud
 
-The review page and the CLI's `--wait` follow a build as it's processed. Laravel Rust's bundled WebSocket server, Reverb, runs in a single process and is meant for local development. In production its docs point to managed Reverb on Laravel Cloud. VisualCI runs on our own Kubernetes cluster, so live updates use the framework's server-sent events, with Postgres `LISTEN`/`NOTIFY` to reach every replica. The CLI's `--wait` already follows builds this way; the review page in the browser is next.
+The review page and the CLI's `--wait` follow a build as it's processed. Laravel Rust's bundled WebSocket server, Reverb, runs in a single process and is meant for local development. In production its docs point to managed Reverb on Laravel Cloud. VisualCI runs on our own Kubernetes cluster, so live updates will use the framework's server-sent events, with Postgres `LISTEN`/`NOTIFY` to reach every replica. They didn't make the cutover, and they're next.
 
 ## What the tests didn't catch
 
