@@ -8,8 +8,7 @@ use sqlx::Connection;
 /// The test server's `postgres` database: LISTEN and NOTIFY only need both sides on one database, and the tests' own
 /// databases are per-test copies.
 fn database() -> String {
-    let url = std::env::var("VISUALCI_APP_TEST_DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://loco:loco@127.0.0.1:55433/visualci_app_test".to_string());
+    let url = app::testing::database_url();
     let server = url.rsplit_once('/').map_or(url.as_str(), |(server, _)| server);
     format!("{server}/postgres")
 }

@@ -38,7 +38,7 @@ fn in_production() -> laravel::foundation::ApplicationBuilder {
         ("CACHE_STORE", "memory"),
         ("QUEUE_CONNECTION", "sync"),
         ("DB_CONNECTION", "pgsql"),
-        ("DATABASE_URL", "postgres://loco:loco@127.0.0.1:55433/visualci_app_test"),
+        ("DATABASE_URL", app::testing::database_url().as_str()),
         ("S3_ENDPOINT", "http://127.0.0.1:59000"),
         ("S3_BUCKET", "visualci-test"),
         ("S3_ACCESS_KEY_ID", "visualci"),
