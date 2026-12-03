@@ -4949,7 +4949,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-core"
-version = "0.2.18"
+version = "0.2.19"
 dependencies = [
  "globset",
  "hex",
