@@ -6,8 +6,8 @@
 //! - the MCP server (`mcp.visualci.com`): `/mcp` and the OAuth endpoints MCP clients call.
 //!
 //! The site (`visualci.com`) is a static Cloudflare Worker; a request for it that reaches the server anyway gets a 404,
-//! and so does any path a host doesn't serve. The one redirect is the app's `/` for a visitor without a session, which
-//! goes to the landing page. `/up` answers on every host.
+//! and so does any path a host doesn't serve. The app's `/` sends a signed-out visitor to the site (`app_shell`, which
+//! reads the session). `/up` answers on every host.
 //!
 //! In production, a request for any other host (a pod's own address for probes, the cluster-internal address the
 //! renderers use) reaches only `/up` and the renderers' `/internal` paths. Elsewhere (a dev server) it gets every path,
@@ -60,7 +60,7 @@ impl HostUrls {
             .map(|(host, _)| host)
     }
 
-    fn site(&self) -> &str {
+    pub fn site(&self) -> &str {
         self.site.as_deref().unwrap_or("").trim_end_matches('/')
     }
 }
@@ -195,12 +195,6 @@ pub async fn route_by_host(hosts: Section<HostUrls>, request: Request, next: Nex
         }
         return next.run(request).await;
     };
-    // `/` on the app is the list of your organizations; without a session, the landing page. The session cookie is
-    // the framework's own (`SESSION_COOKIE`, else its default), so this can't drift from the cookie sign-in sets.
-    if here == Host::App && path == "/" && request.cookie(&laravel::config().session.cookie).is_none() {
-        return Response::new(laravel::http::Redirect::to(format!("{}/", hosts.site())).status(307))
-            .with_header("cache-control", "no-store");
-    }
     if !serves(here, &path) {
         return not_found(&hosts);
     }

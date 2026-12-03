@@ -90,6 +90,9 @@ async fn an_unsafe_return_address_is_ignored(app: Application) -> laravel::Resul
     let long = format!("/{}", "a".repeat(4000));
     for to in
         ["//evil.example/x", "/%09/evil.example", "/%0a/evil.example", "/%0d/evil.example", "/%5C/evil.example", &long]
+            .into_iter()
+            // Not pages: JSON endpoints, the sign-in itself, the OAuth server's token endpoint and the MCP server
+            .chain(["/api/ui/me", "/%2561pi/ui/me", "/auth/github", "/oauth/token", "/mcp", "/webhooks/github"])
     {
         let start = app.get(format!("/auth/github?return_to={to}")).await;
         app.get("/auth/github/callback").with_cookies_from(&start).await.assert_redirect_to("/");
@@ -348,5 +351,56 @@ async fn signing_in_from_the_site_lands_in_the_app(app: Application) -> laravel:
     app.get("/auth/session").header("host", host).with_cookies_from(&done).await.assert_json_path("signed_in", true);
     // Signed out, the app's front page is still the landing page
     app.get("/").header("host", host).await.assert_redirect_to("https://visualci.test/");
+    Ok(())
+}
+
+/// Signing out on the app lands on the site: the app's `/` reads the session, and signing out leaves a new, signed-out
+/// one behind, so the cookie being there means nothing (3 Dec 2026: "Sign out" showed the landing page at
+/// app.visualci.com).
+#[laravel::test(app = four_hosts)]
+async fn signing_out_lands_on_the_site(app: Application) -> laravel::Result<()> {
+    let _github = github();
+    let _social = social::fake().with(Provider::GITHUB, ada());
+    let host = "app.visualci.test";
+
+    let done = app.get("/auth/github/callback").header("host", host).await;
+    app.get("/").header("host", host).with_cookies_from(&done).await.assert_ok();
+    let out = app
+        .post("/auth/logout")
+        .header("host", host)
+        .header("sec-fetch-site", "same-origin")
+        .with_cookies_from(&done)
+        .await;
+    out.assert_ok();
+    // The browser keeps the session cookie the sign-out answered with
+    let front = app.get("/").header("host", host).with_cookies_from(&done).with_cookies_from(&out).await;
+    front.assert_status(307);
+    front.assert_redirect_to("https://visualci.test/");
+    app.get("/auth/session")
+        .header("host", host)
+        .with_cookies_from(&done)
+        .with_cookies_from(&out)
+        .await
+        .assert_json_path("signed_in", false);
+    Ok(())
+}
+
+/// A signed-out request the app's page made to its API never becomes the page sign-in returns to: signing in from the
+/// site lands on the app's `/` (3 Dec 2026: the page's `GET /api/ui/me`, sent without asking for JSON, was redirected
+/// to sign in and remembered, and signing in from the site then landed on its JSON).
+#[laravel::test(app = four_hosts)]
+async fn signing_in_never_returns_to_an_api_path(app: Application) -> laravel::Result<()> {
+    let _github = github();
+    let _social = social::fake().with(Provider::GITHUB, ada());
+    let host = "app.visualci.test";
+
+    // As the page's client asked before it sent Accept: a browser-looking request, which Laravel redirects to sign in
+    let me = app.get("/api/ui/me").header("host", host).header("accept", "text/html").await;
+    let start = app.get("/auth/github").header("host", host).with_cookies_from(&me).await;
+    start.assert_redirect();
+    let done =
+        app.get("/auth/github/callback").header("host", host).with_cookies_from(&me).with_cookies_from(&start).await;
+    done.assert_redirect_to("/");
+    app.get("/").header("host", host).with_cookies_from(&done).await.assert_ok();
     Ok(())
 }

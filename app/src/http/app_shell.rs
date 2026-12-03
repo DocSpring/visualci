@@ -23,6 +23,7 @@ pub async fn app_shell(
     uri: Uri,
     headers: axum::http::HeaderMap,
     hosts: laravel::config::Section<HostUrls>,
+    auth: laravel::auth::Auth<crate::models::User>,
 ) -> laravel::Result<laravel::http::Response> {
     let path = uri.path();
     if !(method == Method::GET || method == Method::HEAD) || names_a_file(path) || path.starts_with("/api/") {
@@ -33,6 +34,13 @@ pub async fn app_shell(
     let host = host.rsplit_once(':').filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(h, _)| h);
     if configured && hosts.classify(&host.to_ascii_lowercase()) != Some(Host::App) {
         return Err(laravel::abort(404));
+    }
+    // `/` on the app is the list of your organizations. Signed out, it's the site: the landing page never shows on
+    // the app. This reads the session, not whether its cookie is there: signing out leaves a new, signed-out session
+    // (3 Dec 2026, "Sign out" landed on the landing page at app.visualci.com).
+    if configured && path == "/" && auth.user().await?.is_none() {
+        let site = laravel::http::Redirect::to(format!("{}/", hosts.site())).status(307);
+        return Ok(laravel::http::Response::new(site).with_header("cache-control", "no-store"));
     }
     // The page the security policy was built from at boot; read now only when there was none then (a dev server)
     let html = match super::security::index_html() {
