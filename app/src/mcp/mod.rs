@@ -2272,7 +2272,10 @@ fn service() -> Service {
 /// `/mcp`, any method: who the request acts for goes into its extensions, with the Laravel context, and rmcp's
 /// service answers it.
 pub async fn handle(principal: Result<Principal, laravel::Error>, request: axum::extract::Request) -> Response {
-    let Ok(principal) = principal else { return unauthorized() };
+    let Ok(principal) = principal else {
+        let sent = request.headers().contains_key(axum::http::header::AUTHORIZATION);
+        return unauthorized(sent);
+    };
     let mut request = request;
     request.extensions_mut().insert(principal);
     context::carry(&mut request);
@@ -2282,13 +2285,32 @@ pub async fn handle(principal: Result<Principal, laravel::Error>, request: axum:
     }
 }
 
-/// No token, or one we don't know.
-fn unauthorized() -> Response {
-    (
-        axum::http::StatusCode::UNAUTHORIZED,
-        [(axum::http::header::WWW_AUTHENTICATE, "Bearer".to_string())],
+/// No token (`sent` false), or one we don't know. The challenge names the protected resource's metadata (RFC 9728
+/// section 5.1), which is how an MCP client finds the OAuth server to sign in with: the MCP spec requires it. As
+/// today's server sent it: through oauth-provider's `challenge`, scope `mcp`, and `invalid_token` for a token we
+/// don't know. (3 Dec 2026: app/ answered a bare `Bearer`, and clients couldn't find the sign-in.)
+fn unauthorized(sent: bool) -> Response {
+    use oauth_provider::Refusal;
+    let refusal = if sent { Refusal::Invalid("The token is unknown or revoked.".into()) } else { Refusal::Missing };
+    let message = if sent {
+        "The token is unknown or revoked. Connect again, or send a live token.".to_string()
+    } else {
         "Connect with OAuth (your MCP client opens VisualCI's sign-in), or send a personal (vcu_...) or project \
-         (vci_...) token as Authorization: Bearer <token>.",
-    )
-        .into_response()
+         (vci_...) token as Authorization: Bearer <token>."
+            .to_string()
+    };
+    let challenge = oauth_provider::provider::challenge(&resource(), &["mcp".to_string()], &refusal);
+    (axum::http::StatusCode::UNAUTHORIZED, [(axum::http::header::WWW_AUTHENTICATE, challenge)], message).into_response()
+}
+
+/// The MCP server as an OAuth protected resource, as its metadata names it: `<VISUALCI_MCP_URL>/mcp`, or on one host
+/// (no host URLs) `<APP_URL>/mcp`.
+fn resource() -> String {
+    let config = laravel::config();
+    let base = config
+        .get::<crate::http::hosts::HostUrls>()
+        .and_then(|h| h.mcp.clone())
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| config.app.url.clone());
+    format!("{}/mcp", base.trim().trim_end_matches('/'))
 }

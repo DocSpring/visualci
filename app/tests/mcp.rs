@@ -127,7 +127,70 @@ async fn rejects_requests_without_a_valid_token(app: Application) -> laravel::Re
         .header("accept", "application/json, text/event-stream")
         .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
         .await
-        .assert_status(401);
+        .assert_status(401)
+        .assert_header_contains("www-authenticate", "error=\"invalid_token\"");
+    Ok(())
+}
+
+/// The auth-params of a `Bearer` challenge (RFC 6750 section 3, RFC 9110 section 11.6.1): `key="value"` pairs after
+/// the scheme, separated by commas, as an MCP client reads them.
+fn bearer_params(header: &str) -> std::collections::HashMap<String, String> {
+    let rest = header.strip_prefix("Bearer ").unwrap_or_else(|| panic!("not a Bearer challenge: {header}"));
+    let mut params = std::collections::HashMap::new();
+    let mut rest = rest.trim();
+    while let Some((key, after)) = rest.split_once('=') {
+        let after = after.trim_start();
+        let (value, tail) = match after.strip_prefix('"') {
+            Some(quoted) => {
+                let end = quoted.find('"').unwrap_or_else(|| panic!("unterminated value in {header}"));
+                (&quoted[..end], &quoted[end + 1..])
+            }
+            None => after.split_once(',').map_or((after, ""), |(v, t)| (v, t)),
+        };
+        params.insert(key.trim().to_string(), value.to_string());
+        rest = tail.trim_start().trim_start_matches(',').trim_start();
+    }
+    params
+}
+
+/// An MCP client's connect flow, as Claude Code follows it (the MCP spec's authorization section, 2025-06-18): the
+/// 401's challenge names the resource's metadata; that names the authorization server; whose metadata offers dynamic
+/// registration and PKCE with S256. (3 Dec 2026: app/ answered a bare `Bearer`, so clients found no sign-in.)
+#[laravel::test]
+async fn an_mcp_client_finds_the_sign_in_from_the_401(app: Application) -> laravel::Result<()> {
+    let refused = app
+        .post("/mcp")
+        .header("accept", "application/json, text/event-stream")
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "claude-code", "version": "2" } } }))
+        .await;
+    refused.assert_status(401);
+    let header =
+        refused.headers().get("www-authenticate").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+    let params = bearer_params(&header);
+    assert_eq!(params.get("scope").map(String::as_str), Some("mcp"), "{header}");
+    assert!(!params.contains_key("error"), "no token is not an error: {header}");
+    let metadata_url = url::Url::parse(params.get("resource_metadata").expect("resource_metadata")).expect("a URL");
+    assert_eq!(metadata_url.path(), "/.well-known/oauth-protected-resource/mcp");
+
+    let resource = app.get(metadata_url.path()).await;
+    resource.assert_ok();
+    let resource: serde_json::Value = resource.json();
+    assert!(resource["resource"].as_str().is_some_and(|r| r.ends_with("/mcp")), "{resource}");
+    let issuer =
+        url::Url::parse(resource["authorization_servers"][0].as_str().expect("an authorization server")).unwrap();
+
+    let server =
+        app.get(format!("{}/.well-known/oauth-authorization-server", issuer.path().trim_end_matches('/'))).await;
+    server.assert_ok();
+    let server: serde_json::Value = server.json();
+    for key in ["authorization_endpoint", "token_endpoint", "registration_endpoint"] {
+        assert!(server[key].is_string(), "the authorization server's metadata has no {key}: {server}");
+    }
+    assert!(
+        server["code_challenge_methods_supported"].as_array().is_some_and(|m| m.iter().any(|x| x == "S256")),
+        "no PKCE S256: {server}"
+    );
     Ok(())
 }
 
