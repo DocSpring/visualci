@@ -72,6 +72,10 @@ pub fn configure() -> ApplicationBuilder {
             // The development sign-in (refused in production and unless VISUALCI_DEV_LOGIN is on) is posted by CI's screenshot
             // scripts, which send no Sec-Fetch-Site and hold no CSRF token yet
             middleware.replace(laravel::http::middleware::PreventRequestForgery::new().except(["auth/dev-login"]));
+            // The OAuth consent step grants `admin` to staff alone, on the admin endpoint alone (needs the session)
+            middleware.web(|web| {
+                web.append(auth::oauth::consent_scopes);
+            });
             // Outermost, so every response gets the security headers, the host check's 404s included
             middleware.prepend(http::security::security_headers);
         })
@@ -92,6 +96,8 @@ pub fn configure() -> ApplicationBuilder {
                     // MCP clients: a person's OAuth token (the guard joins with the OAuth server, #57) or a personal
                     // or project token.
                     route.any("/mcp", mcp::handle);
+                    // Staff's ops agents: an OAuth token with the `admin` scope, for a staff user (mcp::admin)
+                    route.any("/mcp/admin", mcp::admin::handle);
                     // GitHub sends deliveries of up to 25 MB
                     route
                         .post("/webhooks/github", forge::webhooks::github)

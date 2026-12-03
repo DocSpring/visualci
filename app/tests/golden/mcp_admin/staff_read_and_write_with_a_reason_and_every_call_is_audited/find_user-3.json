@@ -1,0 +1,17 @@
+{
+  "arguments": {
+    "query": "%"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"users\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "users": []
+    }
+  }
+}

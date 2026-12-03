@@ -101,6 +101,9 @@ pub enum Via {
     OAuth { client_id: String },
     /// One of their personal tokens.
     Token { token_id: i64, name: String },
+    /// The admin MCP endpoint (`/mcp/admin`): a staff member's OAuth token with the `admin` scope. They act as an
+    /// admin of every organization there, and nowhere else ([`crate::mcp::admin`]).
+    Admin { client_id: String },
 }
 
 /// What acted, for attributing a review or an upload (`reviews.source`, `client_id`, `token_name`): "Claude Code for
@@ -128,7 +131,7 @@ impl Principal {
     pub fn client(&self) -> Client {
         match self {
             Self::User { via: Via::Session, .. } => Client { source: "web", client_id: None, token_name: None },
-            Self::User { via: Via::OAuth { client_id }, .. } => {
+            Self::User { via: Via::OAuth { client_id } | Via::Admin { client_id }, .. } => {
                 Client { source: "mcp", client_id: Some(client_id.clone()), token_name: None }
             }
             Self::User { via: Via::Token { name, .. }, .. } => {
@@ -149,6 +152,8 @@ impl Principal {
     pub async fn role_in(&self, project: &impl InProject) -> laravel::Result<Option<Role>> {
         match self {
             Self::Project { project_id, .. } => Ok((*project_id == project.project_id()).then_some(Role::Member)),
+            // Staff on the admin endpoint read every organization, as an admin would.
+            Self::User { user, via: Via::Admin { .. } } if user.staff => Ok(Some(Role::Admin)),
             Self::User { user, .. } => {
                 let (org, user_id) = (project.organization_id(), user.id);
                 let role: Option<String> =
@@ -219,6 +224,35 @@ impl Principal {
             return Ok(Some(Self::User { user: Box::new(user), via: Via::Token { token_id: t.id, name: t.name } }));
         }
         Ok(None)
+    }
+
+    /// The person an MCP client's OAuth access token (`vca_…`) acts for, when it's live for `resource` and has
+    /// `scope`: `Ok(Err(refusal))` says why not (unknown, expired, for another resource, missing the scope, or its
+    /// person is gone), for the endpoint's challenge.
+    ///
+    /// # Errors
+    /// When the token store or the database can't be read.
+    pub async fn from_oauth(
+        token: &str,
+        resource: &str,
+        scope: &str,
+    ) -> laravel::Result<Result<(User, String), oauth_provider::Refusal>> {
+        let oauth = laravel::container::resolve::<oauth_provider_laravel::OAuth>().await?;
+        let verified = match oauth.provider().verify(token, resource).await {
+            Ok(Ok(verified)) => verified,
+            Ok(Err(refusal)) => return Ok(Err(refusal)),
+            Err(e) => return Err(laravel::Error::msg(format!("checking an OAuth access token: {e}"))),
+        };
+        if let Err(refusal) = verified.require(&[scope]) {
+            return Ok(Err(refusal));
+        }
+        let Ok(pid) = verified.subject.parse::<laravel::str::Uuid>() else {
+            return Ok(Err(oauth_provider::Refusal::Invalid("The token's person no longer exists.".into())));
+        };
+        match User::first_where(User::pid.eq(pid)).await? {
+            Some(user) => Ok(Ok((user, verified.client_id))),
+            None => Ok(Err(oauth_provider::Refusal::Invalid("The token's person no longer exists.".into()))),
+        }
     }
 }
 

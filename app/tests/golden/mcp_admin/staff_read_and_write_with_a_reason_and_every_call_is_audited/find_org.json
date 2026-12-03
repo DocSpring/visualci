@@ -1,0 +1,28 @@
+{
+  "arguments": {
+    "query": "ACME"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"organizations\":[{\"created_at\":\"<time:1>\",\"members\":1,\"name\":{\"untrusted_customer_data\":\"Acme Ltd\"},\"plan\":\"free\",\"projects\":1,\"slug\":\"acme\"}]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "organizations": [
+        {
+          "created_at": "<time:1>",
+          "members": 1,
+          "name": {
+            "untrusted_customer_data": "Acme Ltd"
+          },
+          "plan": "free",
+          "projects": 1,
+          "slug": "acme"
+        }
+      ]
+    }
+  }
+}

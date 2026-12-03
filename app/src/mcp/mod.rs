@@ -6,6 +6,7 @@
 //! Who a request acts for is an [`auth::Principal`](crate::auth::Principal): a person (an MCP client's OAuth token, or
 //! a personal access token `vcu_...`) or a project token (`vci_...`, that one project).
 
+pub mod admin;
 pub mod args;
 pub mod context;
 pub mod images;
@@ -261,7 +262,10 @@ impl VisualCi {
         });
         let agent = header.or(peer).filter(|a| !a.is_empty());
         match principal_of(rc) {
-            Some(Principal::User { via: crate::auth::Via::OAuth { client_id }, .. }) => {
+            Some(Principal::User {
+                via: crate::auth::Via::OAuth { client_id } | crate::auth::Via::Admin { client_id },
+                ..
+            }) => {
                 let client = parts.and_then(|p| p.extensions.get::<ClientName>()).map(|c| c.0.clone());
                 domain::reviews::Via { source: "oauth", client: client.or(Some(client_id)), agent, token: None }
             }
@@ -2250,40 +2254,54 @@ fn service() -> Service {
     static SERVICE: OnceLock<Service> = OnceLock::new();
     SERVICE
         .get_or_init(|| {
-            let mut hosts = vec!["localhost".to_string(), "127.0.0.1".to_string()];
-            let config = laravel::config();
-            let configured = config.section::<crate::config::HostUrls>();
-            let urls = [&configured.mcp, &configured.api, &configured.app, &configured.site]
-                .into_iter()
-                .flatten()
-                .cloned()
-                .chain([app_url(), config.app.url.clone()]);
-            for url in urls {
-                if let Some(host) = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string)) {
-                    hosts.push(host);
-                }
-            }
-            hosts.extend(config.section::<crate::config::Network>().mcp_hosts.iter().cloned());
-            hosts.sort();
-            hosts.dedup();
             StreamableHttpService::new(
                 || Ok(VisualCi::new()),
                 std::sync::Arc::new(LocalSessionManager::default()),
                 StreamableHttpServerConfig::default()
                     .with_legacy_session_mode(false)
                     .with_json_response(true)
-                    .with_allowed_hosts(hosts),
+                    .with_allowed_hosts(allowed_hosts()),
             )
         })
         .clone()
 }
 
+/// The hosts the MCP endpoints answer for (DNS rebinding protection): the MCP host (`VISUALCI_MCP_URL`, where clients
+/// connect), the other configured hosts, the app's address, `VISUALCI_MCP_HOSTS` and localhost for development.
+fn allowed_hosts() -> Vec<String> {
+    let mut hosts = vec!["localhost".to_string(), "127.0.0.1".to_string()];
+    let config = laravel::config();
+    let configured = config.section::<crate::config::HostUrls>();
+    let urls = [&configured.mcp, &configured.api, &configured.app, &configured.site]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .chain([app_url(), config.app.url.clone()]);
+    for url in urls {
+        if let Some(host) = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string)) {
+            hosts.push(host);
+        }
+    }
+    hosts.extend(config.section::<crate::config::Network>().mcp_hosts.iter().cloned());
+    hosts.sort();
+    hosts.dedup();
+    hosts
+}
+
 /// `/mcp`, any method: who the request acts for goes into its extensions, with the Laravel context, and rmcp's
-/// service answers it.
+/// service answers it. A person's MCP client sends its OAuth access token (`vca_…`, for `<mcp url>/mcp` with the `mcp`
+/// scope); the extractor finds personal and project tokens.
 pub async fn handle(principal: Result<Principal, laravel::Error>, request: axum::extract::Request) -> Response {
-    let Ok(principal) = principal else {
-        let sent = request.headers().contains_key(axum::http::header::AUTHORIZATION);
-        return unauthorized(sent);
+    let principal = match principal {
+        Ok(principal) => principal,
+        Err(_) => match oauth_principal(bearer(&request).map(str::to_string)).await {
+            Some(Ok(principal)) => principal,
+            Some(Err(refusal)) => return refused(&refusal),
+            None => {
+                let sent = request.headers().contains_key(axum::http::header::AUTHORIZATION);
+                return unauthorized(sent);
+            }
+        },
     };
     let mut request = request;
     request.extensions_mut().insert(principal);
@@ -2292,6 +2310,59 @@ pub async fn handle(principal: Result<Principal, laravel::Error>, request: axum:
         Ok(response) => response.into_response(),
         Err(never) => match never {},
     }
+}
+
+/// The bearer token of a request, if it sent one.
+fn bearer(request: &axum::extract::Request) -> Option<&str> {
+    oauth_provider::bearer(request.headers().get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()))
+}
+
+/// Whether a token is shaped like one of the OAuth server's access tokens (`vca_…`).
+async fn is_access_token(token: &str) -> bool {
+    match laravel::container::resolve::<oauth_provider_laravel::OAuth>().await {
+        Ok(oauth) => oauth.provider().config().prefixes.kind(token) == oauth_provider::token::Kind::Access,
+        Err(_) => false,
+    }
+}
+
+/// The person an OAuth access token (a request's bearer token) acts for on `/mcp`: `None` when it isn't one, `Some(Err)` with
+/// why a token was refused.
+async fn oauth_principal(token: Option<String>) -> Option<Result<Principal, oauth_provider::Refusal>> {
+    let token = token?;
+    if !is_access_token(&token).await {
+        return None;
+    }
+    match Principal::from_oauth(&token, &resource(), crate::auth::oauth::MCP_SCOPE).await {
+        Ok(Ok((user, client_id))) => {
+            Some(Ok(Principal::User { user: Box::new(user), via: crate::auth::Via::OAuth { client_id } }))
+        }
+        Ok(Err(refusal)) => Some(Err(refusal)),
+        Err(e) => {
+            tracing::error!(error = %e, "checking an MCP OAuth access token");
+            Some(Err(oauth_provider::Refusal::Unavailable(e.to_string())))
+        }
+    }
+}
+
+/// An OAuth access token refused on `/mcp`: a 401 (or a 403 for a token without the `mcp` scope, a 503 when it
+/// couldn't be checked) with the challenge, so the client can sign in again.
+fn refused(refusal: &oauth_provider::Refusal) -> Response {
+    use oauth_provider::Refusal;
+    let challenge = oauth_provider::provider::challenge(&resource(), &[crate::auth::oauth::MCP_SCOPE.into()], refusal);
+    let (status, message) = match refusal {
+        Refusal::InsufficientScope { .. } => {
+            (axum::http::StatusCode::FORBIDDEN, "This token doesn't have the mcp scope.".to_string())
+        }
+        Refusal::Unavailable(_) => {
+            (axum::http::StatusCode::SERVICE_UNAVAILABLE, "The token couldn't be checked; try again.".to_string())
+        }
+        Refusal::Invalid(why) => (axum::http::StatusCode::UNAUTHORIZED, why.clone()),
+        _ => (
+            axum::http::StatusCode::UNAUTHORIZED,
+            "The token is unknown, expired or revoked. Connect again.".to_string(),
+        ),
+    };
+    (status, [(axum::http::header::WWW_AUTHENTICATE, challenge)], message).into_response()
 }
 
 /// No token (`sent` false), or one we don't know. The challenge names the protected resource's metadata (RFC 9728

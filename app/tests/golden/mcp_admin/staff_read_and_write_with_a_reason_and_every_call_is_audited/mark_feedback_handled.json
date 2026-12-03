@@ -1,0 +1,19 @@
+{
+  "arguments": {
+    "id": 1,
+    "reason": "a test, nothing to do"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"handled\":true,\"id\":1}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "handled": true,
+      "id": 1
+    }
+  }
+}

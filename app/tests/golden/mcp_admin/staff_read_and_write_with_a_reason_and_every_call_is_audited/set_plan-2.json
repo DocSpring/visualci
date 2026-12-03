@@ -1,0 +1,21 @@
+{
+  "arguments": {
+    "org": "acme",
+    "plan": "team",
+    "reason": "comped for the beta test"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"org\":\"acme\",\"plan\":\"team\",\"was\":\"free\"}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "org": "acme",
+      "plan": "team",
+      "was": "free"
+    }
+  }
+}
