@@ -46,7 +46,7 @@ Documents are compared exactly by default: any changed pixel is a change.
 
 ## Fingerprints
 
-Before uploading, the CLI fingerprints each PDF by what it draws. The fingerprint leaves out creation dates, document IDs and producer strings, so a regenerated PDF that draws the same thing still matches, and nothing is uploaded, rendered or diffed.
+Before uploading, the CLI fingerprints each PDF by what it draws. The fingerprint leaves out creation dates, document IDs and producer strings, so a regenerated PDF that draws the same thing still matches, and nothing is uploaded, rendered or diffed. (Images are sent by their file's hash alone, but a PDF's bytes change on every run, so it keeps its fingerprint: without it, every PDF would be uploaded every run.)
 
 Each page is fingerprinted too, so pages are matched by content instead of by position. A document that gains a page shows one inserted page, not every later page changed.
 
