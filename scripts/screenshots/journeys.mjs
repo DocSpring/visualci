@@ -26,6 +26,10 @@ const failures = []
 async function journey(name, steps) {
   if ((only ?? 'all') !== (name === 'waitlist-keeps-new-people-out' ? 'waitlist' : 'all')) return
   const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } })
+  // Nothing reaches production: the site's figures come from VisualCI's own gallery on app.visualci.com, which
+  // changes when its screenshots are approved (and loaded in some runs, not others). Refused, each shows its
+  // description, the same every run.
+  await context.route(/^https:\/\/([a-z0-9-]+\.)*visualci\.com\//, (route) => route.fulfill({ status: 404, body: '' }))
   const page = await context.newPage()
   let n = 0
   const shot = async (step) => {
