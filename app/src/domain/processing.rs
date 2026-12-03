@@ -966,6 +966,55 @@ pub async fn expire_abandoned(project_id: Option<i64>) -> laravel::Result<usize>
     Ok(failed.len() + finished.len())
 }
 
+/// The error a build carries when the GitHub Actions run sending it ended without finalizing it. Its first clause,
+/// up to ", so ", is the check's title.
+#[must_use]
+pub fn run_ended_error(conclusion: &str, run_url: &str) -> String {
+    let how = match conclusion {
+        "cancelled" => "was cancelled",
+        "timed_out" => "timed out",
+        _ => "failed",
+    };
+    format!(
+        "The CI run sending this build {how}, so VisualCI closed it before `visualci build finalize`: {run_url}. \
+         Re-run the job to send a new build."
+    )
+}
+
+/// Close the builds a GitHub Actions run was still sending when it ended without succeeding: CI builds of these
+/// projects for `head_sha` that are still receiving and whose job link is that run (another workflow failing on the
+/// same commit leaves them alone). They fail with [`run_ended_error`], as the sweep's abandoned builds do, and their
+/// checks and pages follow. Returns how many it closed; safe to run twice.
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn close_for_ended_run(
+    project_ids: &[i64],
+    head_sha: &str,
+    run_url: &str,
+    conclusion: &str,
+) -> laravel::Result<usize> {
+    let error = run_ended_error(conclusion, run_url);
+    let (sha, url) = (head_sha.to_string(), run_url.trim_end_matches('/').to_lowercase());
+    let mut ids = Vec::new();
+    for &project_id in project_ids {
+        let rows = db::query!(
+            "UPDATE builds b SET state = 'failed', conclusion = 'failed', review_state = 'none', error = {error}, \
+               completed_at = now(), updated_at = now() \
+             WHERE b.project_id = {project_id} AND b.commit_sha = {sha} AND b.mode <> 'local' \
+               AND b.state = 'receiving' AND rtrim(lower(b.environment_info->>'job_url'), '/') = {url} \
+             RETURNING b.id"
+        )
+        .select()
+        .await?;
+        ids.extend(rows.iter().filter_map(|r| r.try_get::<i64>("id").ok()));
+    }
+    for id in &ids {
+        crate::events::BuildChanged { build_id: *id }.dispatch().await?;
+    }
+    Ok(ids.len())
+}
+
 /// Compare some of a build's snapshots now, before it's finalized: a local run checks each test's snapshots as the test
 /// makes them. Snapshots whose files haven't arrived or whose PDFs are still rendering come back `pending`; ask again.
 /// Finalizing compares everything again, so these results are never the final word.

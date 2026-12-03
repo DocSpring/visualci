@@ -256,3 +256,65 @@ async fn a_renamed_repository_moves_its_links_and_edits_say_whether_it_is_privat
     assert_eq!(id.as_deref(), Some("77"));
     Ok(())
 }
+
+/// A CI build of `project` for `commit`, still receiving, sent by the GitHub Actions run `run`.
+async fn receiving(project_id: i64, commit: &str, run: u64) -> laravel::Result<i64> {
+    let project = app::models::Project::find_or_fail(project_id).await?;
+    let params: app::domain::builds::CreateParams = serde_json::from_value(json!({
+        "commit": commit, "branch": "feature", "mode": "ci",
+        "environment_info": { "provider": "github", "job_url": format!("https://github.com/acme/web/actions/runs/{run}") },
+    }))?;
+    let build = app::domain::builds::create(&project, &params, None)
+        .await
+        .map_err(|e| laravel::Error::msg(format!("{e:?}")))?;
+    Ok(build.id)
+}
+
+fn run_ended(commit: &str, run: u64, conclusion: &str) -> serde_json::Value {
+    json!({
+        "action": "completed", "repository": repository(),
+        "workflow_run": { "head_sha": commit, "conclusion": conclusion,
+          "html_url": format!("https://github.com/acme/web/actions/runs/{run}") },
+    })
+}
+
+#[laravel::test(app = github)]
+async fn a_cancelled_or_failed_run_closes_the_builds_it_was_sending(app: Application) -> laravel::Result<()> {
+    let (_, project, _) = linked().await?;
+    let sending = receiving(project, "abc123", 9).await?;
+    let other_workflow = receiving(project, "abc123", 10).await?;
+    let finalized = receiving(project, "abc123", 9).await?;
+    db::query!("UPDATE builds SET state = 'processing', finalized_at = now() WHERE id = {finalized}").update().await?;
+    let timed_out = receiving(project, "def456", 11).await?;
+    // Closing a build posts its check and updates its pages (BuildChanged): faked here, there's no GitHub
+    let events = laravel::event::fake();
+
+    // A run that succeeded, or one still going, closes nothing
+    deliver(&app, "workflow_run", run_ended("abc123", 9, "success"))
+        .await
+        .assert_ok()
+        .assert_json_path("ignored", true);
+    let in_progress = json!({ "action": "in_progress", "repository": repository(),
+        "workflow_run": { "head_sha": "abc123", "html_url": "https://github.com/acme/web/actions/runs/9" } });
+    deliver(&app, "workflow_run", in_progress).await.assert_ok().assert_json_path("ignored", true);
+    assert_eq!(app::models::Build::find_or_fail(sending).await?.state, "receiving");
+
+    deliver(&app, "workflow_run", run_ended("abc123", 9, "cancelled")).await.assert_ok().assert_json_path("closed", 1);
+    let b = app::models::Build::find_or_fail(sending).await?;
+    assert_eq!((b.state.as_str(), b.conclusion.as_deref()), ("failed", Some("failed")));
+    let error = b.error.unwrap_or_default();
+    assert!(error.starts_with("The CI run sending this build was cancelled, so "), "{error}");
+    assert!(error.contains("https://github.com/acme/web/actions/runs/9"), "{error}");
+    // Another workflow's build on the same commit, and a build already finalized, are left alone
+    assert_eq!(app::models::Build::find_or_fail(other_workflow).await?.state, "receiving");
+    assert_eq!(app::models::Build::find_or_fail(finalized).await?.state, "processing");
+    // Delivered twice: nothing more to close
+    deliver(&app, "workflow_run", run_ended("abc123", 9, "cancelled")).await.assert_ok().assert_json_path("closed", 0);
+
+    deliver(&app, "workflow_run", run_ended("def456", 11, "timed_out")).await.assert_ok().assert_json_path("closed", 1);
+    let error = app::models::Build::find_or_fail(timed_out).await?.error.unwrap_or_default();
+    assert!(error.starts_with("The CI run sending this build timed out, so "), "{error}");
+    events.assert_dispatched_times::<app::events::BuildChanged>(2);
+    events.assert_dispatched_where::<app::events::BuildChanged>(|e| e.build_id == sending);
+    Ok(())
+}

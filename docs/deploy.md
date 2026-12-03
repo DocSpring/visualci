@@ -112,7 +112,8 @@ GitLab is parked in app/: production sets none of its variables (`GITLAB_CLIENT_
   - every five minutes, the builds sweep (`BUILDS_EXPIRE`, "VisualCI / Abandoned builds"): fails builds that received
     nothing for an hour and concludes their checks, closes idle local builds and runs stuck ones again;
     `oldest_receiving_seconds` on `/status` stays under two hours while it runs. A project's new build also expires
-    its own abandoned ones;
+    its own abandoned ones, and the GitHub App's `workflow_run` webhook closes a build at once when the GitHub Actions
+    run sending it (its `job_url`) is cancelled, fails or times out;
   - hourly, the forge sync (`FORGE_SYNC`, "VisualCI / Forge access sync"): rechecks every GitHub-derived membership,
     unlinks projects whose linker lost the repository and closes deleted branches; `oldest_forge_sync_seconds` on
     `/status` also catches a person left unchecked;
