@@ -46,6 +46,8 @@ pub fn configure() -> ApplicationBuilder {
                 config.app.env.is_production(),
             )?;
             http::hosts::check(config.section::<http::hosts::HostUrls>(), config.app.env.is_production())?;
+            forge::check_github(config)?;
+            config.section::<auth::sign_in::SignUps>().check(config.app.env.is_production())?;
             billing::check(config.section::<billing::Stripe>(), config.app.env.is_production())?;
             http::security::check(config, config.app.env.is_production())?;
             config.section::<auth::sign_in::DevLogin>().check(&config.app.env)?;

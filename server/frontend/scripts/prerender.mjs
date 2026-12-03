@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Marked } from 'marked'
 import { SITE, absoluteLinks, pageSlugs, parsePage, readPage, root } from './docs-source.mjs'
+import { buildHosts, hostsMeta } from './hosts.mjs'
 import { atomFeed, copyPostFiles, indexHtml, indexMarkdown, loadPosts, postImage, postMarkdown, postMetaHtml, postPath } from './blog.mjs'
 
 const dist = join(root, 'dist')
@@ -389,5 +390,24 @@ await writeFile(join(dist, 'llms.txt'), llms)
 const full = [header, ...pages.map(markdownCopy)].join('\n\n---\n\n')
 await writeFile(join(dist, 'llms-full.txt'), `${full}\n`)
 console.log(`wrote dist/llms.txt and dist/llms-full.txt (${full.length} characters)`)
+
+// ---- Hosts: every site page carries the hosts it links to, as the app's page gets them from the server, so the
+// browser reads the same meta tags on both (src/lib/hosts.ts). The app's page (index.html) is left alone.
+
+{
+  const meta = hostsMeta(buildHosts(process.env))
+  let count = 0
+  for (const entry of await readdir(dist, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.html')) continue
+    const file = join(entry.parentPath, entry.name)
+    if (file === join(dist, 'index.html')) continue
+    const html = await readFile(file, 'utf8')
+    const charset = html.match(/<meta charset="[^"]*"\s*\/?>/i)
+    if (!charset) throw new Error(`${file} has no <meta charset>, so the hosts can't follow it`)
+    await writeFile(file, html.replace(charset[0], `${charset[0]}${meta}`))
+    count++
+  }
+  console.log(`wrote the hosts into ${count} site pages`)
+}
 
 await rm(join(root, 'dist-ssr'), { recursive: true, force: true })

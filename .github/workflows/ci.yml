@@ -244,6 +244,81 @@ jobs:
           path: tmp/visual
           retention-days: 7
 
+  # The journeys (scripts/journeys/run.sh): VisualCI as production runs it, on four .test hosts behind Caddy with
+  # TLS and a GitHub stub, clicked through in a browser. Each step's screenshot goes to VisualCI as the `journeys`
+  # build (its own check, "VisualCI: journeys").
+  journeys:
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
+    environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: loco
+          POSTGRES_PASSWORD: loco
+          POSTGRES_DB: visualci_journeys
+        ports: ["55433:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      VISUALCI_SITE_URL: https://visualci.test
+      VISUALCI_APP_URL: https://app.visualci.test
+      VISUALCI_API_URL: https://api.visualci.test
+      VISUALCI_MCP_URL: https://mcp.visualci.test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 101
+      - run: echo "127.0.0.1 visualci.test app.visualci.test api.visualci.test mcp.visualci.test github.test" | sudo tee -a /etc/hosts
+      - run: |
+          docker run -d --name s3 -p 59000:9000 \
+            -e RUSTFS_ACCESS_KEY=visualci -e RUSTFS_SECRET_KEY=visualci-dev-secret rustfs/rustfs:1.0.6
+          for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:59000/ && break; sleep 1; done
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+        with:
+          version: "2.4.0"
+          cache-key-prefix: kache-${{ github.job }}
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          pr-comment: false
+          s3-bucket: ${{ vars.KACHE_BUCKET }}
+          s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
+          s3-region: auto
+          s3-prefix: visualci
+          s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
+      - run: cargo build --locked -p visualci-cli
+      - run: cargo build --locked --bin visualci-app
+        working-directory: app
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: server/frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      # The site and the app's page, built for the .test hosts (scripts/hosts.mjs reads VISUALCI_*_URL)
+      - run: pnpm install --frozen-lockfile && pnpm build && node scripts/site.mjs
+        working-directory: server/frontend
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+        working-directory: scripts/screenshots
+      - run: scripts/journeys/run.sh
+        env:
+          DATABASE_URL: postgres://loco:loco@127.0.0.1:55433/visualci_journeys
+      - uses: ./clients/github-action
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          cli: target/debug/visualci
+          name: journeys
+          upload: |
+            tmp/journeys/screenshots --prefix journeys/ --platform chrome-linux
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journeys
+          path: tmp/journeys
+          retention-days: 7
+
   clients:
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}

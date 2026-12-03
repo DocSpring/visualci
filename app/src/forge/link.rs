@@ -78,7 +78,7 @@ pub async fn link_repository(
                 return Err(bad(format!(
                     "VisualCI can't reach {} on {label} yet: install the VisualCI GitHub App on it at {}, then link it",
                     repository.path,
-                    github_app::INSTALL_URL
+                    github_app::install_url()
                 )));
             };
             let forge_user = identity("").await?.ok_or_else(|| signed_out(label, &repository))?;

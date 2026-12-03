@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { analytics } from './analytics'
 import { hasBlog } from './scripts/has-blog.mjs'
+import { buildHosts } from './scripts/hosts.mjs'
 
 // The backend reads its port from `PORT` (see `config/development.yaml`:
 // `get_env(name="PORT", default="5250")`), so this proxy has to read the same
@@ -16,7 +17,11 @@ export default defineConfig(({ mode, isSsrBuild }) => {
 
   return {
     plugins: [react(), analytics(env.VISUALCI_ANALYTICS === '1')],
-    define: { __VISUALCI_BLOG__: JSON.stringify(hasBlog(env.VISUALCI_BLOG_DRAFTS === '1')) },
+    define: {
+      __VISUALCI_BLOG__: JSON.stringify(hasBlog(env.VISUALCI_BLOG_DRAFTS === '1')),
+      // The hosts the server-rendered site links to (scripts/hosts.mjs); the browser reads the meta tags instead
+      __VISUALCI_HOSTS__: JSON.stringify(buildHosts(env)),
+    },
     // Three pages: the app (index.html), the landing page (landing.html) and the docs template (docs.html), which
     // scripts/prerender.mjs fills with server-rendered HTML. The SSR build (`vite build --ssr`) has one entry for each
     // prerendered page.

@@ -90,6 +90,41 @@ pub struct Repository {
 /// trailing slash: `https://gitlab.example.com`, `http://docspring-dev.hs:5196`).
 static GITLAB_INSTANCES: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
 
+/// GitHub's web address: the framework's `GITHUB_URL` (its social login signs in there), github.com unless the
+/// journeys point it at their stub (refused in production, [`check_github`]).
+#[must_use]
+pub fn github_web() -> String {
+    laravel::config().social.github_url.trim().trim_end_matches('/').to_string()
+}
+
+/// GitHub's API, as the framework's social login finds it: api.github.com for github.com, else the server's `/api/v3`.
+#[must_use]
+pub fn github_api() -> String {
+    let web = github_web();
+    if web.eq_ignore_ascii_case("https://github.com") {
+        "https://api.github.com".to_string()
+    } else {
+        format!("{web}/api/v3")
+    }
+}
+
+/// Boot check: only testing and local may point `GITHUB_URL` anywhere but github.com (the journeys' GitHub stub), so
+/// production can never sign people in against another server.
+///
+/// # Errors
+/// When `GITHUB_URL` isn't github.com outside testing and local.
+pub fn check_github(config: &laravel::config::Config) -> laravel::Result<()> {
+    let web = config.social.github_url.trim().trim_end_matches('/');
+    let development =
+        matches!(config.app.env, laravel::config::app::Environment::Local | laravel::config::app::Environment::Testing);
+    if web.eq_ignore_ascii_case("https://github.com") || development {
+        return Ok(());
+    }
+    Err(laravel::Error::msg(format!(
+        "GITHUB_URL is {web}: only testing and local may use a GitHub other than github.com"
+    )))
+}
+
 /// Recognise a GitLab instance's project URLs.
 pub fn register_gitlab_instance(base_url: &str) {
     let base = base_url.trim().trim_end_matches('/').to_ascii_lowercase();

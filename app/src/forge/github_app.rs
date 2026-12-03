@@ -7,7 +7,9 @@ use serde_json::Value;
 
 use super::Permission;
 
-const API: &str = "https://api.github.com";
+fn api() -> String {
+    super::github_api()
+}
 
 /// The App (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_BASE64`: its PEM key, base64-encoded to fit one line) and its
 /// webhook's secret (`GITHUB_WEBHOOK_SECRET`). Without the secret, the webhook answers 404.
@@ -83,7 +85,7 @@ fn app_jwt(app: &GithubApp) -> laravel::Result<String> {
 
 /// GET a GitHub API path as JSON; `None` on 404.
 async fn get(token: &str, path: &str) -> laravel::Result<Option<Value>> {
-    let response = client::get(format!("{API}{path}"))
+    let response = client::get(format!("{}{path}", api()))
         .token(token)
         .header("accept", "application/vnd.github+json")
         .header("user-agent", "visualci")
@@ -102,7 +104,7 @@ async fn get(token: &str, path: &str) -> laravel::Result<Option<Value>> {
 /// # Errors
 /// When the App isn't configured, or GitHub refuses its credentials.
 pub async fn installation_token(app: &GithubApp, installation: &str) -> laravel::Result<String> {
-    let response = client::post(format!("{API}/app/installations/{installation}/access_tokens"))
+    let response = client::post(format!("{}/app/installations/{installation}/access_tokens", api()))
         .token(app_jwt(app)?)
         .header("accept", "application/vnd.github+json")
         .header("user-agent", "visualci")
@@ -126,7 +128,10 @@ pub async fn installation_exists(app: &GithubApp, id: &str) -> laravel::Result<b
 }
 
 /// Where people install the App on their repositories.
-pub const INSTALL_URL: &str = "https://github.com/apps/visualci-com/installations/new";
+#[must_use]
+pub fn install_url() -> String {
+    format!("{}/apps/visualci-com/installations/new", super::github_web())
+}
 
 /// The App's installation that reaches a repository (`owner/name`), if it's installed there.
 ///
@@ -158,7 +163,7 @@ pub const RATE_LIMIT_RESERVE: i64 = 500;
 pub async fn collaborators(token: &str, repo: &str) -> laravel::Result<Vec<(String, Permission)>> {
     let mut out = Vec::new();
     for page in 1..=50 {
-        let response = client::get(format!("{API}/repos/{repo}/collaborators"))
+        let response = client::get(format!("{}/repos/{repo}/collaborators", api()))
             .token(token)
             .header("accept", "application/vnd.github+json")
             .header("user-agent", "visualci")
@@ -288,7 +293,7 @@ pub async fn permission(
     let Some(user) = get(&token, &format!("/user/{id}")).await? else { return Ok(None) };
     let Some(login) = user["login"].as_str() else { return Ok(None) };
     // 204 when they're a collaborator (directly, through a team, or by the organization's base permission), 404 not
-    let collaborator = client::get(format!("{API}/repos/{repo}/collaborators/{login}"))
+    let collaborator = client::get(format!("{}/repos/{repo}/collaborators/{login}", api()))
         .token(&token)
         .header("accept", "application/vnd.github+json")
         .header("user-agent", "visualci")
