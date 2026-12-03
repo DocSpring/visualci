@@ -1,0 +1,43 @@
+{
+  "build": 2,
+  "columns": 4,
+  "next_offset": null,
+  "showing": "1 to 2 of 2",
+  "snapshots": [
+    {
+      "change": {
+        "amount": 100,
+        "fraction": 0.032552083333333336
+      },
+      "image": {
+        "height": 48,
+        "url": "http://127.0.0.1:59000/visualci-test/blobs/aceb4e17daca444273f219f45154e0583143148a85e6e39b664a5e7d5290d19f?<presigned>",
+        "width": 64
+      },
+      "n": 1,
+      "name": "emails/welcome",
+      "platform": "",
+      "review": null,
+      "state": "changed",
+      "url": "https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:1>"
+    },
+    {
+      "change": {
+        "amount": 0,
+        "fraction": 1.0
+      },
+      "image": {
+        "height": 48,
+        "url": "http://127.0.0.1:59000/visualci-test/blobs/327a39dd44f36759153942b7dfc53454305cff5971d39af0c241aa01dff5b8c2?<presigned>",
+        "width": 64
+      },
+      "n": 2,
+      "name": "pages/home",
+      "platform": "",
+      "review": null,
+      "state": "added",
+      "url": "https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:2>"
+    }
+  ],
+  "total": 2
+}

@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "build": 2,
+    "images": "big"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "images is `links` (or left out for the sheet), not \"big\"",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

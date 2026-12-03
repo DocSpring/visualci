@@ -1,0 +1,70 @@
+{
+  "arguments": {
+    "build": 2,
+    "fields": "name,state,changed_pages"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"base_build\":1,\"blocked\":null,\"branch\":\"main\",\"ci_mode\":\"review\",\"commit\":\"bbb222\",\"conclusion\":\"changes\",\"config\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"number\":2,\"passed\":true,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"pending\",\"reviewable\":true,\"reviews\":[],\"snapshots\":[{\"changed_pages\":1,\"name\":\"emails/welcome\",\"state\":\"changed\"},{\"changed_pages\":1,\"name\":\"pages/home\",\"state\":\"added\"},{\"changed_pages\":0,\"name\":\"emails/receipt\",\"state\":\"removed\"}],\"state\":\"completed\",\"stats\":{\"added\":1,\"changed\":1,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":1,\"total\":3,\"unchanged\":0},\"summary\":\"emails/welcome: changed (1 region); 1 added; 1 removed\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"warnings\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "base_build": 1,
+      "blocked": null,
+      "branch": "main",
+      "ci_mode": "review",
+      "commit": "bbb222",
+      "conclusion": "changes",
+      "config": null,
+      "created_at": "<time:1>",
+      "environment": "ci",
+      "environment_info": {},
+      "error": null,
+      "id": "<uuid:1>",
+      "mode": "ci",
+      "name": "default",
+      "number": 2,
+      "passed": true,
+      "pr_number": null,
+      "project": "<org:1>/pdfs",
+      "review_state": "pending",
+      "reviewable": true,
+      "reviews": [],
+      "snapshots": [
+        {
+          "changed_pages": 1,
+          "name": "emails/welcome",
+          "state": "changed"
+        },
+        {
+          "changed_pages": 1,
+          "name": "pages/home",
+          "state": "added"
+        },
+        {
+          "changed_pages": 0,
+          "name": "emails/receipt",
+          "state": "removed"
+        }
+      ],
+      "state": "completed",
+      "stats": {
+        "added": 1,
+        "changed": 1,
+        "config": 0,
+        "failed": 0,
+        "ignored": 0,
+        "pending": 0,
+        "removed": 1,
+        "total": 3,
+        "unchanged": 0
+      },
+      "summary": "emails/welcome: changed (1 region); 1 added; 1 removed",
+      "url": "https://app.visualci.test/<org:1>/pdfs/builds/2",
+      "warnings": []
+    }
+  }
+}

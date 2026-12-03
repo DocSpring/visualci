@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "build": 2,
+    "summary": "tree"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "summary is `folders`, not \"tree\"",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

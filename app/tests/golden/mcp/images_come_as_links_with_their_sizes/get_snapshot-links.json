@@ -1,0 +1,66 @@
+{
+  "build": 2,
+  "compared_with": "baseline",
+  "error": null,
+  "kind": "image",
+  "meta": {},
+  "moved_lines": [],
+  "name": "emails/welcome",
+  "open_comment_threads": [],
+  "pages": [
+    {
+      "base_size": [
+        64,
+        48
+      ],
+      "changed_fraction": 0.032552083333333336,
+      "changed_pixels": 100,
+      "embed_url": {
+        "base": "http://127.0.0.1:59000/visualci-test/blobs/4a9cb8d6f4cc5d3a251e7ebf2535beb7fb30d376f59c1b3e2c3dbaae72a150b3?<presigned>",
+        "diff": "http://127.0.0.1:59000/visualci-test/blobs/b42aa17bbebbf227dbabb45ce7d47264763fbb5265c94a0120a5cd07bbedef22?<presigned>",
+        "head": "http://127.0.0.1:59000/visualci-test/blobs/aceb4e17daca444273f219f45154e0583143148a85e6e39b664a5e7d5290d19f?<presigned>"
+      },
+      "expired": false,
+      "head_size": [
+        64,
+        48
+      ],
+      "images": {
+        "base": {
+          "height": 48,
+          "url": "http://127.0.0.1:59000/visualci-test/blobs/4a9cb8d6f4cc5d3a251e7ebf2535beb7fb30d376f59c1b3e2c3dbaae72a150b3?<presigned>",
+          "width": 64
+        },
+        "diff": {
+          "height": 48,
+          "url": "http://127.0.0.1:59000/visualci-test/blobs/b42aa17bbebbf227dbabb45ce7d47264763fbb5265c94a0120a5cd07bbedef22?<presigned>",
+          "width": 64
+        },
+        "head": {
+          "height": 48,
+          "url": "http://127.0.0.1:59000/visualci-test/blobs/aceb4e17daca444273f219f45154e0583143148a85e6e39b664a5e7d5290d19f?<presigned>",
+          "width": 64
+        }
+      },
+      "images_included": false,
+      "op": "changed",
+      "page": null,
+      "position": 0,
+      "regions": [
+        {
+          "height": 32,
+          "width": 16,
+          "x": 16,
+          "y": 0
+        }
+      ],
+      "size_changed": false,
+      "state": "changed",
+      "text_diff": []
+    }
+  ],
+  "platform": "",
+  "review": null,
+  "state": "changed",
+  "url": "https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:1>"
+}

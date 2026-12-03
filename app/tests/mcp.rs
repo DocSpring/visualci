@@ -1151,3 +1151,168 @@ async fn create_organization_refuses_a_taken_slug(app: Application) -> laravel::
     assert_eq!(r, json!(format!("the slug {} is taken", f.org)));
     Ok(())
 }
+
+/// A small PNG, one colour with a square of another, so two versions differ in one region.
+fn square_png(rgb: [u8; 3]) -> String {
+    let mut img = image::RgbImage::from_pixel(64, 48, image::Rgb([255, 255, 255]));
+    for x in 20..30 {
+        for y in 10..20 {
+            img.put_pixel(x, y, image::Rgb(rgb));
+        }
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    base64::engine::general_purpose::STANDARD.encode(out.into_inner())
+}
+
+/// Two builds on main: the second changes `emails/welcome`, removes `emails/receipt` and adds `pages/home`.
+async fn two_builds(app: &Application, test: &str, t: &str) {
+    let send = |commit: &'static str, parents: Vec<&'static str>, files: Vec<(&'static str, [u8; 3])>| async move {
+        let (err, b) = call(
+            app,
+            test,
+            t,
+            "create_build",
+            json!({ "commit": commit, "branch": "main", "parent_commits": parents }),
+        )
+        .await;
+        assert!(!err, "{b}");
+        let number = b["number"].clone();
+        let files: Vec<Value> = files
+            .iter()
+            .map(|(name, rgb)| json!({ "name": name, "content_base64": square_png(*rgb), "filename": format!("{name}.png") }))
+            .collect();
+        let (err, up) = call(app, test, t, "upload_snapshots", json!({ "build": number, "files": files })).await;
+        assert!(!err, "{up}");
+        let (err, done) = call(app, test, t, "finalize_build", json!({ "build": number })).await;
+        assert!(!err, "{done}");
+        // Processing is debounced (a few seconds): wait for it on the row, not with tool calls (their goldens are
+        // numbered).
+        let pid: laravel::str::Uuid = done["id"].as_str().unwrap().parse().unwrap();
+        for _ in 0..100 {
+            let build =
+                app::models::Build::query().filter(app::models::Build::pid.eq(pid)).first().await.unwrap().unwrap();
+            if build.state == "completed" {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        panic!("build {number} didn't finish processing");
+    };
+    send("aaa111", vec![], vec![("emails/welcome", [200, 0, 0]), ("emails/receipt", [0, 0, 200])]).await;
+    send("bbb222", vec!["aaa111"], vec![("emails/welcome", [0, 160, 0]), ("pages/home", [90, 90, 90])]).await;
+}
+
+/// get_build lists each snapshot lean; `states`, `fields` and `summary: "folders"` shape the answer (sc-8891). (New
+/// files: today's server has no golden for these.)
+#[laravel::test]
+async fn get_build_lists_lean_and_takes_states_fields_and_folders(app: Application) -> laravel::Result<()> {
+    Box::pin(lean_states_fields_folders(app)).await
+}
+
+async fn lean_states_fields_folders(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "get_build_lists_lean_and_takes_states_fields_and_folders";
+    app::testing::fixtures::blob_store().await?;
+    let f = fixture().await?;
+    let t = &f.project_token;
+    two_builds(&app, TEST, t).await;
+
+    let (err, b) = call(&app, TEST, t, "get_build", json!({ "build": 2 })).await;
+    assert!(!err, "{b}");
+    let snapshots = b["snapshots"].as_array().unwrap();
+    assert_eq!(snapshots.len(), 3, "{b}");
+    for s in snapshots {
+        let keys: Vec<&str> = s.as_object().unwrap().keys().map(String::as_str).collect();
+        for k in &keys {
+            assert!(["id", "url", "name", "state", "change", "platform"].contains(k), "lean: {k} in {s}");
+        }
+        assert!(s["id"].is_string() && s["url"].is_string(), "{s}");
+    }
+
+    let (err, b) = call(&app, TEST, t, "get_build", json!({ "build": 2, "states": "added,removed" })).await;
+    assert!(!err, "{b}");
+    let mut states: Vec<&str> = b["snapshots"].as_array().unwrap().iter().filter_map(|s| s["state"].as_str()).collect();
+    states.sort_unstable();
+    assert_eq!(states, ["added", "removed"]);
+
+    let (err, b) = call(&app, TEST, t, "get_build", json!({ "build": 2, "fields": "name,state,changed_pages" })).await;
+    assert!(!err, "{b}");
+    let welcome = b["snapshots"].as_array().unwrap().iter().find(|s| s["name"] == "emails/welcome").unwrap();
+    assert_eq!(welcome, &json!({ "name": "emails/welcome", "state": "changed", "changed_pages": 1 }));
+
+    let (err, b) = call(&app, TEST, t, "get_build", json!({ "build": 2, "fields": "all" })).await;
+    assert!(!err, "{b}");
+    assert!(b["snapshots"][0].get("approved_elsewhere").is_some() && b["snapshots"][0].get("kind").is_some(), "{b}");
+
+    let (err, b) = call(&app, TEST, t, "get_build", json!({ "build": 2, "summary": "folders" })).await;
+    assert!(!err, "{b}");
+    assert!(b.get("snapshots").is_none(), "folders instead of the list: {b}");
+    let lines: Vec<&str> = b["folders"].as_array().unwrap().iter().filter_map(|f| f["summary"].as_str()).collect();
+    assert_eq!(lines, ["emails/: 1 changed, 1 removed", "pages/: 1 added"]);
+
+    for (args, needle) in [
+        (json!({ "build": 2, "states": "new" }), "states doesn't have"),
+        (json!({ "build": 2, "fields": "name,size" }), "fields doesn't have"),
+        (json!({ "build": 2, "summary": "tree" }), "summary is `folders`"),
+    ] {
+        let (err, r) = call(&app, TEST, t, "get_build", args).await;
+        assert!(err && r.to_string().contains(needle), "{needle}: {r}");
+    }
+    Ok(())
+}
+
+/// `images: "links"` gives short-lived signed links with sizes instead of image bytes, on get_snapshot (each page's
+/// base, head and diff) and contact_sheet (each thumbnail). (New files: today's server has no golden for these.)
+#[laravel::test]
+async fn images_come_as_links_with_their_sizes(app: Application) -> laravel::Result<()> {
+    Box::pin(images_as_links(app)).await
+}
+
+async fn images_as_links(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "images_come_as_links_with_their_sizes";
+    app::testing::fixtures::blob_store().await?;
+    let f = fixture().await?;
+    let t = &f.project_token;
+    two_builds(&app, TEST, t).await;
+
+    let response = app
+        .post("/mcp")
+        .header("authorization", format!("Bearer {t}"))
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "get_snapshot", "arguments": { "build": 2, "name": "emails/welcome", "images": "links" } } }))
+        .header("accept", "application/json, text/event-stream")
+        .await;
+    let result = response.json()["result"].clone();
+    let blocks = result["content"].as_array().unwrap();
+    assert!(blocks.iter().all(|b| b["type"] == "text"), "no image blocks: {result}");
+    let header: Value = serde_json::from_str(blocks[0]["text"].as_str().unwrap()).unwrap();
+    let images = &header["pages"][0]["images"];
+    for side in ["base", "head", "diff"] {
+        assert!(images[side]["url"].as_str().is_some_and(|u| u.contains("X-Amz-Signature")), "{side}: {images}");
+        assert_eq!((images[side]["width"].as_i64(), images[side]["height"].as_i64()), (Some(64), Some(48)), "{side}");
+    }
+    // The image itself is at the link.
+    let png = reqwest::get(images["head"]["url"].as_str().unwrap()).await.unwrap().bytes().await.unwrap();
+    assert_eq!(image::load_from_memory(&png).unwrap().width(), 64);
+    golden::check("mcp", TEST, "get_snapshot-links", &header);
+
+    let response = app
+        .post("/mcp")
+        .header("authorization", format!("Bearer {t}"))
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "contact_sheet", "arguments": { "build": 2, "images": "links" } } }))
+        .header("accept", "application/json, text/event-stream")
+        .await;
+    let result = response.json()["result"].clone();
+    let blocks = result["content"].as_array().unwrap();
+    assert_eq!(blocks.len(), 1, "no sheet image: {result}");
+    let sheet: Value = serde_json::from_str(blocks[0]["text"].as_str().unwrap()).unwrap();
+    for s in sheet["snapshots"].as_array().unwrap() {
+        assert!(s["image"]["url"].as_str().is_some_and(|u| u.contains("X-Amz-Signature")), "{s}");
+        assert_eq!(s["image"]["width"], 64, "{s}");
+    }
+    golden::check("mcp", TEST, "contact_sheet-links", &sheet);
+    let (err, r) = call(&app, TEST, t, "contact_sheet", json!({ "build": 2, "images": "big" })).await;
+    assert!(err && r.to_string().contains("images is `links`"), "{r}");
+    Ok(())
+}

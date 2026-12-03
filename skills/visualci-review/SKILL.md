@@ -51,6 +51,16 @@ claude mcp add --transport http visualci https://mcp.visualci.com/mcp \
 5. `snapshot_history` shows one snapshot across recent builds, which helps find when a page started changing. `get_build` marks a change `flaky: true` when its content flipped back and forth over the branch's recent builds: often a test that isn't deterministic rather than a real change (see [Deterministic screenshots](https://visualci.com/docs/screenshots/deterministic.md)).
 6. Before asking for a merge, `get_pr_changeset` (the project and the pull request's number, or a branch) lists everything the pull request adds, changes or removes across all of its builds, against the baseline it forked from, with where review stands for each. A change approved in an earlier build still shows there, so nothing slips through; nothing should be pending or unexpected. The web app shows the same at `/<org>/<project>/pulls/<number>`.
 
+### Big builds
+
+`get_build` lists each snapshot lean (its id, link, name, platform, state and how much changed), so a long list stays small. Ask for more only when you need it:
+
+- **The shape first.** `summary: "folders"` answers how many snapshots of each state are in each top-level folder (`emails/: 17 removed, 34 added`) instead of the list. Start there with a build of hundreds of snapshots, to see which areas changed.
+- **One state, fewer fields.** `states: "changed"` (or `added,removed`) lists only those, and `fields` picks what each one carries (`name,state,change`, or `all` for pages, changed pages, `approved_elsewhere`, errors and the rest).
+- **Scan, then look.** `contact_sheet` puts many snapshots in one grid of thumbnails to find what to open. Judge each change with `get_snapshot`, never from the sheet.
+- **Images on disk.** `images: "links"` on `get_snapshot` and `contact_sheet` returns short-lived signed links (an hour) with each image's width and height instead of the images, to save them and compare, crop or run your own checks. For a whole build (thousands of pages), `download_build` gives every image in one archive.
+
+
 On GitHub, VisualCI keeps one comment on each pull request up to date when something changed: each suite's newest build, its counts and review state, before and after images of the changed snapshots, and what was removed. A pull request where nothing changed gets only the passing check, unless the project's `comment_when_unchanged` setting is on; a comment that's already there keeps being updated. To show images in a comment of your own, use the `embed_url` links `get_snapshot` gives for each page: they work for a week.
 
 ### Comment threads
@@ -212,9 +222,9 @@ failing in the repository instead of sending them.
 **Builds**
 
 - `list_builds`: a project's builds, newest first, optionally for one branch or only those waiting for a review.
-- `get_build`: a build's status and the snapshots that need attention, each with its link, 30 at a time (`offset` and `limit`); a longer list also comes grouped by state and name prefix.
-- `get_snapshot`: one snapshot's comparison, page by page, with images scaled to 1200 pixels wide (`max_width`), or cropped to what changed (`crop: changed`). The platform can be left out when the name is on one platform only.
-- `contact_sheet`: many snapshots at a glance, as one grid of thumbnails with the list of what's in it, for checking a build with many new snapshots in a few calls.
+- `get_build`: a build's status and the snapshots that need attention, each with its link, 30 at a time (`offset` and `limit`); a longer list also comes grouped by state and name prefix. Each snapshot comes lean; `fields` picks more (or `all`), `states` filters by state, and `summary: "folders"` counts each state per top-level folder instead of the list.
+- `get_snapshot`: one snapshot's comparison, page by page, with images scaled to 1200 pixels wide (`max_width`), or cropped to what changed (`crop: changed`). `images: "links"` returns each page's base, head and diff as signed links with their sizes instead. The platform can be left out when the name is on one platform only.
+- `contact_sheet`: many snapshots at a glance, as one grid of thumbnails with the list of what's in it, for checking a build with many new snapshots in a few calls. `images: "links"` returns each thumbnail's image as a signed link with its size instead of the grid.
 - `download_build`: a build's images as one tar.zst, for a close look at a big build or for checks of your own (pixel counts, OCR, a script over every page). Filter by `state` (`changed` by default), `sides` (`base`, `head`, `diff`, `regions`: the head cropped to the changes) and a `glob` on snapshot names. It returns a link that lasts an hour and a summary, never the images. The archive has `<name>[@platform][/page-N]/{base,head,diff,regions}.png` and a `manifest.json` with each snapshot's state, pages, changed fraction and regions. With a big build (thousands of pages), scan it with `contact_sheet`, then download the changed images and look at them on disk. Free.
 - `snapshot_history`: one snapshot across recent builds.
 - `list_comments`, `post_comment`, `update_comment`, `resolve_comment`, `delete_comment`: comment threads pinned to snapshots.

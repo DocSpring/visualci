@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "build": 2,
+    "fields": "name,size"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "fields doesn't have \"size\": it takes id, url, name, platform, kind, state, review, environment, matched_environment, error, change, approved_elsewhere, pages, changed_pages, moved_lines, on_main_unreviewed, matches, flaky, format, lines_added, lines_removed, json_changes",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

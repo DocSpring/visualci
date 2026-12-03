@@ -453,6 +453,18 @@ impl VisualCi {
         Ok(v)
     }
 
+    /// An image's width and height: its blob's, read from the image (and kept on the blob) the first time.
+    async fn image_size(store: &BlobStore, sha: &str) -> Result<Option<[i32; 2]>, ErrorData> {
+        let Some(blob) = crate::models::Blob::find(sha.to_string()).await.map_err(internal)? else { return Ok(None) };
+        if let (Some(w), Some(h)) = (blob.width, blob.height) {
+            return Ok(Some([w, h]));
+        }
+        Ok(domain::blobs::image_info(blob, store)
+            .await
+            .ok()
+            .map(|(_, w, h)| [i32::try_from(w).unwrap_or(i32::MAX), i32::try_from(h).unwrap_or(i32::MAX)]))
+    }
+
     async fn find_build(project: &Project, build: &str) -> Result<Option<Build>, ErrorData> {
         domain::builds::find_by_ref(project.id, build).await.map_err(internal)
     }
@@ -563,6 +575,88 @@ impl VisualCi {
         }
         Ok(superseded)
     }
+}
+
+/// The states a snapshot can be in, for `get_build`'s `states`.
+const SNAPSHOT_STATES: &[&str] = &["changed", "added", "removed", "failed", "unchanged", "ignored", "pending"];
+
+/// Every field `get_build` can list for a snapshot (`fields: all`).
+const SNAPSHOT_FIELDS: &[&str] = &[
+    "id",
+    "url",
+    "name",
+    "platform",
+    "kind",
+    "state",
+    "review",
+    "environment",
+    "matched_environment",
+    "error",
+    "change",
+    "approved_elsewhere",
+    "pages",
+    "changed_pages",
+    "moved_lines",
+    "on_main_unreviewed",
+    "matches",
+    "flaky",
+    "format",
+    "lines_added",
+    "lines_removed",
+    "json_changes",
+];
+
+/// `get_build`'s default fields: enough to pick what to look at, with the hints that change a review when they apply.
+const LEAN_FIELDS: &[&str] =
+    &["id", "url", "name", "platform", "state", "change", "on_main_unreviewed", "matches", "flaky"];
+
+/// Fields that need the snapshot's page-by-page detail.
+const DETAIL_FIELDS: &[&str] =
+    &["pages", "changed_pages", "moved_lines", "format", "lines_added", "lines_removed", "json_changes"];
+
+/// A comma-separated list of known words, or `None` when it wasn't given. An unknown word is refused, naming the known
+/// ones.
+fn list_of(given: Option<&str>, known: &[&str], what: &str) -> Result<Option<Vec<String>>, String> {
+    let Some(given) = given.map(str::trim).filter(|g| !g.is_empty()) else { return Ok(None) };
+    let words: Vec<String> = given.split(',').map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect();
+    match words.iter().find(|w| !known.contains(&w.as_str())) {
+        Some(bad) => Err(format!("{what} doesn't have {bad:?}: it takes {}", known.join(", "))),
+        None => Ok(Some(words)),
+    }
+}
+
+/// Keep only these fields of a listed snapshot. The default list leaves out an empty platform and the hints that don't
+/// apply (they're only set when they do).
+fn pick_fields(item: serde_json::Value, fields: &[String], default: bool) -> serde_json::Value {
+    let serde_json::Value::Object(mut all) = item else { return item };
+    let mut out = serde_json::Map::new();
+    for f in fields {
+        let Some(v) = all.remove(f.as_str()) else { continue };
+        if default && f == "platform" && v.as_str() == Some("") {
+            continue;
+        }
+        out.insert(f.clone(), v);
+    }
+    serde_json::Value::Object(out)
+}
+
+/// How many snapshots of each state are in each top-level folder: `emails/: 17 removed, 34 added`. Names without a
+/// folder count under `(top level)`.
+fn folder_summary(listed: &[Snapshot]) -> Vec<serde_json::Value> {
+    let mut by_folder: std::collections::BTreeMap<String, std::collections::BTreeMap<&str, usize>> =
+        std::collections::BTreeMap::new();
+    for s in listed {
+        let folder = s.name.find('/').map_or_else(|| "(top level)".to_string(), |i| s.name[..=i].to_string());
+        *by_folder.entry(folder).or_default().entry(s.state.as_str()).or_default() += 1;
+    }
+    by_folder
+        .into_iter()
+        .map(|(folder, counts)| {
+            let words: Vec<String> =
+                SNAPSHOT_STATES.iter().filter_map(|state| counts.get(state).map(|n| format!("{n} {state}"))).collect();
+            json!({ "folder": folder, "counts": counts, "summary": format!("{folder}: {}", words.join(", ")) })
+        })
+        .collect()
 }
 
 /// A subdomains function's refusal (`abort_with(422 | 409 | 429, message)`) as the tool's error, with its message;
@@ -1096,7 +1190,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved on another branch (a hint: it approves nothing). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content flipped back and forth over the branch's recent builds: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`.",
+        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), the largest change first (order: name to sort by name). Each snapshot comes lean (id, url, name, platform, state, change, and the hints below when they apply): `fields` picks others (`all` for every one, such as pages, changed_pages, approved_elsewhere, error), `states` picks which states to list (`changed,added`), and `summary: \"folders\"` answers how many of each state are in each top-level folder instead of the list, to see a big build's shape in one call. `approved_elsewhere` (a field) says the same new version was already approved on another branch (a hint: it approves nothing). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content flipped back and forth over the branch's recent builds: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`.",
         annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_build(
@@ -1112,11 +1206,32 @@ impl VisualCi {
         let org = Self::organization_of(&project).await?.slug;
         let project_url = format!("{}/{org}/{}", app_url(), project.slug);
         let build_url = format!("{project_url}/builds/{}", build.number);
+        let states = match list_of(args.states.as_deref(), SNAPSHOT_STATES, "states") {
+            Ok(s) => s,
+            Err(m) => return Ok(tool_error(m)),
+        };
+        let fields: Vec<String> = match args.fields.as_deref().map(str::trim) {
+            None | Some("") => LEAN_FIELDS.iter().map(|f| (*f).to_string()).collect(),
+            Some("all") => SNAPSHOT_FIELDS.iter().map(|f| (*f).to_string()).collect(),
+            Some(_) => match list_of(args.fields.as_deref(), SNAPSHOT_FIELDS, "fields") {
+                Ok(Some(f)) => f,
+                Ok(None) => Vec::new(),
+                Err(m) => return Ok(tool_error(m)),
+            },
+        };
+        let folders = match args.summary.as_deref().map(str::trim) {
+            None | Some("") => false,
+            Some("folders") => true,
+            Some(other) => return Ok(tool_error(format!("summary is `folders`, not {other:?}"))),
+        };
         let mut listed: Vec<Snapshot> = snaps::of_build(build.id)
             .await
             .map_err(internal)?
             .into_iter()
-            .filter(|s| args.include_unchanged || snaps::is_change(s) || s.state == "failed")
+            .filter(|s| match &states {
+                Some(states) => states.contains(&s.state),
+                None => args.include_unchanged || snaps::is_change(s) || s.state == "failed",
+            })
             .collect();
         let sizes = detail::change_sizes(build.id).await.map_err(internal)?;
         detail::sort_for_review(&mut listed, &sizes, args.order);
@@ -1141,8 +1256,13 @@ impl VisualCi {
         }
         let flaky = detail::flaky_in(&build).await.map_err(internal)?;
         let mut items = Vec::new();
-        for s in listed.into_iter().skip(offset).take(limit) {
-            let attention = snaps::is_change(&s) || s.state == "failed";
+        // The page-by-page detail is the expensive part: only when a field asked for needs it.
+        let detailed = fields.iter().any(|f| DETAIL_FIELDS.contains(&f.as_str()));
+        let folder_counts = folders.then(|| folder_summary(&listed));
+        let page: Vec<Snapshot> =
+            if folders { Vec::new() } else { listed.into_iter().skip(offset).take(limit).collect() };
+        for s in page {
+            let attention = detailed && (snaps::is_change(&s) || s.state == "failed");
             let review_detail = if attention {
                 Some(detail::review_detail(&s, &store, detail::DEFAULT_CONTEXT).await.map_err(internal)?)
             } else {
@@ -1191,7 +1311,7 @@ impl VisualCi {
                     }
                 }
             }
-            items.push(item);
+            items.push(pick_fields(item, &fields, args.fields.is_none()));
         }
         let mut out = Self::build_json(&project, &build, Self::role_in(&rc, &project).await?.is_some()).await?;
         if let Some(base) = build.base_build_id {
@@ -1203,6 +1323,15 @@ impl VisualCi {
         out["summary"] = json!(domain::summary::summary_line(&build).await.map_err(internal)?);
         out["warnings"] = build.warnings.clone();
         out["ci_mode"] = json!(BuildSettings::new(&project, &build).ci_mode());
+        if let Some(counts) = folder_counts {
+            // The shape of the build, folder by folder, instead of the list.
+            out["folders"] = json!(counts);
+            out["listed"] = json!(total);
+            if let Some(i) = &inherited {
+                out["inherited"] = i.json();
+            }
+            return Ok(structured(out));
+        }
         if paged {
             out["groups"] = json!(
                 groups
@@ -1227,7 +1356,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Many snapshots of a build at a glance: one image with a grid of thumbnails (each snapshot's first page, the new version, or the old one for a removed snapshot), and the list of what's in it in the same order, left to right and top to bottom, with each one's name, state and link. For checking a build with many added or changed snapshots in a few calls; page through with offset. Text snapshots have no thumbnail: look at them with get_snapshot.",
+        description = "Many snapshots of a build at a glance: one image with a grid of thumbnails (each snapshot's first page, the new version, or the old one for a removed snapshot), and the list of what's in it in the same order, left to right and top to bottom, with each one's name, state and link. For checking a build with many added or changed snapshots in a few calls; page through with offset. `images: \"links\"` gives each thumbnail's image as a short-lived signed URL with its size instead of the sheet, to save and check on disk. Text snapshots have no thumbnail: look at them with get_snapshot.",
         annotations(title = "Contact sheet", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn contact_sheet(
@@ -1261,22 +1390,44 @@ impl VisualCi {
         let store = BlobStore::current().await.map_err(internal)?;
         let org = Self::organization_of(&project).await?.slug;
         let build_url = format!("{}/{org}/{}/builds/{}", app_url(), project.slug, build.number);
+        let links = match args.images.as_deref().map(str::trim) {
+            None | Some("" | "sheet") => false,
+            Some("links") => true,
+            Some(other) => {
+                return Ok(tool_error(format!("images is `links` (or left out for the sheet), not {other:?}")));
+            }
+        };
         let pages = domain::pages::of_many(None, &page).await.map_err(internal)?;
         let mut images = Vec::with_capacity(page.len());
         let mut list = Vec::with_capacity(page.len());
         for (i, s) in page.iter().enumerate() {
             let first = pages.get(&s.id).and_then(|p| p.iter().min_by_key(|p| p.position));
             let sha = first.and_then(|p| p.head_image.clone().or_else(|| p.base_image.clone()));
-            let bytes = match sha {
-                Some(sha) => store.get(&sha).await.ok(),
-                None => None,
-            };
-            images.push(bytes);
-            list.push(json!({
+            let mut item = json!({
                 "n": offset + i + 1, "name": s.name, "platform": s.platform, "state": s.state, "review": s.review,
                 "change": sizes.get(&s.id),
                 "url": format!("{build_url}/snapshots/{}", s.pid),
-            }));
+            });
+            if links {
+                // The thumbnail's image as a short-lived signed link, with its size, instead of a sheet.
+                item["image"] = match &sha {
+                    Some(sha) => {
+                        let size = Self::image_size(&store, sha).await?;
+                        json!({
+                            "url": store.download_url(sha).map_err(internal)?,
+                            "width": size.map(|s| s[0]),
+                            "height": size.map(|s| s[1]),
+                        })
+                    }
+                    None => serde_json::Value::Null,
+                };
+            } else {
+                images.push(match &sha {
+                    Some(sha) => store.get(sha).await.ok(),
+                    None => None,
+                });
+            }
+            list.push(item);
         }
         let columns = args.columns.unwrap_or(4).clamp(1, 8);
         let header = json!({
@@ -1296,7 +1447,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied); `images: head`, `base` or `all` adds that whole version. An unchanged snapshot's images come too (its first pages), so any build's version can be looked at. Also the snapshot's open comment threads, each with the build it was drawn on. `against: \"previous\"` compares with the branch's previous build instead of the baseline, to check a fix against a comment left there.",
+        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name); `images: \"links\"` gives them as short-lived signed URLs (an hour) with their sizes instead, to save and compare, crop or check on disk. Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied); `images: head`, `base` or `all` adds that whole version. An unchanged snapshot's images come too (its first pages), so any build's version can be looked at. Also the snapshot's open comment threads, each with the build it was drawn on. `against: \"previous\"` compares with the branch's previous build instead of the baseline, to check a fix against a comment left there.",
         annotations(title = "Get snapshot", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_snapshot(
@@ -1436,7 +1587,7 @@ impl VisualCi {
                     "head_size": p.head_size,
                     "regions": p.diff.as_ref().map(|d| &d.regions),
                     "text_diff": p.text_diff.iter().map(|l| format!("{}{}", l.tag, l.text)).collect::<Vec<_>>(),
-                    "images_included": wanted.contains(&p.position) && which != "none" && !p.expired,
+                    "images_included": wanted.contains(&p.position) && !matches!(which, "none" | "links") && !p.expired,
                     "expired": p.expired,
                     // Week-long links to the page's images, for putting them in a pull request comment or a report.
                     "embed_url": (!p.expired).then(|| {
@@ -1455,8 +1606,47 @@ impl VisualCi {
             "moved_lines": moved.iter().map(|m| json!({ "text": m.text, "from_page": m.from_page + 1, "to_page": m.to_page + 1 })).collect::<Vec<_>>(),
         });
 
+        let mut header = header;
+        let mut sizes_of: std::collections::HashMap<String, Option<[i32; 2]>> = std::collections::HashMap::new();
+        if which == "links" {
+            for p in pages.iter().filter(|p| wanted.contains(&p.position) && !p.expired) {
+                for sha in [&p.base_image, &p.head_image].into_iter().flatten() {
+                    if !sizes_of.contains_key(sha) {
+                        sizes_of.insert(sha.clone(), Self::image_size(&store, sha).await?);
+                    }
+                }
+            }
+        }
+        if which == "links" {
+            // Short-lived signed links (an hour) to each wanted page's images, with their sizes, instead of the
+            // images: to save and compare, crop or check on disk.
+            let link = |sha: &Option<String>, size: Option<[i32; 2]>| {
+                sha.as_ref()
+                    .and_then(|s| store.download_url(s).ok())
+                    .map(|url| json!({ "url": url, "width": size.map(|s| s[0]), "height": size.map(|s| s[1]) }))
+            };
+            if let Some(list) = header["pages"].as_array_mut() {
+                for (summary, p) in list.iter_mut().zip(pages.iter()) {
+                    if !wanted.contains(&p.position) || p.expired {
+                        continue;
+                    }
+                    // The diff covers the larger canvas of the two, both aligned top-left.
+                    let size = |sha: &Option<String>| sha.as_ref().and_then(|s| sizes_of.get(s).copied().flatten());
+                    let (base_size, head_size) = (size(&p.base_image), size(&p.head_image));
+                    let diff_size = match (base_size, head_size) {
+                        (Some(b), Some(h)) => Some([b[0].max(h[0]), b[1].max(h[1])]),
+                        (b, h) => b.or(h),
+                    };
+                    summary["images"] = json!({
+                        "base": link(&p.base_image, base_size),
+                        "head": link(&p.head_image, head_size),
+                        "diff": link(&p.overlay_image, diff_size),
+                    });
+                }
+            }
+        }
         let mut content = vec![Content::text(serde_json::to_string_pretty(&sorted(header)).map_err(internal)?)];
-        if which != "none" {
+        if !matches!(which, "none" | "links") {
             let b64 = base64::engine::general_purpose::STANDARD;
             for p in pages.iter().filter(|p| wanted.contains(&p.position) && !p.expired) {
                 // A screenshot or image is one picture: "page" is a PDF's word.

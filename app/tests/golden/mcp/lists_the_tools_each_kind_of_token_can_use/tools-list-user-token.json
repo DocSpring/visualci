@@ -7,7 +7,7 @@
         "readOnlyHint": true,
         "title": "Contact sheet"
       },
-      "description": "Many snapshots of a build at a glance: one image with a grid of thumbnails (each snapshot's first page, the new version, or the old one for a removed snapshot), and the list of what's in it in the same order, left to right and top to bottom, with each one's name, state and link. For checking a build with many added or changed snapshots in a few calls; page through with offset. Text snapshots have no thumbnail: look at them with get_snapshot.",
+      "description": "Many snapshots of a build at a glance: one image with a grid of thumbnails (each snapshot's first page, the new version, or the old one for a removed snapshot), and the list of what's in it in the same order, left to right and top to bottom, with each one's name, state and link. For checking a build with many added or changed snapshots in a few calls; page through with offset. `images: \"links\"` gives each thumbnail's image as a short-lived signed URL with its size instead of the sheet, to save and check on disk. Text snapshots have no thumbnail: look at them with get_snapshot.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -25,6 +25,13 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "images": {
+            "description": "`links`: instead of the sheet's image, each snapshot's thumbnail as a short-lived signed URL (an hour) with its\nwidth and height, to save and look at on disk.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -460,7 +467,7 @@
         "readOnlyHint": true,
         "title": "Get build"
       },
-      "description": "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved on another branch (a hint: it approves nothing). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content flipped back and forth over the branch's recent builds: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`.",
+      "description": "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), the largest change first (order: name to sort by name). Each snapshot comes lean (id, url, name, platform, state, change, and the hints below when they apply): `fields` picks others (`all` for every one, such as pages, changed_pages, approved_elsewhere, error), `states` picks which states to list (`changed,added`), and `summary: \"folders\"` answers how many of each state are in each top-level folder instead of the list, to see a big build's shape in one call. `approved_elsewhere` (a field) says the same new version was already approved on another branch (a hint: it approves nothing). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content flipped back and forth over the branch's recent builds: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -470,6 +477,13 @@
             "type": [
               "integer",
               "string"
+            ]
+          },
+          "fields": {
+            "description": "Which fields each listed snapshot has, comma-separated (e.g. `name,state,change`), or `all`. Default: `id`,\n`url`, `name`, `platform` (when it has one), `state` and `change`, plus `on_main_unreviewed`, `matches` and\n`flaky` when they apply. The others: `kind`, `review`, `environment`, `matched_environment`, `error`,\n`approved_elsewhere`, `pages`, `changed_pages`, `moved_lines`, `format`, `lines_added`, `lines_removed`,\n`json_changes`.",
+            "type": [
+              "string",
+              "null"
             ]
           },
           "include_unchanged": {
@@ -505,6 +519,20 @@
           },
           "project": {
             "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "states": {
+            "description": "Only these states, comma-separated, from `changed`, `added`, `removed`, `failed`, `unchanged`, `ignored`,\n`pending` (e.g. `changed,added`). `unchanged` lists unchanged snapshots without `include_unchanged`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "description": "`folders`: instead of the list, how many snapshots of each state are in each top-level folder (`emails/: 17\nremoved, 34 added`), to see the shape of a big build in one call.",
             "type": [
               "string",
               "null"
@@ -637,7 +665,7 @@
         "readOnlyHint": true,
         "title": "Get snapshot"
       },
-      "description": "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied); `images: head`, `base` or `all` adds that whole version. An unchanged snapshot's images come too (its first pages), so any build's version can be looked at. Also the snapshot's open comment threads, each with the build it was drawn on. `against: \"previous\"` compares with the branch's previous build instead of the baseline, to check a fix against a comment left there.",
+      "description": "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name); `images: \"links\"` gives them as short-lived signed URLs (an hour) with their sizes instead, to save and compare, crop or check on disk. Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied); `images: head`, `base` or `all` adds that whole version. An unchanged snapshot's images come too (its first pages), so any build's version can be looked at. Also the snapshot's open comment threads, each with the build it was drawn on. `against: \"previous\"` compares with the branch's previous build instead of the baseline, to check a fix against a comment left there.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -671,7 +699,7 @@
             ]
           },
           "images": {
-            "description": "Which images to include: `all` (base, head, diff; the default), `diff`, `head`, `base`, or `none`.\nFor text, JSON and HTML: `head`, `base` or `all` adds that whole version's text.",
+            "description": "Which images to include: `all` (base, head, diff; the default), `diff`, `head`, `base`, or `none`; or `links`:\nno images in the answer, but each page's base, head and diff as short-lived signed URLs (an hour) with their\nwidth and height, to save and compare, crop or check on disk. For text, JSON and HTML: `head`, `base` or `all`\nadds that whole version's text.",
             "type": [
               "string",
               "null"

@@ -1,0 +1,71 @@
+{
+  "arguments": {
+    "build": 2,
+    "summary": "folders"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"base_build\":1,\"blocked\":null,\"branch\":\"main\",\"ci_mode\":\"review\",\"commit\":\"bbb222\",\"conclusion\":\"changes\",\"config\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"folders\":[{\"counts\":{\"changed\":1,\"removed\":1},\"folder\":\"emails/\",\"summary\":\"emails/: 1 changed, 1 removed\"},{\"counts\":{\"added\":1},\"folder\":\"pages/\",\"summary\":\"pages/: 1 added\"}],\"id\":\"<uuid:1>\",\"listed\":3,\"mode\":\"ci\",\"name\":\"default\",\"number\":2,\"passed\":true,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"pending\",\"reviewable\":true,\"reviews\":[],\"state\":\"completed\",\"stats\":{\"added\":1,\"changed\":1,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":1,\"total\":3,\"unchanged\":0},\"summary\":\"emails/welcome: changed (1 region); 1 added; 1 removed\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"warnings\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "base_build": 1,
+      "blocked": null,
+      "branch": "main",
+      "ci_mode": "review",
+      "commit": "bbb222",
+      "conclusion": "changes",
+      "config": null,
+      "created_at": "<time:1>",
+      "environment": "ci",
+      "environment_info": {},
+      "error": null,
+      "folders": [
+        {
+          "counts": {
+            "changed": 1,
+            "removed": 1
+          },
+          "folder": "emails/",
+          "summary": "emails/: 1 changed, 1 removed"
+        },
+        {
+          "counts": {
+            "added": 1
+          },
+          "folder": "pages/",
+          "summary": "pages/: 1 added"
+        }
+      ],
+      "id": "<uuid:1>",
+      "listed": 3,
+      "mode": "ci",
+      "name": "default",
+      "number": 2,
+      "passed": true,
+      "pr_number": null,
+      "project": "<org:1>/pdfs",
+      "review_state": "pending",
+      "reviewable": true,
+      "reviews": [],
+      "state": "completed",
+      "stats": {
+        "added": 1,
+        "changed": 1,
+        "config": 0,
+        "failed": 0,
+        "ignored": 0,
+        "pending": 0,
+        "removed": 1,
+        "total": 3,
+        "unchanged": 0
+      },
+      "summary": "emails/welcome: changed (1 region); 1 added; 1 removed",
+      "url": "https://app.visualci.test/<org:1>/pdfs/builds/2",
+      "warnings": []
+    }
+  }
+}

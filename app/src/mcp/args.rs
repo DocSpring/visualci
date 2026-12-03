@@ -128,6 +128,18 @@ pub struct BuildArgs {
     /// rest. `name`: by name.
     #[serde(default)]
     pub order: crate::domain::detail::ReviewOrder,
+    /// Only these states, comma-separated, from `changed`, `added`, `removed`, `failed`, `unchanged`, `ignored`,
+    /// `pending` (e.g. `changed,added`). `unchanged` lists unchanged snapshots without `include_unchanged`.
+    pub states: Option<String>,
+    /// Which fields each listed snapshot has, comma-separated (e.g. `name,state,change`), or `all`. Default: `id`,
+    /// `url`, `name`, `platform` (when it has one), `state` and `change`, plus `on_main_unreviewed`, `matches` and
+    /// `flaky` when they apply. The others: `kind`, `review`, `environment`, `matched_environment`, `error`,
+    /// `approved_elsewhere`, `pages`, `changed_pages`, `moved_lines`, `format`, `lines_added`, `lines_removed`,
+    /// `json_changes`.
+    pub fields: Option<String>,
+    /// `folders`: instead of the list, how many snapshots of each state are in each top-level folder (`emails/: 17
+    /// removed, 34 added`), to see the shape of a big build in one call.
+    pub summary: Option<String>,
 }
 
 /// A build, by number (`12`, `"12"` or `"#12"`) or id: agents send either a number or a string.
@@ -188,8 +200,10 @@ pub struct SnapshotArgs {
     pub platform: String,
     /// Positions of the pages to include images for (from a previous answer). Default: the first three changed pages.
     pub pages: Option<Vec<i32>>,
-    /// Which images to include: `all` (base, head, diff; the default), `diff`, `head`, `base`, or `none`.
-    /// For text, JSON and HTML: `head`, `base` or `all` adds that whole version's text.
+    /// Which images to include: `all` (base, head, diff; the default), `diff`, `head`, `base`, or `none`; or `links`:
+    /// no images in the answer, but each page's base, head and diff as short-lived signed URLs (an hour) with their
+    /// width and height, to save and compare, crop or check on disk. For text, JSON and HTML: `head`, `base` or `all`
+    /// adds that whole version's text.
     pub images: Option<String>,
     /// Scale images down to this width in pixels (default 1200). Large ones come back as JPEG.
     pub max_width: Option<u32>,
@@ -220,6 +234,9 @@ pub struct ContactSheetArgs {
     /// `change` (the default): the largest change first, then added and removed. `name`: by name.
     #[serde(default)]
     pub order: crate::domain::detail::ReviewOrder,
+    /// `links`: instead of the sheet's image, each snapshot's thumbnail as a short-lived signed URL (an hour) with its
+    /// width and height, to save and look at on disk.
+    pub images: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

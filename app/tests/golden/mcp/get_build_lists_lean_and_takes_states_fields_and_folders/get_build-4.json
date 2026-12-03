@@ -1,0 +1,112 @@
+{
+  "arguments": {
+    "build": 2,
+    "fields": "all"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"base_build\":1,\"blocked\":null,\"branch\":\"main\",\"ci_mode\":\"review\",\"commit\":\"bbb222\",\"conclusion\":\"changes\",\"config\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"id\":\"<uuid:1>\",\"mode\":\"ci\",\"name\":\"default\",\"number\":2,\"passed\":true,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"pending\",\"reviewable\":true,\"reviews\":[],\"snapshots\":[{\"approved_elsewhere\":null,\"change\":{\"amount\":100,\"fraction\":0.032552083333333336},\"changed_pages\":1,\"environment\":\"ci\",\"error\":null,\"id\":\"<uuid:2>\",\"kind\":\"image\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"emails/welcome\",\"pages\":1,\"platform\":\"\",\"review\":null,\"state\":\"changed\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:2>\"},{\"approved_elsewhere\":null,\"change\":{\"amount\":0,\"fraction\":1.0},\"changed_pages\":1,\"environment\":\"ci\",\"error\":null,\"id\":\"<uuid:3>\",\"kind\":\"image\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"pages/home\",\"pages\":1,\"platform\":\"\",\"review\":null,\"state\":\"added\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:3>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":0,\"environment\":\"ci\",\"error\":null,\"id\":\"<uuid:4>\",\"kind\":\"image\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"emails/receipt\",\"pages\":0,\"platform\":\"\",\"review\":null,\"state\":\"removed\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:4>\"}],\"state\":\"completed\",\"stats\":{\"added\":1,\"changed\":1,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":1,\"total\":3,\"unchanged\":0},\"summary\":\"emails/welcome: changed (1 region); 1 added; 1 removed\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/2\",\"warnings\":[]}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "base_build": 1,
+      "blocked": null,
+      "branch": "main",
+      "ci_mode": "review",
+      "commit": "bbb222",
+      "conclusion": "changes",
+      "config": null,
+      "created_at": "<time:1>",
+      "environment": "ci",
+      "environment_info": {},
+      "error": null,
+      "id": "<uuid:1>",
+      "mode": "ci",
+      "name": "default",
+      "number": 2,
+      "passed": true,
+      "pr_number": null,
+      "project": "<org:1>/pdfs",
+      "review_state": "pending",
+      "reviewable": true,
+      "reviews": [],
+      "snapshots": [
+        {
+          "approved_elsewhere": null,
+          "change": {
+            "amount": 100,
+            "fraction": 0.032552083333333336
+          },
+          "changed_pages": 1,
+          "environment": "ci",
+          "error": null,
+          "id": "<uuid:2>",
+          "kind": "image",
+          "matched_environment": null,
+          "moved_lines": 0,
+          "name": "emails/welcome",
+          "pages": 1,
+          "platform": "",
+          "review": null,
+          "state": "changed",
+          "url": "https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:2>"
+        },
+        {
+          "approved_elsewhere": null,
+          "change": {
+            "amount": 0,
+            "fraction": 1.0
+          },
+          "changed_pages": 1,
+          "environment": "ci",
+          "error": null,
+          "id": "<uuid:3>",
+          "kind": "image",
+          "matched_environment": null,
+          "moved_lines": 0,
+          "name": "pages/home",
+          "pages": 1,
+          "platform": "",
+          "review": null,
+          "state": "added",
+          "url": "https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:3>"
+        },
+        {
+          "approved_elsewhere": null,
+          "change": null,
+          "changed_pages": 0,
+          "environment": "ci",
+          "error": null,
+          "id": "<uuid:4>",
+          "kind": "image",
+          "matched_environment": null,
+          "moved_lines": 0,
+          "name": "emails/receipt",
+          "pages": 0,
+          "platform": "",
+          "review": null,
+          "state": "removed",
+          "url": "https://app.visualci.test/<org:1>/pdfs/builds/2/snapshots/<uuid:4>"
+        }
+      ],
+      "state": "completed",
+      "stats": {
+        "added": 1,
+        "changed": 1,
+        "config": 0,
+        "failed": 0,
+        "ignored": 0,
+        "pending": 0,
+        "removed": 1,
+        "total": 3,
+        "unchanged": 0
+      },
+      "summary": "emails/welcome: changed (1 region); 1 added; 1 removed",
+      "url": "https://app.visualci.test/<org:1>/pdfs/builds/2",
+      "warnings": []
+    }
+  }
+}

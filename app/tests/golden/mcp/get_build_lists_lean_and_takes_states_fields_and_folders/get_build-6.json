@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "build": 2,
+    "states": "new"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "states doesn't have \"new\": it takes changed, added, removed, failed, unchanged, ignored, pending",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}
