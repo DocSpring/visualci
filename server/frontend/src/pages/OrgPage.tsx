@@ -15,6 +15,7 @@ const route = getRouteApi('/_app/$org')
 
 export function OrgPage() {
   const { org } = route.useParams()
+  const { setup: focus, installation } = route.useSearch()
   const q = useOrg(org)
   const create = useCreateProject(org)
   const navigate = useNavigate()
@@ -47,7 +48,16 @@ export function OrgPage() {
 
       {me.data?.heard_about_pending && me.data.heard_about_options && <HeardAboutCard options={me.data.heard_about_options} />}
 
-      {showSetup && <SetupChecklist org={org} data={o} onCreateProject={canCreate ? () => setCreating(true) : undefined} />}
+      {showSetup && (
+        <SetupChecklist
+          key={`${focus ?? ''}-${installation ?? ''}`}
+          org={org}
+          data={o}
+          focus={focus}
+          installation={installation}
+          onCreateProject={canCreate ? () => setCreating(true) : undefined}
+        />
+      )}
 
       <section>
         <div className="section-head">
@@ -58,7 +68,7 @@ export function OrgPage() {
                 Show setup steps
               </Button>
             )}
-            {canCreate && !creating && (
+            {canCreate && !creating && o.projects.length > 0 && (
               <Button size="sm" onClick={() => setCreating(true)}>
                 <PlusIcon size={14} weight="bold" /> New project
               </Button>
@@ -87,11 +97,21 @@ export function OrgPage() {
         )}
 
         {o.projects.length === 0 && !creating ? (
+          // The GitHub App makes the projects: the empty state points at the same step as the checklist, and the
+          // hand-made path stays a small link (in the checklist's first step, or here when the checklist is hidden)
           <Empty title="No projects yet">
-            {canCreate && (
-              <Button variant="primary" onClick={() => setCreating(true)}>
-                Create a project
-              </Button>
+            <p className="muted">Install the GitHub App to add your repositories: each one you maintain becomes a project.</p>
+            <a className="btn btn-primary" href={o.setup.install_url}>
+              Install on GitHub
+            </a>
+            {canCreate && !showSetup && (
+              <p className="muted">
+                Not on GitHub?{' '}
+                <button type="button" className="link-btn" onClick={() => setCreating(true)}>
+                  Create a project by hand
+                </button>
+                .
+              </p>
             )}
           </Empty>
         ) : (

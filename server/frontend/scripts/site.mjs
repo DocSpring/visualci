@@ -155,6 +155,17 @@ for (const pin of pins) {
   }
   if (released.get(version) === false) problems.push(`${page} pins VISUALCI_VERSION=${version}, which isn't released`)
 }
+// One version everywhere: the app's add-to-CI step shows these snippets, so a page left behind shows an old release.
+const versions = new Set([...pins].map((p) => p.split(' ')[1]))
+if (versions.size > 1) problems.push(`the docs pin more than one CLI release (${[...versions].join(', ')}): pin the newest everywhere`)
+{
+  const headers = process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}
+  const response = await fetch('https://api.github.com/repos/DocSpring/visualci/releases/latest', { headers })
+  const latest = response.status === 200 ? (await response.json()).tag_name?.replace(/^v/, '') : null
+  for (const version of versions) {
+    if (latest && newer(latest, version)) console.warn(`the docs pin ${version}; ${latest} is out: move the pins to it`)
+  }
+}
 // Production builds (VISUALCI_ANALYTICS=1, analytics.ts) carry the marketing site's Plausible script on every page but
 // the plain 404, and never the app's.
 if (process.env.VISUALCI_ANALYTICS === '1') {

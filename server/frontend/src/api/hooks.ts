@@ -19,6 +19,7 @@ import type {
   ProjectData,
   ProjectSettings,
   Providers,
+  InstallationSetUp,
   Setup,
   Signup,
   SnapshotData,
@@ -438,6 +439,15 @@ export function useUpdateSetup(org: string) {
   return useMutation({
     mutationFn: (dismissed: boolean) => post<Setup>(`${orgPath(org)}/setup`, { dismissed }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
+  })
+}
+
+/** Set up an installation of the GitHub App the person can reach ("already installed on X: set it up"). */
+export function useSetUpInstallation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (installationId: string) => post<InstallationSetUp>(`/api/ui/installations/${installationId}/setup`, {}),
+    onSuccess: (r) => qc.invalidateQueries({ queryKey: keys.org(r.organization) }),
   })
 }
 

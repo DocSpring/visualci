@@ -110,7 +110,31 @@ export type EmailPreview = { label: string; kind: string; subject: string; text:
 
 export type HeardAboutOption = { key: string; label: string; short_label: string; detail_label: string | null }
 
-export type SetupStepKey = 'connect_agent' | 'create_project' | 'install_github_app' | 'add_to_ci' | 'review_changes'
+export type SetupStepKey = 'install_github_app' | 'add_to_ci' | 'connect_agent' | 'review_changes'
+
+/** An installation of the VisualCI GitHub App the signed-in person can reach. */
+export type InstallationOffer = {
+  installation_id: string
+  account_login: string
+  account_type: 'User' | 'Organization' | string
+  /** The organization it's set up for; null until someone sets it up. */
+  organization: string | null
+}
+
+/** What setting an installation up did. */
+export type InstallationSetUp = {
+  installation_id: string
+  account_login: string
+  organization: string
+  organization_created: boolean
+  note: string | null
+  linked: { project: string; repository: string }[]
+  already: { project: string; repository: string }[]
+  skipped: { repository: string; reason: string }[]
+  truncated: boolean
+  /** Where to go next (the organization's page with the next step open). Only in the API's answer. */
+  landing?: string
+}
 
 /** The "Set up VisualCI" checklist: each step ticks itself from what happened. */
 export type Setup = {
@@ -119,6 +143,12 @@ export type Setup = {
   /** A build has been reviewed. */
   complete: boolean
   dismissed: boolean
+  /** Where to install the GitHub App. */
+  install_url: string
+  /** The person's installations of the App. */
+  installations: InstallationOffer[]
+  /** The installations set up for this organization, with what their last set-up did. */
+  github: { installation_id: string; account_login: string; result: InstallationSetUp | null }[]
 }
 
 export type Signup = { name: string; email: string; login: string | null; created_at: string; heard_about: string | null }

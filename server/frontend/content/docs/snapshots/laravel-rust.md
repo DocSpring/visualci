@@ -49,7 +49,7 @@ For snapshots without a browser, `default-features = false` leaves the browser o
 Then the CLI, and a project token (see [Quick start](/docs/quick-start/)):
 
 ```sh
-curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.12 sh
+curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.19 sh
 export VISUALCI_TOKEN=vci_...
 ```
 
@@ -76,7 +76,7 @@ On GitHub Actions:
     node-version: 22
 - run: npx -y playwright@1.65.2 install --with-deps --only-shell chromium
 - run: |
-    curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.12 VISUALCI_INSTALL_DIR="$HOME/bin" sh
+    curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.19 VISUALCI_INSTALL_DIR="$HOME/bin" sh
     echo "$HOME/bin" >> "$GITHUB_PATH"
 - run: visualci test -- cargo test --locked
   env:
