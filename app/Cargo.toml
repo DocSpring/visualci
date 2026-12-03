@@ -1,8 +1,8 @@
-# VisualCI's server on Laravel Rust (sc-8900), replacing server/ at cutover. Until then CI builds and tests it, and
-# nothing deploys it. The split between agents and the seams are in sc-8900; the storage in docs/design-storage.md.
+# VisualCI's server on Laravel Rust (sc-8900), in production since the 3 Dec 2026 cutover. The storage design is in
+# docs/design-storage.md.
 #
-# Its own workspace and Cargo.lock until cutover: in the root workspace, Laravel Rust's dependency features (such as
-# serde_json's preserve_order) would be unified into the Loco server's build and change its JSON.
+# Its own workspace and Cargo.lock, apart from the root workspace's crates (the CLI and its libraries), which it uses
+# by path: Laravel Rust's dependency features (such as serde_json's preserve_order) stay out of the CLI's build.
 [package]
 name = "visualci-app"
 version = "0.0.0"

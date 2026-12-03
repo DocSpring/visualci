@@ -9,23 +9,34 @@ VisualCI is open source under Apache-2.0, in one repository: [github.com/DocSpri
 
 - **Postgres** for builds, snapshots, baselines and the job queue.
 - **An S3-compatible bucket** for uploaded files, rendered pages and diff images: S3, R2, MinIO and RustFS all work.
-- **The server**, `docker/server.Dockerfile`. It serves the API, the MCP server and the web app, and runs the comparison workers.
+- **The server**, `docker/app.Dockerfile`. One image runs the web server (the API, the MCP server and the web app), the queue worker that compares snapshots, the scheduler and the migrations.
 - **A machine for the renderers**, `docker/renderer.Dockerfile`. They draw PDFs into page images. They handle untrusted files, so run them on a machine of their own, sandboxed (we use gVisor), with no network access beyond the server.
 
 ## The server
+
+Run the image four ways, with the same environment:
+
+| Command | What it does |
+| --- | --- |
+| `serve` | The web server, on port 5150. Health check: `GET /up`. |
+| `queue:work` | The worker: comparisons, checks and emails. |
+| `schedule:work` | The scheduler: the build sweep every five minutes, and image retention daily. |
+| `migrate --force` | The migrations. Run it before each new version starts. |
 
 Set these environment variables:
 
 | Variable | What it is |
 | --- | --- |
-| `DATABASE_URL` | The Postgres URL. Migrations run when the server starts. |
+| `DATABASE_URL` | The Postgres URL. Set `DB_CONNECTION=pgsql`, and `CACHE_STORE`, `SESSION_DRIVER` and `QUEUE_CONNECTION` to `database`. |
+| `APP_KEY` | A random secret of 32 characters. It signs sign-in sessions. |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The bucket. |
-| `JWT_SECRET` | Signs sign-in sessions. |
 | `RENDERER_TOKEN` | A secret the renderers send with every request. |
-| `RENDERER_VERSION` | The renderer image's version (`docker/renderer.version`). It's part of every render cache key. |
-| `PUBLIC_URL` | The server's address, such as `https://visualci.example.com`. |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Sign-in with GitHub. |
-| `GITHUB_APP_ID` | Optional: a GitHub App of your own, for checks on pull requests. |
+| `APP_URL`, `VISUALCI_APP_URL`, `VISUALCI_API_URL`, `VISUALCI_MCP_URL`, `VISUALCI_SITE_URL` | The server's address, such as `https://visualci.example.com`. They can all be the same address. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `GITHUB_WEBHOOK_SECRET` | A GitHub App of your own: sign-in, and checks on pull requests. |
+
+The image sets `RENDERER_VERSION` (`docker/renderer.version`), which is part of every render cache key.
+
+With `APP_ENV=production`, which the image sets, the server also refuses to start without email (`POSTMARK_SERVER_TOKEN`) and payments (`STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, a live key) configured.
 
 ## The renderers
 

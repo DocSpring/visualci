@@ -1,5 +1,5 @@
-//! The web app's JSON API for projects, builds, snapshots, reviews and comments (`/api/ui/...`): today's answers and
-//! rules, ported from server/tests/requests (demo.rs, public_projects.rs, access.rs): who may see a project, who may
+//! The web app's JSON API for projects, builds, snapshots, reviews and comments (`/api/ui/...`): the answers and
+//! rules ported from the Loco server's request tests (demo, public projects, access): who may see a project, who may
 //! change or review it, and what someone outside a public project sees.
 
 use app::domain::demo;

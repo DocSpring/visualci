@@ -57,7 +57,7 @@ self-hostable version.
 | Variant | An extra accepted image for a name (a flaky render). Matching any variant counts as a match |
 | Diff | `(base image key, head image key, diff settings) → score, changed-pixel count, mask, bounding boxes, fingerprint`. Cached, so the same pair is never diffed twice |
 | Ignore rule | A diff fingerprint accepted as noise for one snapshot name (Argos's model), with an optional "after N occurrences". For text snapshots, a project's JSON paths and regular expressions whose matches are ignored |
-| Config | `visualci.yml` in the repository, validated by the CLI and the server and stored on the build (`builds.config`). Each build uses its own commit's file; fields it sets (ignore rules, thresholds by glob, PDF engine and DPI, CI mode) override the project's settings for that build (`models::build_settings`) |
+| Config | `visualci.yml` in the repository, validated by the CLI and the server and stored on the build (`builds.config`). Each build uses its own commit's file; fields it sets (ignore rules, thresholds by glob, PDF engine and DPI, CI mode) override the project's settings for that build (`domain::build_settings`) |
 | Review | Approve or reject a build, or individual snapshots. Approval moves the baseline |
 
 ## The pipeline
@@ -201,7 +201,7 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
 
 ## Baselines and review
 
-- **Baselines are per snapshot**, in two layers (`models::baselines`):
+- **Baselines are per snapshot**, in two layers (`domain::baselines`):
   1. The **anchor**: the nearest ancestor commit's completed CI build of the suite (else the default branch's latest
      approved one). Every build records every snapshot, so the anchor has each one's approved state at that commit: an
      approved change is its new version, an unapproved change the version it was compared with, an unchanged snapshot
@@ -238,30 +238,30 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   the OAuth client's name, the agent and the token's name) and an optional `note`, and a baseline points at the review
   that approved it (`baselines.review_id`). Everywhere a review shows (the build's reviews, "approved on main",
   `get_build`, the PR comment, the check summary) it reads "Claude Code for Ada Lovelace", "Ada Lovelace" (the web app)
-  or "a project token (CI)" (`models::reviews::by`): VisualCI is mostly used by agents, so an agent's approval never
+  or "a project token (CI)" (`domain::reviews::by`): VisualCI is mostly used by agents, so an agent's approval never
   reads as the person's own (Nathan, 2 Dec 2026). In the web app the build page's optional "Why?" field is the note for
   whichever review is made from it (sc-8799).
 - Two pull requests that change the same snapshot and merge separately leave an image neither showed. Between merged
   approvals in a build's history the nearer merge wins, and a change whose every region is exactly a region a merged
   PR's build changed and approved (the same box, the same old and new pixels) points at that build
-  (`snapshots.matches_build_id`, `models::matching`, found while processing): "matches PR #8's approved change", a hint
+  (`snapshots.matches_build_id`, `domain::matching`, found while processing): "matches PR #8's approved change", a hint
   that approves nothing; `review` with `only: "matching"` approves those (sc-8785).
 - A pull request build compared on top of an unreviewed default-branch build shows that build's changes again. Those
   that are exactly the base build's unreviewed change (the same snapshot and new content) are marked
-  (`models::inherited`, `on_main_unreviewed`) and the build says "N changes are already on main and unreviewed (build
+  (`domain::inherited`, `on_main_unreviewed`) and the build says "N changes are already on main and unreviewed (build
   #X)", linking there. Approval and the check still go by approved baselines (sc-8770).
 - Partial approval per snapshot. "Accept as variant" adds the image to the name's variants without replacing the
   baseline. "Ignore this change" stores the diff fingerprint.
 - GitHub App: check run per project and build name, named `VisualCI` (default build name) or `VisualCI: <name>`, so a
   repository with several suites (one project per repository) gets one check each (`pending` while there are unreviewed changes, `success` once approved,
   `failure` if rejected).
-- One comment per project and pull request (`workers::pr_comment`, through `Forge::upsert_pr_comment`; the id is in
+- One comment per project and pull request (`forge::pr_comment`, through `Forge::upsert_pr_comment`; the id is in
   `pr_comments`), edited in place whenever one of its builds changes and only when its text would: each suite's newest
   build with counts, review state, before/after images of up to eight changed snapshots (week-long signed URLs, since
   the forge shows them long after VisualCI could refresh them), what was removed, and a link. `get_snapshot` gives the
   same week-long `embed_url`s, so an agent can put images in its own comment. Without permission to comment (403) it
   logs and waits. The PR-vs-base summary and open threads join it with their stories (sc-8567, sc-8565).
-- Retention (`models::retention`, the daily `retention:prune` task, 90 days): images, PDFs and render rows are
+- Retention (`domain::retention`, the daily `retention:prune` task, 90 days): images, PDFs and render rows are
   deleted once nothing needs them. Kept: everything builds from the last 90 days use (and their base builds), the
   newest completed default-branch CI build of each suite, every current baseline (the newest baseline row per name on
   the default branch and on branches with a recent build), the snapshots those compared against, unfinished or recent
@@ -271,7 +271,7 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
 
 ### Comment threads
 
-Threads pinned to pixels (`models::comments`, sc-8565): a thread is on one snapshot (name and platform) of a project's
+Threads pinned to pixels (`domain::comments`, sc-8565): a thread is on one snapshot (name and platform) of a project's
 branch, drawn on one build: a point, a box or the whole image of a page's base or head side. Coordinates are pixels of
 that image from its top left (the units of `get_snapshot`'s regions), checked against the image's size when the thread
 starts. A pin never moves to another build's image, and comments never change what a build is compared with. Newer
@@ -297,7 +297,7 @@ An agent that broke a page looks at the images itself, in the session that broke
 
 VisualCI never runs a model (Nathan, 1 Dec 2026: "the whole point is that the AI model under the customer's own
 subscription is doing this work already"). It gives the customer's agent the evidence over MCP (regions, crops, text
-and JSON diffs, contact sheets), and the build's summary line is computed from the comparison (`server/src/summary.rs`).
+and JSON diffs, contact sheets), and the build's summary line is computed from the comparison (`app/src/domain/summary.rs`).
 
 ## Clients and CI behaviour
 
@@ -347,8 +347,9 @@ review, and scoped agent tokens for MCP.
 ## Access and forges
 
 A **forge** is where a project's repository lives: GitHub and GitLab (gitlab.com; self-managed instances next, sc-8515),
-Bitbucket (sc-8516), Azure DevOps (sc-8517) and Gitea/Forgejo (sc-8518) later. `server/src/forge.rs` is the one
-interface the rest of the server uses, as an enum (`Forge::Github`, `Forge::Gitlab`, one variant per forge) with:
+Bitbucket (sc-8516), Azure DevOps (sc-8517) and Gitea/Forgejo (sc-8518) later. `app/src/forge/` is the one
+interface the rest of the app uses, with a forge-neutral kind (`ForgeKind::Github`, `ForgeKind::Gitlab`, one variant per
+forge) and a module per forge's API, covering:
 
 - **sign-in**: the authorization URL and the code exchange, giving the forge identity, its verified emails and the
   repositories the person can reach with their permission on each;
@@ -386,8 +387,9 @@ link checks; the rest are listed with the reason. Repositories added to a set-up
 in its organization. The checklist (`install_github_app`, `add_to_ci`, `connect_agent`, `review_changes`) offers
 installations the person can reach that aren't set up yet (`POST /api/ui/installations/{id}/setup`).
 
-**GitLab.** GitLab has no app installations, so VisualCI acts through a bot user on gitlab.com (`@visualci`, its
-personal access token in `settings.gitlab.bot_token`). A project's `forge_installation` is `bot` once the bot is a
+**GitLab.** GitLab is parked in app/ (sign-in and the bot's token are read, the rest of this is the design to finish).
+GitLab has no app installations, so VisualCI acts through a bot user on gitlab.com (`@visualci`, its
+personal access token in `VISUALCI_GITLAB_BOT_TOKEN`). A project's `forge_installation` is `bot` once the bot is a
 member: a Developer can post the commit status and the merge request note (one per MR, edited in place) and check
 people's access (`/projects/:id/members/all/:user_id`, inherited group access included); a Maintainer also lets
 VisualCI add the project's webhook. GitLab sends a hook's secret as a plain `X-Gitlab-Token`, so each project has its
@@ -402,7 +404,7 @@ since they can't read a private project's code. Group membership webhooks are a 
 GitLab access changes reach VisualCI through sign-in and the hourly sync. Repository URLs: gitlab.com projects with
 nested groups (`group/sub/project`).
 
-**Self-managed GitLab** (`models::gitlab_instances`). An organization's admin adds its instance: the base URL (at
+**Self-managed GitLab** (not in app/ yet, sc-8634). An organization's admin adds its instance: the base URL (at
 the root of its host) and an OAuth application made there, whose secret is stored encrypted (`secrets::encrypt`:
 AES-256-GCM under a key derived from `VISUALCI_SECRETS_KEY`, which lives only in 1Password). People sign in at
 `/auth/gitlab-<instance id>` (its callback is `/auth/gitlab-<instance id>/callback`); their identity records its site
@@ -438,14 +440,14 @@ records its **source**:
   no linked repository). An invitation waits for its invitee to accept or decline it in the app, whether or not they
   have an account (`invitations.for_user_id` records the account once known); they're emailed either way. Members'
   email addresses are shown to admins only.
-- `staff`: DocSpring support ran `org:add-member`.
+- `staff`: DocSpring support added them.
 - `created`: they made the organization.
 
 Forge-derived rows never overwrite the other sources: someone invited or added by staff keeps that role.
 
 **Keeping in step.** A sign-in recomputes the person's forge memberships from what the forge says they can reach
 (GitHub: the user's App installations and their repositories' permissions). The forge's webhooks recompute the
-people they name (GitHub: `member`, `membership`, `organization`, `team`), and the hourly `forge:sync` task rechecks
+people they name (GitHub: `member`, `membership`, `organization`, `team`), and the hourly forge sync (`app/src/forge/sync.rs`) rechecks
 every forge-derived membership through the installation (GitHub's collaborator permission endpoint), so access lost
 without a webhook goes within the hour. Each row records `synced_at`; `/status` reports the oldest as
 `oldest_forge_sync_seconds`, which the uptime check alerts on.
@@ -459,7 +461,7 @@ without a webhook goes within the hour. Each row records `synced_at`; `/status` 
 
 ## Public galleries
 
-A project can publish screenshots (`gallery` groups of snapshot globs in visualci.yml; `models::gallery`). What's
+A project can publish screenshots (`gallery` groups of snapshot globs in visualci.yml; `domain::gallery`). What's
 published is decided from the newest completed CI build of each suite on the default branch: its file names the
 groups, and each screenshot's approved state there (`baselines::resolve` for a build just after it, so what the next
 default-branch build would compare with) is the image served. A pending or rejected change keeps the old image: a
@@ -470,7 +472,7 @@ review is the publish step. Only images from the `ci` environment are published.
   at `/g/<org>/<project>.json`. No query parameters, variants, resizing or conversion: anything else is a 404 (`no-store`, never cached, so a screenshot
   published later shows up at once), so nobody can make VisualCI do (and bill) work for junk URLs.
 - **Caching:** `public, max-age=300, s-maxage=86400`, with a Cloudflare Cache Rule for `app.visualci.com/g/` and
-  Tiered Cache. Every change to a default-branch CI build (`workers::build_changed`) queues `GalleryPurgeWorker`,
+  Tiered Cache. Every change to a default-branch CI build (`events.rs`) queues the `purge_gallery` job,
   which purges exactly the URLs of the screenshots it changed, added or removed, and the manifest (Cloudflare's API,
   30 URLs a call). Turning a gallery off purges everything it published.
 - **Cost:** each image the origin sends with a 200 costs its organization a credit (`credit_transactions.kind =
@@ -500,14 +502,15 @@ index, llms.txt lists them, and the MCP server's `get_skill` returns them.
 ## Admin tools
 
 DocSpring's own ops agents (triage, support) work on customers' issues through a staff-only MCP endpoint,
-`mcp.visualci.com/mcp/admin` (`server/src/mcp/admin.rs`), never through the regular `/mcp`.
+`mcp.visualci.com/mcp/admin`, never through the regular `/mcp`. app/ doesn't serve it yet: it has only the `mcp`
+scope (`app/src/auth/oauth.rs`) and the `admin_audit` table. This section is the design it follows.
 
-- Staff are users with `users.staff` (`cargo loco task user:set-staff`). Only staff can grant the `admin` OAuth
+- Staff are users with `users.staff`. Only staff can grant the `admin` OAuth
   scope, which is bound to that endpoint's own resource; the regular endpoint's challenge names only `mcp`, so
   clients never ask everyone for admin. Personal and project tokens don't open it.
 - Tools: feedback, users and organizations with billing, recent failures, and the regular build and snapshot tools
   for any organization. Writes are few and need a `reason`: set a plan, mark feedback handled, re-run a stuck build.
-  Nothing deletes data or moves money (`org:delete` is a task, run by a person).
+  Nothing deletes data or moves money (deleting an organization is left to a person).
 - Every call is written to `admin_audit` (user, OAuth app, agent, tool, arguments, reason, outcome). Customer-written
   content comes back under `untrusted_customer_data`, or after a note saying it's untrusted.
 - In Executor it's its own app, `visualci-admin`, connected once by Nathan and given only to ops agents.
@@ -521,9 +524,8 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   pitch is "you pay when something changed", which the hash-first design makes affordable.
 - A free monthly allowance for small and open-source projects. Prices to be set once real render costs on the
   cluster are measured.
-- Stripe (VisualCI's own account; `server/src/billing.rs`): Team ($29/month) and the credit pack ($15) are Products
-  and Prices, created on first use or by `cargo loco task stripe:setup` (fixed product IDs, prices found by lookup
-  key), with the tax code for SaaS for business use. Every payment has an invoice: the subscription invoices itself
+- Stripe (VisualCI's own account; `app/src/billing/`): Team ($29/month) and the credit pack ($15) are Products
+  and Prices, created on first use (fixed product IDs, prices found by lookup key), with the tax code for SaaS for business use. Every payment has an invoice: the subscription invoices itself
   (flexible billing mode), pack Checkout creates one, and an automatic reload is an invoice finalized and paid
   off-session. Stripe Tax is on for all of them, with billing addresses and tax IDs collected; it adds tax only where
   VisualCI registers, and threshold monitoring says when. The customer portal (its own configuration) updates the
@@ -537,18 +539,20 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
 
 ## Stack and hosting
 
-- Backend: **Loco (Rust) + Postgres** (its own CNPG cluster: one instance, WAL and base backups to its own R2
-  bucket) + **Loco's pg queue**, matching Talira, so the deploy setup, monitoring and playbooks carry over.
-- Frontend: React + TanStack (Router, Query), from the original note, served by the backend or as static assets.
-- Workers: the Rust diff worker on products-1, and the renderer images (PDFBox/mutool, Chromium) on render-1 with
+- Backend: **Laravel Rust + Postgres** (app/; its own CNPG cluster: one instance, WAL and base backups to its own R2
+  bucket), with Laravel Rust's database queue, cache and sessions in the same Postgres. One image runs the web
+  server (`serve`), the worker (`queue:work`), the scheduler (`schedule:work`) and the migrations (`migrate --force`).
+- Frontend: React + TanStack (Router, Query), from the original note, in `server/frontend`: app/ serves its build as
+  `public/`, and visualci.com is its static build.
+- Workers: app/'s queue worker (diffs) on products-1, and the renderer images (PDFBox/mutool, Chromium) on render-1 with
   gVisor.
 - Storage: R2 bucket `visualci` in the DocSpring Products account, presigned uploads straight from CI.
 - Hosts: `visualci.com` (landing page, docs, llms.txt, install.sh) is a static site, a Cloudflare Worker with static
   assets (`server/frontend/site`), deployed by CI. `app.visualci.com` (the web app and sign-in; the session cookie is
   host-only there), `api.visualci.com` (`/api/v1`, the CLI's default) and `mcp.visualci.com` (`/mcp`) go through the
-  `products-cluster` tunnel (DocSpring Products account) → Contour → visualci, one server that routes by `Host`
-  (`server/src/hosts.rs`). Each host serves only its own paths; anything else is a 404.
-- The pages find the hosts in meta tags (`visualci-site-url` and the rest): the server writes them into the app's
+  `products-cluster` tunnel (DocSpring Products account) → Contour → visualci, one app that routes by `Host`
+  (`app/src/http/hosts.rs`). Each host serves only its own paths; anything else is a 404.
+- The pages find the hosts in meta tags (`visualci-site-url` and the rest): app/ writes them into the app's
   page from `VISUALCI_*_URL` (`app/src/http/app_shell.rs`), and the build into the site's pages
   (`server/frontend/scripts/hosts.mjs`). With no tags (one host, self-hosted) one origin serves everything.
 - Journeys (`scripts/journeys/run.sh`, CI's `journeys` job): production's configuration on four `.test` hosts behind

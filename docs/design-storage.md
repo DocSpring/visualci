@@ -3,8 +3,8 @@
 How VisualCI stores builds, snapshots, pages and text. It comes from sc-8868 part 2 and sc-8890: a build of a large
 suite rewrote every snapshot and page row whether or not anything changed.
 
-VisualCI's server is being rebuilt on Laravel Rust (sc-8900) on a fresh database. No old data is carried over except
-the tokens agents and CI already use, seeded at cutover. The domain tables below are
+VisualCI's server was rebuilt on Laravel Rust (app/, sc-8900) on a fresh database, cut over on 3 Dec 2026. No old
+data was carried over except the tokens agents and CI already used, seeded at cutover. The domain tables below are
 `app/database/migrations/0001_01_01_000000_initial_schema.rs`. The design itself doesn't depend on a framework.
 
 ## Numbers that motivated it
@@ -256,12 +256,12 @@ retention.
 
 ### Job queue
 
-- Today, Loco's Postgres queue (`pg_loco_queue`) isn't in our schema, and finished jobs are never cleaned up
-  (retention isn't configured). In the rebuild, Laravel Rust's database queue keeps jobs in a `jobs` table and deletes
+- The Loco server's Postgres queue (`pg_loco_queue`) wasn't in our schema, and finished jobs were never cleaned up
+  (retention wasn't configured). In the rebuild, Laravel Rust's database queue keeps jobs in a `jobs` table and deletes
   each job when it finishes. Its `#[job(debounce_for = …)]` covers the debounced updates below.
-- Today there is no unique or debounced enqueueing:
-  - each build change enqueues three jobs (check, gallery purge, PR comment);
-  - each finished render enqueues a processing job for every build waiting on it, so a build of 1,000 PDFs gets about
+- The Loco server had no unique or debounced enqueueing:
+  - each build change enqueued three jobs (check, gallery purge, PR comment);
+  - each finished render enqueued a processing job for every build waiting on it, so a build of 1,000 PDFs got about
     1,000 jobs, serialized by an advisory lock.
 - The rebuild's queue needs:
   - indexes on state and run_at;

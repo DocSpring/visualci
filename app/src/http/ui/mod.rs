@@ -1,5 +1,5 @@
-//! The web app's JSON API for projects, builds, snapshots, reviews and comments (`/api/ui/...`), ported from today's
-//! `server/src/controllers/ui.rs` with the same answers, role checks, status codes and error bodies (Loco's `{"error",
+//! The web app's JSON API for projects, builds, snapshots, reviews and comments (`/api/ui/...`), ported from the Loco
+//! server's controller with the same answers, role checks, status codes and error bodies (`{"error",
 //! "description"}`). People sign in with the session; the organization, member and token routes are subdomains'
 //! (`auth::*`).
 //!

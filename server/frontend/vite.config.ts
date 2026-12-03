@@ -4,16 +4,15 @@ import { analytics } from './analytics'
 import { hasBlog } from './scripts/has-blog.mjs'
 import { buildHosts } from './scripts/hosts.mjs'
 
-// The backend reads its port from `PORT` (see `config/development.yaml`:
-// `get_env(name="PORT", default="5250")`), so this proxy has to read the same
-// variable. Hardcoding the default silently sends every request to 5250 the
-// moment anyone overrides it.
+// The app (app/) listens on `SERVER_PORT`, so this proxy reads the same
+// variable (5250, VisualCI's development port, when it isn't set). Hardcoding
+// it would silently send every request to 5250 the moment anyone overrides it.
 //
 // `loadEnv` is Vite's own reader; the empty prefix takes shell variables too.
 // It is used here for the dev server and the analytics switch only: nothing is exposed to the client.
 export default defineConfig(({ mode, isSsrBuild }) => {
   const env = loadEnv(mode, '..', '')
-  const backend = `http://127.0.0.1:${env.PORT || '5250'}`
+  const backend = `http://127.0.0.1:${env.SERVER_PORT || '5250'}`
 
   return {
     plugins: [react(), analytics(env.VISUALCI_ANALYTICS === '1')],

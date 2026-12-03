@@ -1,6 +1,6 @@
-//! Today's answers, recorded from the Loco server's request tests (`VISUALCI_JSON_SNAPSHOTS`), as the port's contract:
-//! the same request must answer the same JSON once run-to-run noise (ids, slugs, tokens, times, signatures) is replaced
-//! by numbered placeholders, as server/tests/requests/json_snapshots.rs did.
+//! The answers recorded from the Loco server's request tests, as the port's contract: the same request must answer the
+//! same JSON once run-to-run noise (ids, slugs, tokens, times, signatures) is replaced by numbered placeholders. CI's
+//! visual job sends these files to VisualCI as its `json/` snapshots.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
