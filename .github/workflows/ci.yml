@@ -206,7 +206,10 @@ jobs:
           s3-prefix: visualci
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
-      - run: cargo build --locked -p visualci_server -p visualci-cli
+      # The CLI (root workspace) and the app the screenshots are taken against (app/, its own workspace).
+      - run: cargo build --locked -p visualci-cli
+      - run: cargo build --locked --bin visualci-app
+        working-directory: app
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: server/frontend/package.json
