@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+# crates/*: the CLI and its libraries. app/: the server (Laravel Rust).
+members = ["crates/*", "app"]
 
 [workspace.package]
 version = "0.2.20"
@@ -31,8 +32,21 @@ thiserror = "2"
 visualci-core = { path = "crates/visualci-core" }
 snapshot-diff = { path = "crates/snapshot-diff", version = "0.1.0" }
 
-# Dev builds (CI's visual job runs target/debug/visualci) decode and hash every screenshot: optimise the image decoders
-# and SHA-256, which are many times slower unoptimised. Everything else stays a plain dev build.
+# Dev builds: line tables only for our crates (backtraces keep file and line), no debug info for dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# app/'s tests generate an RSA key, which is slow unoptimised
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+[profile.dev.package.rsa]
+opt-level = 3
+
+# Dev builds (CI's visual job runs target/debug/visualci and target/debug/visualci-app) decode and hash every
+# screenshot: optimise the image decoders and SHA-256, which are many times slower unoptimised.
 [profile.dev.package.image]
 opt-level = 3
 [profile.dev.package.png]

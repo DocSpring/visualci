@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/ci/travis.md
 ---
 
-<!-- Generated from server/frontend/content/docs/ci/travis.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/ci/travis.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # Travis CI
 

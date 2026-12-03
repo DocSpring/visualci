@@ -1,5 +1,5 @@
 //! VisualCI's agent skills (skills/ at the repository's root, generated from the docs pages by
-//! server/frontend/scripts/skills.mjs), embedded at build time for the MCP server's `get_skill`.
+//! frontend/scripts/skills.mjs), embedded at build time for the MCP server's `get_skill`.
 
 use include_dir::{Dir, include_dir};
 

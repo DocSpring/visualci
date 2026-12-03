@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/quick-start.md
 ---
 
-<!-- Generated from server/frontend/content/docs/quick-start.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/quick-start.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # Quick start
 

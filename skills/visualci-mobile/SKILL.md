@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/screenshots/mobile.md
 ---
 
-<!-- Generated from server/frontend/content/docs/screenshots/mobile.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/screenshots/mobile.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # Mobile apps
 

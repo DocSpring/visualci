@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/pdfs.md
 ---
 
-<!-- Generated from server/frontend/content/docs/pdfs.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/pdfs.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # PDFs
 

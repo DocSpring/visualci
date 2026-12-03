@@ -2,6 +2,6 @@ target/
 **/node_modules
 /tmp
 .env
-server/frontend/dist
-server/frontend/dist-site
+frontend/dist
+frontend/dist-site
 .dev-host

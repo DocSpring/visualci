@@ -1,8 +1,7 @@
 # VisualCI's server on Laravel Rust (sc-8900), in production since the 3 Dec 2026 cutover. The storage design is in
 # docs/design-storage.md.
 #
-# Its own workspace and Cargo.lock, apart from the root workspace's crates (the CLI and its libraries), which it uses
-# by path: Laravel Rust's dependency features (such as serde_json's preserve_order) stay out of the CLI's build.
+# A member of the root workspace, with the CLI and its libraries (crates/*), which it uses by path.
 [package]
 name = "visualci-app"
 version = "0.0.0"
@@ -10,8 +9,6 @@ edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
 publish = false
-
-[workspace]
 
 # Laravel Rust's convention: the library is `app`.
 [lib]
@@ -56,39 +53,3 @@ snapshot-diff = { path = "../crates/snapshot-diff" }
 regex = "1"
 # A GitHub App key made at test time, so no private key is committed
 rsa = { version = "0.9", features = ["pem"] }
-
-[profile.dev]
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
-debug = false
-
-# Generating the tests' RSA key is slow unoptimised
-[profile.dev.package.num-bigint-dig]
-opt-level = 3
-[profile.dev.package.rsa]
-opt-level = 3
-
-# Decoding and hashing images (snapshots, fingerprints) is many times slower unoptimised.
-[profile.dev.package.image]
-opt-level = 3
-[profile.dev.package.png]
-opt-level = 3
-[profile.dev.package.fdeflate]
-opt-level = 3
-[profile.dev.package.miniz_oxide]
-opt-level = 3
-[profile.dev.package.adler2]
-opt-level = 3
-[profile.dev.package.simd-adler32]
-opt-level = 3
-[profile.dev.package.crc32fast]
-opt-level = 3
-[profile.dev.package.zune-jpeg]
-opt-level = 3
-[profile.dev.package.zune-core]
-opt-level = 3
-[profile.dev.package.image-webp]
-opt-level = 3
-[profile.dev.package.sha2]
-opt-level = 3

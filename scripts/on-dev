@@ -5,6 +5,7 @@
 # leaves the rest of docspring-dev's cores for the CI jobs that also run there.
 #
 #   scripts/on-dev fmt | check [args] | clippy [args] | test [args] | build [args]
+#   (test runs the CLI's crates unless the args name a package: app/'s need the test database)
 #   scripts/on-dev sync     only copy the checkout there
 #   scripts/on-dev lock     update Cargo.lock there and copy it back
 #   scripts/on-dev fix      clippy --fix and cargo fmt there, and copy the .rs files back
@@ -45,7 +46,7 @@ line=
 host=${ON_DEV_HOST:-$(printf '%s\n' "$line" | awk '{print $1}')}
 
 die() { echo "scripts/on-dev: $*" >&2; exit 1; }
-usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [ $# -gt 0 ] || usage
 cmd=$1; shift
 
@@ -106,7 +107,11 @@ case $cmd in
   build) sync; run cargo build -q --locked -j 24 "$@" ;;
   test)
     sync
-    run cargo test -q --locked -j 24 --workspace "$@"
+    # With no package named, the CLI's crates: app/'s tests need the test database (a `run`, see above).
+    case " $* " in
+      *" -p "* | *" --package "* | *" --package="*) run cargo test -q --locked -j 24 "$@" ;;
+      *) run cargo test -q --locked -j 24 --workspace --exclude visualci-app "$@" ;;
+    esac
     ;;
   run) sync; run "$@" ;;
   fix)

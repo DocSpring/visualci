@@ -9,7 +9,7 @@ import { copyFile, mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { root } from './docs-source.mjs'
 
-const repo = join(root, '../..')
+const repo = join(root, '..')
 const target = 'wasm32-unknown-unknown'
 const out = join(root, 'public/visualci-pdf.wasm')
 const required = process.env.VISUALCI_REQUIRE_WASM === '1'

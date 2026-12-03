@@ -129,7 +129,7 @@ if (!landing.includes(`${appHost}/auth/github`)) problems.push(`the landing page
 // The CLI version the docs pin (VISUALCI_VERSION=x.y.z) must be a published release, so install.sh never 404s: a
 // release goes out after CI on main passes (.github/workflows/release.yml), later than this site deploys. Pin the newest
 // release once it's out; the pin can't be newer than the workspace version (Cargo.toml).
-const cargo = await readFile(join(root, '../../Cargo.toml'), 'utf8')
+const cargo = await readFile(join(root, '../Cargo.toml'), 'utf8')
 const cliVersion = cargo.match(/^version = "(.*)"/m)[1]
 const newer = (a, b) => {
   const [x, y] = [a, b].map((v) => v.split('.').map(Number))

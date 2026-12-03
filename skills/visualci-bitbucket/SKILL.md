@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/ci/bitbucket.md
 ---
 
-<!-- Generated from server/frontend/content/docs/ci/bitbucket.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/ci/bitbucket.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # Bitbucket Pipelines
 

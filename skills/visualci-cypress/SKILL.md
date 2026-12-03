@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/screenshots/cypress.md
 ---
 
-<!-- Generated from server/frontend/content/docs/screenshots/cypress.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/screenshots/cypress.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # Cypress
 

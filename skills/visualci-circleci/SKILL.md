@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/ci/circleci.md
 ---
 
-<!-- Generated from server/frontend/content/docs/ci/circleci.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/ci/circleci.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # CircleCI
 

@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/snapshots/rspec-snapshot.md
 ---
 
-<!-- Generated from server/frontend/content/docs/snapshots/rspec-snapshot.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/snapshots/rspec-snapshot.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # rspec-snapshot (Ruby)
 

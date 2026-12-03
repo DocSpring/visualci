@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/snapshots/insta.md
 ---
 
-<!-- Generated from server/frontend/content/docs/snapshots/insta.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/snapshots/insta.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # insta (Rust)
 

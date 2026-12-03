@@ -6,7 +6,7 @@ metadata:
   docs: https://visualci.com/docs/snapshots/laravel-rust.md
 ---
 
-<!-- Generated from server/frontend/content/docs/snapshots/laravel-rust.md by server/frontend/scripts/skills.mjs. Edit the page. -->
+<!-- Generated from frontend/content/docs/snapshots/laravel-rust.md by frontend/scripts/skills.mjs. Edit the page. -->
 
 # Laravel Rust
 
