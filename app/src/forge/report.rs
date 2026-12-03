@@ -5,10 +5,12 @@
 use laravel::http::client;
 use serde_json::{Value, json};
 
-use super::github_app::{self, GithubApp};
-use super::gitlab::{self, GitlabBot, GitlabConfig};
+use super::github_app;
+use super::gitlab;
 use super::outbound::{self, Reply};
 use super::{ForgeKind, Repository};
+use crate::config::GithubApp;
+use crate::config::Gitlab;
 use crate::models::Project;
 
 fn github() -> String {
@@ -63,8 +65,9 @@ fn gitlab_target(project: &Project) -> Option<(Target, Repository)> {
     let repository =
         Repository::parse(project.repository_url.as_deref()?).map(|r| r.with_id(project.repository_id.clone()))?;
     let config = laravel::config();
-    let base = config.get::<GitlabConfig>()?.url.trim_end_matches('/').to_string();
-    let token = config.get::<GitlabBot>()?.token.clone()?;
+    let gitlab = config.get::<Gitlab>()?;
+    let base = gitlab.url.trim_end_matches('/').to_string();
+    let token = gitlab.bot_token.clone()?;
     (project.forge_installation.as_deref() == Some(gitlab::BOT) && repository.site_url().eq_ignore_ascii_case(&base))
         .then_some((Target::Gitlab { base, token }, repository))
 }

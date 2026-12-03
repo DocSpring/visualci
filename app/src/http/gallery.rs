@@ -70,7 +70,7 @@ fn guard(request: &Request) -> Option<Response> {
     if request.uri().query().is_some() {
         return Some(status(StatusCode::NOT_FOUND, "not found"));
     }
-    // The caller: the request's address resolved through the trusted proxies (`TRUSTED_PROXIES`). Behind Cloudflare's
+    // The caller: the request's address resolved through the trusted proxies (`VISUALCI_TRUSTED_PROXIES`). Behind Cloudflare's
     // tunnel and Envoy, that's the client Cloudflare names (no hop comes from Cloudflare's own ranges), and a client
     // can't choose it by sending headers of its own.
     if !allowed(&request.ip().to_string()) {

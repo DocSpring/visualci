@@ -20,7 +20,7 @@ impl DemoReset {
             Box::pin(demo::reset(&store, &crate::http::api::builds::renderer_version())).await
         }
         .await;
-        heartbeat::push("VISUALCI_DEMO_HEARTBEAT", result.as_ref().map(|_| ()).map_err(ToString::to_string)).await;
+        heartbeat::push(heartbeat::Heartbeat::Demo, result.as_ref().map(|_| ()).map_err(ToString::to_string)).await;
         let builds = result?;
         console.line(format!("demo reset: {}/{} has {builds} builds", demo::ORG, demo::PROJECT));
         Ok(())

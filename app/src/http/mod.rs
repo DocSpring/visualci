@@ -8,7 +8,7 @@ pub mod renderer;
 pub mod status;
 pub mod ui;
 
-/// Whether a request failed because every pooled database connection was in use for `DB_ACQUIRE_TIMEOUT`: the
+/// Whether a request failed because every pooled database connection was in use for `VISUALCI_DB_ACQUIRE_TIMEOUT`: the
 /// answer is a 503 with Retry-After, so clients (the CLI retries) back off instead of piling on.
 #[must_use]
 pub fn busy(e: &laravel::Error) -> bool {

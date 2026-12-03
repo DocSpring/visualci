@@ -15,7 +15,8 @@ use laravel::auth::{Auth, Authenticated};
 use laravel::prelude::*;
 use laravel::session::Session;
 
-use crate::forge::github_app::{self, GithubApp};
+use crate::config::GithubApp;
+use crate::forge::github_app;
 use crate::forge::installations::{self, SetUp};
 use crate::models::User;
 

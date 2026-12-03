@@ -3,7 +3,7 @@
 //! the hosts.
 
 use app::auth::oauth::check;
-use app::http::hosts::HostUrls;
+use app::config::HostUrls;
 use app::models::User;
 use laravel::model::create;
 use laravel::testing::prelude::*;

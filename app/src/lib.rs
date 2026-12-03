@@ -33,35 +33,34 @@ pub fn configure() -> ApplicationBuilder {
         .with_auth(|auth, _| {
             auth.session::<models::Users>();
         })
+        // Every VisualCI setting, from the environment (config.rs)
+        .with_config(config::install)
         .with_services(|app| {
             app.social().extend("gitlab", |config| forge::gitlab::Driver {
-                url: config.section::<forge::gitlab::GitlabConfig>().url.clone(),
+                url: config.section::<config::Gitlab>().url.clone(),
             });
         })
         .booted(async |app| {
             let config = app.config();
+            let production = config.app.env.is_production();
+            config::check(config)?;
+            config::report(config);
             auth::oauth::check(
                 config.section::<oauth_provider_laravel::OAuthConfig>(),
-                config.section::<http::hosts::HostUrls>(),
-                config.app.env.is_production(),
+                config.section::<config::HostUrls>(),
+                production,
             )?;
-            http::hosts::check(config.section::<http::hosts::HostUrls>(), config.app.env.is_production())?;
+            http::hosts::check(config.section::<config::HostUrls>(), production)?;
             forge::check_github(config)?;
-            config.section::<auth::sign_in::SignUps>().check(config.app.env.is_production())?;
-            billing::check(config.section::<billing::Stripe>(), config.app.env.is_production())?;
-            http::security::check(config, config.app.env.is_production())?;
-            config.section::<auth::sign_in::DevLogin>().check(&config.app.env)?;
-            notify::postmark::check(config.section::<notify::postmark::Postmark>(), config.app.env.is_production())?;
-            forge::github_app::check(
-                config.section::<forge::github_app::GithubApp>(),
-                config.section::<auth::sign_in::ForgeApps>(),
-                config.app.env.is_production(),
-            )?;
+            billing::check(config.section::<config::Stripe>(), production)?;
+            http::security::check(config, production)?;
+            config.section::<config::DevLogin>().check(&config.app.env)?;
             Ok(())
         })
-        .with_middleware(|middleware, _| {
-            if let Err(e) = middleware.try_trust_proxies(config::trusted_proxies()) {
-                tracing::error!(error = %e, "TRUSTED_PROXIES: trusting no proxies");
+        .with_middleware(|middleware, config| {
+            let proxies = config.section::<config::Network>().trusted_proxies.clone();
+            if let Err(e) = middleware.try_trust_proxies(proxies) {
+                tracing::error!(error = %e, "VISUALCI_TRUSTED_PROXIES: trusting no proxies");
             }
             middleware.prepend(http::hosts::route_by_host);
             // The site's signed-in hint is read by its script: plain, not encrypted
@@ -70,15 +69,15 @@ pub fn configure() -> ApplicationBuilder {
             // addresses (probes). `route_by_host` is the host check instead: each configured host reaches only its
             // own paths, and in production any other host only `/up` and the renderers' paths.
             middleware.trust_hosts(["*"]);
-            // The development sign-in (refused in production and unless DEV_LOGIN is on) is posted by CI's screenshot
+            // The development sign-in (refused in production and unless VISUALCI_DEV_LOGIN is on) is posted by CI's screenshot
             // scripts, which send no Sec-Fetch-Site and hold no CSRF token yet
             middleware.replace(laravel::http::middleware::PreventRequestForgery::new().except(["auth/dev-login"]));
             // Outermost, so every response gets the security headers, the host check's 404s included
             middleware.prepend(http::security::security_headers);
         })
         .with_routing(|routing, config| {
-            // The development sign-in exists only in local and testing, with DEV_LOGIN on
-            if auth::sign_in::DevLogin::routable(config) {
+            // The development sign-in exists only in local and testing, with VISUALCI_DEV_LOGIN on
+            if config::DevLogin::routable(config) {
                 routing.web(|route| {
                     route.post("/auth/dev-login", auth::sign_in::dev_login);
                 });

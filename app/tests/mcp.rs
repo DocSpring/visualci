@@ -1235,8 +1235,8 @@ fn app_key() -> &'static str {
 /// The GitHub App set up.
 fn forges() -> Application {
     app::testing::configure()
-        .with_env("GITHUB_APP_ID", "1")
-        .with_env("GITHUB_APP_PRIVATE_KEY_BASE64", app_key())
+        .with_env("VISUALCI_GITHUB_APP_ID", "1")
+        .with_env("VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64", app_key())
         .create()
 }
 

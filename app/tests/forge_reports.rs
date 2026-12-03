@@ -1,6 +1,6 @@
 //! What VisualCI posts to a linked project's forge: a check per suite and one comment per pull request, kept up to
 //! date as builds change. The comment's Markdown is compared with golden files in `tests/goldens/`; run with
-//! `UPDATE_GOLDENS=1` to rewrite them after a change you meant, and read the diff.
+//! `VISUALCI_GOLDEN_UPDATE=1` to rewrite them after a change you meant, and read the diff.
 
 use app::domain::builds::Stats;
 use app::domain::reviews::Shown;
@@ -14,17 +14,17 @@ use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
-/// The golden file `tests/goldens/<name>` says `body`, or is rewritten with it under `UPDATE_GOLDENS=1`.
+/// The golden file `tests/goldens/<name>` says `body`, or is rewritten with it under `VISUALCI_GOLDEN_UPDATE=1`.
 fn golden(name: &str, body: &str) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens").join(name);
-    if std::env::var("UPDATE_GOLDENS").is_ok_and(|v| v == "1") {
+    if std::env::var("VISUALCI_GOLDEN_UPDATE").is_ok_and(|v| v == "1") {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, body).unwrap();
         return;
     }
     let expected = std::fs::read_to_string(&path)
-        .unwrap_or_else(|_| panic!("no golden {name}: run with UPDATE_GOLDENS=1 to write it, then read it"));
-    assert_eq!(body, expected, "the {name} golden differs: run with UPDATE_GOLDENS=1 if the change is meant");
+        .unwrap_or_else(|_| panic!("no golden {name}: run with VISUALCI_GOLDEN_UPDATE=1 to write it, then read it"));
+    assert_eq!(body, expected, "the {name} golden differs: run with VISUALCI_GOLDEN_UPDATE=1 if the change is meant");
 }
 
 fn suite(state: &str, stats: Stats) -> Suite {
@@ -133,8 +133,8 @@ fn app_key() -> &'static str {
 
 fn github_app() -> Application {
     app::testing::configure()
-        .with_env("GITHUB_APP_ID", "1")
-        .with_env("GITHUB_APP_PRIVATE_KEY_BASE64", app_key())
+        .with_env("VISUALCI_GITHUB_APP_ID", "1")
+        .with_env("VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64", app_key())
         .create()
 }
 

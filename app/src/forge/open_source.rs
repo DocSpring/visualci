@@ -18,7 +18,8 @@ use serde_json::Value;
 
 use super::Repository;
 use super::events::RepositoryVisibilityChanged;
-use super::github_app::{self, GithubApp};
+use super::github_app;
+use crate::config::GithubApp;
 use crate::notify::{self, Kind, To};
 
 /// OSI-approved licences, by the SPDX ids GitHub reports (the common ones; GitHub names only licences it recognises).

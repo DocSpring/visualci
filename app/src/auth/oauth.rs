@@ -23,7 +23,7 @@ use laravel::prelude::*;
 use oauth_provider_laravel::{OAuth, OAuthConfig, OAuthServiceProvider, OAuthTokens};
 use serde_json::{Value, json};
 
-use crate::http::hosts::HostUrls;
+use crate::config::HostUrls;
 use crate::models::{User, Users};
 
 /// The guard MCP routes put behind `RequireToken`: `Authenticate::via::<Tokens>()`.

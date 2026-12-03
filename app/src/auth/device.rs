@@ -18,8 +18,8 @@ use laravel::queue::{Queueable, job};
 use laravel::schedule::{self, Schedule};
 use serde_json::{Value, json};
 
+use crate::config::HostUrls;
 use crate::models::{User, token_hash};
-use crate::notify::outbox::AppUrl;
 use crate::notify::{self, Kind, To};
 
 /// The CLI's side, on the `api` group: no session, no CSRF.
@@ -104,7 +104,7 @@ pub struct CodeInput {
 /// `POST /api/v1/device/code`: a code pair. The person opens `verification_uri_complete` (or `verification_uri` and
 /// types `user_code`) and approves; the CLI polls `/api/v1/device/token` with `device_code` every `interval` seconds.
 pub async fn code(
-    app: laravel::config::Section<AppUrl>,
+    app: laravel::config::Section<HostUrls>,
     requester: Option<axum::Extension<Requester>>,
     Valid(p): Valid<CodeInput>,
 ) -> laravel::Result<Json<Value>> {
@@ -124,7 +124,7 @@ pub async fn code(
         .scalar()
         .await?;
         if inserted.is_some() {
-            let uri = format!("{}/device", app.url.trim_end_matches('/'));
+            let uri = format!("{}/device", app.app_url());
             return Ok(Json(json!({
                 "device_code": device,
                 "user_code": user,
@@ -252,7 +252,7 @@ impl PruneDeviceLogins {
     async fn handle(self) -> laravel::Result<()> {
         let pruned = prune().await;
         let health = pruned.as_ref().map(|_| ()).map_err(ToString::to_string);
-        crate::heartbeat::push("VISUALCI_DEVICE_PRUNE_HEARTBEAT", health).await;
+        crate::heartbeat::push(crate::heartbeat::Heartbeat::DevicePrune, health).await;
         pruned.map(|_| ())
     }
 }

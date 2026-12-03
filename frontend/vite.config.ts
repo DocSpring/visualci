@@ -42,9 +42,9 @@ export default defineConfig(({ mode, isSsrBuild }) => {
         '/auth': backend,
         '/status': backend,
         '/g/': backend,
-        // Images from MinIO for a browser on another machine (the server's S3_PUBLIC_ENDPOINT is this origin): the
+        // Images from MinIO for a browser on another machine (the server's VISUALCI_S3_PUBLIC_ENDPOINT is this origin): the
         // bucket's path goes to MinIO with the Host header kept, since presigned URLs are signed for this host.
-        [`/${env.S3_BUCKET || 'visualci-development'}/`]: { target: env.S3_ENDPOINT || 'http://127.0.0.1:59000', changeOrigin: false },
+        [`/${env.VISUALCI_S3_BUCKET || 'visualci-development'}/`]: { target: env.VISUALCI_S3_ENDPOINT || 'http://127.0.0.1:59000', changeOrigin: false },
       },
     },
   }

@@ -1,0 +1,14 @@
+[package]
+name = "envschema"
+description = "Typed settings from prefixed environment variables, with one schema for loading, checks, secret masking, warnings about unknown variables, and generated docs"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["config", "environment", "env", "settings", "dotenv"]
+categories = ["config"]
+# Used by VisualCI's server for now; published once its API has settled.
+publish = false
+
+[dependencies]
+envschema-derive = { path = "../envschema-derive", version = "0.1.0" }

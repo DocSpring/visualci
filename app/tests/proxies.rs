@@ -1,4 +1,4 @@
-//! Behind the trusted proxies (`TRUSTED_PROXIES`, Envoy's nodes in production), a request's address is the right-most
+//! Behind the trusted proxies (`VISUALCI_TRUSTED_PROXIES`, Envoy's nodes in production), a request's address is the right-most
 //! `X-Forwarded-For` entry that isn't a trusted proxy: the client Cloudflare appended, never an address the client
 //! sent itself. The public gallery's rate limit keys on it, so rotating a forged first entry doesn't dodge the limit.
 //! Its own test binary: the gallery's rate-limit counter is per process.

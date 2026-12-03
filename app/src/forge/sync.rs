@@ -18,8 +18,9 @@ use laravel::queue::{Queueable, job};
 use laravel::schedule::{self, Schedule};
 
 use super::Permission;
-use super::github_app::{self, GithubApp};
+use super::github_app;
 use super::webhooks::{self, Reach};
+use crate::config::GithubApp;
 
 /// What a run did.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -205,8 +206,9 @@ pub struct SyncForges;
 impl SyncForges {
     async fn handle(self, app: laravel::config::Section<GithubApp>) -> laravel::Result<()> {
         if app.app_id.as_deref().is_none_or(str::is_empty) {
-            let health = Err("the GitHub App isn't configured (GITHUB_APP_ID), so nobody's access is rechecked".into());
-            crate::heartbeat::push("VISUALCI_FORGE_SYNC_HEARTBEAT", health).await;
+            let health =
+                Err("the GitHub App isn't configured (VISUALCI_GITHUB_APP_ID), so nobody's access is rechecked".into());
+            crate::heartbeat::push(crate::heartbeat::Heartbeat::ForgeSync, health).await;
             return Ok(());
         }
         let result = sync_github(&app).await;
@@ -225,7 +227,7 @@ impl SyncForges {
                 Ok(())
             }
         };
-        crate::heartbeat::push("VISUALCI_FORGE_SYNC_HEARTBEAT", health).await;
+        crate::heartbeat::push(crate::heartbeat::Heartbeat::ForgeSync, health).await;
         result.map(|_| ())
     }
 }

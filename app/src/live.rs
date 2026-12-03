@@ -38,11 +38,14 @@ pub const MAX_TOPIC: usize = 1000;
 const PROBE_EVERY: Duration = Duration::from_secs(60);
 const PROBE_WITHIN: Duration = Duration::from_secs(10);
 
-/// Where the listener connects: the application's database.
-#[derive(Clone, laravel::config::Section)]
-pub struct LiveDatabase {
-    #[env("DATABASE_URL")]
-    pub url: Option<String>,
+/// Where the listener connects: the application's database, as its URL (`DATABASE_URL`).
+#[must_use]
+pub fn database_url(config: &laravel::config::Config) -> Option<String> {
+    let database = &config.database;
+    match &database.connections.get(&database.default)?.source {
+        laravel::config::database::Source::Url(url) if !url.is_empty() => Some(url.clone()),
+        _ => None,
+    }
 }
 
 /// Tell every replica's subscribers that `topic` changed (`build:42`, `project:7`). On commit, inside a transaction.
@@ -202,8 +205,9 @@ pub struct CheckLive;
 
 #[job]
 impl CheckLive {
-    async fn handle(self, database: laravel::config::Section<LiveDatabase>) -> laravel::Result<()> {
-        let Some(url) = database.url.as_deref().filter(|u| !u.is_empty()) else { return Ok(()) };
+    async fn handle(self) -> laravel::Result<()> {
+        let Some(url) = database_url(&laravel::config()) else { return Ok(()) };
+        let url = url.as_str();
         let mut rx = subscribe(url);
         let health = if ready(url, PROBE_WITHIN).await {
             let probe = format!("probe:{}", laravel::str::random(12));
@@ -215,7 +219,7 @@ impl CheckLive {
         } else {
             Err("the listener isn't LISTENing".to_string())
         };
-        crate::heartbeat::push("VISUALCI_LIVE_HEARTBEAT", health.clone()).await;
+        crate::heartbeat::push(crate::heartbeat::Heartbeat::Live, health.clone()).await;
         health.map_err(laravel::Error::msg)
     }
 }

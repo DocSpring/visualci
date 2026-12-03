@@ -1,16 +1,50 @@
-//! Scheduled work pushes its result to a Gatus external endpoint when one is configured (`<PREFIX>_URL` and
-//! `<PREFIX>_TOKEN`, such as `VISUALCI_EMAILS_HEARTBEAT_URL`), so a run that failed, or no run at all, alerts. Ported
-//! from today's server.
+//! Scheduled work pushes its result to a Gatus external endpoint when one is configured (each job's
+//! `VISUALCI_<JOB>_HEARTBEAT_URL` and `_TOKEN`, [`crate::config::Heartbeats`]), so a run that failed, or no run at all,
+//! alerts. Ported from today's server.
 
 use laravel::http::client;
 
-/// Push a run's result. A failed push only logs: Gatus alerts on the missing heartbeat instead.
-pub async fn push(prefix: &str, result: Result<(), String>) {
-    let Ok(url) = std::env::var(format!("{prefix}_URL")) else { return };
-    if url.is_empty() {
-        return;
+use crate::config::Heartbeats;
+
+/// The jobs that push a heartbeat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heartbeat {
+    Emails,
+    SignUps,
+    Live,
+    DevicePrune,
+    ForgeSync,
+    Retention,
+    Demo,
+    BuildsExpire,
+    GroupsCheck,
+}
+
+impl Heartbeats {
+    /// A job's endpoint and token.
+    #[must_use]
+    pub fn of(&self, heartbeat: Heartbeat) -> (Option<&str>, Option<&str>) {
+        let (url, token) = match heartbeat {
+            Heartbeat::Emails => (&self.emails_url, &self.emails_token),
+            Heartbeat::SignUps => (&self.signups_url, &self.signups_token),
+            Heartbeat::Live => (&self.live_url, &self.live_token),
+            Heartbeat::DevicePrune => (&self.device_prune_url, &self.device_prune_token),
+            Heartbeat::ForgeSync => (&self.forge_sync_url, &self.forge_sync_token),
+            Heartbeat::Retention => (&self.retention_url, &self.retention_token),
+            Heartbeat::Demo => (&self.demo_url, &self.demo_token),
+            Heartbeat::BuildsExpire => (&self.builds_expire_url, &self.builds_expire_token),
+            Heartbeat::GroupsCheck => (&self.groups_check_url, &self.groups_check_token),
+        };
+        (url.as_deref(), token.as_deref())
     }
-    let token = std::env::var(format!("{prefix}_TOKEN")).unwrap_or_default();
+}
+
+/// Push a run's result. A failed push only logs: Gatus alerts on the missing heartbeat instead.
+pub async fn push(heartbeat: Heartbeat, result: Result<(), String>) {
+    let config = laravel::config();
+    let (url, token) = config.section::<Heartbeats>().of(heartbeat);
+    let Some(url) = url.map(str::to_string) else { return };
+    let token = token.unwrap_or_default().to_string();
     let (success, error) = match result {
         Ok(()) => ("true", String::new()),
         Err(e) => ("false", e),
@@ -18,7 +52,7 @@ pub async fn push(prefix: &str, result: Result<(), String>) {
     let sent = client::post(url).token(token).query([("success", success), ("error", error.as_str())]).await;
     match sent {
         Ok(response) if response.successful() => {}
-        Ok(response) => tracing::warn!(prefix, status = %response.status(), "heartbeat refused"),
-        Err(e) => tracing::warn!(prefix, error = %e, "heartbeat failed"),
+        Ok(response) => tracing::warn!(?heartbeat, status = %response.status(), "heartbeat refused"),
+        Err(e) => tracing::warn!(?heartbeat, error = %e, "heartbeat failed"),
     }
 }

@@ -77,13 +77,6 @@ pub fn policy(hashes: &[String], storage: Option<&str>) -> String {
     )
 }
 
-/// The storage's public endpoint, for the policy's images.
-#[derive(Clone, laravel::config::Section)]
-pub struct Frontend {
-    #[env("S3_PUBLIC_ENDPOINT")]
-    pub storage_endpoint: Option<String>,
-}
-
 /// An origin (`scheme://host[:port]`) from a URL.
 fn origin(url: &str) -> Option<String> {
     let (scheme, rest) = url.trim().split_once("://")?;
@@ -109,7 +102,8 @@ pub fn policy_for(page: &std::path::Path, storage: Option<&str>) -> Result<Strin
 /// # Errors
 /// In production, when the page is missing or has no inline scripts to allow; elsewhere that's only logged.
 pub fn check(config: &laravel::config::Config, production: bool) -> laravel::Result<()> {
-    let storage = config.section::<Frontend>().storage_endpoint.as_deref().and_then(origin);
+    // The storage's public endpoint, for the policy's images
+    let storage = config.section::<crate::config::Storage>().public_endpoint.as_deref().and_then(origin);
     let page = config.app.public_path("index.html");
     if let Ok(html) = std::fs::read_to_string(&page) {
         let _ = INDEX.set(html);

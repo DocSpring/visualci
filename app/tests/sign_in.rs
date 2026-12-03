@@ -294,11 +294,11 @@ async fn a_forge_without_its_secret_is_not_offered(app: Application) {
 }
 
 fn dev_login() -> Application {
-    app::testing::configure().with_env("DEV_LOGIN", "true").create()
+    app::testing::configure().with_env("VISUALCI_DEV_LOGIN", "true").create()
 }
 
 /// The development sign-in, for local work and CI's screenshots: signs in by email (making the account), posted
-/// without a browser's same-origin header; the providers say it's there. Off unless DEV_LOGIN is set.
+/// without a browser's same-origin header; the providers say it's there. Off unless VISUALCI_DEV_LOGIN is set.
 #[laravel::test(app = dev_login)]
 async fn the_development_sign_in_signs_in_by_email(app: Application) -> laravel::Result<()> {
     app.get("/auth/providers").await.assert_ok().assert_json_path("dev_login", true);

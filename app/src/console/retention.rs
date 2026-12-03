@@ -43,7 +43,7 @@ impl RetentionPrune {
         if let Ok(n) = &pruned {
             console.line(format!("downloads: deleted {n}"));
         }
-        heartbeat::push("VISUALCI_RETENTION_HEARTBEAT", outcome.clone()).await;
+        heartbeat::push(heartbeat::Heartbeat::Retention, outcome.clone()).await;
         console.line(format!("retention ({} days): deleted {}", self.days, result?));
         outcome.map_err(laravel::Error::msg)
     }
@@ -68,7 +68,7 @@ impl GroupsCheck {
             }
             Err(e) => Err(e.to_string()),
         };
-        heartbeat::push("VISUALCI_GROUPS_CHECK_HEARTBEAT", outcome.clone()).await;
+        heartbeat::push(heartbeat::Heartbeat::GroupsCheck, outcome.clone()).await;
         outcome.map_err(laravel::Error::msg)?;
         console.line("groups:check: every sourced group has its rows");
         Ok(())

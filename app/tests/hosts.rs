@@ -43,20 +43,20 @@ fn in_production_with_no_sign_ups_setting() -> laravel::foundation::ApplicationB
         ("QUEUE_CONNECTION", "sync"),
         ("DB_CONNECTION", "pgsql"),
         ("DATABASE_URL", app::testing::database_url().as_str()),
-        ("S3_ENDPOINT", "http://127.0.0.1:59000"),
-        ("S3_BUCKET", "visualci-test"),
-        ("S3_ACCESS_KEY_ID", "visualci"),
-        ("S3_SECRET_ACCESS_KEY", "visualci-dev-secret"),
-        ("RENDERER_TOKEN", "renderer-test-token"),
-        ("RENDERER_VERSION", "1"),
+        ("VISUALCI_S3_ENDPOINT", "http://127.0.0.1:59000"),
+        ("VISUALCI_S3_BUCKET", "visualci-test"),
+        ("VISUALCI_S3_ACCESS_KEY_ID", "visualci"),
+        ("VISUALCI_S3_SECRET_ACCESS_KEY", "visualci-dev-secret"),
+        ("VISUALCI_RENDERER_TOKEN", "renderer-test-token"),
+        ("VISUALCI_RENDERER_VERSION", "1"),
         ("GITHUB_CLIENT_ID", "Iv1.test"),
         ("GITHUB_CLIENT_SECRET", "github-test-secret"),
-        ("GITHUB_APP_ID", "1"),
-        ("GITHUB_APP_PRIVATE_KEY_BASE64", "dGVzdA=="),
-        ("GITHUB_WEBHOOK_SECRET", "github-webhook-test-secret"),
-        ("STRIPE_SECRET_KEY", "rk_live_test"),
-        ("STRIPE_WEBHOOK_SECRET", "whsec_test"),
-        ("POSTMARK_SERVER_TOKEN", "postmark-test-token"),
+        ("VISUALCI_GITHUB_APP_ID", "1"),
+        ("VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64", "dGVzdA=="),
+        ("VISUALCI_GITHUB_WEBHOOK_SECRET", "github-webhook-test-secret"),
+        ("VISUALCI_STRIPE_SECRET_KEY", "rk_live_test"),
+        ("VISUALCI_STRIPE_WEBHOOK_SECRET", "whsec_test"),
+        ("VISUALCI_POSTMARK_SERVER_TOKEN", "postmark-test-token"),
     ])
 }
 
@@ -104,9 +104,8 @@ async fn production_doesnt_boot_with_a_host_url_that_names_no_host() {
 /// caught at deploy time instead of opening sign-ups (3 Dec 2026).
 #[tokio::test]
 async fn production_doesnt_boot_without_saying_whether_sign_ups_are_open() {
-    let app = in_production_with_no_sign_ups_setting().create();
-    let error = app.boot().await.expect_err("no VISUALCI_WAITLIST");
-    assert!(error.to_string().contains("VISUALCI_WAITLIST"), "{error}");
+    let error = in_production_with_no_sign_ups_setting().create().boot().await.expect_err("no VISUALCI_WAITLIST");
+    assert!(error.to_string().contains("VISUALCI_WAITLIST is required in production, but isn't set"), "{error}");
     in_production_with_no_sign_ups_setting()
         .with_env("VISUALCI_WAITLIST", "false")
         .create()
@@ -185,7 +184,7 @@ async fn every_response_carries_the_security_headers(app: Application) {
         .assert_header("x-frame-options", "DENY");
 }
 
-/// The development sign-in can't exist in production: production won't boot with DEV_LOGIN on, and without it the
+/// The development sign-in can't exist in production: production won't boot with VISUALCI_DEV_LOGIN on, and without it the
 /// route isn't there (a 405: only GET /auth/{forge} matches the path) and the providers don't offer it.
 #[tokio::test(flavor = "multi_thread")]
 async fn production_has_no_development_sign_in() {
@@ -197,12 +196,13 @@ async fn production_has_no_development_sign_in() {
         ("OAUTH_ISSUER", "https://mcp.visualci.test"),
         ("OAUTH_AUTHORIZATION_ENDPOINT", "https://app.visualci.test/oauth/authorize"),
     ];
-    let flagged = in_production().with_envs(hosts).with_env("DEV_LOGIN", "true").create();
-    let refused = flagged.boot().await.expect_err("production doesn't boot with DEV_LOGIN on");
-    assert!(format!("{refused:?}").contains("DEV_LOGIN"), "{refused:?}");
+    let flagged = in_production().with_envs(hosts).with_env("VISUALCI_DEV_LOGIN", "true").create();
+    let refused = flagged.boot().await.expect_err("production doesn't boot with VISUALCI_DEV_LOGIN on");
+    assert!(format!("{refused:?}").contains("VISUALCI_DEV_LOGIN"), "{refused:?}");
     // A misspelt environment counts as production: the development sign-in runs only in local and testing
-    let misspelt = in_production().with_envs(hosts).with_env("APP_ENV", "prod").with_env("DEV_LOGIN", "true").create();
-    let refused = misspelt.boot().await.expect_err("APP_ENV=prod doesn't boot with DEV_LOGIN on");
+    let misspelt =
+        in_production().with_envs(hosts).with_env("APP_ENV", "prod").with_env("VISUALCI_DEV_LOGIN", "true").create();
+    let refused = misspelt.boot().await.expect_err("APP_ENV=prod doesn't boot with VISUALCI_DEV_LOGIN on");
     assert!(format!("{refused:?}").contains("APP_ENV=prod"), "{refused:?}");
 
     let app = in_production().with_envs(hosts).create();
@@ -228,18 +228,30 @@ async fn production_needs_github_stripe_and_email_configured() {
         ("OAUTH_ISSUER", "https://mcp.visualci.test"),
         ("OAUTH_AUTHORIZATION_ENDPOINT", "https://app.visualci.test/oauth/authorize"),
     ];
-    // The cutover's mistake: the GitHub settings empty, as an optional secret key that doesn't exist leaves them
-    let unset = in_production().with_envs(hosts).with_envs([("GITHUB_CLIENT_ID", ""), ("GITHUB_WEBHOOK_SECRET", "")]);
-    let refused = unset.create().boot().await.expect_err("production doesn't boot without GitHub");
-    let message = format!("{refused:?}");
-    assert!(message.contains("GITHUB_CLIENT_ID, GITHUB_WEBHOOK_SECRET not set"), "{message}");
+    // The cutover's mistake: the GitHub settings empty, as an optional secret key that doesn't exist leaves them.
+    // Production doesn't start, and lists every setting it needs at once (app/src/config.rs).
+    let unset =
+        in_production().with_envs(hosts).with_envs([("GITHUB_CLIENT_ID", ""), ("VISUALCI_GITHUB_WEBHOOK_SECRET", "")]);
+    let message = unset.create().boot().await.expect_err("production doesn't start without GitHub").to_string();
+    assert!(message.contains("GITHUB_CLIENT_ID is required in production, but isn't set"), "{message}");
+    assert!(message.contains("VISUALCI_GITHUB_WEBHOOK_SECRET is required in production, but isn't set"), "{message}");
 
-    // Stripe and Postmark the same way
-    for name in ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "POSTMARK_SERVER_TOKEN"] {
+    // Stripe, Postmark and the waitlist the same way
+    for name in [
+        "VISUALCI_STRIPE_SECRET_KEY",
+        "VISUALCI_STRIPE_WEBHOOK_SECRET",
+        "VISUALCI_POSTMARK_SERVER_TOKEN",
+        "VISUALCI_GITHUB_APP_ID",
+        "VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64",
+        "GITHUB_CLIENT_SECRET",
+    ] {
         let refused = in_production().with_envs(hosts).with_env(name, "").create().boot().await;
-        let message = format!("{:?}", refused.expect_err("production doesn't boot without it"));
-        assert!(message.contains(name), "{name}: {message}");
+        let message = refused.expect_err("production doesn't start without it").to_string();
+        assert!(message.contains(&format!("{name} is required in production")), "{name}: {message}");
     }
+    // Outside production they're optional
+    let testing = app::testing::configure().with_envs([("VISUALCI_STRIPE_SECRET_KEY", "")]).create();
+    testing.boot().await.expect("testing starts without Stripe");
 
     let app = in_production().with_envs(hosts).create();
     app.boot().await.expect("it boots with all five");

@@ -8,9 +8,10 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use super::stripe::{self, Method, catalog, checkout_tax_fields, ensure_customer};
-use super::{CREDIT_PACK, FREE, MAX_AUTO_RELOAD_PACKS, STAFF, Stripe, TEAM, plan_by_id};
+use super::{CREDIT_PACK, FREE, MAX_AUTO_RELOAD_PACKS, STAFF, TEAM, plan_by_id};
+use crate::config::HostUrls;
+use crate::config::Stripe;
 use crate::models::User;
-use crate::notify::outbox::AppUrl;
 
 /// The routes, on the `web` group.
 pub fn routes(route: &mut Router) {
@@ -68,8 +69,8 @@ fn key(stripe: &Stripe) -> laravel::Result<&str> {
         .ok_or_else(|| laravel::abort_with(400, "payments aren't set up yet"))
 }
 
-fn app_url(app: &AppUrl) -> String {
-    app.url.trim_end_matches('/').to_string()
+fn app_url(app: &HostUrls) -> String {
+    app.app_url().to_string()
 }
 
 /// `GET /api/ui/billing/plans`: the plans anyone can choose, the pack, and whether payments are on.
@@ -99,7 +100,7 @@ pub async fn checkout(
     Authenticated(user): Authenticated<User>,
     Params(org): Params<String>,
     stripe: laravel::config::Section<Stripe>,
-    app: laravel::config::Section<AppUrl>,
+    app: laravel::config::Section<HostUrls>,
     Valid(p): Valid<CheckoutParams>,
 ) -> laravel::Result<Json<Value>> {
     let key = key(&stripe)?;
@@ -145,7 +146,7 @@ pub async fn buy_packs(
     Authenticated(user): Authenticated<User>,
     Params(org): Params<String>,
     stripe: laravel::config::Section<Stripe>,
-    app: laravel::config::Section<AppUrl>,
+    app: laravel::config::Section<HostUrls>,
     Valid(p): Valid<PackParams>,
 ) -> laravel::Result<Json<Value>> {
     let key = key(&stripe)?;
@@ -213,7 +214,7 @@ pub async fn portal(
     Authenticated(user): Authenticated<User>,
     Params(org): Params<String>,
     stripe: laravel::config::Section<Stripe>,
-    app: laravel::config::Section<AppUrl>,
+    app: laravel::config::Section<HostUrls>,
 ) -> laravel::Result<Json<Value>> {
     let key = key(&stripe)?;
     let org = billing_org(&user, &org).await?;
@@ -297,7 +298,7 @@ pub async fn add_payment_method(
     Authenticated(user): Authenticated<User>,
     Params(org): Params<String>,
     stripe: laravel::config::Section<Stripe>,
-    app: laravel::config::Section<AppUrl>,
+    app: laravel::config::Section<HostUrls>,
 ) -> laravel::Result<Json<Value>> {
     let key = key(&stripe)?;
     let org = billing_org(&user, &org).await?;

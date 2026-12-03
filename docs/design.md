@@ -552,6 +552,13 @@ scope (`app/src/auth/oauth.rs`) and the `admin_audit` table. This section is the
 - Backend: **Laravel Rust + Postgres** (app/; its own CNPG cluster: one instance, WAL and base backups to its own R2
   bucket), with Laravel Rust's database queue, cache and sessions in the same Postgres. One image runs the web
   server (`serve`), the worker (`queue:work`), the scheduler (`schedule:work`) and the migrations (`migrate --force`).
+- Configuration (sc-9026): every server setting is a `VISUALCI_` environment variable, declared once in
+  `app/src/config.rs` as a typed struct (`crates/envschema`'s derive): its description, type, default, and whether
+  it's required, required in production or secret. The framework's and the OAuth server's variables keep their own
+  names and are described there too. From that one schema: the app refuses to boot listing every missing or invalid
+  setting, logs its settings with secrets masked, warns about `VISUALCI_` variables nothing reads (naming the closest
+  known one), and the docs page `self-hosting/environment-variables` and `app/.env.example` are generated (a test
+  fails when they differ).
 - Frontend: React + TanStack (Router, Query), from the original note, in `frontend`: app/ serves its build as
   `public/`, and visualci.com is its static build.
 - Workers: app/'s queue worker (diffs) on products-1, and the renderer images (PDFBox/mutool, Chromium) on render-1 with

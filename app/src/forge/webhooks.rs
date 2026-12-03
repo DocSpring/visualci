@@ -19,8 +19,9 @@ use serde_json::{Value, json};
 use sha2::Sha256;
 
 use super::events::{BranchClosed, BranchReopened, PullRequestMerged, RepositoryVisibilityChanged};
-use super::github_app::{self, GithubApp};
+use super::github_app;
 use super::{ForgeKind, Permission, Repository};
+use crate::config::GithubApp;
 
 /// One delivery, as VisualCI acts on it.
 #[derive(Debug, Clone, PartialEq, Eq)]

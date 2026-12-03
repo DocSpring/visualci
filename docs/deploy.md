@@ -40,28 +40,30 @@ web, worker and scheduler tolerate `talira.ai/products=true:NoSchedule` and sele
 
 ## Environment
 
-The ConfigMap `visualci-app-env` and the Secrets, the same for web, worker, scheduler and migrate:
+The ConfigMap `visualci-app-env` and the Secrets, the same for web, worker, scheduler and migrate. Every variable the
+app reads is in `app/src/config.rs`, and the generated reference is
+`frontend/content/docs/self-hosting/environment-variables.md`:
 
 | Variable | Value |
 |---|---|
-| `DATABASE_URL` | the CNPG app login; `DB_APPLICATION_NAME` and `DB_MAX_CONNECTIONS` per workload |
+| `DATABASE_URL` | the CNPG app login; `VISUALCI_DB_APPLICATION_NAME` and `DB_MAX_CONNECTIONS` per workload |
 | `DB_CONNECTION`, `CACHE_STORE`, `SESSION_DRIVER`, `QUEUE_CONNECTION` | `pgsql`, then `database` for the rest: the cache, sessions and queue are in Postgres |
 | `APP_KEY` | random, generated in the cluster |
 | `APP_URL`, `VISUALCI_SITE_URL`, `VISUALCI_APP_URL`, `VISUALCI_API_URL`, `VISUALCI_MCP_URL` | `https://app.visualci.com`, then each host's address |
 | `OAUTH_ISSUER`, `OAUTH_AUTHORIZATION_ENDPOINT` | `https://mcp.visualci.com` and `https://app.visualci.com/oauth/authorize` (production refuses to boot without them) |
-| `TRUSTED_PROXIES` | the cluster's pod networks |
-| `RENDERER_TOKEN` | random, generated in the cluster; the same value in the renderer's `VISUALCI_RENDERER_TOKEN` |
-| `METRICS_TOKEN` | random, generated in the cluster (Secret `visualci-metrics-token`); never given to the renderers. Without it, metrics refuse every request |
-| `S3_ENDPOINT` | `https://<account>.r2.cloudflarestorage.com` (DocSpring Products account) |
-| `S3_BUCKET` | `visualci` |
-| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | an R2 token scoped to that bucket |
-| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_WEBHOOK_SECRET` | the VisualCI GitHub App (production refuses to boot without them) |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | payments; production refuses to boot without them or on a test key. The webhook endpoint is `https://api.visualci.com/webhooks/stripe` with `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed` |
-| `POSTMARK_SERVER_TOKEN` | transactional email through the "VisualCI" Postmark server (1Password `talira-cluster/visualci-postmark`); production refuses to boot without it. `MAIL_FROM`, `MAIL_REPLY_TO` and `VISUALCI_TEAM_EMAIL` (support@visualci.com, which forwards to DocSpring's Intercom: new feedback and sign-ups go there) |
+| `VISUALCI_TRUSTED_PROXIES` | the cluster's pod networks |
+| `VISUALCI_RENDERER_TOKEN` | random, generated in the cluster (Secret `visualci-renderer-token`); the renderer reads the same variable |
+| `VISUALCI_METRICS_TOKEN` | random, generated in the cluster (Secret `visualci-metrics-token`); never given to the renderers. Without it, metrics refuse every request |
+| `VISUALCI_S3_ENDPOINT` | `https://<account>.r2.cloudflarestorage.com` (DocSpring Products account) |
+| `VISUALCI_S3_BUCKET` | `visualci` |
+| `VISUALCI_S3_ACCESS_KEY_ID`, `VISUALCI_S3_SECRET_ACCESS_KEY` | an R2 token scoped to that bucket |
+| `VISUALCI_GITHUB_APP_ID`, `VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `VISUALCI_GITHUB_WEBHOOK_SECRET` | the VisualCI GitHub App (production refuses to boot without them) |
+| `VISUALCI_STRIPE_SECRET_KEY`, `VISUALCI_STRIPE_WEBHOOK_SECRET` | payments; production refuses to boot without them or on a test key. The webhook endpoint is `https://api.visualci.com/webhooks/stripe` with `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed` |
+| `VISUALCI_POSTMARK_SERVER_TOKEN` | transactional email through the "VisualCI" Postmark server (1Password `talira-cluster/visualci-postmark`); production refuses to boot without it. `VISUALCI_MAIL_FROM`, `VISUALCI_MAIL_REPLY_TO` and `VISUALCI_TEAM_EMAIL` (support@visualci.com, which forwards to DocSpring's Intercom: new feedback and sign-ups go there) |
 | `VISUALCI_WAITLIST` | `true`: sign-ups join the waitlist |
 | `VISUALCI_*_HEARTBEAT_URL`, `_TOKEN` | the Gatus external endpoints the scheduled jobs push to (Monitoring, below) |
 
-`RENDERER_VERSION` is baked into both images from `docker/renderer.version`; don't set it.
+`VISUALCI_RENDERER_VERSION` is baked into both images from `docker/renderer.version`; don't set it.
 
 The renderer takes `VISUALCI_API_URL=http://web.visualci.svc:5150` and `VISUALCI_RENDERER_TOKEN`.
 
@@ -118,7 +120,7 @@ GitLab is parked in app/: production sets none of its variables (`GITLAB_CLIENT_
     (`LIVE`); daily, device sign-in pruning (`DEVICE_PRUNE`);
   - daily at 03:00 UTC, image retention (`retention:prune`, `RETENTION`); at 04:00, the groups check (`groups:check`,
     `GROUPS_CHECK`); at 05:00, the demo reset (`demo:reset`, `DEMO`).
-- Render metrics: `/internal/renderer/metrics` (cluster-internal host, `METRICS_TOKEN`; the renderer token is refused), Prometheus text, scraped by
+- Render metrics: `/internal/renderer/metrics` (cluster-internal host, `VISUALCI_METRICS_TOKEN`; the renderer token is refused), Prometheus text, scraped by
   the PodMonitor visualci-renders. Each web pod reports the same database's numbers: aggregate with `max`, not `sum`.
 - What's deployed: `curl -s https://api.visualci.com/status` gives the app's `commit`,
   and `curl -s https://visualci.com/version.txt` the static site's.

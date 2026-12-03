@@ -39,14 +39,14 @@ pub fn configure() -> ApplicationBuilder {
             ("WORKFLOW_STORE", "memory"),
             ("DB_CONNECTION", "pgsql"),
             // The test blob store: RustFS in CI, MinIO on a development machine, both on port 59000.
-            ("S3_ENDPOINT", "http://127.0.0.1:59000"),
-            ("S3_BUCKET", "visualci-test"),
-            ("S3_ACCESS_KEY_ID", "visualci"),
-            ("S3_SECRET_ACCESS_KEY", "visualci-dev-secret"),
+            ("VISUALCI_S3_ENDPOINT", "http://127.0.0.1:59000"),
+            ("VISUALCI_S3_BUCKET", "visualci-test"),
+            ("VISUALCI_S3_ACCESS_KEY_ID", "visualci"),
+            ("VISUALCI_S3_SECRET_ACCESS_KEY", "visualci-dev-secret"),
             ("APP_URL", "https://app.visualci.test"),
-            ("RENDERER_TOKEN", "renderer-test-token"),
-            ("RENDERER_VERSION", "1"),
-            ("METRICS_TOKEN", "metrics-test-token"),
+            ("VISUALCI_RENDERER_TOKEN", "renderer-test-token"),
+            ("VISUALCI_RENDERER_VERSION", "1"),
+            ("VISUALCI_METRICS_TOKEN", "metrics-test-token"),
         ])
         .with_env("DATABASE_URL", url)
         .refresh_database()
@@ -73,12 +73,12 @@ pub mod fixtures {
     /// The blob store, with its bucket made. Fails, naming the store, when it isn't running: a test never skips.
     ///
     /// # Errors
-    /// When the store (`S3_ENDPOINT`, RustFS or MinIO on port 59000 in development and CI) isn't reachable.
+    /// When the store (`VISUALCI_S3_ENDPOINT`, RustFS or MinIO on port 59000 in development and CI) isn't reachable.
     pub async fn blob_store() -> laravel::Result<crate::storage::BlobStore> {
         let store = crate::storage::BlobStore::current().await?;
         store.ensure_bucket().await.map_err(|e| {
             laravel::Error::msg(format!(
-                "the blob store isn't reachable (S3_ENDPOINT, RustFS or MinIO on 127.0.0.1:59000 in CI): {e}"
+                "the blob store isn't reachable (VISUALCI_S3_ENDPOINT, RustFS or MinIO on 127.0.0.1:59000 in CI): {e}"
             ))
         })?;
         Ok(store)
