@@ -89,9 +89,10 @@ render moves to the fingerprint when the project has none under it). A re-encode
 after a browser upgrade) is uploaded once and kept as its own blob under its own hash, with the same fingerprint, so it
 compares unchanged and later runs match it by hash with no upload or decode. Blobs are never merged by fingerprint.
 
-The CLI still fingerprints PDFs (with the same open-source library the server and renderer use): a PDF's bytes change
-on every run (creation dates, IDs) while what it draws doesn't, so the fingerprint saves an upload and a render. Older
-CLIs send every fingerprint, and the server takes them as they are. Registration costs the same few statements for 1
+The CLI sends images by their hash alone and the server fingerprints them (Nathan's decision, sc-8999). PDFs still
+carry the CLI's fingerprint (with the same open-source library the server and renderer use): a PDF's bytes change on
+every run (creation dates, IDs) while what it draws doesn't, so without it every PDF would be uploaded, and drawn, on
+every run. CLIs before 0.2.20 send every fingerprint, and the server takes them as they are. Registration costs the same few statements for 1
 snapshot or 1,000 (the blobs' upsert and read, one renders query, the snapshots' upsert).
 
 ### Large suites: manifest and group hashes (sc-8868)

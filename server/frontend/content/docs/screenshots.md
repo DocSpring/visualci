@@ -9,7 +9,7 @@ VisualCI compares PNG, JPEG and WebP images. Send the screenshots your tests alr
 visualci upload tmp/screenshots
 ```
 
-Each file's path, relative to the directory you upload, without the extension, is its snapshot name. The CLI fingerprints each image by its pixels first, so an image VisualCI has already seen isn't uploaded or diffed again.
+Each file's path, relative to the directory you upload, without the extension, is its snapshot name. The CLI sends each image's SHA-256 first, so a file VisualCI already has isn't uploaded again. VisualCI fingerprints new images by their pixels, so a re-encoded screenshot with the same pixels (after a browser upgrade, say) is uploaded once and compares unchanged, without a diff.
 
 ## Platforms
 

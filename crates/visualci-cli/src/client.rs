@@ -58,7 +58,7 @@ pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> Result<R> + Sync
     })
 }
 
-/// Every snapshot's registration and bytes (`registration`), decoded and fingerprinted in parallel, in order.
+/// Every snapshot's registration and bytes (`registration`), hashed in parallel, in order.
 ///
 /// # Errors
 /// The first snapshot (in order) whose file can't be read or classified.
@@ -274,6 +274,8 @@ impl Client {
             "manifest_hash": manifest::manifest_hash(entries),
             "group_depth": group_depth,
             "groups": groups,
+            // Images' entries hold their files' hashes (`entry_of`), not pixel fingerprints.
+            "image_hash": "sha256",
         });
         Ok(serde_json::from_value(self.post(&format!("/api/v1/builds/{build_id}/groups"), &body)?)?)
     }
@@ -407,7 +409,7 @@ pub fn registration(s: &Snapshot) -> Result<(serde_json::Value, Vec<u8>)> {
         None => std::fs::read(&s.path).with_context(|| format!("reading {}", s.path.display()))?,
     };
     let (kind, fingerprint, mut content_type) = if s.content.is_some() {
-        ("text", visualci_core::sha256_hex(&bytes), "text/plain")
+        ("text", Some(visualci_core::sha256_hex(&bytes)), "text/plain")
     } else {
         classify(&s.path, &bytes)?
     };
@@ -416,11 +418,10 @@ pub fn registration(s: &Snapshot) -> Result<(serde_json::Value, Vec<u8>)> {
         content_type =
             Format::detect(s.format.as_deref(), None, if s.content.is_some() { None } else { name }).content_type();
     }
-    let params = json!({
+    let mut params = json!({
         "name": s.name,
         "platform": s.platform,
         "kind": kind,
-        "fingerprint": fingerprint,
         "sha256": visualci_core::sha256_hex(&bytes),
         "size": bytes.len(),
         "content_type": content_type,
@@ -429,6 +430,10 @@ pub fn registration(s: &Snapshot) -> Result<(serde_json::Value, Vec<u8>)> {
         "format": s.format,
         "ignore": s.ignore,
     });
+    // An image goes by its file's hash alone: the server fingerprints the files it doesn't have (sc-8999).
+    if let Some(fingerprint) = fingerprint {
+        params["fingerprint"] = json!(fingerprint);
+    }
     Ok((params, bytes))
 }
 
@@ -453,7 +458,8 @@ pub fn entry_of(params: &serde_json::Value) -> Result<visualci_core::manifest::E
         name,
         platform: str_of("platform").unwrap_or_default(),
         kind,
-        fingerprint: str_of("fingerprint").unwrap_or_default(),
+        // An image's entry holds its file's hash, as `check_groups` tells the server (`image_hash`).
+        fingerprint: str_of("fingerprint").or_else(|| str_of("sha256")).unwrap_or_default(),
         format,
         engine: str_of("engine"),
         threshold: params["threshold"].as_f64(),
@@ -462,11 +468,13 @@ pub fn entry_of(params: &serde_json::Value) -> Result<visualci_core::manifest::E
     })
 }
 
-/// Kind, fingerprint and content type of a file.
-pub fn classify(path: &Path, bytes: &[u8]) -> Result<(&'static str, String, &'static str)> {
+/// Kind, fingerprint and content type of a file. An image has no fingerprint here: it isn't decoded, and the server
+/// fingerprints the images it hasn't seen (sc-8999). A PDF keeps its fingerprint, since its bytes change from run to
+/// run (dates, IDs) while what it draws doesn't, and the fingerprint saves the upload and the render.
+pub fn classify(path: &Path, bytes: &[u8]) -> Result<(&'static str, Option<String>, &'static str)> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if bytes.starts_with(b"%PDF") {
-        return Ok(("document", visualci_core::pdf::fingerprint_bytes(bytes).document, "application/pdf"));
+        return Ok(("document", Some(visualci_core::pdf::fingerprint_bytes(bytes).document), "application/pdf"));
     }
     let image_type = match ext.as_str() {
         "png" => Some("image/png"),
@@ -475,12 +483,10 @@ pub fn classify(path: &Path, bytes: &[u8]) -> Result<(&'static str, String, &'st
         _ => None,
     };
     if let Some(content_type) = image_type {
-        let fp = visualci_core::image_hash::fingerprint_bytes(bytes)
-            .with_context(|| format!("decoding {}", path.display()))?;
-        return Ok(("image", fp, content_type));
+        return Ok(("image", None, content_type));
     }
     let name = path.file_name().and_then(|n| n.to_str());
-    Ok(("text", visualci_core::sha256_hex(bytes), Format::detect(None, None, name).content_type()))
+    Ok(("text", Some(visualci_core::sha256_hex(bytes)), Format::detect(None, None, name).content_type()))
 }
 
 /// One snapshot split out of a snapshot file: its name, format, content and the file it came from.
@@ -794,8 +800,11 @@ mod tests {
         let sequential: Vec<_> = snaps.iter().map(|s| registration(s).unwrap()).collect();
         let parallel = registrations(&snaps).unwrap();
         assert_eq!(parallel, sequential);
-        // Distinct images got distinct fingerprints, so the order really was checked.
-        assert_ne!(parallel[0].0["fingerprint"], parallel[1].0["fingerprint"]);
+        // Distinct images got distinct hashes, so the order really was checked.
+        assert_ne!(parallel[0].0["sha256"], parallel[1].0["sha256"]);
+        // Images go by their hash alone, undecoded; texts keep their fingerprint.
+        assert!(parallel[0].0.get("fingerprint").is_none(), "{}", parallel[0].0);
+        assert!(parallel.iter().any(|(p, _)| p["kind"] == "text" && p["fingerprint"].is_string()));
 
         // The first failing snapshot's error, as the sequential loop gave.
         snaps.insert(5, snap("missing-a", dir.join("missing-a.png"), None));

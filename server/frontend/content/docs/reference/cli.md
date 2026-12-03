@@ -41,6 +41,11 @@ Adds files or directories of them to a build: PDFs, PNG, JPEG and WebP images, a
 | `--manifest <file>` | A JSON array or JSON Lines of `{"name", "path", "platform"?, "threshold"?, "engine"?, "format"?, "ignore"?}`, for test helpers that choose names themselves. `ignore` is `{"json_paths": [...], "text_patterns": [...]}` for that snapshot only. |
 | `--allow-empty` | Succeed when there's nothing to upload. Without it, an upload that finds no snapshot files is an error. |
 
+`upload` sends each image by its file's SHA-256 alone, without decoding it: a file VisualCI already has isn't uploaded,
+and VisualCI fingerprints the new ones by their pixels itself. PDFs still carry the CLI's fingerprint of what they draw,
+because a PDF's bytes change on every run (its creation date and ID) while what it draws doesn't: without the
+fingerprint, every PDF would be uploaded on every run.
+
 With 500 or more snapshots, `upload` first sends a hash of the run and one per group of names (`group_depth` in
 visualci.yml), and then only the snapshots of groups that differ from their baselines; the rest are carried forward on
 the server, at 1 credit per group (see [Large suites](/docs/reference/credits/#large-suites)). It says how many groups
