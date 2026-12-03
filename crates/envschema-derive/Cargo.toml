@@ -3,8 +3,16 @@ name = "envschema-derive"
 description = "The derive macro for envschema: typed settings read from environment variables"
 version = "0.1.0"
 edition.workspace = true
+rust-version = "1.88"
 license.workspace = true
 repository.workspace = true
+homepage = "https://github.com/DocSpring/visualci/tree/main/crates/envschema"
+documentation = "https://docs.rs/envschema-derive"
+readme = "README.md"
+keywords = ["config", "environment", "env", "settings", "derive"]
+categories = ["config"]
+# Not published yet: VisualCI's server runs it in production first. This flips to `true` (the line goes) when we publish
+# envschema-derive and envschema to crates.io, together with the envschema jobs in .github/workflows/release.yml.
 publish = false
 
 [lib]

@@ -3,11 +3,16 @@ name = "envschema"
 description = "Typed settings from prefixed environment variables, with one schema for loading, checks, secret masking, warnings about unknown variables, and generated docs"
 version = "0.1.0"
 edition.workspace = true
+rust-version = "1.88"
 license.workspace = true
 repository.workspace = true
+homepage = "https://github.com/DocSpring/visualci/tree/main/crates/envschema"
+documentation = "https://docs.rs/envschema"
+readme = "README.md"
 keywords = ["config", "environment", "env", "settings", "dotenv"]
 categories = ["config"]
-# Used by VisualCI's server for now; published once its API has settled.
+# Not published yet: VisualCI's server runs it in production first. This flips to `true` (the line goes) when we publish
+# envschema-derive and envschema to crates.io, together with the envschema jobs in .github/workflows/release.yml.
 publish = false
 
 [dependencies]

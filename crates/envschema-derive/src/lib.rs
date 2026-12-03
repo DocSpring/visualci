@@ -1,5 +1,7 @@
-//! `#[derive(Settings)]` for [envschema](https://github.com/DocSpring/visualci/tree/main/crates/envschema). The
-//! attributes are documented on the derive's re-export, `envschema::Settings`.
+//! `#[derive(Settings)]` for [envschema](https://docs.rs/envschema). The attributes are documented on the derive's
+//! re-export, `envschema::Settings`. Depend on envschema, not on this crate: the code the derive generates refers to
+//! `::envschema`.
+#![deny(missing_docs)]
 
 use proc_macro::TokenStream;
 use proc_macro2::{Span, TokenStream as TokenStream2};
@@ -9,6 +11,8 @@ use syn::{
     Attribute, Data, DeriveInput, Error, Expr, Fields, GenericArgument, Ident, Lit, LitStr, PathArguments, Token, Type,
 };
 
+/// `#[derive(Settings)]`: implements `envschema::Settings` and a `Debug` that masks secrets. See `envschema::Settings`
+/// for the attributes.
 #[proc_macro_derive(Settings, attributes(env, settings))]
 pub fn derive_settings(input: TokenStream) -> TokenStream {
     let input = syn::parse_macro_input!(input as DeriveInput);
