@@ -410,7 +410,7 @@ jobs:
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 5
     env:
-      SERVER_DIGEST: ${{ needs.images.outputs.server }}
+      APP_DIGEST: ${{ needs.images.outputs.app }}
       RENDERER_DIGEST: ${{ needs.images.outputs.renderer }}
       KUSTOMIZATION: infra/k3s/resources/visualci/kustomization.yaml
     steps:
@@ -444,7 +444,7 @@ jobs:
             echo "::notice::Not deployed: production runs $deployed, which this commit doesn't come after"; exit 0
           fi
           for _ in 1 2 3 4 5; do
-            python3 scripts/ci/set_digests.py "$KUSTOMIZATION" "$GITHUB_SHA" "$SERVER_DIGEST" "$RENDERER_DIGEST"
+            python3 scripts/ci/set_digests.py "$KUSTOMIZATION" "$GITHUB_SHA" "$APP_DIGEST" "$RENDERER_DIGEST"
             git -C infra commit -qam "visualci: deploy ${GITHUB_SHA::12}" -m "$(git log -1 --format=%s "$GITHUB_SHA" | cut -c1-120)"
             if git -C infra push -q origin HEAD:main; then exit 0; fi
             git -C infra fetch -q origin main && git -C infra reset -q --hard origin/main
