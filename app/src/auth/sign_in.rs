@@ -270,6 +270,26 @@ impl DevLogin {
     pub fn allowed(&self) -> bool {
         self.enabled && !laravel::config().app.env.is_production()
     }
+
+    /// Whether to register `POST /auth/dev-login` at all: only outside production, with the flag on. In production
+    /// the route doesn't exist.
+    #[must_use]
+    pub fn routable(config: &laravel::config::Config) -> bool {
+        config.section::<Self>().enabled && !config.app.env.is_production()
+    }
+
+    /// Production refuses to boot with `DEV_LOGIN` on: it would let anyone sign in as anyone.
+    ///
+    /// # Errors
+    /// That.
+    pub fn check(&self, production: bool) -> laravel::Result<()> {
+        if production && self.enabled {
+            return Err(laravel::Error::msg(
+                "DEV_LOGIN is on in production: it lets anyone sign in as anyone. Remove it from the environment.",
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[laravel::input]
@@ -279,8 +299,9 @@ pub struct DevLoginInput {
     email: String,
 }
 
-/// `POST /auth/dev-login` (development and tests only): signs in as the user with this email, made if there's none
-/// (verified, and asked how they heard about VisualCI like any new account). A 404 unless [`DevLogin::allowed`].
+/// `POST /auth/dev-login` (development and tests only, registered only when [`DevLogin::routable`]): signs in as the
+/// user with this email, made if there's none (verified, and asked how they heard about VisualCI like any new
+/// account). It checks [`DevLogin::allowed`] again itself.
 pub async fn dev_login(
     dev: laravel::config::Section<DevLogin>,
     auth: Auth<User>,

@@ -48,6 +48,7 @@ pub fn configure() -> ApplicationBuilder {
             http::hosts::check(config.section::<http::hosts::HostUrls>(), config.app.env.is_production())?;
             billing::check(config.section::<billing::Stripe>(), config.app.env.is_production())?;
             http::security::check(config, config.app.env.is_production())?;
+            config.section::<auth::sign_in::DevLogin>().check(config.app.env.is_production())?;
             Ok(())
         })
         .with_middleware(|middleware, _| {
@@ -67,7 +68,13 @@ pub fn configure() -> ApplicationBuilder {
             // Outermost, so every response gets the security headers, the host check's 404s included
             middleware.prepend(http::security::security_headers);
         })
-        .with_routing(|routing, _| {
+        .with_routing(|routing, config| {
+            // The development sign-in exists only outside production, with DEV_LOGIN on
+            if auth::sign_in::DevLogin::routable(config) {
+                routing.web(|route| {
+                    route.post("/auth/dev-login", auth::sign_in::dev_login);
+                });
+            }
             routing
                 .web(auth::routes)
                 .api(http::api::routes)
