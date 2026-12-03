@@ -511,6 +511,42 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
     .await;
     assert!(err, "not stuck yet");
 
+    // A credit override: raised until a date, audited with the old and new allowance, then ended.
+    let (err, _) = call(
+        &app,
+        TEST,
+        &token,
+        "set_credit_override",
+        json!({ "org": "acme", "credits": 3_000_000, "reason": "the open source sponsorship" }),
+    )
+    .await;
+    assert!(err, "credits without until");
+    let (err, raised) = call(
+        &app,
+        TEST,
+        &token,
+        "set_credit_override",
+        json!({ "org": "acme", "credits": 3_000_000, "until": "2099-06-01", "label": "Open source sponsorship",
+            "reason": "the open source sponsorship" }),
+    )
+    .await;
+    assert!(!err && raised["allowance"] == 3_000_000, "{raised}");
+    let audited: Option<i64> = db::query!(
+        "SELECT new_allowance FROM credit_override_audit WHERE organization_id = {acme_id} ORDER BY id DESC LIMIT 1"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(audited, Some(3_000_000));
+    let (err, cleared) = call(
+        &app,
+        TEST,
+        &token,
+        "set_credit_override",
+        json!({ "org": "acme", "clear": true, "reason": "the sponsorship ended" }),
+    )
+    .await;
+    assert!(!err, "{cleared}");
+
     // Every call is audited with the user, agent, arguments and reason.
     let rows =
         db::query!("SELECT tool, reason, ok, agent, user_id, client FROM admin_audit ORDER BY id").select().await?;
@@ -552,6 +588,9 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
             "find_user",
             "set_plan",
             "rerun_build",
+            "set_credit_override",
+            "set_credit_override",
+            "set_credit_override",
         ],
         "{audit:?}"
     );

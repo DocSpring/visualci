@@ -13,6 +13,7 @@
   "recent_failures",
   "rerun_build",
   "resolve_email",
+  "set_credit_override",
   "set_open_source_withdrawn",
   "set_plan",
   "snapshot_history"
