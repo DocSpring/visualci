@@ -21,7 +21,7 @@ The CLI doesn't read TeamCity's parameters by itself: pass them as environment v
 Then a command-line step:
 
 ```sh
-curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.18 VISUALCI_INSTALL_DIR="$PWD/bin" sh
+curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.19 VISUALCI_INSTALL_DIR="$PWD/bin" sh
 export PATH="$PWD/bin:$PATH"
 export VISUALCI_BUILD_ID=$(visualci build create)
 npm test -- -u   # write snapshots instead of failing; see the snapshot guides

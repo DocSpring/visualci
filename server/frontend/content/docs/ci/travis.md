@@ -14,7 +14,7 @@ git:
   depth: false
 install:
   - npm ci
-  - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.18 VISUALCI_INSTALL_DIR="$HOME/bin" sh
+  - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.19 VISUALCI_INSTALL_DIR="$HOME/bin" sh
 script:
   - export PATH="$HOME/bin:$PATH"
   - export VISUALCI_BUILD_ID=$(visualci build create)
