@@ -95,11 +95,11 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
       )}
       {elsewhere.map((o) => (
         <p key={o.installation_id} className="muted">
-          <strong>{o.account_login}</strong> is set up in{' '}
+          The GitHub App on <strong>{o.account_login}</strong> is set up in the{' '}
           <Link to="/$org" params={{ org: o.organization! }}>
             {o.organization}
-          </Link>
-          .
+          </Link>{' '}
+          organization.
         </p>
       ))}
       <div className="setup-row">
