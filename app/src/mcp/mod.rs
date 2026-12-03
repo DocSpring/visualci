@@ -1908,7 +1908,7 @@ impl VisualCi {
                 name: f.name.clone(),
                 platform: f.platform.clone(),
                 kind: (*kind).to_string(),
-                fingerprint: fingerprint.clone(),
+                fingerprint: Some(fingerprint.clone()),
                 sha256: visualci_core::sha256_hex(bytes),
                 size: i64::try_from(bytes.len()).unwrap_or(i64::MAX),
                 content_type: (*content_type).to_string(),
@@ -1933,12 +1933,12 @@ impl VisualCi {
         let version = renderer_version();
         let store = BlobStore::current().await.map_err(internal)?;
         let mut out = Vec::new();
-        for (p, (bytes, _, _, content_type)) in params.iter().zip(decoded) {
-            let r = refuse!(snaps::register(&build, &settings, &version, p));
+        let registered = refuse!(snaps::register_all(&build, &settings, &version, &params));
+        for (r, (bytes, _, _, content_type)) in registered.into_iter().zip(decoded) {
             if r.needs_upload {
                 domain::blobs::put(&store, bytes, content_type).await.map_err(internal)?;
             }
-            out.push(json!({ "name": r.snapshot.name, "platform": r.snapshot.platform, "stored": r.needs_upload }));
+            out.push(json!({ "name": r.name, "platform": r.platform, "stored": r.needs_upload }));
         }
         Ok(structured(json!({ "build": build.number, "snapshots": out })))
     }

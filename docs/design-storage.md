@@ -282,6 +282,13 @@ retention.
 
 ### Caches keyed by content
 
+- **Blobs** carry what the server learned from their bytes (sc-8999): an image's size and pixel fingerprint
+  (`blobs::image_info`), and a PDF's fingerprint as its renderer reported it (`pdf_fingerprint`, set once). Only
+  server-computed values go there, never a client's claim, since blobs are shared by every project. A snapshot sent by
+  its file's hash alone takes its fingerprint from them. Registering a request's snapshots reads all their blobs in
+  one query and writes the snapshots in one statement, and confirming a build's uploads reads its blob rows in one
+  query, asking the store only about files not yet confirmed.
+
 - **Renders:** `(project_id, source_fingerprint, renderer)`, where the renderer key holds the engine, DPI and version.
   Deliberately per project: the fingerprint is the client's word, and another account's render under it must never be
   compared. Page text moves to `texts`.

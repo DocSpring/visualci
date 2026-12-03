@@ -185,7 +185,9 @@ struct SnapshotsResponse {
     snapshots: Vec<SnapshotUpload>,
 }
 
-/// `POST /api/v1/builds/{pid}/snapshots`: register up to 1000 snapshots, with an upload URL for each new file.
+/// `POST /api/v1/builds/{pid}/snapshots`: register up to 1000 snapshots, with an upload URL for each new file. Each
+/// names its file's SHA-256, with its fingerprint or without it (sc-8999): published CLIs send it, and newer ones send
+/// only the hash for images, which the server fingerprints itself.
 pub async fn add_snapshots(
     auth: Result<ApiProject, ApiError>,
     Params(pid): Params<Uuid>,
@@ -207,19 +209,20 @@ pub async fn add_snapshots(
             }
             let settings = BuildSettings::new(&project, &build);
             let version = renderer_version();
-            let mut snapshots = Vec::with_capacity(params.snapshots.len());
             // Every snapshot is checked before any is written.
             for p in &params.snapshots {
                 p.validate().map_err(ApiError::bad_request)?;
             }
-            for p in &params.snapshots {
-                let registration = crate::domain::snapshots::register(&build, &settings, &version, p)
-                    .await?
-                    .map_err(ApiError::conflict)?;
+            // All of them at once: the same few statements for 1 snapshot or 1000 (sc-8999).
+            let registered = crate::domain::snapshots::register_all(&build, &settings, &version, &params.snapshots)
+                .await?
+                .map_err(ApiError::conflict)?;
+            let mut snapshots = Vec::with_capacity(registered.len());
+            for (r, p) in registered.into_iter().zip(&params.snapshots) {
                 snapshots.push(SnapshotUpload {
-                    name: registration.snapshot.name.clone(),
-                    platform: registration.snapshot.platform.clone(),
-                    upload_url: if registration.needs_upload { Some(store.upload_url(&p.sha256)?) } else { None },
+                    upload_url: if r.needs_upload { Some(store.upload_url(&p.sha256)?) } else { None },
+                    name: r.name,
+                    platform: r.platform,
                     content_type: p.content_type.clone(),
                 });
             }

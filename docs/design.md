@@ -65,7 +65,7 @@ self-hostable version.
 ```
 client (CLI / Ruby gem / JS SDK)
   1. POST /builds  {project, commit, branch, pr, parents, mode}
-  2. POST /builds/:id/snapshots  [{name, source: {kind, fingerprint, size}, threshold?, meta}]   (batched)
+  2. POST /builds/:id/snapshots  [{name, kind, sha256, fingerprint?, size, threshold?, meta}]   (batched)
        ← per snapshot: "known" | "upload": presigned R2 URL
   3. PUT only the sources the server lacks (PDF bytes, DOM snapshot bundle, PNG)
   4. POST /builds/:id/finalize  (or once per shard; the build closes when all shards finish)
@@ -78,15 +78,30 @@ client
   9. --wait: poll or stream until done; exit code by mode (see CI behaviour)
 ```
 
-Fingerprints for step 2 are computed on the client with the same open-source library the server uses (Rust,
-compiled into the CLI and the Ruby gem's native extension or WASM), so a hash hit never uploads a byte.
+Step 2 names each file by its SHA-256, and the fingerprint is optional (sc-8999). Unchanged screenshots are
+byte-identical from run to run, so the file's hash finds them: the client needn't decode every image to fingerprint
+it. The server answers per file whether it has it, and for a file it has, the snapshot takes the fingerprint stored
+on its blob. For a new file, the server computes the fingerprint once the bytes arrive and keeps it on the blob: an
+image's pixel fingerprint when processing starts (`processing::fill_image_fingerprints`, outside any transaction, one
+statement for the snapshots), and a PDF's fingerprint from the renderer, which computes it from the file in its
+sandbox and reports it with the pages (a PDF it has no fingerprint for yet is drawn under its file's hash, and the
+render moves to the fingerprint when the project has none under it). A re-encoded file (the same pixels in new bytes,
+after a browser upgrade) is uploaded once and kept as its own blob under its own hash, with the same fingerprint, so it
+compares unchanged and later runs match it by hash with no upload or decode. Blobs are never merged by fingerprint.
+
+The CLI still fingerprints PDFs (with the same open-source library the server and renderer use): a PDF's bytes change
+on every run (creation dates, IDs) while what it draws doesn't, so the fingerprint saves an upload and a render. Older
+CLIs send every fingerprint, and the server takes them as they are. Registration costs the same few statements for 1
+snapshot or 1,000 (the blobs' upsert and read, one renders query, the snapshots' upsert).
 
 ### Large suites: manifest and group hashes (sc-8868)
 
 A run of 500 or more snapshots (the CLI decides; `VISUALCI_GROUPS` overrides) first sends `POST /builds/:id/groups`:
 a hash of the whole run and one hash per group of names (a name's group is its path without the last two segments,
 or its first `group_depth` segments). Hashes come from `visualci_core::manifest`, over each snapshot's name,
-platform, kind, fingerprint and comparison settings, so the CLI and the server compute them the same way. The
+platform, kind, fingerprint and comparison settings, so the CLI and the server compute them the same way. A client
+that doesn't decode images sends `image_hash: sha256`, and an image's entry then holds its file's SHA-256 on both
+sides. The
 server computes the baseline's side from its own rows (`baselines::resolve`), never from a client's claim, records
 each group in `build_groups` and answers which groups differ. The client sends only those groups' files.
 
@@ -120,7 +135,8 @@ run 1 in all; changed groups' snapshots are charged as usual. A group can be sen
   hash(normalized HTML, sorted manifest, viewport, device scale factor, color scheme, user agent class). Resources
   are uploaded content-addressed, so only the new ones go up.
 - **Image** (client-rendered): `sha256` of the decoded RGBA pixels plus dimensions, not the file bytes, so PNG
-  encoder differences don't matter. Tagged with `platform` (`ios-26.1/iphone-16`), which is part of the snapshot's
+  encoder differences don't matter. The server computes it from the uploaded file (`vci-img-1`); clients send the
+  file's hash. Tagged with `platform` (`ios-26.1/iphone-16`), which is part of the snapshot's
   baseline key.
 
 ### Renderers
@@ -308,7 +324,7 @@ and JSON diffs, contact sheets), and the build's summary line is computed from t
 
 ```
 POST   /v1/builds                         → {build_id, upload_mode}
-POST   /v1/builds/:id/snapshots           [{name, kind, source:{type, fingerprint, bytes}, pages?, platform?, threshold?, meta}]
+POST   /v1/builds/:id/snapshots           [{name, kind, sha256, fingerprint?, size, platform?, threshold?, meta}]
                                           → [{name, status: known|upload, upload:{url, fields}}]
 POST   /v1/builds/:id/shards/:n/finalize
 POST   /v1/builds/:id/finalize
@@ -447,8 +463,8 @@ review is the publish step. Only images from the `ci` environment are published.
 
 - Blobs, renders and diffs are deduplicated globally by SHA256, as Argos does.
 - Customer documents are untrusted input: they're parsed and rendered only on the render node, under gVisor, with
-  no network. The fingerprint parser runs in the same sandbox on the server (client-side hashing is for the client's
-  own files). Each claimed render gets its own token (its uploads and completion need it), the engines run with a
+  no network. The renderer computes a PDF's fingerprint in the same sandbox and reports it with the pages
+  (client-side hashing is for the client's own files). Each claimed render gets its own token (its uploads and completion need it), the engines run with a
   cleared environment, the download is capped as it streams, and a pixel budget is checked before drawing: at most
   110 megapixels a page, 2,500 a document and 2,000 pages at the job's DPI (`visualci-renderer`'s `budget`, sc-8726).
 - Its own namespace, default-deny NetworkPolicies, its own CNPG cluster and R2 bucket (the cluster's per-product rules).

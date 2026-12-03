@@ -10,6 +10,8 @@ pub struct Blob {
     pub content_type: String,
     pub uploaded_at: Option<Timestamp>,
     pub pixel_fingerprint: Option<String>,
+    /// A PDF's fingerprint, reported by the renderer that drew it (`visualci_core::pdf`).
+    pub pdf_fingerprint: Option<String>,
     pub width: Option<i32>,
     pub height: Option<i32>,
     pub created_at: Timestamp,

@@ -465,6 +465,7 @@ pub async fn approved_elsewhere(build_id: i64) -> laravel::Result<HashMap<i64, A
            AND bl.platform = s.platform \
            AND bl.approval = 'review' AND bl.branch <> b.branch AND bl.snapshot_id IS NOT NULL \
          JOIN snapshots s2 ON s2.id = bl.snapshot_id AND s2.source_fingerprint = s.source_fingerprint \
+           AND s.source_fingerprint <> '' \
          JOIN builds b2 ON b2.id = bl.build_id \
          LEFT JOIN users u ON u.id = bl.approved_by \
          LEFT JOIN reviews r ON r.id = bl.review_id \

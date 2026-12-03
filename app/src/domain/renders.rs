@@ -102,11 +102,70 @@ pub async fn mark_used(render_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Record a render's pages: their texts go to `texts`, and the pages keep the hashes.
+/// [`mark_used`] for many renders, in one statement.
 ///
 /// # Errors
 /// On a database error.
-pub async fn complete(mut render: Render, pages: &[RenderPage]) -> laravel::Result<Render> {
+pub async fn mark_all_used(ids: &[i64]) -> laravel::Result<()> {
+    for chunk in ids.chunks(10_000) {
+        db::query!(
+            "UPDATE renders SET used_at = now() \
+             WHERE id IN ({...chunk}) AND (used_at IS NULL OR used_at < now() - interval '1 hour')"
+        )
+        .update()
+        .await?;
+    }
+    Ok(())
+}
+
+/// The PDF's fingerprint, as the renderer computed it from the file it drew (sc-8999): kept on the source blob, where
+/// it has none yet, so a later run naming the file only by its hash is matched with no upload. A render queued under
+/// the file's hash (a snapshot sent without a fingerprint, [`super::processing`]) moves to its fingerprint, unless the
+/// project already has a render under it, so later runs that send the fingerprint find it.
+///
+/// # Errors
+/// On a database error.
+async fn record_document_fingerprint(render: &mut Render, fingerprint: &str) -> laravel::Result<()> {
+    if !is_hex_sha256(fingerprint) {
+        return Ok(());
+    }
+    let (id, blob) = (render.id, render.source_blob.as_str());
+    db::query!("UPDATE blobs SET pdf_fingerprint = {fingerprint} WHERE sha256 = {blob} AND pdf_fingerprint IS NULL")
+        .update()
+        .await?;
+    if render.source_fingerprint != render.source_blob || render.source_fingerprint == fingerprint {
+        return Ok(());
+    }
+    let moved = db::query!(
+        "UPDATE renders SET source_fingerprint = {fingerprint}, updated_at = now() WHERE id = {id} \
+           AND NOT EXISTS (SELECT 1 FROM renders o WHERE o.project_id IS NOT DISTINCT FROM renders.project_id \
+             AND o.source_fingerprint = {fingerprint} AND o.renderer = renders.renderer)"
+    )
+    .update()
+    .await;
+    match moved {
+        Ok(n) if n > 0 => render.source_fingerprint = fingerprint.to_string(),
+        Ok(_) => {}
+        // Another render took the fingerprint meanwhile: this one stays under the file's hash.
+        Err(e) if db::is_unique_violation(&e) => {}
+        Err(e) => return Err(e),
+    }
+    Ok(())
+}
+
+/// Record a render's pages: their texts go to `texts`, and the pages keep the hashes. With the PDF's fingerprint, when
+/// the renderer reports it ([`record_document_fingerprint`]).
+///
+/// # Errors
+/// On a database error.
+pub async fn complete(
+    mut render: Render,
+    pages: &[RenderPage],
+    document_fingerprint: Option<&str>,
+) -> laravel::Result<Render> {
+    if let Some(fingerprint) = document_fingerprint {
+        record_document_fingerprint(&mut render, fingerprint).await?;
+    }
     let bodies: Vec<&str> = pages.iter().map(|p| p.text.as_str()).collect();
     let shas = crate::storage::texts::store(&bodies).await?;
     // Each page image's size, as the renderer measured it, where its blob doesn't have one yet: get_snapshot and the

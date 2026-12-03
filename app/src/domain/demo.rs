@@ -426,7 +426,7 @@ impl Seeder<'_> {
                 name: name.to_string(),
                 platform: if kind == "image" { "chrome-linux".to_string() } else { String::new() },
                 kind: kind.to_string(),
-                fingerprint,
+                fingerprint: Some(fingerprint),
                 sha256,
                 size,
                 content_type: content_type.to_string(),
@@ -481,7 +481,7 @@ impl Seeder<'_> {
                 let render =
                     super::renders::find_or_queue(project.id, &fingerprint, &renderer_key, &blob.sha256).await?;
                 if render.state != "done" {
-                    super::renders::complete(render, &rendered).await?;
+                    super::renders::complete(render, &rendered, None).await?;
                 }
                 params(name, "document", fingerprint, blob.sha256, blob.size, "application/pdf")
             }
