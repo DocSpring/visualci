@@ -5238,7 +5238,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "visualci-cli"
-version = "0.2.18"
+version = "0.2.19"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5255,7 +5255,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-core"
-version = "0.2.18"
+version = "0.2.19"
 dependencies = [
  "globset",
  "hex",
@@ -5275,7 +5275,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-renderer"
-version = "0.2.18"
+version = "0.2.19"
 dependencies = [
  "anyhow",
  "image",
@@ -5290,7 +5290,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-wasm"
-version = "0.2.18"
+version = "0.2.19"
 dependencies = [
  "image",
  "serde",
@@ -5300,7 +5300,7 @@ dependencies = [
 
 [[package]]
 name = "visualci_server"
-version = "0.2.18"
+version = "0.2.19"
 dependencies = [
  "aes-gcm",
  "async-trait",
