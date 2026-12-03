@@ -148,6 +148,7 @@ pub async fn compare(
     );
 
     let options = settings.diff_options(snapshot);
+    let mask = settings.image_mask(snapshot);
     let (mut changed, mut ignored) = (false, false);
     let mut matched_environment: Option<String> = None;
     for (position, op) in ops.iter().enumerate() {
@@ -165,7 +166,7 @@ pub async fn compare(
             }
             PageOp::Changed { base: b, head: h } => {
                 let (bp, hp) = (&base_pages[b], &head_pages[h]);
-                let (state, diff_id, matched) = page_state(snapshot, store, project, h, bp, hp, options).await?;
+                let (state, diff_id, matched) = page_state(snapshot, store, project, h, bp, hp, options, &mask).await?;
                 if matched.is_some() {
                     matched_environment = matched;
                 }
@@ -200,7 +201,9 @@ pub async fn compare(
 }
 
 /// The state of a page whose fingerprint changed: identical pixels, an accepted variant, an image approved before,
-/// within the threshold, an ignored change, or a change. With the diff, and the other environment it matched.
+/// within the threshold, different only inside the masked areas, an ignored change, or a change. With the diff, and the
+/// other environment it matched.
+#[allow(clippy::too_many_arguments)]
 async fn page_state(
     snapshot: &Snapshot,
     store: &BlobStore,
@@ -209,6 +212,7 @@ async fn page_state(
     base: &RenderPage,
     head: &RenderPage,
     options: visualci_core::diff::DiffOptions,
+    mask: &visualci_core::config::ImageMask,
 ) -> laravel::Result<(&'static str, Option<i64>, Option<String>)> {
     let (project_id, build_id) = (project.id, snapshot.build_id);
     let (name, platform) = (snapshot.name.as_str(), snapshot.platform.as_str());
@@ -276,9 +280,9 @@ async fn page_state(
         let other = (env != snapshot.environment).then_some(env);
         return Ok(("variant", None, other));
     }
-    let diff = super::diffs::find_or_compute(store, &base.image, &head.image, options).await?;
+    let diff = super::diffs::find_or_compute(store, &base.image, &head.image, options, mask).await?;
     if !super::diffs::is_change(&diff) {
-        return Ok(("within_threshold", Some(diff.id), None));
+        return Ok((super::diffs::unchanged_state(&diff), Some(diff.id), None));
     }
     if let Some(fingerprint) = &diff.fingerprint {
         let is_ignored = IgnoredChange::query()

@@ -1,17 +1,28 @@
-//! Image diffs, cached by (base image, head image, options): the same pair is never diffed twice.
+//! Image diffs, cached by (base image, head image, options and mask): the same pair is never diffed twice.
 
 use std::io::Cursor;
 
 use laravel::db;
 use laravel::model::update;
+use visualci_core::config::ImageMask;
 use visualci_core::diff::{DiffOptions, DiffResult};
 
 use crate::models::Diff;
 use crate::storage::BlobStore;
 
+/// The cache key: the algorithm, the options, and a hash of the mask when there is one.
 #[must_use]
-pub fn options_key(options: &DiffOptions) -> String {
-    format!("{}/t{}/aa{}", visualci_core::diff::ALGORITHM, options.threshold, u8::from(options.ignore_anti_aliasing))
+pub fn options_key(options: &DiffOptions, mask: &ImageMask) -> String {
+    let key = format!(
+        "{}/t{}/aa{}",
+        visualci_core::diff::ALGORITHM,
+        options.threshold,
+        u8::from(options.ignore_anti_aliasing)
+    );
+    match mask.key() {
+        Some(m) => format!("{key}/m{m}"),
+        None => key,
+    }
 }
 
 #[must_use]
@@ -22,6 +33,13 @@ pub fn result(diff: &Diff) -> Option<DiffResult> {
 #[must_use]
 pub fn is_change(diff: &Diff) -> bool {
     diff.size_changed || diff.changed_pixels > 0
+}
+
+/// A page's state when its diff isn't a change: `masked` when it differs only inside the masked areas, else
+/// `within_threshold`.
+#[must_use]
+pub fn unchanged_state(diff: &Diff) -> &'static str {
+    if result(diff).is_some_and(|r| r.masked_pixels > 0) { "masked" } else { "within_threshold" }
 }
 
 async fn find(base_image: &str, head_image: &str, key: &str) -> laravel::Result<Option<Diff>> {
@@ -53,8 +71,9 @@ pub async fn find_or_compute(
     base_image: &str,
     head_image: &str,
     options: DiffOptions,
+    mask: &ImageMask,
 ) -> laravel::Result<Diff> {
-    let key = options_key(&options);
+    let key = options_key(&options, mask);
     let stale = match find(base_image, head_image, &key).await? {
         Some(diff) if diff.overlay_blob.is_some() || result(&diff).is_none_or(|r| r.is_identical()) => {
             mark_used(diff.id).await?;
@@ -63,10 +82,12 @@ pub async fn find_or_compute(
         other => other,
     };
     let (base_bytes, head_bytes) = (store.get(base_image).await?, store.get(head_image).await?);
+    let mask = mask.clone();
     let (outcome, overlay_png) = laravel::task::spawn_blocking(move || -> Result<_, String> {
         let base = visualci_core::image_hash::decode(&base_bytes).map_err(|e| e.to_string())?.to_rgba8();
         let head = visualci_core::image_hash::decode(&head_bytes).map_err(|e| e.to_string())?.to_rgba8();
-        let (outcome, overlay) = visualci_core::diff::diff(&base, &head, options);
+        let masked = mask.resolve(base.width().max(head.width()), base.height().max(head.height()));
+        let (outcome, overlay) = visualci_core::diff::diff_masked(&base, &head, options, &masked);
         let overlay_png = if outcome.is_identical() {
             None
         } else {

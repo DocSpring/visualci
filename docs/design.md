@@ -56,7 +56,7 @@ self-hostable version.
 | Baseline | The approved snapshot for a name on a lineage (see Baselines) |
 | Variant | An extra accepted image for a name (a flaky render). Matching any variant counts as a match |
 | Diff | `(base image key, head image key, diff settings) → score, changed-pixel count, mask, bounding boxes, fingerprint`. Cached, so the same pair is never diffed twice |
-| Ignore rule | A diff fingerprint accepted as noise for one snapshot name (Argos's model), with an optional "after N occurrences". For text snapshots, a project's JSON paths and regular expressions whose matches are ignored |
+| Ignore rule | A diff fingerprint accepted as noise for one snapshot name (Argos's model), with an optional "after N occurrences". For text snapshots, a project's JSON paths and regular expressions whose matches are ignored; for images, masked areas (`region`, `rects`) left out of the diff |
 | Config | `visualci.yml` in the repository, validated by the CLI and the server and stored on the build (`builds.config`). Each build uses its own commit's file; fields it sets (ignore rules, thresholds by glob, PDF engine and DPI, CI mode) override the project's settings for that build (`domain::build_settings`) |
 | Review | Approve or reject a build, or individual snapshots. Approval moves the baseline |
 
@@ -191,6 +191,16 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   `visualci.yml` when it has `ignore`, else the project's (`projects.ignore_rules`), plus rules set in the test for
   one snapshot (`snapshots.ignore_rules`). The head's rules apply to both sides, so a new rule hides a value without
   re-approving the baseline. Matches become `[ignored]` before comparing. They're checked when saved.
+- Image masks (sc-9018): the same scoped rules can carry `region` (edge bands: `top`, `bottom`, `left`, `right`, in
+  pixels) and `rects` (`x`, `y`, `width`, `height`). For images and rendered pages, `BuildSettings::image_mask`
+  collects the areas of every rule in force that matches the snapshot (the build's file, else the project's: the same
+  model as text rules, read from `builds.config` when the build is compared or viewed, never from a later file).
+  `diffs::find_or_compute` resolves them against the diff's canvas (`ImageMask::resolve`) and diffs with
+  `visualci_core::diff::diff_masked`: masked pixels are never changed, so they stay out of the counts, the regions
+  and the fingerprint, and the overlay hatches them. The mask's hash is part of the diff cache key. The result keeps
+  `masked` (the areas) and `masked_pixels` (the differing pixels they hid); a page that differs only there is
+  `masked`, and counts as unchanged. A new mask is a "hides more" change, so it brings the `visualci.yml` item. Not
+  done: a ±1 px shift tolerance.
 - The page row keeps the normalized texts, so the review shows what was compared: a unified diff with line numbers
   (3 lines of context, folded in the web app, `?context=all` for every line) and, for JSON, the changes by path
   (`items[3].price: 10 → 12`), arrays aligned by element so an insertion is one change.

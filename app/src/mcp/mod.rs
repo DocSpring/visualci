@@ -925,7 +925,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Change a project's settings. Fields left out stay as they are. These are defaults: a build's visualci.yml overrides them field by field. `ignore_rules` replaces the project's rules for values in text snapshots that change on every run, as a list of `{snapshots, json_paths, text_patterns}`: `snapshots` is a required glob over snapshot names (`api/invoices/**`, `**` for all), `json_paths` like `$.generated_at`, `$.items[*].id`, `$..request_id`, and `text_patterns` regular expressions.",
+        description = "Change a project's settings. Fields left out stay as they are. These are defaults: a build's visualci.yml overrides them field by field. `ignore_rules` replaces the project's rules for what changes on every run, as a list of `{snapshots, json_paths, text_patterns}`: `snapshots` is a required glob over snapshot names (`api/invoices/**`, `**` for all), `json_paths` like `$.generated_at`, `$.items[*].id`, `$..request_id`, and `text_patterns` regular expressions. For screenshots and pages, `region` (`{\"bottom\": 150}`: bands along the image's edges, in pixels) and `rects` (`[{\"x\": 0, \"y\": 0, \"width\": 300, \"height\": 40}]`) are left out of the image diff.",
         annotations(
             title = "Update project",
             read_only_hint = false,
@@ -1304,7 +1304,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed), the diff's changed pixels and regions, and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied); `images: head`, `base` or `all` adds that whole version. An unchanged snapshot's images come too (its first pages), so any build's version can be looked at. Also the snapshot's open comment threads, each with the build it was drawn on. `against: \"previous\"` compares with the branch's previous build instead of the baseline, to check a fix against a comment left there.",
+        description = "Look at one snapshot's comparison. Documents and images: for every page its operation (unchanged, changed, inserted, removed) and state, the diff's changed pixels and regions, the areas ignore rules masked (`masked`, left out of the diff; a page that differs only there is `masked`), and the text diff; lines that moved to another page; and the base, head and diff images of changed pages (the first three, or the pages you name). Each page's `embed_url` has week-long links to its images, for a pull request comment or a report. Text, JSON and HTML snapshots: the format, the changes by JSON path (`items[3].price: 10 → 12`) and a unified diff of the normalized text (sorted JSON keys, one HTML node per line, ignore rules applied); `images: head`, `base` or `all` adds that whole version. An unchanged snapshot's images come too (its first pages), so any build's version can be looked at. Also the snapshot's open comment threads, each with the build it was drawn on. `against: \"previous\"` compares with the branch's previous build instead of the baseline, to check a fix against a comment left there.",
         annotations(title = "Get snapshot", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_snapshot(
@@ -1349,7 +1349,8 @@ impl VisualCi {
         let review_detail = match &earlier {
             Some((_, e)) => {
                 let options = settings.diff_options(&snapshot);
-                detail::review_detail_against(&snapshot, &store, e, options, detail::DEFAULT_CONTEXT).await
+                let mask = settings.image_mask(&snapshot);
+                detail::review_detail_against(&snapshot, &store, e, options, &mask, detail::DEFAULT_CONTEXT).await
             }
             None => detail::review_detail(&snapshot, &store, detail::DEFAULT_CONTEXT).await,
         }
@@ -1443,6 +1444,9 @@ impl VisualCi {
                     "base_size": p.base_size,
                     "head_size": p.head_size,
                     "regions": p.diff.as_ref().map(|d| &d.regions),
+                    // Areas an ignore rule's `region` or `rects` left out of the diff, and the differing pixels in them.
+                    "masked": p.diff.as_ref().map(|d| &d.masked),
+                    "masked_pixels": p.diff.as_ref().map(|d| d.masked_pixels),
                     "text_diff": p.text_diff.iter().map(|l| format!("{}{}", l.tag, l.text)).collect::<Vec<_>>(),
                     "images_included": wanted.contains(&p.position) && which != "none" && !p.expired,
                     "expired": p.expired,

@@ -168,6 +168,18 @@ visualci upload --platform flutter-linux test/goldens
 Golden images depend on the fonts and the operating system that render them, so run them on the same CI image every
 time and tag them with it. Stop committing the golden files once VisualCI holds the baselines.
 
+## Parts that differ on every run
+
+Some system chrome isn't stable between simulator or emulator runs: iOS 26's Liquid Glass tab bar refracts what's
+behind it a pixel or so differently on each run. When the app can't hide it, mask that band in
+[`visualci.yml`](/docs/reference/config/#masking-part-of-an-image) so the rest of the screen is still compared:
+
+```yaml
+ignore:
+  - snapshots: "ios/**"
+    region: { bottom: 150 }   # pixels of the screenshot: about 50 pt on a 3x device
+```
+
 ## Then
 
 Send the build from your CI provider's guide ([GitHub Actions](/docs/ci/github-actions/),

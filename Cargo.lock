@@ -5005,7 +5005,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-cli"
-version = "0.2.21"
+version = "0.2.22"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5022,7 +5022,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-core"
-version = "0.2.21"
+version = "0.2.22"
 dependencies = [
  "globset",
  "hex",
@@ -5042,7 +5042,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-renderer"
-version = "0.2.21"
+version = "0.2.22"
 dependencies = [
  "anyhow",
  "image",
@@ -5057,7 +5057,7 @@ dependencies = [
 
 [[package]]
 name = "visualci-wasm"
-version = "0.2.21"
+version = "0.2.22"
 dependencies = [
  "image",
  "serde",

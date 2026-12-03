@@ -414,10 +414,15 @@ export type DiffResult = {
   anti_aliased_pixels: number
   regions: Region[]
   fingerprint: string
+  /** Areas an ignore rule's `region` or `rects` left out of the diff, in canvas pixels. */
+  masked: Region[]
+  /** Pixels inside the masked areas that differ: changes the mask hid. */
+  masked_pixels: number
 }
 
 export type PageOp = 'unchanged' | 'changed' | 'inserted' | 'removed'
-export type PageState = 'unchanged' | 'changed' | 'ignored' | 'variant' | 'within_threshold'
+/** `masked`: the images differ only inside masked areas, so the page counts as unchanged. */
+export type PageState = 'unchanged' | 'changed' | 'ignored' | 'variant' | 'within_threshold' | 'masked'
 
 /** A line of a text diff, with its 1-based line numbers in the base and head (an added line has no base line). */
 export type TextLine = { tag: '+' | '-' | ' '; text: string; base_line?: number; head_line?: number }

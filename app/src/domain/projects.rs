@@ -298,6 +298,8 @@ pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Re
                     snapshots: r.snapshots.trim().to_string(),
                     json_paths: clean(r.json_paths),
                     text_patterns: clean(r.text_patterns),
+                    region: r.region,
+                    rects: r.rects,
                 })
                 .collect();
             if let Err(e) = visualci_core::config::validate_ignore_rules(&rules) {

@@ -5,8 +5,8 @@
 //!
 //! The archive holds `<name>[@<platform>][/page-<n>]/{base,head,diff,regions}.<ext>` (`regions` is the head cropped to
 //! the changed regions) and `manifest.json`, which lists every snapshot with its state, pages, changed fraction,
-//! regions, files and URL. Snapshots are read through `effective_snapshots`, so a build that reads a group from an
-//! earlier build downloads that group's images too.
+//! regions, masked areas, files and URL. Snapshots are read through `effective_snapshots`, so a build that reads a
+//! group from an earlier build downloads that group's images too.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -437,6 +437,7 @@ async fn write_archive(
                     "state": p.state,
                     "changed_fraction": result.as_ref().map(|r| r.changed_fraction),
                     "regions": result.as_ref().map(|r| &r.regions),
+                    "masked": result.as_ref().map(|r| &r.masked),
                     "files": written,
                 }));
             }

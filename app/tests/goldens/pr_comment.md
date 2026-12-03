@@ -7,7 +7,7 @@ This PR vs base: 3 changed, 1 removed since #10, across 2 builds · 1 not approv
 
 | Snapshot | Before | After |
 | --- | --- | --- |
-| `home\|1440` (changed) | <img src="https://b" width="280"> | <img src="https://a" width="280"> |
+| `home\|1440` (changed, 1 masked area not compared) | <img src="https://b" width="280"> | <img src="https://a" width="280"> |
 | `cart` (added) | – | <img src="https://c" width="280"> |
 | `api.json` (changed) | text | text, see the build |
 | and 3 more in [the build](https://app.visualci.com/acme/web/builds/12) | | |

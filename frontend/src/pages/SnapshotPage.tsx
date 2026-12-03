@@ -22,6 +22,7 @@ import { usePersistentState } from '../lib/theme'
 import { approvedElsewhereLabel, compareForReview, reviewable, useReviewOrder, type ReviewOrder } from './BuildPage'
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { SliderStage } from '../components/SliderStage'
+import { MaskedAreas } from '../components/MaskedAreas'
 import { SNAPSHOT_MODES, type SnapshotMode } from '../lib/snapshotModes'
 import { ZOOMS, ZoomContext, captureScale, shotWidth, useZoomClick, zoomLabel, type Zoom } from '../lib/zoom'
 
@@ -645,6 +646,7 @@ function opLabel(p: PageRow) {
     if (p.state === 'variant') return 'variant'
     if (p.state === 'ignored') return 'ignored'
     if (p.state === 'within_threshold') return 'in threshold'
+    if (p.state === 'masked') return 'masked'
     return 'changed'
   }
   return p.op
@@ -708,6 +710,11 @@ function PageView({ index, page: p, mode, highlight, active, collapsedByDefault,
                 </span>
                 {d.regions.length > 0 && <span>{plural(d.regions.length, 'region')}</span>}
                 {d.anti_aliased_pixels > 0 && <span>{n(d.anti_aliased_pixels)} anti-aliased</span>}
+                {d.masked.length > 0 && (
+                  <span title="Ignore rules in visualci.yml or the project's settings leave the hatched areas out of the diff">
+                    {d.masked_pixels > 0 ? `${n(d.masked_pixels)} px masked` : plural(d.masked.length, 'masked area')}
+                  </span>
+                )}
               </>
             )}
           </span>
@@ -754,6 +761,17 @@ function hintFor(mode: Mode, p: PageRow): string | undefined {
   if (mode === 'diff') return "It goes on this build's image."
   if (mode === 'slider') return 'It goes on the image where you press. Drag the divider by its handle, or use the arrow keys.'
   return undefined
+}
+
+/** What's drawn over a page's images: the hatched masked areas, and the changed regions in the chosen style. */
+function Overlays({ page, style }: { page: PageRow; style: Highlight }) {
+  if (style === 'off') return null
+  return (
+    <>
+      <MaskedAreas diff={page.diff} />
+      <Regions page={page} style={style} />
+    </>
+  )
 }
 
 function Regions({ page, style }: { page: PageRow; style: Highlight }) {
@@ -931,7 +949,7 @@ export function PageImages({
   const base = p.base_url ? (
     <Shot size={baseSize} scale={scale}>
       <PresignedImg src={p.base_url} draggable={false} alt={`${name}, ${old.toLowerCase()}${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} onLoad={note('base')} />
-      <Regions page={p} style={highlight} />
+      <Overlays page={p} style={highlight} />
       <Pins page={p.position} side="base" size={p.base_size} />
     </Shot>
   ) : (
@@ -940,7 +958,7 @@ export function PageImages({
   const head = p.head_url ? (
     <Shot size={headSize} scale={scale}>
       <PresignedImg src={p.head_url} draggable={false} alt={`${name}, this build${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} onLoad={note('head')} />
-      <Regions page={p} style={highlight} />
+      <Overlays page={p} style={highlight} />
       <Pins page={p.position} side="head" size={p.head_size} />
     </Shot>
   ) : (
@@ -978,7 +996,7 @@ export function PageImages({
         {p.overlay_url ? (
           <Shot size={canvas} scale={scale}>
             <PresignedImg src={p.overlay_url} draggable={false} alt={`${name}, diff${pageWords(p, kind)}`} loading="lazy" onExpired={onExpired} />
-            <Regions page={p} style={highlight} />
+            <Overlays page={p} style={highlight} />
             {/* The diff is drawn in this build's coordinates: new comments go on this build's image. */}
             <SidePins page={p.position} side="base" size={baseSize} canvas={canvas} />
             <SidePins page={p.position} side="head" size={headSize} canvas={canvas} />
@@ -1080,7 +1098,7 @@ function Slider({
           >
             {(pos) => (
               <>
-                <Regions page={p} style={highlight} />
+                <Overlays page={p} style={highlight} />
                 {/* Each side's pins show, and take presses, on its own side of the divider: a comment goes on the image
                     where the press starts, and on the line counts as this build. In Fade, comments go on this build. */}
                 <SidePins

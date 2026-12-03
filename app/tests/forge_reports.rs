@@ -61,6 +61,7 @@ fn the_comment_shows_counts_images_and_removals() {
         kind: "image".into(),
         before: before.map(Into::into),
         after: after.map(Into::into),
+        masked: usize::from(name == "home|1440"),
     };
     let web = Suite {
         project: "acme/web".into(),

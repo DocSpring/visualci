@@ -1,6 +1,6 @@
 ---
 name: visualci-config
-description: "Writes and edits visualci.yml: ignore rules scoped to snapshot globs (JSON paths and regular expressions), thresholds, PDF rendering, the CI mode and what to upload. Use when the user wants to ignore volatile values such as timestamps or IDs, change thresholds or the CI mode, or keep VisualCI settings in the repository. Not for per-snapshot ignores in a single test."
+description: "Writes and edits visualci.yml: ignore rules scoped to snapshot globs (JSON paths and regular expressions for text, masked regions and rectangles for screenshots), thresholds, PDF rendering, the CI mode and what to upload. Use when the user wants to ignore volatile values such as timestamps or IDs, leave a part of a screenshot that differs on every run (a status bar, a tab bar's glass effect) out of the diff, change thresholds or the CI mode, or keep VisualCI settings in the repository. Not for per-snapshot ignores in a single test."
 license: Apache-2.0
 metadata:
   docs: https://visualci.com/docs/reference/config.md
@@ -22,6 +22,8 @@ ignore:
     json_paths: ["$..request_id"]
   - snapshots: "emails/*.html"
     text_patterns: ['Sent \d{4}-\d{2}-\d{2}']
+  - snapshots: "ios/**"
+    region: { bottom: 150 }
 threshold:
   "screenshots/**": 0.1
   "pdfs/**": 0
@@ -50,7 +52,7 @@ The build's page shows the file it was sent, and `get_build` returns it as `conf
 | Field | What it does |
 | --- | --- |
 | `project` | `organization/project`. The token decides the project; the CLI warns when this names a different one. |
-| `ignore` | Values in text snapshots that change on every run. A list of rules; see below. When the file has `ignore`, the project's own rules aren't used. |
+| `ignore` | What changes on every run: values in text snapshots, and areas of screenshots and pages. A list of rules; see below. When the file has `ignore`, the project's own rules aren't used. |
 | `threshold` | 0 compares exactly; above 0 it's a colour threshold. One number for every snapshot, or a map of snapshot globs to thresholds. When several globs match, the longest glob (by its length in characters) wins. |
 | `pdf.engine` | `pdfbox` or `mutool`. |
 | `pdf.dpi` | Render resolution, 36 to 600. |
@@ -71,11 +73,31 @@ Each rule names the snapshots it applies to with `snapshots`, a glob over snapsh
 
 Matching values become `[ignored]` on both sides before comparing. A new rule takes effect on the next build, without approving the baseline again.
 
+### Masking part of an image
+
+For screenshots and PDF pages, a rule can leave areas of the image out of the diff instead:
+
+```yaml
+ignore:
+  - snapshots: "ios/**"
+    region: { bottom: 150 }        # the bottom 150 px: a tab bar that renders a little differently each run
+  - snapshots: "screenshots/app/**"
+    rects: [{ x: 0, y: 0, width: 300, height: 40 }]
+```
+
+- `region` masks bands along the image's edges, each this many pixels deep: `top`, `bottom`, `left` and `right`, one or more of them. `{ bottom: 150 }` stays at the bottom of a screenshot of any height.
+- `rects` masks rectangles, from the image's top-left corner: `x`, `y`, `width` and `height`.
+- Sizes are in pixels of the image as uploaded (for a PDF, the rendered page at its DPI): a 3x screenshot's 150 px is 50 points.
+
+Pixels inside a masked area aren't compared. A page that differs only inside them is `masked` and its snapshot unchanged; a change partly outside is reported by the regions outside alone. The review page hatches the masked areas over the images and the diff, `get_snapshot` lists them per page as `masked` (with `masked_pixels`, the differing pixels they hid), and the pull request comment says how many areas of each image it shows were masked. Masks are applied when VisualCI compares, so a new mask takes effect on the next build without approving the baseline again. A rule can combine a mask with `json_paths` or `text_patterns`; each part applies to the snapshots it fits. At most 100 regions and rectangles in all.
+
+Mask only what really varies from run to run. A masked area hides every change in it, real ones too.
+
 Rules can also be set next to the assertion, for one snapshot only. The [Ruby helpers](https://visualci.com/docs/screenshots/rspec.md) take `ignore:`, and an upload manifest entry takes `"ignore": {"json_paths": [...], "text_patterns": [...]}`.
 
 ## Changes to the file are reviewed
 
-The file can change what counts as a change, so a pull request can't use it to let changes through unseen. When a build's ignore rules or thresholds could hide something its base build's would show (a new or wider rule, a higher threshold), the build gets a `visualci.yml` item next to its snapshots. It shows the rules and thresholds before and after, and it has to be approved like any other change. Removing rules or lowering a threshold needs no review.
+The file can change what counts as a change, so a pull request can't use it to let changes through unseen. When a build's ignore rules or thresholds could hide something its base build's would show (a new or wider rule, a new masked area, a higher threshold), the build gets a `visualci.yml` item next to its snapshots. It shows the rules and thresholds before and after, and it has to be approved like any other change. Removing rules or lowering a threshold needs no review.
 
 ## Checking the file
 

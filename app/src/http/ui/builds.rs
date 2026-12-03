@@ -242,7 +242,8 @@ pub async fn show_snapshot(
             let shown = match against {
                 Some((_, earlier)) => {
                     let options = settings.diff_options(&snapshot);
-                    detail::review_detail_against(&snapshot, &store, earlier, options, context).await?
+                    let mask = settings.image_mask(&snapshot);
+                    detail::review_detail_against(&snapshot, &store, earlier, options, &mask, context).await?
                 }
                 None => detail::review_detail(&snapshot, &store, context).await?,
             };
