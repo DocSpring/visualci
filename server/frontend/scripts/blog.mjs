@@ -4,6 +4,7 @@
 //
 // Front matter: title, description, date (YYYY-MM-DD) and author, all required; `image`, a PNG or JPG in the post's
 // folder for its link preview; `draft: true` keeps a post out of the build unless VISUALCI_BLOG_DRAFTS=1 (a dev server).
+// A published post with a `[TODO` placeholder left in it fails the build.
 // With no published posts there's no /blog/ at all, so the site never links an empty blog.
 import { cp, readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -67,6 +68,8 @@ export async function loadPosts({ drafts = false } = {}) {
     if (post.image && !(await exists(join(blogDir, slug, post.image)))) {
       throw new Error(`content/blog/${slug}.md: image ${post.image} isn't in content/blog/${slug}/`)
     }
+    // A post waiting on a fact (`[TODO ...]`) stays a draft: it never reaches the site with the placeholder in it.
+    if (!post.draft && post.body.includes('[TODO')) throw new Error(`content/blog/${slug}.md still has a [TODO]: fill it in or keep the post a draft`)
     if (!post.draft || drafts) posts.push(post)
   }
   return posts.sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug))
