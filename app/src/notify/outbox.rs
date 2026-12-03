@@ -4,8 +4,9 @@ use laravel::db;
 use laravel::queue::{Queueable, job};
 use laravel::schedule::{self, Schedule};
 
-use super::postmark::{self, Postmark};
+use super::postmark;
 use super::render::{About, Kind, Preference, render};
+use crate::config::Postmark;
 
 /// Who gets an email.
 #[derive(Clone, Debug)]
@@ -111,9 +112,9 @@ impl DeliverEmails {
     async fn handle(
         self,
         postmark: laravel::config::Section<Postmark>,
-        app: laravel::config::Section<AppUrl>,
+        hosts: laravel::config::Section<crate::config::HostUrls>,
     ) -> laravel::Result<()> {
-        let delivered = deliver(&postmark, &app.url).await;
+        let delivered = deliver(&postmark, hosts.app_url()).await;
         // The heartbeat checks the work, not just the run: an email waiting more than half an hour fails it
         let health = match &delivered {
             Err(e) => Err(e.to_string()),
@@ -123,7 +124,7 @@ impl DeliverEmails {
                 Err(e) => Err(e.to_string()),
             },
         };
-        crate::heartbeat::push("VISUALCI_EMAILS_HEARTBEAT", health).await;
+        crate::heartbeat::push(crate::heartbeat::Heartbeat::Emails, health).await;
         delivered?;
         Ok(())
     }
@@ -131,13 +132,6 @@ impl DeliverEmails {
 
 /// How long an email may wait unsent before the heartbeat fails.
 pub const STALE_SECONDS: i64 = 30 * 60;
-
-/// The web app's URL, for the links in emails.
-#[derive(Clone, laravel::config::Section)]
-pub struct AppUrl {
-    #[env("VISUALCI_APP_URL", default = "http://localhost")]
-    pub url: String,
-}
 
 /// Anything left over (a failed send, a worker that stopped) goes out within five minutes.
 #[schedule::tasks]

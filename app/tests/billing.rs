@@ -14,7 +14,7 @@ use sha2::Sha256;
 const SECRET: &str = "whsec_test";
 
 fn stripe() -> Application {
-    app::testing::configure().with_env("STRIPE_WEBHOOK_SECRET", SECRET).create()
+    app::testing::configure().with_env("VISUALCI_STRIPE_WEBHOOK_SECRET", SECRET).create()
 }
 
 fn signed(body: &str, t: i64) -> String {
@@ -107,7 +107,7 @@ async fn a_paid_pack_is_credited_once(app: Application) -> laravel::Result<()> {
 
 fn with_stripe_key() -> Application {
     app::testing::configure()
-        .with_envs([("STRIPE_SECRET_KEY", "sk_test_x"), ("VISUALCI_APP_URL", "https://app.visualci.test")])
+        .with_envs([("VISUALCI_STRIPE_SECRET_KEY", "sk_test_x"), ("VISUALCI_APP_URL", "https://app.visualci.test")])
         .create()
 }
 
@@ -154,19 +154,19 @@ async fn only_admins_check_out_and_get_a_stripe_url(app: Application) -> laravel
 #[test]
 fn production_never_runs_on_a_test_key() {
     let stripe =
-        |key: &str| app::billing::Stripe { secret_key: Some(key.into()), webhook_secret: Some("whsec_x".into()) };
+        |key: &str| app::config::Stripe { secret_key: Some(key.into()), webhook_secret: Some("whsec_x".into()) };
     assert!(app::billing::check(&stripe("sk_test_x"), true).is_err());
     assert!(app::billing::check(&stripe("rk_test_x"), true).is_err());
     assert!(app::billing::check(&stripe("rk_live_x"), true).is_ok());
     assert!(app::billing::check(&stripe("sk_test_x"), false).is_ok());
-    let unset = app::billing::Stripe { secret_key: None, webhook_secret: None };
-    assert!(app::billing::check(&unset, true).is_err(), "production needs Stripe");
+    // Unset, production doesn't start at all (tests/hosts.rs): there's no key to check
+    let unset = app::config::Stripe { secret_key: None, webhook_secret: None };
     assert!(app::billing::check(&unset, false).is_ok());
 }
 
 fn stripe_test_key() -> Application {
     app::testing::configure()
-        .with_envs([("STRIPE_WEBHOOK_SECRET", SECRET), ("STRIPE_SECRET_KEY", "sk_test_x")])
+        .with_envs([("VISUALCI_STRIPE_WEBHOOK_SECRET", SECRET), ("VISUALCI_STRIPE_SECRET_KEY", "sk_test_x")])
         .create()
 }
 

@@ -1,32 +1,10 @@
-//! Sending one email through Postmark's API (`POSTMARK_SERVER_TOKEN`, `MAIL_FROM`, `MAIL_REPLY_TO`). Without a token,
-//! nothing is sent and the outbox keeps the emails pending.
+//! Sending one email through Postmark's API (`VISUALCI_POSTMARK_SERVER_TOKEN`, `VISUALCI_MAIL_FROM`,
+//! `VISUALCI_MAIL_REPLY_TO`). Without a token, nothing is sent and the outbox keeps the emails pending.
 
 use laravel::http::client;
 use serde_json::json;
 
-#[derive(Clone, laravel::config::Section)]
-pub struct Postmark {
-    #[env("POSTMARK_SERVER_TOKEN")]
-    pub token: Option<String>,
-    #[env("MAIL_FROM", default = "VisualCI <support@visualci.com>")]
-    pub from: String,
-    #[env("MAIL_REPLY_TO", default = "support@visualci.com")]
-    pub reply_to: String,
-}
-
-/// At boot: production sends email, so it needs `POSTMARK_SERVER_TOKEN`. Without it, every email (invitations,
-/// receipts, sign-in notices) would wait in the outbox for good, and say so nowhere.
-///
-/// # Errors
-/// In production, when the token isn't set.
-pub fn check(postmark: &Postmark, production: bool) -> laravel::Result<()> {
-    if production && postmark.token.as_deref().is_none_or(|t| t.trim().is_empty()) {
-        return Err(laravel::Error::msg(
-            "POSTMARK_SERVER_TOKEN isn't set: production needs it, or no email is ever sent",
-        ));
-    }
-    Ok(())
-}
+use crate::config::Postmark;
 
 /// Send one email with its text and HTML bodies.
 ///

@@ -9,14 +9,6 @@ use serde_json::Value;
 
 use super::{ForgeKind, Identity, Permission, Repository, SignIn};
 
-/// The GitLab VisualCI's own OAuth application is on (`VISUALCI_GITLAB_URL`, default gitlab.com). Its client ID and
-/// secret are `GITLAB_CLIENT_ID` and `GITLAB_CLIENT_SECRET`, as social login reads them for the `gitlab` provider.
-#[derive(Clone, Debug, laravel::config::Section)]
-pub struct GitlabConfig {
-    #[env("VISUALCI_GITLAB_URL", default = "https://gitlab.com")]
-    pub url: String,
-}
-
 /// Social login's `gitlab` provider.
 pub struct Driver {
     pub url: String,
@@ -156,18 +148,6 @@ fn level_of(project: &Value) -> i64 {
         .filter_map(Value::as_i64)
         .max()
         .unwrap_or(0)
-}
-
-/// VisualCI's bot user on the GitLab of [`GitlabConfig`] (`VISUALCI_GITLAB_BOT_TOKEN`, a personal access token with
-/// the `api` scope). GitLab has no app installations: a project gives VisualCI access by adding the bot as a member,
-/// and every server-side call about it (access checks, commit statuses, merge request notes) uses the bot's token.
-#[derive(Clone, laravel::config::Section)]
-pub struct GitlabBot {
-    #[env("VISUALCI_GITLAB_BOT_TOKEN")]
-    pub token: Option<String>,
-    /// The bot's username, for telling people whom to invite.
-    #[env("VISUALCI_GITLAB_BOT_USERNAME", default = "visualci")]
-    pub username: String,
 }
 
 /// The `installation` of a project VisualCI reaches through its bot.

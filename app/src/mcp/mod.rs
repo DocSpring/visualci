@@ -2252,7 +2252,7 @@ fn service() -> Service {
         .get_or_init(|| {
             let mut hosts = vec!["localhost".to_string(), "127.0.0.1".to_string()];
             let config = laravel::config();
-            let configured = config.section::<crate::http::hosts::HostUrls>();
+            let configured = config.section::<crate::config::HostUrls>();
             let urls = [&configured.mcp, &configured.api, &configured.app, &configured.site]
                 .into_iter()
                 .flatten()
@@ -2263,9 +2263,7 @@ fn service() -> Service {
                     hosts.push(host);
                 }
             }
-            if let Ok(extra) = std::env::var("VISUALCI_MCP_HOSTS") {
-                hosts.extend(extra.split(',').map(str::trim).filter(|h| !h.is_empty()).map(str::to_string));
-            }
+            hosts.extend(config.section::<crate::config::Network>().mcp_hosts.iter().cloned());
             hosts.sort();
             hosts.dedup();
             StreamableHttpService::new(
@@ -2319,7 +2317,7 @@ fn unauthorized(sent: bool) -> Response {
 fn resource() -> String {
     let config = laravel::config();
     let base = config
-        .get::<crate::http::hosts::HostUrls>()
+        .get::<crate::config::HostUrls>()
         .and_then(|h| h.mcp.clone())
         .filter(|u| !u.trim().is_empty())
         .unwrap_or_else(|| config.app.url.clone());

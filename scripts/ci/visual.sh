@@ -9,7 +9,7 @@
 #
 # Needs: target/debug/visualci-app and target/debug/visualci (cargo build), frontend/dist (pnpm build), and
 # scripts/screenshots/node_modules with Playwright's Chromium. Settings: PORT (5151), DATABASE_URL (a database this
-# script drops and recreates), S3_ENDPOINT and S3_BUCKET (made if missing), VISUAL_JSON_DIR (the request tests' JSON
+# script drops and recreates), VISUALCI_S3_ENDPOINT and VISUALCI_S3_BUCKET (made if missing), VISUAL_JSON_DIR (the request tests' JSON
 # snapshots), VISUALCI_TOKEN.
 set -euo pipefail
 
@@ -18,8 +18,8 @@ out=$root/tmp/visual
 run=$root/tmp/visual-app
 port=${PORT:-5151}
 export DATABASE_URL=${DATABASE_URL:-postgres://loco:loco@127.0.0.1:55433/visualci_screenshots}
-s3=${S3_ENDPOINT:-http://127.0.0.1:59000}
-bucket=${S3_BUCKET:-visualci-screenshots}
+s3=${VISUALCI_S3_ENDPOINT:-http://127.0.0.1:59000}
+bucket=${VISUALCI_S3_BUCKET:-visualci-screenshots}
 app=${VISUALCI_APP_BIN:-$root/target/debug/visualci-app}
 cli=$root/target/debug/visualci
 
@@ -70,14 +70,14 @@ DATABASE_URL=$DATABASE_URL
 CACHE_STORE=database
 SESSION_DRIVER=database
 QUEUE_CONNECTION=database
-S3_ENDPOINT=$s3
-S3_PUBLIC_ENDPOINT=$s3
-S3_BUCKET=$bucket
-S3_ACCESS_KEY_ID=visualci
-S3_SECRET_ACCESS_KEY=visualci-dev-secret
-RENDERER_TOKEN=visual-renderer-token
-RENDERER_VERSION=$(cat "$root/docker/renderer.version")
-DEV_LOGIN=true
+VISUALCI_S3_ENDPOINT=$s3
+VISUALCI_S3_PUBLIC_ENDPOINT=$s3
+VISUALCI_S3_BUCKET=$bucket
+VISUALCI_S3_ACCESS_KEY_ID=visualci
+VISUALCI_S3_SECRET_ACCESS_KEY=visualci-dev-secret
+VISUALCI_RENDERER_TOKEN=visual-renderer-token
+VISUALCI_RENDERER_VERSION=$(cat "$root/docker/renderer.version")
+VISUALCI_DEV_LOGIN=true
 VISUALCI_NOW=2026-11-20T15:00:00Z
 EOF
   set -a

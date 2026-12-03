@@ -21,17 +21,10 @@ use laravel::stream::StreamExt;
 /// The largest response body read from an organization's server.
 pub const MAX_BODY: usize = 8 * 1024 * 1024;
 
-#[derive(Clone, Debug, laravel::config::Section)]
-pub struct Outbound {
-    /// `1` lets requests reach private addresses: a development server's local GitLab only.
-    #[env("VISUALCI_FORGE_PRIVATE_ADDRESSES")]
-    pub private_addresses: Option<String>,
-}
-
-/// Whether requests may reach private addresses (`VISUALCI_FORGE_PRIVATE_ADDRESSES=1`, development only).
+/// Whether requests may reach private addresses (`VISUALCI_FORGE_PRIVATE_ADDRESSES`, development only).
 #[must_use]
 pub fn private_allowed() -> bool {
-    laravel::config().get::<Outbound>().is_some_and(|o| o.private_addresses.as_deref() == Some("1"))
+    laravel::config().get::<crate::config::Gitlab>().is_some_and(|g| g.private_addresses)
 }
 
 /// Whether an address is on the public internet: not private, loopback, link-local (169.254.0.0/16: cloud metadata),
@@ -100,8 +93,7 @@ impl reqwest::dns::Resolve for PublicOnly {
 /// Whether a base URL is one this server chose (its GitLab, GitHub), not an organization.
 fn trusted(base: &str) -> bool {
     let base = base.trim_end_matches('/');
-    let gitlab =
-        laravel::config().get::<super::gitlab::GitlabConfig>().map(|g| g.url.trim_end_matches('/').to_string());
+    let gitlab = laravel::config().get::<crate::config::Gitlab>().map(|g| g.url.trim_end_matches('/').to_string());
     base.eq_ignore_ascii_case(&super::github_api())
         || base.eq_ignore_ascii_case(&super::github_web())
         || gitlab.is_some_and(|g| base.eq_ignore_ascii_case(&g))

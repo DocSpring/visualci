@@ -11,11 +11,13 @@
 use laravel::auth::Auth;
 use laravel::auth::social::{self, Provider};
 use laravel::config::app::Environment;
+use laravel::config::social::Social;
 use laravel::db;
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::session::Session;
 
+use crate::config::{DevLogin, SignUps};
 use crate::forge::{self, ForgeKind, Identity, Permission, Repository};
 use crate::models::User;
 
@@ -84,7 +86,7 @@ fn is_page(to: &str) -> bool {
 
 /// The page Laravel's `Authenticate` remembered (`url.intended`, the full URL of the page that sent a guest to sign
 /// in) as a path on this app, if it's one a person should land on.
-fn intended_page(url: &str, hosts: &crate::http::hosts::HostUrls) -> Option<String> {
+fn intended_page(url: &str, hosts: &crate::config::HostUrls) -> Option<String> {
     let parsed = url::Url::parse(url).ok()?;
     // Configured hosts: only the app's own pages. Without them one origin serves everything, and the URL is the
     // request's own.
@@ -104,8 +106,8 @@ fn intended_page(url: &str, hosts: &crate::http::hosts::HostUrls) -> Option<Stri
 /// `GET /login`: where a page that needs a signed-in person (an MCP client's consent page) sends someone who isn't,
 /// and where they come back from afterwards (sign-in returns to the page they were sent from). One line per forge.
 #[laravel::auth::page(login)]
-pub async fn login_page(apps: laravel::config::Section<ForgeApps>) -> laravel::http::Response {
-    let forges = apps.forges();
+pub async fn login_page(social: laravel::config::Section<Social>) -> laravel::http::Response {
+    let forges = forges(&social);
     let gitlab =
         if forges.contains(&"gitlab") { "<p><a href=\"/auth/gitlab\">Sign in with GitLab</a></p>" } else { "" };
     let head = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
@@ -153,8 +155,8 @@ pub async fn callback(
     Params(forge): Params<String>,
     auth: Auth<User>,
     sign_ups: laravel::config::Section<SignUps>,
-    gitlab: laravel::config::Section<forge::gitlab::GitlabConfig>,
-    hosts: laravel::config::Section<crate::http::hosts::HostUrls>,
+    gitlab: laravel::config::Section<crate::config::Gitlab>,
+    hosts: laravel::config::Section<crate::config::HostUrls>,
     session: Session,
 ) -> laravel::Result<laravel::http::Response> {
     let provider = provider(&forge)?;
@@ -218,7 +220,7 @@ pub async fn callback(
 /// (`VISUALCI_SITE_URL`, exactly), never a reflected one, and is never cached.
 pub async fn session(
     auth: Auth<User>,
-    hosts: laravel::config::Section<crate::http::hosts::HostUrls>,
+    hosts: laravel::config::Section<crate::config::HostUrls>,
     headers: axum::http::HeaderMap,
 ) -> laravel::Result<laravel::http::Response> {
     let user = auth.user().await?;
@@ -266,49 +268,20 @@ pub async fn session(
     Ok(response)
 }
 
-/// The forges a person can sign in with here: those whose OAuth application is configured.
-#[derive(Clone, laravel::config::Section)]
-pub struct ForgeApps {
-    #[env("GITHUB_CLIENT_ID")]
-    pub github: Option<String>,
-    #[env("GITHUB_CLIENT_SECRET")]
-    pub github_secret: Option<String>,
-    #[env("GITLAB_CLIENT_ID")]
-    pub gitlab: Option<String>,
-    #[env("GITLAB_CLIENT_SECRET")]
-    pub gitlab_secret: Option<String>,
-}
-
-impl ForgeApps {
-    /// The forges whose OAuth application has both its ID and its secret.
-    #[must_use]
-    pub fn forges(&self) -> Vec<&'static str> {
-        let set = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.trim().is_empty());
-        let mut forges = Vec::new();
-        if set(&self.github) && set(&self.github_secret) {
-            forges.push("github");
-        }
-        if set(&self.gitlab) && set(&self.gitlab_secret) {
-            forges.push("gitlab");
-        }
-        forges
-    }
+/// The forges a person can sign in with here: those whose OAuth application has both its ID and its secret
+/// (`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, `GITLAB_CLIENT_ID` and `GITLAB_CLIENT_SECRET`, which the framework's
+/// social login reads).
+#[must_use]
+pub fn forges(social: &Social) -> Vec<&'static str> {
+    ["github", "gitlab"].into_iter().filter(|forge| social.client(forge).is_some()).collect()
 }
 
 /// `GET /auth/providers`: the sign-in buttons the web app shows.
 pub async fn providers(
-    apps: laravel::config::Section<ForgeApps>,
+    social: laravel::config::Section<Social>,
     dev: laravel::config::Section<DevLogin>,
 ) -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "forges": apps.forges(), "dev_login": dev.allowed() }))
-}
-
-/// Development and tests only: sign in as anyone by email (`DEV_LOGIN=true`), for local work and CI's screenshots.
-/// Only where `APP_ENV` is `local` or `testing`: an unset `APP_ENV` is production, and so is a misspelt one here.
-#[derive(Clone, Debug, laravel::config::Section)]
-pub struct DevLogin {
-    #[env("DEV_LOGIN", default = false)]
-    pub enabled: bool,
+    Json(serde_json::json!({ "forges": forges(&social), "dev_login": dev.allowed() }))
 }
 
 /// Whether `env` is a development one (`local` or `testing`), where the development sign-in may run.
@@ -330,14 +303,14 @@ impl DevLogin {
         config.section::<Self>().enabled && development(&config.app.env)
     }
 
-    /// Anything but development refuses to boot with `DEV_LOGIN` on: it would let anyone sign in as anyone.
+    /// Anything but development refuses to boot with `VISUALCI_DEV_LOGIN` on: it would let anyone sign in as anyone.
     ///
     /// # Errors
     /// That.
     pub fn check(&self, env: &Environment) -> laravel::Result<()> {
         if self.enabled && !development(env) {
             return Err(laravel::Error::msg(format!(
-                "DEV_LOGIN is on with APP_ENV={}: it lets anyone sign in as anyone, so it runs only in local or \
+                "VISUALCI_DEV_LOGIN is on with APP_ENV={}: it lets anyone sign in as anyone, so it runs only in local or \
                  testing. Remove it from the environment.",
                 env.as_str()
             )));
@@ -359,7 +332,7 @@ pub struct DevLoginInput {
 pub async fn dev_login(
     dev: laravel::config::Section<DevLogin>,
     auth: Auth<User>,
-    hosts: laravel::config::Section<crate::http::hosts::HostUrls>,
+    hosts: laravel::config::Section<crate::config::HostUrls>,
     Valid(p): Valid<DevLoginInput>,
 ) -> laravel::Result<laravel::http::Response> {
     if !dev.allowed() {
@@ -391,7 +364,7 @@ pub async fn dev_login(
 /// `POST /auth/logout`: the session ends, and so does the site's hint.
 pub async fn logout(
     auth: Auth<User>,
-    hosts: laravel::config::Section<crate::http::hosts::HostUrls>,
+    hosts: laravel::config::Section<crate::config::HostUrls>,
 ) -> laravel::Result<laravel::http::Response> {
     auth.logout().await?;
     Ok(laravel::http::Response::new(Json(serde_json::json!({ "ok": true }))).with_cookie(signed_in_hint(&hosts, false)))
@@ -405,7 +378,7 @@ pub const SIGNED_IN_HINT: &str = "vci_signed_in";
 const HINT_DAYS: i64 = 30;
 
 /// The hint, set (`on`) or cleared.
-pub fn signed_in_hint(hosts: &crate::http::hosts::HostUrls, on: bool) -> laravel::cookie::Cookie {
+pub fn signed_in_hint(hosts: &crate::config::HostUrls, on: bool) -> laravel::cookie::Cookie {
     use laravel::time::ToSpan;
     let host = |url: &Option<String>| {
         let url = url.as_deref()?.trim();
@@ -438,33 +411,12 @@ fn mcp_client(return_to: &str) -> Option<String> {
         .flatten()
 }
 
-/// Sign-ups: closed (`VISUALCI_WAITLIST=true`) until VisualCI opens, when someone new goes on the waitlist instead.
-/// Production sets it explicitly, either way, or refuses to boot ([`SignUps::check`]): a dropped setting would open
-/// sign-ups by surprise. Elsewhere it's open unless set.
-#[derive(Clone, laravel::config::Section)]
-pub struct SignUps {
-    #[env("VISUALCI_WAITLIST")]
-    waitlist: Option<bool>,
-}
-
 impl SignUps {
-    /// Whether someone new goes on the waitlist instead of getting an account.
+    /// Whether someone new goes on the waitlist instead of getting an account (`VISUALCI_WAITLIST`, which production
+    /// must set either way).
     #[must_use]
     pub fn closed(&self) -> bool {
         self.waitlist.unwrap_or(false)
-    }
-
-    /// Boot check: production says whether sign-ups are open.
-    ///
-    /// # Errors
-    /// In production, when `VISUALCI_WAITLIST` isn't set.
-    pub fn check(&self, production: bool) -> laravel::Result<()> {
-        if production && self.waitlist.is_none() {
-            return Err(laravel::Error::msg(
-                "VISUALCI_WAITLIST isn't set: production needs it explicitly (true keeps sign-ups closed, false opens them)",
-            ));
-        }
-        Ok(())
     }
 }
 

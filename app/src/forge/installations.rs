@@ -17,9 +17,10 @@ use laravel::db;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::github_app::{self, GithubApp};
+use super::github_app;
 use super::{Installation, Permission, Repository};
 use crate::auth::Role;
+use crate::config::GithubApp;
 use crate::models::{Membership, Organization, Project, User};
 use crate::models::{slug_from, valid_slug};
 

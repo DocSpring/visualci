@@ -9,7 +9,7 @@
 # Needs:
 # - the five names resolving to 127.0.0.1 (/etc/hosts): visualci.test, app.visualci.test, api.visualci.test,
 #   mcp.visualci.test, github.test;
-# - DATABASE_URL (a Postgres it may drop and create the database of), and S3_ENDPOINT (RustFS or MinIO, default
+# - DATABASE_URL (a Postgres it may drop and create the database of), and VISUALCI_S3_ENDPOINT (RustFS or MinIO, default
 #   http://127.0.0.1:59000);
 # - the app built (VISUALCI_APP_BIN, default target/debug/visualci-app);
 # - the frontend built for these hosts: in frontend,
@@ -27,8 +27,8 @@ run=$root/tmp/journeys-run
 port=${PORT:-5151}
 stub_port=${GITHUB_STUB_PORT:-5198}
 app=${VISUALCI_APP_BIN:-$root/target/debug/visualci-app}
-s3=${S3_ENDPOINT:-http://127.0.0.1:59000}
-bucket=${S3_BUCKET:-visualci-journeys}
+s3=${VISUALCI_S3_ENDPOINT:-http://127.0.0.1:59000}
+bucket=${VISUALCI_S3_BUCKET:-visualci-journeys}
 : "${DATABASE_URL:?DATABASE_URL is needed: a Postgres the journeys may drop and create the database of}"
 
 fail() {
@@ -78,20 +78,20 @@ VISUALCI_MCP_URL=https://mcp.visualci.test
 VISUALCI_MCP_HOSTS=mcp.visualci.test,api.visualci.test
 OAUTH_ISSUER=https://mcp.visualci.test
 OAUTH_AUTHORIZATION_ENDPOINT=https://app.visualci.test/oauth/authorize
-TRUSTED_PROXIES=127.0.0.1/32
+VISUALCI_TRUSTED_PROXIES=127.0.0.1/32
 VISUALCI_WAITLIST=false
 DB_CONNECTION=pgsql
 DATABASE_URL=$DATABASE_URL
 CACHE_STORE=database
 SESSION_DRIVER=database
 QUEUE_CONNECTION=database
-S3_ENDPOINT=$s3
-S3_PUBLIC_ENDPOINT=$s3
-S3_BUCKET=$bucket
-S3_ACCESS_KEY_ID=visualci
-S3_SECRET_ACCESS_KEY=visualci-dev-secret
-RENDERER_TOKEN=journeys-renderer-token
-RENDERER_VERSION=$(cat "$root/docker/renderer.version")
+VISUALCI_S3_ENDPOINT=$s3
+VISUALCI_S3_PUBLIC_ENDPOINT=$s3
+VISUALCI_S3_BUCKET=$bucket
+VISUALCI_S3_ACCESS_KEY_ID=visualci
+VISUALCI_S3_SECRET_ACCESS_KEY=visualci-dev-secret
+VISUALCI_RENDERER_TOKEN=journeys-renderer-token
+VISUALCI_RENDERER_VERSION=$(cat "$root/docker/renderer.version")
 GITHUB_URL=http://github.test:$stub_port
 GITHUB_CLIENT_ID=journeys
 GITHUB_CLIENT_SECRET=journeys-secret

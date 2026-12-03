@@ -7,8 +7,8 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use super::me::summary;
+use crate::config::HostUrls;
 use crate::models::User;
-use crate::notify::outbox::AppUrl;
 use crate::notify::{About, DeliverEmails, render, render::samples};
 
 pub fn routes(route: &mut Router) {
@@ -52,10 +52,10 @@ pub async fn signups(Authenticated(user): Authenticated<User>) -> laravel::Resul
 /// retried or dismissed yet, newest first.
 pub async fn emails(
     Authenticated(user): Authenticated<User>,
-    app: laravel::config::Section<AppUrl>,
+    app: laravel::config::Section<HostUrls>,
 ) -> laravel::Result<Json<Value>> {
     staff_only(&user)?;
-    let about = About { org_name: "Acme", org_slug: "acme", app_url: app.url.trim_end_matches('/') };
+    let about = About { org_name: "Acme", org_slug: "acme", app_url: app.app_url() };
     let list: Vec<Value> = samples()
         .into_iter()
         .map(|(label, kind)| {

@@ -16,19 +16,7 @@
 use laravel::config::Section;
 use laravel::http::{Next, Request, Response, middleware};
 
-/// The four hosts' URLs (`VISUALCI_SITE_URL`, `VISUALCI_APP_URL`, `VISUALCI_API_URL`, `VISUALCI_MCP_URL`). Without
-/// all four, every host serves every path.
-#[derive(Clone, laravel::config::Section)]
-pub struct HostUrls {
-    #[env("VISUALCI_SITE_URL")]
-    pub site: Option<String>,
-    #[env("VISUALCI_APP_URL")]
-    pub app: Option<String>,
-    #[env("VISUALCI_API_URL")]
-    pub api: Option<String>,
-    #[env("VISUALCI_MCP_URL")]
-    pub mcp: Option<String>,
-}
+use crate::config::HostUrls;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Host {
@@ -62,6 +50,12 @@ impl HostUrls {
 
     pub fn site(&self) -> &str {
         self.site.as_deref().unwrap_or("").trim_end_matches('/')
+    }
+
+    /// The web app's address for links in emails and redirects: `VISUALCI_APP_URL`, else `http://localhost`.
+    #[must_use]
+    pub fn app_url(&self) -> &str {
+        self.app.as_deref().filter(|u| !u.trim().is_empty()).unwrap_or("http://localhost").trim_end_matches('/')
     }
 }
 

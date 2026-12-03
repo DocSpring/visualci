@@ -11,9 +11,11 @@
 
 use laravel::db;
 
-use super::github_app::{self, GithubApp};
-use super::gitlab::{self, GitlabBot, GitlabConfig};
+use super::github_app;
+use super::gitlab;
 use super::{ForgeKind, Permission, Repository};
+use crate::config::GithubApp;
+use crate::config::Gitlab;
 use crate::models::{Project, User};
 use crate::notify::{self, Kind, To};
 
@@ -91,19 +93,20 @@ pub async fn link_repository(
             Reached { installation, permission, repository_id }
         }
         ForgeKind::Gitlab => {
-            let (Some(gitlab), Some(bot)) = (config.get::<GitlabConfig>(), config.get::<GitlabBot>()) else {
+            let Some(gitlab) = config.get::<Gitlab>() else {
                 return Err(bad(format!("{label} isn't set up on this server")));
             };
             let base = gitlab.url.trim_end_matches('/');
             // A project on another GitLab is one an organization added: not ported yet
-            let (true, Some(token)) = (repository.site_url().eq_ignore_ascii_case(base), bot.token.as_deref()) else {
+            let (true, Some(token)) = (repository.site_url().eq_ignore_ascii_case(base), gitlab.bot_token.as_deref())
+            else {
                 return Err(bad(format!("{label} isn't set up on this server")));
             };
             let Some(installation) = gitlab::installation_for(base, token, &repository.path).await? else {
                 return Err(bad(format!(
                     "VisualCI can't reach {} on {label} yet: {}",
                     repository.path,
-                    gitlab::install_hint(base, &bot.username, &repository.path)
+                    gitlab::install_hint(base, &gitlab.bot_username, &repository.path)
                 )));
             };
             let forge_user = identity(&gitlab::site_of(base)).await?.ok_or_else(|| signed_out(label, &repository))?;

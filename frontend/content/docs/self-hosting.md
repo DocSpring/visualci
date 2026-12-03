@@ -23,20 +23,21 @@ Run the image four ways, with the same environment:
 | `schedule:work` | The scheduler: the build sweep every five minutes, and image retention daily. |
 | `migrate --force` | The migrations. Run it before each new version starts. |
 
-Set these environment variables:
+Set these environment variables. [Environment variables](/docs/self-hosting/environment-variables/) lists every one the server reads, with its type and default.
 
 | Variable | What it is |
 | --- | --- |
 | `DATABASE_URL` | The Postgres URL. Set `DB_CONNECTION=pgsql`, and `CACHE_STORE`, `SESSION_DRIVER` and `QUEUE_CONNECTION` to `database`. |
 | `APP_KEY` | A random secret of 32 characters. It signs sign-in sessions. |
-| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The bucket. |
-| `RENDERER_TOKEN` | A secret the renderers send with every request. |
-| `APP_URL`, `VISUALCI_APP_URL`, `VISUALCI_API_URL`, `VISUALCI_MCP_URL`, `VISUALCI_SITE_URL` | The server's address, such as `https://visualci.example.com`. They can all be the same address. |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `GITHUB_WEBHOOK_SECRET` | A GitHub App of your own: sign-in, and checks on pull requests. |
+| `VISUALCI_S3_ENDPOINT`, `VISUALCI_S3_BUCKET`, `VISUALCI_S3_ACCESS_KEY_ID`, `VISUALCI_S3_SECRET_ACCESS_KEY` | The bucket. |
+| `VISUALCI_RENDERER_TOKEN` | A secret the renderers send with every request. |
+| `APP_URL` | The server's address, such as `https://visualci.example.com`. On one host, leave `VISUALCI_APP_URL`, `VISUALCI_API_URL`, `VISUALCI_MCP_URL` and `VISUALCI_SITE_URL` unset, or set all four to hosts of their own. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `VISUALCI_GITHUB_APP_ID`, `VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64`, `VISUALCI_GITHUB_WEBHOOK_SECRET` | A GitHub App of your own: sign-in, and checks on pull requests. |
+| `VISUALCI_WAITLIST` | `false` to let people sign up, `true` to put them on a waitlist. |
 
-The image sets `RENDERER_VERSION` (`docker/renderer.version`), which is part of every render cache key.
+The image sets `VISUALCI_RENDERER_VERSION` (`docker/renderer.version`), which is part of every render cache key.
 
-With `APP_ENV=production`, which the image sets, the server also refuses to start without email (`POSTMARK_SERVER_TOKEN`) and payments (`STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, a live key) configured.
+With `APP_ENV=production`, which the image sets, the server also refuses to start without email (`VISUALCI_POSTMARK_SERVER_TOKEN`) and payments (`VISUALCI_STRIPE_SECRET_KEY` and `VISUALCI_STRIPE_WEBHOOK_SECRET`, a live key) configured, and lists everything that's missing.
 
 ## The renderers
 
@@ -45,7 +46,7 @@ Each renderer asks the server for work, draws the PDF and uploads the pages:
 | Variable | What it is |
 | --- | --- |
 | `VISUALCI_API_URL` | The server's address. |
-| `VISUALCI_RENDERER_TOKEN` | The server's `RENDERER_TOKEN`. |
+| `VISUALCI_RENDERER_TOKEN` | The same value as the server's. |
 | `VISUALCI_RENDERER_VERSION` | Set by the image. |
 
 Run as many as you need: they share the queue.

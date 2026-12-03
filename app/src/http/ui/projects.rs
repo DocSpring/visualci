@@ -128,7 +128,7 @@ pub async fn show_project(auth: Auth<User>, Params((org, project)): Params<(Stri
 /// The API host's URL (`VISUALCI_API_URL`), else the app's.
 fn api_url() -> String {
     let settings = laravel::config();
-    let hosts = settings.section::<crate::http::hosts::HostUrls>();
+    let hosts = settings.section::<crate::config::HostUrls>();
     hosts.api.as_deref().map_or_else(app_url, |u| u.trim_end_matches('/').to_string())
 }
 

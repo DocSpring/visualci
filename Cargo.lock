@@ -989,6 +989,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "envschema"
+version = "0.1.0"
+dependencies = [
+ "envschema-derive",
+]
+
+[[package]]
+name = "envschema-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4976,6 +4992,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "envschema",
  "globset",
  "hex",
  "hmac 0.12.1",
@@ -4999,6 +5016,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "url",
  "visualci-core",
 ]

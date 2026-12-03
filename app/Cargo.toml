@@ -45,11 +45,15 @@ rmcp = { version = "3.12", features = ["server", "transport-streamable-http-serv
 tower = { version = "0.5", features = ["util"] }
 url = "2"
 regex = "1"
+# Typed settings from VISUALCI_ variables, with their docs (config.rs)
+envschema = { path = "../crates/envschema" }
 # VisualCI's own crates, shared with the CLI.
 visualci-core = { path = "../crates/visualci-core", features = ["bundle"] }
 snapshot-diff = { path = "../crates/snapshot-diff" }
 
 [dev-dependencies]
 regex = "1"
+# Capturing logs in config.rs's tests
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 # A GitHub App key made at test time, so no private key is committed
 rsa = { version = "0.9", features = ["pem"] }

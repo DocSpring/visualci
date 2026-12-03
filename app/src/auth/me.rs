@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 
 use super::Role;
 use super::invitations::{self, Invitee};
+use crate::config::{HostUrls, Team};
 use crate::models::User;
-use crate::notify::outbox::AppUrl;
 use crate::notify::{self, Kind, To};
 
 pub fn routes(route: &mut Router) {
@@ -99,37 +99,9 @@ pub fn summary(source: Option<&str>, detail: Option<&str>) -> Option<String> {
 }
 
 /// `GET /api/ui/me`.
-/// The forges a person can sign in with here: those whose OAuth application has its ID and secret.
-#[derive(Clone, laravel::config::Section)]
-pub struct SignInApps {
-    #[env("GITHUB_CLIENT_ID")]
-    pub github_id: Option<String>,
-    #[env("GITHUB_CLIENT_SECRET")]
-    pub github_secret: Option<String>,
-    #[env("GITLAB_CLIENT_ID")]
-    pub gitlab_id: Option<String>,
-    #[env("GITLAB_CLIENT_SECRET")]
-    pub gitlab_secret: Option<String>,
-}
-
-impl SignInApps {
-    #[must_use]
-    pub fn forges(&self) -> Vec<&'static str> {
-        let set = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.trim().is_empty());
-        let mut forges = Vec::new();
-        if set(&self.github_id) && set(&self.github_secret) {
-            forges.push("github");
-        }
-        if set(&self.gitlab_id) && set(&self.gitlab_secret) {
-            forges.push("gitlab");
-        }
-        forges
-    }
-}
-
 pub async fn me(
     Authenticated(user): Authenticated<User>,
-    apps: laravel::config::Section<SignInApps>,
+    social: laravel::config::Section<laravel::config::social::Social>,
 ) -> laravel::Result<Json<Value>> {
     let user_id = user.id;
     let row = db::query!(
@@ -165,7 +137,7 @@ pub async fn me(
             "name": user.name, "email": user.email, "avatar_url": user.avatar_url,
             "login": identities.get(0).and_then(|i| i.get("login")).cloned(), "identities": identities,
         },
-        "forges": apps.forges(),
+        "forges": crate::auth::sign_in::forges(&social),
         "organizations": organizations,
         "invitations": invitations::pending_for(&user).await?,
         "staff": row.try_get::<bool>("staff")?,
@@ -276,13 +248,6 @@ pub async fn update_billing_email(
         .update()
         .await?;
     Ok(Json(json!({ "billing_email": email })))
-}
-
-/// The team's address for sign-up emails.
-#[derive(Clone, laravel::config::Section)]
-pub struct Team {
-    #[env("VISUALCI_TEAM_EMAIL", default = "support@visualci.com")]
-    pub email: String,
 }
 
 /// How long after sign-up the team's email waits for "How did you hear".
@@ -396,9 +361,9 @@ impl NotifySignups {
     async fn handle(
         self,
         team: laravel::config::Section<Team>,
-        app: laravel::config::Section<AppUrl>,
+        app: laravel::config::Section<HostUrls>,
     ) -> laravel::Result<()> {
-        let result = queue_signups(&team, &app.url).await;
+        let result = queue_signups(&team, app.app_url()).await;
         let stale = WAIT_MINUTES + STALE_MINUTES;
         let waiting = db::query!(
             "SELECT count(*) FROM users WHERE signup_notified_at IS NULL \
@@ -415,7 +380,7 @@ impl NotifySignups {
             }
             _ => Ok(()),
         };
-        crate::heartbeat::push("VISUALCI_SIGNUPS_HEARTBEAT", health).await;
+        crate::heartbeat::push(crate::heartbeat::Heartbeat::SignUps, health).await;
         result.map(|_| ())
     }
 }

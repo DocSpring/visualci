@@ -5,7 +5,8 @@
 
 use axum::http::{Method, Uri};
 
-use super::hosts::{Host, HostUrls};
+use super::hosts::Host;
+use crate::config::HostUrls;
 
 /// Whether the path's last segment names a file (`logo.png`), other than an HTML page.
 #[must_use]

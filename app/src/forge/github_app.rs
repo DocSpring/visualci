@@ -6,55 +6,10 @@ use laravel::http::client;
 use serde_json::Value;
 
 use super::Permission;
+use crate::config::GithubApp;
 
 fn api() -> String {
     super::github_api()
-}
-
-/// The App (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_BASE64`: its PEM key, base64-encoded to fit one line) and its
-/// webhook's secret (`GITHUB_WEBHOOK_SECRET`). Without the secret, the webhook answers 404.
-#[derive(Clone, laravel::config::Section)]
-pub struct GithubApp {
-    #[env("GITHUB_APP_ID")]
-    pub app_id: Option<String>,
-    #[env("GITHUB_APP_PRIVATE_KEY_BASE64")]
-    pub private_key_base64: Option<String>,
-    #[env("GITHUB_WEBHOOK_SECRET")]
-    pub webhook_secret: Option<String>,
-}
-
-/// At boot: production runs only with GitHub fully configured. Sign-in needs the OAuth application
-/// (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`), and checks, pull request comments and the webhook need the App
-/// (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `GITHUB_WEBHOOK_SECRET`). Without them the app would start
-/// with no way to sign in and nothing reported to GitHub, and say so nowhere (3 Dec 2026: the cutover's manifests
-/// read the wrong Secret keys, and the sign-in page offered no forge).
-///
-/// # Errors
-/// In production, naming each setting that's missing.
-pub fn check(app: &GithubApp, apps: &crate::auth::sign_in::ForgeApps, production: bool) -> laravel::Result<()> {
-    if !production {
-        return Ok(());
-    }
-    let set = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.trim().is_empty());
-    let missing: Vec<&str> = [
-        ("GITHUB_CLIENT_ID", &apps.github),
-        ("GITHUB_CLIENT_SECRET", &apps.github_secret),
-        ("GITHUB_APP_ID", &app.app_id),
-        ("GITHUB_APP_PRIVATE_KEY_BASE64", &app.private_key_base64),
-        ("GITHUB_WEBHOOK_SECRET", &app.webhook_secret),
-    ]
-    .into_iter()
-    .filter(|(_, v)| !set(v))
-    .map(|(name, _)| name)
-    .collect();
-    if missing.is_empty() {
-        return Ok(());
-    }
-    Err(laravel::Error::msg(format!(
-        "GitHub isn't configured: {} not set. Production needs all five: without them nobody can sign in, and no \
-         check or pull request comment reaches GitHub.",
-        missing.join(", ")
-    )))
 }
 
 fn err(e: impl std::fmt::Display) -> laravel::Error {
@@ -72,7 +27,9 @@ struct AppClaims {
 fn app_jwt(app: &GithubApp) -> laravel::Result<String> {
     use base64::Engine;
     let (Some(id), Some(key)) = (app.app_id.as_deref(), app.private_key_base64.as_deref()) else {
-        return Err(err("the GitHub App isn't configured (GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY_BASE64)"));
+        return Err(err(
+            "the GitHub App isn't configured (VISUALCI_GITHUB_APP_ID, VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64)",
+        ));
     };
     let now = laravel::now().timestamp().as_second();
     let claims = AppClaims { iat: now - 60, exp: now + 540, iss: id.to_string() };

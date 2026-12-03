@@ -1,7 +1,7 @@
 //! The hourly sync rechecks everyone with a GitHub identity: a membership GitHub no longer grants (here, its
 //! organization's repository was unlinked) goes, one made by an invitation stays.
 
-use app::forge::github_app::GithubApp;
+use app::config::GithubApp;
 use app::forge::sync::{Synced, sync_github};
 use app::models::User;
 use laravel::db;

@@ -61,7 +61,7 @@ async fn org_with_admins() -> laravel::Result<(i64, User, User)> {
 }
 
 fn postmark() -> Application {
-    app::testing::configure().with_env("POSTMARK_SERVER_TOKEN", "test-token").create()
+    app::testing::configure().with_env("VISUALCI_POSTMARK_SERVER_TOKEN", "test-token").create()
 }
 
 #[laravel::test(app = postmark)]
@@ -123,7 +123,7 @@ async fn claims_are_per_email_and_attempts_end_at_five(_app: Application) -> lar
     )
     .insert()
     .await?;
-    let config = app::notify::postmark::Postmark {
+    let config = app::config::Postmark {
         token: Some("test-token".into()),
         from: "VisualCI <support@visualci.com>".into(),
         reply_to: "support@visualci.com".into(),

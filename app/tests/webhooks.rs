@@ -14,7 +14,7 @@ use sha2::Sha256;
 
 const SECRET: &str = "github-webhook-test";
 
-/// A GitHub App key made once per run (base64 of its PEM, as GITHUB_APP_PRIVATE_KEY_BASE64 holds it).
+/// A GitHub App key made once per run (base64 of its PEM, as VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64 holds it).
 fn app_key() -> &'static str {
     static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     KEY.get_or_init(|| {
@@ -29,15 +29,15 @@ fn app_key() -> &'static str {
 fn github() -> Application {
     app::testing::configure()
         .with_envs([
-            ("GITHUB_WEBHOOK_SECRET", SECRET),
-            ("GITHUB_APP_ID", "1"),
-            ("GITHUB_APP_PRIVATE_KEY_BASE64", app_key()),
+            ("VISUALCI_GITHUB_WEBHOOK_SECRET", SECRET),
+            ("VISUALCI_GITHUB_APP_ID", "1"),
+            ("VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64", app_key()),
         ])
         .create()
 }
 
-fn github_app() -> app::forge::github_app::GithubApp {
-    app::forge::github_app::GithubApp {
+fn github_app() -> app::config::GithubApp {
+    app::config::GithubApp {
         app_id: Some("1".into()),
         private_key_base64: Some(app_key().into()),
         webhook_secret: None,
