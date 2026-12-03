@@ -183,7 +183,7 @@ async fn installed_on_her_own_account_it_maps_to_her_organization_and_she_picks(
     ui(&app, &ada, "POST", &path, Some(json!({ "repository_ids": ["43"] })))
         .await
         .assert_status(422)
-        .assert_see("you're write");
+        .assert_see("you have write access");
 
     // Picking web: the job (run at once in tests) makes it a project
     let pick = ui(&app, &ada, "POST", &path, Some(json!({ "repository_ids": ["42"] }))).await;

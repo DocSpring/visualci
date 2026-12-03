@@ -160,7 +160,9 @@ export function RepositoriesPage() {
                   </span>
                 )}
               </label>
-              <span className="picker-state">{rowState(org, r)}</span>
+              <span className={r.can_add || r.project || r.archived ? 'picker-state' : 'picker-state picker-state-note'}>
+                {rowState(org, r)}
+              </span>
             </li>
           ))}
         </ul>
@@ -210,7 +212,12 @@ function rowState(org: string, r: PickerRepository) {
       </Link>
     )
   if (r.archived) return <span className="muted">Archived</span>
-  if (!r.can_add) return <span className="muted">You’re {r.permission}: an admin or maintainer adds it</span>
+  if (!r.can_add)
+    return (
+      <span className="muted">
+        {r.permission.charAt(0).toUpperCase() + r.permission.slice(1)} access: an admin or maintainer adds it
+      </span>
+    )
   return <Pill tone="neutral">{r.permission}</Pill>
 }
 

@@ -606,7 +606,10 @@ pub async fn import(user: &User, organization_id: i64, repository_ids: &[String]
         if row.try_get::<bool>("archived")?
             || !Permission::parse(&permission).is_some_and(|p| p >= Permission::Maintain)
         {
-            return Err(refused(422, format!("{name}: only an admin or maintainer can add it (you're {permission})")));
+            return Err(refused(
+                422,
+                format!("{name}: only an admin or maintainer can add it (you have {permission} access)"),
+            ));
         }
         requested.push(json!({
             "installation_id": row.try_get::<String>("installation_id")?,
