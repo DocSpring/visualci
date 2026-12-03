@@ -12,6 +12,8 @@ use visualci_core::snapshot_text::Format;
 
 pub const DEFAULT_API_URL: &str = "https://api.visualci.com";
 const BATCH: usize = 500;
+/// At most this many uploads to storage at once: more makes the store refuse writes (429) sooner.
+const UPLOADS: usize = 8;
 
 static VERBOSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -300,7 +302,7 @@ impl Client {
                 || {
                     std::thread::scope(|scope| -> Result<()> {
                         let handles: Vec<_> = uploads
-                            .chunks(uploads.len().div_ceil(8).max(1))
+                            .chunks(uploads.len().div_ceil(UPLOADS).max(1))
                             .map(|part| {
                                 scope.spawn(move || -> Result<()> {
                                     for (url, content_type, bytes) in part {
@@ -324,6 +326,7 @@ impl Client {
     /// Upload one file to its storage URL. The store limits how fast one client may write (R2 answers 429, 3 Dec
     /// 2026: a CI run's upload failed on one), and has bad moments: a 429, a 5xx or a dropped connection is tried
     /// again, up to six times in all, waiting longer each time or as long as `Retry-After` asks (at most 30 s).
+    /// `--verbose` prints each retry.
     fn put_blob(&self, url: &str, content_type: &str, bytes: &[u8]) -> Result<()> {
         const TRIES: u32 = 6;
         let mut attempt = 1;
@@ -338,6 +341,12 @@ impl Client {
                 Err(e) if (e.is_timeout() || e.is_connect() || e.is_request()) && attempt < TRIES => backoff(attempt),
                 Err(e) => return Err(e.into()),
             };
+            if verbose() {
+                eprintln!(
+                    "visualci: upload refused (try {attempt} of {TRIES}), trying again in {:.1} s",
+                    wait.as_secs_f64()
+                );
+            }
             std::thread::sleep(wait);
             attempt += 1;
         }
