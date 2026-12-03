@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { siteUrl } from '../lib/hosts'
 import { ApiError, del, get, patch, post, request } from './client'
+import { useLive } from './live'
 import type {
   EmailPreview,
   FailedEmail,
@@ -79,13 +80,22 @@ export function useOrg(org: string) {
 }
 
 const live = (state: string | undefined) => state === 'receiving' || state === 'processing'
+// While a stream is open, an in-progress build is still read now and then, in case the stream stopped hearing.
+const STREAM_BACKSTOP = 60_000
+
+// Each page's live stream: the same path under /api/ui/live.
+const livePath = (path: string) => path.replace(/^\/api\/ui\//, '/api/ui/live/')
 
 export function useProject(org: string, project: string, options: { enabled?: boolean } = {}) {
+  const enabled = options.enabled ?? true
+  // The project's stream says when its builds change; without one, poll while a build is in progress.
+  const streaming = useLive(enabled ? livePath(projectPath(org, project)) : null, [keys.project(org, project)])
   return useQuery({
-    enabled: options.enabled ?? true,
+    enabled,
     queryKey: keys.project(org, project),
     queryFn: () => get<ProjectData>(projectPath(org, project)),
-    refetchInterval: (q) => (q.state.data?.builds.some((b) => live(b.state)) ? 4000 : false),
+    refetchInterval: (q) =>
+      q.state.data?.builds.some((b) => live(b.state)) ? (streaming ? STREAM_BACKSTOP : 4000) : false,
   })
 }
 
@@ -93,11 +103,18 @@ export function useProject(org: string, project: string, options: { enabled?: bo
 const IMAGE_URL_TTL = 45 * 60_000
 
 export function useBuild(org: string, project: string, n: number) {
+  // The build's stream says when it, its snapshots or its pull request's changes change; without one, poll while
+  // it's in progress.
+  const streaming = useLive(livePath(buildPath(org, project, n)), [
+    keys.build(org, project, n),
+    ['snapshot', org, project, n],
+    ['pull', org, project],
+  ])
   return useQuery({
     queryKey: keys.build(org, project, n),
     queryFn: () => get<BuildData>(buildPath(org, project, n)),
     staleTime: 30_000,
-    refetchInterval: (q) => (live(q.state.data?.build.state) ? 3000 : IMAGE_URL_TTL),
+    refetchInterval: (q) => (live(q.state.data?.build.state) ? (streaming ? STREAM_BACKSTOP : 3000) : IMAGE_URL_TTL),
   })
 }
 

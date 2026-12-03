@@ -212,7 +212,11 @@ pub async fn run(build_id: i64, store: &BlobStore, renderer_version: &str) -> la
     }
     match result {
         Ok(true) => finished(id, build.project_id).await?,
-        Ok(false) => tracing::debug!(build_id = id, "build waiting for renders"),
+        Ok(false) => {
+            tracing::debug!(build_id = id, "build waiting for renders");
+            // Some of its snapshots may have been compared: its page shows the progress
+            crate::live::tell(build.project_id, Some(id)).await;
+        }
         Err(e) if e.is::<laravel::cache::LockTimeout>() => {
             tracing::info!(build_id = id, "another run is processing the build; it runs it again when it's done");
         }

@@ -63,6 +63,8 @@ pub async fn notify(topic: &str) -> laravel::Result<()> {
 struct Hub {
     tx: broadcast::Sender<String>,
     ready: watch::Receiver<bool>,
+    /// When the listener started (Unix seconds).
+    started: i64,
 }
 
 static HUB: OnceLock<Hub> = OnceLock::new();
@@ -74,7 +76,7 @@ fn hub(database_url: &str) -> &'static Hub {
         let (tx, _) = broadcast::channel(1024);
         let (ready_tx, ready) = watch::channel(false);
         tokio::spawn(supervise(database_url.to_string(), tx.clone(), ready_tx));
-        Hub { tx, ready }
+        Hub { tx, ready, started: unix_seconds() }
     })
 }
 
@@ -94,6 +96,50 @@ pub async fn ready(database_url: &str, within: Duration) -> bool {
 pub fn healthy() -> bool {
     let last = LAST_PROBE_OK.load(Ordering::Relaxed);
     last > 0 && laravel::now().timestamp().as_second() - last < 180
+}
+
+/// This process's listener, for `/status`: `idle` before anything subscribed (nothing to hear yet), `starting` in its
+/// first three minutes before a probe came back, `ok` while probes come back, `stale` when none has for three minutes
+/// (streams then hear nothing, and pages and `--wait` fall back on their own reads).
+#[must_use]
+pub fn listener_state() -> &'static str {
+    let Some(hub) = HUB.get() else { return "idle" };
+    if healthy() {
+        "ok"
+    } else if LAST_PROBE_OK.load(Ordering::Relaxed) == 0 && unix_seconds() - hub.started < 180 {
+        "starting"
+    } else {
+        "stale"
+    }
+}
+
+/// Now, in Unix seconds, from the system clock: the hub starts outside any request, where Laravel's clock isn't set.
+fn unix_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// The topic of a project's builds list: a build was created, or one of its builds changed.
+#[must_use]
+pub fn project_topic(project_id: i64) -> String {
+    format!("project:{project_id}")
+}
+
+/// The topic of one build: its state, review, counts or snapshots changed.
+#[must_use]
+pub fn build_topic(build_id: i64) -> String {
+    format!("build:{build_id}")
+}
+
+/// Tell every replica's streams that a project's builds changed, and the build itself when there's one. Best effort: a
+/// stream that misses it says so on its next reconnection, which starts with the current state.
+pub async fn tell(project_id: i64, build_id: Option<i64>) {
+    for topic in build_id.map(build_topic).into_iter().chain([project_topic(project_id)]) {
+        if let Err(e) = notify(&topic).await {
+            tracing::warn!(error = %e, project_id, ?build_id, "live updates: couldn't notify the streams");
+        }
+    }
 }
 
 /// Keep a listener running, restarting it when it stops or when a probe doesn't come back.

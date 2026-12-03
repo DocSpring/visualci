@@ -25,6 +25,7 @@ pub fn routes(route: &mut Router) {
     projects::routes(route);
     builds::routes(route);
     comments::routes(route);
+    super::live::ui_routes(route);
 }
 
 /// An error as today's server answered it: `{"error": kind, "description": message}` with its status.

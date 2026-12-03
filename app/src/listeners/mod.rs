@@ -13,6 +13,19 @@ pub async fn give_new_users_an_organization(event: Event<SignedUp>) -> laravel::
     Ok(())
 }
 
+/// A build's state, review or snapshots changed: its live streams (the build's page and its project's, the CLI's
+/// `--wait`) read it again.
+#[listener]
+pub async fn tell_the_live_streams(event: Event<crate::events::BuildChanged>) -> laravel::Result<()> {
+    let build_id = event.build_id;
+    let project_id: Option<i64> =
+        laravel::db::query!("SELECT project_id FROM builds WHERE id = {build_id}").scalar().await?;
+    if let Some(project_id) = project_id {
+        crate::live::tell(project_id, Some(build_id)).await;
+    }
+    Ok(())
+}
+
 /// A default-branch CI build changed: Cloudflare's copies of the gallery URLs it touches are purged in the background,
 /// when purges are configured.
 #[listener]

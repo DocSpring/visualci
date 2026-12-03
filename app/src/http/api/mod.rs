@@ -24,6 +24,7 @@ pub fn routes(route: &mut Router) {
     route.post("/v1/support/feedback", support::feedback);
     downloads::routes(route);
     crate::auth::device::api_routes(route);
+    super::live::api_routes(route);
     route.fallback(async || laravel::abort(404));
 }
 

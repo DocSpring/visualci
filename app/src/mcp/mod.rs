@@ -2327,7 +2327,7 @@ async fn is_access_token(token: &str) -> bool {
 
 /// The person an OAuth access token (a request's bearer token) acts for on `/mcp`: `None` when it isn't one, `Some(Err)` with
 /// why a token was refused.
-async fn oauth_principal(token: Option<String>) -> Option<Result<Principal, oauth_provider::Refusal>> {
+pub(crate) async fn oauth_principal(token: Option<String>) -> Option<Result<Principal, oauth_provider::Refusal>> {
     let token = token?;
     if !is_access_token(&token).await {
         return None;
