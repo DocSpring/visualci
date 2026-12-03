@@ -1,5 +1,5 @@
-// VisualCI's own screenshots: the landing page, the docs home and the app, against a server seeded with
-// `visualci-server task screenshots:seed` (server/src/tasks/screenshots_seed.rs). Each page is taken at 1440 and 390 px
+// VisualCI's own screenshots: the landing page, the docs home and the app, against app/ seeded with
+// `visualci-app screenshots:seed` (app/src/domain/demo.rs). Each page is taken at 1440 and 390 px
 // wide, light and dark, as `<page>/<width>-<theme>.png` under the output folder, for `visualci upload`.
 //
 //   node capture.mjs [--base-url http://127.0.0.1:5151] [--out out/shots] [--only <substring>]
