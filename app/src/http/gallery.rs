@@ -11,8 +11,6 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use std::net::IpAddr;
-
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use laravel::http::Request;
@@ -29,18 +27,6 @@ const PER_MINUTE: u32 = 120;
 pub fn routes(route: &mut Router) {
     route.get("/g/{org}/{file}", manifest);
     route.get("/g/{org}/{project}/{*path}", image);
-}
-
-/// The caller's address, for the rate limit. `hop` is the address that reached our ingress (the kernel reads it from
-/// the trusted proxies' `X-Forwarded-For`): when it's Cloudflare's edge, the client is the one Cloudflare names in
-/// `cf-connecting-ip`; from anywhere else that header is the client's own claim, so the hop itself is the caller.
-#[must_use]
-pub fn caller(hop: IpAddr, cf_connecting_ip: Option<&str>, cloudflare: &[ipnet::IpNet]) -> String {
-    let from_cloudflare = cloudflare.iter().any(|n| n.contains(&hop));
-    match cf_connecting_ip.map(str::trim).and_then(|v| v.parse::<IpAddr>().ok()) {
-        Some(client) if from_cloudflare => client.to_string(),
-        _ => hop.to_string(),
-    }
 }
 
 /// Whether this address may make another request now.
@@ -84,9 +70,10 @@ fn guard(request: &Request) -> Option<Response> {
     if request.uri().query().is_some() {
         return Some(status(StatusCode::NOT_FOUND, "not found"));
     }
-    let settings = laravel::config();
-    let networks = settings.section::<crate::config::Gallery>().cloudflare_networks();
-    if !allowed(&caller(request.ip(), request.header("cf-connecting-ip"), &networks)) {
+    // The caller: the request's address resolved through the trusted proxies (`TRUSTED_PROXIES`). Behind Cloudflare's
+    // tunnel and Envoy, that's the client Cloudflare names (no hop comes from Cloudflare's own ranges), and a client
+    // can't choose it by sending headers of its own.
+    if !allowed(&request.ip().to_string()) {
         let mut r = status(StatusCode::TOO_MANY_REQUESTS, "slow down");
         r.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
         return Some(r);
@@ -162,29 +149,4 @@ async fn serve(org: &str, slug: &str, path: &str, if_none_match: Option<&str>) -
         h.insert(header::ETAG, v);
     }
     Ok(public(r))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cloudflare_names_the_client_only_when_the_request_came_from_cloudflare() {
-        let cloudflare: Vec<ipnet::IpNet> = vec!["173.245.48.0/20".parse().unwrap(), "2606:4700::/32".parse().unwrap()];
-        let edge: IpAddr = "173.245.48.7".parse().unwrap();
-        let elsewhere: IpAddr = "203.0.113.9".parse().unwrap();
-        assert_eq!(caller(edge, Some("198.51.100.4"), &cloudflare), "198.51.100.4");
-        assert_eq!(caller("2606:4700::1".parse().unwrap(), Some("2001:db8::5"), &cloudflare), "2001:db8::5");
-        // A client that reaches the origin directly can't pick its own address, however it rotates the header.
-        assert_eq!(caller(elsewhere, Some("198.51.100.4"), &cloudflare), "203.0.113.9");
-        assert_eq!(caller(elsewhere, Some("198.51.100.5"), &cloudflare), "203.0.113.9");
-        assert_eq!(caller(edge, Some("not an address"), &cloudflare), "173.245.48.7");
-        assert_eq!(caller(edge, None, &cloudflare), "173.245.48.7");
-    }
-
-    #[test]
-    fn the_published_cloudflare_ranges_parse() {
-        let gallery = crate::config::Gallery { cloudflare_ip_ranges: String::new(), daily_credits: 1 };
-        assert_eq!(gallery.cloudflare_networks().len(), crate::config::CLOUDFLARE_IP_RANGES.split(',').count());
-    }
 }

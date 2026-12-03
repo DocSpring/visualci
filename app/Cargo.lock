@@ -4735,7 +4735,6 @@ dependencies = [
  "hmac 0.12.1",
  "image",
  "include_dir",
- "ipnet",
  "laravel-rust",
  "oauth-provider",
  "oauth-provider-laravel",

@@ -48,32 +48,12 @@ pub struct Cloudflare {
     pub purge_token: String,
 }
 
-/// Cloudflare's published edge ranges (https://www.cloudflare.com/ips/), for [`Gallery::cloudflare_ip_ranges`].
-pub const CLOUDFLARE_IP_RANGES: &str = "173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,\
-108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,\
-104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,\
-2a06:98c0::/29,2c0f:f248::/32";
-
 /// The public gallery (`http::gallery`).
 #[derive(Clone, Debug, Section)]
 pub struct Gallery {
-    /// The networks whose `cf-connecting-ip` header is believed: Cloudflare's edge, comma-separated. A request from
-    /// anywhere else is limited by its own address, so a client can't rotate the header to dodge the rate limit.
-    #[env("VISUALCI_CLOUDFLARE_IP_RANGES", default = "")]
-    pub cloudflare_ip_ranges: String,
     /// The most gallery credits one project is charged in a day: images past it are served free.
     #[env("VISUALCI_GALLERY_DAILY_CREDITS", default = 50_000)]
     pub daily_credits: i64,
-}
-
-impl Gallery {
-    /// The Cloudflare networks: the configured ones, else the published list.
-    #[must_use]
-    pub fn cloudflare_networks(&self) -> Vec<ipnet::IpNet> {
-        let list =
-            if self.cloudflare_ip_ranges.trim().is_empty() { CLOUDFLARE_IP_RANGES } else { &self.cloudflare_ip_ranges };
-        list.split(',').filter_map(|n| n.trim().parse().ok()).collect()
-    }
 }
 
 /// The proxies in front of the app whose `X-Forwarded-For` is believed (`TRUSTED_PROXIES`, comma-separated; the
@@ -89,6 +69,13 @@ pub fn trusted_proxies() -> Vec<String> {
         .collect()
 }
 
+/// A safe `application_name`: letters, digits, dashes and underscores, at most 63 characters; anything else is ignored.
+fn application_name(name: &str) -> Option<String> {
+    let name = name.trim();
+    (!name.is_empty() && name.len() <= 63 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .then(|| name.to_string())
+}
+
 /// The database: `Database::from_env` (`DATABASE_URL`, `DB_MAX_CONNECTIONS`, default 10 per process), with a short wait
 /// for a pooled connection (`DB_ACQUIRE_TIMEOUT`, seconds, default 5). A burst of CI builds that takes every
 /// connection then answers 503 with Retry-After at once (`http::busy`), rather than holding each request for the
@@ -100,8 +87,28 @@ fn database(env: &laravel::config::Env) -> laravel::config::database::Database {
     let default = database.default.clone();
     if let Some(connection) = database.connections.remove(&default) {
         let seconds = i64::try_from(seconds).unwrap_or(5);
-        let connection = connection.acquire_timeout(laravel::time::SignedDuration::from_secs(seconds));
+        let mut connection = connection.acquire_timeout(laravel::time::SignedDuration::from_secs(seconds));
+        // Which process a connection belongs to, in Postgres's metrics and pg_stat_activity (`visualci-web`,
+        // `visualci-worker`, `visualci-scheduler`). The deploy sets it beside the URL from the database's Secret.
+        if let Some(name) = env.get::<String>("DB_APPLICATION_NAME").and_then(|n| application_name(&n)) {
+            connection =
+                connection.initialize(laravel::db::sqlx::AssertSqlSafe(format!("SET application_name = '{name}'")));
+        }
         database.connections.insert(default, connection);
     }
     database
+}
+
+#[cfg(test)]
+mod tests {
+    use super::application_name;
+
+    #[test]
+    fn an_application_name_is_used_only_when_it_is_safe() {
+        assert_eq!(application_name(" visualci-web ").as_deref(), Some("visualci-web"));
+        assert_eq!(application_name("visualci_worker").as_deref(), Some("visualci_worker"));
+        assert_eq!(application_name(""), None);
+        assert_eq!(application_name("web'; DROP TABLE x; --"), None);
+        assert_eq!(application_name(&"a".repeat(64)), None);
+    }
 }
