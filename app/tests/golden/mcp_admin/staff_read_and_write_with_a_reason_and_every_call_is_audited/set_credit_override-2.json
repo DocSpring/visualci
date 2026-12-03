@@ -1,0 +1,32 @@
+{
+  "arguments": {
+    "credits": 3000000,
+    "label": "Open source sponsorship",
+    "org": "acme",
+    "reason": "the open source sponsorship",
+    "until": "2099-06-01"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"allowance\":3000000,\"org\":\"acme\",\"override\":{\"credits\":3000000,\"label\":\"Open source sponsorship\",\"reason\":\"the open source sponsorship\",\"until\":\"2099-06-01\"},\"was\":{\"allowance\":1000000,\"override\":null}}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "allowance": 3000000,
+      "org": "acme",
+      "override": {
+        "credits": 3000000,
+        "label": "Open source sponsorship",
+        "reason": "the open source sponsorship",
+        "until": "2099-06-01"
+      },
+      "was": {
+        "allowance": 1000000,
+        "override": null
+      }
+    }
+  }
+}

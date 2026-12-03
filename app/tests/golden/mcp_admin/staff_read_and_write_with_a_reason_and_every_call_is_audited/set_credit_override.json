@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "credits": 3000000,
+    "org": "acme",
+    "reason": "the open source sponsorship"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "give credits and until, or clear: true alone",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

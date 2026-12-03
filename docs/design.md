@@ -524,8 +524,8 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   `get_org`), recent failures (`recent_failures`), emails (`list_emails`), and the regular build and snapshot tools
   for any organization (`get_project`, `list_builds`, `get_build`, `get_snapshot`, `snapshot_history`, where staff
   act as an admin of every organization). Writes are few and need a `reason`: `set_plan`, `mark_feedback_handled`,
-  `rerun_build` (a build stuck processing), `resolve_email` (retry or dismiss a failed one) and
-  `set_open_source_withdrawn`. Nothing deletes data or moves money (deleting an organization is left to a person, with
+  `rerun_build` (a build stuck processing), `resolve_email` (retry or dismiss a failed one),
+  `set_open_source_withdrawn` and `set_credit_override` (an organization's credit override, Billing). Nothing deletes data or moves money (deleting an organization is left to a person, with
   `org:delete`).
 - Every call is written to `admin_audit` (user, OAuth app, agent, tool, arguments, reason, outcome). Customer-written
   content comes back under `untrusted_customer_data`, or after a note saying it's untrusted.
