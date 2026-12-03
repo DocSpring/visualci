@@ -33,6 +33,8 @@ FROM workspace AS build
 COPY --from=planner /recipe.json /recipe.json
 RUN mkdir app && cd app && cargo chef cook --release --locked --recipe-path /recipe.json
 COPY app/ app/
+# app/src/skills.rs embeds the skills
+COPY skills/ skills/
 ARG BUILD_SHA=dev
 ENV BUILD_SHA=${BUILD_SHA}
 RUN cd app && cargo build --release --locked --bin visualci-app
