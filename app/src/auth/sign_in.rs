@@ -175,7 +175,7 @@ pub async fn callback(
     let link_to = current.as_ref().filter(|_| linking);
     let via = return_to.as_deref().and_then(mcp_client).map_or_else(|| "web".to_string(), |c| format!("mcp: {c}"));
 
-    if sign_ups.waitlist && is_new_person(&sign_in.identity, link_to).await? {
+    if sign_ups.closed() && is_new_person(&sign_in.identity, link_to).await? {
         record_waitlist(&sign_in.identity, &via).await?;
         return Ok(waitlist_page(&sign_in.identity));
     }
@@ -435,10 +435,33 @@ fn mcp_client(return_to: &str) -> Option<String> {
 }
 
 /// Sign-ups: closed (`VISUALCI_WAITLIST=true`) until VisualCI opens, when someone new goes on the waitlist instead.
+/// Production sets it explicitly, either way, or refuses to boot ([`SignUps::check`]): a dropped setting would open
+/// sign-ups by surprise. Elsewhere it's open unless set.
 #[derive(Clone, laravel::config::Section)]
 pub struct SignUps {
-    #[env("VISUALCI_WAITLIST", default = false)]
-    pub waitlist: bool,
+    #[env("VISUALCI_WAITLIST")]
+    waitlist: Option<bool>,
+}
+
+impl SignUps {
+    /// Whether someone new goes on the waitlist instead of getting an account.
+    #[must_use]
+    pub fn closed(&self) -> bool {
+        self.waitlist.unwrap_or(false)
+    }
+
+    /// Boot check: production says whether sign-ups are open.
+    ///
+    /// # Errors
+    /// In production, when `VISUALCI_WAITLIST` isn't set.
+    pub fn check(&self, production: bool) -> laravel::Result<()> {
+        if production && self.waitlist.is_none() {
+            return Err(laravel::Error::msg(
+                "VISUALCI_WAITLIST isn't set: production needs it explicitly (true keeps sign-ups closed, false opens them)",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// The user who owns this forge identity, if anyone.

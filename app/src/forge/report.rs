@@ -11,7 +11,9 @@ use super::outbound::{self, Reply};
 use super::{ForgeKind, Repository};
 use crate::models::Project;
 
-const GITHUB: &str = "https://api.github.com";
+fn github() -> String {
+    super::github_api()
+}
 
 /// A check on a pull request's commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,13 +168,13 @@ pub async fn report_check(
         Target::Github { app, installation } => {
             let token = github_app::installation_token(app, installation).await?;
             let request = match existing {
-                Some(id) => client::patch(format!("{GITHUB}/repos/{path}/check-runs/{id}")),
-                None => client::post(format!("{GITHUB}/repos/{path}/check-runs")),
+                Some(id) => client::patch(format!("{}/repos/{path}/check-runs/{id}", github())),
+                None => client::post(format!("{}/repos/{path}/check-runs", github())),
             };
             let request =
                 request.token(token).header("accept", "application/vnd.github+json").header("user-agent", "visualci");
             let request = request.json(github_check_run(check));
-            let reply = outbound::exchange(request, GITHUB).await?;
+            let reply = outbound::exchange(request, &github()).await?;
             if !reply.successful() {
                 return Err(refused("GitHub check run", &reply));
             }
@@ -221,8 +223,8 @@ pub async fn upsert_comment(
     let (token, comments, one, what) = match target {
         Target::Github { app, installation } => (
             github_app::installation_token(app, installation).await?,
-            format!("{GITHUB}/repos/{path}/issues/{pr_number}/comments"),
-            format!("{GITHUB}/repos/{path}/issues/comments"),
+            format!("{}/repos/{path}/issues/{pr_number}/comments", github()),
+            format!("{}/repos/{path}/issues/comments", github()),
             "GitHub PR comment",
         ),
         Target::Gitlab { base, token } => {
@@ -231,7 +233,7 @@ pub async fn upsert_comment(
         }
     };
     let (github, base) = match target {
-        Target::Github { .. } => (true, GITHUB.to_string()),
+        Target::Github { .. } => (true, github()),
         Target::Gitlab { base, .. } => (false, base.clone()),
     };
     let send = async |request: client::PendingRequest, body: Option<&str>| {

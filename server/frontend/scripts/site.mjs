@@ -2,6 +2,7 @@
 // and checks it. The landing page becomes index.html; the docs, their Markdown copies, llms.txt, llms-full.txt,
 // install.sh, favicons and the built assets come as they are; the app's index.html stays out (the app is
 // app.visualci.com, served by the Rust server).
+import { buildHosts } from './hosts.mjs'
 import { createHash } from 'node:crypto'
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
@@ -122,7 +123,9 @@ for (const f of [...files].filter((f) => f.endsWith('.html') && f !== '404.html'
 }
 if (pageUrls.length < 40) problems.push(`sitemap.xml lists only ${pageUrls.length} pages`)
 const landing = await readFile(join(out, 'index.html'), 'utf8')
-if (!landing.includes('https://app.visualci.com/auth/github')) problems.push("the landing page's sign-in doesn't go to app.visualci.com")
+// To the app the site was built for (scripts/hosts.mjs: visualci.com's, unless VISUALCI_*_URL name others)
+const appHost = buildHosts(process.env).app
+if (!landing.includes(`${appHost}/auth/github`)) problems.push(`the landing page's sign-in doesn't go to ${appHost}`)
 // The CLI version the docs pin (VISUALCI_VERSION=x.y.z) must be a published release, so install.sh never 404s: a
 // release goes out after CI on main passes (.github/workflows/release.yml), later than this site deploys. Pin the newest
 // release once it's out; the pin can't be newer than the workspace version (Cargo.toml).

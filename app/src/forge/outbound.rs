@@ -102,8 +102,8 @@ fn trusted(base: &str) -> bool {
     let base = base.trim_end_matches('/');
     let gitlab =
         laravel::config().get::<super::gitlab::GitlabConfig>().map(|g| g.url.trim_end_matches('/').to_string());
-    base.eq_ignore_ascii_case("https://api.github.com")
-        || base.eq_ignore_ascii_case("https://github.com")
+    base.eq_ignore_ascii_case(&super::github_api())
+        || base.eq_ignore_ascii_case(&super::github_web())
         || gitlab.is_some_and(|g| base.eq_ignore_ascii_case(&g))
 }
 

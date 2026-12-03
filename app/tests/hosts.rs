@@ -32,6 +32,10 @@ async fn each_host_serves_only_its_own_paths(app: Application) {
 
 /// The app in production, without the test database (nothing here needs it, and tests only refresh one in testing).
 fn in_production() -> laravel::foundation::ApplicationBuilder {
+    in_production_with_no_sign_ups_setting().with_env("VISUALCI_WAITLIST", "true")
+}
+
+fn in_production_with_no_sign_ups_setting() -> laravel::foundation::ApplicationBuilder {
     app::configure().for_testing(env!("CARGO_MANIFEST_DIR")).with_envs([
         ("APP_ENV", "production"),
         ("SESSION_DRIVER", "memory"),
@@ -94,6 +98,21 @@ async fn production_doesnt_boot_with_a_host_url_that_names_no_host() {
     let app = misconfigured().create();
     let booted = app.boot().await;
     assert!(booted.is_err(), "a bare app.visualci.test would route nothing to the app");
+}
+
+/// Production says whether sign-ups are open: without VISUALCI_WAITLIST it refuses to boot, so a dropped setting is
+/// caught at deploy time instead of opening sign-ups (3 Dec 2026).
+#[tokio::test]
+async fn production_doesnt_boot_without_saying_whether_sign_ups_are_open() {
+    let app = in_production_with_no_sign_ups_setting().create();
+    let error = app.boot().await.expect_err("no VISUALCI_WAITLIST");
+    assert!(error.to_string().contains("VISUALCI_WAITLIST"), "{error}");
+    in_production_with_no_sign_ups_setting()
+        .with_env("VISUALCI_WAITLIST", "false")
+        .create()
+        .boot()
+        .await
+        .expect("open, explicitly");
 }
 
 /// Every host is trusted (Laravel's TrustHosts would refuse the API and MCP hosts), so nothing may build a URL from a

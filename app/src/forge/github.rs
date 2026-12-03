@@ -8,7 +8,9 @@ use serde_json::Value;
 
 use super::{ForgeKind, Identity, Permission, Repository, SignIn};
 
-const API: &str = "https://api.github.com";
+fn api() -> String {
+    super::github_api()
+}
 
 /// Everything a GitHub sign-in learns, from the profile Laravel's social login fetched and the person's token.
 ///
@@ -41,7 +43,7 @@ async fn verified_emails(token: &str) -> laravel::Result<Vec<String>> {
         primary: bool,
         verified: bool,
     }
-    let response = client::get(format!("{API}/user/emails")).token(token).accept_json().await?;
+    let response = client::get(format!("{}/user/emails", api())).token(token).accept_json().await?;
     if !response.successful() {
         // Without the email scope the list isn't readable: the sign-in still works, with no verified address
         return Ok(Vec::new());
@@ -74,7 +76,7 @@ async fn repositories(token: &str) -> laravel::Result<Vec<(Repository, Permissio
 async fn all_pages(token: &str, path: &str, key: &str) -> laravel::Result<Vec<Value>> {
     let mut items = Vec::new();
     for page in 1..=50 {
-        let response = client::get(format!("{API}{path}"))
+        let response = client::get(format!("{}{path}", api()))
             .token(token)
             .accept_json()
             .query([("per_page", 100), ("page", page)])

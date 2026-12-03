@@ -513,6 +513,15 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   host-only there), `api.visualci.com` (`/api/v1`, the CLI's default) and `mcp.visualci.com` (`/mcp`) go through the
   `products-cluster` tunnel (DocSpring Products account) → Contour → visualci, one server that routes by `Host`
   (`server/src/hosts.rs`). Each host serves only its own paths; anything else is a 404.
+- The pages find the hosts in meta tags (`visualci-site-url` and the rest): the server writes them into the app's
+  page from `VISUALCI_*_URL` (`app/src/http/app_shell.rs`), and the build into the site's pages
+  (`server/frontend/scripts/hosts.mjs`). With no tags (one host, self-hosted) one origin serves everything.
+- Journeys (`scripts/journeys/run.sh`, CI's `journeys` job): production's configuration on four `.test` hosts behind
+  Caddy with TLS, database sessions, and a GitHub stub (`GITHUB_URL`, refused outside testing and local), clicked
+  through in a browser: signing in from the site, "Open app", signing out, returning to a page after sign-in, MCP on
+  its own host, and the waitlist. Each step's screenshot is the `journeys` build ("VisualCI: journeys" check). Every
+  sign-in bug of 3 Dec 2026 got through because the tests ran on one host with memory sessions and the development
+  sign-in.
 - Deploys: GitOps (ArgoCD) from the cluster's infra repo, images on ghcr.
 - Monitoring: health checks on the web and API, a worker heartbeat that checks work is being done (the oldest queued
   job's age, the last completed render), and alerts on queue depth. An agent listens for the alerts and fixes them.
