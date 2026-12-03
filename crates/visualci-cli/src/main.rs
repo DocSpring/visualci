@@ -22,6 +22,9 @@ use crate::client::{Client, Snapshot};
 #[derive(Parser)]
 #[command(name = "visualci", version, about = "Visual regression testing for documents, browsers and apps")]
 struct Cli {
+    /// Print how long hashing, each API call and the uploads take.
+    #[arg(long, global = true)]
+    verbose: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -469,7 +472,9 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    client::set_verbose(cli.verbose);
+    match cli.command {
         Command::Fingerprint { files } => {
             for file in files {
                 let value = fingerprint(&file)?;
@@ -842,10 +847,10 @@ fn send_snapshots(client: &Client, build_id: &str, snapshots: &[Snapshot]) -> Re
         return Ok(());
     }
     let group_depth = config_file::discover().ok().flatten().and_then(|f| f.config.group_depth);
-    let entries = snapshots
-        .iter()
-        .map(|s| client::registration(s).and_then(|(params, _)| client::entry_of(&params)))
-        .collect::<Result<Vec<_>>>()?;
+    let entries = client::timed(
+        || format!("hashed {} snapshots for the group check", snapshots.len()),
+        || client::par_map(snapshots, |s| client::registration(s).and_then(|(params, _)| client::entry_of(&params))),
+    )?;
     let check = client.check_groups(build_id, &entries, group_depth)?;
     if let Some(n) = check.same_as_build {
         eprintln!("{} snapshots: nothing changed since build #{n}", snapshots.len());
@@ -866,7 +871,7 @@ fn send_snapshots(client: &Client, build_id: &str, snapshots: &[Snapshot]) -> Re
     Ok(())
 }
 
-/// The device-code sign-in:/// The device-code sign-in:/// The device-code sign-in: ask for a code pair, show the link and code, wait for the person to approve it in the
+/// The device-code sign-in: ask for a code pair, show the link and code, wait for the person to approve it in the
 /// browser, then keep the personal access token it gives.
 fn login(api: &str, no_browser: bool) -> Result<()> {
     let http = reqwest::blocking::Client::builder()
