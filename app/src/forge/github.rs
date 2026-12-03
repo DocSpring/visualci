@@ -6,7 +6,7 @@ use laravel::http::client;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{ForgeKind, Identity, Permission, Repository, SignIn};
+use super::{ForgeKind, Identity, Installation, Permission, Repository, SignIn};
 
 fn api() -> String {
     super::github_api()
@@ -21,6 +21,7 @@ pub async fn sign_in(profile: &laravel::auth::social::User) -> laravel::Result<S
     // The GitHub username: the profile's nickname, or the `/user` payload's `login`
     let login =
         profile.nickname.clone().or_else(|| profile.raw["login"].as_str().map(str::to_string)).unwrap_or_default();
+    let (installations, repositories) = installations(token).await?;
     Ok(SignIn {
         identity: Identity {
             forge: ForgeKind::Github,
@@ -31,7 +32,8 @@ pub async fn sign_in(profile: &laravel::auth::social::User) -> laravel::Result<S
             verified_emails: verified_emails(token).await?,
             site: String::new(),
         },
-        repositories: repositories(token).await?,
+        repositories,
+        installations,
     })
 }
 
@@ -54,11 +56,16 @@ async fn verified_emails(token: &str) -> laravel::Result<Vec<String>> {
     Ok(emails.into_iter().map(|e| e.email.to_lowercase()).collect())
 }
 
-/// Every repository the GitHub App can see through its installations that the person has a permission on.
-async fn repositories(token: &str) -> laravel::Result<Vec<(Repository, Permission)>> {
+/// The App's installations the person can reach, and every repository the App can see through them that the person
+/// has a permission on.
+async fn installations(token: &str) -> laravel::Result<(Vec<Installation>, Vec<(Repository, Permission)>)> {
+    let mut found = Vec::new();
     let mut out = Vec::new();
-    for installation in all_pages(token, "/user/installations", "installations").await? {
-        let Some(installation) = installation["id"].as_i64() else { continue };
+    for item in all_pages(token, "/user/installations", "installations").await? {
+        let Some(installation) = item["id"].as_i64() else { continue };
+        if let Some(account) = installation_account(installation.to_string(), &item["account"]) {
+            found.push(account);
+        }
         let path = format!("/user/installations/{installation}/repositories");
         for repo in all_pages(token, &path, "repositories").await? {
             let (Some(repository), Some(permission)) =
@@ -69,7 +76,18 @@ async fn repositories(token: &str) -> laravel::Result<Vec<(Repository, Permissio
             out.push((repository.with_id(repo["id"].as_i64().map(|i| i.to_string())), permission));
         }
     }
-    Ok(out)
+    Ok((found, out))
+}
+
+/// An installation from GitHub's `account` object (on `/user/installations` and the `installation` webhook).
+#[must_use]
+pub fn installation_account(id: String, account: &Value) -> Option<Installation> {
+    Some(Installation {
+        id,
+        account_id: account["id"].as_i64()?.to_string(),
+        account_login: account["login"].as_str()?.to_string(),
+        account_type: account["type"].as_str().unwrap_or("User").to_string(),
+    })
 }
 
 /// Every item of a paged list (`key` in each page's object), 100 a page, up to 50 pages.

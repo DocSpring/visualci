@@ -13,8 +13,8 @@ pub fn routes(route: &mut Router) {
     route.post("/api/ui/orgs/{org}/setup", update);
 }
 
-/// The steps, in order.
-pub const STEPS: &[&str] = &["connect_agent", "create_project", "install_github_app", "add_to_ci", "review_changes"];
+/// The steps, in order. Installing the GitHub App makes the projects (sc-9027), so it comes first.
+pub const STEPS: &[&str] = &["install_github_app", "add_to_ci", "connect_agent", "review_changes"];
 
 /// The checklist for an organization as `user_pid` sees it (a connected agent is per person: an MCP connection, or a
 /// personal token that has been used; with no person, such as a project token, it isn't done): each step and whether
@@ -32,8 +32,8 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
              EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.subject = {subject}) \
              OR EXISTS (SELECT 1 FROM user_tokens ut JOIN users u ON u.id = ut.user_id \
                         WHERE u.pid = {subject}::uuid AND ut.last_used_at IS NOT NULL)) AS connect_agent, \
-           EXISTS (SELECT 1 FROM projects WHERE organization_id = {org_id}) AS create_project, \
-           EXISTS (SELECT 1 FROM projects WHERE organization_id = {org_id} AND forge_installation IS NOT NULL) \
+           (EXISTS (SELECT 1 FROM projects WHERE organization_id = {org_id} AND forge_installation IS NOT NULL) \
+            OR EXISTS (SELECT 1 FROM github_installations WHERE organization_id = {org_id} AND deleted_at IS NULL)) \
              AS install_github_app, \
            EXISTS (SELECT 1 FROM builds b JOIN projects p ON p.id = b.project_id \
                    WHERE p.organization_id = {org_id} AND b.mode = 'ci') AS add_to_ci, \
@@ -50,11 +50,42 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
     }
     let next = steps.iter().find(|(_, done)| !done).map(|(key, _)| *key);
     let complete = steps.last().is_some_and(|(_, done)| *done);
+    // The person's installations of the App (an offer to set one up that isn't yet), and what setting up this
+    // organization's installations did (the repositories they couldn't add, and why)
+    let offers = match &subject {
+        Some(pid) => {
+            let user_id: Option<i64> = db::query!("SELECT id FROM users WHERE pid = {pid}::uuid").scalar().await?;
+            match user_id {
+                Some(id) => crate::forge::installations::offers(id).await?,
+                None => Vec::new(),
+            }
+        }
+        None => Vec::new(),
+    };
+    let set_up = db::query!(
+        "SELECT installation_id, account_login, setup_result::text AS result FROM github_installations \
+         WHERE organization_id = {org_id} AND deleted_at IS NULL ORDER BY lower(account_login)"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|r| {
+        let result: Option<String> = r.try_get("result")?;
+        Ok(json!({
+            "installation_id": r.try_get::<String>("installation_id")?,
+            "account_login": r.try_get::<String>("account_login")?,
+            "result": result.and_then(|t| serde_json::from_str::<Value>(&t).ok()),
+        }))
+    })
+    .collect::<laravel::Result<Vec<_>>>()?;
     Ok(json!({
         "steps": steps.iter().map(|(key, done)| json!({ "key": key, "done": done })).collect::<Vec<_>>(),
         "next": next,
         "complete": complete,
         "dismissed": row.try_get::<Option<bool>>("dismissed")?.unwrap_or(false),
+        "install_url": "/github/install",
+        "installations": offers,
+        "github": set_up,
     }))
 }
 

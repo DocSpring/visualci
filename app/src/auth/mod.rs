@@ -9,6 +9,7 @@
 //! Nobody found: `401`.
 
 pub mod device;
+pub mod installations;
 pub mod invitations;
 pub mod me;
 pub mod memberships;
@@ -281,6 +282,7 @@ pub fn routes(route: &mut laravel::prelude::Router) {
     route.get("/auth/providers", sign_in::providers);
     route.post("/auth/logout", sign_in::logout);
     setup::routes(route);
+    installations::routes(route);
     // `/` is a route of its own: the static files would otherwise answer it with public/index.html before any route
     // runs, so a signed-out visitor got the page instead of the site
     route.get("/", crate::http::app_shell::app_shell);

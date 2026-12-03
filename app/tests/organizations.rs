@@ -11,7 +11,7 @@ async fn user(name: &str, email: &str) -> laravel::Result<User> {
 }
 
 #[laravel::test]
-async fn signing_up_makes_an_organization_with_a_default_project(_app: Application) -> laravel::Result<()> {
+async fn signing_up_makes_an_empty_organization(_app: Application) -> laravel::Result<()> {
     let ada = user("Ada Lovelace", "ada.l@example.com").await?;
     SignedUp { user_id: ada.id, via: "web".into() }.dispatch().await?;
 
@@ -21,7 +21,7 @@ async fn signing_up_makes_an_organization_with_a_default_project(_app: Applicati
     assert_eq!((member.user_id, member.role.as_str(), member.source.as_str()), (ada.id, "admin", "created"));
     let projects: Vec<String> =
         Project::query().filter(Project::organization_id.eq(org.id)).get().await?.into_iter().map(|p| p.slug).collect();
-    assert_eq!(projects, vec!["default"]);
+    assert!(projects.is_empty(), "setting up the GitHub App makes its projects: {projects:?}");
     Ok(())
 }
 
@@ -29,7 +29,7 @@ async fn signing_up_makes_an_organization_with_a_default_project(_app: Applicati
 async fn a_taken_slug_gets_a_number(_app: Application) -> laravel::Result<()> {
     fixtures::organization("ada").await?;
     let ada = user("Ada", "ada@example.com").await?;
-    let (org, _) = Organization::create_personal(&ada).await?;
+    let org = Organization::create_personal(&ada).await?;
     assert_eq!(org.slug, "ada-2");
     Ok(())
 }
