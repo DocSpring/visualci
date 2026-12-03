@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { ArrowRightIcon, CaretLeftIcon, CaretRightIcon, LockSimpleIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { useImportRepositories, useOrg, useRepositoryImport, useRepositoryPicker } from '../api/hooks'
 import type { PickerRepository, RepositoryImport } from '../api/types'
 import { QueryState } from '../components/QueryState'
-import { Button, Empty, Pill } from '../components/ui'
+import { Button, Empty, Help } from '../components/ui'
 
 const route = getRouteApi('/_app/$org/repositories')
 
@@ -51,6 +51,16 @@ export function RepositoriesPage() {
       const next = new Map(m)
       if (next.has(r.repository_id)) next.delete(r.repository_id)
       else if (next.size < PICK_LIMIT) next.set(r.repository_id, r.full_name)
+      return next
+    })
+  const pickable = p.repositories.filter((r) => r.can_add)
+  const pickedHere = pickable.filter((r) => picked.has(r.repository_id)).length
+  const allHere = pickable.length > 0 && pickedHere === pickable.length
+  const toggleAll = () =>
+    setPicked((m) => {
+      const next = new Map(m)
+      if (allHere) for (const r of pickable) next.delete(r.repository_id)
+      else for (const r of pickable) if (next.size < PICK_LIMIT) next.set(r.repository_id, r.full_name)
       return next
     })
   const account = p.installations.find((i) => i.installation_id === search.installation)
@@ -144,6 +154,19 @@ export function RepositoriesPage() {
         </Empty>
       ) : (
         <ul className="picker-list" aria-label="Repositories">
+          {pickable.length > 0 && (
+            <li className="picker-row picker-head">
+              <label>
+                <PageCheckbox
+                  checked={allHere}
+                  mixed={pickedHere > 0 && !allHere}
+                  disabled={!allHere && picked.size >= PICK_LIMIT}
+                  onChange={toggleAll}
+                />
+                <span className="muted">{allHere ? 'Clear this page' : `Pick all ${pickable.length} on this page`}</span>
+              </label>
+            </li>
+          )}
           {p.repositories.map((r) => (
             <li key={`${r.installation_id}-${r.repository_id}`} className={r.can_add ? 'picker-row' : 'picker-row picker-row-off'}>
               <label>
@@ -160,9 +183,7 @@ export function RepositoriesPage() {
                   </span>
                 )}
               </label>
-              <span className={r.can_add || r.project || r.archived ? 'picker-state' : 'picker-state picker-state-note'}>
-                {rowState(org, r)}
-              </span>
+              {!r.can_add && <span className="picker-state">{rowState(org, r)}</span>}
             </li>
           ))}
         </ul>
@@ -196,14 +217,14 @@ export function RepositoriesPage() {
             })
           }
         >
-          {picked.size <= 1 ? 'Add repository' : `Add ${picked.size} repositories`}
+          {picked.size === 1 ? 'Add 1 repository' : picked.size === 0 ? 'Add repositories' : `Add ${picked.size} repositories`}
         </Button>
       </div>
     </div>
   )
 }
 
-/** Why a row can or can't be picked. */
+/** Why a row can't be picked: a short label, with the explanation in a tooltip. */
 function rowState(org: string, r: PickerRepository) {
   if (r.project)
     return (
@@ -212,13 +233,23 @@ function rowState(org: string, r: PickerRepository) {
       </Link>
     )
   if (r.archived) return <span className="muted">Archived</span>
-  if (!r.can_add)
-    return (
-      <span className="muted">
-        {r.permission.charAt(0).toUpperCase() + r.permission.slice(1)} access: an admin or maintainer adds it
-      </span>
-    )
-  return <Pill tone="neutral">{r.permission}</Pill>
+  return (
+    <span className="muted picker-needs">
+      Needs admin
+      <Help label="Why can't I add it?">
+        Only an admin or maintainer of the repository can add it. You have {r.permission} access.
+      </Help>
+    </span>
+  )
+}
+
+/** The list's select-all box: ticked when every pickable row on the page is, half-ticked when some are. */
+function PageCheckbox({ checked, mixed, disabled, onChange }: { checked: boolean; mixed: boolean; disabled: boolean; onChange: () => void }) {
+  const box = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (box.current) box.current.indeterminate = mixed
+  }, [mixed])
+  return <input ref={box} type="checkbox" checked={checked} disabled={disabled} onChange={onChange} aria-label="Pick every repository on this page" />
 }
 
 /** A pick being made into projects: how far it's got, then the next step. */

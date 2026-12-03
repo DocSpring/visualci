@@ -117,6 +117,9 @@ export function OrgPage() {
                   Pick repositories
                 </Link>
               </>
+            ) : showSetup ? (
+              // The checklist's first step already offers the install: one action on the page
+              <p className="muted">Pick repositories after installing the GitHub App.</p>
             ) : (
               <>
                 <p className="muted">Install the GitHub App, then pick the repositories to test: each one becomes a project.</p>

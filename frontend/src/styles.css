@@ -5580,20 +5580,24 @@ html.vci-signed-in .site-auth-out {
   gap: var(--space-1);
 }
 
-@media (max-width: 480px) {
-  .picker-row {
-    flex-wrap: wrap;
-  }
+.picker-head {
+  font-size: var(--text-sm);
+}
 
-  /* A long name wraps beside its badge; only a sentence about access takes a line of its own */
+.picker-head:hover {
+  background: none;
+}
+
+.picker-needs {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  /* A long name wraps beside its label */
   .picker-row label {
     flex: 1 1 0;
-  }
-
-  .picker-state-note {
-    flex-basis: 100%;
-    max-width: none;
-    text-align: left;
-    padding-left: calc(16px + var(--space-3));
   }
 }
