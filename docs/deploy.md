@@ -133,5 +133,15 @@ Run in a web pod (`visualci-app <command>`):
 - `retention:prune`, `groups:check`, `demo:reset`: what the scheduler runs daily, now.
 - `screenshots:seed`: fills an empty database with the fixed dataset VisualCI's own screenshots are taken against (CI and development).
 
-The Loco server's staff tasks (`user:set-staff`, `org:add-member`, `org:delete`, `org:set-plan`, `stripe:setup`) have
-no app/ command: until they do, staff make those changes in the database by hand.
+- Staff commands (`app/src/console/staff.rs`), each safe to run again with the same arguments:
+  - `user:set-staff --email <address> --staff <true|false>`: make someone staff (the admin MCP endpoint and the staff
+    pages), or not.
+  - `org:add-member --org <slug> --user <email or forge login> [--role admin|member|read]`: add an existing user to an
+    organization, or change their role there (`member` by default), as staff: `memberships.source = staff`, which a
+    forge's sync never changes. Someone new to the organization gets the joined email.
+  - `org:set-plan --org <slug> --plan <free|team|staff>`: put an organization on a plan by hand. Team set here is
+    comped (nobody is billed); Staff is unlimited and only for DocSpring's own organizations.
+  - `org:delete --org <slug>`: delete an empty organization (a test or a mistake) and its Stripe customer. It refuses
+    one with projects, a subscription, or any Stripe subscription or invoice.
+  - `stripe:setup`: create or update the Stripe products, prices and customer portal configuration (the app also does
+    this the first time it needs them): for checking a new Stripe account, or a price change before anyone pays.

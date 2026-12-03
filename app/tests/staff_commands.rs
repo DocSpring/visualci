@@ -1,0 +1,164 @@
+//! The staff commands ported from the Loco server's tasks: the same arguments, the same changes, idempotent where those
+//! were, and the same refusals.
+
+use app::models::{Membership, Organization, User};
+use laravel::db;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+async fn person(name: &str, email: &str) -> laravel::Result<User> {
+    create!(User { pid: laravel::str::uuid7(), name: name, email: email, staff: false }).await
+}
+
+async fn org(slug: &str) -> laravel::Result<Organization> {
+    create!(Organization { pid: laravel::str::uuid7(), slug: slug, name: "Acme" }).await
+}
+
+#[laravel::test]
+async fn user_set_staff_turns_staff_on_and_off(app: Application) -> laravel::Result<()> {
+    let ada = person("Ada", "ada@example.com").await?;
+    for _ in 0..2 {
+        app.command("user:set-staff --email Ada@Example.com --staff true")
+            .await
+            .assert_successful()
+            .assert_output_contains("staff true");
+        assert!(User::find_or_fail(ada.id).await?.staff);
+    }
+    app.command("user:set-staff --email ada@example.com --staff false").await.assert_successful();
+    assert!(!User::find_or_fail(ada.id).await?.staff);
+    app.command("user:set-staff --email nobody@example.com --staff true")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("no user nobody@example.com");
+    app.command("user:set-staff --email ada@example.com --staff maybe").await.assert_failed();
+    Ok(())
+}
+
+#[laravel::test]
+async fn org_add_member_adds_or_changes_a_role_as_staff(app: Application) -> laravel::Result<()> {
+    let ada = person("Ada", "ada@example.com").await?;
+    let bea = person("Bea", "bea@example.com").await?;
+    let bea_id = bea.id;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, forge_user_id, login, created_at, updated_at) \
+         VALUES ({bea_id}, 'github', '42', 'BeaCodes', now(), now())"
+    )
+    .insert()
+    .await?;
+    let acme_id = org("acme").await?.id;
+    let membership = |user: i64| async move {
+        Membership::query()
+            .filter(Membership::organization_id.eq(acme_id))
+            .filter(Membership::user_id.eq(user))
+            .first()
+            .await
+    };
+
+    // By email, as a member by default; again changes nothing
+    for _ in 0..2 {
+        app.command("org:add-member --org acme --user ada@example.com")
+            .await
+            .assert_successful()
+            .assert_output_contains("ada@example.com is now member of acme (staff)");
+    }
+    let m = membership(ada.id).await?.expect("a membership");
+    assert_eq!((m.role.as_str(), m.source.as_str()), ("member", "staff"));
+    let ada_id = ada.id;
+    let joined: i64 = db::query!("SELECT count(*) FROM emails WHERE kind = 'added_to_org' AND user_id = {ada_id}")
+        .scalar()
+        .await?
+        .unwrap_or(0);
+    assert_eq!(joined, 1, "told once, when they joined");
+
+    // A forge membership is taken over: the role changes and the source becomes staff, so the sync leaves it alone
+    db::query!(
+        "INSERT INTO memberships (organization_id, user_id, role, source, synced_at, created_at, updated_at) \
+         VALUES ({acme_id}, {bea_id}, 'read', 'github', now(), now(), now())"
+    )
+    .insert()
+    .await?;
+    app.command("org:add-member --org acme --user @beacodes --role admin").await.assert_successful();
+    let m = membership(bea.id).await?.expect("a membership");
+    assert_eq!((m.role.as_str(), m.source.as_str(), m.synced_at.is_none()), ("admin", "staff", true));
+
+    app.command("org:add-member --org acme --user ada@example.com --role owner")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("role must be admin, member or read");
+    app.command("org:add-member --org nope --user ada@example.com")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("no organization nope");
+    app.command("org:add-member --org acme --user ghost")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("no user with the email or forge login ghost");
+    Ok(())
+}
+
+#[laravel::test]
+async fn org_set_plan_puts_an_organization_on_a_plan(app: Application) -> laravel::Result<()> {
+    let acme = org("acme").await?;
+    for plan in ["staff", "team", "team", "free"] {
+        app.command(&format!("org:set-plan --org acme --plan {plan}"))
+            .await
+            .assert_successful()
+            .assert_output_contains(&format!("acme is on the {plan} plan"));
+        assert_eq!(Organization::find_or_fail(acme.id).await?.plan, plan);
+    }
+    app.command("org:set-plan --org acme --plan gold")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("plan must be free, team or staff");
+    app.command("org:set-plan --org nope --plan team")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("no organization nope");
+    Ok(())
+}
+
+#[laravel::test]
+async fn org_delete_deletes_only_an_empty_organization(app: Application) -> laravel::Result<()> {
+    let ada = person("Ada", "ada@example.com").await?;
+    let busy = org("busy").await?;
+    create!(app::models::Project { pid: laravel::str::uuid7(), organization_id: busy.id, slug: "docs", name: "Docs" })
+        .await?;
+    app.command("org:delete --org busy")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("busy has 1 projects; not deleting it");
+
+    let paying = org("paying").await?;
+    let paying_id = paying.id;
+    db::query!("UPDATE organizations SET stripe_subscription_id = 'sub_1' WHERE id = {paying_id}").update().await?;
+    app.command("org:delete --org paying")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("paying has a Stripe subscription; not deleting it");
+
+    // A Stripe customer is checked (and deleted) in Stripe: without Stripe configured, it's refused
+    let customer = org("customer").await?;
+    let customer_id = customer.id;
+    db::query!("UPDATE organizations SET stripe_customer_id = 'cus_1' WHERE id = {customer_id}").update().await?;
+    app.command("org:delete --org customer")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("Stripe isn't configured");
+
+    let empty = org("empty").await?;
+    app::testing::fixtures::member(&empty, &ada, "admin").await?;
+    app.command("org:delete --org empty")
+        .await
+        .assert_successful()
+        .assert_output_contains("deleted organization empty");
+    assert!(Organization::find(empty.id).await?.is_none());
+    assert!(User::find(ada.id).await?.is_some(), "its members stay");
+    app.command("org:delete --org empty").await.assert_failed().assert_error_output_contains("no organization empty");
+    Ok(())
+}
+
+#[laravel::test]
+async fn stripe_setup_needs_stripe(app: Application) -> laravel::Result<()> {
+    app.command("stripe:setup").await.assert_failed().assert_error_output_contains("Stripe isn't configured");
+    Ok(())
+}

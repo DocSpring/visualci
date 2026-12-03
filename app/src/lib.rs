@@ -112,5 +112,10 @@ pub fn configure() -> ApplicationBuilder {
             commands.add::<console::retention::GroupsCheck>();
             commands.add::<console::demo::DemoReset>();
             commands.add::<console::demo::ScreenshotsSeed>();
+            commands.add::<console::staff::UserSetStaff>();
+            commands.add::<console::staff::OrgAddMember>();
+            commands.add::<console::staff::OrgSetPlan>();
+            commands.add::<console::staff::OrgDelete>();
+            commands.add::<console::staff::StripeSetup>();
         })
 }
