@@ -1,4 +1,5 @@
 import { Outlet, createRootRouteWithContext, createRoute, createRouter } from '@tanstack/react-router'
+import { parseSearch, stringifySearch } from './search'
 import type { QueryClient } from '@tanstack/react-query'
 import type { SetupStepKey } from './api/types'
 import { AppGate, NotFound } from './components/AppShell'
@@ -132,7 +133,7 @@ const snapshotRoute = createRoute({
       ? { mode: search.mode as SnapshotMode }
       : {}),
     ...(search.against === 'previous' ? { against: 'previous' as const } : {}),
-    ...(typeof search.thread === 'string' ? { thread: search.thread } : {}),
+    ...(typeof search.thread === 'string' || typeof search.thread === 'number' ? { thread: String(search.thread) } : {}),
   }),
   component: SnapshotPage,
 })
@@ -150,6 +151,8 @@ export function makeRouter(queryClient: QueryClient) {
     scrollRestoration: true,
     defaultPreload: 'intent',
     defaultPreloadStaleTime: 0,
+    parseSearch,
+    stringifySearch,
   })
 }
 
