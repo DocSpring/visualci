@@ -183,6 +183,10 @@ pub async fn callback(
     if created {
         SignedUp { user_id: user.id, via: via.clone() }.dispatch().await?;
     }
+    // The GitHub App's installations they can reach, for the setup page and the checklist's offers
+    if sign_in.identity.forge == ForgeKind::Github {
+        forge::installations::remember(user.id, &sign_in.installations).await?;
+    }
     SignedIn {
         user_id: user.id,
         forge: sign_in.identity.forge,

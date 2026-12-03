@@ -127,6 +127,66 @@ pub async fn installation_exists(app: &GithubApp, id: &str) -> laravel::Result<b
     Ok(get(&app_jwt(app)?, &format!("/app/installations/{id}")).await?.is_some())
 }
 
+/// An installation of the App as GitHub describes it (its `account`, `suspended_at`), or `None` when it's gone.
+///
+/// # Errors
+/// When the App isn't configured, or GitHub can't be reached or refuses.
+pub async fn installation(app: &GithubApp, id: &str) -> laravel::Result<Option<Value>> {
+    if !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Ok(None);
+    }
+    get(&app_jwt(app)?, &format!("/app/installations/{id}")).await
+}
+
+/// A repository an installation was granted: `owner/name`, GitHub's ID for it, and whether it's archived.
+pub struct Granted {
+    pub full_name: String,
+    pub id: Option<String>,
+    pub archived: bool,
+}
+
+/// Every repository an installation was granted (with its token), up to `limit`.
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub async fn installation_repositories(token: &str, limit: usize) -> laravel::Result<Vec<Granted>> {
+    let mut out = Vec::new();
+    for page in 1..=50 {
+        let Some(body) = get(token, &format!("/installation/repositories?per_page=100&page={page}")).await? else {
+            break;
+        };
+        let items = body["repositories"].as_array().cloned().unwrap_or_default();
+        let n = items.len();
+        for r in items {
+            let Some(full_name) = r["full_name"].as_str() else { continue };
+            out.push(Granted {
+                full_name: full_name.to_string(),
+                id: r["id"].as_i64().map(|i| i.to_string()),
+                archived: r["archived"].as_bool().unwrap_or(false),
+            });
+            if out.len() >= limit {
+                return Ok(out);
+            }
+        }
+        if n < 100 {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// An account's display name on GitHub (an organization's or a person's `name`), else its login.
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub async fn account_name(token: &str, login: &str, account_type: &str) -> laravel::Result<String> {
+    let path = if account_type == "Organization" { format!("/orgs/{login}") } else { format!("/users/{login}") };
+    Ok(get(token, &path)
+        .await?
+        .and_then(|v| v["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).map(str::to_string))
+        .unwrap_or_else(|| login.to_string()))
+}
+
 /// Where people install the App on their repositories.
 #[must_use]
 pub fn install_url() -> String {

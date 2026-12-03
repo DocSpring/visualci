@@ -367,6 +367,18 @@ A project links to a forge plus a repository URL (`projects.forge`, `projects.re
 notice on the project), so nobody keeps posting VisualCI's checks to a repository they've lost. Permission is always
 looked up by the person's permanent forge user ID, never a stored login, which can be renamed and taken.
 
+**Onboarding through the GitHub App (sc-9027).** Signing up makes an empty personal organization; installing the GitHub
+App makes the projects. `github_installations` records every installation VisualCI hears of (from a sign-in, which
+lists the ones the person can reach into `user_installations`, and from the `installation` webhook: created,
+suspended, removed, with removed rows kept so a reinstall finds its organization again). The App's Setup URL,
+`GET /github/setup?installation_id=…` on the app host, maps the installation to an organization: the person's own
+account to their personal organization; a GitHub organization to the one it was set up for before, else a new one
+whose slug is the lowercased login (`<login>-github` when taken), with the installer as admin and everyone else joining
+through the hourly sync. Each granted repository the installer can Maintain becomes a project linked through the usual
+link checks; the rest are listed with the reason. Repositories added to a set-up installation later become projects
+in its organization. The checklist (`install_github_app`, `add_to_ci`, `connect_agent`, `review_changes`) offers
+installations the person can reach that aren't set up yet (`POST /api/ui/installations/{id}/setup`).
+
 **GitLab.** GitLab has no app installations, so VisualCI acts through a bot user on gitlab.com (`@visualci`, its
 personal access token in `settings.gitlab.bot_token`). A project's `forge_installation` is `bot` once the bot is a
 member: a Developer can post the commit status and the merge request note (one per MR, edited in place) and check

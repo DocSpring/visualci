@@ -251,7 +251,15 @@ pub async fn github(
     let event: Value = serde_json::from_slice(&body).map_err(|e| laravel::abort_with(400, e.to_string()))?;
     let (kind, delivery) = (header("x-github-event"), header("x-github-delivery"));
     let read = read_event(&kind, &event).map_err(|e| laravel::abort_with(400, e))?;
-    let outcome = handle(&app, read).await?;
+    let mut outcome = handle(&app, read).await?;
+    // Installations recorded, and repositories added to a set-up installation made into projects (after `handle`
+    // has attached the ones already linked)
+    let installations = super::installations::from_webhook(&app, &kind, &event).await?;
+    if !installations.is_null()
+        && let Some(map) = outcome.as_object_mut()
+    {
+        map.insert("installations".into(), installations);
+    }
     tracing::info!(forge = "github", kind, delivery, outcome = %outcome, "webhook");
     Ok(Json(outcome))
 }

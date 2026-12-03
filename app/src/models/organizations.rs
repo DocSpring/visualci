@@ -29,8 +29,8 @@ pub struct Organization {
 
 /// Paths an organization's slug can't take.
 pub const RESERVED_SLUGS: &[&str] = &[
-    "account", "api", "assets", "auth", "billing", "cli", "device", "docs", "g", "mcp", "new", "settings", "staff",
-    "status", "visualci", "webhooks",
+    "account", "api", "assets", "auth", "billing", "cli", "device", "docs", "g", "github", "mcp", "new", "settings",
+    "staff", "status", "visualci", "webhooks",
 ];
 
 /// Lowercase letters, digits and dashes, at most 60, and not a reserved path.
@@ -59,12 +59,13 @@ pub fn slug_from(name: &str) -> String {
 }
 
 impl Organization {
-    /// A new user's own organization, named after them, with them as its admin, and its `default` project. The slug
+    /// A new user's own organization, named after them, with them as its admin and no projects yet (setting up the
+    /// GitHub App makes them, sc-9027). The slug
     /// is their forge login's (else their email's local part), with `-2`, `-3`… when it's taken.
     ///
     /// # Errors
     /// On a database error, or when the first hundred slugs are taken.
-    pub async fn create_personal(user: &crate::models::User) -> laravel::Result<(Self, crate::models::Project)> {
+    pub async fn create_personal(user: &crate::models::User) -> laravel::Result<Self> {
         let user_id = user.id;
         let login: Option<String> =
             laravel::db::query!("SELECT login FROM identities WHERE user_id = {user_id} ORDER BY id LIMIT 1")
@@ -92,14 +93,7 @@ impl Organization {
                     source: "created",
                 })
                 .await?;
-                let project = laravel::model::create!(crate::models::Project {
-                    pid: laravel::str::uuid7(),
-                    organization_id: org.id,
-                    slug: "default",
-                    name: "Default",
-                })
-                .await?;
-                Ok((org, project))
+                Ok(org)
             })
             .await;
             // Another sign-up took the slug between the check and the insert: try the next one.

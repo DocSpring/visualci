@@ -7,6 +7,7 @@ pub mod events;
 pub mod github;
 pub mod github_app;
 pub mod gitlab;
+pub mod installations;
 pub mod link;
 pub mod open_source;
 pub mod outbound;
@@ -284,4 +285,18 @@ pub struct SignIn {
     pub identity: Identity,
     /// Every repository the forge app can see that this person has a permission on.
     pub repositories: Vec<(Repository, Permission)>,
+    /// The GitHub App's installations this person can reach (none on GitLab).
+    pub installations: Vec<Installation>,
+}
+
+/// An installation of the VisualCI GitHub App, and the account it's installed on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installation {
+    /// GitHub's ID for the installation.
+    pub id: String,
+    /// GitHub's permanent ID for the account.
+    pub account_id: String,
+    pub account_login: String,
+    /// `User` or `Organization`.
+    pub account_type: String,
 }
