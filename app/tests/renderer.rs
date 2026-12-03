@@ -184,6 +184,13 @@ async fn claimed_drawn_completed(app: Application) -> laravel::Result<()> {
     let render = Render::find_or_fail(render_id).await?;
     assert_eq!(render.pages[0]["text_sha"], visualci_core::sha256_hex(b"Invoice 42"));
     assert!(render.pages[0].get("text").is_none(), "{}", render.pages);
+    // The page image keeps the size the renderer measured, for get_snapshot's base_size and head_size.
+    let blob = app::models::Blob::find(page_sha.clone()).await?.expect("the page's blob");
+    assert_eq!(
+        (blob.width, blob.height),
+        (render.pages[0]["width"].as_i64().map(|w| w as i32), render.pages[0]["height"].as_i64().map(|h| h as i32))
+    );
+    assert!(blob.width.is_some(), "the page image's width is recorded");
     let build = Build::query().filter(Build::number.eq(1)).first().await?.unwrap();
     assert_eq!(build.state, "completed");
     let snapshot = Snapshot::query().filter(Snapshot::build_id.eq(build.id)).first().await?.unwrap();
