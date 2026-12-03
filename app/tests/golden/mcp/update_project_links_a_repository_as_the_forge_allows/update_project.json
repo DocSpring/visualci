@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "project": "<org:1>/pdfs",
+    "repository_url": "https://github.com/acme/web"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "only an admin of the organization can change a project's settings; you're member",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

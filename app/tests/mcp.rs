@@ -1151,3 +1151,73 @@ async fn create_organization_refuses_a_taken_slug(app: Application) -> laravel::
     assert_eq!(r, json!(format!("the slug {} is taken", f.org)));
     Ok(())
 }
+
+/// A GitHub App key made once per run (base64 of its PEM).
+fn app_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        use rsa::pkcs1::EncodeRsaPrivateKey;
+        let key = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).expect("a key");
+        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
+        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
+    })
+}
+
+/// The GitHub App set up.
+fn forges() -> Application {
+    app::testing::configure()
+        .with_env("GITHUB_APP_ID", "1")
+        .with_env("GITHUB_APP_PRIVATE_KEY_BASE64", app_key())
+        .create()
+}
+
+/// update_project links the repository when the person maintains it on GitHub, refuses a writer in today's words, and
+/// a project token never links. (New files: today's tests link with a GitHub stub server, not over MCP.)
+#[laravel::test(app = forges)]
+async fn update_project_links_a_repository_as_the_forge_allows(app: Application) -> laravel::Result<()> {
+    Box::pin(mcp_links(app)).await
+}
+
+async fn mcp_links(app: Application) -> laravel::Result<()> {
+    use laravel::http::client;
+    const TEST: &str = "update_project_links_a_repository_as_the_forge_allows";
+    let f = fixture().await?;
+    let oid = f.organization_id;
+    let owner: i64 =
+        db::query!("SELECT user_id FROM memberships WHERE organization_id = {oid}").scalar().await?.unwrap();
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({owner}, 'github', '', '1001', 'ada', now(), now())"
+    )
+    .insert()
+    .await?;
+    let github = |role: &str| {
+        client::fake()
+            .with("api.github.com/repos/acme/web/installation", json!({ "id": 7 }))
+            .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+            .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
+            .with("api.github.com/repos/acme/web/collaborators/ada", client::response().status(204))
+            .with("api.github.com/repos/acme/web/collaborators/ada/permission", json!({ "role_name": role }))
+            .with("api.github.com/repositories/42", json!({ "full_name": "acme/web" }))
+            .with(
+                "api.github.com/repos/acme/web",
+                json!({ "id": 42, "private": false, "license": { "spdx_id": "MIT" } }),
+            )
+    };
+    let pdfs = format!("{}/pdfs", f.org);
+    let link = json!({ "project": pdfs, "repository_url": "https://github.com/acme/web" });
+
+    let (err, r) = call(&app, TEST, &f.project_token, "update_project", link.clone()).await;
+    assert!(err && r.to_string().contains("only an admin"), "a project token never links: {r}");
+    {
+        let _github = github("write");
+        let (err, r) = call(&app, TEST, &f.user_token, "update_project", link.clone()).await;
+        assert!(err && r.to_string().contains("can link it (you're write)"), "{r}");
+    }
+    let _github = github("maintain");
+    let (err, r) = call(&app, TEST, &f.user_token, "update_project", link).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["settings"]["repository_url"], "https://github.com/acme/web", "{r}");
+    assert_eq!(r["settings"]["forge_app_installed"], true);
+    Ok(())
+}
