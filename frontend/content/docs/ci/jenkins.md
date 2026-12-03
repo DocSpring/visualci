@@ -16,7 +16,7 @@ pipeline {
   stages {
     stage('Test') {
       steps {
-        sh 'curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.20 VISUALCI_INSTALL_DIR="$WORKSPACE/bin" sh'
+        sh 'curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.22 VISUALCI_INSTALL_DIR="$WORKSPACE/bin" sh'
         sh '''
           export PATH="$WORKSPACE/bin:$PATH"
           export VISUALCI_BUILD_ID=$(visualci build create)
