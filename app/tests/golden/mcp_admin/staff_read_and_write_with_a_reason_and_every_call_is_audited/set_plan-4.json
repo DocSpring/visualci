@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "org": "acme",
+    "plan": "free",
+    "reason": "they asked to stop"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "acme pays for its plan through Stripe (subscription sub_1); setting it here would leave Stripe billing them. Change or cancel the subscription in Stripe instead",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

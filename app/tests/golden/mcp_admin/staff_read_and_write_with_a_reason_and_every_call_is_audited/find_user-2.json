@@ -1,0 +1,14 @@
+{
+  "arguments": {
+    "query": " "
+  },
+  "result": {
+    "content": [
+      {
+        "text": "give a query: part of an email address, name, login or slug",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

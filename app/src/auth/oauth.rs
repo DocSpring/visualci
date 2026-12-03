@@ -115,16 +115,22 @@ pub async fn consent_scopes(auth: Auth<User>, oauth: Inject<OAuth>, request: Req
     let granted = match oauth_provider::parse_params(&raw) {
         Ok(params) => match oauth.provider().authorization(&params).await {
             Ok(req) => match granted_scopes(&req.resource, user.staff) {
-                Ok(granted) => Some((granted.join(" "), req.scopes.join(" "))),
+                Ok(granted) => Some((granted.join(" "), req.scopes.join(" "), req.redirect_uri.clone())),
                 Err(why) => return refused(why),
             },
             Err(_) => None,
         },
         Err(_) => None,
     };
-    let Some((granted, asked)) = granted else {
+    let Some((granted, asked, redirect_uri)) = granted else {
+        // An approval the OAuth server can't read as a valid request grants nothing: refused here too, whatever the
+        // package would answer
+        if !get {
+            return refused("This connection request isn't valid any more. Start connecting the app again.");
+        }
         return next.run(Request::from_http(axum::http::Request::from_parts(parts, body))).await;
     };
+    let admin = granted == ADMIN_SCOPE;
     if get {
         let pairs: Vec<(String, String)> = url::form_urlencoded::parse(raw.as_bytes())
             .filter(|(k, _)| k != "scope")
@@ -146,7 +152,45 @@ pub async fn consent_scopes(auth: Auth<User>, oauth: Inject<OAuth>, request: Req
             "The app asked for \"{asked}\", and this account can grant \"{granted}\" here. Start connecting it again."
         ));
     }
-    next.run(Request::from_http(axum::http::Request::from_parts(parts, body))).await
+    let response = next.run(Request::from_http(axum::http::Request::from_parts(parts, body))).await;
+    if get && admin { admin_warning(response, &redirect_uri).await } else { response }
+}
+
+/// The admin consent page's warning, under its heading: what admin access lets the app do, and the host the person is
+/// sent back to, so a staff member can see a client that isn't theirs before allowing it. It uses the consent page's
+/// own `warning` and `muted` styles.
+async fn admin_warning(response: Response, redirect_uri: &str) -> Response {
+    let (mut parts, body) = response.into_http().into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, 1024 * 1024).await else {
+        return Response::new("The consent page couldn't be shown.")
+            .with_status(laravel::http::StatusCode::INTERNAL_SERVER_ERROR);
+    };
+    let html = String::from_utf8_lossy(&bytes).into_owned();
+    let page = match html.split_once("</h1>") {
+        Some((head, rest)) if parts.status.is_success() => format!("{head}</h1>\n{}{rest}", admin_notice(redirect_uri)),
+        _ => html,
+    };
+    parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+    Response::from_http(axum::http::Response::from_parts(parts, axum::body::Body::from(page)))
+}
+
+/// The notice itself, escaped.
+#[must_use]
+pub fn admin_notice(redirect_uri: &str) -> String {
+    let host = url::Url::parse(redirect_uri)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| u.port().map_or_else(|| h.to_string(), |p| format!("{h}:{p}"))))
+        .unwrap_or_else(|| redirect_uri.to_string());
+    let escape = |s: &str| {
+        s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
+    };
+    format!(
+        "    <p class=\"warning\" role=\"alert\"><strong>Admin access.</strong> This app could read every \
+         organization's data, change plans, re-run builds and resolve customers' emails and feedback, as you. Every \
+         call is recorded.</p>\n    <p>After you allow it, you're sent to <strong><code>{}</code></strong>. Allow it \
+         only if you started this connection, from an app you run on that address.</p>\n",
+        escape(&host)
+    )
 }
 
 /// At boot: with routing by hostname, the issuer must be the MCP host and the consent page the app host's

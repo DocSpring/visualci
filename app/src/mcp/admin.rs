@@ -190,6 +190,17 @@ fn staff_user(rc: &RequestContext<RoleServer>) -> Option<i64> {
     }
 }
 
+/// A `LIKE` pattern matching values that contain `query` (lowercased, its `%`, `_` and backslash taken literally), or
+/// `None` for an empty query.
+fn contains(query: &str) -> Option<String> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return None;
+    }
+    let escaped = query.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    Some(format!("%{escaped}%"))
+}
+
 /// Rows whose one column `j` is a JSON object as text, as JSON values.
 fn json_rows(rows: &[laravel::db::AnyRow]) -> Result<Vec<Value>, ErrorData> {
     rows.iter()
@@ -229,7 +240,8 @@ impl VisualCiAdmin {
         annotations(title = "Get feedback", read_only_hint = true, open_world_hint = false)
     )]
     async fn get_feedback(&self, Parameters(a): Parameters<FeedbackIdArgs>) -> Result<CallToolResult, ErrorData> {
-        let items = feedback_page(Some(a.id + 1), 1, false).await.map_err(internal)?;
+        let Some(after) = a.id.checked_add(1) else { return Ok(tool_error(format!("no feedback {}", a.id))) };
+        let items = feedback_page(Some(after), 1, false).await.map_err(internal)?;
         match items.into_iter().next().filter(|f| f["id"].as_i64() == Some(a.id)) {
             Some(f) => Ok(structured(json!({ "feedback": untrusted(f) }))),
             None => Ok(tool_error(format!("no feedback {}", a.id))),
@@ -241,7 +253,9 @@ impl VisualCiAdmin {
         annotations(title = "Find user", read_only_hint = true, open_world_hint = false)
     )]
     async fn find_user(&self, Parameters(a): Parameters<QueryArgs>) -> Result<CallToolResult, ErrorData> {
-        let pattern = format!("%{}%", a.query.trim().to_lowercase());
+        let Some(pattern) = contains(&a.query) else {
+            return Ok(tool_error("give a query: part of an email address, name, login or slug"));
+        };
         let rows = db::query!(
             "SELECT json_build_object('id', u.id, 'staff', u.staff, \
                'created_at', to_char(u.created_at AT TIME ZONE 'UTC', {TIME}), \
@@ -268,7 +282,9 @@ impl VisualCiAdmin {
         annotations(title = "Find organization", read_only_hint = true, open_world_hint = false)
     )]
     async fn find_org(&self, Parameters(a): Parameters<QueryArgs>) -> Result<CallToolResult, ErrorData> {
-        let pattern = format!("%{}%", a.query.trim().to_lowercase());
+        let Some(pattern) = contains(&a.query) else {
+            return Ok(tool_error("give a query: part of an email address, name, login or slug"));
+        };
         let rows = db::query!(
             "SELECT json_build_object('slug', o.slug, 'plan', o.plan, \
                'members', (SELECT COUNT(*) FROM memberships m WHERE m.organization_id = o.id), \
@@ -409,8 +425,8 @@ impl VisualCiAdmin {
         )
     )]
     async fn resolve_email(&self, Parameters(a): Parameters<ResolveEmailArgs>) -> Result<CallToolResult, ErrorData> {
-        if a.reason.trim().is_empty() {
-            return Ok(tool_error("give a reason"));
+        if let Some(e) = no_reason(&a.reason) {
+            return Ok(e);
         }
         if !resolve_failed(a.id, a.action).await.map_err(internal)? {
             return Ok(tool_error(format!("no failed, undismissed email {}", a.id)));
@@ -454,7 +470,7 @@ impl VisualCiAdmin {
     }
 
     #[tool(
-        description = "Put an organization on a plan: free, team (comped: nobody is billed) or staff (unlimited). Needs a reason.",
+        description = "Put an organization on a plan: free, team (comped: nobody is billed) or staff (unlimited). Refused for an organization with a Stripe subscription (change that in Stripe). Needs a reason.",
         annotations(title = "Set plan", read_only_hint = false, destructive_hint = false, open_world_hint = false)
     )]
     async fn set_plan(&self, Parameters(a): Parameters<SetPlanArgs>) -> Result<CallToolResult, ErrorData> {
@@ -467,6 +483,13 @@ impl VisualCiAdmin {
         let Some(org) = org_by_slug(&a.org).await? else {
             return Ok(tool_error(format!("no organization {}", a.org)));
         };
+        if let Some(subscription) = &org.stripe_subscription_id {
+            return Ok(tool_error(format!(
+                "{} pays for its plan through Stripe (subscription {subscription}); setting it here would leave Stripe \
+                 billing them. Change or cancel the subscription in Stripe instead",
+                a.org
+            )));
+        }
         let (id, plan) = (org.id, a.plan.clone());
         db::query!("UPDATE organizations SET plan = {plan}, updated_at = now() WHERE id = {id}")
             .update()
@@ -508,7 +531,7 @@ impl VisualCiAdmin {
     }
 
     #[tool(
-        description = "Process a build again that's stuck processing (its worker died). Needs a reason.",
+        description = "Process a build again that's stuck processing (its worker died): still processing over 30 minutes after it was finalized. Needs a reason.",
         annotations(
             title = "Re-run a stuck build",
             read_only_hint = false,
@@ -541,6 +564,20 @@ impl VisualCiAdmin {
                 a.build, build.state
             )));
         }
+        // Stuck as recent_failures counts it: still processing over 30 minutes after it was finalized.
+        let build_id = build.id;
+        let stuck: Option<bool> =
+            db::query!("SELECT finalized_at < now() - interval '30 minutes' FROM builds WHERE id = {build_id}")
+                .scalar()
+                .await
+                .map_err(internal)?;
+        if stuck != Some(true) {
+            return Ok(tool_error(format!(
+                "build {} is still processing normally (finalized under 30 minutes ago); re-run it only once it's \
+                 stuck",
+                a.build
+            )));
+        }
         crate::jobs::process_build::ProcessBuild { build_id: build.id }.dispatch().await.map_err(internal)?;
         Ok(structured(json!({ "project": a.project, "build": a.build, "queued": true })))
     }
@@ -557,24 +594,23 @@ impl VisualCiAdmin {
         (staff_user(rc), client, VisualCi::via(rc).agent)
     }
 
-    /// Records one admin call.
+    /// Records one admin call. It runs in the call's transaction ([`ServerHandler::call_tool`]), so an error here
+    /// undoes what the call changed.
     async fn audit(
         (user, client, agent): (Option<i64>, Option<String>, Option<String>),
         tool: &str,
-        arguments: Value,
+        arguments: &Value,
         ok: bool,
-    ) {
+    ) -> laravel::Result<()> {
         let reason = arguments.get("reason").and_then(Value::as_str).map(str::to_string);
         let arguments = arguments.to_string();
-        let result = db::query!(
+        db::query!(
             "INSERT INTO admin_audit (user_id, client, agent, tool, arguments, reason, ok) \
              VALUES ({user}, {client}, {agent}, {tool}, {arguments}::jsonb, {reason}, {ok})"
         )
         .insert()
-        .await;
-        if let Err(e) = result {
-            tracing::error!(error = %e, tool, "couldn't write the admin audit row");
-        }
+        .await?;
+        Ok(())
     }
 
     fn shared_tools(&self) -> Vec<Tool> {
@@ -638,19 +674,35 @@ impl ServerHandler for VisualCiAdmin {
             .scope(async move {
                 let arguments = Value::Object(request.arguments.clone().unwrap_or_default());
                 let caller = Self::caller(&rc);
-                let result = match tool.as_ref().and_then(|t| super::unknown_arguments(t, request.arguments.as_ref())) {
-                    Some(refused) => Ok(refused),
-                    None => {
-                        let mut request = request;
-                        if let Some(t) = &tool {
-                            super::coerce_numbers(t, request.arguments.as_mut());
-                        }
-                        super::explain_arguments(tool.as_ref(), self.run(&name, request, rc).await)
+                // The call and its audit row in one transaction: every query joins it, so a change is never left
+                // without its row, and a row that can't be written undoes the change.
+                let (tool_name, arguments_ref) = (name.as_str(), &arguments);
+                let done = db::transaction(async move |_tx| {
+                    let result =
+                        match tool.as_ref().and_then(|t| super::unknown_arguments(t, request.arguments.as_ref())) {
+                            Some(refused) => Ok(refused),
+                            None => {
+                                let mut request = request;
+                                if let Some(t) = &tool {
+                                    super::coerce_numbers(t, request.arguments.as_mut());
+                                }
+                                super::explain_arguments(tool.as_ref(), self.run(tool_name, request, rc).await)
+                            }
+                        };
+                    let ok = matches!(&result, Ok(CallToolResponse::Complete(r)) if r.is_error != Some(true));
+                    Self::audit(caller, tool_name, arguments_ref, ok).await?;
+                    Ok(result)
+                })
+                .await;
+                match done {
+                    Ok(result) => result,
+                    Err(e) => {
+                        tracing::error!(error = %e, tool = name, "an admin call failed or couldn't be audited; undone");
+                        Ok(CallToolResponse::Complete(tool_error(
+                            "this call failed, or couldn't be recorded in the audit log, so nothing was changed; try again",
+                        )))
                     }
-                };
-                let ok = matches!(&result, Ok(CallToolResponse::Complete(r)) if r.is_error != Some(true));
-                Self::audit(caller, &name, arguments, ok).await;
-                result
+                }
             })
             .await
     }

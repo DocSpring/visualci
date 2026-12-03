@@ -202,6 +202,38 @@ async fn only_staff_can_grant_admin_access(app: Application) -> laravel::Result<
     Ok(())
 }
 
+/// The admin consent page warns what admin access can do and names the host the person is sent back to.
+#[laravel::test]
+async fn the_admin_consent_page_warns_and_names_the_redirect_host(app: Application) -> laravel::Result<()> {
+    let grace = person("grace", true).await?;
+    let registered = app
+        .post("/oauth/register")
+        .json(json!({ "client_name": "Ops agent", "redirect_uris": ["http://127.0.0.1:9999/cb"],
+            "token_endpoint_auth_method": "none" }))
+        .await;
+    let client_id = registered.json()["client_id"].as_str().unwrap().to_string();
+    let query = |resource: &str| {
+        form(&[
+            ("response_type", "code"),
+            ("client_id", client_id.as_str()),
+            ("redirect_uri", REDIRECT),
+            ("code_challenge", CHALLENGE),
+            ("code_challenge_method", "S256"),
+            ("resource", resource),
+            ("scope", "admin"),
+        ])
+    };
+    let page = app.get(format!("/oauth/authorize?{}", query(&admin_resource()))).acting_as(&grace).await;
+    page.assert_ok();
+    let html = page.text();
+    assert!(html.contains("<strong>Admin access.</strong>") && html.contains("read every"), "{html}");
+    assert!(html.contains("<code>127.0.0.1:9999</code>"), "the redirect host: {html}");
+    let public = app.get(format!("/oauth/authorize?{}", query(&mcp_resource()))).acting_as(&grace).await;
+    public.assert_ok();
+    assert!(!public.text().contains("Admin access."), "only on the admin resource");
+    Ok(())
+}
+
 /// An OAuth access token works on `/mcp` (a person's MCP client), and a revoked one gets the challenge.
 #[laravel::test]
 async fn an_oauth_token_reaches_mcp_as_its_person(app: Application) -> laravel::Result<()> {
@@ -455,6 +487,30 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
         call(&app, TEST, &token, "resolve_email", json!({ "id": failed, "action": "retry", "reason": "again" })).await;
     assert!(err, "already dismissed");
 
+    // Queries are taken literally, and an empty one is refused.
+    let (err, _) = call(&app, TEST, &token, "find_user", json!({ "query": " " })).await;
+    assert!(err, "an empty query");
+    let (err, none) = call(&app, TEST, &token, "find_user", json!({ "query": "%" })).await;
+    assert!(!err && none["users"].as_array().map(Vec::len) == Some(0), "% is a literal: {none}");
+    // A plan Stripe bills for is changed in Stripe, not here.
+    db::query!("UPDATE organizations SET stripe_subscription_id = 'sub_1' WHERE id = {acme_id}").update().await?;
+    let (err, refused) =
+        call(&app, TEST, &token, "set_plan", json!({ "org": "acme", "plan": "free", "reason": "they asked to stop" }))
+            .await;
+    assert!(err && refused.as_str().is_some_and(|m| m.contains("Stripe")), "{refused}");
+    assert_eq!(Organization::find_or_fail(acme.id).await?.plan, "team");
+    // A build finalized minutes ago isn't stuck yet.
+    db::query!("UPDATE builds SET finalized_at = now() WHERE project_id = {pid} AND number = 1").update().await?;
+    let (err, _) = call(
+        &app,
+        TEST,
+        &token,
+        "rerun_build",
+        json!({ "project": "acme/invoices", "build": 1, "reason": "its worker died" }),
+    )
+    .await;
+    assert!(err, "not stuck yet");
+
     // Every call is audited with the user, agent, arguments and reason.
     let rows =
         db::query!("SELECT tool, reason, ok, agent, user_id, client FROM admin_audit ORDER BY id").select().await?;
@@ -492,6 +548,10 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
             "rerun_build",
             "resolve_email",
             "resolve_email",
+            "find_user",
+            "find_user",
+            "set_plan",
+            "rerun_build",
         ],
         "{audit:?}"
     );
@@ -500,6 +560,35 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
     assert!(audit.iter().all(|a| a.3.as_deref() == Some("triage")), "{audit:?}");
     assert!(rows.iter().all(|r| r.try_get::<Option<i64>>("user_id").unwrap() == Some(grace.id)));
     assert!(rows.iter().all(|r| r.try_get::<Option<String>>("client").unwrap().is_some()));
+
+    // A call whose audit row can't be written changes nothing: the change and its row are one transaction.
+    let audited: Option<i64> = db::query!("SELECT count(*) FROM admin_audit").scalar().await?;
+    db::query!(
+        "ALTER TABLE admin_audit ADD CONSTRAINT refuse_for_test CHECK (tool <> 'mark_feedback_handled') NOT VALID"
+    )
+    .statement()
+    .await?;
+    db::query!("UPDATE feedback SET handled_at = NULL, handled_note = NULL WHERE id = {feedback_id}").update().await?;
+    let undone = rpc(
+        &app,
+        "/mcp/admin",
+        &token,
+        "tools/call",
+        json!({ "name": "mark_feedback_handled", "arguments": { "id": feedback_id, "reason": "handled, unrecorded" } }),
+    )
+    .await;
+    let body = undone.json();
+    assert_eq!(body["result"]["isError"], true, "{body}");
+    assert!(
+        body["result"]["content"][0]["text"].as_str().unwrap_or_default().contains("nothing was changed"),
+        "{body}"
+    );
+    let note: Option<Option<String>> =
+        db::query!("SELECT handled_note FROM feedback WHERE id = {feedback_id}").scalar().await?;
+    assert_eq!(note, Some(None), "the write was undone with its missing audit row");
+    let after: Option<i64> = db::query!("SELECT count(*) FROM admin_audit").scalar().await?;
+    assert_eq!(after, audited);
+    db::query!("ALTER TABLE admin_audit DROP CONSTRAINT refuse_for_test").statement().await?;
 
     // Someone who stops being staff loses access with the same token.
     let gid = grace.id;

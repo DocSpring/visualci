@@ -1,0 +1,16 @@
+{
+  "arguments": {
+    "build": 1,
+    "project": "acme/invoices",
+    "reason": "its worker died"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "only a build stuck processing can be re-run; build 1 is completed",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}
