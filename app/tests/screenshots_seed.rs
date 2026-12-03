@@ -1,0 +1,47 @@
+//! `screenshots:seed` (the CI visual job's dataset): two organizations on the two plans, three projects, builds that
+//! cover every kind of change, and ids and timestamps fixed so every run gives the same pixels.
+
+use app::models::{Build, Organization, Snapshot};
+use app::testing::fixtures;
+use laravel::db;
+use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn the_screenshots_dataset_is_seeded_the_same_every_time(_app: Application) -> laravel::Result<()> {
+    Box::pin(seeded()).await
+}
+
+async fn seeded() -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    app::domain::demo::screenshots_seed(&store, "1").await?;
+
+    let plans: Vec<(String, String)> = Organization::query()
+        .order_by(Organization::id.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|o| (o.slug, o.plan))
+        .collect();
+    assert_eq!(plans, [("acme".to_string(), "team".to_string()), ("side-project".to_string(), "free".to_string())]);
+    let builds = Build::query().order_by(Build::id.asc()).get().await?;
+    assert!(builds.len() >= 7, "{} builds", builds.len());
+    assert!(builds.iter().all(|b| b.state == "completed"), "every build concluded");
+    // The invoices' second build has a PDF that was never uploaded.
+    let failed =
+        Snapshot::query().filter(Snapshot::name.eq("invoice_long.pdf")).first().await?.expect("the missing pdf");
+    assert_eq!(failed.state, "failed");
+    // Fixed ids and prefixes.
+    // Ids don't restart in a reused test database (sequences survive the rollback), so each pid is checked against
+    // its own row's id.
+    let mismatched: i64 =
+        db::query!("SELECT COUNT(*) FROM organizations WHERE pid <> md5('organizations:' || id)::uuid")
+            .scalar()
+            .await?
+            .unwrap_or(1);
+    assert_eq!(mismatched, 0, "every organization's pid comes from its id");
+    let prefix: String = db::query!("SELECT token_prefix FROM user_tokens LIMIT 1").scalar().await?.unwrap();
+    assert!(prefix.starts_with("vcu_") && prefix.len() == 10, "{prefix}");
+    // A second run refuses: it needs an empty database.
+    assert!(app::domain::demo::screenshots_seed(&store, "1").await.is_err());
+    Ok(())
+}
