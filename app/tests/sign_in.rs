@@ -316,3 +316,37 @@ async fn the_development_sign_in_is_off_without_its_flag(app: Application) -> la
     assert_eq!(User::query().count().await?, 0);
     Ok(())
 }
+
+fn four_hosts() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("VISUALCI_SITE_URL", "https://visualci.test"),
+            ("VISUALCI_APP_URL", "https://app.visualci.test"),
+            ("VISUALCI_API_URL", "https://api.visualci.test"),
+            ("VISUALCI_MCP_URL", "https://mcp.visualci.test"),
+        ])
+        .create()
+}
+
+/// With the four hosts, as production runs: the site's "Sign in with GitHub" goes to the app's sign-in, and the
+/// person lands on the app's `/` (their organizations), never back on the site (3 Dec 2026: the app's `/` looked for a
+/// session cookie by a name the framework doesn't use, so every signed-in visit bounced to the landing page).
+#[laravel::test(app = four_hosts)]
+async fn signing_in_from_the_site_lands_in_the_app(app: Application) -> laravel::Result<()> {
+    let _github = github();
+    let _social = social::fake().with(Provider::GITHUB, ada());
+    let host = "app.visualci.test";
+
+    let start = app.get("/auth/github").header("host", host).await;
+    start.assert_redirect();
+    let done = app.get("/auth/github/callback").header("host", host).with_cookies_from(&start).await;
+    done.assert_redirect_to("/");
+    // The app's front page, signed in: the app itself, not the landing page
+    let front = app.get("/").header("host", host).with_cookies_from(&done).await;
+    front.assert_ok();
+    assert!(front.headers().get("location").is_none(), "no redirect to the site");
+    app.get("/auth/session").header("host", host).with_cookies_from(&done).await.assert_json_path("signed_in", true);
+    // Signed out, the app's front page is still the landing page
+    app.get("/").header("host", host).await.assert_redirect_to("https://visualci.test/");
+    Ok(())
+}

@@ -28,9 +28,6 @@ pub struct HostUrls {
     pub api: Option<String>,
     #[env("VISUALCI_MCP_URL")]
     pub mcp: Option<String>,
-    /// The session cookie's name, to tell a signed-in visitor at the app's `/` from a new one
-    #[env("SESSION_COOKIE", default = "visualci_session")]
-    pub session_cookie: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,8 +195,9 @@ pub async fn route_by_host(hosts: Section<HostUrls>, request: Request, next: Nex
         }
         return next.run(request).await;
     };
-    // `/` on the app is the list of your organizations; without a session, the landing page
-    if here == Host::App && path == "/" && request.cookie(&hosts.session_cookie).is_none() {
+    // `/` on the app is the list of your organizations; without a session, the landing page. The session cookie is
+    // the framework's own (`SESSION_COOKIE`, else its default), so this can't drift from the cookie sign-in sets.
+    if here == Host::App && path == "/" && request.cookie(&laravel::config().session.cookie).is_none() {
         return Response::new(laravel::http::Redirect::to(format!("{}/", hosts.site())).status(307))
             .with_header("cache-control", "no-store");
     }
@@ -263,11 +261,10 @@ mod tests {
             app: app.map(str::to_string),
             api: Some("https://api.visualci.com".into()),
             mcp: Some("https://mcp.visualci.com".into()),
-            session_cookie: "visualci_session".into(),
         };
         assert!(check(&urls(None), true).is_err(), "only some of them");
         assert!(check(&urls(None), false).is_ok(), "development serves every path");
-        let none = HostUrls { site: None, app: None, api: None, mcp: None, session_cookie: "visualci_session".into() };
+        let none = HostUrls { site: None, app: None, api: None, mcp: None };
         assert!(check(&none, true).is_ok(), "one host serves everything");
         assert!(check(&urls(Some("https://app.visualci.com")), true).is_ok());
         // A bare host name, or the same host twice, would route nothing to it
