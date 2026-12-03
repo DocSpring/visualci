@@ -2,6 +2,7 @@
 
 use laravel::db;
 
+use super::credit_overrides;
 use crate::billing::{CREDIT_PACK, plan_by_id};
 
 /// Add (or, with a negative amount, take away) pack credits, recording the transaction. Returns the new balance.
@@ -172,7 +173,8 @@ pub async fn credits_left(org: &crate::models::Organization) -> laravel::Result<
     if plan.unlimited {
         return Ok(i64::MAX);
     }
-    Ok((plan.included_credits - used_this_month(org.id).await?).max(0) + org.credits_balance.max(0))
+    let allowance = credit_overrides::allowance_of(org.id, &org.plan).await?;
+    Ok((allowance - used_this_month(org.id).await?).max(0) + org.credits_balance.max(0))
 }
 
 /// Whether this month's allowance and every pack credit are used up: new builds stop until the month renews or
@@ -185,7 +187,8 @@ pub async fn out_of_credits(org: &crate::models::Organization) -> laravel::Resul
     if plan.unlimited {
         return Ok(false);
     }
-    Ok(org.credits_balance <= 0 && used_this_month(org.id).await? >= plan.included_credits)
+    let allowance = credit_overrides::allowance_of(org.id, &org.plan).await?;
+    Ok(org.credits_balance <= 0 && used_this_month(org.id).await? >= allowance)
 }
 
 /// Whether a project's next build has nothing to spend: an open source project still has the pool while it lasts.
@@ -218,6 +221,7 @@ pub async fn blocked(
         return Ok(None);
     }
     let plan = plan_by_id(&org.plan);
+    let allowance = credit_overrides::allowance_of(org.id, &org.plan).await?;
     let used = used_this_month(org.id).await?;
     let billing = format!("{}/{}/billing", app_url.trim_end_matches('/'), org.slug);
     let renews_at = renews_at();
@@ -241,14 +245,14 @@ pub async fn blocked(
         "{} is out of VisualCI credits until {renews}: it has used all {} credits on the {} plan, so builds aren't \
          compared. An admin can {what} at {billing}",
         org.name,
-        thousands(plan.included_credits),
+        thousands(allowance),
         plan.name,
     );
     Ok(Some(serde_json::json!({
         "reason": "out_of_credits",
         "plan": plan.name,
         "credits_used": used,
-        "credits_limit": plan.included_credits,
+        "credits_limit": allowance,
         "pack_credits": org.credits_balance.max(0),
         "renews_at": renews_at.map(|t| t.to_string()),
         "fixes": fixes,
@@ -335,6 +339,7 @@ async fn take(organization_id: i64, credits: i64, spender: Option<Spender>) -> l
         .scalar()
         .await?
         .ok_or_else(|| laravel::Error::msg(format!("no organization {organization_id}")))?;
+    let allowance = credit_overrides::allowance_of(organization_id, &plan).await?;
     let plan = plan_by_id(&plan);
     let from_pool = match spender {
         Some(s) if s.open_source && credits > 0 => {
@@ -347,7 +352,7 @@ async fn take(organization_id: i64, credits: i64, spender: Option<Spender>) -> l
     let from_packs = if plan.unlimited {
         0
     } else {
-        let allowance_left = (plan.included_credits - used_this_month(organization_id).await?).max(0);
+        let allowance_left = (allowance - used_this_month(organization_id).await?).max(0);
         (for_plan - allowance_left).clamp(0, for_plan.max(0))
     };
     let balance: i64 = db::query!(
@@ -390,23 +395,27 @@ pub async fn open_source_projects(organization_id: i64) -> laravel::Result<i64> 
 }
 
 /// The plan, this month's credits, pack credits and what things cost, as the web app and the MCP server show them.
+/// `included_credits` is this month's allowance: the plan's, or a staff override's while it applies, which then shows
+/// as `credit_override` (`credits`, `until` and the `label` the billing page shows; left out when there's none).
 ///
 /// # Errors
 /// On a database error.
 pub async fn usage(org: &crate::models::Organization) -> laravel::Result<serde_json::Value> {
     let plan = plan_by_id(&org.plan);
     let used = used_this_month(org.id).await?;
-    Ok(serde_json::json!({
+    let live = credit_overrides::live(org.id).await?;
+    let allowance = credit_overrides::allowance(plan.included_credits, live.as_ref());
+    let mut usage = serde_json::json!({
         "plan": plan,
         "credits_this_month": used,
-        "included_credits": plan.included_credits,
+        "included_credits": allowance,
         "pack_credits": org.credits_balance.max(0),
         "credit_pack": CREDIT_PACK,
         "auto_reload_packs": org.auto_reload_packs,
         "reloads_this_month": reloads_this_month(org.id).await?,
         "rates": credit_rates(),
         "renews_at": renews_at().map(|t| t.to_string()),
-        "out_of_credits": !plan.unlimited && used >= plan.included_credits && org.credits_balance <= 0,
+        "out_of_credits": !plan.unlimited && used >= allowance && org.credits_balance <= 0,
         "unlimited": plan.unlimited,
         "billing_problem": org.billing_problem,
         // The open source pool: shown when the organization has open source projects or used the pool this month.
@@ -416,5 +425,9 @@ pub async fn usage(org: &crate::models::Organization) -> laravel::Result<serde_j
             "projects": open_source_projects(org.id).await?,
         },
         "reloads_paused": org.reloads_paused_at.is_some(),
-    }))
+    });
+    if let Some(o) = live.filter(|_| !plan.unlimited) {
+        usage["credit_override"] = o.public();
+    }
+    Ok(usage)
 }

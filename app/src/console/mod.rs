@@ -1,11 +1,12 @@
 //! The schedule (`laravel schedule:run` every minute, in production a CronJob): the builds sweep every five minutes;
-//! retention, the groups check and the demo reset daily. Each run pushes its result to a heartbeat, so a task that
-//! failed or stopped running alerts.
+//! retention, the groups check, the demo reset and the credit override reminders daily. Each run pushes its result to
+//! a heartbeat, so a task that failed or stopped running alerts.
 
 use laravel::schedule::{self, Schedule};
 
 // The heartbeat every scheduled task pushes to (`crate::heartbeat`).
 pub use crate::heartbeat;
+pub mod credits;
 pub mod demo;
 pub mod retention;
 pub mod staff;
@@ -16,6 +17,7 @@ fn schedule(schedule: &mut Schedule) {
     schedule.command("retention:prune").daily_at("03:00").without_overlapping().on_one_runner();
     schedule.command("groups:check").daily_at("04:00").without_overlapping().on_one_runner();
     schedule.command("demo:reset").name("demo-reset").daily_at("05:00").without_overlapping().on_one_runner();
+    schedule.command("credits:override-reminders").daily_at("06:00").without_overlapping().on_one_runner();
 }
 
 /// [`crate::domain::processing::sweep`], with its heartbeat (`VISUALCI_BUILDS_EXPIRE_HEARTBEAT_URL` and `_TOKEN`).

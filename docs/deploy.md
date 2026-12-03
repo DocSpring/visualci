@@ -119,7 +119,9 @@ GitLab is parked in app/: production sets none of its variables (`GITLAB_CLIENT_
   - every five minutes, email delivery (`EMAILS`); every minute, sign-up notices (`SIGNUPS`) and the live-update check
     (`LIVE`); daily, device sign-in pruning (`DEVICE_PRUNE`);
   - daily at 03:00 UTC, image retention (`retention:prune`, `RETENTION`); at 04:00, the groups check (`groups:check`,
-    `GROUPS_CHECK`); at 05:00, the demo reset (`demo:reset`, `DEMO`).
+    `GROUPS_CHECK`); at 05:00, the demo reset (`demo:reset`, `DEMO`); at 06:00, the credit override reminders
+    (`credits:override-reminders`, `CREDIT_OVERRIDES`, "VisualCI / Credit override reminders"): emails the admins of
+    organizations whose credit override ends within a week, once per end date.
 - Render metrics: `/internal/renderer/metrics` (cluster-internal host, `VISUALCI_METRICS_TOKEN`; the renderer token is refused), Prometheus text, scraped by
   the PodMonitor visualci-renders. Each web pod reports the same database's numbers: aggregate with `max`, not `sum`.
 - What's deployed: `curl -s https://api.visualci.com/status` gives the app's `commit`,
@@ -131,6 +133,10 @@ GitLab is parked in app/: production sets none of its variables (`GITLAB_CLIENT_
 Run in a web pod (`visualci-app <command>`):
 
 - `retention:prune`, `groups:check`, `demo:reset`: what the scheduler runs daily, now.
+- `org:set-credits --org <slug> --credits <n> --until <YYYY-MM-DD> [--label "<what the billing page shows>"]
+  --reason "<why>"`: raise an organization's monthly credits until that day (UTC, inclusive); `--clear --reason` ends
+  it now. Recorded in `credit_override_audit` as `console`.
+- `credits:override-reminders`: what the scheduler runs daily, now.
 - `screenshots:seed`: fills an empty database with the fixed dataset VisualCI's own screenshots are taken against (CI and development).
 
 - Staff commands (`app/src/console/staff.rs`), each safe to run again with the same arguments:

@@ -135,8 +135,16 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     seed_token("project_tokens", invoices.id, "CircleCI", "vci").await?;
     seed_token("user_tokens", ada.id, "Claude Code", "vcu").await?;
 
-    // Side project: the Free plan, one project.
+    // Side project: the Free plan, one project, with its monthly credits raised by staff (a credit override) until a
+    // date after the screenshots' clock (`VISUALCI_NOW`, 20 November 2026).
     let side = seed_org("side-project", "Side project", ada.id).await?;
+    let side_id = side.id;
+    db::query!(
+        "INSERT INTO credit_overrides (organization_id, credits, until, label, reason) \
+         VALUES ({side_id}, 3000000, '2027-06-01', 'Open source sponsorship', 'Screenshots: a seeded override')"
+    )
+    .insert()
+    .await?;
     let blog = seed_project(&side, "blog", "Blog").await?;
 
     let seeder = Seeder { store, renderer_version };

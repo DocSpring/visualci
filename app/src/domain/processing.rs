@@ -884,7 +884,7 @@ pub async fn stop_if_out_of_credits(mut build: Build) -> laravel::Result<Build> 
         "{} has used this month's {} credits on the {} plan and has no pack credits left, so this build wasn't \
          compared. {what_now}",
         org.name,
-        credits::thousands(plan.included_credits),
+        credits::thousands(super::credit_overrides::allowance_of(org.id, &org.plan).await?),
         plan.name
     ));
     update!(build { state: "failed", error_code: Some(OUT_OF_CREDITS.to_string()), error }).await?;

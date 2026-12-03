@@ -22,6 +22,14 @@ pub enum Kind {
         renews: String,
         next: String,
     },
+    /// A week before a staff override of the monthly credits ends (`domain::credit_overrides`): back to the plan's.
+    CreditOverrideEnding {
+        label: String,
+        credits: i64,
+        until: String,
+        plan: String,
+        plan_credits: i64,
+    },
     /// The plan's credits and packs are used up: builds fail with "out of credits".
     OutOfCredits {
         plan: String,
@@ -88,6 +96,7 @@ impl Kind {
     pub const fn name(&self) -> &'static str {
         match self {
             Self::CreditsLow { .. } => "credits_low",
+            Self::CreditOverrideEnding { .. } => "credit_override_ending",
             Self::OutOfCredits { .. } => "out_of_credits",
             Self::PackBought { .. } => "pack_bought",
             Self::AutoBuyPaused(_) => "auto_buy_paused",
@@ -233,6 +242,21 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
                 ("Open billing".into(), billing),
             )
         }
+        Kind::CreditOverrideEnding { label, credits, until, plan, plan_credits } => (
+            format!("{org}'s extra VisualCI credits run until {until}"),
+            vec![
+                format!(
+                    "{org} has {} credits a month from VisualCI ({label}) until {until}. After that it's back to the {plan} \
+                     plan's {} credits a month.",
+                    n(*credits),
+                    n(*plan_credits)
+                ),
+                "If you still need more, reply to this email and tell us about your project. Otherwise there's nothing \
+                 to do."
+                    .to_string(),
+            ],
+            ("Open billing".into(), billing),
+        ),
         Kind::OutOfCredits { plan, renews, packs } => (
             format!("{org} is out of VisualCI credits"),
             vec![
@@ -425,6 +449,13 @@ pub fn samples() -> Vec<(&'static str, Kind)> {
             total: 1_000_000,
             renews: renews.clone(),
             next: "When they run out, open source projects use the plan's credits.".into(),
+        }),
+        ("Extra credits ending", Kind::CreditOverrideEnding {
+            label: "Open source sponsorship".into(),
+            credits: 3_000_000,
+            until: "1 June 2027".into(),
+            plan: "Free".into(),
+            plan_credits: 25_000,
         }),
         ("Out of credits (Free)", Kind::OutOfCredits { plan: "Free".into(), renews: renews.clone(), packs: false }),
         ("Out of credits (Team)", Kind::OutOfCredits { plan: "Team".into(), renews, packs: true }),

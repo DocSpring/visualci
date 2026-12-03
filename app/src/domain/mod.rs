@@ -8,6 +8,7 @@ pub mod builds;
 pub mod changeset;
 pub mod comments;
 pub mod compare;
+pub mod credit_overrides;
 pub mod credits;
 pub mod demo;
 pub mod detail;

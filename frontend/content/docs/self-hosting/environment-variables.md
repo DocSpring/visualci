@@ -161,6 +161,8 @@ Each scheduled job pushes its result to a [Gatus](https://gatus.io) external end
 | `VISUALCI_BUILDS_EXPIRE_HEARTBEAT_TOKEN` | string |  | Secret. The builds sweep's token. |
 | `VISUALCI_GROUPS_CHECK_HEARTBEAT_URL` | string |  | The daily check of snapshot groups. |
 | `VISUALCI_GROUPS_CHECK_HEARTBEAT_TOKEN` | string |  | Secret. The groups check's token. |
+| `VISUALCI_CREDIT_OVERRIDES_HEARTBEAT_URL` | string |  | The daily reminder to organizations whose credit override ends within a week. |
+| `VISUALCI_CREDIT_OVERRIDES_HEARTBEAT_TOKEN` | string |  | Secret. The credit override reminder's token. |
 
 ## Laravel Rust
 

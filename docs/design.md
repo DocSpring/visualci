@@ -552,6 +552,16 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   it's newer than the last one applied (`organizations.stripe_event_at`) and about its own subscription; a second
   Team subscription (two checkout tabs) becomes a billing problem, not the plan. A purchase's credits are added once
   per reference (a unique index), even when a reload and its `invoice.paid` race.
+- Credit overrides (`app/src/domain/credit_overrides.rs`): staff raise an organization's monthly credits until a date,
+  such as a big open source project that needs more than the 1,000,000 open source pool. The override replaces the
+  plan's monthly allowance (never lowering it) and nothing else: the open source pool still comes first and pack
+  credits last. It applies through its `until` date (UTC, inclusive) and is read whenever the allowance is, so the day
+  after, the organization is back on its plan's allowance with nothing to run; credits already used that month still
+  count. Staff set it through the admin MCP server or `org:set-credits`, with a reason; each change writes a
+  `credit_override_audit` row (who, when, the allowance before and after, the reason). The billing page shows only its
+  public `label` ("Open source sponsorship: 3,000,000 a month until 1 Jun 2027, then 25,000."), never the reason. A
+  week before it ends, `credits:override-reminders` (daily, its own heartbeat) emails the organization's admins, once
+  per end date.
 
 ## Stack and hosting
 

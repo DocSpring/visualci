@@ -1,4 +1,5 @@
 // Shapes of the `/api/ui` and `/auth` JSON responses. Kept by hand, next to the server's `controllers/ui.rs`.
+import type { CreditOverride } from '../lib/credits'
 
 export type Providers = { forges: string[]; dev_login: boolean }
 
@@ -59,6 +60,8 @@ export type Usage = {
   reloads_paused?: boolean
   /** The open source pool: open source projects use it before the plan. */
   open_source: { pool: number; used: number; projects: number }
+  /** Staff raised the monthly credits until a date: `included_credits` is this while it applies. */
+  credit_override?: CreditOverride
 }
 
 /** This month's credits for one project, and how many came from the open source pool. */
