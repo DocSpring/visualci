@@ -169,3 +169,38 @@ async fn no_snapshot_is_written_when_any_in_the_request_is_invalid(app: Applicat
     assert_eq!(count, Some(0));
     Ok(())
 }
+
+/// `visualci upload --threshold 0.1` sends `"threshold": 0.1`, a bare float. With serde_json's `arbitrary_precision`
+/// on (the app's dependencies turn it on) the lenient number reader refused it with 422 "data did not match any variant
+/// of untagged enum NumberOrString", for every such upload from the cutover until this test (3 Dec 2026).
+#[laravel::test]
+async fn snapshots_take_a_float_threshold(app: Application) -> laravel::Result<()> {
+    let (token, _) = project_token("pdfs").await?;
+    let auth = format!("Bearer {token}");
+    let build = app.post("/api/v1/builds").header("authorization", &auth).json(build_params(None)).await.json().clone();
+    let id = build["id"].as_str().unwrap().to_string();
+    let url = format!("/api/v1/builds/{id}/snapshots");
+    for (name, threshold) in [("as-number", json!(0.1)), ("as-string", json!("0.1")), ("integer", json!(1))] {
+        let response = app
+            .post(&url)
+            .header("authorization", &auth)
+            .json(json!({ "snapshots": [{
+                "name": name, "platform": "chrome", "kind": "image",
+                "sha256": "d".repeat(64), "size": 10, "content_type": "image/png", "threshold": threshold
+            }]}))
+            .await;
+        response.assert_ok();
+    }
+    let stored: Vec<(String, Option<f64>)> = laravel::db::query!(
+        "SELECT name, threshold FROM snapshots WHERE build_id = (SELECT id FROM builds WHERE pid = {id}::uuid) \
+         ORDER BY name"
+    )
+    .select_as()
+    .await?;
+    assert_eq!(
+        stored,
+        [("as-number".into(), Some(0.1)), ("as-string".into(), Some(0.1)), ("integer".into(), Some(1.0))],
+        "each threshold as sent"
+    );
+    Ok(())
+}

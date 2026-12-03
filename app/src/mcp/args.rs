@@ -74,12 +74,29 @@ pub struct ProjectArgs {
     pub project: Option<String>,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, JsonSchema)]
 pub struct UpdateProjectArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
     #[serde(flatten)]
     pub change: crate::domain::projects::SettingsChange,
+}
+
+/// Read through `serde_json::Value`, not with `#[serde(flatten)]`: flatten buffers the fields, and with serde_json's
+/// `arbitrary_precision` on (the app's dependencies turn it on) a buffered number can't become an `f64` or `i32`, so
+/// `threshold`, `dpi` and mask sizes were refused. The schema still describes the flattened shape.
+impl<'de> Deserialize<'de> for UpdateProjectArgs {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let mut value = serde_json::Value::deserialize(d)?;
+        let project = match value.as_object_mut().and_then(|m| m.remove("project")) {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::String(s)) => Some(s),
+            Some(other) => return Err(D::Error::custom(format!("project is `org/project`, not {other}"))),
+        };
+        let change = serde_json::from_value(value).map_err(D::Error::custom)?;
+        Ok(Self { project, change })
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
