@@ -35,7 +35,7 @@ fn stripe_key(why: &str) -> laravel::Result<String> {
 
 /// `user:set-staff --email <address> --staff <true|false>`: make a user staff, or not. Staff read every
 /// organization's data through the admin MCP server (`/mcp/admin`) and the staff pages. Only Nathan and DocSpring's own
-/// agents.
+/// agents. Taking staff away also revokes their admin connections ([`revoke_admin_connections`]).
 #[derive(clap::Parser)]
 #[command(name = "user:set-staff")]
 pub struct UserSetStaff {
@@ -51,17 +51,55 @@ pub struct UserSetStaff {
 impl UserSetStaff {
     async fn handle(self, console: &mut Console) -> laravel::Result<()> {
         let (email, staff) = (self.email.trim().to_lowercase(), self.staff);
-        let updated: Option<i64> = db::query!(
-            "UPDATE users SET staff = {staff}, updated_at = now() WHERE lower(email) = {email} RETURNING id"
+        let updated: Option<(i64, String)> = db::query!(
+            "UPDATE users SET staff = {staff}, updated_at = now() WHERE lower(email) = {email} RETURNING id, pid::text"
         )
-        .scalar()
-        .await?;
-        if updated.is_none() {
-            return Err(refuse(format!("no user {}", self.email)));
+        .select()
+        .await?
+        .first()
+        .map(|r| Ok::<_, laravel::Error>((r.try_get("id")?, r.try_get("pid")?)))
+        .transpose()?;
+        let Some((_, pid)) = updated else { return Err(refuse(format!("no user {}", self.email))) };
+        if staff {
+            console.line(format!("{}: staff true", self.email));
+        } else {
+            let revoked = revoke_admin_connections(&pid).await?;
+            console.line(format!("{}: staff false; {revoked} admin connections revoked", self.email));
         }
-        console.line(format!("{}: staff {staff}", self.email));
         Ok(())
     }
+}
+
+/// Ends every OAuth connection of someone's that holds the `admin` scope (the admin MCP endpoint): its access and
+/// refresh tokens stop working, and a code not yet exchanged can't be. The endpoint also checks `users.staff` on
+/// every call; this makes the tokens themselves useless. Their other connections (`mcp`) are left alone. Returns
+/// how many connections it ended.
+///
+/// # Errors
+/// On a database error.
+pub async fn revoke_admin_connections(subject: &str) -> laravel::Result<u64> {
+    let now = laravel::now().timestamp().as_microsecond();
+    let families: Vec<String> = db::query!(
+        "SELECT family_id FROM oauth_tokens WHERE subject = {subject} AND ' ' || scope || ' ' LIKE '% admin %' \
+           AND revoked_at IS NULL \
+         UNION SELECT family_id FROM oauth_codes WHERE subject = {subject} AND ' ' || scope || ' ' LIKE '% admin %' \
+           AND used_at IS NULL AND NOT EXISTS (SELECT 1 FROM oauth_families f \
+             WHERE f.family_id = oauth_codes.family_id AND f.revoked_at IS NOT NULL)"
+    )
+    .select_as::<String>()
+    .await?;
+    for family in &families {
+        db::query!(
+            "INSERT INTO oauth_families (family_id, revoked_at) VALUES ({family}, {now}) \
+             ON CONFLICT (family_id) DO UPDATE SET revoked_at = COALESCE(oauth_families.revoked_at, excluded.revoked_at)"
+        )
+        .insert()
+        .await?;
+        db::query!("UPDATE oauth_tokens SET revoked_at = {now} WHERE family_id = {family} AND revoked_at IS NULL")
+            .update()
+            .await?;
+    }
+    Ok(families.len() as u64)
 }
 
 /// `org:add-member --org <slug> --user <email or forge login> [--role admin|member|read]`: add an existing user to an

@@ -135,7 +135,7 @@ Run in a web pod (`visualci-app <command>`):
 
 - Staff commands (`app/src/console/staff.rs`), each safe to run again with the same arguments:
   - `user:set-staff --email <address> --staff <true|false>`: make someone staff (the admin MCP endpoint and the staff
-    pages), or not.
+    pages), or not. Taking it away also revokes their OAuth connections that hold the `admin` scope.
   - `org:add-member --org <slug> --user <email or forge login> [--role admin|member|read]`: add an existing user to an
     organization, or change their role there (`member` by default), as staff: `memberships.source = staff`, which a
     forge's sync never changes. Someone new to the organization gets the joined email.

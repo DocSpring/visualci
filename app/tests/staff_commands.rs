@@ -34,6 +34,59 @@ async fn user_set_staff_turns_staff_on_and_off(app: Application) -> laravel::Res
     Ok(())
 }
 
+/// Taking staff away revokes their admin connections (tokens and a code not yet exchanged), and only those.
+#[laravel::test]
+async fn user_set_staff_false_revokes_admin_connections(app: Application) -> laravel::Result<()> {
+    let ada = person("Ada", "ada@example.com").await?;
+    let subject = ada.pid.to_string();
+    let row = |family: &str, n: &str, scope: &str| {
+        let (family, scope, access, refresh) =
+            (family.to_string(), scope.to_string(), format!("access-{n}"), format!("refresh-{n}"));
+        let subject = subject.clone();
+        async move {
+            db::query!(
+                "INSERT INTO oauth_tokens (family_id, client_key, client_id, subject, access_hash, refresh_hash, \
+                   resource, scope, created_at, access_expires_at, refresh_expires_at) \
+                 VALUES ({family}, 'k', 'c', {subject}, {access}, {refresh}, 'https://mcp.test/mcp', {scope}, 1, \
+                   9999999999999999, 9999999999999999)"
+            )
+            .insert()
+            .await
+        }
+    };
+    row("fam-admin", "1", "admin").await?;
+    row("fam-mcp", "2", "mcp").await?;
+    db::query!(
+        "INSERT INTO oauth_codes (code_hash, family_id, client_key, client_id, subject, redirect_uri, code_challenge, \
+           resource, scope, created_at, expires_at) \
+         VALUES ('code-1', 'fam-code', 'k', 'c', {subject}, 'http://127.0.0.1/cb', 'x', 'https://mcp.test/mcp/admin', \
+           'admin', 1, 9999999999999999)"
+    )
+    .insert()
+    .await?;
+    app.command("user:set-staff --email ada@example.com --staff true").await.assert_successful();
+    app.command("user:set-staff --email ada@example.com --staff false")
+        .await
+        .assert_successful()
+        .assert_output_contains("2 admin connections revoked");
+    let revoked = |family: &'static str| async move {
+        let at: Option<Option<i64>> =
+            db::query!("SELECT revoked_at FROM oauth_families WHERE family_id = {family}").scalar().await?;
+        Ok::<bool, laravel::Error>(at.flatten().is_some())
+    };
+    assert!(revoked("fam-admin").await? && revoked("fam-code").await?, "the admin token and the pending code");
+    assert!(!revoked("fam-mcp").await?, "their mcp connection stays");
+    let token_revoked: Option<Option<i64>> =
+        db::query!("SELECT revoked_at FROM oauth_tokens WHERE family_id = 'fam-admin'").scalar().await?;
+    assert!(token_revoked.flatten().is_some());
+    // Again: nothing left to revoke
+    app.command("user:set-staff --email ada@example.com --staff false")
+        .await
+        .assert_successful()
+        .assert_output_contains("0 admin connections revoked");
+    Ok(())
+}
+
 #[laravel::test]
 async fn org_add_member_adds_or_changes_a_role_as_staff(app: Application) -> laravel::Result<()> {
     let ada = person("Ada", "ada@example.com").await?;
