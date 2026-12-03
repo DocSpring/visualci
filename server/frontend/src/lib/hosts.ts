@@ -14,3 +14,9 @@ export const siteUrl = (path = '/') => `${base('')}${path}`
 export const appUrl = (path = '/') => `${base('app')}${path}`
 export const apiUrl = () => base('api')
 export const mcpUrl = () => `${base('mcp')}/mcp`
+
+/** Whether this page is the app on its own host (app.visualci.com), where the landing page never shows. */
+export const onAppHost = () => typeof window !== 'undefined' && window.location.hostname === `app.${DOMAIN}`
+
+/** Leave for another page, replacing this one in the history (a function of its own so tests can see it). */
+export const leaveFor = (url: string) => window.location.replace(url)

@@ -60,8 +60,45 @@ fn safe_return(to: &str) -> Option<String> {
         && !to.starts_with("//")
         && !to.contains('\\')
         && to.len() <= 4000
-        && !to.chars().any(char::is_control))
+        && !to.chars().any(char::is_control)
+        && is_page(to))
     .then(|| to.to_string())
+}
+
+/// Whether a path is a page a person lands on, not an endpoint that answers JSON or does something: the API, the
+/// sign-in routes themselves, the OAuth server's token endpoints and the MCP server. The consent page
+/// (`/oauth/authorize`) is a page. (3 Dec 2026: the app's signed-out `GET /api/ui/me` was remembered as the page to
+/// return to, and signing in landed on its JSON.)
+fn is_page(to: &str) -> bool {
+    // Judged as the router reads it: `/%61pi/ui/me` and `//api` are the API too
+    let path = crate::http::hosts::normalized(to.split(['?', '#']).next().unwrap_or_default());
+    let under = |prefix: &str| path == prefix || path.starts_with(&format!("{prefix}/"));
+    !(under("/api")
+        || under("/auth")
+        || under("/mcp")
+        || under("/webhooks")
+        || under("/internal")
+        || (under("/oauth") && !under("/oauth/authorize"))
+        || path.starts_with("/.well-known"))
+}
+
+/// The page Laravel's `Authenticate` remembered (`url.intended`, the full URL of the page that sent a guest to sign
+/// in) as a path on this app, if it's one a person should land on.
+fn intended_page(url: &str, hosts: &crate::http::hosts::HostUrls) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    // Configured hosts: only the app's own pages. Without them one origin serves everything, and the URL is the
+    // request's own.
+    if let Some(app) = hosts.app.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+        let app = url::Url::parse(app).ok()?;
+        if parsed.host_str() != app.host_str() {
+            return None;
+        }
+    }
+    let mut path = parsed.path().to_string();
+    if let Some(query) = parsed.query() {
+        path = format!("{path}?{query}");
+    }
+    safe_return(&path)
 }
 
 /// `GET /login`: where a page that needs a signed-in person (an MCP client's consent page) sends someone who isn't,
@@ -161,7 +198,12 @@ pub async fn callback(
         Some(to) => Redirect::to(to),
         // Laravel's `Authenticate` keeps the page it sent them from under this key (`Redirect::intended`, which
         // needs a route for its fallback)
-        None => Redirect::to(session.pull::<String>("url.intended").unwrap_or_else(|| "/".to_string())),
+        None => Redirect::to(
+            session
+                .pull::<String>("url.intended")
+                .and_then(|url| intended_page(&url, &hosts))
+                .unwrap_or_else(|| "/".to_string()),
+        ),
     };
     Ok(laravel::http::Response::new(back).with_cookie(signed_in_hint(&hosts, true)))
 }

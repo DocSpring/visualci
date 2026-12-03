@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { siteUrl } from '../lib/hosts'
 import { ApiError, del, get, patch, post, request } from './client'
 import type {
   EmailPreview,
@@ -137,12 +138,12 @@ export function useLogout() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: () => post('/auth/logout'),
-    // A full navigation to the sign-in page: clearing the cache alone left the page on screen until a refresh, since
-    // the mounted queries kept their old data.
+    // A full navigation to the site (clearing the cache alone left the page on screen until a refresh, since the
+    // mounted queries kept their old data). On visualci.com that's visualci.com itself, never the app's `/`.
     onSuccess: () => {
       qc.setQueryData(keys.me, null)
       qc.clear()
-      window.location.assign('/')
+      window.location.assign(siteUrl('/'))
     },
   })
 }
