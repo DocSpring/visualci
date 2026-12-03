@@ -26,3 +26,19 @@ impl DemoReset {
         Ok(())
     }
 }
+
+/// `screenshots:seed`: fill an empty database with the fixed dataset VisualCI's own screenshots are taken against
+/// (`scripts/screenshots`, the CI's visual job). Run after `migrate:fresh`; sign in as `ada@example.com`.
+#[derive(clap::Parser)]
+#[command(name = "screenshots:seed")]
+pub struct ScreenshotsSeed;
+
+#[command]
+impl ScreenshotsSeed {
+    async fn handle(self, console: &mut Console) -> laravel::Result<()> {
+        let store = BlobStore::current().await?;
+        Box::pin(demo::screenshots_seed(&store, &crate::http::api::builds::renderer_version())).await?;
+        console.line(format!("seeded; sign in as {}", demo::SCREENSHOTS_EMAIL));
+        Ok(())
+    }
+}
