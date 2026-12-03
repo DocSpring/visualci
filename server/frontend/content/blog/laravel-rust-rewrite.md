@@ -8,6 +8,18 @@ draft: true
 
 VisualCI's server now runs on [Laravel Rust](https://laravel.com/rust). Taylor Otwell announced its first beta on 1 December 2026, and we started looking at it two days later. Until [TODO at cutover: the date production switched], VisualCI ran on [Loco](https://loco.rs) and SeaORM.
 
+## Why Laravel Rust stood out
+
+When I saw DHH rewrite Campfire in Rust, I started to get excited. [Campfire in Rust](https://github.com/basecamp/once-campfire-rust) is backwards compatible with the existing Rails app's database and sessions. So I started to think about what a Rust rewrite of DocSpring might look like, and I was even tempted to start porting some of Campfire's crates and modules to see how big the job would be.
+
+We've also already started rewriting DocSpring's PDF engine in Rust, to get away from Prawn and some other unmaintained Ruby libraries we were using, and to fix a whole host of bugs to do with layout and formatting, especially in editable form fields.
+
+That's the background to why the Laravel Rust announcement stood out to me so much. We had also already chosen [Loco](https://loco.rs) for our software search engine, [Talira](https://talira.ai), so I already had some history with Rust for web development. When I saw the list of features Laravel Rust was offering, I was very impressed, and I knew I had to try it out for VisualCI.
+
+I probably won't rewrite the search engine in Laravel Rust, because it's already very far along and working well with Loco. But we'll see.
+
+## Starting again before launch
+
 VisualCI hadn't launched yet, so a rewrite was cheap: nobody had a setup we had to keep working, and we could start again with a fresh database. All of the code is open source, in [DocSpring/visualci](https://github.com/DocSpring/visualci), so you can read the new server in `app/` and compare it with the old one in the git history.
 
 ## What we kept
