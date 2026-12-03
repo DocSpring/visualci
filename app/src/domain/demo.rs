@@ -408,10 +408,9 @@ impl Seeder<'_> {
         }
         let build = outcome(super::builds::finalize_shard(build, None, false).await)?;
         let id = build.id;
-        let concluded = Box::pin(db::transaction(async |_| {
-            super::processing::lock(id).await?;
+        let concluded = Box::pin(super::processing::exclusive(id, 300, || async {
             let build = Build::find_or_fail(id).await?;
-            super::processing::process(build, self.store, self.renderer_version).await
+            Box::pin(super::processing::process(build, self.store, self.renderer_version)).await
         }))
         .await?;
         if !concluded {

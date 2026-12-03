@@ -244,3 +244,63 @@ async fn a_build_whose_manifest_matches_writes_no_snapshots_and_is_charged_one_g
     assert_eq!(charges(2).await?, vec![-1], "one credit: the manifest's group check");
     Ok(())
 }
+
+/// Production, 3 Dec 2026: a build's processing held one transaction for the whole run, storage requests and diffs
+/// included, and the blob rows it wrote stayed locked: an upload registering one of those blobs waited 30 seconds and
+/// failed. While processing waits on the store (here a store that never answers), an upload registering one of its
+/// blobs goes ahead.
+#[laravel::test]
+async fn an_upload_registering_a_blob_does_not_wait_for_a_build_processing_it(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let auth = format!("Bearer {token}");
+    let created = app
+        .post("/api/v1/builds")
+        .header("authorization", &auth)
+        .json(json!({ "commit": "c1", "branch": "main", "parent_commits": ["c0"] }))
+        .await;
+    created.assert_ok();
+    let pid = created.json()["id"].as_str().unwrap().to_string();
+    // A screenshot registered and never uploaded: processing asks the store whether it arrived.
+    let bytes = png([255, 0, 0]);
+    let (sha, size) = (visualci_core::sha256_hex(&bytes), i64::try_from(bytes.len()).unwrap());
+    let image = image::load_from_memory(&bytes).unwrap().to_rgba8();
+    app.post(format!("/api/v1/builds/{pid}/snapshots"))
+        .header("authorization", &auth)
+        .json(json!({ "snapshots": [{
+            "name": "home/hero/desktop.png", "kind": "image",
+            "fingerprint": visualci_core::image_hash::fingerprint_rgba(&image),
+            "sha256": sha, "size": size, "content_type": "image/png"
+        }] }))
+        .await
+        .assert_ok();
+    db::query!("UPDATE builds SET state = 'processing' WHERE pid::text = {pid}").update().await?;
+    let build = Build::query().filter(Build::number.eq(1)).first().await?.expect("the build");
+
+    // A store that accepts connections and never answers.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("a local port");
+    let stalled = app::storage::BlobStore::new(&app::config::Storage {
+        endpoint: format!("http://{}", silent.local_addr().expect("its address")),
+        public_endpoint: None,
+        bucket: "visualci".into(),
+        region: "auto".into(),
+        access_key_id: "visualci".into(),
+        secret_access_key: "visualci-dev-secret".into(),
+    })?;
+
+    let mut processing = Box::pin(app::domain::processing::run(build.id, &stalled, "test"));
+    let upload = async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        tokio::time::timeout(std::time::Duration::from_secs(2), app::domain::blobs::register(&sha, size, "image/png"))
+            .await
+    };
+    let registered = tokio::select! {
+        ran = &mut processing => panic!("processing finished without waiting on the store: {ran:?}"),
+        registered = upload => registered,
+    };
+    // Stop the run that's still waiting on the store: it releases the build.
+    drop(processing);
+    let blob = registered.expect("registering the blob waited for processing")?;
+    assert_eq!(blob.sha256, sha);
+    Ok(())
+}

@@ -269,6 +269,12 @@ retention.
   - unique jobs per (kind, build);
   - per-organization fairness, so one huge build can't starve everyone else. The render queue already has
     per-project fairness.
+- In app/, one run processes a build at a time under a lock in the cache store (`processing::exclusive`, held at
+  most 20 minutes; `builds.process` times out after 15), never a long transaction: storage requests, decoding and
+  diffing hold no database connection or row lock, per-snapshot results commit as they go and are safe to write
+  again, and the conclusion is one short transaction under the build's advisory lock, which reviews take too. On
+  3 Dec 2026 a run holding one transaction for the whole build kept blob rows locked, and uploads registering those
+  blobs waited 30 s and failed.
 - The render wake-up query scans `snapshots` twice: by `render_id`, and by `source_fingerprint` across the project.
   Use the render's `project_id` and the `render_id` index.
 
