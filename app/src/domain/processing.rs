@@ -500,9 +500,9 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
 
         let warnings = warnings.clone();
         update!(build { warnings }).await?;
-        let build = conclude(build, base_build_id, has_base, sent).await?;
+        let build = conclude(build, &project.default_branch, base_build_id, has_base, sent).await?;
         if build.review_state == "auto_approved" {
-            // Nothing to review (or the project's first build): its changes are the baselines now.
+            // Nothing to review (or the default branch's first build): its changes are the baselines now.
             let all = super::snapshots::of_build(build.id).await?;
             let changes: Vec<&Snapshot> = all.iter().filter(|s| !is_config_item(s)).collect();
             baselines::record(&build, &changes, None, None, "auto").await?;
@@ -588,7 +588,13 @@ pub fn stats_of(snapshots: &[Snapshot]) -> Stats {
 
 /// Count snapshot states, set the conclusion and review state, and mark the build completed. `sent` is how many
 /// snapshots the build was sent itself: none means the upload found nothing, which mustn't pass as "unchanged".
-async fn conclude(mut build: Build, base_build_id: Option<i64>, has_base: bool, sent: i64) -> laravel::Result<Build> {
+async fn conclude(
+    mut build: Build,
+    default_branch: &str,
+    base_build_id: Option<i64>,
+    has_base: bool,
+    sent: i64,
+) -> laravel::Result<Build> {
     let all = super::snapshots::of_build(build.id).await?;
     let stats = stats_of(&all);
     let empty = sent == 0 && !build.allow_empty;
@@ -599,11 +605,15 @@ async fn conclude(mut build: Build, base_build_id: Option<i64>, has_base: bool, 
     } else {
         "unchanged"
     };
-    // A local run's changes always wait for review, even in a project's first build: approving one sets the baseline
-    // for its branch and environment.
-    let review_state = match (build.mode.as_str(), conclusion, has_base) {
-        (_, "failed", _) => "none",
-        (_, "unchanged", _) | ("ci", _, false) => "auto_approved",
+    // Nothing becomes a baseline unreviewed. Only a CI build on the default branch with nothing to compare against
+    // (the project's first) is approved as it is. Another branch's first build waits for review: its approvals reach
+    // the default branch only when its pull request merges (`baselines::record_merge`). A local run's changes always
+    // wait for review: approving one sets the baseline for its branch and environment.
+    let first_on_default = build.mode == "ci" && !has_base && build.branch == default_branch;
+    let review_state = match conclusion {
+        "failed" => "none",
+        "unchanged" => "auto_approved",
+        _ if first_on_default => "auto_approved",
         _ => "pending",
     };
     let stats = serde_json::to_value(&stats).unwrap_or_default();

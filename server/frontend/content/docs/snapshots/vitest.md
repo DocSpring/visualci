@@ -15,7 +15,7 @@ The baselines live on VisualCI, so the snapshot files don't belong in git. Add t
 __snapshots__/
 ```
 
-Then remove the committed copies (`git rm -r --cached` on those paths). In a new project, the first build has nothing to compare against and becomes the baseline. In a project that already has builds, the snapshots show as added the first time, for your agent to approve once.
+Then remove the committed copies (`git rm -r --cached` on those paths). In a new project, the first build on the default branch has nothing to compare against and becomes the baseline (a pull request's first build waits for review). In a project that already has builds, the snapshots show as added the first time, for your agent to approve once.
 
 ## 2. Write snapshots instead of failing
 

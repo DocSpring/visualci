@@ -13,9 +13,9 @@ use crate::models::{Blob, IgnoredChange, Project, Snapshot, Variant};
 use crate::storage::BlobStore;
 
 /// The exact-match passes below take a baseline row `bl` only when it's current for the snapshot's build: the same
-/// suite, a CI approval or one from the build's own branch (local approvals count on their own branch only), and not
-/// superseded by a later approval of the same snapshot on the same branch and environment. (Rejected approvals are
-/// deleted.)
+/// suite, a CI approval on the default branch or one from the build's own branch (local approvals count on their own
+/// branch only, and another branch's never count), and not superseded by a later approval of the same snapshot on the
+/// same branch and environment. (Rejected approvals are deleted.)
 /// The snapshot's pages: a document's rendered pages, or an image or a text as a single page.
 ///
 /// # Errors
@@ -216,14 +216,15 @@ async fn page_state(
         if base.text == head.text {
             return Ok(("unchanged", None, None));
         }
-        // Exactly this text was approved for this snapshot elsewhere in the project (a squash-merged pull request's
-        // branch): it passes, as an image would.
+        // Exactly this text was approved for this snapshot on the build's own branch or the default branch (in
+        // another environment, or before a change since): it passes, as an image would.
         let fingerprint = snapshot.source_fingerprint.as_str();
         let approved: Option<i32> = db::query!(
             "SELECT 1 FROM baselines bl JOIN snapshots s ON s.id = bl.snapshot_id \
              WHERE bl.project_id = {project_id} AND bl.name = {name} AND bl.platform = {platform} \
                AND s.source_fingerprint = {fingerprint} AND bl.build_name = (SELECT name FROM builds WHERE id = {build_id}) \
-               AND (bl.mode = 'ci' OR bl.branch = (SELECT branch FROM builds WHERE id = {build_id})) \
+               AND (bl.branch = (SELECT branch FROM builds WHERE id = {build_id}) \
+                 OR (bl.mode = 'ci' AND bl.branch = (SELECT default_branch FROM projects WHERE id = {project_id}))) \
                AND NOT EXISTS (SELECT 1 FROM baselines b2 WHERE b2.project_id = bl.project_id \
                  AND b2.build_name = bl.build_name AND b2.name = bl.name AND b2.platform = bl.platform \
                  AND b2.environment = bl.environment AND b2.branch = bl.branch AND b2.id > bl.id) LIMIT 1"
@@ -251,9 +252,10 @@ async fn page_state(
     if is_variant {
         return Ok(("variant", None, None));
     }
-    // Approved before: a current baseline, in any environment, branch or commit of the suite, with exactly this image
-    // for this snapshot: its own environment's first, then CI's. Covers squash merges and other environments (a Linux
-    // agent's screenshot that matches the approved Mac one passes).
+    // Approved before: a current baseline, in any environment, on the build's own branch or the default branch, with
+    // exactly this image for this snapshot: its own environment's first, then CI's. Covers other environments (a Linux
+    // agent's screenshot that matches the approved Mac one passes). Another branch's approvals never count: a pull
+    // request's reach the default branch only at its merge (`baselines::record_merge`).
     let image = head.image.as_str();
     let environment = snapshot.environment.as_str();
     let approved: Option<String> = db::query!(
@@ -261,7 +263,8 @@ async fn page_state(
          JOIN snapshots s ON s.id = bl.snapshot_id JOIN snapshot_pages p ON p.snapshot_id = s.id \
          WHERE bl.project_id = {project_id} AND bl.name = {name} AND bl.platform = {platform} AND p.head_image = {image} \
            AND bl.build_name = (SELECT name FROM builds WHERE id = {build_id}) \
-               AND (bl.mode = 'ci' OR bl.branch = (SELECT branch FROM builds WHERE id = {build_id})) \
+               AND (bl.branch = (SELECT branch FROM builds WHERE id = {build_id}) \
+                 OR (bl.mode = 'ci' AND bl.branch = (SELECT default_branch FROM projects WHERE id = {project_id}))) \
                AND NOT EXISTS (SELECT 1 FROM baselines b2 WHERE b2.project_id = bl.project_id \
                  AND b2.build_name = bl.build_name AND b2.name = bl.name AND b2.platform = bl.platform \
                  AND b2.environment = bl.environment AND b2.branch = bl.branch AND b2.id > bl.id) \

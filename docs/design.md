@@ -197,12 +197,20 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
      CI approvals to the base branch at the merge commit (rows with approval `merged`). They count for builds whose
      history has the merge commit and whose anchor doesn't, so a squash merge doesn't ask for the same approvals
      again, and a later approval on the base branch wins. Installation events keep projects' installations current.
+     This is the only way a pull request's approvals reach its base branch: a build never takes approvals from a
+     branch outside its history.
+- **Nothing becomes a baseline unreviewed.** A CI build with nothing to compare against is approved on its own only
+  on the project's default branch (`projects.default_branch`): that first build is the baseline. A pull request
+  branch's first build with no base waits for review like any change, and its approval reaches the default branch at
+  the merge. A build with no changes is approved on any branch (it records nothing). (An unreviewed pull request's
+  first build once became the baseline for unrelated branches, through first-build approval on any branch and a
+  fallback that took any branch's approvals.)
 - **Trust**: a local approval counts on its own branch only (never through ancestry), so CI on that branch matches a
   laptop's approved PDFs and text, with "approved locally by … on …" on the snapshot. From a working tree with
   uncommitted changes, an approval sets only that environment's screenshots. A local build can't use the `ci`
-  environment, nor a CI build a `local-*` one. Exact-match passes (an image or text approved anywhere in the suite,
-  which covers squash merges and other environments) use only current rows: CI approvals or the build's own branch's,
-  not superseded.
+  environment, nor a CI build a `local-*` one. Exact-match passes (an image or text approved in another environment)
+  use only current rows: CI approvals on the default branch or the build's own branch's, not superseded, never
+  another branch's.
 - **Environments**: `ci`, `local-mac`, `local-linux` (the CLI detects them: a CI provider or `CI=true` means `ci`,
   else the OS; `VISUALCI_ENVIRONMENT` overrides). Only client-made images (screenshots) keep a set per environment;
   documents are rendered on VisualCI's servers and text is the same everywhere, so they share one set
