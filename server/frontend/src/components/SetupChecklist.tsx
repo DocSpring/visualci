@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { CheckIcon } from '@phosphor-icons/react'
-import { useCreateToken, useUpdateSetup } from '../api/hooks'
-import type { Org, SetupStepKey } from '../api/types'
+import { useCreateToken, useSetUpInstallation, useUpdateSetup } from '../api/hooks'
+import type { InstallationSetUp, Org, SetupStepKey } from '../api/types'
 import { apiUrl, mcpUrl } from '../lib/hosts'
 import { Button, CodeBlock, CopyButton, Help } from './ui'
 import { RequestBox } from './RequestBox'
@@ -12,14 +12,119 @@ import circleci from '../../content/docs/ci/circleci.md?raw'
 import gitlab from '../../content/docs/ci/gitlab.md?raw'
 import buildkite from '../../content/docs/ci/buildkite.md?raw'
 
-const GITHUB_APP = 'https://github.com/apps/visualci-com/installations/new'
-
 const TITLES: Record<SetupStepKey, string> = {
-  connect_agent: 'Connect your coding agent',
-  create_project: 'Create a project',
   install_github_app: 'Install the GitHub App',
   add_to_ci: 'Add VisualCI to CI',
+  connect_agent: 'Connect your coding agent',
   review_changes: 'Review your first changes',
+}
+
+/** "Set up for acme: 3 projects." */
+function projectCount(r: InstallationSetUp): string {
+  const n = r.linked.length + r.already.length
+  return n === 1 ? '1 project' : `${n} projects`
+}
+
+/** What setting an installation up did: its projects, and the repositories it couldn't add, with why. */
+function SetUpResult({ result }: { result: InstallationSetUp }) {
+  return (
+    <div className="setup-result">
+      <p>
+        Set up for <strong>{result.account_login}</strong>: {projectCount(result)}.
+        {result.note && <span className="muted"> {result.note}.</span>}
+      </p>
+      {result.skipped.length > 0 && (
+        <details className="setup-skipped">
+          <summary>
+            {result.skipped.length === 1 ? '1 repository' : `${result.skipped.length} repositories`} not added
+          </summary>
+          <ul>
+            {result.skipped.map((s) => (
+              <li key={s.repository}>
+                <span className="mono">{s.repository}</span> <span className="muted">{s.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {result.truncated && <p className="muted">Only the first 100 repositories were looked at. Add the rest by hand.</p>}
+    </div>
+  )
+}
+
+function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: Org; onCreateProject?: () => void }) {
+  const setup = data.setup
+  const navigate = useNavigate()
+  const setUp = useSetUpInstallation()
+  const [pending, setPending] = useState<string | null>(null)
+  const offers = setup.installations.filter((i) => i.organization === null)
+  const elsewhere = setup.installations.filter((i) => i.organization !== null && i.organization !== org)
+  const results = setup.github.flatMap((g) => (g.result ? [g.result] : []))
+  const go = (id: string) => {
+    setPending(id)
+    setUp.mutate(id, {
+      onSuccess: (r) => {
+        if (r.organization !== org) navigate({ to: '/$org', params: { org: r.organization }, search: { setup: 'add_to_ci', installation: r.installation_id } })
+      },
+      onSettled: () => setPending(null),
+    })
+  }
+  return (
+    <>
+      {results.map((r) => (
+        <SetUpResult key={r.installation_id} result={r} />
+      ))}
+      {offers.length > 0 && (
+        <ul className="setup-offers">
+          {offers.map((o) => (
+            <li key={o.installation_id} className="setup-offer">
+              <span>
+                Already installed on <strong>{o.account_login}</strong>
+              </span>
+              <Button size="sm" variant="primary" loading={pending === o.installation_id} disabled={pending !== null} onClick={() => go(o.installation_id)}>
+                Set it up
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {setUp.error && (
+        <p className="field-error" role="alert">
+          {setUp.error.message}
+        </p>
+      )}
+      {elsewhere.map((o) => (
+        <p key={o.installation_id} className="muted">
+          <strong>{o.account_login}</strong> is set up in{' '}
+          <Link to="/$org" params={{ org: o.organization! }}>
+            {o.organization}
+          </Link>
+          .
+        </p>
+      ))}
+      <div className="setup-row">
+        <a
+          className={offers.length || results.length ? 'btn btn-sm' : 'btn btn-sm btn-primary'}
+          href={setup.install_url}
+        >
+          {offers.length || results.length ? 'Install on another account' : 'Install on GitHub'}
+        </a>
+        <Help>
+          Pick the repositories to test. Each one you maintain becomes a project here, with checks on its pull requests
+          and access that follows people’s permission on it. It can’t read your code.
+        </Help>
+      </div>
+      {onCreateProject && (
+        <p className="muted">
+          Not on GitHub?{' '}
+          <button type="button" className="link-btn" onClick={onCreateProject}>
+            Create a project by hand
+          </button>
+          .
+        </p>
+      )}
+    </>
+  )
 }
 
 /** The first code block of a docs page: the CI snippets live in the docs, once. */
@@ -105,7 +210,7 @@ function AddToCi({ org, projects }: { org: string; projects: Org['projects'] }) 
   const create = useCreateToken(org, project)
   const s = SNIPPETS[provider]
   const api = apiUrl()
-  if (!project) return <p className="muted">Create a project first.</p>
+  if (!project) return <p className="muted">Install the GitHub App first: it makes a project for each repository.</p>
   return (
     <>
       <div className="setup-row">
@@ -165,41 +270,28 @@ function ReviewChanges({ org, projects }: { org: string; projects: Org['projects
   )
 }
 
-export function SetupChecklist({ org, data, onCreateProject }: { org: string; data: Org; onCreateProject?: () => void }) {
+export function SetupChecklist({
+  org,
+  data,
+  onCreateProject,
+  focus,
+  installation,
+}: {
+  org: string
+  data: Org
+  onCreateProject?: () => void
+  /** The step to open (the Setup URL lands on `add_to_ci`); else the next one. */
+  focus?: SetupStepKey
+  /** The installation just set up, to say what it did. */
+  installation?: string
+}) {
   const update = useUpdateSetup(org)
   const setup = data.setup
-  const [open, setOpen] = useState<SetupStepKey | null>(setup.next)
+  const [open, setOpen] = useState<SetupStepKey | null>(focus ?? setup.next)
+  const just = installation ? setup.github.find((g) => g.installation_id === installation)?.result : undefined
   const body: Record<SetupStepKey, ReactNode> = {
     connect_agent: <ConnectAgent />,
-    create_project: (
-      <div className="setup-row">
-        {onCreateProject && (
-          <Button size="sm" variant="primary" onClick={onCreateProject}>
-            New project
-          </Button>
-        )}
-        <span className="muted">Or ask your agent.</span>
-      </div>
-    ),
-    install_github_app: (
-      <>
-        <div className="setup-row">
-          <a className="btn btn-primary btn-sm" href={GITHUB_APP} target="_blank" rel="noreferrer">
-            Install on GitHub
-          </a>
-          <Help>Checks on each pull request, and access here that follows people’s permission on the repository. It can’t read your code.</Help>
-        </div>
-        {data.projects[0] && (
-          <p className="muted">
-            Then link the repository in{' '}
-            <Link to="/$org/$project" params={{ org, project: data.projects[0].slug }} search={{ tab: 'settings' }}>
-              project settings
-            </Link>
-            .
-          </p>
-        )}
-      </>
-    ),
+    install_github_app: <InstallGithubApp org={org} data={data} onCreateProject={onCreateProject} />,
     add_to_ci: <AddToCi org={org} projects={data.projects} />,
     review_changes: <ReviewChanges org={org} projects={data.projects} />,
   }
@@ -215,6 +307,11 @@ export function SetupChecklist({ org, data, onCreateProject }: { org: string; da
           Hide
         </Button>
       </div>
+      {just && (
+        <p className="setup-landed" role="status">
+          VisualCI is set up for <strong>{just.account_login}</strong>: {projectCount(just)}. Next, add it to CI.
+        </p>
+      )}
       <ol className="setup-steps">
         {setup.steps.map((s, i) => {
           const expanded = open === s.key

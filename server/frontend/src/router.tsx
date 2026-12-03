@@ -1,5 +1,6 @@
 import { Outlet, createRootRouteWithContext, createRoute, createRouter } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
+import type { SetupStepKey } from './api/types'
 import { AppGate, NotFound } from './components/AppShell'
 import { Home } from './pages/Home'
 import { OrgPage } from './pages/OrgPage'
@@ -48,7 +49,17 @@ const askRoute = createRoute({ getParentRoute: () => appRoute, path: 'account/as
 // `device` is a reserved slug: `visualci login` sends people here to approve the CLI's code.
 const deviceRoute = createRoute({ getParentRoute: () => appRoute, path: 'device', component: DevicePage })
 
-const orgRoute = createRoute({ getParentRoute: () => appRoute, path: '$org', component: OrgPage })
+const SETUP_STEPS = ['install_github_app', 'add_to_ci', 'connect_agent', 'review_changes'] as const
+const orgRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '$org',
+  component: OrgPage,
+  // The GitHub App's Setup URL lands here with the next step open and the installation it set up
+  validateSearch: (search: Record<string, unknown>): { setup?: SetupStepKey; installation?: string } => ({
+    ...(SETUP_STEPS.includes(search.setup as SetupStepKey) ? { setup: search.setup as SetupStepKey } : {}),
+    ...(search.installation != null && /^\d{1,20}$/.test(String(search.installation)) ? { installation: String(search.installation) } : {}),
+  }),
+})
 
 const billingRoute = createRoute({ getParentRoute: () => appRoute, path: '$org/billing', component: () => <BillingPage tab="plan" /> })
 const billingUsageRoute = createRoute({ getParentRoute: () => appRoute, path: '$org/billing/usage', component: () => <BillingPage tab="usage" /> })

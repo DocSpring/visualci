@@ -30,9 +30,15 @@ adding tests.
 
 ## 3. Create the project
 
-Call `whoami`. Use the person's organization, or ask which one. Create a project named after the repository
-(`create_project`) unless one exists, and a project token for CI (`create_project_token`). Show the token to the person
-once and ask them to save it as the CI secret `VISUALCI_TOKEN`. Never commit it.
+Call `whoami`. If the repository is on GitHub and has no project yet, ask the person to install the VisualCI GitHub App
+on it: from their organization's page in the app (the setup steps' **Install on GitHub**), or at
+https://app.visualci.com/github/install. Installing it makes a project for each repository they maintain, linked to it
+for pull request checks. If the setup steps already offer an installation ("Already installed on …"), they choose
+**Set it up**. Check with `get_organization` that the project exists. Not on GitHub, or the person would rather not:
+create a project named after the repository (`create_project`).
+
+Then create a project token for CI (`create_project_token`). Show the token to the person once and ask them to save it
+as the CI secret `VISUALCI_TOKEN`. Never commit it.
 
 ## 4. Write visualci.yml
 

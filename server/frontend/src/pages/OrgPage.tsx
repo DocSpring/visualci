@@ -15,6 +15,7 @@ const route = getRouteApi('/_app/$org')
 
 export function OrgPage() {
   const { org } = route.useParams()
+  const { setup: focus, installation } = route.useSearch()
   const q = useOrg(org)
   const create = useCreateProject(org)
   const navigate = useNavigate()
@@ -47,7 +48,16 @@ export function OrgPage() {
 
       {me.data?.heard_about_pending && me.data.heard_about_options && <HeardAboutCard options={me.data.heard_about_options} />}
 
-      {showSetup && <SetupChecklist org={org} data={o} onCreateProject={canCreate ? () => setCreating(true) : undefined} />}
+      {showSetup && (
+        <SetupChecklist
+          key={`${focus ?? ''}-${installation ?? ''}`}
+          org={org}
+          data={o}
+          focus={focus}
+          installation={installation}
+          onCreateProject={canCreate ? () => setCreating(true) : undefined}
+        />
+      )}
 
       <section>
         <div className="section-head">

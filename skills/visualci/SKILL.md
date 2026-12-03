@@ -1,6 +1,6 @@
 ---
 name: visualci
-description: "Sets up VisualCI, visual regression and snapshot review for PDFs, screenshots, images, JSON, HTML and text: installs the CLI, creates the project and a CI token, sends the first build, and picks the visualci-* skill for the user's CI provider and test tools. Use when the user mentions VisualCI, wants visual regression testing, screenshot or PDF comparison, or snapshot changes that wait for review instead of failing CI. Not for a specific CI provider or test tool once VisualCI is set up: use that skill."
+description: "Sets up VisualCI, visual regression and snapshot review for PDFs, screenshots, images, JSON, HTML and text: installs the GitHub App (which makes a project per repository) and the CLI, creates a CI token, sends the first build, and picks the visualci-* skill for the user's CI provider and test tools. Use when the user mentions VisualCI, wants visual regression testing, screenshot or PDF comparison, or snapshot changes that wait for review instead of failing CI. Not for a specific CI provider or test tool once VisualCI is set up: use that skill."
 license: Apache-2.0
 metadata:
   docs: https://visualci.com/docs/quick-start.md
@@ -12,15 +12,15 @@ metadata:
 
 To see what a review looks like first, open the [demo build](https://app.visualci.com/visualci/demo): no sign-in needed.
 
-## 1. Create a project
+## 1. Install the GitHub App
 
-Sign in at [app.visualci.com](https://app.visualci.com) with GitHub, create an organization and a project, and create a project token on the project's **Tokens** tab. Project tokens start with `vci_`.
+Sign in at [app.visualci.com](https://app.visualci.com) with GitHub, then choose **Install on GitHub** in the setup steps and pick the repositories to test. VisualCI makes a project for each repository you can maintain (an admin or maintainer on GitHub), linked to it, so its pull requests get a VisualCI check. Installed on your own account, the projects go into your personal organization; installed on a GitHub organization, into a VisualCI organization named after it, which your teammates join from their permission on the repositories when they sign in. See [Members and access](https://visualci.com/docs/reference/access.md).
 
-A coding agent can do this step for you over MCP, with `create_organization`, `create_project` and `create_project_token`. See [Coding agents](https://visualci.com/docs/agents.md).
+Repositories you can't maintain are listed with the reason: ask an admin of the repository to set it up. Already installed the App? The setup steps offer that installation: choose **Set it up**.
 
-A new account already has its own organization and a project called `default`, with no builds. Use it for the first suite: rename it to the repository's name with `update_project` (`slug` and `name`) rather than creating a second project beside it.
+Then create a project token on the project's **Tokens** tab (the **Add VisualCI to CI** step does it for you). Project tokens start with `vci_`.
 
-To get a GitHub check on pull requests, install the VisualCI GitHub App on the repository, then link the project to it on the project's **Settings** tab. Your teammates then get access from their permission on the repository when they sign in with GitHub. See [Members and access](https://visualci.com/docs/reference/access.md).
+Not on GitHub? Create a project by hand from the organization's page, or let a coding agent do it over MCP with `create_project` and `create_project_token`. See [Coding agents](https://visualci.com/docs/agents.md).
 
 ## 2. Install the CLI
 

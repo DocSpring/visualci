@@ -4341,6 +4341,72 @@ svg.regions-dim {
   font-weight: 500;
 }
 
+/* sc-9027: what the GitHub App's set-up did, and installations to set up */
+.setup-landed {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-added-soft);
+  color: var(--color-ink);
+}
+
+.setup-result {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.setup-result p {
+  margin: 0;
+}
+
+.setup-skipped summary {
+  cursor: pointer;
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+
+.setup-skipped summary:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.setup-skipped ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+  font-size: var(--text-sm);
+}
+
+.setup-skipped li {
+  overflow-wrap: anywhere;
+}
+
+.setup-offers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-md);
+}
+
+.setup-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.setup-offer + .setup-offer {
+  border-top: 1px solid var(--color-rule);
+}
+
 .setup-prompt {
   display: flex;
   align-items: center;
