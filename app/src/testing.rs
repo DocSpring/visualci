@@ -28,12 +28,14 @@ pub fn configure() -> ApplicationBuilder {
             ("APP_DEBUG", "true"),
             ("BCRYPT_ROUNDS", "4"),
             ("BROADCAST_CONNECTION", "discard"),
-            ("CACHE_STORE", "memory"),
+            ("CACHE_STORE", "database"),
             ("FEATURE_STORE", "memory"),
             ("MAIL_MAILER", "log"),
             ("OTEL_SDK_DISABLED", "true"),
+            // Production queues on the database and runs jobs on its worker; tests run them inline
             ("QUEUE_CONNECTION", "sync"),
-            ("SESSION_DRIVER", "memory"),
+            // Sessions and the cache in Postgres, as production keeps them
+            ("SESSION_DRIVER", "database"),
             ("WORKFLOW_STORE", "memory"),
             ("DB_CONNECTION", "pgsql"),
             // The test blob store: RustFS in CI, MinIO on a development machine, both on port 59000.
