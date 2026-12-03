@@ -45,6 +45,11 @@ fn in_production() -> laravel::foundation::ApplicationBuilder {
         ("S3_SECRET_ACCESS_KEY", "visualci-dev-secret"),
         ("RENDERER_TOKEN", "renderer-test-token"),
         ("RENDERER_VERSION", "1"),
+        ("GITHUB_CLIENT_ID", "Iv1.test"),
+        ("GITHUB_CLIENT_SECRET", "github-test-secret"),
+        ("GITHUB_APP_ID", "1"),
+        ("GITHUB_APP_PRIVATE_KEY_BASE64", "dGVzdA=="),
+        ("GITHUB_WEBHOOK_SECRET", "github-webhook-test-secret"),
     ])
 }
 
@@ -159,7 +164,7 @@ async fn every_response_carries_the_security_headers(app: Application) {
 }
 
 /// The development sign-in can't exist in production: production won't boot with DEV_LOGIN on, and without it the
-/// route isn't there (a 404, not a refusal) and the providers don't offer it.
+/// route isn't there (a 405: only GET /auth/{forge} matches the path) and the providers don't offer it.
 #[tokio::test(flavor = "multi_thread")]
 async fn production_has_no_development_sign_in() {
     let hosts = [
@@ -189,4 +194,29 @@ async fn production_has_no_development_sign_in() {
         .await
         // No such route: only the sign-in start, GET /auth/{forge}, matches the path
         .assert_status(405);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn production_needs_github_configured() {
+    let hosts = [
+        ("VISUALCI_SITE_URL", "https://visualci.test"),
+        ("VISUALCI_APP_URL", "https://app.visualci.test"),
+        ("VISUALCI_API_URL", "https://api.visualci.test"),
+        ("VISUALCI_MCP_URL", "https://mcp.visualci.test"),
+        ("OAUTH_ISSUER", "https://mcp.visualci.test"),
+        ("OAUTH_AUTHORIZATION_ENDPOINT", "https://app.visualci.test/oauth/authorize"),
+    ];
+    // The cutover's mistake: the GitHub settings empty, as an optional secret key that doesn't exist leaves them
+    let unset = in_production().with_envs(hosts).with_envs([("GITHUB_CLIENT_ID", ""), ("GITHUB_WEBHOOK_SECRET", "")]);
+    let refused = unset.create().boot().await.expect_err("production doesn't boot without GitHub");
+    let message = format!("{refused:?}");
+    assert!(message.contains("GITHUB_CLIENT_ID, GITHUB_WEBHOOK_SECRET not set"), "{message}");
+
+    let app = in_production().with_envs(hosts).create();
+    app.boot().await.expect("it boots with all five");
+    app.get("/auth/providers")
+        .header("host", "app.visualci.test")
+        .await
+        .assert_ok()
+        .assert_json_path("forges.0", "github");
 }
