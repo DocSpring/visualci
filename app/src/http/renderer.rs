@@ -333,7 +333,11 @@ async fn metrics_text() -> laravel::Result<String> {
            (SELECT COUNT(*) FROM renders WHERE state = 'queued')::BIGINT AS queued, \
            (SELECT COUNT(*) FROM renders WHERE state = 'rendering')::BIGINT AS rendering, \
            (SELECT COUNT(*) FROM gallery_purge_failures WHERE created_at > now() - interval '7 days')::BIGINT \
-             AS gallery_purges_failed"
+             AS gallery_purges_failed, \
+           (SELECT COUNT(*) FROM failed_jobs WHERE failed_at > now() - interval '24 hours' \
+             AND payload LIKE '%forge.check%')::BIGINT AS checks_failed, \
+           (SELECT COUNT(*) FROM failed_jobs WHERE failed_at > now() - interval '24 hours' \
+             AND payload LIKE '%forge.pr_comment%')::BIGINT AS comments_failed"
     )
     .select_one()
     .await?
@@ -385,6 +389,13 @@ async fn metrics_text() -> laravel::Result<String> {
         "visualci_gallery_purges_failed_7d",
         "Public gallery purges that used up their retries in the last 7 days.",
         &[("", n("gallery_purges_failed"))],
+    );
+    // Alerted on any (critical: a pull request waits for a VisualCI check that never comes)
+    gauge(
+        &mut out,
+        "visualci_forge_posts_failed_24h",
+        "Forge checks and pull request comments refused until they used up their retries, in the last 24 hours.",
+        &[("{kind=\"check\"}", n("checks_failed")), ("{kind=\"comment\"}", n("comments_failed"))],
     );
     gauge(
         &mut out,

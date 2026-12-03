@@ -262,8 +262,9 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
     Ok(out)
 }
 
-/// The advisory lock namespace for a pull request's comment ("VCI3").
-const LOCKS: i32 = 1_447_249_203;
+/// How long one post of a pull request's comment may hold it: GitHub's slowest answers (30 s each, `outbound`'s
+/// deadline, for a read and a write) and then some. A post that dies early releases it at once.
+const HOLD_SECONDS: i64 = 180;
 
 /// Post or update VisualCI's comment on a CI build's pull request.
 #[derive(Queueable)]
@@ -280,22 +281,26 @@ pub struct PostPrComment {
 )]
 impl PostPrComment {
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
+        use laravel::time::ToSpan;
         let build_id = self.build_id;
         let Some(build) = Build::find(build_id).await? else { return Ok(()) };
         let Some(pr_number) = build.pr_number.filter(|_| build.mode == "ci") else { return Ok(()) };
         let project_id = build.project_id;
         // One post at a time per project and pull request (builds of two suites post to the same comment), the
-        // comment's row read and written under the lock
-        let posted = db::transaction(async |_| {
-            db::query!(
-                "SELECT pg_advisory_xact_lock({LOCKS}, hashtext({project_id}::text || ':' || {pr_number}::text))"
-            )
-            .select()
-            .await?;
-            post(project_id, pr_number, build_id).await
-        })
-        .await;
+        // comment's row read and written under the lock. The lock is a row in the cache store, taken and released in
+        // statements of their own, so the posts to the forge run outside any transaction and hold no database
+        // connection or lock while they wait for GitHub.
+        let posted =
+            laravel::cache::lock(&format!("forge.pr_comment:{project_id}:{pr_number}"), HOLD_SECONDS.seconds())?
+                .block(10.seconds())
+                .get(|| post(project_id, pr_number, build_id))
+                .await;
         match posted {
+            // Another post to this pull request is still going: try again once it's done
+            Err(e) if e.is::<laravel::cache::LockTimeout>() => {
+                attempt.release(10.seconds());
+                Ok(())
+            }
             Err(e) if e.downcast_ref::<RateLimited>().is_some() => {
                 let wait = e.downcast_ref::<RateLimited>().map(|r| r.retry_in).unwrap_or_default();
                 tracing::warn!(build_id, error = %e, "the forge's rate limit: posting the comment later");
