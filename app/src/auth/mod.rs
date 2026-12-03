@@ -271,6 +271,7 @@ pub fn routes(route: &mut laravel::prelude::Router) {
     invitations::routes(route);
     orgs::routes(route);
     me::routes(route);
+    oauth::routes(route);
     device::routes(route);
     staff::routes(route);
     route.get("/auth/{forge}", sign_in::start);
