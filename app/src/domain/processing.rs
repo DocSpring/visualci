@@ -81,9 +81,17 @@ pub async fn lock(build_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// How long [`exclusive`] holds a build at most: longer than `ProcessBuild`'s 15-minute timeout, so a run never
-/// outlives its lock. A run that stops early releases it at once, even when its worker kills it.
-pub const HOLD_MINUTES: i64 = 20;
+/// How long [`exclusive`] holds a build without hearing from its run. A live run renews it every
+/// [`HEARTBEAT_SECONDS`]; a run that ends releases it, and one whose worker was killed (a deploy, an out-of-memory
+/// kill) stops renewing it, so the build is free again within this time and the sweep runs it again. (A lock held for a
+/// whole run's timeout kept a killed run's build stuck for 20 minutes.)
+pub const HOLD_SECONDS: i64 = 120;
+
+/// How often a run renews its hold on the build.
+const HEARTBEAT_SECONDS: u64 = 30;
+
+/// How long the note to run a build again lasts ([`run`]): longer than any run.
+const AGAIN_MINUTES: i64 = 20;
 
 /// How long a processing job waits for another run of the same build. Then it leaves that run a note to process the
 /// build again when it's done ([`exclusive`]), rather than hold a worker while it waits.
@@ -108,10 +116,51 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = laravel::Result<T>>,
 {
+    let timing = Hold { seconds: HOLD_SECONDS, heartbeat: std::time::Duration::from_secs(HEARTBEAT_SECONDS) };
+    exclusive_with(build_id, wait_seconds, timing, work).await
+}
+
+/// How long [`exclusive`] holds a build, and how often it renews the hold. Tests use shorter ones.
+#[derive(Clone, Copy, Debug)]
+pub struct Hold {
+    pub seconds: i64,
+    pub heartbeat: std::time::Duration,
+}
+
+/// [`exclusive`] with its timing given.
+///
+/// # Errors
+/// As [`exclusive`].
+pub async fn exclusive_with<T, F, Fut>(build_id: i64, wait_seconds: i64, hold: Hold, work: F) -> laravel::Result<T>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = laravel::Result<T>>,
+{
     use laravel::time::ToSpan;
-    let out = laravel::cache::lock(&format!("builds.process:{build_id}"), HOLD_MINUTES.minutes())?
+    let lock = laravel::cache::lock(&format!("builds.process:{build_id}"), hold.seconds.seconds())?;
+    let out = lock
         .block(wait_seconds.seconds())
-        .get(work)
+        .get(|| async {
+            // Renew the hold while the work runs, so it lapses soon after a killed worker stops renewing it.
+            let heartbeat = async {
+                loop {
+                    tokio::time::sleep(hold.heartbeat).await;
+                    match lock.refresh().await {
+                        Ok(true) => {}
+                        Ok(false) => tracing::warn!(build_id, "the build's processing lock lapsed during a run"),
+                        Err(e) => tracing::warn!(build_id, error = %e, "renewing the build's processing lock failed"),
+                    }
+                }
+            };
+            let work = work();
+            tokio::pin!(heartbeat, work);
+            loop {
+                tokio::select! {
+                    out = &mut work => break out,
+                    _ = &mut heartbeat => {}
+                }
+            }
+        })
         .await;
     if !matches!(&out, Err(e) if e.is::<laravel::cache::LockTimeout>())
         && laravel::cache::pull::<bool>(&again_key(build_id)).await?.is_some()
@@ -158,7 +207,7 @@ pub async fn run(build_id: i64, store: &BlobStore, renderer_version: &str) -> la
     if busy(&result) {
         // Leave the note first, then try once more: either this run takes the build, or whoever holds it now finds
         // the note when it releases it.
-        laravel::cache::put(&again_key(id), true, HOLD_MINUTES.minutes()).await?;
+        laravel::cache::put(&again_key(id), true, AGAIN_MINUTES.minutes()).await?;
         result = Box::pin(exclusive(id, 0, work)).await;
     }
     match result {
