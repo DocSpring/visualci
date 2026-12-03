@@ -54,7 +54,9 @@ async fn numbers() -> laravel::Result<Json<Value>> {
            (SELECT COUNT(*) FROM jobs WHERE attempts >= 3 \
              AND (payload LIKE '%forge.check%' OR payload LIKE '%forge.pr_comment%'))::BIGINT AS forge_posts_retrying, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(synced_at)) FROM memberships \
-             WHERE source = 'github' AND synced_at IS NOT NULL), 0)::BIGINT AS oldest_forge_sync_seconds"
+             WHERE source = 'github' AND synced_at IS NOT NULL), 0)::BIGINT AS oldest_forge_sync_seconds, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(updated_at)) FROM repository_imports \
+             WHERE finished_at IS NULL), 0)::BIGINT AS stalled_repository_import_seconds"
     )
     .select_one()
     .await?
@@ -90,5 +92,8 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         // on a reconnection). `idle` until the first stream starts it.
         "live_streams_open": super::live::STREAMS.open(),
         "live_listener": crate::live::listener_state(),
+        // The longest an unfinished pick of repositories has gone without progress: its job saves after each repository
+        // (a few seconds), so past a few minutes the queue has stopped or the job died.
+        "stalled_repository_import_seconds": get("stalled_repository_import_seconds")?,
     })))
 }

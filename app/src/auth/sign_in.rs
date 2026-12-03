@@ -187,7 +187,7 @@ pub async fn callback(
     }
     // The GitHub App's installations they can reach, for the setup page and the checklist's offers
     if sign_in.identity.forge == ForgeKind::Github {
-        forge::installations::remember(user.id, &sign_in.installations).await?;
+        forge::installations::remember(user.id, &sign_in.installations, &sign_in.reachable).await?;
     }
     SignedIn {
         user_id: user.id,

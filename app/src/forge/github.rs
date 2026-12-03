@@ -21,7 +21,7 @@ pub async fn sign_in(profile: &laravel::auth::social::User) -> laravel::Result<S
     // The GitHub username: the profile's nickname, or the `/user` payload's `login`
     let login =
         profile.nickname.clone().or_else(|| profile.raw["login"].as_str().map(str::to_string)).unwrap_or_default();
-    let (installations, repositories) = installations(token).await?;
+    let (installations, repositories, reachable) = installations(token).await?;
     Ok(SignIn {
         identity: Identity {
             forge: ForgeKind::Github,
@@ -34,6 +34,7 @@ pub async fn sign_in(profile: &laravel::auth::social::User) -> laravel::Result<S
         },
         repositories,
         installations,
+        reachable,
     })
 }
 
@@ -56,11 +57,14 @@ async fn verified_emails(token: &str) -> laravel::Result<Vec<String>> {
     Ok(emails.into_iter().map(|e| e.email.to_lowercase()).collect())
 }
 
-/// The App's installations the person can reach, and every repository the App can see through them that the person
-/// has a permission on.
-async fn installations(token: &str) -> laravel::Result<(Vec<Installation>, Vec<(Repository, Permission)>)> {
+/// The App's installations the person can reach, every repository the App can see through them that the person has a
+/// permission on, and the same repositories by installation (with whether each is private or archived).
+async fn installations(
+    token: &str,
+) -> laravel::Result<(Vec<Installation>, Vec<(Repository, Permission)>, Vec<super::Reachable>)> {
     let mut found = Vec::new();
     let mut out = Vec::new();
+    let mut reachable = Vec::new();
     for item in all_pages(token, "/user/installations", "installations").await? {
         let Some(installation) = item["id"].as_i64() else { continue };
         if let Some(account) = installation_account(installation.to_string(), &item["account"]) {
@@ -73,10 +77,20 @@ async fn installations(token: &str) -> laravel::Result<(Vec<Installation>, Vec<(
             else {
                 continue;
             };
-            out.push((repository.with_id(repo["id"].as_i64().map(|i| i.to_string())), permission));
+            let repository = repository.with_id(repo["id"].as_i64().map(|i| i.to_string()));
+            if repository.id.is_some() {
+                reachable.push(super::Reachable {
+                    installation_id: installation.to_string(),
+                    repository: repository.clone(),
+                    permission,
+                    private: repo["private"].as_bool().unwrap_or(false),
+                    archived: repo["archived"].as_bool().unwrap_or(false),
+                });
+            }
+            out.push((repository, permission));
         }
     }
-    Ok((found, out))
+    Ok((found, out, reachable))
 }
 
 /// An installation from GitHub's `account` object (on `/user/installations` and the `installation` webhook).

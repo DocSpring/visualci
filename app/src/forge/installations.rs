@@ -14,35 +14,39 @@
 //! to the installation on GitHub become projects in its organization too.
 
 use laravel::db;
+use laravel::queue::{Queueable, job};
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::github_app;
-use super::{Installation, Permission, Repository};
+use super::{Installation, Permission, Reachable, Repository};
 use crate::auth::Role;
 use crate::config::GithubApp;
 use crate::models::{Membership, Organization, Project, User};
 use crate::models::{slug_from, valid_slug};
 
-/// The most repositories one set-up looks at: an installation on "all repositories" of a large organization makes
-/// projects for the first ones, and says so.
-pub const REPOSITORY_LIMIT: usize = 100;
+/// Repositories on a page of the picker.
+pub const PAGE_SIZE: i64 = 50;
+
+/// The most repositories one pick makes into projects.
+pub const IMPORT_LIMIT: usize = 50;
 
 /// A project made or found for a repository.
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct Linked {
     pub project: String,
     pub repository: String,
 }
 
 /// A repository that wasn't made into a project, and why.
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct Skipped {
     pub repository: String,
     pub reason: String,
 }
 
-/// What setting an installation up did.
+/// What setting an installation up did: the organization it's set up for. It makes no projects: people pick the
+/// repositories they want ([`picker`], [`import`]).
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct SetUp {
     pub installation_id: String,
@@ -52,36 +56,51 @@ pub struct SetUp {
     pub organization_created: bool,
     /// Said once, such as why the organization's slug isn't the account's login.
     pub note: Option<String>,
-    /// Projects made now.
-    pub linked: Vec<Linked>,
-    /// Repositories already linked to a project of this organization.
-    pub already: Vec<Linked>,
-    pub skipped: Vec<Skipped>,
-    /// More repositories were granted than one set-up looks at ([`REPOSITORY_LIMIT`]).
-    pub truncated: bool,
 }
 
 fn refused(status: u16, message: impl Into<String>) -> laravel::Error {
     laravel::abort_with(status, message.into())
 }
 
-/// Record the installations a person's GitHub sign-in listed: each installation, and that they can reach exactly
-/// these now.
+/// Record the installations a person's GitHub sign-in listed, and the repositories they can reach through each (for
+/// the repository picker): each installation, and that they can reach exactly these now.
 ///
 /// # Errors
 /// On a database error.
-pub async fn remember(user_id: i64, found: &[Installation]) -> laravel::Result<()> {
+pub async fn remember(user_id: i64, found: &[Installation], reachable: &[Reachable]) -> laravel::Result<()> {
     let found = found.to_vec();
+    let reachable = reachable.to_vec();
     db::transaction(async |_| {
         for i in &found {
             upsert(i).await?;
         }
         db::query!("DELETE FROM user_installations WHERE user_id = {user_id}").delete().await?;
+        db::query!("DELETE FROM user_repositories WHERE user_id = {user_id}").delete().await?;
         for i in &found {
             let id = i.id.clone();
             db::query!(
                 "INSERT INTO user_installations (user_id, installation_id, seen_at) VALUES ({user_id}, {id}, now()) \
                  ON CONFLICT (user_id, installation_id) DO UPDATE SET seen_at = now()"
+            )
+            .insert()
+            .await?;
+        }
+        for r in reachable.iter().filter(|r| found.iter().any(|i| i.id == r.installation_id)) {
+            let (installation, repository_id, name, permission, private, archived) = (
+                r.installation_id.clone(),
+                r.repository.id.clone(),
+                r.repository.path.clone(),
+                r.permission.as_str(),
+                r.private,
+                r.archived,
+            );
+            db::query!(
+                "INSERT INTO user_repositories (user_id, installation_id, repository_id, full_name, permission, \
+                   private, archived) \
+                 VALUES ({user_id}, {installation}, {repository_id}, {name}, {permission}, {private}, {archived}) \
+                 ON CONFLICT (user_id, installation_id, repository_id) DO UPDATE SET full_name = EXCLUDED.full_name, \
+                   permission = EXCLUDED.permission, private = EXCLUDED.private, archived = EXCLUDED.archived, \
+                   seen_at = now()"
             )
             .insert()
             .await?;
@@ -131,13 +150,12 @@ async fn role_in(organization_id: i64, user_id: i64) -> laravel::Result<Option<R
     Ok(role.as_deref().and_then(Role::parse))
 }
 
-/// Act on the App's `installation` and `installation_repositories` deliveries: record installations made, suspended
-/// or removed, and make projects for repositories added to one that has been set up. Returns what it did, for the
-/// delivery's log; `Value::Null` when the delivery isn't about installations.
+/// Act on the App's `installation` deliveries: record installations made, suspended or removed. Returns what it did,
+/// for the delivery's log; `Value::Null` when the delivery isn't about installations.
 ///
 /// # Errors
-/// On a database error, or when GitHub can't be reached.
-pub async fn from_webhook(app: &GithubApp, kind: &str, event: &Value) -> laravel::Result<Value> {
+/// On a database error.
+pub async fn from_webhook(kind: &str, event: &Value) -> laravel::Result<Value> {
     let action = event["action"].as_str().unwrap_or_default();
     let Some(id) = event["installation"]["id"].as_i64().map(|i| i.to_string()) else { return Ok(Value::Null) };
     match (kind, action) {
@@ -189,48 +207,7 @@ pub async fn from_webhook(app: &GithubApp, kind: &str, event: &Value) -> laravel
             db::query!("DELETE FROM user_installations WHERE installation_id = {id}").delete().await?;
             Ok(json!({ "installation": "removed" }))
         }
-        ("installation_repositories", "added") => {
-            let row = db::query!(
-                "SELECT organization_id, set_up_by FROM github_installations \
-                 WHERE installation_id = {id} AND organization_id IS NOT NULL AND deleted_at IS NULL \
-                   AND suspended_at IS NULL"
-            )
-            .select_one()
-            .await?;
-            let Some(row) = row else { return Ok(json!({ "projects": "not set up" })) };
-            let organization_id: i64 = row.try_get("organization_id")?;
-            // The person who added them, if they're an admin there; else whoever set the installation up
-            let mut by = None;
-            if let Some(sender) = event["sender"]["id"].as_i64().map(|i| i.to_string())
-                && let Some(user) = user_for_github(&sender).await?
-                && role_in(organization_id, user.id).await? == Some(Role::Admin)
-            {
-                by = Some(user);
-            }
-            if by.is_none()
-                && let Some(set_up_by) = row.try_get::<Option<i64>>("set_up_by")?
-                && role_in(organization_id, set_up_by).await? == Some(Role::Admin)
-            {
-                by = User::find(set_up_by).await?;
-            }
-            let Some(by) = by else { return Ok(json!({ "projects": "no admin to link them" })) };
-            let granted = event["repositories_added"]
-                .as_array()
-                .map(|l| {
-                    l.iter()
-                        .filter_map(|r| {
-                            Some(github_app::Granted {
-                                full_name: r["full_name"].as_str()?.to_string(),
-                                id: r["id"].as_i64().map(|i| i.to_string()),
-                                archived: false,
-                            })
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            let made = add_repositories(app, organization_id, &by, &id, granted).await?;
-            Ok(json!({ "projects": made.linked.len(), "skipped": made.skipped.len() }))
-        }
+        // Repositories added on GitHub aren't made into projects: people pick the ones they want
         _ => Ok(Value::Null),
     }
 }
@@ -278,8 +255,22 @@ pub async fn reachable(user_id: i64, installation_id: &str) -> laravel::Result<b
     Ok(found.unwrap_or(false))
 }
 
-/// Set an installation up for `user`: find or make its organization and make a project for each repository it was
-/// granted that they can maintain. Safe to run again: repositories already linked are left as they are.
+/// Whether the person's last GitHub sign-in listed any repositories of the installation (the picker reads them).
+///
+/// # Errors
+/// On a database error.
+pub async fn knows_repositories(user_id: i64, installation_id: &str) -> laravel::Result<bool> {
+    let id = installation_id.to_string();
+    let found: Option<bool> = db::query!(
+        "SELECT EXISTS (SELECT 1 FROM user_repositories WHERE user_id = {user_id} AND installation_id = {id})"
+    )
+    .scalar()
+    .await?;
+    Ok(found.unwrap_or(false))
+}
+
+/// Set an installation up for `user`: find or make its organization and map the installation to it, with no projects
+/// (people pick repositories next: [`picker`]). Quick, a few GitHub calls at most, and safe to run again.
 ///
 /// # Errors
 /// 404 when the person can't reach the installation, 409 when it's suspended, 403 when it's set up for an
@@ -366,23 +357,12 @@ pub async fn set_up(app: &GithubApp, user: &User, installation_id: &str) -> lara
         }
         return Err(refused(409, format!("someone else has just set VisualCI up for {login}: reload the page")));
     }
-    let granted = {
-        let token = github_app::installation_token(app, installation_id).await?;
-        github_app::installation_repositories(&token, REPOSITORY_LIMIT + 1).await?
-    };
-    let truncated = granted.len() > REPOSITORY_LIMIT;
-    let granted = granted.into_iter().take(REPOSITORY_LIMIT).collect();
-    let made = add_repositories(app, organization.id, user, installation_id, granted).await?;
     let outcome = SetUp {
         installation_id: id.clone(),
         account_login: login,
         organization: organization.slug,
         organization_created: created,
         note,
-        linked: made.linked,
-        already: made.already,
-        skipped: made.skipped,
-        truncated,
     };
     let result = serde_json::to_string(&outcome).map_err(|e| laravel::Error::msg(e.to_string()))?;
     db::query!("UPDATE github_installations SET setup_result = {result}::jsonb WHERE installation_id = {id}")
@@ -493,71 +473,290 @@ async fn create_for_account(user: &User, login: &str, name: &str) -> laravel::Re
     Err(laravel::Error::msg("no free organization slug"))
 }
 
-/// What [`add_repositories`] did.
-struct Added {
-    linked: Vec<Linked>,
-    already: Vec<Linked>,
-    skipped: Vec<Skipped>,
+/// A page of the repository picker: the repositories `user_id` can reach through the organization's installations
+/// (as of their last GitHub sign-in), matching `query`, with their permission and the organization's project already
+/// linked to each (only `installation`'s, when given). Read from the database, with no GitHub call, so it pages hundreds at once. `can_add` is a
+/// repository they maintain or administer, not archived and not linked yet. Also the organization's installations
+/// they reach, and its newest pick still being made (for its progress).
+///
+/// # Errors
+/// On a database error.
+pub async fn picker(
+    user_id: i64,
+    organization_id: i64,
+    installation: Option<&str>,
+    query: &str,
+    page: i64,
+) -> laravel::Result<Value> {
+    let q = query.trim().to_lowercase();
+    let only = installation.map(str::to_string);
+    let page = page.max(1);
+    let (limit, offset) = (PAGE_SIZE, (page - 1) * PAGE_SIZE);
+    let rows = db::query!(
+        "SELECT ur.installation_id, ur.repository_id, ur.full_name, ur.permission, ur.private, ur.archived, \
+           (SELECT p.slug FROM projects p WHERE p.organization_id = {organization_id} AND p.forge = 'github' \
+              AND (p.repository_id = ur.repository_id OR lower(p.repository_url) LIKE '%/' || lower(ur.full_name)) \
+            ORDER BY p.id LIMIT 1) AS project \
+         FROM user_repositories ur JOIN github_installations g ON g.installation_id = ur.installation_id \
+         WHERE ur.user_id = {user_id} AND g.organization_id = {organization_id} AND g.deleted_at IS NULL \
+           AND g.suspended_at IS NULL AND strpos(lower(ur.full_name), {q}) > 0 \
+           AND ({only}::text IS NULL OR ur.installation_id = {only}) \
+         ORDER BY lower(ur.full_name) LIMIT {limit} OFFSET {offset}"
+    )
+    .select()
+    .await?;
+    let total: Option<i64> = db::query!(
+        "SELECT COUNT(*) FROM user_repositories ur JOIN github_installations g ON g.installation_id = ur.installation_id \
+         WHERE ur.user_id = {user_id} AND g.organization_id = {organization_id} AND g.deleted_at IS NULL \
+           AND g.suspended_at IS NULL AND strpos(lower(ur.full_name), {q}) > 0 \
+           AND ({only}::text IS NULL OR ur.installation_id = {only})"
+    )
+    .scalar()
+    .await?;
+    let repositories = rows
+        .iter()
+        .map(|r| {
+            let permission: String = r.try_get("permission")?;
+            let archived: bool = r.try_get("archived")?;
+            let project: Option<String> = r.try_get("project")?;
+            let maintains = Permission::parse(&permission).is_some_and(|p| p >= Permission::Maintain);
+            Ok(json!({
+                "installation_id": r.try_get::<String>("installation_id")?,
+                "repository_id": r.try_get::<String>("repository_id")?,
+                "full_name": r.try_get::<String>("full_name")?,
+                "permission": permission,
+                "private": r.try_get::<bool>("private")?,
+                "archived": archived,
+                "can_add": maintains && !archived && project.is_none(),
+                "project": project,
+            }))
+        })
+        .collect::<laravel::Result<Vec<_>>>()?;
+    let installations = db::query!(
+        "SELECT g.installation_id, g.account_login FROM github_installations g \
+         JOIN user_installations ui ON ui.installation_id = g.installation_id AND ui.user_id = {user_id} \
+         WHERE g.organization_id = {organization_id} AND g.deleted_at IS NULL ORDER BY lower(g.account_login)"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|r| {
+        Ok(json!({
+            "installation_id": r.try_get::<String>("installation_id")?,
+            "account_login": r.try_get::<String>("account_login")?,
+        }))
+    })
+    .collect::<laravel::Result<Vec<_>>>()?;
+    let running: Option<i64> = db::query!(
+        "SELECT id FROM repository_imports WHERE organization_id = {organization_id} AND user_id = {user_id} \
+           AND finished_at IS NULL ORDER BY id DESC LIMIT 1"
+    )
+    .scalar()
+    .await?;
+    let running = match running {
+        Some(id) => import_state(organization_id, id).await?,
+        None => Value::Null,
+    };
+    Ok(json!({
+        "repositories": repositories,
+        "total": total.unwrap_or(0),
+        "page": page,
+        "per_page": PAGE_SIZE,
+        "query": query,
+        "installations": installations,
+        "running": running,
+    }))
 }
 
-/// Make a project for each repository `by` can maintain, linked through `link_repository`'s checks; list the rest.
-async fn add_repositories(
-    app: &GithubApp,
+/// Make the chosen repositories (GitHub's IDs) into projects of the organization: checked against what the person
+/// can reach through its installations and maintain, then made by a queued job ([`ImportRepositories`]), a few
+/// GitHub calls each. Repositories already linked are left out. Returns the pick's ID, for its progress
+/// ([`import_state`]).
+///
+/// # Errors
+/// 422 for none, more than [`IMPORT_LIMIT`], or one they can't add; database and queue errors.
+pub async fn import(user: &User, organization_id: i64, repository_ids: &[String]) -> laravel::Result<i64> {
+    if repository_ids.is_empty() {
+        return Err(refused(422, "pick at least one repository"));
+    }
+    if repository_ids.len() > IMPORT_LIMIT {
+        return Err(refused(422, format!("pick at most {IMPORT_LIMIT} repositories at a time")));
+    }
+    let user_id = user.id;
+    let mut requested = Vec::new();
+    for repository_id in repository_ids {
+        let rid = repository_id.clone();
+        let row = db::query!(
+            "SELECT ur.installation_id, ur.full_name, ur.permission, ur.archived, \
+               EXISTS (SELECT 1 FROM projects p WHERE p.organization_id = {organization_id} AND p.forge = 'github' \
+                 AND (p.repository_id = ur.repository_id OR lower(p.repository_url) LIKE '%/' || lower(ur.full_name))) \
+                 AS linked \
+             FROM user_repositories ur JOIN github_installations g ON g.installation_id = ur.installation_id \
+             WHERE ur.user_id = {user_id} AND ur.repository_id = {rid} AND g.organization_id = {organization_id} \
+               AND g.deleted_at IS NULL AND g.suspended_at IS NULL LIMIT 1"
+        )
+        .select_one()
+        .await?
+        .ok_or_else(|| refused(422, format!("repository {repository_id} isn't one you can add here")))?;
+        let name: String = row.try_get("full_name")?;
+        if row.try_get::<bool>("linked")? {
+            continue;
+        }
+        let permission: String = row.try_get("permission")?;
+        if row.try_get::<bool>("archived")? || !Permission::parse(&permission).is_some_and(|p| p >= Permission::Maintain)
+        {
+            return Err(refused(422, format!("{name}: only an admin or maintainer can add it (you're {permission})")));
+        }
+        requested.push(json!({
+            "installation_id": row.try_get::<String>("installation_id")?,
+            "repository_id": repository_id,
+            "full_name": name,
+        }));
+    }
+    if requested.is_empty() {
+        return Err(refused(422, "those repositories are already projects here"));
+    }
+    let requested = Value::Array(requested).to_string();
+    let id: Option<i64> = db::query!(
+        "INSERT INTO repository_imports (organization_id, user_id, requested) \
+         VALUES ({organization_id}, {user_id}, {requested}::jsonb) RETURNING id"
+    )
+    .scalar()
+    .await?;
+    let id = id.ok_or_else(|| laravel::Error::msg("no import row"))?;
+    ImportRepositories { import_id: id }.dispatch().await?;
+    Ok(id)
+}
+
+/// A pick's progress: how many repositories it asked for, the projects made and the repositories not made (with
+/// why) so far, and whether it's finished (or stopped on an error). `Value::Null` for another organization's.
+///
+/// # Errors
+/// On a database error.
+pub async fn import_state(organization_id: i64, id: i64) -> laravel::Result<Value> {
+    let row = db::query!(
+        "SELECT id, jsonb_array_length(requested) AS total, linked::text AS linked, skipped::text AS skipped, \
+           finished_at IS NOT NULL AS finished, error FROM repository_imports \
+         WHERE id = {id} AND organization_id = {organization_id}"
+    )
+    .select_one()
+    .await?;
+    let Some(row) = row else { return Ok(Value::Null) };
+    let parse = |t: String| serde_json::from_str::<Value>(&t).unwrap_or_else(|_| json!([]));
+    Ok(json!({
+        "id": row.try_get::<i64>("id")?,
+        "total": row.try_get::<i32>("total")?,
+        "linked": parse(row.try_get("linked")?),
+        "skipped": parse(row.try_get("skipped")?),
+        "finished": row.try_get::<bool>("finished")?,
+        "error": row.try_get::<Option<String>>("error")?,
+    }))
+}
+
+/// Make a pick's repositories into projects ([`import`]), one by one, saving its progress after each.
+#[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ImportRepositories {
+    pub import_id: i64,
+}
+
+#[job]
+impl ImportRepositories {
+    async fn handle(self) -> laravel::Result<()> {
+        let id = self.import_id;
+        let Some(row) = db::query!(
+            "SELECT organization_id, user_id, requested::text AS requested, finished_at IS NOT NULL AS finished \
+             FROM repository_imports WHERE id = {id}"
+        )
+        .select_one()
+        .await?
+        else {
+            return Ok(());
+        };
+        if row.try_get::<bool>("finished")? {
+            return Ok(());
+        }
+        let organization_id: i64 = row.try_get("organization_id")?;
+        let requested: Vec<Value> =
+            serde_json::from_str(&row.try_get::<String>("requested")?).map_err(|e| laravel::Error::msg(e.to_string()))?;
+        let user = match row.try_get::<Option<i64>>("user_id")? {
+            Some(u) => User::find(u).await?,
+            None => None,
+        };
+        let Some(user) = user else {
+            return finish(id, Some("the person who picked these repositories is gone")).await;
+        };
+        let (mut linked, mut skipped) = (Vec::<Linked>::new(), Vec::<Skipped>::new());
+        for r in &requested {
+            let Some(name) = r["full_name"].as_str() else { continue };
+            let Some(repository) =
+                Repository::parse(name).map(|repo| repo.with_id(r["repository_id"].as_str().map(str::to_string)))
+            else {
+                continue;
+            };
+            match add_one(organization_id, &user, &repository).await {
+                Ok(Ok(l)) => linked.push(l),
+                Ok(Err(s)) => skipped.push(s),
+                Err(e) => {
+                    save_progress(id, &linked, &skipped).await?;
+                    tracing::warn!(import = id, error = %e, "repository import stopped");
+                    return finish(id, Some(&format!("{name}: {e}"))).await;
+                }
+            }
+            save_progress(id, &linked, &skipped).await?;
+        }
+        finish(id, None).await
+    }
+}
+
+async fn save_progress(id: i64, linked: &[Linked], skipped: &[Skipped]) -> laravel::Result<()> {
+    let linked = serde_json::to_string(linked).map_err(|e| laravel::Error::msg(e.to_string()))?;
+    let skipped = serde_json::to_string(skipped).map_err(|e| laravel::Error::msg(e.to_string()))?;
+    db::query!(
+        "UPDATE repository_imports SET linked = {linked}::jsonb, skipped = {skipped}::jsonb, updated_at = now() \
+         WHERE id = {id}"
+    )
+    .update()
+    .await?;
+    Ok(())
+}
+
+async fn finish(id: i64, error: Option<&str>) -> laravel::Result<()> {
+    let error = error.map(str::to_string);
+    db::query!(
+        "UPDATE repository_imports SET finished_at = now(), error = {error}, updated_at = now() WHERE id = {id}"
+    )
+    .update()
+    .await?;
+    Ok(())
+}
+
+/// Make one repository into a project of the organization, linked through `link_repository`'s checks (the person's
+/// permission, the installation): `Ok(Ok)` with the project (or the one already linked), `Ok(Err)` with why not.
+async fn add_one(
     organization_id: i64,
     by: &User,
-    installation_id: &str,
-    granted: Vec<github_app::Granted>,
-) -> laravel::Result<Added> {
-    let mut added = Added { linked: Vec::new(), already: Vec::new(), skipped: Vec::new() };
-    let forge_user = github_id(by.id).await?;
-    for repo in granted {
-        let Some(repository) = Repository::parse(&repo.full_name).map(|r| r.with_id(repo.id.clone())) else {
-            continue;
-        };
-        let path = repository.path.clone();
-        if let Some(project) = linked_here(&repository, organization_id).await? {
-            added.already.push(Linked { project, repository: path });
-            continue;
+    repository: &Repository,
+) -> laravel::Result<Result<Linked, Skipped>> {
+    let path = repository.path.clone();
+    if let Some(project) = linked_here(repository, organization_id).await? {
+        return Ok(Ok(Linked { project, repository: path }));
+    }
+    let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+    let Some(project) = new_project(organization_id, &name).await? else {
+        return Ok(Err(Skipped { repository: path, reason: "no free project slug".into() }));
+    };
+    let (project_id, slug) = (project.id, project.slug.clone());
+    match super::link::link_repository(project, by, &repository.url, None, false).await {
+        Ok(_) => Ok(Ok(Linked { project: slug, repository: path })),
+        Err(e) if e.status().is_client_error() => {
+            db::query!("DELETE FROM projects WHERE id = {project_id}").delete().await?;
+            Ok(Err(Skipped { repository: path, reason: e.to_string() }))
         }
-        if repo.archived {
-            added.skipped.push(Skipped { repository: path, reason: "it's archived".into() });
-            continue;
-        }
-        let Some(forge_user) = forge_user.as_deref() else {
-            added.skipped.push(Skipped { repository: path, reason: "sign in with GitHub first".into() });
-            continue;
-        };
-        let permission = github_app::permission(app, &path, installation_id, forge_user).await?;
-        if !permission.is_some_and(|p| p >= Permission::Maintain) {
-            let you = permission.map_or("not a collaborator".to_string(), |p| format!("{p:?}").to_lowercase());
-            let owner = path.split('/').next().unwrap_or_default();
-            added.skipped.push(Skipped {
-                repository: path.clone(),
-                reason: format!(
-                    "only an admin or maintainer can add it (you're {you}): ask an admin of {owner} to set it up"
-                ),
-            });
-            continue;
-        }
-        let name = path.rsplit('/').next().unwrap_or(&path).to_string();
-        let Some(project) = new_project(organization_id, &name).await? else {
-            added.skipped.push(Skipped { repository: path, reason: "no free project slug".into() });
-            continue;
-        };
-        let (project_id, slug) = (project.id, project.slug.clone());
-        match super::link::link_repository(project, by, &repository.url, None, false).await {
-            Ok(_) => added.linked.push(Linked { project: slug, repository: path }),
-            Err(e) if e.status().is_client_error() => {
-                db::query!("DELETE FROM projects WHERE id = {project_id}").delete().await?;
-                added.skipped.push(Skipped { repository: path, reason: e.to_string() });
-            }
-            Err(e) => {
-                db::query!("DELETE FROM projects WHERE id = {project_id}").delete().await?;
-                return Err(e);
-            }
+        Err(e) => {
+            db::query!("DELETE FROM projects WHERE id = {project_id}").delete().await?;
+            Err(e)
         }
     }
-    Ok(added)
 }
 
 /// The slug of a project of this organization already linked to the repository.

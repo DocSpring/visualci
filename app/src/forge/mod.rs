@@ -62,6 +62,24 @@ pub enum Permission {
 }
 
 impl Permission {
+    /// GitHub's name for it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Triage => "triage",
+            Self::Write => "write",
+            Self::Maintain => "maintain",
+            Self::Admin => "admin",
+        }
+    }
+
+    /// From GitHub's name for it ([`Permission::as_str`]).
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Read, Self::Triage, Self::Write, Self::Maintain, Self::Admin].into_iter().find(|p| p.as_str() == name)
+    }
+
     /// The VisualCI role it gives: admin or maintain → admin, write → member (review and approve), triage or read →
     /// read.
     #[must_use]
@@ -287,6 +305,19 @@ pub struct SignIn {
     pub repositories: Vec<(Repository, Permission)>,
     /// The GitHub App's installations this person can reach (none on GitLab).
     pub installations: Vec<Installation>,
+    /// Each repository they can reach through each of those installations, for the repository picker.
+    pub reachable: Vec<Reachable>,
+}
+
+/// A repository someone can reach through an installation of the GitHub App, and their permission on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reachable {
+    pub installation_id: String,
+    /// With GitHub's ID for it.
+    pub repository: Repository,
+    pub permission: Permission,
+    pub private: bool,
+    pub archived: bool,
 }
 
 /// An installation of the VisualCI GitHub App, and the account it's installed on.
