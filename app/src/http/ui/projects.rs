@@ -53,20 +53,12 @@ pub async fn create_project(auth: Auth<User>, Params(org): Params<String>, Body(
             let user = required(&auth).await?;
             let (org, role) = member_org(&user, &org).await?;
             need(role, Role::Admin, "create projects")?;
-            if !projects::valid_slug(&p.slug) {
-                return Err(UiError::bad_request(
-                    "project slugs use lowercase letters, digits and dashes, and can't be billing",
-                ));
-            }
-            // Today's words for a slug the organization already has.
-            let taken = Project::query()
-                .filter(Project::organization_id.eq(org.id) & Project::slug.eq(p.slug.as_str()))
-                .exists()
-                .await?;
-            if taken {
-                return Err(UiError::bad_request("that name is taken"));
-            }
-            let project = projects::create(org.id, &p.slug, &p.name).await?.map_err(UiError::bad_request)?;
+            let project = match projects::create(org.id, &p.slug, &p.name).await? {
+                Ok(project) => project,
+                Err(projects::Refused::InvalidSlug(m)) => return Err(UiError::bad_request(m)),
+                // Today's words for a slug the organization already has (Loco's EntityAlreadyExists).
+                Err(projects::Refused::Taken) => return Err(UiError::bad_request("that name is taken")),
+            };
             Ok(json!({ "slug": project.slug }))
         }
         .await,
@@ -140,8 +132,8 @@ fn api_url() -> String {
     hosts.api.as_deref().map_or_else(app_url, |u| u.trim_end_matches('/').to_string())
 }
 
-/// `PATCH /api/ui/orgs/{org}/projects/{project}` (admins): change its settings. Linking a repository waits for
-/// subdomains' `forge::link::link_repository`, as the MCP server's `update_project` does.
+/// `PATCH /api/ui/orgs/{org}/projects/{project}` (admins): change its settings, linking (or unlinking) its repository
+/// first when `repository_url` changes (`forge::link::link_repository`).
 pub async fn update_project(
     auth: Auth<User>,
     Params((org, project)): Params<(String, String)>,
@@ -153,18 +145,25 @@ pub async fn update_project(
             let (_, project, role) = member_project(&user, &org, &project).await?;
             need(role, Role::Admin, "change a project's settings")?;
             let mut p = p;
+            let mut project = project;
             if let Some(url) = p.repository_url.take()
                 && Some(url.trim()) != project.repository_url.as_deref()
             {
-                // TODO(subdomains): crate::forge::link::link_repository(project, &user, &url, p.forge_token,
-                // p.move_link) once it's ported.
-                return Err(UiError::bad_request(match crate::forge::Repository::parse(&url) {
-                    Some(repository) => format!("{} isn't set up on this server", repository.forge.label()),
-                    None => format!(
-                        "{url:?} isn't a repository URL VisualCI knows: https://github.com/owner/name, \
-                         https://gitlab.com/group/project, or a project on a GitLab instance this organization added"
-                    ),
-                }));
+                // The forge must agree: `by` maintains the repository there, and VisualCI can reach it. Its refusals
+                // are today's 400s.
+                project = match crate::forge::link::link_repository(
+                    project,
+                    &user,
+                    &url,
+                    p.forge_token.as_deref(),
+                    p.move_link,
+                )
+                .await
+                {
+                    Ok(linked) => linked,
+                    Err(e) if e.status().is_client_error() => return Err(UiError::bad_request(e.to_string())),
+                    Err(e) => return Err(e.into()),
+                };
             }
             let project = projects::change_settings(project, p).await?.map_err(UiError::bad_request)?;
             Ok(serde_json::to_value(Settings::from(&project)).unwrap_or_default())

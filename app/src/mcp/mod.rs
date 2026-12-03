@@ -872,7 +872,9 @@ impl VisualCi {
             Ok(p) => Ok(structured(json!({
                 "project": format!("{}/{}", org.slug, p.slug), "settings": domain::projects::Settings::from(&p),
             }))),
-            Err(m) => Ok(tool_error(m)),
+            Err(domain::projects::Refused::InvalidSlug(m)) => Ok(tool_error(m)),
+            // Today's MCP answered a taken slug with Loco's EntityAlreadyExists, as its text.
+            Err(domain::projects::Refused::Taken) => Ok(tool_error("Entity already exists")),
         }
     }
 
@@ -935,7 +937,7 @@ impl VisualCi {
         Parameters(args): Parameters<UpdateProjectArgs>,
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        let project = need!(Self::project(&rc, args.project.as_deref()));
+        let mut project = need!(Self::project(&rc, args.project.as_deref()));
         if let Err(e) = Self::need_role(&rc, &project, Role::Admin, "change a project's settings").await? {
             return Ok(tool_error(e));
         }
@@ -943,22 +945,26 @@ impl VisualCi {
         if let Some(url) = change.repository_url.take()
             && Some(url.trim()) != project.repository_url.as_deref()
         {
-            if !matches!(principal_of(&rc), Some(Principal::User { .. })) {
+            let Some(Principal::User { user, .. }) = principal_of(&rc) else {
                 return Ok(tool_error(
                     "linking a repository needs a person (signed in with the repository's forge, as an admin or \
                      maintainer of it), not a project token",
                 ));
-            }
-            // TODO(subdomains): crate::forge::link::link_repository(project, &user, &url, change.forge_token,
-            // change.move_link) goes here once it's ported. Until then a link is refused as today's server refuses a
-            // forge it isn't set up for.
-            return Ok(tool_error(match crate::forge::Repository::parse(&url) {
-                Some(repository) => format!("{} isn't set up on this server", repository.forge.label()),
-                None => format!(
-                    "{url:?} isn't a repository URL VisualCI knows: https://github.com/owner/name, \
-                     https://gitlab.com/group/project, or a project on a GitLab instance this organization added"
-                ),
-            }));
+            };
+            // The forge must agree: the person maintains the repository there, and VisualCI can reach it.
+            project = match crate::forge::link::link_repository(
+                project,
+                &user,
+                &url,
+                change.forge_token.as_deref(),
+                change.move_link,
+            )
+            .await
+            {
+                Ok(linked) => linked,
+                Err(e) if e.status().is_client_error() => return Ok(tool_error(e.to_string())),
+                Err(e) => return Err(internal(e)),
+            };
         }
         match domain::projects::change_settings(project, change).await.map_err(internal)? {
             Ok(p) => Ok(structured(json!({ "settings": domain::projects::Settings::from(&p) }))),

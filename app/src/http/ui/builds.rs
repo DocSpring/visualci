@@ -76,6 +76,40 @@ async fn reviews_of(build_id: i64) -> Result<Vec<Value>> {
     Ok(out)
 }
 
+/// Lines added and removed in each changed text snapshot's first changed page, by snapshot id: only those pages'
+/// texts are read, in one query for their hashes and one for the texts.
+async fn text_line_counts(list: &[Snapshot]) -> Result<std::collections::HashMap<i64, (usize, usize)>> {
+    let ids: Vec<i64> =
+        list.iter().filter(|s| s.kind == "text" && !s.sourced && s.state == "changed").map(|s| s.id).collect();
+    let mut firsts: Vec<(i64, Option<String>, Option<String>)> = Vec::new();
+    for chunk in ids.chunks(10_000) {
+        let chunk = chunk.to_vec();
+        for r in db::query!(
+            "SELECT DISTINCT ON (snapshot_id) snapshot_id, base_text_sha, head_text_sha FROM snapshot_pages \
+             WHERE snapshot_id IN ({...chunk}) AND state = 'changed' ORDER BY snapshot_id, position"
+        )
+        .select()
+        .await?
+        {
+            firsts.push((
+                r.try_get("snapshot_id")?,
+                r.try_get::<Option<String>>("base_text_sha")?,
+                r.try_get::<Option<String>>("head_text_sha")?,
+            ));
+        }
+    }
+    let shas: Vec<String> = firsts.iter().flat_map(|(_, b, h)| [b.clone(), h.clone()]).flatten().collect();
+    let texts = crate::storage::texts::load(&shas).await?;
+    let text = |sha: &Option<String>| sha.as_ref().and_then(|s| texts.get(s)).map_or("", String::as_str);
+    Ok(firsts
+        .iter()
+        .map(|(id, base, head)| {
+            let d = visualci_core::text::page_diff(text(base), text(head), 0);
+            (*id, (d.iter().filter(|l| l.tag == "+").count(), d.iter().filter(|l| l.tag == "-").count()))
+        })
+        .collect())
+}
+
 /// `GET …/builds/{number}`: the build, its snapshots in review order (the largest change first, then added, removed
 /// and the rest) with their hints, and its reviews.
 pub async fn show_build(auth: Auth<User>, Params((org, project, number)): Params<(String, String, i32)>) -> Response {
@@ -100,32 +134,31 @@ pub async fn show_build(auth: Auth<User>, Params((org, project, number)): Params
             let mut matching = domain::matching::of_build(build.id).await?;
             let inherited = domain::inherited::of_build(&build, project).await?;
             let refs: Vec<&Snapshot> = list.iter().collect();
-            let pages_of = domain::pages::of_many(None, &refs).await?;
+            // Page counts and thumbnails, without any page's text: a large build's texts don't belong in memory here.
+            let pages_of = domain::pages::of_many_without_text(&refs).await?;
+            let lines = text_line_counts(&list).await?;
+            // Thumbnails: the first changed page (else the first page), while its image still exists (retention
+            // deletes old ones), checked in one query.
+            let thumb_of = |s: &Snapshot| -> Option<String> {
+                let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
+                let page = pages.iter().find(|p| p.state == "changed").or(pages.first())?;
+                page.head_image.clone().or_else(|| page.base_image.clone())
+            };
+            let wanted: Vec<String> = list.iter().filter_map(thumb_of).collect();
+            let mut stored = std::collections::HashSet::new();
+            for chunk in wanted.chunks(10_000) {
+                for b in Blob::query().filter(Blob::sha256.is_in(chunk.to_vec())).get().await? {
+                    stored.insert(b.sha256);
+                }
+            }
             let mut rows = Vec::new();
             for s in &list {
                 let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
-                let changed: Vec<&domain::pages::Page> = pages.iter().filter(|p| p.state == "changed").collect();
-                let thumb_sha = changed
-                    .first()
-                    .copied()
-                    .or(pages.first())
-                    .and_then(|p| p.head_image.clone().or_else(|| p.base_image.clone()));
-                // None once retention deleted the image.
-                let thumb = match thumb_sha {
-                    Some(sha) if Blob::find(sha.clone()).await?.is_some() => store.download_url(&sha).ok(),
-                    _ => None,
-                };
-                // Text snapshots: lines added and removed, for the build's list.
-                let text_stats = (s.kind == "text").then(|| {
-                    changed.first().map_or((0, 0), |p| {
-                        let d = visualci_core::text::page_diff(
-                            p.base_text.as_deref().unwrap_or(""),
-                            p.head_text.as_deref().unwrap_or(""),
-                            0,
-                        );
-                        (d.iter().filter(|l| l.tag == "+").count(), d.iter().filter(|l| l.tag == "-").count())
-                    })
-                });
+                let changed = pages.iter().filter(|p| p.state == "changed").count();
+                let thumb =
+                    thumb_of(s).filter(|sha| stored.contains(sha)).and_then(|sha| store.download_url(&sha).ok());
+                // Text snapshots: lines added and removed by the change, for the build's list.
+                let text_stats = (s.kind == "text").then(|| lines.get(&s.id).copied().unwrap_or((0, 0)));
                 rows.push(json!({
                     "id": s.pid,
                     "name": s.name,
@@ -142,7 +175,7 @@ pub async fn show_build(auth: Auth<User>, Params((org, project, number)): Params
                     "review": s.review,
                     "error": s.error,
                     "pages": pages.len(),
-                    "changed_pages": changed.len(),
+                    "changed_pages": changed,
                     "change": sizes.get(&s.id),
                     "approved_elsewhere": elsewhere.remove(&s.id),
                     "thumbnail_url": thumb,
@@ -320,6 +353,12 @@ pub async fn page_action(
                 .first()
                 .await?
                 .ok_or_else(UiError::not_found)?;
+            // A position the snapshot doesn't have is a 404, as today; an existing page that can't take the action
+            // is the action's own 400.
+            let pages = domain::pages::of_many_without_text(&[&snapshot]).await?;
+            if !pages.get(&snapshot.id).is_some_and(|p| p.iter().any(|p| p.position == position)) {
+                return Err(UiError::not_found());
+            }
             let build = domain::reviews::page_action(snapshot, build, project.id, position, &action, Some(user.id))
                 .await?
                 .map_err(UiError::bad_request)?;

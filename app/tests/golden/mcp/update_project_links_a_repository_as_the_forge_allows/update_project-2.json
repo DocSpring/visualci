@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "project": "<org:1>/pdfs",
+    "repository_url": "https://github.com/acme/web"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "only an admin or maintainer of acme/web on GitHub can link it (you're write)",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

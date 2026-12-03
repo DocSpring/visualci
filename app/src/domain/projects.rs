@@ -178,27 +178,53 @@ pub struct SettingsChange {
     pub ignore_rules: Option<Vec<ScopedIgnoreRule>>,
 }
 
+/// Why a project wasn't made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refused {
+    /// The slug isn't lowercase letters, digits and dashes (or is `billing`): the message says so.
+    InvalidSlug(&'static str),
+    /// The organization already has a project with the slug, found first or by the unique index when two requests
+    /// raced. Each caller words it as today's server did.
+    Taken,
+}
+
+/// The message for a slug that isn't valid.
+pub const INVALID_SLUG: &str = "project slugs use lowercase letters, digits and dashes, and can't be billing";
+
+/// Whether a database error is a unique violation (PostgreSQL's 23505): a row another request inserted first.
+#[must_use]
+pub fn is_unique_violation(e: &laravel::Error) -> bool {
+    let text = format!("{e:#}");
+    text.contains("23505") || text.contains("duplicate key value violates unique constraint")
+}
+
 /// Make a project in an organization, with the default settings.
 ///
 /// # Errors
-/// `Ok(Err(message))` for a slug that isn't valid or is taken; `Err` on a database error.
-pub async fn create(organization_id: i64, slug: &str, name: &str) -> laravel::Result<Result<Project, String>> {
+/// `Ok(Err(_))` for a slug that isn't valid or is taken; `Err` on a database error.
+pub async fn create(organization_id: i64, slug: &str, name: &str) -> laravel::Result<Result<Project, Refused>> {
     if !valid_slug(slug) {
-        return Ok(Err("project slugs use lowercase letters, digits and dashes, and can't be billing".into()));
+        return Ok(Err(Refused::InvalidSlug(INVALID_SLUG)));
     }
     let taken =
         Project::query().filter(Project::organization_id.eq(organization_id) & Project::slug.eq(slug)).exists().await?;
     if taken {
-        return Ok(Err(format!("the organization already has a project called {slug}")));
+        return Ok(Err(Refused::Taken));
     }
     let name = name.trim();
-    Ok(Ok(laravel::model::create!(Project {
+    match laravel::model::create!(Project {
         pid: laravel::str::uuid7(),
         organization_id: organization_id,
         slug: slug,
         name: name,
     })
-    .await?))
+    .await
+    {
+        Ok(project) => Ok(Ok(project)),
+        // Another request made the same slug between the check and the insert.
+        Err(e) if is_unique_violation(&e) => Ok(Err(Refused::Taken)),
+        Err(e) => Err(e),
+    }
 }
 
 /// The repository its newest CI build named (`environment_info.repository_url`), for suggesting a link.

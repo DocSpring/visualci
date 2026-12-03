@@ -123,6 +123,23 @@ fn from_row(m: SnapshotPage, texts: &HashMap<String, String>) -> Page {
 /// # Errors
 /// On a database error, or when a text snapshot's file is missing.
 pub async fn of_many(store: Option<&BlobStore>, list: &[&Snapshot]) -> laravel::Result<HashMap<i64, Vec<Page>>> {
+    read(store, list, true).await
+}
+
+/// Each snapshot's pages ([`of_many`]) without any text: their positions, states and images, for a list (a build's
+/// page counts and thumbnails) that mustn't hold every page's text of a large build in memory. Texts read as `None`.
+///
+/// # Errors
+/// On a database error.
+pub async fn of_many_without_text(list: &[&Snapshot]) -> laravel::Result<HashMap<i64, Vec<Page>>> {
+    read(None, list, false).await
+}
+
+async fn read(
+    store: Option<&BlobStore>,
+    list: &[&Snapshot],
+    stored_text: bool,
+) -> laravel::Result<HashMap<i64, Vec<Page>>> {
     let own: Vec<i64> = list.iter().filter(|s| !s.sourced).map(|s| s.id).collect();
     let mut rows: Vec<SnapshotPage> = Vec::new();
     for chunk in own.chunks(10_000) {
@@ -133,11 +150,18 @@ pub async fn of_many(store: Option<&BlobStore>, list: &[&Snapshot]) -> laravel::
                 .await?;
         rows.extend(found);
     }
-    let shas: Vec<String> =
-        rows.iter().flat_map(|r| [r.head_text_sha.clone(), r.base_text_sha.clone()]).flatten().collect();
-    let stored_texts = texts::load(&shas).await?;
+    let stored_texts = if stored_text {
+        let shas: Vec<String> =
+            rows.iter().flat_map(|r| [r.head_text_sha.clone(), r.base_text_sha.clone()]).flatten().collect();
+        texts::load(&shas).await?
+    } else {
+        HashMap::new()
+    };
     let mut out: HashMap<i64, Vec<Page>> = HashMap::new();
-    for r in rows {
+    for mut r in rows {
+        if !stored_text {
+            (r.head_text_sha, r.base_text_sha) = (None, None);
+        }
         out.entry(r.snapshot_id).or_default().push(from_row(r, &stored_texts));
     }
 

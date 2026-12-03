@@ -348,3 +348,158 @@ async fn reviews_and_comments(app: Application) -> laravel::Result<()> {
     assert_eq!(r.json()["thread_deleted"], false);
     Ok(())
 }
+
+/// A GitHub App key made once per run (base64 of its PEM).
+fn app_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        use base64::Engine;
+        use rsa::pkcs1::EncodeRsaPrivateKey;
+        let key = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).expect("a key");
+        let pem = key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).expect("its PEM");
+        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
+    })
+}
+
+/// The GitHub App set up.
+fn forges() -> Application {
+    app::testing::configure()
+        .with_env("GITHUB_APP_ID", "1")
+        .with_env("GITHUB_APP_PRIVATE_KEY_BASE64", app_key())
+        .create()
+}
+
+/// GitHub's answers for acme/web: the App installed (7), and the person's role on it.
+fn github(role: &str) -> laravel::http::client::HttpFake {
+    use laravel::http::client;
+    client::fake()
+        .with("api.github.com/repos/acme/web/installation", json!({ "id": 7 }))
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
+        .with("api.github.com/repos/acme/web/collaborators/ada", client::response().status(204))
+        .with("api.github.com/repos/acme/web/collaborators/ada/permission", json!({ "role_name": role }))
+        .with("api.github.com/repositories/42", json!({ "full_name": "acme/web" }))
+        .with("api.github.com/repos/acme/web", json!({ "id": 42, "private": false, "license": { "spdx_id": "MIT" } }))
+}
+
+/// Ada (GitHub 1001), admin of `acme` and its project `web`.
+async fn ada_and_web() -> laravel::Result<(User, Project)> {
+    let ada = person("Ada").await?;
+    let id = ada.id;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({id}, 'github', '', '1001', 'ada', now(), now())"
+    )
+    .insert()
+    .await?;
+    let org = fixtures::organization("acme").await?;
+    fixtures::member(&org, &ada, "admin").await?;
+    Ok((ada, fixtures::project(&org, "web").await?))
+}
+
+/// The settings page links a repository as the forge allows: an admin of the organization who maintains it on GitHub;
+/// a writer is refused in today's words, a repository linked in another organization is refused until `move_link`, and
+/// a read-only member never gets as far as the forge.
+#[laravel::test(app = forges)]
+async fn the_settings_page_links_a_repository_as_the_forge_allows(app: Application) -> laravel::Result<()> {
+    Box::pin(settings_page_links(app)).await
+}
+
+async fn settings_page_links(app: Application) -> laravel::Result<()> {
+    let (ada, _) = ada_and_web().await?;
+    let base = "/api/ui/orgs/acme/projects/web";
+    let link = |m: bool| json!({ "repository_url": "https://github.com/acme/web", "move_link": m });
+
+    let reader = person("Reader").await?;
+    let acme = Organization::query().filter(Organization::slug.eq("acme")).first().await?.unwrap();
+    fixtures::member(&acme, &reader, "read").await?;
+    let r = app.patch(base).acting_as(&reader).header("sec-fetch-site", "same-origin").json(link(false)).await;
+    r.assert_status(403);
+
+    {
+        let _github = github("write");
+        let r = app.patch(base).acting_as(&ada).header("sec-fetch-site", "same-origin").json(link(false)).await;
+        r.assert_status(400);
+        assert!(
+            r.text().contains("only an admin or maintainer of acme/web on GitHub can link it (you're write)"),
+            "{}",
+            r.text()
+        );
+    }
+    let r = app
+        .patch(base)
+        .acting_as(&ada)
+        .header("sec-fetch-site", "same-origin")
+        .json(json!({ "repository_url": "https://example.com/a/b" }))
+        .await;
+    r.assert_status(400);
+    assert!(r.text().contains("isn't a repository URL VisualCI knows"), "{}", r.text());
+
+    // Linked in another organization: refused, naming it, until the link is moved.
+    let other = fixtures::organization("other").await?;
+    let theirs = fixtures::project(&other, "site").await?;
+    let theirs_id = theirs.id;
+    db::query!(
+        "UPDATE projects SET forge = 'github', repository_url = 'https://github.com/acme/web', repository_id = '42', \
+           forge_installation = '7' WHERE id = {theirs_id}"
+    )
+    .update()
+    .await?;
+    let _github = github("admin");
+    let r = app.patch(base).acting_as(&ada).header("sec-fetch-site", "same-origin").json(link(false)).await;
+    r.assert_status(400);
+    assert!(r.text().contains("acme/web is linked to other (other) on VisualCI"), "{}", r.text());
+    let r = app.patch(base).acting_as(&ada).header("sec-fetch-site", "same-origin").json(link(true)).await;
+    r.assert_ok();
+    assert_eq!(r.json()["repository_url"], "https://github.com/acme/web", "{}", r.text());
+    assert_eq!(r.json()["forge"], "github");
+    assert_eq!(r.json()["forge_app_installed"], true);
+    assert!(Project::find_or_fail(theirs_id).await?.repository_url.is_none(), "moved from the other organization");
+    Ok(())
+}
+
+/// A concurrent create with the same slug answers today's "that name is taken", never a 500; a page position the
+/// snapshot doesn't have is a 404.
+#[laravel::test]
+async fn a_taken_slug_and_a_missing_page_answer_as_today(app: Application) -> laravel::Result<()> {
+    Box::pin(taken_and_missing(app)).await
+}
+
+async fn taken_and_missing(app: Application) -> laravel::Result<()> {
+    let (_, owner, pending) = demo_world().await?;
+    let demo = Organization::query().filter(Organization::slug.eq(demo::ORG)).first().await?.unwrap();
+    // The race, as the unique index sees it: a project made between the check and the insert.
+    db::query!("CREATE OR REPLACE FUNCTION ui_test_race() RETURNS trigger AS $$ BEGIN \
+        INSERT INTO projects (pid, organization_id, slug, name, created_at, updated_at) \
+        VALUES (gen_random_uuid(), NEW.organization_id, NEW.slug, 'first', now(), now()); RETURN NEW; END $$ LANGUAGE plpgsql")
+    .statement()
+    .await?;
+    db::query!(
+        "CREATE TRIGGER ui_test_race BEFORE INSERT ON projects FOR EACH ROW WHEN (NEW.name = 'racing') \
+        EXECUTE FUNCTION ui_test_race()"
+    )
+    .statement()
+    .await?;
+    let refused = app::domain::projects::create(demo.id, "raced", "racing").await?;
+    assert_eq!(refused.unwrap_err(), app::domain::projects::Refused::Taken);
+    let r = app
+        .post("/api/ui/orgs/visualci/projects")
+        .acting_as(&owner)
+        .header("sec-fetch-site", "same-origin")
+        .json(json!({ "slug": "raced2", "name": "racing" }))
+        .await;
+    r.assert_status(400);
+    assert_eq!(r.json(), json!({ "error": "Bad Request", "description": "that name is taken" }));
+
+    let base = "/api/ui/orgs/visualci/projects/demo";
+    let build = app.get(format!("{base}/builds/{}", pending.number)).acting_as(&owner).await.json().clone();
+    let changed = build["snapshots"].as_array().unwrap().iter().find(|s| s["state"] == "changed").unwrap().clone();
+    let pid = changed["id"].as_str().unwrap();
+    let r = app
+        .post(format!("{base}/builds/{}/snapshots/{pid}/pages/99/variant", pending.number))
+        .acting_as(&owner)
+        .header("sec-fetch-site", "same-origin")
+        .await;
+    r.assert_status(404);
+    Ok(())
+}

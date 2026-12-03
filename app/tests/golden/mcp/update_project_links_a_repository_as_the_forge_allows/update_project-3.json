@@ -1,0 +1,42 @@
+{
+  "arguments": {
+    "project": "<org:1>/pdfs",
+    "repository_url": "https://github.com/acme/web"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"settings\":{\"ci_mode\":\"review\",\"comment_when_unchanged\":false,\"default_branch\":\"main\",\"dpi\":140,\"forge\":\"github\",\"forge_app_installed\":true,\"forge_webhook_at\":null,\"gallery_enabled\":true,\"ignore_anti_aliasing\":false,\"ignore_rules\":[],\"name\":\"PDFs\",\"notice\":null,\"open_source\":true,\"open_source_note\":\"Public, MIT.\",\"open_source_pool\":false,\"open_source_withdrawn\":false,\"public\":false,\"renderer\":\"pdfbox\",\"repository_public\":true,\"repository_url\":\"https://github.com/acme/web\",\"slug\":\"pdfs\",\"threshold\":0.0,\"tokens_can_approve\":true}}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "settings": {
+        "ci_mode": "review",
+        "comment_when_unchanged": false,
+        "default_branch": "main",
+        "dpi": 140,
+        "forge": "github",
+        "forge_app_installed": true,
+        "forge_webhook_at": null,
+        "gallery_enabled": true,
+        "ignore_anti_aliasing": false,
+        "ignore_rules": [],
+        "name": "PDFs",
+        "notice": null,
+        "open_source": true,
+        "open_source_note": "Public, MIT.",
+        "open_source_pool": false,
+        "open_source_withdrawn": false,
+        "public": false,
+        "renderer": "pdfbox",
+        "repository_public": true,
+        "repository_url": "https://github.com/acme/web",
+        "slug": "pdfs",
+        "threshold": 0.0,
+        "tokens_can_approve": true
+      }
+    }
+  }
+}
