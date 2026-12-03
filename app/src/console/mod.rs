@@ -8,6 +8,7 @@ use laravel::schedule::{self, Schedule};
 pub use crate::heartbeat;
 pub mod demo;
 pub mod retention;
+pub mod staff;
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
