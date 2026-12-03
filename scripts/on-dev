@@ -71,7 +71,15 @@ fi
 
 sync() {
   ssh "$host" "mkdir -p '$remote'"
-  rsync -a --no-owner --no-group --delete-after --filter=':- .gitignore' --exclude=.git "$dir/" "$host:$remote/"
+  local changes
+  changes=$(rsync -a -i --no-owner --no-group --delete-after --filter=':- .gitignore' --exclude=.git "$dir/" "$host:$remote/") ||
+    die "rsync to $host failed"
+  # app/build.rs lists the migrations when database/migrations changes, but rsync keeps a new file's old mtime, so cargo
+  # would build the old list in: touch the folder when a migration was added or removed (not on every sync, which
+  # would rebuild the app each time).
+  if printf '%s\n' "$changes" | grep -qE '^([<>]f\+{9}|\*deleting) +app/database/migrations/'; then
+    ssh "$host" "touch '$remote/app/database/migrations'"
+  fi
 }
 
 # One remote command, quoted for the remote shell, with the toolchain on PATH and the CPUs pinned.
