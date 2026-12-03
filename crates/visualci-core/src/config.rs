@@ -677,7 +677,9 @@ mod tests {
             (json!({"snapshots": "a/**", "region": {}}), "names no edge"),
             (json!({"snapshots": "a/**", "region": {"bottom": 0}}), "1 to 100000"),
             (json!({"snapshots": "a/**", "region": {"middle": 4}}), "unknown field"),
-            (json!({"snapshots": "a/**", "region": {"bottom": -4}}), "invalid value"),
+            // "invalid value", or "invalid number" with serde_json's arbitrary_precision,
+            // which the app's dependencies turn on.
+            (json!({"snapshots": "a/**", "region": {"bottom": -4}}), "invalid"),
             (json!({"snapshots": "a/**", "rects": [{"x": 0, "y": 0, "width": 0, "height": 4}]}), "rects[0]"),
             (json!({"snapshots": "a/**", "rects": [{"x": 0, "y": 0, "width": 4}]}), "missing field `height`"),
             (json!({"region": {"bottom": 4}}), "snapshots"),
