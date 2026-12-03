@@ -58,6 +58,10 @@ async fn a_new_person_gets_an_account_and_returns_where_they_started(app: Applic
         .assert_ok()
         .assert_json_path("signed_in", true)
         .assert_json_path("name", "Ada Lovelace");
+    // The session is a row in Postgres (SESSION_DRIVER=database, as in production), under the user's pid
+    let pid = user.pid;
+    let sessions: i64 = db::query!("SELECT count(*) FROM sessions WHERE user_id = {pid}").scalar().await?.unwrap_or(0);
+    assert_eq!(sessions, 1);
 
     // Again: the same account, found by the GitHub ID
     let again = app.get("/auth/github/callback").await;
