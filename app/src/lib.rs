@@ -48,6 +48,7 @@ pub fn configure() -> ApplicationBuilder {
             http::hosts::check(config.section::<http::hosts::HostUrls>(), config.app.env.is_production())?;
             billing::check(config.section::<billing::Stripe>(), config.app.env.is_production())?;
             http::security::check(config, config.app.env.is_production())?;
+            config.section::<auth::sign_in::DevLogin>().check(&config.app.env)?;
             Ok(())
         })
         .with_middleware(|middleware, _| {
@@ -61,10 +62,19 @@ pub fn configure() -> ApplicationBuilder {
             // addresses (probes). `route_by_host` is the host check instead: each configured host reaches only its
             // own paths, and in production any other host only `/up` and the renderers' paths.
             middleware.trust_hosts(["*"]);
+            // The development sign-in (refused in production and unless DEV_LOGIN is on) is posted by CI's screenshot
+            // scripts, which send no Sec-Fetch-Site and hold no CSRF token yet
+            middleware.replace(laravel::http::middleware::PreventRequestForgery::new().except(["auth/dev-login"]));
             // Outermost, so every response gets the security headers, the host check's 404s included
             middleware.prepend(http::security::security_headers);
         })
-        .with_routing(|routing, _| {
+        .with_routing(|routing, config| {
+            // The development sign-in exists only in local and testing, with DEV_LOGIN on
+            if auth::sign_in::DevLogin::routable(config) {
+                routing.web(|route| {
+                    route.post("/auth/dev-login", auth::sign_in::dev_login);
+                });
+            }
             routing
                 .web(auth::routes)
                 .api(http::api::routes)

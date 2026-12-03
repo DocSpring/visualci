@@ -15,6 +15,7 @@ pub fn routes(route: &mut Router) {
     route.get("/api/ui/staff/signups", signups);
     route.get("/api/ui/staff/emails", emails);
     route.post("/api/ui/staff/emails/{id}/resolve", resolve);
+    route.get("/api/ui/staff/feedback", feedback);
 }
 
 fn staff_only(user: &User) -> laravel::Result<()> {
@@ -127,4 +128,42 @@ pub async fn resolve(
         DeliverEmails.dispatch().await?;
     }
     Ok(Json(json!({ "id": id })))
+}
+
+#[laravel::query]
+pub struct FeedbackQuery {
+    /// The next page: feedback older than this ID.
+    before: Option<i64>,
+}
+
+/// `GET /api/ui/staff/feedback`: customers' feedback, newest first, 100 at a time (`?before=<id>` for the next
+/// page), with who sent it and whether someone handled it.
+pub async fn feedback(
+    Authenticated(user): Authenticated<User>,
+    Query(q): Query<FeedbackQuery>,
+) -> laravel::Result<Json<Value>> {
+    staff_only(&user)?;
+    let before = q.before;
+    let rows = db::query!(
+        "SELECT json_build_object('id', f.id, 'pid', f.pid::text, 'title', f.title, 'kind', f.kind, \
+           'description', f.description, 'impact', f.impact, 'task', f.task, 'tool', f.tool, 'error', f.error, \
+           'suggestion', f.suggestion, 'session', f.session, 'channel', f.channel, 'client', f.client, \
+           'request_ids', f.request_ids, 'agent', f.agent, \
+           'user', CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('email', u.email, 'name', u.name) END, \
+           'project', CASE WHEN p.id IS NULL THEN NULL ELSE o.slug || '/' || p.slug END, \
+           'created_at', to_char(f.created_at AT TIME ZONE 'UTC', {TIME}), \
+           'notified_at', to_char(f.notified_at AT TIME ZONE 'UTC', {TIME}), \
+           'handled_at', to_char(f.handled_at AT TIME ZONE 'UTC', {TIME}), \
+           'handled_by', h.email, 'handled_note', f.handled_note)::text AS j \
+         FROM feedback f LEFT JOIN users u ON u.id = f.user_id LEFT JOIN users h ON h.id = f.handled_by \
+           LEFT JOIN projects p ON p.id = f.project_id LEFT JOIN organizations o ON o.id = p.organization_id \
+         WHERE ({before}::bigint IS NULL OR f.id < {before}) ORDER BY f.id DESC LIMIT 100"
+    )
+    .select()
+    .await?;
+    let items = rows
+        .iter()
+        .map(|r| Ok(serde_json::from_str::<Value>(&r.try_get::<String>("j")?)?))
+        .collect::<laravel::Result<Vec<_>>>()?;
+    Ok(Json(json!({ "feedback": items })))
 }

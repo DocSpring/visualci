@@ -136,7 +136,7 @@ pub async fn may_send(org_id: i64, address: Option<&str>) -> laravel::Result<Res
 
 /// The organization by slug and the person's role there; a 404 when they aren't a member. Staff are no exception:
 /// their tools are the admin MCP's, with its audit log, never the customer pages.
-async fn org_role(user: &User, slug: &str) -> laravel::Result<(i64, String, Role)> {
+pub(crate) async fn org_role(user: &User, slug: &str) -> laravel::Result<(i64, String, Role)> {
     let user_id = user.id;
     let row = db::query!(
         "SELECT o.id, o.name, m.role FROM organizations o \

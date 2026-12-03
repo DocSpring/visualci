@@ -20,6 +20,7 @@ pub fn routes(route: &mut Router) {
     route.get("/api/ui/me", me);
     route.patch("/api/ui/me/notifications", update_notifications);
     route.post("/api/ui/me/heard-about", heard_about);
+    route.post("/api/ui/requests", create_request);
     route.put("/api/ui/orgs/{org}/billing-email", update_billing_email);
 }
 
@@ -455,5 +456,47 @@ mod tests {
         assert!(text.contains("Heard about VisualCI from: AI assistant: Claude"));
         assert!(text.contains("Organization: https://app.visualci.com/ada"));
         assert!(text.contains("Buildkite with Cypress"));
+    }
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct RequestInput {
+    text: Option<String>,
+}
+
+/// `POST /api/ui/requests`, "What do you need from VisualCI?": kept as feedback of kind `request`, which emails the
+/// team; they reply by email, to the address it returns.
+pub async fn create_request(
+    Authenticated(user): Authenticated<User>,
+    Valid(p): Valid<RequestInput>,
+) -> laravel::Result<Json<Value>> {
+    use crate::domain::feedback::{self, FeedbackError, Report, Sender};
+    let text = p.text.as_deref().unwrap_or_default().trim();
+    if text.is_empty() {
+        return Err(laravel::abort_with(422, "write what you need"));
+    }
+    let mut title: String = text.lines().next().unwrap_or(text).chars().take(120).collect();
+    if title.chars().count() < 3 {
+        title = format!("Request: {title}");
+    }
+    let report = Report {
+        title: Some(title),
+        kind: Some("request".into()),
+        description: Some(text.chars().take(4000).collect()),
+        source: Some("user".into()),
+        ..Default::default()
+    };
+    let sender = Sender {
+        user_id: Some(user.id),
+        project_id: None,
+        account: format!("user:{}", user.id),
+        channel: "web",
+        client: None,
+    };
+    match feedback::record(sender, report).await {
+        Ok(_) => Ok(Json(json!({ "ok": true, "email": user.email }))),
+        Err(FeedbackError::Invalid(m) | FeedbackError::RateLimited(m)) => Err(laravel::abort_with(422, m)),
+        Err(FeedbackError::Server(e)) => Err(e),
     }
 }

@@ -157,3 +157,36 @@ async fn every_response_carries_the_security_headers(app: Application) {
         .assert_status(404)
         .assert_header("x-frame-options", "DENY");
 }
+
+/// The development sign-in can't exist in production: production won't boot with DEV_LOGIN on, and without it the
+/// route isn't there (a 404, not a refusal) and the providers don't offer it.
+#[tokio::test(flavor = "multi_thread")]
+async fn production_has_no_development_sign_in() {
+    let hosts = [
+        ("VISUALCI_SITE_URL", "https://visualci.test"),
+        ("VISUALCI_APP_URL", "https://app.visualci.test"),
+        ("VISUALCI_API_URL", "https://api.visualci.test"),
+        ("VISUALCI_MCP_URL", "https://mcp.visualci.test"),
+        ("OAUTH_ISSUER", "https://mcp.visualci.test"),
+        ("OAUTH_AUTHORIZATION_ENDPOINT", "https://app.visualci.test/oauth/authorize"),
+    ];
+    let flagged = in_production().with_envs(hosts).with_env("DEV_LOGIN", "true").create();
+    let refused = flagged.boot().await.expect_err("production doesn't boot with DEV_LOGIN on");
+    assert!(format!("{refused:?}").contains("DEV_LOGIN"), "{refused:?}");
+    // A misspelt environment counts as production: the development sign-in runs only in local and testing
+    let misspelt = in_production().with_envs(hosts).with_env("APP_ENV", "prod").with_env("DEV_LOGIN", "true").create();
+    let refused = misspelt.boot().await.expect_err("APP_ENV=prod doesn't boot with DEV_LOGIN on");
+    assert!(format!("{refused:?}").contains("APP_ENV=prod"), "{refused:?}");
+
+    let app = in_production().with_envs(hosts).create();
+    app.boot().await.expect("it boots");
+    let host = "app.visualci.test";
+    app.get("/auth/providers").header("host", host).await.assert_ok().assert_json_path("dev_login", false);
+    app.post("/auth/dev-login")
+        .header("host", host)
+        .header("sec-fetch-site", "same-origin")
+        .json(json!({ "email": "owner@visualci.test" }))
+        .await
+        // No such route: only the sign-in start, GET /auth/{forge}, matches the path
+        .assert_status(405);
+}
