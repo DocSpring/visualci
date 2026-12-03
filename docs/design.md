@@ -577,6 +577,16 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   fails when they differ).
 - Frontend: React + TanStack (Router, Query), from the original note, in `frontend`: app/ serves its build as
   `public/`, and visualci.com is its static build.
+- Live updates (sc-8897): Postgres LISTEN/NOTIFY on one channel (`app/src/live.rs`), with no WebSockets and no
+  broadcaster service. A change notifies a topic (`build:42`, `project:7`: `BuildChanged`, a new build, a build
+  starting to process or making progress) and each web process passes it on to its server-sent event streams
+  (`app/src/http/live.rs`): the project and build pages (`/api/ui/live/...`, which say "read again") and the CLI's
+  `--wait` (`/api/v1/live/builds/{id}`, which carries the build). Every stream starts with a `snapshot`, so a reconnection
+  or a late start never waits for the next change. Streams authorize with the same `Principal` as the API and MCP, are
+  capped per principal, per build and per process (`VISUALCI_LIVE_*`, a 429 past them), hold no database connection
+  while idle, and end after 30 minutes so access is checked again. The pages poll and the CLI polls whenever there's no
+  stream. LISTEN needs a direct or session-mode connection to Postgres, not a transaction-mode PgBouncer. Behind
+  Envoy, the `/api/ui/live` and `/api/v1/live` prefixes need a route without a response timeout.
 - Workers: app/'s queue worker (diffs) on products-1, and the renderer images (PDFBox/mutool, Chromium) on render-1 with
   gVisor.
 - Storage: R2 bucket `visualci` in the DocSpring Products account, presigned uploads straight from CI.

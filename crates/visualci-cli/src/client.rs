@@ -354,17 +354,216 @@ impl Client {
         }
     }
 
-    /// Poll until the build passes or fails under its CI mode, or until the timeout.
+    /// Wait until the build passes or fails under its CI mode, or until the timeout, and answer it as it is then.
+    /// Follows the build's live stream (`GET /api/v1/live/builds/{id}`, server-sent events), which starts with the
+    /// build as it is now; polls instead when the server has no stream (an older server), refuses one (its limits), or
+    /// a proxy holds it back (no first event within [`WaitTiming::first_event`]).
     pub fn wait(&self, id: &str, timeout: Duration) -> Result<Build> {
-        let start = Instant::now();
+        self.wait_with(id, timeout, WaitTiming::default())
+    }
+
+    fn wait_with(&self, id: &str, timeout: Duration, timing: WaitTiming) -> Result<Build> {
+        let deadline = Instant::now() + timeout;
+        // Streams that end without saying anything (the server going away mid-deploy): after three, poll
+        let mut silent_ends = 0;
+        while Instant::now() < deadline && silent_ends < 3 {
+            match self.follow(id, deadline, timing) {
+                Followed::Decided(build) => return Ok(*build),
+                Followed::Ended { heard } => {
+                    silent_ends = if heard { 0 } else { silent_ends + 1 };
+                    if verbose() {
+                        eprintln!("visualci: the live stream ended; connecting again");
+                    }
+                    std::thread::sleep(timing.reconnect.min(deadline.saturating_duration_since(Instant::now())));
+                }
+                Followed::Unavailable(why) => {
+                    if verbose() {
+                        eprintln!("visualci: no live updates ({why}); polling");
+                    }
+                    break;
+                }
+            }
+        }
+        // Polling, and a last read at the deadline
         loop {
             let build = self.build(id)?;
-            if build.passed.is_some() || start.elapsed() > timeout {
+            let now = Instant::now();
+            if build.passed.is_some() || now >= deadline {
                 return Ok(build);
             }
-            std::thread::sleep(Duration::from_secs(2));
+            std::thread::sleep(timing.poll_every.min(deadline - now));
         }
     }
+
+    /// Follow the build's live stream until it's decided, the stream ends or stalls, or the deadline.
+    fn follow(&self, id: &str, deadline: Instant, timing: WaitTiming) -> Followed {
+        let path = format!("/api/v1/live/builds/{id}");
+        let request = self
+            .authed(self.http.get(format!("{}{path}", self.api_url)))
+            .header("accept", "text/event-stream")
+            .timeout(deadline.saturating_duration_since(Instant::now()) + Duration::from_secs(5));
+        let events = live_events(request);
+        let opened = Instant::now();
+        let mut heard_from = opened;
+        let mut heard = false;
+        let mut read_at = opened;
+        loop {
+            let now = Instant::now();
+            if now >= deadline {
+                return Followed::Ended { heard };
+            }
+            // A stream that only sends comments may have stopped hearing about changes (the server's listener lost
+            // its connection): read the build now and then too
+            if heard && now >= read_at + timing.backstop {
+                read_at = now;
+                if let Ok(build) = self.build(id)
+                    && build.passed.is_some()
+                {
+                    return Followed::Decided(Box::new(build));
+                }
+            }
+            // Before the first event: a proxy holding the stream back. After it: a stalled connection (the server
+            // sends a comment every 15 seconds).
+            let limit = if heard {
+                (heard_from + timing.silence).min(read_at + timing.backstop)
+            } else {
+                opened + timing.first_event
+            };
+            match events.recv_timeout(limit.min(deadline).saturating_duration_since(now)) {
+                Ok(LiveMessage::Refused(why)) => return Followed::Unavailable(why),
+                Ok(LiveMessage::Comment) => heard_from = Instant::now(),
+                Ok(LiveMessage::Event { name, data }) => {
+                    heard_from = Instant::now();
+                    if name != "snapshot" && name != "build" {
+                        continue;
+                    }
+                    match serde_json::from_str::<Build>(&data) {
+                        Ok(build) if build.passed.is_some() => return Followed::Decided(Box::new(build)),
+                        Ok(_) => heard = true,
+                        Err(e) => return Followed::Unavailable(format!("an event it couldn't read: {e}")),
+                    }
+                }
+                Ok(LiveMessage::End) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    return Followed::Ended { heard };
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if Instant::now() >= deadline => {
+                    return Followed::Ended { heard };
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if heard => {
+                    if Instant::now() >= heard_from + timing.silence {
+                        return Followed::Ended { heard };
+                    }
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    return Followed::Unavailable(format!(
+                        "nothing within {} s: a proxy may be holding the stream back",
+                        timing.first_event.as_secs()
+                    ));
+                }
+            }
+        }
+    }
+}
+
+/// How `wait` follows a build.
+#[derive(Clone, Copy, Debug)]
+struct WaitTiming {
+    /// How long a new stream may take to send its first event before `wait` polls instead.
+    first_event: Duration,
+    /// How long an open stream may stay silent (it sends a comment every 15 s) before `wait` connects again.
+    silence: Duration,
+    /// How long `wait` waits before connecting again after a stream ended.
+    reconnect: Duration,
+    /// How often `wait` also reads the build while it follows the stream, in case the stream stopped hearing.
+    backstop: Duration,
+    /// How often `wait` reads the build when it polls.
+    poll_every: Duration,
+}
+
+impl Default for WaitTiming {
+    fn default() -> Self {
+        Self {
+            first_event: Duration::from_secs(10),
+            silence: Duration::from_secs(45),
+            reconnect: Duration::from_secs(1),
+            backstop: Duration::from_secs(60),
+            poll_every: Duration::from_secs(2),
+        }
+    }
+}
+
+/// How following a stream went.
+enum Followed {
+    /// The build passed or failed.
+    Decided(Box<Build>),
+    /// The stream ended or stalled; `heard` when it sent the build first.
+    Ended { heard: bool },
+    /// No stream to follow: poll instead.
+    Unavailable(String),
+}
+
+/// What the thread reading a live stream passes on.
+enum LiveMessage {
+    /// The server answered something other than an event stream.
+    Refused(String),
+    Event {
+        name: String,
+        data: String,
+    },
+    /// A keep-alive comment.
+    Comment,
+    End,
+}
+
+/// Send `request` and read its server-sent events on a thread of their own, so the caller can give up on a stream that
+/// says nothing. The thread ends with the stream, or at its next line once the receiver is gone.
+fn live_events(request: reqwest::blocking::RequestBuilder) -> std::sync::mpsc::Receiver<LiveMessage> {
+    use std::io::BufRead;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let response = match request.send() {
+            Ok(response) => response,
+            Err(e) => {
+                let _ = tx.send(LiveMessage::Refused(e.to_string()));
+                return;
+            }
+        };
+        let status = response.status();
+        let content_type =
+            response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default();
+        if !status.is_success() || !content_type.starts_with("text/event-stream") {
+            let _ = tx.send(LiveMessage::Refused(format!("HTTP {status}, {content_type}")));
+            return;
+        }
+        let (mut name, mut data) = (String::new(), Vec::<String>::new());
+        for line in std::io::BufReader::new(response).lines() {
+            let Ok(line) = line else { break };
+            let message = if line.is_empty() {
+                if data.is_empty() {
+                    name.clear();
+                    continue;
+                }
+                let event = if name.is_empty() { "message".to_string() } else { std::mem::take(&mut name) };
+                LiveMessage::Event { name: event, data: std::mem::take(&mut data).join("\n") }
+            } else if line.starts_with(':') {
+                LiveMessage::Comment
+            } else {
+                let (field, value) = line.split_once(':').unwrap_or((line.as_str(), ""));
+                let value = value.strip_prefix(' ').unwrap_or(value);
+                match field {
+                    "event" => name = value.to_string(),
+                    "data" => data.push(value.to_string()),
+                    _ => {}
+                }
+                continue;
+            };
+            if tx.send(message).is_err() {
+                return;
+            }
+        }
+        let _ = tx.send(LiveMessage::End);
+    });
+    rx
 }
 
 fn read(response: reqwest::blocking::Response, path: &str) -> Result<serde_json::Value> {
@@ -744,6 +943,197 @@ mod tests {
 
     fn client() -> Client {
         Client { api_url: String::new(), token: String::new(), project: None, http: reqwest::blocking::Client::new() }
+    }
+
+    /// A VisualCI server for one test: `/api/v1/live/builds/b1` answers what `live` writes (after the status line),
+    /// `/api/v1/builds/b1` the build as `polled` says. Counts the requests to each.
+    fn api(
+        live: fn(&mut std::net::TcpStream),
+        polled: Option<bool>,
+    ) -> (String, std::sync::Arc<[std::sync::atomic::AtomicUsize; 2]>) {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let counts =
+            std::sync::Arc::new([std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0)]);
+        let seen = counts.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let seen = seen.clone();
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut first = String::new();
+                    reader.read_line(&mut first).unwrap();
+                    loop {
+                        let mut line = String::new();
+                        reader.read_line(&mut line).unwrap();
+                        if line == "\r\n" || line.is_empty() {
+                            break;
+                        }
+                    }
+                    if first.contains("/api/v1/live/builds/b1") {
+                        seen[0].fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        live(&mut stream);
+                    } else {
+                        seen[1].fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        let body = build_json(polled);
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                    }
+                });
+            }
+        });
+        (url, counts)
+    }
+
+    use std::io::Write;
+
+    fn build_json(passed: Option<bool>) -> String {
+        let state = if passed.is_some() { "completed" } else { "processing" };
+        json!({
+            "id": "b1", "number": 1, "project": "acme/web", "state": state, "review_state": "unreviewed",
+            "conclusion": null, "ci_mode": "wait", "passed": passed, "stats": {}, "error": null,
+            "url": "https://app.visualci.test/acme/web/builds/1",
+        })
+        .to_string()
+    }
+
+    fn event_stream_head(stream: &mut std::net::TcpStream) {
+        let _ = write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\n\r\n");
+        let _ = stream.flush();
+    }
+
+    fn api_client(url: &str) -> Client {
+        Client {
+            api_url: url.to_string(),
+            token: "vci_test".into(),
+            project: None,
+            http: reqwest::blocking::Client::new(),
+        }
+    }
+
+    fn quick() -> WaitTiming {
+        WaitTiming {
+            first_event: Duration::from_millis(300),
+            silence: Duration::from_secs(2),
+            reconnect: Duration::from_millis(10),
+            backstop: Duration::from_secs(60),
+            poll_every: Duration::from_millis(50),
+        }
+    }
+
+    use std::time::Duration;
+
+    #[test]
+    fn wait_follows_the_live_stream_until_the_build_is_decided() {
+        let (url, counts) = api(
+            |s| {
+                event_stream_head(s);
+                let _ = write!(s, ": keep-alive\n\nevent: snapshot\ndata: {}\n\n", build_json(None));
+                let _ = s.flush();
+                std::thread::sleep(Duration::from_millis(100));
+                let _ = write!(s, "event: build\ndata: {}\n\n", build_json(Some(false)));
+                let _ = s.flush();
+                std::thread::sleep(Duration::from_secs(5));
+            },
+            None,
+        );
+        let build = api_client(&url).wait_with("b1", Duration::from_secs(10), quick()).unwrap();
+        assert_eq!(build.passed, Some(false), "exit code 1 follows from it");
+        assert_eq!(counts[1].load(std::sync::atomic::Ordering::SeqCst), 0, "no polling");
+    }
+
+    #[test]
+    fn a_wait_that_starts_after_the_build_finished_returns_at_once() {
+        let (url, counts) = api(
+            |s| {
+                event_stream_head(s);
+                let _ = write!(s, "event: snapshot\ndata: {}\n\n", build_json(Some(true)));
+                let _ = s.flush();
+                std::thread::sleep(Duration::from_secs(5));
+            },
+            None,
+        );
+        let start = std::time::Instant::now();
+        let build = api_client(&url).wait_with("b1", Duration::from_secs(10), WaitTiming::default()).unwrap();
+        assert_eq!(build.passed, Some(true));
+        assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+        assert_eq!(counts[1].load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn wait_polls_when_the_server_has_no_live_stream() {
+        let (url, counts) = api(
+            |s| {
+                let _ = write!(s, "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+            },
+            Some(true),
+        );
+        let build = api_client(&url).wait_with("b1", Duration::from_secs(10), quick()).unwrap();
+        assert_eq!(build.passed, Some(true));
+        assert_eq!(counts[0].load(std::sync::atomic::Ordering::SeqCst), 1, "one try at the stream");
+        assert_eq!(counts[1].load(std::sync::atomic::Ordering::SeqCst), 1, "then a read");
+    }
+
+    #[test]
+    fn wait_polls_when_a_proxy_holds_the_stream_back() {
+        let (url, counts) = api(
+            |s| {
+                event_stream_head(s);
+                // A buffering proxy: the events never arrive
+                std::thread::sleep(Duration::from_secs(5));
+            },
+            Some(true),
+        );
+        let start = std::time::Instant::now();
+        let build = api_client(&url).wait_with("b1", Duration::from_secs(10), quick()).unwrap();
+        assert_eq!(build.passed, Some(true));
+        assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+        assert_eq!(counts[1].load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn wait_reads_the_build_when_the_stream_only_keeps_alive() {
+        let (url, counts) = api(
+            |s| {
+                event_stream_head(s);
+                let _ = write!(s, "event: snapshot\ndata: {}\n\n", build_json(None));
+                let _ = s.flush();
+                // The server's listener stopped hearing: comments, never the change
+                for _ in 0..50 {
+                    std::thread::sleep(Duration::from_millis(100));
+                    let _ = write!(s, ": keep-alive\n\n");
+                    let _ = s.flush();
+                }
+            },
+            Some(true),
+        );
+        let timing = WaitTiming { backstop: Duration::from_millis(300), ..quick() };
+        let start = std::time::Instant::now();
+        let build = api_client(&url).wait_with("b1", Duration::from_secs(10), timing).unwrap();
+        assert_eq!(build.passed, Some(true));
+        assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+        assert_eq!(counts[0].load(std::sync::atomic::Ordering::SeqCst), 1, "still the first stream");
+    }
+
+    #[test]
+    fn wait_answers_the_undecided_build_at_its_timeout() {
+        let (url, counts) = api(
+            |s| {
+                event_stream_head(s);
+                let _ = write!(s, "event: snapshot\ndata: {}\n\n", build_json(None));
+                let _ = s.flush();
+                std::thread::sleep(Duration::from_secs(5));
+            },
+            None,
+        );
+        let build = api_client(&url).wait_with("b1", Duration::from_millis(500), quick()).unwrap();
+        assert_eq!(build.passed, None, "exit code 3 follows from it");
+        assert_eq!(counts[1].load(std::sync::atomic::Ordering::SeqCst), 1, "a last read at the deadline");
     }
 
     #[test]

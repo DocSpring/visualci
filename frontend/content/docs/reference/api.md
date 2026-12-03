@@ -75,6 +75,10 @@ A name (with its platform) is one snapshot per build. Registering it again with 
 | `error` | Why the build failed, when it did. |
 | `blocked` | Set when the build can't be compared because the organization is out of credits: `reason` (`out_of_credits`), `credits_used`, `credits_limit`, `pack_credits`, `renews_at`, `fixes` (each an `action` such as `upgrade`, `buy_pack` or `turn_on_auto_buy`, a `label` and the billing `url`) and `message`, one line to show a person. On a build still receiving files too. `resolved: true` once the organization has credits again. |
 
+### Follow a build
+
+`GET /api/v1/live/builds/{id}` follows the build as [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events) instead of polling. The first event, `snapshot`, is the build as `GET /api/v1/builds/{id}` returns it now, so a client that connects after the build finished has the result at once. Each `build` event after that is the build again after it changed. A comment arrives every 15 seconds while nothing changes. The stream ends after 30 minutes: connect again, and the new stream starts with a `snapshot`. Too many open streams get a 429 with `Retry-After`; poll `GET /api/v1/builds/{id}` meanwhile. Personal tokens and MCP clients' OAuth tokens may follow any build of their organizations' projects.
+
 `GET /api/v1/builds/{id}/snapshots` lists the build's snapshots: `id`, `name`, `platform`, `kind`, `state`, `review` and `error`. Add `?state=changes` for the changed, added and removed ones, or any single state.
 
 ## Download a build's images

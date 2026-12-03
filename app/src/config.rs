@@ -45,6 +45,8 @@ pub struct Config {
     #[settings(nested)]
     pub gallery: Gallery,
     #[settings(nested)]
+    pub live: Live,
+    #[settings(nested)]
     pub heartbeats: Heartbeats,
 }
 
@@ -250,6 +252,27 @@ pub struct Gallery {
     /// The most gallery credits one project is charged in a day: images past it are served free.
     #[env("VISUALCI_GALLERY_DAILY_CREDITS", default = 50_000)]
     pub daily_credits: i64,
+}
+
+/// The server-sent event streams the build and project pages and the CLI's `--wait` follow. The limits are each web
+/// process's own: a stream past one is refused with a 429, and the page or the CLI reads on its own instead. A stream
+/// holds no database connection while it waits.
+#[derive(Clone, Settings)]
+#[settings(title = "Live updates")]
+pub struct Live {
+    /// The most streams one web process keeps open at once.
+    #[env("VISUALCI_LIVE_MAX_STREAMS", default = 2000)]
+    pub max_streams: usize,
+    /// The most streams one person, project token or visitor's address keeps open in one web process.
+    #[env("VISUALCI_LIVE_MAX_STREAMS_PER_PRINCIPAL", default = 30)]
+    pub max_streams_per_principal: usize,
+    /// The most streams following one build in one web process.
+    #[env("VISUALCI_LIVE_MAX_STREAMS_PER_BUILD", default = 100)]
+    pub max_streams_per_build: usize,
+    /// How long one stream lasts, in seconds. It then ends, and the browser or the CLI connects again, so access is
+    /// checked again.
+    #[env("VISUALCI_LIVE_STREAM_SECONDS", default = 1800)]
+    pub stream_seconds: u64,
 }
 
 /// Each scheduled job pushes its result to a [Gatus](https://gatus.io) external endpoint, so a run that failed, or no
@@ -461,6 +484,7 @@ pub fn install(config: &mut laravel::config::Config, env: &laravel::config::Env)
         .set(settings.stripe.clone())
         .set(settings.cloudflare.clone())
         .set(settings.gallery.clone())
+        .set(settings.live.clone())
         .set(settings.heartbeats.clone())
         .set(settings);
 }

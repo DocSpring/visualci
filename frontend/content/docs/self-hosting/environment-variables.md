@@ -137,6 +137,17 @@ Public galleries.
 | --- | --- | --- | --- |
 | `VISUALCI_GALLERY_DAILY_CREDITS` | integer | `50000` | The most gallery credits one project is charged in a day: images past it are served free. |
 
+## Live updates
+
+The server-sent event streams the build and project pages and the CLI's `--wait` follow. The limits are each web process's own: a stream past one is refused with a 429, and the page or the CLI reads on its own instead. A stream holds no database connection while it waits.
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `VISUALCI_LIVE_MAX_STREAMS` | integer | `2000` | The most streams one web process keeps open at once. |
+| `VISUALCI_LIVE_MAX_STREAMS_PER_PRINCIPAL` | integer | `30` | The most streams one person, project token or visitor's address keeps open in one web process. |
+| `VISUALCI_LIVE_MAX_STREAMS_PER_BUILD` | integer | `100` | The most streams following one build in one web process. |
+| `VISUALCI_LIVE_STREAM_SECONDS` | integer | `1800` | How long one stream lasts, in seconds. It then ends, and the browser or the CLI connects again, so access is checked again. |
+
 ## Heartbeats
 
 Each scheduled job pushes its result to a [Gatus](https://gatus.io) external endpoint, so a run that failed, or no run at all, alerts. Each pair is the endpoint's URL and its token; a job without a URL pushes nothing.

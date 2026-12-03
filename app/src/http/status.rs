@@ -85,5 +85,10 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         // The longest any GitHub-derived membership has gone unchecked: subdomains' hourly forge sync keeps it under an
         // hour. With the scheduler down, this, the receiving and processing ages are what still alert.
         "oldest_forge_sync_seconds": get("oldest_forge_sync_seconds")?,
+        // This process's live update streams (the pages' and the CLI's `--wait`), and its LISTEN connection: `stale` when
+        // its probes stopped coming back for three minutes, so open pages and waits hear nothing (they then poll only
+        // on a reconnection). `idle` until the first stream starts it.
+        "live_streams_open": super::live::STREAMS.open(),
+        "live_listener": crate::live::listener_state(),
     })))
 }
