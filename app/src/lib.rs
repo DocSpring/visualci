@@ -11,6 +11,7 @@ pub mod heartbeat;
 pub mod http;
 pub mod jobs;
 pub mod listeners;
+pub mod live;
 pub mod mcp;
 pub mod models;
 pub mod notify;
@@ -46,6 +47,7 @@ pub fn configure() -> ApplicationBuilder {
             )?;
             http::hosts::check(config.section::<http::hosts::HostUrls>(), config.app.env.is_production())?;
             billing::check(config.section::<billing::Stripe>(), config.app.env.is_production())?;
+            http::security::check(config, config.app.env.is_production())?;
             Ok(())
         })
         .with_middleware(|middleware, _| {
@@ -59,6 +61,8 @@ pub fn configure() -> ApplicationBuilder {
             // addresses (probes). `route_by_host` is the host check instead: each configured host reaches only its
             // own paths, and in production any other host only `/up` and the renderers' paths.
             middleware.trust_hosts(["*"]);
+            // Outermost, so every response gets the security headers, the host check's 404s included
+            middleware.prepend(http::security::security_headers);
         })
         .with_routing(|routing, _| {
             routing
@@ -70,6 +74,10 @@ pub fn configure() -> ApplicationBuilder {
                     // MCP clients: a person's OAuth token (the guard joins with the OAuth server, #57) or a personal
                     // or project token.
                     route.any("/mcp", mcp::handle);
+                    // GitHub sends deliveries of up to 25 MB
+                    route
+                        .post("/webhooks/github", forge::webhooks::github)
+                        .middleware(laravel::http::middleware::LimitBody::megabytes(25));
                 })
                 .routes(http::renderer::routes)
                 .routes(http::gallery::routes)

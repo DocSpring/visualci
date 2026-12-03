@@ -38,7 +38,7 @@ fn in_production() -> laravel::foundation::ApplicationBuilder {
         ("CACHE_STORE", "memory"),
         ("QUEUE_CONNECTION", "sync"),
         ("DB_CONNECTION", "pgsql"),
-        ("DATABASE_URL", "postgres://loco:loco@127.0.0.1:55433/visualci_app_test"),
+        ("DATABASE_URL", app::testing::database_url().as_str()),
         ("S3_ENDPOINT", "http://127.0.0.1:59000"),
         ("S3_BUCKET", "visualci-test"),
         ("S3_ACCESS_KEY_ID", "visualci"),
@@ -139,4 +139,21 @@ async fn production_doesnt_boot_with_only_some_host_urls() {
         ])
         .create();
     assert!(app.boot().await.is_err(), "the site's and MCP's paths would be on every host");
+}
+
+#[laravel::test(app = hosts)]
+async fn every_response_carries_the_security_headers(app: Application) {
+    let response = app.get("/api/v1/version").header("host", "api.visualci.test").await;
+    response
+        .assert_ok()
+        .assert_header("x-content-type-options", "nosniff")
+        .assert_header("x-frame-options", "DENY")
+        .assert_header("referrer-policy", "strict-origin-when-cross-origin")
+        .assert_header_contains("content-security-policy", "frame-ancestors 'none'");
+    // A 404 from the host check too
+    app.get("/mcp")
+        .header("host", "app.visualci.test")
+        .await
+        .assert_status(404)
+        .assert_header("x-frame-options", "DENY");
 }

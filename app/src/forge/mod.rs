@@ -4,7 +4,11 @@
 
 pub mod events;
 pub mod github;
+pub mod github_app;
 pub mod gitlab;
+pub mod open_source;
+pub mod sync;
+pub mod webhooks;
 
 use crate::auth::Role;
 

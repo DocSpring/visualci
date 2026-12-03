@@ -337,6 +337,7 @@ jobs:
       packages: write
     outputs:
       server: ${{ steps.server.outputs.digest }}
+      app: ${{ steps.app.outputs.digest }}
       renderer: ${{ steps.renderer.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
@@ -361,6 +362,21 @@ jobs:
           tags: ghcr.io/docspring/visualci-server:${{ github.sha }}
           cache-from: type=gha,scope=server
           cache-to: type=gha,mode=max,scope=server
+      # VisualCI on Laravel Rust (app/, sc-8900): built on main so the cutover has an image ready, deployed only at
+      # cutover (talira-ai/infra k3s/resources/visualci/laravel)
+      - id: app
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/app.Dockerfile
+          push: true
+          build-args: |
+            BUILD_SHA=${{ github.sha }}
+            RENDERER_VERSION=${{ steps.version.outputs.renderer }}
+            VISUALCI_ANALYTICS=1
+          tags: ghcr.io/docspring/visualci-app:${{ github.sha }}
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,mode=max,scope=app
       # The renderer is rebuilt only when its inputs change, so its digest (and the running renderers) stay put
       # through deploys that only touch the server. Rebuilding an unchanged renderer would give a new digest and roll
       # the renderers mid-build for nothing.

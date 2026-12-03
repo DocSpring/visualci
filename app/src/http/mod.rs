@@ -1,6 +1,7 @@
 //! HTTP handlers.
 
 pub mod api;
+pub mod app_shell;
 pub mod gallery;
 pub mod hosts;
 pub mod renderer;
@@ -15,3 +16,4 @@ pub fn busy(e: &laravel::Error) -> bool {
 
 /// How long a client should wait before retrying a 503, in seconds.
 pub const RETRY_AFTER_SECONDS: u32 = 5;
+pub mod security;

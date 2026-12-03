@@ -13,8 +13,14 @@ pub fn create() -> Application {
     configure().create()
 }
 
+/// The test database: `VISUALCI_APP_TEST_DATABASE_URL`, else CI's.
+#[must_use]
+pub fn database_url() -> String {
+    std::env::var("VISUALCI_APP_TEST_DATABASE_URL").unwrap_or_else(|_| CI_DATABASE.to_string())
+}
+
 pub fn configure() -> ApplicationBuilder {
-    let url = std::env::var("VISUALCI_APP_TEST_DATABASE_URL").unwrap_or_else(|_| CI_DATABASE.to_string());
+    let url = database_url();
     crate::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
