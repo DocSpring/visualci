@@ -33,12 +33,11 @@ async fn seeded() -> laravel::Result<()> {
     // Fixed ids and prefixes.
     // Ids don't restart in a reused test database (sequences survive the rollback), so each pid is checked against
     // its own row's id.
-    let mismatched: i64 = db::query!(
-        "SELECT COUNT(*) FROM organizations WHERE pid <> md5('organizations:' || id)::uuid"
-    )
-    .scalar()
-    .await?
-    .unwrap_or(1);
+    let mismatched: i64 =
+        db::query!("SELECT COUNT(*) FROM organizations WHERE pid <> md5('organizations:' || id)::uuid")
+            .scalar()
+            .await?
+            .unwrap_or(1);
     assert_eq!(mismatched, 0, "every organization's pid comes from its id");
     let prefix: String = db::query!("SELECT token_prefix FROM user_tokens LIMIT 1").scalar().await?.unwrap();
     assert!(prefix.starts_with("vcu_") && prefix.len() == 10, "{prefix}");
