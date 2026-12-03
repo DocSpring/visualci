@@ -1,5 +1,6 @@
 # Release the visualci CLI: static binaries for Linux (musl) and macOS, attached to a GitHub release v<version>; and
-# publish the snapshot-diff crate (crates/snapshot-diff) to crates.io when its version isn't there yet.
+# publish the snapshot-diff crate (crates/snapshot-diff) to crates.io when its version isn't there yet (and, once their
+# Cargo.toml files drop `publish = false`, envschema-derive and envschema).
 # A release happens by itself once CI passes on main with a workspace version (Cargo.toml) that has no release yet, so
 # a version bump is all it takes and the docs never describe a CLI nobody can download. The cli-version job in ci.yml
 # fails when the CLI changed since its last release without a bump. Pushing a v* tag by hand still works too.
@@ -128,3 +129,48 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: cargo publish --locked -p snapshot-diff
+
+  # envschema-derive and envschema on crates.io, the same way: once per version in their Cargo.toml files, the derive
+  # first (envschema depends on it). Inert while either Cargo.toml says `publish = false`. Before that line goes, the
+  # first release of each is published by hand with a per-crate token, and trusted publishing is configured on
+  # crates.io for both crates (DocSpring/visualci, release.yml); this job then publishes every later version.
+  envschema:
+    if: github.event_name == 'push' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - id: version
+        run: |
+          publish=
+          for crate in envschema-derive envschema; do
+            manifest=crates/$crate/Cargo.toml
+            if grep -q '^publish = false' "$manifest"; then
+              echo "$crate isn't published yet ($manifest says publish = false)"
+              continue
+            fi
+            version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$manifest" | head -1)
+            code=$(curl -s -o /dev/null -w '%{http_code}' -A 'envschema release (github.com/DocSpring/visualci)' \
+              "https://crates.io/api/v1/crates/$crate/$version")
+            if [ "$code" = 200 ]; then
+              echo "$crate $version is already on crates.io"
+            else
+              publish="$publish $crate"
+            fi
+          done
+          echo "crates=${publish# }" >> "$GITHUB_OUTPUT"
+      - id: auth
+        if: steps.version.outputs.crates != ''
+        uses: rust-lang/crates-io-auth-action@v1
+      - if: steps.version.outputs.crates != ''
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          CRATES: ${{ steps.version.outputs.crates }}
+        run: |
+          for crate in $CRATES; do
+            cargo publish --locked -p "$crate"
+          done

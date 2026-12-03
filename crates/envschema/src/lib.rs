@@ -1,43 +1,5 @@
-//! Typed settings from prefixed environment variables, described once.
-//!
-//! A struct with `#[derive(Settings)]` is the schema: each field names its variable, and its doc comment, type,
-//! default, and whether it's required, required in production or secret come with it. From that one description,
-//! envschema:
-//!
-//! - reads the struct from any [`Source`] (the process's environment, a map, a framework's own environment), listing
-//!   every missing or invalid variable at once instead of stopping at the first;
-//! - checks the settings production can't run without ([`Loader::production`]);
-//! - finds variables with the app's prefix that nothing reads, a typo or a renamed setting, and names the closest
-//!   known one ([`Schema::unknown`]);
-//! - masks secrets in `Debug` output and in [`Summary`], for logging what the app runs with;
-//! - writes the reference docs as Markdown and a `.env.example` ([`Schema::markdown`], [`Schema::dotenv_example`]).
-//!
-//! ```
-//! use envschema::Settings;
-//!
-//! /// Where uploads are kept.
-//! #[derive(Settings)]
-//! #[settings(title = "Storage")]
-//! struct Storage {
-//!     /// The bucket's endpoint.
-//!     #[env("APP_S3_ENDPOINT", required)]
-//!     endpoint: String,
-//!     /// The bucket's region.
-//!     #[env("APP_S3_REGION", default = "auto")]
-//!     region: String,
-//!     /// The secret key.
-//!     #[env("APP_S3_SECRET", secret, required_in_production)]
-//!     secret: Option<String>,
-//! }
-//!
-//! let env = [("APP_S3_ENDPOINT", "http://127.0.0.1:9000"), ("APP_S3_SECRET", "shh"), ("APP_S3_REGOIN", "eu")];
-//! let storage = Storage::load(&env, true).unwrap();
-//! assert_eq!(storage.region, "auto");
-//! assert!(!format!("{storage:?}").contains("shh"));
-//!
-//! let unknown = Storage::schema().unknown("APP_", env.iter().map(|(name, _)| *name));
-//! assert_eq!(unknown[0].closest, Some("APP_S3_REGION"));
-//! ```
+#![doc = include_str!("../README.md")]
+#![deny(missing_docs)]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
@@ -109,6 +71,48 @@ impl Source for Vec<(&str, &str)> {
 }
 
 /// A setting's type: how a variable's text becomes a value, and back for the logs.
+///
+/// Implemented for `String`, `bool`, the integers, `f64` and comma-separated `Vec<T>`. A type of your own:
+///
+/// ```
+/// use envschema::{Settings, Value};
+///
+/// #[derive(Debug, Default, PartialEq)]
+/// enum LogFormat {
+///     #[default]
+///     Text,
+///     Json,
+/// }
+///
+/// impl Value for LogFormat {
+///     const KIND: &'static str = "`text` or `json`";
+///
+///     fn parse(raw: &str) -> Result<Self, String> {
+///         match raw {
+///             "text" => Ok(Self::Text),
+///             "json" => Ok(Self::Json),
+///             _ => Err("expected text or json".to_string()),
+///         }
+///     }
+///
+///     fn show(&self) -> String {
+///         match self {
+///             Self::Text => "text".to_string(),
+///             Self::Json => "json".to_string(),
+///         }
+///     }
+/// }
+///
+/// #[derive(Settings)]
+/// struct Logging {
+///     /// How log lines are written.
+///     #[env("MYAPP_LOG_FORMAT", default = "text")]
+///     format: LogFormat,
+/// }
+///
+/// assert_eq!(Logging::load(&[("MYAPP_LOG_FORMAT", "json")], false).unwrap().format, LogFormat::Json);
+/// assert!(Logging::load(&[("MYAPP_LOG_FORMAT", "xml")], false).is_err());
+/// ```
 pub trait Value: Sized {
     /// The type's name in the docs, such as `string` or `integer`.
     const KIND: &'static str;
@@ -197,14 +201,21 @@ impl<T: Value> Value for Vec<T> {
 /// One setting, as the schema describes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Variable {
+    /// The environment variable's name, such as `MYAPP_PORT`.
     pub name: &'static str,
+    /// What it's for: the field's doc comment, for the docs.
     pub description: &'static str,
     /// The type's name ([`Value::KIND`]).
     pub kind: &'static str,
+    /// The default when it's unset, as written in the attribute.
     pub default: Option<&'static str>,
+    /// An example value for the docs and `.env.example`.
     pub example: Option<&'static str>,
+    /// Loading fails when it's unset.
     pub required: bool,
+    /// Loading in production mode fails when it's unset.
     pub required_in_production: bool,
+    /// Its value is masked in `Debug` output, [`Summary`] and error messages.
     pub secret: bool,
 }
 
@@ -225,36 +236,42 @@ impl Variable {
         }
     }
 
+    /// The type's name in the docs, such as `integer` (`string` otherwise).
     #[must_use]
     pub const fn kind(mut self, kind: &'static str) -> Self {
         self.kind = kind;
         self
     }
 
+    /// The value the reader uses when it's unset.
     #[must_use]
     pub const fn default(mut self, default: &'static str) -> Self {
         self.default = Some(default);
         self
     }
 
+    /// An example value for the docs and `.env.example`.
     #[must_use]
     pub const fn example(mut self, example: &'static str) -> Self {
         self.example = Some(example);
         self
     }
 
+    /// The reader fails without it.
     #[must_use]
     pub const fn required(mut self) -> Self {
         self.required = true;
         self
     }
 
+    /// Production needs it: [`Schema::missing_in_production`] reports it when it's unset.
     #[must_use]
     pub const fn required_in_production(mut self) -> Self {
         self.required_in_production = true;
         self
     }
 
+    /// Its value is a secret.
     #[must_use]
     pub const fn secret(mut self) -> Self {
         self.secret = true;
@@ -265,8 +282,11 @@ impl Variable {
 /// The settings of one struct, or variables something else reads ([`Group::external`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
+    /// The group's heading in the docs.
     pub title: &'static str,
+    /// The paragraph under the heading: the struct's doc comment.
     pub description: &'static str,
+    /// Its variables, in the struct's order.
     pub variables: Vec<Variable>,
     /// Read by something else (a framework, a library, the test suite), and described here so the docs and the
     /// unknown-variable check cover them too.
@@ -284,6 +304,7 @@ impl Group {
 /// Every group of settings, in order: what the docs list, and what the unknown-variable check knows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Schema {
+    /// The groups, in the docs' order: the struct's own and its nested structs', then the external ones.
     pub groups: Vec<Group>,
     /// Names with the prefix that belong to other programs (a CLI sharing the prefix), so they're never unknown. Not
     /// in the docs.
@@ -293,6 +314,7 @@ pub struct Schema {
 /// A variable with the prefix that nothing reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unknown {
+    /// The variable's name.
     pub name: String,
     /// The known variable whose name is closest.
     pub closest: Option<&'static str>,
@@ -512,7 +534,9 @@ fn present(source: &dyn Source, name: &str) -> Option<String> {
 /// Something wrong with one variable.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
+    /// The variable it's about.
     pub variable: &'static str,
+    /// What's wrong, naming the variable, such as "MYAPP_SECRET_KEY is required, but isn't set".
     pub message: String,
 }
 
@@ -530,7 +554,10 @@ impl fmt::Display for Problem {
 
 /// Every problem found while loading, one per line.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Problems(pub Vec<Problem>);
+pub struct Problems(
+    /// The problems, in the schema's order.
+    pub Vec<Problem>,
+);
 
 impl fmt::Display for Problems {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -553,6 +580,7 @@ pub struct Loader<'a> {
 }
 
 impl<'a> Loader<'a> {
+    /// A loader for `source`, not in production mode.
     #[must_use]
     pub fn new(source: &'a dyn Source) -> Self {
         Self { source, production: false, problems: Vec::new() }
@@ -571,6 +599,7 @@ impl<'a> Loader<'a> {
         &self.problems
     }
 
+    /// Every problem found.
     #[must_use]
     pub fn into_problems(self) -> Vec<Problem> {
         self.problems
@@ -690,12 +719,14 @@ pub trait Settings: Sized {
 /// A setting's name and value for logs, a secret's value masked.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Shown {
+    /// The variable's name.
     pub name: &'static str,
     /// `None` when unset; `<redacted>` for a secret that's set.
     pub value: Option<String>,
 }
 
 impl Shown {
+    /// A setting's name and value, masked when it's a secret. An empty value is unset.
     #[must_use]
     pub fn new(name: &'static str, secret: bool, value: Option<String>) -> Self {
         let value = value.filter(|v| !v.is_empty()).map(|v| if secret { Redacted.to_string() } else { v });
@@ -714,7 +745,10 @@ impl fmt::Debug for Shown {
 
 /// The settings that are set, as `NAME=value` pairs separated by spaces, secrets masked.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Summary(pub Vec<Shown>);
+pub struct Summary(
+    /// Every setting, set or not, in the schema's order.
+    pub Vec<Shown>,
+);
 
 impl fmt::Display for Summary {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
