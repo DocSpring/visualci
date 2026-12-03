@@ -1,7 +1,8 @@
 //! Staff commands, run in a web pod (`visualci-app <command>`), ported from the Loco server's tasks with the same
 //! arguments and behaviour: make someone staff, add someone to an organization, put an organization on a plan, delete
-//! an empty organization, and set up the Stripe catalog. Each refuses clearly (an error naming what's wrong) where the
-//! old task did, and running one again with the same arguments changes nothing more.
+//! an empty organization, and set up the Stripe catalog; and link a GitHub App installation to an organization. Each
+//! refuses clearly (an error naming what's wrong) where the old task did, and running one again with the same
+//! arguments changes nothing more.
 
 use laravel::console::{Console, clap, command};
 use laravel::db;
@@ -252,6 +253,114 @@ impl StripeSetup {
             "Team price {}, credit pack price {}, portal configuration {}",
             catalog.team_price, catalog.pack_price, catalog.portal_configuration
         ));
+        Ok(())
+    }
+}
+
+/// `github:link-installation --installation <id> --org <slug> --account-id <id> --account-login <login>
+/// --account-type <Organization|User> [--set-up-by <email or GitHub login>] --reason "<why>"`: record that an
+/// installation of the GitHub App is set up for an organization, as setting it up in the app would, for an
+/// organization made by hand (production's docspring at cutover). The account is GitHub's (`gh api orgs/<login>` or
+/// `users/<login>` gives its `id`). It refuses an installation already set up for another organization, and writes an
+/// `admin_audit` row (client `console`). Running it again changes nothing more.
+#[derive(clap::Parser)]
+#[command(name = "github:link-installation")]
+pub struct GithubLinkInstallation {
+    /// GitHub's ID for the installation.
+    #[arg(long)]
+    installation: String,
+    /// The organization's slug.
+    #[arg(long)]
+    org: String,
+    /// GitHub's ID for the account the App is installed on.
+    #[arg(long)]
+    account_id: String,
+    /// The account's login.
+    #[arg(long)]
+    account_login: String,
+    /// `Organization` or `User`.
+    #[arg(long)]
+    account_type: String,
+    /// Who set it up: a user's email or GitHub login.
+    #[arg(long)]
+    set_up_by: Option<String>,
+    /// Why, for the audit log.
+    #[arg(long)]
+    reason: String,
+}
+
+#[command]
+impl GithubLinkInstallation {
+    async fn handle(self, console: &mut Console) -> laravel::Result<()> {
+        if !["Organization", "User"].contains(&self.account_type.as_str()) {
+            return Err(refuse("account-type must be Organization or User"));
+        }
+        let all_digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+        if !all_digits(&self.installation) || !all_digits(&self.account_id) {
+            return Err(refuse("installation and account-id are GitHub's numeric IDs"));
+        }
+        if self.reason.trim().is_empty() {
+            return Err(refuse("give a reason"));
+        }
+        let org = organization(&self.org).await?;
+        let set_up_by: Option<i64> = match &self.set_up_by {
+            Some(who) => {
+                let who = who.to_lowercase();
+                let found: Option<Option<i64>> = db::query!(
+                    "SELECT COALESCE((SELECT user_id FROM identities WHERE forge = 'github' AND site = '' \
+                       AND lower(login) = {who} ORDER BY id LIMIT 1), \
+                     (SELECT id FROM users WHERE lower(email) = {who} LIMIT 1))"
+                )
+                .scalar()
+                .await?;
+                Some(found.flatten().ok_or_else(|| refuse(format!("no user with the email or GitHub login {who}")))?)
+            }
+            None => None,
+        };
+        let (id, account_id, login, kind, org_id) = (
+            self.installation.clone(),
+            self.account_id.clone(),
+            self.account_login.clone(),
+            self.account_type.clone(),
+            org.id,
+        );
+        let elsewhere: Option<String> = db::query!(
+            "SELECT o.slug FROM github_installations g JOIN organizations o ON o.id = g.organization_id \
+             WHERE g.installation_id = {id} AND g.organization_id <> {org_id}"
+        )
+        .scalar()
+        .await?;
+        if let Some(slug) = elsewhere {
+            return Err(refuse(format!("installation {id} is set up for {slug}: not moving it")));
+        }
+        let arguments = serde_json::json!({
+            "installation": id, "org": org.slug, "account_id": account_id, "account_login": login,
+            "account_type": kind, "set_up_by": self.set_up_by,
+        })
+        .to_string();
+        let reason = self.reason.clone();
+        db::transaction(async |_| {
+            db::query!(
+                "INSERT INTO github_installations (installation_id, account_id, account_login, account_type, \
+                   organization_id, set_up_by) \
+                 VALUES ({id}, {account_id}, {login}, {kind}, {org_id}, {set_up_by}) \
+                 ON CONFLICT (installation_id) DO UPDATE SET organization_id = EXCLUDED.organization_id, \
+                   set_up_by = COALESCE(github_installations.set_up_by, EXCLUDED.set_up_by), \
+                   account_id = EXCLUDED.account_id, account_login = EXCLUDED.account_login, \
+                   account_type = EXCLUDED.account_type, deleted_at = NULL, updated_at = now()"
+            )
+            .insert()
+            .await?;
+            db::query!(
+                "INSERT INTO admin_audit (user_id, client, agent, tool, arguments, reason, ok) \
+                 VALUES (NULL, 'console', NULL, 'github:link-installation', {arguments}::jsonb, {reason}, true)"
+            )
+            .insert()
+            .await?;
+            Ok(())
+        })
+        .await?;
+        console.line(format!("installation {} ({}) is set up for {}", self.installation, self.account_login, org.slug));
         Ok(())
     }
 }

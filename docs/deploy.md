@@ -148,6 +148,11 @@ Run in a web pod (`visualci-app <command>`):
     forge's sync never changes. Someone new to the organization gets the joined email.
   - `org:set-plan --org <slug> --plan <free|team|staff>`: put an organization on a plan by hand. Team set here is
     comped (nobody is billed); Staff is unlimited and only for DocSpring's own organizations.
+  - `github:link-installation --installation <id> --org <slug> --account-id <id> --account-login <login>
+    --account-type <Organization|User> [--set-up-by <email or GitHub login>] --reason "<why>"`: record a GitHub App
+    installation as set up for an organization, as setting it up in the app does, for an organization made by hand
+    (`gh api orgs/<login>` gives the account's `id`). It refuses one set up for another organization, and writes an
+    `admin_audit` row.
   - `org:delete --org <slug>`: delete an empty organization (a test or a mistake) and its Stripe customer. It refuses
     one with projects, a subscription, or any Stripe subscription or invoice.
   - `stripe:setup`: create or update the Stripe products, prices and customer portal configuration (the app also does
