@@ -3,7 +3,7 @@ title: API reference
 description: VisualCI's CI API (builds, snapshots, finalize), its project settings, and the MCP server for everything else.
 ---
 
-The CLI uses this API. Most integrations should use the CLI, which fingerprints files and uploads them for you. Coding agents use the [MCP server](/docs/agents/), which covers everything the web app does.
+The CLI uses this API. Most integrations should use the CLI, which hashes files and uploads the new ones for you. Coding agents use the [MCP server](/docs/agents/), which covers everything the web app does.
 
 All requests go to `https://api.visualci.com/api/v1` with `Authorization: Bearer <project token>` (`vci_...`). Bodies and responses are JSON. A body with a field the endpoint doesn't take is refused (422, naming the field and the ones it takes), so a misspelt field never passes unnoticed. The MCP server's tools do the same. Numbers may be sent as JSON numbers or as strings holding them (`"2"`).
 
@@ -48,7 +48,7 @@ All requests go to `https://api.visualci.com/api/v1` with `Authorization: Bearer
 ```
 
 - `kind` is `document` (a PDF), `image` or `text`.
-- `sha256` is the SHA-256 of the file's bytes. `fingerprint` is optional: the PDF fingerprint for documents, the pixel fingerprint for images, and the SHA-256 of the text for text (`visualci fingerprint <file>` prints the first two). Without it, VisualCI uses the fingerprint it computed for the file before, or computes it once the file is uploaded. Sending a PDF's fingerprint saves an upload when only its bytes changed (a new creation date).
+- `sha256` is the SHA-256 of the file's bytes. `fingerprint` is optional: the PDF fingerprint for documents, the pixel fingerprint for images, and the SHA-256 of the text for text (`visualci fingerprint <file>` prints the first two). Without it, VisualCI uses the fingerprint it computed for the file before, or computes it once the file is uploaded. The CLI sends images by their hash alone and lets VisualCI fingerprint them, and sends each PDF's fingerprint: a PDF's bytes change on every run (its creation date and ID) while what it draws doesn't, so without the fingerprint every PDF would be uploaded on every run.
 - Optional: `threshold`, `ignore_anti_aliasing`, `engine` (`pdfbox` or `mutool`), `format` (`text`, `json` or `html`; without it the content type decides), `ignore` (`{"json_paths": [...], "text_patterns": [...]}`, set in the test, for this snapshot only).
 
 The response lists each snapshot with an `upload_url`. PUT the file's bytes there with its `content_type`, within 15 minutes (register again for a fresh link). `upload_url` is `null` when VisualCI already has the file. A file can be at most 64 MiB, and its bytes must match its `sha256`: anything else is discarded and reported missing.
