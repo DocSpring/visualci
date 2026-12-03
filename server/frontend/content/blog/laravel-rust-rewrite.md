@@ -3,7 +3,7 @@ title: How we rewrote VisualCI in Laravel Rust
 description: VisualCI's server moved from Loco to Laravel Rust two days after Laravel Rust's first beta. How the port went, what fought us (Postgres arrays, composite keys, MCP and the request context), what the reviews and a screenshot run caught, and the fixes we sent upstream.
 date: 2026-12-03
 author: Nathan Broadbent
-draft: true
+draft: false
 ---
 
 VisualCI's server now runs on [Laravel Rust](https://laravel.com/rust). Taylor Otwell announced its first beta on 1 December 2026. We decided to move VisualCI to it the next day, and production switched over on 3 December (New Zealand time). Until then, VisualCI ran on [Loco](https://loco.rs) and SeaORM.
