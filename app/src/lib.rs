@@ -48,7 +48,7 @@ pub fn configure() -> ApplicationBuilder {
             http::hosts::check(config.section::<http::hosts::HostUrls>(), config.app.env.is_production())?;
             billing::check(config.section::<billing::Stripe>(), config.app.env.is_production())?;
             http::security::check(config, config.app.env.is_production())?;
-            config.section::<auth::sign_in::DevLogin>().check(config.app.env.is_production())?;
+            config.section::<auth::sign_in::DevLogin>().check(&config.app.env)?;
             Ok(())
         })
         .with_middleware(|middleware, _| {
@@ -69,7 +69,7 @@ pub fn configure() -> ApplicationBuilder {
             middleware.prepend(http::security::security_headers);
         })
         .with_routing(|routing, config| {
-            // The development sign-in exists only outside production, with DEV_LOGIN on
+            // The development sign-in exists only in local and testing, with DEV_LOGIN on
             if auth::sign_in::DevLogin::routable(config) {
                 routing.web(|route| {
                     route.post("/auth/dev-login", auth::sign_in::dev_login);

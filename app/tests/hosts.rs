@@ -173,6 +173,10 @@ async fn production_has_no_development_sign_in() {
     let flagged = in_production().with_envs(hosts).with_env("DEV_LOGIN", "true").create();
     let refused = flagged.boot().await.expect_err("production doesn't boot with DEV_LOGIN on");
     assert!(format!("{refused:?}").contains("DEV_LOGIN"), "{refused:?}");
+    // A misspelt environment counts as production: the development sign-in runs only in local and testing
+    let misspelt = in_production().with_envs(hosts).with_env("APP_ENV", "prod").with_env("DEV_LOGIN", "true").create();
+    let refused = misspelt.boot().await.expect_err("APP_ENV=prod doesn't boot with DEV_LOGIN on");
+    assert!(format!("{refused:?}").contains("APP_ENV=prod"), "{refused:?}");
 
     let app = in_production().with_envs(hosts).create();
     app.boot().await.expect("it boots");

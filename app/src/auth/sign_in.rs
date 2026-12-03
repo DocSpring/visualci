@@ -10,6 +10,7 @@
 
 use laravel::auth::Auth;
 use laravel::auth::social::{self, Provider};
+use laravel::config::app::Environment;
 use laravel::db;
 use laravel::model::create;
 use laravel::prelude::*;
@@ -257,36 +258,43 @@ pub async fn providers(
 }
 
 /// Development and tests only: sign in as anyone by email (`DEV_LOGIN=true`), for local work and CI's screenshots.
-/// Never in production, whatever the flag says.
+/// Only where `APP_ENV` is `local` or `testing`: an unset `APP_ENV` is production, and so is a misspelt one here.
 #[derive(Clone, Debug, laravel::config::Section)]
 pub struct DevLogin {
     #[env("DEV_LOGIN", default = false)]
     pub enabled: bool,
 }
 
+/// Whether `env` is a development one (`local` or `testing`), where the development sign-in may run.
+fn development(env: &Environment) -> bool {
+    matches!(env, Environment::Local | Environment::Testing)
+}
+
 impl DevLogin {
-    /// Whether the development sign-in is on here: the flag, outside production.
+    /// Whether the development sign-in is on here: the flag, in development.
     #[must_use]
     pub fn allowed(&self) -> bool {
-        self.enabled && !laravel::config().app.env.is_production()
+        self.enabled && development(&laravel::config().app.env)
     }
 
-    /// Whether to register `POST /auth/dev-login` at all: only outside production, with the flag on. In production
-    /// the route doesn't exist.
+    /// Whether to register `POST /auth/dev-login` at all: only in development, with the flag on. Anywhere else the
+    /// route doesn't exist.
     #[must_use]
     pub fn routable(config: &laravel::config::Config) -> bool {
-        config.section::<Self>().enabled && !config.app.env.is_production()
+        config.section::<Self>().enabled && development(&config.app.env)
     }
 
-    /// Production refuses to boot with `DEV_LOGIN` on: it would let anyone sign in as anyone.
+    /// Anything but development refuses to boot with `DEV_LOGIN` on: it would let anyone sign in as anyone.
     ///
     /// # Errors
     /// That.
-    pub fn check(&self, production: bool) -> laravel::Result<()> {
-        if production && self.enabled {
-            return Err(laravel::Error::msg(
-                "DEV_LOGIN is on in production: it lets anyone sign in as anyone. Remove it from the environment.",
-            ));
+    pub fn check(&self, env: &Environment) -> laravel::Result<()> {
+        if self.enabled && !development(env) {
+            return Err(laravel::Error::msg(format!(
+                "DEV_LOGIN is on with APP_ENV={}: it lets anyone sign in as anyone, so it runs only in local or \
+                 testing. Remove it from the environment.",
+                env.as_str()
+            )));
         }
         Ok(())
     }
