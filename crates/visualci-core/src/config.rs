@@ -238,13 +238,31 @@ impl ImageMask {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Threshold {
     /// One threshold for every snapshot.
     All(f64),
     /// Thresholds by snapshot glob: `{ "screenshots/**": 0.1, "pdfs/**": 0 }`.
     ByGlob(BTreeMap<String, f64>),
+}
+
+/// Read through `serde_json::Value`, not as an untagged enum: with serde_json's `arbitrary_precision` on (the server's
+/// dependencies turn it on), an untagged enum sees a number as a private map and matches neither variant, so a stored
+/// `threshold: 0.1` stopped validating on the server.
+impl<'de> Deserialize<'de> for Threshold {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        fn float<E: Error>(v: &serde_json::Value) -> Result<f64, E> {
+            v.as_f64().ok_or_else(|| E::custom(format!("a threshold is a number, not {v}")))
+        }
+        match serde_json::Value::deserialize(d)? {
+            serde_json::Value::Object(map) => {
+                map.iter().map(|(glob, v)| Ok((glob.clone(), float(v)?))).collect::<Result<_, _>>().map(Self::ByGlob)
+            }
+            v => float(&v).map(Self::All),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
