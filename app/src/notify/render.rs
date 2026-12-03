@@ -182,8 +182,9 @@ const COPY: &str = "copy:";
 /// The one-line setup prompt for a coding agent, as the app shows it.
 pub const AGENT_PROMPT: &str = "Fetch https://visualci.com/install.md and follow it";
 
-/// The email's HTML: its paragraphs and one button, in a plain single column.
-fn html(paragraphs: &[String], button: (&str, &str)) -> String {
+/// The email's HTML: its paragraphs and one button, in a plain single column, and with `footer` the "Questions? Reply
+/// to this email." line under it.
+fn html(paragraphs: &[String], button: (&str, &str), footer: bool) -> String {
     let body: String = paragraphs
         .iter()
         .map(|p| match p.strip_prefix(COPY) {
@@ -198,6 +199,12 @@ fn html(paragraphs: &[String], button: (&str, &str)) -> String {
             }
         })
         .collect();
+    let footer = if footer {
+        "<p style=\"max-width:560px;margin:16px auto 0;font-size:12px;color:#64748b;\
+         font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif\">Questions? Reply to this email.</p>"
+    } else {
+        ""
+    };
     format!(
         "<!doctype html><html><body style=\"margin:0;padding:24px;background:#f8fafc\">\
          <div style=\"max-width:560px;margin:0 auto;padding:32px;background:#ffffff;border:1px solid #e2e8f0;\
@@ -205,19 +212,19 @@ fn html(paragraphs: &[String], button: (&str, &str)) -> String {
          <p style=\"margin:0 0 24px;font-size:15px;font-weight:600;color:#0f172a\">VisualCI</p>{body}\
          <p style=\"margin:24px 0 0\"><a href=\"{url}\" style=\"display:inline-block;padding:10px 16px;\
          background:#2563eb;color:#ffffff;border-radius:6px;font-size:14px;font-weight:600;text-decoration:none\">\
-         {label}</a></p></div>\
-         <p style=\"max-width:560px;margin:16px auto 0;font-size:12px;color:#64748b;\
-         font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif\">\
-         Questions? Reply to this email.</p></body></html>",
+         {label}</a></p></div>{footer}</body></html>",
         url = escape(button.1),
         label = escape(button.0),
     )
 }
 
-fn text(paragraphs: &[String], button: (&str, &str)) -> String {
+fn text(paragraphs: &[String], button: (&str, &str), footer: bool) -> String {
     let lines: Vec<&str> = paragraphs.iter().map(|p| p.strip_prefix(COPY).unwrap_or(p)).collect();
     let mut out = lines.join("\n\n");
-    out.push_str(&format!("\n\n{}: {}\n\nQuestions? Reply to this email.\n", button.0, button.1));
+    out.push_str(&format!("\n\n{}: {}\n", button.0, button.1));
+    if footer {
+        out.push_str("\nQuestions? Reply to this email.\n");
+    }
     out
 }
 
@@ -228,6 +235,8 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
         let html = format!("<pre style=\"font: 14px/1.5 sans-serif; white-space: pre-wrap\">{}</pre>", escape(text));
         return Rendered { subject: subject.clone(), text: text.clone(), html };
     }
+    // The credit override's reminder already asks for a reply in its body
+    let footer = !matches!(kind, Kind::CreditOverrideEnding { .. });
     let org = about.org_name;
     let billing = format!("{}/{}/billing", about.app_url, about.org_slug);
     let (subject, paragraphs, button): (String, Vec<String>, (String, String)) = match kind {
@@ -403,7 +412,7 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
         ),
     };
     let button = (button.0.as_str(), button.1.as_str());
-    Rendered { text: text(&paragraphs, button), html: html(&paragraphs, button), subject }
+    Rendered { text: text(&paragraphs, button, footer), html: html(&paragraphs, button, footer), subject }
 }
 
 /// "Its repository is private." as part of a sentence: "its repository is private".
