@@ -172,7 +172,6 @@ fn production_stops_when_the_oauth_urls_miss_the_hosts() {
         app: Some("https://app.visualci.test".into()),
         api: Some("https://api.visualci.test".into()),
         mcp: Some("https://mcp.visualci.test".into()),
-        session_cookie: "visualci_session".into(),
     };
     let right = config("https://mcp.visualci.test", "https://app.visualci.test/oauth/authorize");
     assert!(check(&right, &hosts, true).is_ok());
