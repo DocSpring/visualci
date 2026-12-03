@@ -115,6 +115,7 @@ pub fn configure() -> ApplicationBuilder {
             commands.add::<console::staff::UserSetStaff>();
             commands.add::<console::staff::OrgAddMember>();
             commands.add::<console::staff::OrgSetPlan>();
+            commands.add::<console::staff::GithubLinkInstallation>();
             commands.add::<console::staff::OrgDelete>();
             commands.add::<console::staff::StripeSetup>();
             commands.add::<console::credits::OrgSetCredits>();

@@ -215,3 +215,54 @@ async fn stripe_setup_needs_stripe(app: Application) -> laravel::Result<()> {
     app.command("stripe:setup").await.assert_failed().assert_error_output_contains("Stripe isn't configured");
     Ok(())
 }
+
+/// github:link-installation records an installation as set up for an organization (the checklist then counts the
+/// App as installed there), refuses one set up elsewhere, and audits each run.
+#[laravel::test]
+async fn github_link_installation_links_audits_and_refuses_a_move(app: Application) -> laravel::Result<()> {
+    let ada = person("Ada", "ada@example.com").await?;
+    let acme = org("acme").await?;
+    let other = org("other").await?;
+    let link = "github:link-installation --installation 187 --org acme --account-id 320 --account-login Acme \
+                --account-type Organization --set-up-by ada@example.com --reason cutover";
+    for _ in 0..2 {
+        app.command(link)
+            .await
+            .assert_successful()
+            .assert_output_contains("installation 187 (Acme) is set up for acme");
+    }
+    let (org_id, set_up_by, login): (Option<i64>, Option<i64>, String) = {
+        let row = db::query!(
+            "SELECT organization_id, set_up_by, account_login FROM github_installations WHERE installation_id = '187'"
+        )
+        .select_one()
+        .await?
+        .unwrap();
+        (row.try_get("organization_id")?, row.try_get("set_up_by")?, row.try_get("account_login")?)
+    };
+    assert_eq!((org_id, set_up_by, login.as_str()), (Some(acme.id), Some(ada.id), "Acme"));
+    let audits: Option<i64> = db::query!(
+        "SELECT COUNT(*) FROM admin_audit WHERE tool = 'github:link-installation' AND reason = 'cutover' \
+           AND arguments->>'org' = 'acme' AND client = 'console' AND ok"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(audits, Some(2));
+    let steps = app::auth::setup::state(acme.id, None).await?;
+    assert_eq!(steps["steps"][0], json!({ "key": "install_github_app", "done": true }));
+
+    app.command(&link.replace("--org acme", "--org other"))
+        .await
+        .assert_failed()
+        .assert_error_output_contains("installation 187 is set up for acme");
+    let other_id = other.id;
+    let moved: Option<i64> =
+        db::query!("SELECT COUNT(*) FROM github_installations WHERE organization_id = {other_id}").scalar().await?;
+    assert_eq!(moved, Some(0));
+    app.command(&link.replace("Organization", "Team")).await.assert_failed();
+    app.command(&link.replace("ada@example.com", "nobody"))
+        .await
+        .assert_failed()
+        .assert_error_output_contains("no user");
+    Ok(())
+}
