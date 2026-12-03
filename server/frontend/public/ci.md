@@ -6,7 +6,7 @@ https://visualci.com/install.md for the whole setup). The token is the CI secret
 Every provider runs the same three steps around the tests:
 
 ```sh
-curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.18 VISUALCI_INSTALL_DIR="$HOME/bin" sh
+curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.19 VISUALCI_INSTALL_DIR="$HOME/bin" sh
 export VISUALCI_BUILD_ID=$(visualci build create)
 # run the tests (writing snapshots instead of failing), then:
 visualci upload          # sends visualci.yml's uploads
