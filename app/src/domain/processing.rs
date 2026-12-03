@@ -297,7 +297,7 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
         if snapshot.kind == "document" {
             if snapshot.render_id.is_none() {
                 if blob_missing {
-                    mark_failed(snapshot, "the file was never uploaded").await?;
+                    mark_failed(snapshot, "the PDF was never uploaded").await?;
                     continue;
                 }
                 let blob = snapshot.source_blob.clone().unwrap_or_default();
