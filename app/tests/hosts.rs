@@ -50,6 +50,9 @@ fn in_production() -> laravel::foundation::ApplicationBuilder {
         ("GITHUB_APP_ID", "1"),
         ("GITHUB_APP_PRIVATE_KEY_BASE64", "dGVzdA=="),
         ("GITHUB_WEBHOOK_SECRET", "github-webhook-test-secret"),
+        ("STRIPE_SECRET_KEY", "rk_live_test"),
+        ("STRIPE_WEBHOOK_SECRET", "whsec_test"),
+        ("POSTMARK_SERVER_TOKEN", "postmark-test-token"),
     ])
 }
 
@@ -197,7 +200,7 @@ async fn production_has_no_development_sign_in() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn production_needs_github_configured() {
+async fn production_needs_github_stripe_and_email_configured() {
     let hosts = [
         ("VISUALCI_SITE_URL", "https://visualci.test"),
         ("VISUALCI_APP_URL", "https://app.visualci.test"),
@@ -211,6 +214,13 @@ async fn production_needs_github_configured() {
     let refused = unset.create().boot().await.expect_err("production doesn't boot without GitHub");
     let message = format!("{refused:?}");
     assert!(message.contains("GITHUB_CLIENT_ID, GITHUB_WEBHOOK_SECRET not set"), "{message}");
+
+    // Stripe and Postmark the same way
+    for name in ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "POSTMARK_SERVER_TOKEN"] {
+        let refused = in_production().with_envs(hosts).with_env(name, "").create().boot().await;
+        let message = format!("{:?}", refused.expect_err("production doesn't boot without it"));
+        assert!(message.contains(name), "{name}: {message}");
+    }
 
     let app = in_production().with_envs(hosts).create();
     app.boot().await.expect("it boots with all five");
