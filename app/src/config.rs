@@ -405,6 +405,10 @@ const DEVELOPMENT: &[Variable] = &[
         "The tests' Postgres (each test borrows a copy of it). Default: CI's, \
          `postgres://visualci:visualci@127.0.0.1:55433/visualci_app_test`.",
     ),
+    Variable::new(
+        "VISUALCI_APP_TEST_S3_ENDPOINT",
+        "The tests' blob store (RustFS or MinIO). Default: CI's, `http://127.0.0.1:59000`.",
+    ),
     Variable::new("VISUALCI_EMAIL_SNAPSHOTS", "A folder the email tests write each email's HTML to, for review."),
     Variable::new(
         "VISUALCI_GOLDEN_UPDATE",

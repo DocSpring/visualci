@@ -43,7 +43,7 @@ fn in_production_with_no_sign_ups_setting() -> laravel::foundation::ApplicationB
         ("QUEUE_CONNECTION", "sync"),
         ("DB_CONNECTION", "pgsql"),
         ("DATABASE_URL", app::testing::database_url().as_str()),
-        ("VISUALCI_S3_ENDPOINT", "http://127.0.0.1:59000"),
+        ("VISUALCI_S3_ENDPOINT", app::testing::s3_endpoint().as_str()),
         ("VISUALCI_S3_BUCKET", "visualci-test"),
         ("VISUALCI_S3_ACCESS_KEY_ID", "visualci"),
         ("VISUALCI_S3_SECRET_ACCESS_KEY", "visualci-dev-secret"),

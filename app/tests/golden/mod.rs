@@ -56,8 +56,10 @@ static NOISE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
 fn normalize(value: &serde_json::Value) -> serde_json::Value {
     let mut seen: HashMap<(&'static str, String), usize> = HashMap::new();
     let mut counts: HashMap<&'static str, usize> = HashMap::new();
+    // The blob store's address, as CI's: VISUALCI_APP_TEST_S3_ENDPOINT moves it to another port on a build box.
+    let endpoint = app::testing::s3_endpoint();
     let mut fix = |s: &str| -> String {
-        let mut out = s.to_string();
+        let mut out = s.replace(&endpoint, "http://127.0.0.1:59000");
         for &(kind, ref re) in NOISE.iter() {
             out = re
                 .replace_all(&out, |caps: &regex::Captures| {
