@@ -13,13 +13,18 @@
 //! Only the `mcp` scope for now. Today's `admin` scope, for the staff-only `/mcp/admin` endpoint, must be granted to
 //! staff alone, and the package's consent step grants what a client asks for: it comes with a consent hook that checks
 //! `users.staff`.
+//!
+//! The account page lists the apps connected to the person's account (`GET /api/ui/me/connections`) and disconnects
+//! one (`DELETE /api/ui/me/connections?client_id=`), which revokes every token that app holds for them.
 
-use oauth_provider_laravel::{OAuthServiceProvider, OAuthTokens};
-
-use oauth_provider_laravel::OAuthConfig;
+use laravel::auth::Authenticated;
+use laravel::container::Inject;
+use laravel::prelude::*;
+use oauth_provider_laravel::{OAuth, OAuthConfig, OAuthServiceProvider, OAuthTokens};
+use serde_json::{Value, json};
 
 use crate::http::hosts::HostUrls;
-use crate::models::Users;
+use crate::models::{User, Users};
 
 /// The guard MCP routes put behind `RequireToken`: `Authenticate::via::<Tokens>()`.
 pub type Tokens = OAuthTokens<Users>;
@@ -68,4 +73,49 @@ pub fn check(oauth: &OAuthConfig, hosts: &HostUrls, production: bool) -> laravel
     }
     tracing::warn!("{message}");
     Ok(())
+}
+
+pub fn routes(route: &mut Router) {
+    route.get("/api/ui/me/connections", connections);
+    route.delete("/api/ui/me/connections", disconnect);
+}
+
+/// `GET /api/ui/me/connections`: the apps (MCP clients) connected to the signed-in person's account, newest first:
+/// each one's `client_id`, name, whether it's a client VisualCI knows (`verified`), when it connected and when it last
+/// used a token. Only the person's own.
+pub async fn connections(
+    Authenticated(user): Authenticated<User>,
+    oauth: Inject<OAuth>,
+) -> laravel::Result<Json<Value>> {
+    let list = oauth.connections(&oauth_provider_laravel::subject(&user)).await?;
+    let apps: Vec<Value> = list
+        .into_iter()
+        .map(|c| {
+            json!({
+                "client_id": c.client_id,
+                "name": c.name,
+                "verified": oauth.config().known(&c.client_id).is_some(),
+                "connected_at": c.connected_at.to_rfc3339(),
+                "last_used_at": c.last_used_at.map(|t| t.to_rfc3339()),
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "connections": apps })))
+}
+
+#[laravel::query]
+pub struct DisconnectQuery {
+    client_id: String,
+}
+
+/// `DELETE /api/ui/me/connections?client_id=`: ends every connection of one app to the signed-in person's account.
+/// Its access and refresh tokens stop working at once; `revoked` counts them. Another person's connections to the same
+/// app are untouched.
+pub async fn disconnect(
+    Authenticated(user): Authenticated<User>,
+    oauth: Inject<OAuth>,
+    Query(q): Query<DisconnectQuery>,
+) -> laravel::Result<Json<Value>> {
+    let revoked = oauth.disconnect(&oauth_provider_laravel::subject(&user), &q.client_id).await?;
+    Ok(Json(json!({ "revoked": revoked })))
 }
