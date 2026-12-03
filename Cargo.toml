@@ -36,3 +36,28 @@ zstd = "0.13"
 thiserror = "2"
 visualci-core = { path = "crates/visualci-core" }
 snapshot-diff = { path = "crates/snapshot-diff", version = "0.1.0" }
+
+# Dev builds (CI's visual job runs target/debug/visualci) decode and hash every screenshot: optimise the image decoders
+# and SHA-256, which are many times slower unoptimised. Everything else stays a plain dev build.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.adler2]
+opt-level = 3
+[profile.dev.package.simd-adler32]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.zune-core]
+opt-level = 3
+[profile.dev.package.image-webp]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
