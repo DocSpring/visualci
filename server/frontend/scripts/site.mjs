@@ -102,6 +102,21 @@ for (const page of comparePages) {
   if (!files.has(`${slug}.md`)) problems.push(`${dir}/ has no ${slug}.md`)
   if (!llms.includes(`https://visualci.com/${slug}.md`)) problems.push(`llms.txt doesn't link ${slug}.md`)
 }
+// The blog (scripts/blog.mjs), once it has a post: /blog/ and each post with their Markdown copies, each post in
+// llms.txt and in the Atom feed.
+const blogPosts = [...files].filter((f) => f.startsWith('blog/') && f.endsWith('/index.html') && f !== 'blog/index.html')
+if (blogPosts.length) {
+  for (const required of ['blog/index.html', 'blog/index.md', 'blog/feed.xml']) {
+    if (!files.has(required)) problems.push(`${required} is missing`)
+  }
+  const feed = files.has('blog/feed.xml') ? await readFile(join(out, 'blog/feed.xml'), 'utf8') : ''
+  for (const page of blogPosts) {
+    const slug = page.slice(0, -'/index.html'.length)
+    if (!files.has(`${slug}.md`)) problems.push(`${slug}/ has no ${slug}.md`)
+    if (!llms.includes(`https://visualci.com/${slug}.md`)) problems.push(`llms.txt doesn't link ${slug}.md`)
+    if (!feed.includes(`<id>https://visualci.com/${slug}/</id>`)) problems.push(`blog/feed.xml has no entry for ${slug}/`)
+  }
+} else if (files.has('blog/index.html')) problems.push('/blog/ is built, but there are no posts')
 for (const f of [...files].filter((f) => f.endsWith('.html') && f !== '404.html')) {
   if (!f.endsWith('index.html')) problems.push(`${f} isn't at a directory URL, so the sitemap can't list it`)
 }

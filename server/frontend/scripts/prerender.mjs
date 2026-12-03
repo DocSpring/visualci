@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Marked } from 'marked'
 import { SITE, absoluteLinks, pageSlugs, parsePage, readPage, root } from './docs-source.mjs'
+import { atomFeed, copyPostFiles, indexHtml, indexMarkdown, loadPosts, postImage, postMarkdown, postMetaHtml, postPath } from './blog.mjs'
 
 const dist = join(root, 'dist')
 
@@ -127,8 +128,9 @@ const standalone = []
 for (const slug of await standaloneSlugs(join(root, 'content/pages'))) {
   standalone.push(parsePage(slug, await readFile(join(root, 'content/pages', `${slug}.md`), 'utf8')))
 }
-/** Write a page outside the docs: /<path>/index.html in the docs' design, and its Markdown copy. */
-async function writeStandalone({ slug, title, description, html: body, copy }) {
+/** Write a page outside the docs: /<path>/index.html in the docs' design, and its Markdown copy. `ogImage` replaces
+ * the site's link-preview image, and `head` is added to the page's <head> (the blog's feed link). */
+async function writeStandalone({ slug, title, description, html: body, copy, ogImage = null, head = '' }) {
   const markdown = standaloneMarkdown(slug)
   const path = standalonePath(slug)
   const data = { slug, title, description, html: body, nav: [], markdown }
@@ -142,6 +144,8 @@ async function writeStandalone({ slug, title, description, html: body, copy }) {
   html = fill(html, '<!--docs-og-description-->', escapeAttr(description), 'docs.html')
   html = fill(html, '<!--docs-url-->', `${SITE}${path}`, 'docs.html')
   html = fill(html, '<!--docs-data-->', `<script id="docs-data" type="application/json">${json}</script>`, 'docs.html')
+  if (ogImage) html = fill(html, 'https://visualci.com/og.png', escapeAttr(ogImage), 'docs.html')
+  if (head) html = fill(html, '</head>', `${head}\n  </head>`, 'docs.html')
   await mkdir(join(dist, path), { recursive: true })
   await writeFile(join(dist, path, 'index.html'), html)
   await mkdir(dirname(join(dist, markdown)), { recursive: true })
@@ -297,6 +301,37 @@ const comparisons = standalone
 if (!comparisons.some((p) => p.slug === 'compare/index')) throw new Error('content/pages/compare/index.md is missing')
 console.log(`prerendered ${standalone.length} pages outside the docs (${standalone.map((p) => standalonePath(p.slug)).join(', ')})`)
 
+// ---- The blog (scripts/blog.mjs): /blog/, a page per post and /blog/feed.xml, only once there's a published post.
+const posts = await loadPosts({ drafts: process.env.VISUALCI_BLOG_DRAFTS === '1' })
+if (posts.length) {
+  const feedLink = '<link rel="alternate" type="application/atom+xml" title="VisualCI blog" href="/blog/feed.xml" />'
+  const postHtml = new Map()
+  for (const post of posts) {
+    const body = await marked.parse(post.body)
+    postHtml.set(post.slug, body)
+    await writeStandalone({
+      slug: `blog/${post.slug}`,
+      title: post.title,
+      description: post.description,
+      html: postMetaHtml(post) + body,
+      copy: `${post.date}, ${post.author}\n\n${absoluteLinks(post.body)}`,
+      ogImage: postImage(post),
+      head: feedLink,
+    })
+  }
+  await writeStandalone({
+    slug: 'blog/index',
+    title: 'Blog',
+    description: 'Notes from the people building VisualCI.',
+    html: indexHtml(posts),
+    copy: indexMarkdown(posts),
+    head: feedLink,
+  })
+  await copyPostFiles(posts, dist)
+  await writeFile(join(dist, 'blog/feed.xml'), atomFeed(posts, postHtml))
+  console.log(`prerendered the blog: ${posts.map(postPath).join(', ')}, /blog/ and /blog/feed.xml`)
+}
+
 await rm(join(dist, 'docs.html'))
 console.log(`prerendered ${pages.length} docs pages, with Markdown copies`)
 
@@ -330,7 +365,17 @@ How VisualCI compares with other visual and snapshot testing tools, each with a 
 
 ${comparisons.map((p) => `- [${p.title}](${SITE}${standaloneMarkdown(p.slug)}): ${p.description}`).join('\n')}
 
-## Screenshots
+${
+  posts.length
+    ? `## Blog
+
+Notes from the people building VisualCI, newest first. Markdown copies (all of them: ${SITE}/blog/index.md; Atom feed: ${SITE}/blog/feed.xml):
+
+${posts.map((p) => `- [${p.title}](${SITE}${postMarkdown(p)}) (${p.date}): ${p.description}`).join('\n')}
+
+`
+    : ''
+}## Screenshots
 
 VisualCI's web app and site, from its own public gallery: [${SITE}/screenshots.md](${SITE}/screenshots.md)
 
