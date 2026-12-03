@@ -105,4 +105,4 @@ Two agents merging into one repository, with GitHub requiring each branch to be 
 
 In the spike, these worked the first time: raw-SQL migrations for a view, partial indexes and lz4 compression, a model over that view, JSON columns, jobs that hold models, the database queue with `queue:work`, and server-sent events.
 
-If you build on Laravel Rust and want visual or snapshot tests for your app, that's what VisualCI does. Public open source projects get 1,000,000 credits a month free, and the [quick start](/docs/quick-start/) has the setup.
+If you build on Laravel Rust and want visual or snapshot tests for your app, that's what VisualCI does. Sign-ups are still closed while we finish the new onboarding, so signing in now puts you on the waitlist. Once they open, public open source projects get 1,000,000 credits a month free, and the [quick start](/docs/quick-start/) shows the setup.
