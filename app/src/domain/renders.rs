@@ -109,6 +109,17 @@ pub async fn mark_used(render_id: i64) -> laravel::Result<()> {
 pub async fn complete(mut render: Render, pages: &[RenderPage]) -> laravel::Result<Render> {
     let bodies: Vec<&str> = pages.iter().map(|p| p.text.as_str()).collect();
     let shas = crate::storage::texts::store(&bodies).await?;
+    // Each page image's size, as the renderer measured it, where its blob doesn't have one yet: get_snapshot and the
+    // build page show each side's size, and a page image never goes through image_info otherwise.
+    for p in pages.iter().filter(|p| !p.image.is_empty()) {
+        let (sha, width, height) = (p.image.as_str(), i32::try_from(p.width).ok(), i32::try_from(p.height).ok());
+        db::query!(
+            "UPDATE blobs SET width = COALESCE(width, {width}), height = COALESCE(height, {height}) \
+             WHERE sha256 = {sha} AND (width IS NULL OR height IS NULL)"
+        )
+        .update()
+        .await?;
+    }
     let stored: Vec<RenderPage> =
         pages.iter().zip(shas).map(|(p, text_sha)| RenderPage { text_sha, text: String::new(), ..p.clone() }).collect();
     let pages = serde_json::to_value(stored).unwrap_or_default();
