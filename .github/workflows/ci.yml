@@ -305,7 +305,9 @@ jobs:
       - run: scripts/journeys/run.sh
         env:
           DATABASE_URL: postgres://loco:loco@127.0.0.1:55433/visualci_journeys
-      - uses: ./clients/github-action
+      # The screenshots go up even when a journey failed: its last one shows where it stopped.
+      - if: ${{ !cancelled() }}
+        uses: ./clients/github-action
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
           cli: target/debug/visualci
