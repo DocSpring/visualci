@@ -311,6 +311,12 @@ pub struct Heartbeats {
     /// The groups check's token.
     #[env("VISUALCI_GROUPS_CHECK_HEARTBEAT_TOKEN", secret)]
     pub groups_check_token: Option<String>,
+    /// The daily reminder to organizations whose credit override ends within a week.
+    #[env("VISUALCI_CREDIT_OVERRIDES_HEARTBEAT_URL")]
+    pub credit_overrides_url: Option<String>,
+    /// The credit override reminder's token.
+    #[env("VISUALCI_CREDIT_OVERRIDES_HEARTBEAT_TOKEN", secret)]
+    pub credit_overrides_token: Option<String>,
 }
 
 /// The variables Laravel Rust reads itself. VisualCI keeps the framework's names for them.

@@ -23,6 +23,13 @@ async fn seeded() -> laravel::Result<()> {
         .map(|o| (o.slug, o.plan))
         .collect();
     assert_eq!(plans, [("acme".to_string(), "team".to_string()), ("side-project".to_string(), "free".to_string())]);
+    // Side project's billing page shows a credit override (an open source sponsorship).
+    let side = Organization::query().filter(Organization::slug.eq("side-project")).first().await?.expect("side");
+    let ov = app::domain::credit_overrides::of(side.id).await?.expect("the seeded override");
+    assert_eq!(
+        (ov.credits, ov.until.to_string(), ov.label.as_str()),
+        (3_000_000, "2027-06-01".into(), "Open source sponsorship")
+    );
     let builds = Build::query().order_by(Build::id.asc()).get().await?;
     assert!(builds.len() >= 7, "{} builds", builds.len());
     assert!(builds.iter().all(|b| b.state == "completed"), "every build concluded");

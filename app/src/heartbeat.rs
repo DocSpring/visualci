@@ -18,6 +18,7 @@ pub enum Heartbeat {
     Demo,
     BuildsExpire,
     GroupsCheck,
+    CreditOverrides,
 }
 
 impl Heartbeats {
@@ -34,6 +35,7 @@ impl Heartbeats {
             Heartbeat::Demo => (&self.demo_url, &self.demo_token),
             Heartbeat::BuildsExpire => (&self.builds_expire_url, &self.builds_expire_token),
             Heartbeat::GroupsCheck => (&self.groups_check_url, &self.groups_check_token),
+            Heartbeat::CreditOverrides => (&self.credit_overrides_url, &self.credit_overrides_token),
         };
         (url.as_deref(), token.as_deref())
     }

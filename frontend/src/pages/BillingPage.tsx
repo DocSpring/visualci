@@ -18,6 +18,7 @@ import type { Org, Plan, PlansData } from '../api/types'
 import { QueryState } from '../components/QueryState'
 import { Button, ErrorBox, Help, Pill, Skeleton } from '../components/ui'
 import { errorMessage } from '../api/client'
+import { overrideLine } from '../lib/credits'
 import { fullDate, money, n } from '../lib/format'
 
 /** The billing tabs, each at its own address: /$org/billing, /$org/billing/usage and so on. */
@@ -99,6 +100,7 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
               of {n(u.included_credits)} credits on {u.plan.name}
             </div>
           )}
+          {u.credit_override && <div className="muted">{overrideLine(u.credit_override, u.plan.included_credits)}</div>}
           {!u.unlimited && (
           <div
             className="meter"
