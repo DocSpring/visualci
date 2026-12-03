@@ -1,7 +1,7 @@
 // The pages VisualCI's own screenshots cover, shared by capture.mjs (which takes them) and checks.mjs (which checks
 // every one of them for sideways scrolling on a phone).
 
-// Matches NOW and EMAIL in server/src/tasks/screenshots_seed.rs.
+// NOW is after the seeded data in app/src/domain/demo.rs (screenshots_seed), and EMAIL is its SCREENSHOTS_EMAIL.
 export const NOW = '2026-11-20T15:00:00Z'
 export const EMAIL = 'ada@example.com'
 

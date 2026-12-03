@@ -38,4 +38,6 @@ To build your application run the following command:
 pnpm build
 ```
 
-After the build the `dist` folder is ready to be served by loco. Run `cargo loco start` and the frontend application will be served via Loco.
+After the build the `dist` folder is ready to be served by the app (app/, Laravel Rust), which serves it as its
+`public/` folder (docker/app.Dockerfile). In development, `pnpm dev` proxies the API to the app on `SERVER_PORT`
+(5250 by default).

@@ -19,10 +19,9 @@ RUN cargo install cargo-chef --locked
 WORKDIR /src
 
 # The CLI's crates the app uses by path (visualci-core, snapshot-diff) inherit fields from the repository's workspace:
-# its manifest comes too, with only crates/* as members (the image doesn't need server/)
+# its manifest comes too
 FROM chef AS workspace
 COPY Cargo.toml ./
-RUN sed -i 's|^members = .*|members = ["crates/*"]|' Cargo.toml
 COPY crates/ crates/
 
 FROM workspace AS planner

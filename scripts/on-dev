@@ -19,8 +19,9 @@
 # lease pool for the whole command (`fleetlayer lease run <name>`, or `<name>-light` for fmt, check and clippy), and
 # the command builds on the line whose slot name is the member the pool gave: docspring-dev first, a rented box only
 # when its queue is long. Run inside a lease you took yourself (`fleetlayer lease run docspring-dev-light -- ...`), it
-# builds on the line with that lease's slot name. Commands that use the test database (`test`, and a `run` naming
-# 127.0.0.1:55433 or DATABASE_URL) always lease the first line's slot instead of the pool's: only that host has it.
+# builds on the line with that lease's slot name. A `run` that uses the test database (one naming 127.0.0.1:55433 or
+# DATABASE_URL, such as app/'s tests with VISUALCI_APP_TEST_DATABASE_URL) always leases the first line's slot instead of
+# the pool's: only that host has it.
 set -euo pipefail
 remote_root=/opt/code/visualci/checkouts
 dir=$(git rev-parse --show-toplevel)
@@ -31,8 +32,8 @@ hosts=$(grep -v '^[[:space:]]*\(#\|$\)' "$dir/.dev-host" 2>/dev/null || true)
 pool=$(printf '%s\n' "$hosts" | awk '$1 == "pool" {print $2; exit}')
 hosts=$(printf '%s\n' "$hosts" | awk 'NF && $1 != "pool"')
 [ -n "$hosts" ] || hosts=docspring-dev.hs
-# Tests need the test database, which only the first host has (docspring-dev's Postgres on 127.0.0.1:55433): they
-# lease that host's slot rather than the pool's, which may hand out a rented box without one (every database test then
+# app/'s tests need the test database, which only the first host has (docspring-dev's Postgres on 127.0.0.1:55433):
+# they lease that host's slot rather than the pool's, which may hand out a rented box without one (every database test then
 # fails with PoolTimedOut).
 db_line=$(printf '%s\n' "$hosts" | head -n 1)
 db_kind=$(printf '%s\n' "$db_line" | awk '{print $2}')
@@ -44,14 +45,13 @@ line=
 host=${ON_DEV_HOST:-$(printf '%s\n' "$line" | awk '{print $1}')}
 
 die() { echo "scripts/on-dev: $*" >&2; exit 1; }
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [ $# -gt 0 ] || usage
 cmd=$1; shift
 
-# Whether the command uses the test database: `test`, or a `run` that names it.
+# Whether the command uses the test database: a `run` that names it.
 needs_db=
 case $cmd in
-  test) needs_db=1 ;;
   run) case " $* " in *55433* | *DATABASE_URL=*) needs_db=1 ;; esac ;;
 esac
 

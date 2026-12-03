@@ -15,6 +15,28 @@ fn every_email_renders() {
         let r = notify::render(&kind, &about);
         assert!(!r.subject.is_empty() && !r.text.is_empty() && r.html.contains("<"), "{label}");
     }
+    write_the_emails_for_visualcis_own_review();
+}
+
+/// With `VISUALCI_EMAIL_SNAPSHOTS=<dir>` (VisualCI's own CI), every email as HTML and text, for its visual job.
+fn write_the_emails_for_visualcis_own_review() {
+    let Ok(dir) = std::env::var("VISUALCI_EMAIL_SNAPSHOTS") else { return };
+    let dir = std::path::Path::new(&dir);
+    std::fs::create_dir_all(dir).expect("making the email snapshot folder");
+    let about = notify::About { org_name: "Acme", org_slug: "acme", app_url: "https://app.visualci.com" };
+    for (_, kind) in notify::render::samples() {
+        let r = notify::render(&kind, &about);
+        let name = format!("{}-{}", kind.name(), slug(&r.subject));
+        std::fs::write(dir.join(format!("{name}.html")), &r.html).expect("writing an email's HTML");
+        std::fs::write(dir.join(format!("{name}.txt")), format!("Subject: {}\n\n{}", r.subject, r.text))
+            .expect("writing an email's text");
+    }
+}
+
+/// The first six words of a subject, lowercased and joined with dashes.
+fn slug(s: &str) -> String {
+    let s: String = s.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    s.split('-').filter(|p| !p.is_empty()).take(6).collect::<Vec<_>>().join("-")
 }
 
 async fn org_with_admins() -> laravel::Result<(i64, User, User)> {

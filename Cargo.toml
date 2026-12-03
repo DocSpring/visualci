@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "server", "server/migration"]
+members = ["crates/*"]
 
 [workspace.package]
 version = "0.2.20"
@@ -10,16 +10,10 @@ repository = "https://github.com/DocSpring/visualci"
 
 [workspace.dependencies]
 anyhow = "1"
-# OAuth for the MCP server: our own crates (github.com/DocSpring/oauth-provider-rs).
-oauth-provider = "0.1.2"
-oauth-provider-axum = "0.1.2"
-oauth-provider-mcp = "0.1.2"
-oauth-provider-postgres = "0.1.2"
 clap = { version = "4", features = ["derive"] }
 globset = "0.4"
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-loco-rs = { version = "1.3", default-features = false }
 regex = "1.11"
 schemars = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
