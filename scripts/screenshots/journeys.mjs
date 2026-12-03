@@ -327,7 +327,9 @@ async function install(page) {
   await page.waitForURL((url) => url.host === 'app.visualci.test' && /^\/[^/]+\/repositories$/.test(url.pathname), { timeout: 20000 })
   await page.getByRole('heading', { name: 'Add repositories' }).waitFor()
   const url = new URL(page.url())
-  return { org: url.pathname.split('/')[1], installation: url.searchParams.get('installation'), seconds: (Date.now() - started) / 1000 }
+  // The router writes search values as JSON, so a numeric-looking string arrives quoted ("5002")
+  const installation = (url.searchParams.get('installation') ?? '').replace(/^"|"$/g, '')
+  return { org: url.pathname.split('/')[1], installation, seconds: (Date.now() - started) / 1000 }
 }
 
 const api = (page, path) => page.evaluate((p) => fetch(p, { headers: { accept: 'application/json' } }).then((r) => r.json()), path)
