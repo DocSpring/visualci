@@ -22,7 +22,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0 # VisualCI finds the baseline through the commit's ancestors
       - run: npm test -- -u # write snapshots instead of failing; see the snapshot guides
-      - uses: DocSpring/visualci/clients/github-action@v0.2.12
+      - uses: DocSpring/visualci/clients/github-action@v0.2.18
         if: always()
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
@@ -55,7 +55,7 @@ Every job of a workflow run that uses the same `name` joins one build. Send from
         browser: [chromium, webkit]
     steps:
       # ... checkout and tests ...
-      - uses: DocSpring/visualci/clients/github-action@v0.2.12
+      - uses: DocSpring/visualci/clients/github-action@v0.2.18
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
           finalize: false
@@ -67,7 +67,7 @@ Every job of a workflow run that uses the same `name` joins one build. Send from
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: DocSpring/visualci/clients/github-action@v0.2.12
+      - uses: DocSpring/visualci/clients/github-action@v0.2.18
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
           finalize-only: true
@@ -111,7 +111,7 @@ jobs:
       - uses: actions/checkout@v4 # your default branch: the fork's commits are only fetched
         with:
           fetch-depth: 0
-      - uses: DocSpring/visualci/clients/github-action@v0.2.12
+      - uses: DocSpring/visualci/clients/github-action@v0.2.18
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
           artifact: visualci
@@ -179,7 +179,7 @@ jobs:
               - 'templates/**'
       - name: Install VisualCI
         run: |
-          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.12 VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
+          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.18 VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Start a VisualCI build
         # A skipped run sends nothing: --subset carries every snapshot forward.
@@ -223,7 +223,7 @@ jobs:
           fetch-depth: 0
       - name: Install VisualCI
         run: |
-          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.12 VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
+          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.18 VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Start a VisualCI build
         run: echo "VISUALCI_BUILD_ID=$(visualci build create)" >> "$GITHUB_ENV"
