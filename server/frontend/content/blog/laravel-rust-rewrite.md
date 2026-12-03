@@ -1,12 +1,12 @@
 ---
 title: How we rewrote VisualCI in Laravel Rust
-description: VisualCI's server moved from Loco to Laravel Rust a few days after Laravel Rust's first beta. What we kept, what fought us (Postgres arrays, composite keys, MCP and the request context, WebSockets), and the fixes we sent upstream.
-date: 2026-12-05
+description: VisualCI's server moved from Loco to Laravel Rust two days after Laravel Rust's first beta. How the port went, what fought us (Postgres arrays, composite keys, MCP and the request context), what the reviews and a screenshot run caught, and the fixes we sent upstream.
+date: 2026-12-03
 author: Nathan Broadbent
 draft: true
 ---
 
-VisualCI's server now runs on [Laravel Rust](https://laravel.com/rust). Taylor Otwell announced its first beta on 1 December 2026, and we started looking at it two days later. Until [TODO at cutover: the date production switched], VisualCI ran on [Loco](https://loco.rs) and SeaORM.
+VisualCI's server now runs on [Laravel Rust](https://laravel.com/rust). Taylor Otwell announced its first beta on 1 December 2026. We decided to move VisualCI to it the next day, and production switched over on 3 December (New Zealand time). Until then, VisualCI ran on [Loco](https://loco.rs) and SeaORM.
 
 ## Why Laravel Rust stood out
 
@@ -22,11 +22,17 @@ I probably won't rewrite the search engine in Laravel Rust, because it's already
 
 VisualCI hadn't launched yet, so a rewrite was cheap: nobody had a setup we had to keep working, and we could start again with a fresh database. All of the code is open source, in [DocSpring/visualci](https://github.com/DocSpring/visualci), so you can read the new server in `app/` and compare it with the old one in the git history.
 
+## How the port went
+
+We decided on 2 December, after the launch, and built a throwaway spike that night to decide go or no-go (below). It passed, so the port started straight away.
+
+Two coding-agent sessions did the porting, each on its own pull requests. Over about 24 hours they merged 41 pull requests into `app/`, and 52 into main in all. Every pull request was reviewed independently before it merged. The new server is about 34,000 lines of Rust in `app/`, counting its source, tests and migrations, with 42 test files.
+
 ## What we kept
 
 Most of VisualCI isn't the web server. The fingerprints, the image and text diffing, baseline matching, the CLI and the renderers that draw PDF pages are plain Rust crates (`visualci-core`, `snapshot-diff`, `visualci-cli`, `visualci-renderer`). None of them depended on Loco or SeaORM, so they moved over without changes. The framework is only the shell around them: routes, models, queues and commands.
 
-The old server had about 26,600 lines of Rust, 44 migrations and 33 model files. We expected the models and the tests to take most of the time, since they were most of the code.
+The old server had about 26,600 lines of Rust, 44 migrations and 33 model files. The models and the tests took most of the time, as we expected, since they were most of the code.
 
 ## Checks before porting
 
@@ -37,11 +43,13 @@ Before porting anything, we built a throwaway app with two checks. If either fai
 
 Both passed, along with a queued job and a stream of server-sent events. Laravel Rust's bundled docs answered every question we had during the spike.
 
-The spike also gave us early build numbers. On our build machine, a clean release build of the spike took 77 seconds, against 125 seconds for the whole Loco server. Its stripped binary was 44.7 MB, against 41.8 MB for Loco. The spike was only a slice of the app, so the finished server's numbers are different: [TODO at cutover: clean release build time and stripped binary size of app/ on docspring-dev].
+The spike also gave us a first look at build times: on our build machine, a clean release build of the spike, which was only a slice of the app, took 77 seconds, against 125 seconds for the whole Loco server.
+
+The finished server builds in about the same time as the old one. In CI's image job, with the shared compile cache warm, the dependencies took 28 seconds and the app crate 1 minute 58 seconds, about 2 minutes 26 seconds in all. The Loco server's release build step in the same job took 2 minutes 18 seconds. The binary is bigger: 59.2 MB stripped, against 41.8 MB for Loco, though the new server also does more than the old one did.
 
 ## The old server's answers were the contract
 
-Every MCP tool and REST endpoint had to answer exactly as before, because the CLI, the GitHub Action and coding agents already call them. The old server's tests recorded the JSON it returned for each request. The new server's tests replay the same requests and check every answer recorded from the old server ([TODO at cutover: count of app/tests/golden on main]), field by field.
+Every MCP tool and REST endpoint had to answer exactly as before, because the CLI, the GitHub Action and coding agents already call them. The old server's tests recorded the JSON it returned for each request. The new server's tests replay the same requests and check all 150 recorded answers, field by field.
 
 That made the port mostly mechanical. When an answer changed, the test showed which field and how, and we fixed the new code rather than the recording.
 
@@ -69,11 +77,23 @@ route.middleware(Authenticate).group(|route| {
 });
 ```
 
-[TODO at cutover: whether #520 and #527 are merged, and in which Laravel Rust release]
+Both pull requests are still open. Until they merge, VisualCI uses the workarounds above.
 
 ### Live updates without Laravel Cloud
 
-The review page and the CLI's `--wait` follow a build as it's processed. Laravel Rust's bundled WebSocket server, Reverb, runs in a single process and is meant for local development. In production its docs point to managed Reverb on Laravel Cloud. VisualCI runs on our own Kubernetes cluster, so we use the framework's server-sent events instead, with Postgres `LISTEN`/`NOTIFY` to reach every replica. [TODO at cutover: confirm live updates over SSE shipped (sc-8897)]
+The review page and the CLI's `--wait` follow a build as it's processed. Laravel Rust's bundled WebSocket server, Reverb, runs in a single process and is meant for local development. In production its docs point to managed Reverb on Laravel Cloud. VisualCI runs on our own Kubernetes cluster, so live updates will use the framework's server-sent events, with Postgres `LISTEN`/`NOTIFY` to reach every replica. They didn't make the cutover, and they're next.
+
+## What the tests didn't catch
+
+The independent reviews caught real problems before anything went live: an open redirect after sign-in, repositories matched by their URL rather than their id, and the same email sent twice.
+
+We also pointed VisualCI's own Playwright screenshot suite at the new app and reviewed the screenshots in VisualCI against the old server's baselines. That run found two things the unit tests had missed. The web app's JSON endpoints were missing entirely. And signing in failed with the database session driver, because a `bigint` column was holding a UUID. The unit tests used the memory session driver, so they never touched that column.
+
+## Before the switch
+
+Just before the cutover, we squashed every migration into one initial schema, and checked it byte for byte against the old schema with `pg_dump`. We hadn't launched, so we kept no backwards compatibility: the production database was wiped and started fresh.
+
+Two agents merging into one repository, with GitHub requiring each branch to be up to date with main, kept sending each other's green pull requests back through CI. We added a merge lock: an agent holds it from its final rebase until its merge, so only one pull request at a time goes through that last CI run.
 
 ## What we published
 
