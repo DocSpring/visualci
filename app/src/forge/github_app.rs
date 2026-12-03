@@ -21,6 +21,40 @@ pub struct GithubApp {
     pub webhook_secret: Option<String>,
 }
 
+/// At boot: production runs only with GitHub fully configured. Sign-in needs the OAuth application
+/// (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`), and checks, pull request comments and the webhook need the App
+/// (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_BASE64`, `GITHUB_WEBHOOK_SECRET`). Without them the app would start
+/// with no way to sign in and nothing reported to GitHub, and say so nowhere (3 Dec 2026: the cutover's manifests
+/// read the wrong Secret keys, and the sign-in page offered no forge).
+///
+/// # Errors
+/// In production, naming each setting that's missing.
+pub fn check(app: &GithubApp, apps: &crate::auth::sign_in::ForgeApps, production: bool) -> laravel::Result<()> {
+    if !production {
+        return Ok(());
+    }
+    let set = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let missing: Vec<&str> = [
+        ("GITHUB_CLIENT_ID", &apps.github),
+        ("GITHUB_CLIENT_SECRET", &apps.github_secret),
+        ("GITHUB_APP_ID", &app.app_id),
+        ("GITHUB_APP_PRIVATE_KEY_BASE64", &app.private_key_base64),
+        ("GITHUB_WEBHOOK_SECRET", &app.webhook_secret),
+    ]
+    .into_iter()
+    .filter(|(_, v)| !set(v))
+    .map(|(name, _)| name)
+    .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(laravel::Error::msg(format!(
+        "GitHub isn't configured: {} not set. Production needs all five: without them nobody can sign in, and no \
+         check or pull request comment reaches GitHub.",
+        missing.join(", ")
+    )))
+}
+
 fn err(e: impl std::fmt::Display) -> laravel::Error {
     laravel::Error::msg(format!("GitHub: {e}"))
 }

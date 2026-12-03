@@ -49,6 +49,12 @@ pub fn configure() -> ApplicationBuilder {
             billing::check(config.section::<billing::Stripe>(), config.app.env.is_production())?;
             http::security::check(config, config.app.env.is_production())?;
             config.section::<auth::sign_in::DevLogin>().check(&config.app.env)?;
+            notify::postmark::check(config.section::<notify::postmark::Postmark>(), config.app.env.is_production())?;
+            forge::github_app::check(
+                config.section::<forge::github_app::GithubApp>(),
+                config.section::<auth::sign_in::ForgeApps>(),
+                config.app.env.is_production(),
+            )?;
             Ok(())
         })
         .with_middleware(|middleware, _| {

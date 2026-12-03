@@ -14,6 +14,20 @@ pub struct Postmark {
     pub reply_to: String,
 }
 
+/// At boot: production sends email, so it needs `POSTMARK_SERVER_TOKEN`. Without it, every email (invitations,
+/// receipts, sign-in notices) would wait in the outbox for good, and say so nowhere.
+///
+/// # Errors
+/// In production, when the token isn't set.
+pub fn check(postmark: &Postmark, production: bool) -> laravel::Result<()> {
+    if production && postmark.token.as_deref().is_none_or(|t| t.trim().is_empty()) {
+        return Err(laravel::Error::msg(
+            "POSTMARK_SERVER_TOKEN isn't set: production needs it, or no email is ever sent",
+        ));
+    }
+    Ok(())
+}
+
 /// Send one email with its text and HTML bodies.
 ///
 /// # Errors

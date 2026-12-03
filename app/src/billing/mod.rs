@@ -74,13 +74,30 @@ impl Stripe {
     }
 }
 
-/// At boot: production never runs on a test key (`sk_test_`, `rk_test_`), which would take no real payments while
-/// granting real plans and credits.
+/// At boot: production needs Stripe's key and webhook secret, and never runs on a test key (`sk_test_`, `rk_test_`),
+/// which would take no real payments while granting real plans and credits.
 ///
 /// # Errors
-/// In production, when the Stripe key isn't a live one.
+/// In production, when either is missing or the key isn't a live one.
 pub fn check(stripe: &Stripe, production: bool) -> laravel::Result<()> {
-    if production && stripe.live() == Some(false) {
+    if !production {
+        return Ok(());
+    }
+    let set = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let missing: Vec<&str> =
+        [("STRIPE_SECRET_KEY", &stripe.secret_key), ("STRIPE_WEBHOOK_SECRET", &stripe.webhook_secret)]
+            .into_iter()
+            .filter(|(_, v)| !set(v))
+            .map(|(name, _)| name)
+            .collect();
+    if !missing.is_empty() {
+        return Err(laravel::Error::msg(format!(
+            "Stripe isn't configured: {} not set. Production needs both: without them nobody can pay, and Stripe's \
+             events (payments, subscriptions) are refused.",
+            missing.join(", ")
+        )));
+    }
+    if stripe.live() == Some(false) {
         return Err(laravel::Error::msg(
             "STRIPE_SECRET_KEY is a test key; production needs a live one (sk_live_ or rk_live_)",
         ));

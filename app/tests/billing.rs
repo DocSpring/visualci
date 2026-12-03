@@ -153,11 +153,15 @@ async fn only_admins_check_out_and_get_a_stripe_url(app: Application) -> laravel
 
 #[test]
 fn production_never_runs_on_a_test_key() {
-    let stripe = |key: &str| app::billing::Stripe { secret_key: Some(key.into()), webhook_secret: None };
+    let stripe =
+        |key: &str| app::billing::Stripe { secret_key: Some(key.into()), webhook_secret: Some("whsec_x".into()) };
     assert!(app::billing::check(&stripe("sk_test_x"), true).is_err());
     assert!(app::billing::check(&stripe("rk_test_x"), true).is_err());
     assert!(app::billing::check(&stripe("rk_live_x"), true).is_ok());
     assert!(app::billing::check(&stripe("sk_test_x"), false).is_ok());
+    let unset = app::billing::Stripe { secret_key: None, webhook_secret: None };
+    assert!(app::billing::check(&unset, true).is_err(), "production needs Stripe");
+    assert!(app::billing::check(&unset, false).is_ok());
 }
 
 fn stripe_test_key() -> Application {
