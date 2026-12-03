@@ -18,6 +18,19 @@ fn every_email_renders() {
     write_the_emails_for_visualcis_own_review();
 }
 
+/// The credit override's reminder asks for a reply in its body, so it doesn't repeat it as a footer; the others do.
+#[test]
+fn the_credit_override_reminder_asks_for_a_reply_once() {
+    let about = notify::About { org_name: "Acme", org_slug: "acme", app_url: "https://app.visualci.test" };
+    for (label, kind) in notify::render::samples() {
+        let r = notify::render(&kind, &about);
+        let footer = !matches!(kind, Kind::CreditOverrideEnding { .. });
+        for (part, body) in [("text", &r.text), ("html", &r.html)] {
+            assert_eq!(body.contains("Questions? Reply to this email."), footer, "{label}, {part}");
+        }
+    }
+}
+
 /// With `VISUALCI_EMAIL_SNAPSHOTS=<dir>` (VisualCI's own CI), every email as HTML and text, for its visual job.
 fn write_the_emails_for_visualcis_own_review() {
     let Ok(dir) = std::env::var("VISUALCI_EMAIL_SNAPSHOTS") else { return };
