@@ -95,6 +95,24 @@ Just before the cutover, we squashed every migration into one initial schema, an
 
 Two agents merging into one repository, with GitHub requiring each branch to be up to date with main, kept sending each other's green pull requests back through CI. We added a merge lock: an agent holds it from its final rebase until its merge, so only one pull request at a time goes through that last CI run.
 
+## What broke on the day
+
+The bugs left at the end of a rewrite tend to be small ones, where the new code meets the old setup. These are the ones we hit on cutover day:
+
+- Signing in sent you back to the homepage. The app looked for its session cookie by the old server's name, and Laravel Rust names it differently.
+- Signing out showed the marketing homepage inside the app, for the same reason.
+- Signing in could land you on a raw JSON response, because the framework had remembered an API call as the page to return you to.
+- The MCP server refused every request. A guard in the MCP library accepted only the app's own hostname, not the MCP host.
+- GitHub sign-in, Stripe and email were unset at first. The deploy config named the secrets' keys wrongly, and marking them optional hid the mistake.
+- Sign-ups were open for a short time, because the old waitlist setting wasn't carried into the new config. No one got in.
+- Processing stalled and uploads timed out: processing held a database lock on stored files while it did slow work.
+- A deploy step still pointed at the old server's image name.
+- Two behaviours we had copied faithfully from the old server turned out wrong in the new setup: the first build on any branch was approved automatically, and approvals on one branch could leak to others.
+
+Each piece had passed its own tests, but the tests ran in a simpler setup than production: one host instead of four, sessions in memory, a fake GitHub sign-in. The parity run's two finds before the switch had the same cause.
+
+So we're adding an end-to-end journey suite to CI that runs on a production-like setup, with all four hosts, database sessions and a GitHub stand-in. It walks through signing in, opening the app, signing out, MCP and onboarding, and every step's screenshot is reviewed in VisualCI. Each bug above is written first as a journey that fails without its fix.
+
 ## What we published
 
 - [oauth-provider-laravel](https://crates.io/crates/oauth-provider-laravel) is an OAuth 2.1 server for MCP clients, as a Laravel Rust package, with PKCE, dynamic client registration, client ID metadata documents and token revocation. Version 0.1.1 added `OAUTH_AUTHORIZATION_ENDPOINT`, because VisualCI's issuer is the MCP host while its consent page is on the web app's host, where people are signed in.
