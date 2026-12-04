@@ -111,9 +111,11 @@ pub struct Period {
     pub end: laravel::time::Timestamp,
 }
 
-/// The allowance period around `now` (sc-9388): Team with a subscription renews on its billing day, a whole number of
-/// months after `anchor`, as Stripe bills (an anchor on the 31st renews on the last day of shorter months). Free, and
-/// Team set by hand without a subscription, renew on the 1st of each month, UTC.
+/// The allowance period around `now` (sc-9388): Team with a subscription renews at 00:00 UTC on its billing day, a whole
+/// number of months after `anchor`'s day, as Stripe bills (an anchor on the 31st renews on the last day of shorter
+/// months). Free, and Team set by hand without a subscription, renew on the 1st of each month, UTC. Periods start at
+/// midnight so a gallery's day of charges (one row per UTC day, `spend_gallery`) falls in one period: renewing at the
+/// anchor's time of day would leave the rest of that day's charges in a row dated before the period, never counted.
 #[must_use]
 pub fn period_at(plan: &str, anchor: Option<laravel::time::Timestamp>, now: laravel::time::Timestamp) -> Period {
     use laravel::time::ToSpan;
@@ -128,7 +130,9 @@ pub fn period_at(plan: &str, anchor: Option<laravel::time::Timestamp>, now: lara
         }
     };
     let Some(anchor) = anchor.filter(|_| plan == crate::billing::TEAM.id) else { return calendar() };
-    let (Ok(a), Ok(n)) = (anchor.in_tz("UTC"), now.in_tz("UTC")) else { return calendar() };
+    let (Ok(a), Ok(n)) = (anchor.in_tz("UTC").and_then(|z| z.start_of_day()), now.in_tz("UTC")) else {
+        return calendar();
+    };
     // Every period starts from the anchor itself (not the previous period), so a 31st comes back after a short month.
     let nth = |k: i64| a.checked_add(k.months()).ok().map(|z| z.timestamp());
     let mut k = (i64::from(n.year()) - i64::from(a.year())) * 12 + i64::from(n.month()) - i64::from(a.month());
@@ -361,11 +365,11 @@ pub async fn spend_gallery(project: &crate::models::Project, credits: i64, daily
             return Ok(false);
         }
         let (balance, from_pool) = take(organization_id, credits, Some(spender)).await?;
-        let amount = -credits;
+        let (amount, at) = (-credits, now());
         db::query!(
             "INSERT INTO credit_transactions (organization_id, amount, balance_after, kind, project_id, \
-               open_source_credits, day) \
-             VALUES ({organization_id}, {amount}, {balance}, 'gallery', {project_id}, {from_pool}, {day}) \
+               open_source_credits, day, created_at) \
+             VALUES ({organization_id}, {amount}, {balance}, 'gallery', {project_id}, {from_pool}, {day}, {at}) \
              ON CONFLICT (organization_id, project_id, day) WHERE kind = 'gallery' DO UPDATE SET \
                amount = credit_transactions.amount + EXCLUDED.amount, balance_after = EXCLUDED.balance_after, \
                open_source_credits = credit_transactions.open_source_credits + EXCLUDED.open_source_credits, \

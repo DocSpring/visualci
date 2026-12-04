@@ -85,7 +85,7 @@ async fn moving_to_team_mid_month_starts_teams_period_then_with_teams_allowance(
     let now = usage(org).await?;
     assert_eq!(now["plan"]["id"], "team");
     assert_eq!(now["credits_this_month"], 0, "Free's credits aren't Team's: {now}");
-    assert_eq!(now["renews_at"], "2027-04-10T12:00:00Z", "a month after the subscription started");
+    assert_eq!(now["renews_at"], "2027-04-10T00:00:00Z", "a month after the subscription started");
     let org_row = Organization::find_or_fail(org).await?;
     assert_eq!(credits::credits_left(&org_row).await?, 1_000_000, "Team's allowance, and nothing left over from Free");
 
@@ -101,7 +101,7 @@ async fn moving_to_team_mid_month_starts_teams_period_then_with_teams_allowance(
     )
     .await
     .assert_ok();
-    assert_eq!(usage(org).await?["renews_at"], "2027-04-10T12:00:07Z");
+    assert_eq!(usage(org).await?["renews_at"], "2027-04-10T00:00:00Z");
 
     // Used in March's period, then a new period on 10 April.
     app.travel_to(at("2027-04-01T00:00:00Z"));
@@ -110,7 +110,7 @@ async fn moving_to_team_mid_month_starts_teams_period_then_with_teams_allowance(
     app.travel_to(at("2027-04-11T00:00:00Z"));
     let april = usage(org).await?;
     assert_eq!(april["credits_this_month"], 0, "{april}");
-    assert_eq!(april["renews_at"], "2027-05-10T12:00:07Z");
+    assert_eq!(april["renews_at"], "2027-05-10T00:00:00Z");
     Ok(())
 }
 
@@ -151,9 +151,9 @@ fn teams_period_rolls_on_its_billing_day_and_a_31st_ends_months_early() {
         let p = credits::period_at("team", anchor, at(now));
         (p.start.to_string(), p.end.to_string())
     };
-    assert_eq!(period("2027-02-10T00:00:00Z"), ("2027-01-31T08:00:00Z".into(), "2027-02-28T08:00:00Z".into()));
-    assert_eq!(period("2027-03-01T00:00:00Z"), ("2027-02-28T08:00:00Z".into(), "2027-03-31T08:00:00Z".into()));
-    assert_eq!(period("2027-03-31T08:00:00Z"), ("2027-03-31T08:00:00Z".into(), "2027-04-30T08:00:00Z".into()));
+    assert_eq!(period("2027-02-10T00:00:00Z"), ("2027-01-31T00:00:00Z".into(), "2027-02-28T00:00:00Z".into()));
+    assert_eq!(period("2027-03-01T00:00:00Z"), ("2027-02-28T00:00:00Z".into(), "2027-03-31T00:00:00Z".into()));
+    assert_eq!(period("2027-03-31T08:00:00Z"), ("2027-03-31T00:00:00Z".into(), "2027-04-30T00:00:00Z".into()));
     // Free, and Team without a subscription (staff set it by hand), keep calendar months.
     for (plan, anchor) in [("free", anchor), ("team", None)] {
         let p = credits::period_at(plan, anchor, at("2027-02-10T00:00:00Z"));
@@ -200,14 +200,14 @@ async fn an_unpaid_subscription_paid_again_comes_back_to_its_own_period(app: App
     subscription(&app, org, "2027-03-25T00:00:01Z", "active", Some("2027-03-10T12:00:00Z")).await;
     let paid = usage(org).await?;
     assert_eq!(paid["credits_this_month"], 100_000, "{paid}");
-    assert_eq!(paid["renews_at"], "2027-04-10T12:00:00Z");
+    assert_eq!(paid["renews_at"], "2027-04-10T00:00:00Z");
 
     // A late, older event changes nothing.
     subscription(&app, org, "2027-03-24T00:00:00Z", "canceled", None).await;
     let still = usage(org).await?;
     assert_eq!(
         (still["plan"]["id"].as_str(), still["renews_at"].as_str()),
-        (Some("team"), Some("2027-04-10T12:00:00Z"))
+        (Some("team"), Some("2027-04-10T00:00:00Z"))
     );
     Ok(())
 }
@@ -224,5 +224,26 @@ async fn a_build_after_upgrading_draws_on_teams_period_not_the_calendar_month(ap
     assert_eq!(Organization::find_or_fail(org).await?.credits_balance, 0, "drawn from Team's 1,000,000");
     let u = usage(org).await?;
     assert_eq!(u["out_of_credits"], true, "and that's all of it: {u}");
+    Ok(())
+}
+
+#[laravel::test(app = stripe)]
+async fn a_gallerys_charges_on_the_billing_day_all_count_in_the_new_period(app: Application) -> laravel::Result<()> {
+    // A gallery is charged in one row per project and UTC day: Team's period starts at midnight on its billing day, not
+    // at the time of day it subscribed, or that day's row would be dated before the period and never counted.
+    app.travel_to(at("2027-03-10T12:00:00Z"));
+    let org = org().await?;
+    subscribe(&app, org).await;
+    let organization = Organization::find_or_fail(org).await?;
+    let project = app::testing::fixtures::project(&organization, "site").await?;
+    app.travel_to(at("2027-04-10T09:00:00Z"));
+    assert!(credits::spend_gallery(&project, 20, 1_000).await?);
+    app.travel_to(at("2027-04-10T15:00:00Z"));
+    assert!(credits::spend_gallery(&project, 20, 1_000).await?);
+    let april = usage(org).await?;
+    assert_eq!(
+        (april["credits_this_month"].as_i64(), april["renews_at"].as_str()),
+        (Some(40), Some("2027-05-10T00:00:00Z"))
+    );
     Ok(())
 }
