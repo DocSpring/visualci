@@ -384,7 +384,7 @@ await journey('setup-picks-from-300-repositories', async ({ page, shot }) => {
   await page.getByRole('button', { name: 'Add 2 repositories' }).click()
   await page.getByRole('heading', { name: 'Added 2 projects' }).waitFor({ timeout: 30000 })
   // The finished state, settled: the bar full, the next step offered, and the refetches that follow it done
-  await page.getByRole('button', { name: 'Next: add VisualCI to CI' }).waitFor()
+  await page.getByRole('button', { name: 'Next: connect your coding agent' }).waitFor()
   await page.waitForFunction(() => {
     const bar = document.querySelector('.picker-progress progress')
     return bar instanceof HTMLProgressElement && bar.value === bar.max
