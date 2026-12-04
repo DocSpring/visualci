@@ -8,8 +8,10 @@
 //! - the newest completed CI build of each project and build name on the default branch,
 //! - every build a kept build reads groups from (`build_groups.source_build_id`): their rows are the kept build's
 //!   unchanged snapshots,
-//! - every current baseline: the newest baseline row per snapshot name on the default branch, and on each branch with
-//!   a build in the window,
+//! - every current baseline: the newest baseline row per snapshot name on the default branch, on each branch with a
+//!   build in the window, and on each branch a pull request has targeted (a build's `base_branch`, such as a release
+//!   branch), however long ago: the next pull request into it compares with those, not an older build or the
+//!   default branch's. A feature branch's baselines go 90 days after its last build,
 //! - the snapshots those builds compared against (`base_snapshot_id`),
 //! - renders those snapshots use, and any render made in the window or not finished,
 //! - variants' images, and any blob created in the window (an upload a build hasn't claimed yet),
@@ -111,6 +113,8 @@ async fn keep_sets(days: i32) -> laravel::Result<()> {
            WHERE bl.branch = p.default_branch OR EXISTS ( \
              SELECT 1 FROM builds b WHERE b.project_id = bl.project_id AND b.branch = bl.branch \
                AND b.created_at > now() - make_interval(days => {days})) \
+             OR (bl.project_id, bl.branch) IN (SELECT DISTINCT project_id, base_branch FROM builds \
+               WHERE base_branch IS NOT NULL) \
            ORDER BY bl.project_id, bl.build_name, bl.name, bl.platform, bl.environment, bl.branch, bl.id DESC \
          ) current WHERE snapshot_id IS NOT NULL \
          ON CONFLICT DO NOTHING"
