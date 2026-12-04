@@ -43,6 +43,7 @@ baselines, page by page. After a CI run: `list_builds`, then `get_build` for the
 text diff). Fix the code when a change is a regression. Approve with `review` (or `review_page` for one page) only \
 when the person you work for asked for the change. You can also run a comparison yourself (`create_build`, \
 `upload_snapshots`, `finalize_build`), manage organizations, projects, settings and tokens, and read each organization's plan and usage. \
+Delete a project (`delete_project`) only when the person you work for asked you to. \
 To set VisualCI up in a CI provider or test tool, or write visualci.yml, read the matching skill with `get_skill` first. Choosing a plan and paying are left to a person. Projects are named `org/project`; with a project token you can leave `project` out. \
 `whoami` lists the newest builds waiting for a review (`list_builds` with `waiting_for_review` lists a project's): \
 on a repository that pushes straight to main, review your push's build there. \
@@ -1032,6 +1033,48 @@ impl VisualCi {
             return Ok(tool_error(format!("no token {} in this project", args.token_id)));
         }
         Ok(structured(json!({ "deleted": args.token_id })))
+    }
+
+    #[tool(
+        description = "Delete a project (organization admins, with their own token; never a project token). `confirm` must repeat the project's full name, `org/project`. It's hidden at once: its pages, API and MCP answers are gone, its project tokens stop working and CI uploads to it are refused; the check on each open pull request's latest commit completes as neutral (\"Project deleted\") and its pull request comments say it was deleted. Its name and repository are free straight away. Everything in it is purged after 7 days; until then, VisualCI support can restore it.",
+        annotations(
+            title = "Delete project",
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn delete_project(
+        &self,
+        Parameters(args): Parameters<DeleteProjectArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let Some(Principal::User { user, .. }) = principal_of(&rc) else {
+            return Ok(tool_error(
+                "a project token can't delete a project: an admin of the organization deletes it with their own \
+                 token, or in the project's Settings tab",
+            ));
+        };
+        let project = need!(Self::project(&rc, Some(&args.project)));
+        if let Err(e) = Self::need_role(&rc, &project, Role::Admin, "delete a project").await? {
+            return Ok(tool_error(e));
+        }
+        let name = format!("{}/{}", Self::organization_of(&project).await?.slug, project.slug);
+        if args.confirm.trim() != name {
+            return Ok(tool_error(format!("to delete it, `confirm` must be the project's full name: {name}")));
+        }
+        domain::project_deletion::delete(&project, &user).await.map_err(internal)?;
+        Ok(structured(json!({
+            "deleted": name,
+            "hidden": true,
+            "purge_after_days": domain::project_deletion::PURGE_AFTER_DAYS,
+            "message": format!(
+                "{name} is deleted and hidden everywhere now. Its builds, snapshots and images are purged after {} \
+                 days; until then, contact VisualCI support to restore it.",
+                domain::project_deletion::PURGE_AFTER_DAYS
+            ),
+        })))
     }
 
     #[tool(

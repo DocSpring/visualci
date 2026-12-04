@@ -116,6 +116,14 @@ pub struct DeleteTokenArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct DeleteProjectArgs {
+    /// `org/project`: the project to delete.
+    pub project: String,
+    /// The project's full name, `org/project`, typed again to confirm.
+    pub confirm: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct ListBuildsArgs {
     /// `org/project`. Optional with a project token.
     pub project: Option<String>,
