@@ -225,29 +225,27 @@ pub async fn fail_exhausted_claims() -> laravel::Result<Vec<Render>> {
     Ok(failed)
 }
 
-/// Process again every build waiting on this render: renders are per project, so that's the project's processing builds
-/// (the ones whose snapshots use it, and the ones waiting for their base's PDF to be drawn again with their own
-/// renderer settings). Processing a build that's still waiting does nothing.
+/// Process again every build waiting on this render: the processing builds with a snapshot drawn by it, and, for a
+/// render drawing a base's PDF again with a head's renderer settings (`redraw_base` in processing), the project's
+/// processing builds with a document of the same name and platform as a snapshot of that file. Not every processing
+/// build in the project: on 4 Dec 2026 that queued `ProcessBuild` for each of them about three times a second.
+/// Processing a build that's still waiting does nothing.
 ///
 /// # Errors
 /// On a database or queue error.
 pub async fn wake_waiting(render: &Render) -> laravel::Result<()> {
-    let render_id = render.id;
-    let rows = match render.project_id {
-        Some(project_id) => {
-            db::query!("SELECT id FROM builds WHERE project_id = {project_id} AND state = 'processing'")
-                .select()
-                .await?
-        }
-        None => {
-            db::query!(
-                "SELECT DISTINCT b.id FROM builds b JOIN snapshots s ON s.build_id = b.id \
-                 WHERE s.render_id = {render_id} AND b.state = 'processing'"
-            )
-            .select()
-            .await?
-        }
-    };
+    let (render_id, project_id, blob) = (render.id, render.project_id, render.source_blob.as_str());
+    let rows = db::query!(
+        "SELECT b.id FROM builds b JOIN snapshots s ON s.build_id = b.id \
+         WHERE b.state = 'processing' AND s.render_id = {render_id} \
+         UNION \
+         SELECT b.id FROM builds b JOIN snapshots s ON s.build_id = b.id \
+         WHERE b.state = 'processing' AND b.project_id = {project_id} AND s.kind = 'document' \
+           AND (s.name, s.platform) IN ( \
+             SELECT o.name, o.platform FROM snapshots o WHERE o.source_blob = {blob} AND o.kind = 'document')"
+    )
+    .select()
+    .await?;
     for build_id in rows.iter().filter_map(|r| r.try_get::<i64>("id").ok()) {
         crate::jobs::process_build::ProcessBuild { build_id }.dispatch().await?;
     }

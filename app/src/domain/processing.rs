@@ -331,7 +331,7 @@ async fn approved_settings_build(mut build: Build) -> laravel::Result<Build> {
 }
 
 /// Images sent without a fingerprint (sc-8999) take their blob's pixel fingerprint before anything compares them,
-/// computed from the file (and kept on the blob, [`super::blobs::image_info`]) where the blob has none yet: a new file,
+/// computed from the file (and kept on the blob, [`super::blobs::image_infos`]) where the blob has none yet: a new file,
 /// or a re-encoded one with the same pixels, which stays its own blob under its own hash. Each file is decoded once,
 /// outside any transaction, and the snapshots are updated in one statement. A file that isn't an image fails its
 /// snapshots, as comparing it would.
@@ -356,16 +356,22 @@ async fn fill_image_fingerprints(
     shas.sort_unstable();
     shas.dedup();
     let mut found: HashMap<String, Result<String, String>> = HashMap::new();
+    let mut unread = Vec::new();
     for chunk in shas.chunks(10_000) {
         for blob in crate::models::Blob::query().filter(crate::models::Blob::sha256.is_in(chunk.to_vec())).get().await?
         {
-            let sha = blob.sha256.clone();
-            let fingerprint = match blob.pixel_fingerprint.clone() {
-                Some(fp) => Ok(fp),
-                None => super::blobs::image_info(blob, store).await.map(|(fp, _, _)| fp).map_err(|e| e.to_string()),
-            };
-            found.insert(sha, fingerprint);
+            match blob.pixel_fingerprint.clone() {
+                Some(fp) => {
+                    found.insert(blob.sha256.clone(), Ok(fp));
+                }
+                None => unread.push(blob),
+            }
         }
+    }
+    // New files are downloaded a few at a time and decoded off the runtime's threads (incident, 4 Dec 2026: one at a
+    // time on the runtime, a new project's first build held the only worker for minutes).
+    for (sha, info) in super::blobs::image_infos(unread, store).await? {
+        found.insert(sha, info.map(|(fp, _, _)| fp));
     }
     let mut rows: Vec<(i64, String)> = Vec::new();
     for snapshot in snapshots.iter_mut().filter(|s| needs(s)) {
@@ -458,8 +464,10 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
         .filter(|s| s.render_id.is_none() && s.state != "removed")
         .filter_map(|s| s.source_blob.clone())
         .collect();
+    let started = std::time::Instant::now();
     let missing = super::blobs::confirm_uploads(store, &needed).await?;
     fill_image_fingerprints(&mut snapshots, &missing, store).await?;
+    let fingerprints_ms = started.elapsed().as_millis();
 
     let mut waiting = false;
     for snapshot in &mut snapshots {
@@ -520,6 +528,7 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
         return Ok(false);
     }
 
+    let compare_started = std::time::Instant::now();
     let mut seen = HashSet::new();
     for mut snapshot in snapshots {
         seen.insert((snapshot.name.clone(), snapshot.platform.clone()));
@@ -535,6 +544,9 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
             }
         }
     }
+
+    let compare_ms = compare_started.elapsed().as_millis();
+    let finish_started = std::time::Instant::now();
 
     // What the build didn't send: a subset build (CI skipped the jobs whose inputs didn't change) and the groups that
     // matched their baselines carry it forward unchanged; anything else was removed.
@@ -660,7 +672,7 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     // The conclusion, in one short transaction of database work only, under the build's advisory lock (a review takes
     // it too): still processing (another run may have concluded it), it's charged, its unchanged groups are read from
     // the builds that hold them, and it's concluded, all or nothing.
-    Box::pin(db::transaction(async |_| {
+    let concluded = Box::pin(db::transaction(async |_| {
         lock(id).await?;
         let mut build = Build::find_or_fail(id).await?;
         if build.state != "processing" {
@@ -689,7 +701,18 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
         }
         Ok(true)
     }))
-    .await
+    .await;
+    // Where a slow run's time went: uploads and fingerprints, comparing, and the rest up to the conclusion.
+    tracing::info!(
+        build = id,
+        snapshots = seen.len(),
+        fingerprints_ms,
+        compare_ms,
+        finish_ms = finish_started.elapsed().as_millis(),
+        total_ms = started.elapsed().as_millis(),
+        "processed a build"
+    );
+    concluded
 }
 
 /// Carry a base snapshot forward into a build as its own row, compared with the base (unchanged).

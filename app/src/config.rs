@@ -50,6 +50,8 @@ pub struct Config {
     pub limits: Limits,
     #[settings(nested)]
     pub heartbeats: Heartbeats,
+    #[settings(nested)]
+    pub processing: Processing,
 }
 
 /// S3-compatible storage for uploads, rendered pages and diff images: R2 in production, RustFS or MinIO in
@@ -363,6 +365,16 @@ pub struct Limits {
     pub oauth_unused_clients_ceiling: i64,
 }
 
+/// Processing builds (the worker).
+#[derive(Clone, Settings)]
+#[settings(title = "Build processing")]
+pub struct Processing {
+    /// How many new image files one build's processing downloads and fingerprints at once. Each is decoded on a
+    /// thread of its own, off the threads that serve requests and keep locks alive.
+    #[env("VISUALCI_FINGERPRINT_CONCURRENCY", default = 8)]
+    pub fingerprint_concurrency: usize,
+}
+
 /// Each scheduled job pushes its result to a [Gatus](https://gatus.io) external endpoint, so a run that failed, or no
 /// run at all, alerts. Each pair is the endpoint's URL and its token; a job without a URL pushes nothing.
 #[derive(Clone, Settings)]
@@ -592,6 +604,7 @@ pub fn install(config: &mut laravel::config::Config, env: &laravel::config::Env)
         .set(settings.live.clone())
         .set(settings.limits.clone())
         .set(settings.heartbeats.clone())
+        .set(settings.processing.clone())
         .set(settings);
 }
 

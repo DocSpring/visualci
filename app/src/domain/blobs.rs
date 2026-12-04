@@ -1,6 +1,9 @@
 //! Blob records: what's stored under each SHA-256, whether its bytes have arrived, and an image's size and pixel
 //! fingerprint (cached on first use).
 
+use std::collections::HashMap;
+
+use futures_util::stream::{self, StreamExt};
 use laravel::db;
 use laravel::model::update;
 
@@ -148,22 +151,119 @@ pub async fn put(store: &BlobStore, bytes: Vec<u8>, content_type: &str) -> larav
     Ok(blob)
 }
 
+/// An image file's pixel fingerprint, width and height.
+pub type ImageInfo = (String, u32, u32);
+
+/// Decode an image and fingerprint its pixels. CPU-bound, so it runs on the blocking pool ([`decode`]): it gets only
+/// the bytes, and calls nothing that needs the app's context (the database, the cache, `laravel::now()`).
+fn decode_image(sha256: &str, bytes: &[u8]) -> Result<ImageInfo, String> {
+    let image = visualci_core::image_hash::decode(bytes).map_err(|e| format!("{sha256}: {e}"))?.to_rgba8();
+    let fp = visualci_core::image_hash::fingerprint_rgba(&image);
+    let (w, h) = image.dimensions();
+    Ok((fp, w, h))
+}
+
+/// [`decode_image`] off the async runtime's threads, so a large image (or hundreds of them) never stalls the other
+/// work on the runtime, such as the processing lock's heartbeat.
+async fn decode(sha256: String, bytes: Vec<u8>) -> Result<ImageInfo, String> {
+    tokio::task::spawn_blocking(move || decode_image(&sha256, &bytes))
+        .await
+        .map_err(|e| format!("decoding the image stopped: {e}"))?
+}
+
+/// Fingerprint image files: up to `concurrency` downloads (`fetch`) at a time, in the calling task, each file decoded
+/// on the blocking pool. Each file's fingerprint and size, or why it couldn't be read.
+pub async fn fingerprint_files<F, Fut>(
+    shas: Vec<String>,
+    concurrency: usize,
+    fetch: F,
+) -> HashMap<String, Result<ImageInfo, String>>
+where
+    F: Fn(String) -> Fut,
+    Fut: Future<Output = laravel::Result<Vec<u8>>>,
+{
+    stream::iter(shas)
+        .map(|sha| {
+            let fetched = fetch(sha.clone());
+            async move {
+                let info = match fetched.await {
+                    Ok(bytes) => decode(sha.clone(), bytes).await,
+                    Err(e) => Err(e.to_string()),
+                };
+                (sha, info)
+            }
+        })
+        .buffer_unordered(concurrency.max(1))
+        .collect()
+        .await
+}
+
+/// Each image blob's pixel fingerprint and size: the one on its row, or computed from the file
+/// ([`fingerprint_files`], `VISUALCI_FINGERPRINT_CONCURRENCY` at a time) and written to the rows in a few statements.
+/// A fingerprint already on a row stays (only a missing size is added).
+///
+/// # Errors
+/// On a database error. A file that can't be downloaded or decoded is its own `Err` in the map.
+pub async fn image_infos(
+    blobs: Vec<Blob>,
+    store: &BlobStore,
+) -> laravel::Result<HashMap<String, Result<ImageInfo, String>>> {
+    let mut infos = HashMap::new();
+    let mut known: HashMap<String, Option<String>> = HashMap::new();
+    for blob in blobs {
+        match (&blob.pixel_fingerprint, blob.width, blob.height) {
+            (Some(fp), Some(w), Some(h)) => {
+                infos.insert(blob.sha256.clone(), Ok((fp.clone(), dimension(w), dimension(h))));
+            }
+            _ => {
+                known.insert(blob.sha256.clone(), blob.pixel_fingerprint.clone());
+            }
+        }
+    }
+    if known.is_empty() {
+        return Ok(infos);
+    }
+    let concurrency = laravel::config().section::<crate::config::Processing>().fingerprint_concurrency;
+    let shas: Vec<String> = known.keys().cloned().collect();
+    let computed = fingerprint_files(shas, concurrency, |sha| async move { store.get(&sha).await }).await;
+    let mut rows: Vec<(String, String, i32, i32)> = Vec::new();
+    for (sha, info) in computed {
+        let info = info.map(|(fp, w, h)| (known.get(&sha).cloned().flatten().unwrap_or(fp), w, h));
+        if let Ok((fp, w, h)) = &info {
+            rows.push((
+                sha.clone(),
+                fp.clone(),
+                i32::try_from(*w).unwrap_or(i32::MAX),
+                i32::try_from(*h).unwrap_or(i32::MAX),
+            ));
+        }
+        if let Err(e) = &info {
+            tracing::warn!(blob = %sha, error = %e, "an image file couldn't be fingerprinted");
+        }
+        infos.insert(sha, info);
+    }
+    for chunk in rows.chunks(5_000) {
+        db::query!(
+            "UPDATE blobs b SET pixel_fingerprint = COALESCE(b.pixel_fingerprint, v.fingerprint), width = v.width, \
+               height = v.height, updated_at = now() \
+             FROM (VALUES {...chunk(0, 1, 2, 3)}) AS v (sha256, fingerprint, width, height) WHERE b.sha256 = v.sha256"
+        )
+        .update()
+        .await?;
+    }
+    Ok(infos)
+}
+
+fn dimension(n: i32) -> u32 {
+    u32::try_from(n).unwrap_or(0)
+}
+
 /// The image's pixel fingerprint and size, computed (and cached on the row) on first use.
 ///
 /// # Errors
 /// When the blob is missing or isn't an image.
-pub async fn image_info(mut blob: Blob, store: &BlobStore) -> laravel::Result<(String, u32, u32)> {
-    if let (Some(fp), Some(w), Some(h)) = (&blob.pixel_fingerprint, blob.width, blob.height) {
-        return Ok((fp.clone(), u32::try_from(w).unwrap_or(0), u32::try_from(h).unwrap_or(0)));
-    }
-    let bytes = store.get(&blob.sha256).await?;
-    let image = visualci_core::image_hash::decode(&bytes)
-        .map_err(|e| laravel::Error::msg(format!("{}: {e}", blob.sha256)))?
-        .to_rgba8();
-    let fp = visualci_core::image_hash::fingerprint_rgba(&image);
-    let (w, h) = image.dimensions();
-    let pixel_fingerprint = Some(fp.clone());
-    let (width, height) = (Some(i32::try_from(w).unwrap_or(i32::MAX)), Some(i32::try_from(h).unwrap_or(i32::MAX)));
-    update!(blob { pixel_fingerprint, width, height }).await?;
-    Ok((fp, w, h))
+pub async fn image_info(blob: Blob, store: &BlobStore) -> laravel::Result<ImageInfo> {
+    let sha = blob.sha256.clone();
+    let mut infos = image_infos(vec![blob], store).await?;
+    infos.remove(&sha).unwrap_or_else(|| Err(format!("{sha}: not read"))).map_err(laravel::Error::msg)
 }
