@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { CaretRightIcon, PlusIcon } from '@phosphor-icons/react'
+import { CaretRightIcon, GithubLogoIcon, PlusIcon } from '@phosphor-icons/react'
 import { useCreateOrg, useMe } from '../api/hooks'
 import { CreateForm } from '../components/CreateForm'
 import { HeardAboutCard } from '../components/HeardAboutCard'
@@ -22,9 +22,15 @@ export function OrgsPage() {
           <p className="muted">Signed in as {me.user.login ? `@${me.user.login}` : me.user.email}</p>
         </div>
         {!showForm && (
-          <Button onClick={() => setCreating(true)}>
-            <PlusIcon size={15} weight="bold" /> New organization
-          </Button>
+          <div className="page-actions">
+            <Button variant="ghost" onClick={() => setCreating(true)}>
+              <PlusIcon size={15} weight="bold" /> New organization
+            </Button>
+            {/* The usual way in: install the GitHub App on an organization, which sets one up named after it */}
+            <a className="btn btn-primary" href="/github/install">
+              <GithubLogoIcon size={15} weight="bold" aria-hidden /> Add a GitHub organization
+            </a>
+          </div>
         )}
       </div>
 

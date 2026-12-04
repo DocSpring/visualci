@@ -18,13 +18,28 @@ Sign in at [app.visualci.com](https://app.visualci.com) with GitHub, then choose
 
 Back in VisualCI, pick the repositories to test: search and page through everything the App can reach, even an organization with hundreds of repositories. Each one you pick becomes a project, linked to the repository, so its pull requests get a VisualCI check. You can pick repositories you maintain or administer on GitHub; the others say why not. **Add repositories** on the organization's page picks more later. Already installed the App? The setup steps offer that installation: choose **Set it up**.
 
-Then create a project token on the project's **Tokens** tab (the **Add VisualCI to CI** step does it for you). Project tokens start with `vci_`.
-
 Not on GitHub? Create a project by hand from the organization's page, or let a coding agent do it over MCP with `create_project` and `create_project_token`. See [Coding agents](https://visualci.com/docs/agents.md).
 
-## 2. Install the CLI
+## 2. Connect your coding agent
 
-On Linux (x86_64 or arm64) or macOS:
+Add VisualCI's MCP server, `https://mcp.visualci.com/mcp`, to your coding agent and sign in. The **Connect your coding agent** step shows the command for Claude Code, Codex, Cursor, VS Code and others. In Claude Code:
+
+```sh
+claude plugin marketplace add DocSpring/visualci
+claude plugin install visualci@visualci
+```
+
+Then run `/mcp` and sign in. See [Coding agents](https://visualci.com/docs/agents.md).
+
+## 3. Add VisualCI to CI
+
+Your agent does this. The **Add VisualCI to CI** step gives you a prompt to paste into it, filled in for your project. The agent reads this guide and the skill for your CI provider (`get_skill`), finds the screenshots, PDFs and snapshot files your tests produce, creates a CI token (`create_project_token`) and saves it as the `VISUALCI_TOKEN` secret, adds `visualci.yml` and a VisualCI step after your tests, and opens a pull request. The step ticks when the first build from CI arrives.
+
+### Doing it yourself
+
+Choose **I'll set it up myself** in that step, or follow these steps.
+
+Install the CLI on Linux (x86_64 or arm64) or macOS:
 
 ```sh
 curl -fsSL https://visualci.com/install.sh | sh
@@ -36,9 +51,7 @@ It installs to `/usr/local/bin`, or to `$VISUALCI_INSTALL_DIR`, and checks the d
 cargo install --git https://github.com/DocSpring/visualci visualci-cli
 ```
 
-## 3. Send a build
-
-Set `VISUALCI_TOKEN` to the project token in your CI provider's secrets. Then, in the CI job:
+Create a project token on the project's **Tokens** tab and set `VISUALCI_TOKEN` to it in your CI provider's secrets. Project tokens start with `vci_`. Then, in the CI job:
 
 ```sh
 export VISUALCI_BUILD_ID=$(visualci build create)
@@ -61,7 +74,6 @@ Two things make that loop hold: [require the VisualCI check](https://visualci.co
 ## Next
 
 - [Set up your CI provider](https://visualci.com/docs/ci/github-actions.md)
-- [Connect your coding agent](https://visualci.com/docs/agents.md)
 - [Send your snapshot tests](https://visualci.com/docs/snapshots/jest.md)
 - [Keep settings in visualci.yml](https://visualci.com/docs/reference/config.md)
 - [Install the agent skills](https://visualci.com/docs/skills.md)

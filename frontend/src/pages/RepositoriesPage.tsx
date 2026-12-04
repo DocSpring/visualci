@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { ArrowRightIcon, CaretLeftIcon, CaretRightIcon, LockSimpleIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { useImportRepositories, useOrg, useRepositoryImport, useRepositoryPicker } from '../api/hooks'
-import type { PickerRepository, RepositoryImport } from '../api/types'
+import type { PickerRepository, RepositoryImport, SetupStepKey } from '../api/types'
 import { QueryState } from '../components/QueryState'
 import { Button, Empty, Help } from '../components/ui'
 
@@ -41,7 +41,7 @@ export function RepositoriesPage() {
   const o = orgQ.data
   const p = picker.data
   const shown = progress.data ?? (importId == null ? running : null)
-  if (shown) return <Progress org={org} orgName={o.name} state={shown} onMore={() => setImportId(null)} />
+  if (shown) return <Progress org={org} orgName={o.name} next={o.setup.next} state={shown} onMore={() => setImportId(null)} />
 
   const pages = Math.max(1, Math.ceil(p.total / p.per_page))
   const from = p.total === 0 ? 0 : (p.page - 1) * p.per_page + 1
@@ -252,8 +252,14 @@ function PageCheckbox({ checked, mixed, disabled, onChange }: { checked: boolean
   return <input ref={box} type="checkbox" checked={checked} disabled={disabled} onChange={onChange} aria-label="Pick every repository on this page" />
 }
 
+const NEXT: Record<Exclude<SetupStepKey, 'install_github_app'>, string> = {
+  connect_agent: 'Next: connect your coding agent',
+  add_to_ci: 'Next: add VisualCI to CI',
+  review_changes: 'Next: review your first changes',
+}
+
 /** A pick being made into projects: how far it's got, then the next step. */
-function Progress({ org, orgName, state, onMore }: { org: string; orgName: string; state: RepositoryImport; onMore: () => void }) {
+function Progress({ org, orgName, next, state, onMore }: { org: string; orgName: string; next: SetupStepKey | null; state: RepositoryImport; onMore: () => void }) {
   const navigate = useNavigate()
   const done = state.linked.length + state.skipped.length
   const first = state.linked[0]?.project
@@ -297,9 +303,9 @@ function Progress({ org, orgName, state, onMore }: { org: string; orgName: strin
         )}
         {state.finished && (
           <div className="setup-row">
-            {first && (
-              <Button variant="primary" onClick={() => navigate({ to: '/$org', params: { org }, search: { setup: 'add_to_ci' } })}>
-                Next: add VisualCI to CI
+            {first && next && next !== 'install_github_app' && (
+              <Button variant="primary" onClick={() => navigate({ to: '/$org', params: { org }, search: { setup: next } })}>
+                {NEXT[next]}
               </Button>
             )}
             <Button onClick={onMore}>Add more repositories</Button>

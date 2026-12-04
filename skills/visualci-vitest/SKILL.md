@@ -1,6 +1,6 @@
 ---
 name: visualci-vitest
-description: "Sends Vitest snapshot files to VisualCI, so a changed snapshot waits for review instead of failing the build: running Vitest with -u in CI and uploading the .snap files, one snapshot per test. Use when a project uses Vitest snapshots (toMatchSnapshot, __snapshots__/*.snap) with VisualCI. Not for Jest or screenshots."
+description: "Sends Vitest snapshot files to VisualCI, so a changed snapshot waits for review instead of failing the build: running Vitest with -u in CI and uploading the .snap files, one snapshot per test. Use when a project uses Vitest snapshots (toMatchSnapshot, toMatchFileSnapshot, __snapshots__/*.snap) with VisualCI. Not for Jest or screenshots."
 license: Apache-2.0
 metadata:
   docs: https://visualci.com/docs/snapshots/vitest.md
@@ -42,6 +42,12 @@ visualci build finalize
 ```
 
 Snapshot names are the file's path without `__snapshots__/` and the extension, then the test's name. `--from auto` detects each file's framework, for repositories with several.
+
+`toMatchFileSnapshot` writes a plain file (`invoice.html`), which `--from` doesn't read: it reads `.snap` files. Upload those files as they are, in their own command or `uploads` entry:
+
+```sh
+visualci upload src/__snapshots__/invoice.html
+```
 
 When a snapshot changed, CI still passes and the pull request's check waits. Your coding agent reads the change with `get_snapshot`, which shows text snapshots as a unified diff and JSON as changes by path (`items[3].price: 10 → 12`), then approves it or fixes the code. See [Coding agents](https://visualci.com/docs/agents.md).
 

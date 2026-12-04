@@ -168,7 +168,7 @@ async fn installed_on_her_own_account_it_maps_to_her_organization_and_she_picks(
     assert!(!done.organization_created);
     assert!(projects(org.id).await?.is_empty(), "setting up makes no projects: she picks them");
     let state = app::auth::setup::state(org.id, Some(ada.pid)).await?;
-    assert_eq!(state["next"], "add_to_ci", "{state}");
+    assert_eq!(state["next"], "connect_agent", "{state}");
     assert_eq!(state["installations"][0]["organization"], org.slug.as_str());
 
     // The picker: both repositories, only the one she maintains can be added

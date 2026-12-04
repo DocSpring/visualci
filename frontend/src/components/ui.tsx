@@ -195,9 +195,9 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
   )
 }
 
-export function CodeBlock({ code, label }: { code: string; label?: string }) {
+export function CodeBlock({ code, label, wrap }: { code: string; label?: string; wrap?: boolean }) {
   return (
-    <figure className="code">
+    <figure className={wrap ? 'code code-wrap' : 'code'}>
       <div className="code-head">
         <span>{label ?? 'shell'}</span>
         <CopyButton text={code.replace(/^\$ /gm, '')} />
