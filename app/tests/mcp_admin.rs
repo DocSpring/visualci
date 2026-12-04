@@ -536,3 +536,91 @@ async fn staff_read_and_write_with_a_reason_and_every_call_is_audited(app: Appli
     rpc(&app, "/mcp/admin", &token, "tools/list", json!({})).await.assert_status(403);
     Ok(())
 }
+
+/// `list_waitlist`: the waitlist for staff, newest first, saying who has signed up since (found by their forge account
+/// or their email address, as sign-in finds them), with its filters. Nobody else can call it: it isn't on `/mcp`, only
+/// staff can connect to the admin endpoint, and a token stops working once its person isn't staff.
+#[laravel::test]
+async fn staff_list_the_waitlist_and_no_one_else_can(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "staff_list_the_waitlist_and_no_one_else_can";
+    let grace =
+        create!(User { pid: laravel::str::uuid7(), name: "Grace", email: "grace@visualci.test", staff: true }).await?;
+    // Lin signed up since with the same GitHub account (another address), Max with the same address (another case).
+    let lin =
+        create!(User { pid: laravel::str::uuid7(), name: "Lin", email: "lin@example.test", staff: false }).await?;
+    let lin_id = lin.id;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, forge_user_id, login, created_at, updated_at) \
+         VALUES ({lin_id}, 'github', '2001', 'lin-gh', now(), now())"
+    )
+    .insert()
+    .await?;
+    let max =
+        create!(User { pid: laravel::str::uuid7(), name: "Max", email: "max@example.test", staff: false }).await?;
+    // Fixed account times, so the golden files' placeholders don't depend on which second each was made in.
+    let max_id = max.id;
+    db::query!(
+        "UPDATE users SET created_at = CASE id WHEN {lin_id} THEN now() - interval '30 minutes' \
+           ELSE now() - interval '20 minutes' END WHERE id IN ({lin_id}, {max_id})"
+    )
+    .update()
+    .await?;
+    db::query!(
+        "INSERT INTO waitlist (forge, forge_user_id, login, name, email, source, created_at, updated_at) VALUES \
+           ('github', '2001', 'lin-gh', 'Lin', 'lin.old@example.test', 'web', now() - interval '3 days', now()), \
+           ('github', '2002', 'max-gh', 'Max', 'MAX@example.test', 'mcp: Claude Code', now() - interval '2 days', \
+             now()), \
+           ('gitlab', '3001', 'sam_gl', 'Sam', 'sam@example.test', 'web', now() - interval '1 day', now()), \
+           ('github', '2003', 'ola', NULL, NULL, 'web', now() - interval '1 hour', now())"
+    )
+    .insert()
+    .await?;
+
+    let token = token_of(connect(&app, &grace, &admin_resource(), "admin").await);
+    let logins = |v: &Value| -> Vec<String> {
+        v["entries"]["untrusted_customer_data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["login"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (err, all) = call(&app, TEST, &token, "list_waitlist", json!({})).await;
+    assert!(!err && all["total"] == 4 && all["signed_up_since"] == 2, "{all}");
+    assert_eq!(logins(&all), ["ola", "sam_gl", "max-gh", "lin-gh"], "newest first");
+    let entries = &all["entries"]["untrusted_customer_data"];
+    assert_eq!(entries[2]["signed_up"], true, "Max, by email address: {all}");
+    assert_eq!(entries[3]["signed_up"], true, "Lin, by GitHub account: {all}");
+    assert!(entries[3]["signed_up_at"].is_string() && entries[0]["signed_up_at"].is_null(), "{all}");
+    let (err, waiting) = call(&app, TEST, &token, "list_waitlist", json!({ "signed_up": false })).await;
+    assert!(!err && logins(&waiting) == ["ola", "sam_gl"], "{waiting}");
+    let (err, joined) = call(&app, TEST, &token, "list_waitlist", json!({ "signed_up": true, "limit": "1" })).await;
+    assert!(!err && logins(&joined) == ["max-gh"], "a limit sent as a string: {joined}");
+    let (err, found) = call(&app, TEST, &token, "list_waitlist", json!({ "query": "SAM@" })).await;
+    assert!(!err && logins(&found) == ["sam_gl"], "{found}");
+    let (err, none) = call(&app, TEST, &token, "list_waitlist", json!({ "query": "%" })).await;
+    assert!(!err && logins(&none).is_empty() && none["total"] == 4, "% is a literal: {none}");
+    let audited: Option<i64> =
+        db::query!("SELECT count(*) FROM admin_audit WHERE tool = 'list_waitlist' AND ok").scalar().await?;
+    assert_eq!(audited, Some(5));
+
+    // Someone who isn't staff: no admin access, and /mcp has no such tool.
+    let ada = person("ada", false).await?;
+    let Connected::Refused(status, _) = connect(&app, &ada, &admin_resource(), "admin").await else {
+        panic!("someone who isn't staff can't grant admin");
+    };
+    assert_eq!(status, 403);
+    let mcp = token_of(connect(&app, &ada, &mcp_resource(), "mcp").await);
+    let refused = rpc(&app, "/mcp", &mcp, "tools/call", json!({ "name": "list_waitlist", "arguments": {} })).await;
+    let body = refused.json();
+    golden::check("mcp_admin", TEST, "not_on_mcp", &body);
+    assert!(!body.to_string().contains("sam@example.test"), "{body}");
+    assert!(body["error"].is_object() || body["result"]["isError"] == true, "{body}");
+    // Grace's token stops working once she isn't staff.
+    let gid = grace.id;
+    db::query!("UPDATE users SET staff = false WHERE id = {gid}").update().await?;
+    rpc(&app, "/mcp/admin", &token, "tools/call", json!({ "name": "list_waitlist", "arguments": {} }))
+        .await
+        .assert_status(403);
+    Ok(())
+}

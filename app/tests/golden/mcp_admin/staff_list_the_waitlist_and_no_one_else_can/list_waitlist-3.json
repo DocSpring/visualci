@@ -1,0 +1,32 @@
+{
+  "arguments": {
+    "limit": "1",
+    "signed_up": true
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"entries\":{\"untrusted_customer_data\":[{\"created_at\":\"<time:1>\",\"email\":\"MAX@example.test\",\"login\":\"max-gh\",\"name\":\"Max\",\"signed_up\":true,\"signed_up_at\":\"<time:2>\",\"source\":\"mcp: Claude Code\"}]},\"signed_up_since\":2,\"total\":4}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "entries": {
+        "untrusted_customer_data": [
+          {
+            "created_at": "<time:1>",
+            "email": "MAX@example.test",
+            "login": "max-gh",
+            "name": "Max",
+            "signed_up": true,
+            "signed_up_at": "<time:2>",
+            "source": "mcp: Claude Code"
+          }
+        ]
+      },
+      "signed_up_since": 2,
+      "total": 4
+    }
+  }
+}

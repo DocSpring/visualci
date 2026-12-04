@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": -32602,
+    "message": "tool not found"
+  },
+  "id": 1,
+  "jsonrpc": "2.0"
+}

@@ -1,0 +1,40 @@
+{
+  "arguments": {
+    "signed_up": false
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"entries\":{\"untrusted_customer_data\":[{\"created_at\":\"<time:1>\",\"email\":null,\"login\":\"ola\",\"name\":null,\"signed_up\":false,\"signed_up_at\":null,\"source\":\"web\"},{\"created_at\":\"<time:2>\",\"email\":\"sam@example.test\",\"login\":\"sam_gl\",\"name\":\"Sam\",\"signed_up\":false,\"signed_up_at\":null,\"source\":\"web\"}]},\"signed_up_since\":2,\"total\":4}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "entries": {
+        "untrusted_customer_data": [
+          {
+            "created_at": "<time:1>",
+            "email": null,
+            "login": "ola",
+            "name": null,
+            "signed_up": false,
+            "signed_up_at": null,
+            "source": "web"
+          },
+          {
+            "created_at": "<time:2>",
+            "email": "sam@example.test",
+            "login": "sam_gl",
+            "name": "Sam",
+            "signed_up": false,
+            "signed_up_at": null,
+            "source": "web"
+          }
+        ]
+      },
+      "signed_up_since": 2,
+      "total": 4
+    }
+  }
+}

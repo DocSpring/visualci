@@ -26,6 +26,7 @@ import type {
   RepositoryPicker,
   Setup,
   Signup,
+  Waitlist,
   SnapshotData,
   StaffFeedback,
 } from './types'
@@ -466,7 +467,7 @@ export function useBillingEmail(org: string) {
 export function useStaffSignups() {
   return useQuery({
     queryKey: ['staff', 'signups'],
-    queryFn: () => get<{ signups: Signup[] }>('/api/ui/staff/signups'),
+    queryFn: () => get<{ signups: Signup[]; waitlist: Waitlist }>('/api/ui/staff/signups'),
   })
 }
 
