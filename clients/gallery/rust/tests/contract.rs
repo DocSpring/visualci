@@ -1,0 +1,114 @@
+//! The gallery contract's golden fixtures (../contract): every fixture's manifest and options give exactly its
+//! model.json and gallery.html, and every manifest in errors/ and option in option-errors/ is refused with the
+//! message in its .message file.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+use visualci_gallery::{Error, Gallery, Options, build_model, render};
+
+fn contract() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../contract")
+}
+
+fn read(path: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn listed(dir: &Path, ext: &str) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| ext.is_empty() && p.is_dir() || p.extension().is_some_and(|x| x == ext))
+        .collect();
+    v.sort();
+    assert!(!v.is_empty(), "nothing in {}", dir.display());
+    v
+}
+
+#[test]
+fn fixtures() {
+    for dir in listed(&contract().join("fixtures"), "") {
+        let manifest = read(&dir.join("manifest.json"));
+        let options = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+        let model = build_model(&manifest, &options).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+        assert_eq!(read(&dir.join("model.json")), serde_json::to_value(&model).unwrap(), "{}", dir.display());
+        assert_eq!(
+            fs::read_to_string(dir.join("gallery.html")).unwrap(),
+            render(&manifest, &options).unwrap(),
+            "{}",
+            dir.display()
+        );
+    }
+}
+
+fn message(path: &Path) -> String {
+    fs::read_to_string(path.with_extension("message")).unwrap()
+}
+
+#[test]
+fn refuses_manifests() {
+    for path in listed(&contract().join("errors"), "json") {
+        match render(&read(&path), &Options::default()) {
+            Err(Error::Invalid(m)) => assert_eq!(message(&path), format!("{m}\n"), "{}", path.display()),
+            other => panic!("{}: {other:?}", path.display()),
+        }
+    }
+}
+
+#[test]
+fn refuses_options() {
+    let manifest = read(&contract().join("fixtures/visualci/manifest.json"));
+    for path in listed(&contract().join("option-errors"), "json") {
+        let options = Options::from_json(&read(&path)).unwrap();
+        match render(&manifest, &options) {
+            Err(Error::Invalid(m)) => assert_eq!(message(&path), format!("{m}\n"), "{}", path.display()),
+            other => panic!("{}: {other:?}", path.display()),
+        }
+    }
+}
+
+#[test]
+fn builder_matches_json_options() {
+    let dir = contract().join("fixtures/fleetlayer");
+    let manifest = read(&dir.join("manifest.json"));
+    let from_json = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+    let built = Options::default()
+        .title(None)
+        .screen(
+            "overview",
+            Some("Overview"),
+            Some("What needs you, every machine with its sessions, and the newest events."),
+        )
+        .screen("access", Some("Access"), Some("Requests waiting for your approval."))
+        .screen("pages-edit-preview", Some("The preview"), None)
+        .screen("ios/sessions", Some("Sessions"), Some("Every session on every machine."))
+        .order(&["overview", "access", "ios/sessions", "ios/approval"])
+        .group("Mac approver", None, Some("desktop"), Some("contain"));
+    assert_eq!(render(&manifest, &from_json).unwrap(), render(&manifest, &built).unwrap());
+}
+
+#[test]
+fn gallery_displays_its_html() {
+    let dir = contract().join("fixtures/single-group");
+    let options = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+    let gallery = Gallery::from_json(&fs::read_to_string(dir.join("manifest.json")).unwrap(), &options).unwrap();
+    assert_eq!(fs::read_to_string(dir.join("gallery.html")).unwrap(), gallery.to_string());
+}
+
+#[cfg(feature = "askama")]
+#[test]
+fn askama_doesnt_escape_it() {
+    use askama::Template;
+    #[derive(Template)]
+    #[template(source = "<main>{{ gallery }}</main>", ext = "html")]
+    struct Page {
+        gallery: Gallery,
+    }
+    let dir = contract().join("fixtures/single-group");
+    let options = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+    let gallery = Gallery::new(&read(&dir.join("manifest.json")), &options).unwrap();
+    let html = Page { gallery: gallery.clone() }.render().unwrap();
+    assert_eq!(format!("<main>{gallery}</main>"), html);
+}

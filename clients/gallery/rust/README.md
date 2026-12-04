@@ -1,0 +1,43 @@
+# visualci-gallery (Rust)
+
+A screenshots page from a VisualCI [public gallery](https://visualci.com/docs/gallery/) manifest, rendered in Rust as
+the [gallery contract](https://github.com/DocSpring/visualci/blob/main/clients/gallery/contract/SPEC.md)'s markup.
+The markup is byte for byte what the `visualci-gallery` JS library renders, so the library's script hydrates it: tabs,
+light and dark, desktop and phone, and the full-size view.
+
+```rust,no_run
+use visualci_gallery::{Gallery, Options};
+
+// The manifest a build step wrote: a copy of https://app.visualci.com/g/<org>/<project>.json.
+let manifest = std::fs::read_to_string("screenshots.json")?;
+let gallery = Gallery::from_json(&manifest, &Options::default().title(None))?;
+println!("{gallery}");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Rendering fails when the manifest has nothing to show or the options are invalid. There is no fallback: read the
+manifest when the site builds (a CI step that fails the build if VisualCI can't be read), and render from that copy.
+The `fetch` feature adds a blocking `fetch(url, timeout, attempts)` for that step.
+
+## Askama
+
+With the `askama` feature (askama 0.16), `Gallery` is safe HTML, so a template writes `{{ gallery }}`:
+
+```rust,ignore
+#[derive(askama::Template)]
+#[template(path = "screenshots.html")]
+struct Screenshots { gallery: visualci_gallery::Gallery }
+```
+
+Add the library's stylesheet and script (`visualci-gallery` on npm: `dist/gallery.css` and the ES5 `dist/gallery.iife.js`,
+which sets `window.VisualCIGallery`), then
+`document.querySelectorAll("[data-vg]").forEach((el) => VisualCIGallery.hydrate(el))`.
+
+## Options
+
+`Options::default()` and its setters (`title`, `heading_level`, `id`, `screen`, `order`, `group`, `group_order`,
+`credit`, `layout`, `theme_switch`, `see_all`), or `Options::from_json` with the contract's JSON names.
+
+## Development
+
+`cargo test --all-features` checks the contract's golden fixtures, refusals and messages.

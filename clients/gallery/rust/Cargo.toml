@@ -1,0 +1,32 @@
+[package]
+name = "visualci-gallery"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+description = "A screenshots page from VisualCI's public gallery, rendered in Rust (or an Askama template) and hydrated by the visualci-gallery script."
+repository = "https://github.com/DocSpring/visualci"
+homepage = "https://visualci.com/docs/gallery/"
+readme = "README.md"
+keywords = ["screenshots", "gallery", "visualci", "askama"]
+categories = ["template-engine", "web-programming"]
+include = ["src/**", "README.md"]
+
+# Its own workspace: the repository's root workspace is the CLI and the server.
+[workspace]
+
+[features]
+# fetch(): reads the manifest over HTTPS (blocking, with ureq).
+fetch = ["dep:ureq"]
+# Gallery is safe HTML to Askama: `{{ gallery }}` in a template isn't escaped.
+askama = ["dep:askama"]
+
+[dependencies]
+regex = { version = "1.11", default-features = false, features = ["std", "unicode-perl"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+askama = { version = "0.16", optional = true, default-features = false }
+ureq = { version = "3", optional = true }
+
+[dev-dependencies]
+askama = { version = "0.16" }
