@@ -5,11 +5,12 @@
 
 This PR vs base: 3 changed, 1 removed since #10, across 2 builds · 1 not approved yet
 
-| Snapshot | Before | After |
+| Snapshot | What changed | Close-up: before → after |
 | --- | --- | --- |
-| `home\|1440` (changed, 1 masked area not compared) | <img src="https://b" width="280"> | <img src="https://a" width="280"> |
-| `cart` (added) | – | <img src="https://c" width="280"> |
-| `api.json` (changed) | text | text, see the build |
+| `home\|1440` (changed, 1 masked area not compared)<br><sub>[before](https://b) · [after](https://a)</sub> | <img src="https://boxed" width="320"> | <img src="https://zoom-before" width="160"> <img src="https://zoom-after" width="160"> |
+| `cart` (added)<br><sub>[image](https://c)</sub> | <img src="https://c" width="320"> | – |
+| `list` (changed)<br><sub>[before](https://lb) · [after](https://la)</sub> | <img src="https://boxed" width="320"><br><sub>Content below here moved</sub> | <img src="https://zoom-before" width="160"> <img src="https://zoom-after" width="160"> |
+| `api.json` (changed) | text, see the build | – |
 | and 3 more in [the build](https://app.visualci.com/acme/web/builds/12) | | |
 
 Removed: `old`

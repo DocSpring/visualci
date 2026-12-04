@@ -55,7 +55,8 @@ pub fn crop_png(bytes: &[u8], regions: &[Region]) -> Option<Vec<u8>> {
     Some(png.into_inner())
 }
 
-fn encode(img: &DynamicImage) -> (Vec<u8>, &'static str) {
+/// An image as PNG, or as JPEG (quality 80) when the PNG would be large. Also the pull request comment's images.
+pub(crate) fn encode(img: &DynamicImage) -> (Vec<u8>, &'static str) {
     let mut png = std::io::Cursor::new(Vec::new());
     if img.write_to(&mut png, ImageFormat::Png).is_ok() && png.get_ref().len() <= PNG_LIMIT {
         return (png.into_inner(), "image/png");

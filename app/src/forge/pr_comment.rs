@@ -1,8 +1,10 @@
 //! VisualCI's comment on a pull request (sc-8900, the forge side), ported from today's `workers::pr_comment`: one per
 //! project and pull request, edited in place as its builds change. It gives each suite's newest build for the pull
-//! request: counts, the review state, before and after images of the changed screenshots and pages (week-long signed
-//! URLs, since the forge shows them long after VisualCI could refresh them), what was removed, and a link to the
-//! build.
+//! request: counts, the review state, the changed screenshots and pages (at most [`MAX_IMAGES`]), what was removed,
+//! and a link to the build. Each changed page shows what changed at a glance (sc-8784): the page with its changes
+//! boxed and a before and after close-up of the largest change ([`super::comment_images`]), with the full before and
+//! after images linked. Images are week-long signed URLs, since the forge shows them long after VisualCI could
+//! refresh them.
 //!
 //! A pull request whose suites are all unchanged gets no comment (the passing check says so, and a comment would
 //! only fill inboxes), unless the project's `comment_when_unchanged` is on. A comment already there is still
@@ -20,17 +22,18 @@ use super::report::{self, RateLimited};
 use crate::domain::builds::{Stats, stats};
 use crate::domain::changeset::{self, Target};
 use crate::domain::reviews::{self, Shown};
-use crate::models::{Build, Organization, Project};
+use crate::models::{Build, Organization, Project, SnapshotPage};
 use crate::storage::BlobStore;
 
 /// The comment's first line, so a person (or an agent) sees whose it is.
 pub const MARKER: &str = "<!-- visualci:pr-comment -->";
-/// At most this many changed snapshots get images; the rest are counted.
-pub const MAX_IMAGES: usize = 8;
+/// At most this many changed snapshots get images; the rest are counted, with a link to the build.
+pub const MAX_IMAGES: usize = 4;
 /// At most this many removed snapshots are named.
 pub const MAX_REMOVED: usize = 20;
 
-/// One changed snapshot, with its before and after images when it has them.
+/// One changed snapshot: its page with the changes boxed, a before and after close-up of the largest change, and
+/// links to the full before and after images, when it has them.
 #[derive(Debug, Clone, Default)]
 pub struct Change {
     pub name: String,
@@ -39,6 +42,12 @@ pub struct Change {
     pub kind: String,
     pub before: Option<String>,
     pub after: Option<String>,
+    /// The changed page's diff overlay with each group of changes boxed ([`comment_images`]).
+    pub boxed: Option<String>,
+    /// The largest change, before and after, enlarged.
+    pub closeup: Option<(String, String)>,
+    /// Content moved down or up the page: only the band where it starts is boxed, and the row says so.
+    pub moved: bool,
     /// How many areas of the shown page an ignore rule masked: left out of its diff, and named in the row, since the
     /// images are shown as they are.
     pub masked: usize,
@@ -125,23 +134,10 @@ pub fn render(suites: &[Suite], request: &str) -> String {
         }
         out.push(String::new());
         if !s.changes.is_empty() {
-            out.push("| Snapshot | Before | After |".to_string());
+            out.push("| Snapshot | What changed | Close-up: before → after |".to_string());
             out.push("| --- | --- | --- |".to_string());
-            let img = |u: &Option<String>| {
-                u.as_ref().map_or_else(|| "–".to_string(), |u| format!("<img src=\"{u}\" width=\"280\">"))
-            };
             for c in &s.changes {
-                let (before, after) = if c.kind == "text" {
-                    ("text".to_string(), "text, see the build".to_string())
-                } else {
-                    (img(&c.before), img(&c.after))
-                };
-                let masked = match c.masked {
-                    0 => String::new(),
-                    1 => ", 1 masked area not compared".to_string(),
-                    n => format!(", {n} masked areas not compared"),
-                };
-                out.push(format!("| `{}` ({}{masked}) | {before} | {after} |", c.name.replace('|', "\\|"), c.state));
+                out.push(change_row(c));
             }
             if s.more_changes > 0 {
                 out.push(format!("| and {} more in [the build]({}) | | |", s.more_changes, s.url));
@@ -159,6 +155,37 @@ pub fn render(suites: &[Suite], request: &str) -> String {
     }
     out.push("<sub>Updated as builds change. Agents can review with VisualCI's MCP tools.</sub>".to_string());
     out.join("\n")
+}
+
+/// One changed snapshot's row: its name, state and links to the full images; its page with the changes boxed (or,
+/// without a diff, the new image); and the close-up of its largest change.
+fn change_row(c: &Change) -> String {
+    let masked = match c.masked {
+        0 => String::new(),
+        1 => ", 1 masked area not compared".to_string(),
+        n => format!(", {n} masked areas not compared"),
+    };
+    let mut name = format!("`{}` ({}{masked})", c.name.replace('|', "\\|"), c.state);
+    if c.kind == "text" {
+        return format!("| {name} | text, see the build | – |");
+    }
+    let links: Vec<String> = match (&c.before, &c.after) {
+        (Some(b), Some(a)) => vec![format!("[before]({b})"), format!("[after]({a})")],
+        (None, Some(a)) => vec![format!("[image]({a})")],
+        (Some(b), None) => vec![format!("[before]({b})")],
+        (None, None) => Vec::new(),
+    };
+    if !links.is_empty() {
+        name.push_str(&format!("<br><sub>{}</sub>", links.join(" · ")));
+    }
+    let img = |u: &str, w: u32| format!("<img src=\"{u}\" width=\"{w}\">");
+    let mut page = c.boxed.as_deref().or(c.after.as_deref()).map_or_else(|| "–".to_string(), |u| img(u, 320));
+    if c.moved && c.boxed.is_some() {
+        page.push_str("<br><sub>Content below here moved</sub>");
+    }
+    let closeup =
+        c.closeup.as_ref().map_or_else(|| "–".to_string(), |(b, a)| format!("{} {}", img(b, 160), img(a, 160)));
+    format!("| {name} | {page} | {closeup} |")
 }
 
 /// The comment once its project is deleted: it replaces the builds and their images (which the purge deletes).
@@ -192,6 +219,108 @@ pub fn all_unchanged(suites: &[Suite]) -> bool {
             && s.stats.removed == 0
             && s.stats.failed == 0
     })
+}
+
+/// A changed page's comment images, as week-long links.
+#[derive(Default)]
+struct PageImages {
+    boxed: Option<String>,
+    closeup: Option<(String, String)>,
+    moved: bool,
+}
+
+/// A changed page's comment images ([`comment_images`]) as week-long links: its page with the changes boxed, and the
+/// before and after close-ups of its largest change. Made once per diff and kept on it (`diffs.comment_images`), so
+/// retention keeps them with the diff's overlay and a project's purge deletes them; made again when retention has
+/// deleted them. A page without a diff, or whose images are gone or don't decode, has none, and so does one whose
+/// images couldn't be made or stored: the comment goes out without them.
+async fn images(store: &BlobStore, page: &SnapshotPage) -> laravel::Result<PageImages> {
+    let Some(diff_id) = page.diff_id.filter(|_| page.state == "changed") else { return Ok(PageImages::default()) };
+    let Some(diff) = crate::models::Diff::find(diff_id).await? else { return Ok(PageImages::default()) };
+    let made: Option<Kept> = diff.comment_images.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
+    if let Some(Kept { shas, moved }) = made {
+        let shown = links(store, &shas, moved).await?;
+        if shown.boxed.is_some() {
+            return Ok(shown);
+        }
+    }
+    let (shas, moved, complete) = match make_images(store, page, &diff).await {
+        Ok(Some(made)) => made,
+        Ok(None) => return Ok(PageImages::default()),
+        Err(e) => {
+            tracing::warn!(diff_id, error = %e, "couldn't make a comment's images; the comment goes without them");
+            return Ok(PageImages::default());
+        }
+    };
+    // Kept only when every source was there: a store that failed to answer once mustn't leave the diff without its
+    // close-ups for good
+    if complete {
+        let kept = serde_json::json!({ "shas": shas, "moved": moved });
+        if let Err(e) = db::query!("UPDATE diffs SET comment_images = {kept} WHERE id = {diff_id}").update().await {
+            tracing::warn!(diff_id, error = %e, "couldn't keep a comment's images");
+        }
+    }
+    links(store, &shas, moved).await
+}
+
+/// `diffs.comment_images`.
+#[derive(serde::Deserialize)]
+struct Kept {
+    shas: Vec<String>,
+    moved: bool,
+}
+
+async fn links(store: &BlobStore, shas: &[String], moved: bool) -> laravel::Result<PageImages> {
+    let boxed = embed(store, shas.first()).await?;
+    let closeup = match (embed(store, shas.get(1)).await?, embed(store, shas.get(2)).await?) {
+        (Some(before), Some(after)) => Some((before, after)),
+        _ => None,
+    };
+    Ok(PageImages { boxed, closeup, moved })
+}
+
+/// Render and store a changed page's comment images: their SHA-256s (the boxed page, then the before and after
+/// close-ups when there are any), whether its content moved, and whether every source image was there (the overlay,
+/// and the before and after the page has). `None` when the diff's result or every image is gone.
+async fn make_images(
+    store: &BlobStore,
+    page: &SnapshotPage,
+    diff: &crate::models::Diff,
+) -> laravel::Result<Option<(Vec<String>, bool, bool)>> {
+    let Some(result) = crate::domain::diffs::result(diff) else { return Ok(None) };
+    let fetch = |sha: Option<&String>| {
+        let sha = sha.cloned();
+        async move {
+            match sha {
+                Some(sha) => store
+                    .get(&sha)
+                    .await
+                    .inspect_err(|e| tracing::warn!(sha, error = %e, "a comment image's source is gone"))
+                    .ok(),
+                None => None,
+            }
+        }
+    };
+    let overlay = fetch(diff.overlay_blob.as_ref()).await;
+    let (base, head) = (fetch(page.base_image.as_ref()).await, fetch(page.head_image.as_ref()).await);
+    let complete = overlay.is_some()
+        && (page.base_image.is_none() || base.is_some())
+        && (page.head_image.is_none() || head.is_some());
+    // Without its overlay, the page's after image stands in
+    let Some(shown) = overlay.or_else(|| head.clone()) else { return Ok(None) };
+    let regions = result.regions;
+    let rendered = tokio::task::spawn_blocking(move || {
+        super::comment_images::render(&shown, base.as_deref(), head.as_deref(), &regions)
+    })
+    .await
+    .map_err(|e| laravel::Error::msg(format!("rendering a comment's images stopped: {e}")))?;
+    let Some(rendered) = rendered else { return Ok(None) };
+    let mut shas = vec![crate::domain::blobs::put(store, rendered.boxed.0, rendered.boxed.1).await?.sha256];
+    if let Some((before, after)) = rendered.closeup {
+        shas.push(crate::domain::blobs::put(store, before.0, before.1).await?.sha256);
+        shas.push(crate::domain::blobs::put(store, after.0, after.1).await?.sha256);
+    }
+    Ok(Some((shas, rendered.moved, complete)))
 }
 
 /// A week-long URL for an image, unless retention has deleted it.
@@ -248,7 +377,7 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
         let mut shown = Vec::new();
         for s in changed.iter().take(MAX_IMAGES) {
             let snapshot_id = s.id;
-            let pages: Vec<crate::models::SnapshotPage> =
+            let pages: Vec<SnapshotPage> =
                 db::query!("SELECT * FROM snapshot_pages WHERE snapshot_id = {snapshot_id} ORDER BY position")
                     .select_as()
                     .await?;
@@ -260,12 +389,19 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
                     .map_or(0, |r| r.masked.len()),
                 None => 0,
             };
+            let page_images = match page {
+                Some(p) if s.kind != "text" => images(&store, p).await?,
+                _ => PageImages::default(),
+            };
             shown.push(Change {
                 name: s.name.clone(),
                 state: s.state.clone(),
                 kind: s.kind.clone(),
                 before: embed(&store, page.and_then(|p| p.base_image.as_ref())).await?,
                 after: embed(&store, page.and_then(|p| p.head_image.as_ref())).await?,
+                boxed: page_images.boxed,
+                closeup: page_images.closeup,
+                moved: page_images.moved,
                 masked,
             });
         }
