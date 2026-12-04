@@ -50,27 +50,27 @@ describe("hydrate", () => {
   it("starts in the reader's theme at desktop size, and marks the buttons", () => {
     media["(prefers-color-scheme: dark)"] = true;
     const g = page("fleetlayer");
-    expect(g.root.dataset.theme).toBe("dark");
-    expect(g.root.dataset.size).toBe("desktop");
-    expect(pressed("#vg-panel-web [data-vg-theme]")).toEqual(["Dark"]);
-    expect(pressed("#vg-panel-web [data-vg-size]")).toEqual(["Desktop"]);
+    expect(g.root.dataset.vgTheme).toBe("dark");
+    expect(g.root.dataset.vgSize).toBe("desktop");
+    expect(pressed("#vg-panel-web [data-vg-set-theme]")).toEqual(["Dark"]);
+    expect(pressed("#vg-panel-web [data-vg-set-size]")).toEqual(["Desktop"]);
   });
 
   it("starts at phone size on a narrow screen", () => {
     media["(max-width: 47.99rem)"] = true;
-    expect(page("fleetlayer").root.dataset.size).toBe("phone");
+    expect(page("fleetlayer").root.dataset.vgSize).toBe("phone");
   });
 
   it("switches theme and size for every card, and each card links to the image it shows", () => {
     const g = page("fleetlayer");
-    click(q('#vg-panel-web [data-vg-theme="dark"]'));
-    expect(g.root.dataset.theme).toBe("dark");
+    click(q('#vg-panel-web [data-vg-set-theme="dark"]'));
+    expect(g.root.dataset.vgTheme).toBe("dark");
     expect(q('[data-vg-screen="overview"] a').getAttribute("href")).toMatch(/overview-dark-1440\.png$/);
-    click(q('#vg-panel-web [data-vg-size="phone"]'));
-    expect(g.root.dataset.size).toBe("phone");
+    click(q('#vg-panel-web [data-vg-set-size="phone"]'));
+    expect(g.root.dataset.vgSize).toBe("phone");
     expect(q('[data-vg-screen="overview"] a').getAttribute("href")).toMatch(/overview-dark-390\.png$/);
     // A screen with only a light shot shows it in dark too.
-    click(q('#vg-panel-web [data-vg-size="desktop"]'));
+    click(q('#vg-panel-web [data-vg-set-size="desktop"]'));
     expect(q('[data-vg-screen="status"] a').getAttribute("href")).toMatch(/status-light-1440\.png$/);
   });
 
@@ -82,11 +82,11 @@ describe("hydrate", () => {
     expect(q("#vg-panel-web").hidden).toBe(true);
     expect(tabs[1].getAttribute("aria-selected")).toBe("true");
     expect(tabs[0].tabIndex).toBe(-1);
-    expect(g.root.dataset.size).toBe("phone"); // the iPhone tab has only phone shots
+    expect(g.root.dataset.vgSize).toBe("phone"); // the iPhone tab has only phone shots
     key(tabs[1], "ArrowRight");
     expect(q("#vg-panel-mac-approver").hidden).toBe(false);
     expect(document.activeElement).toBe(tabs[2]);
-    expect(g.root.dataset.size).toBe("desktop"); // back to the chosen size
+    expect(g.root.dataset.vgSize).toBe("desktop"); // back to the chosen size
     key(tabs[2], "ArrowRight");
     expect(q("#vg-panel-web").hidden).toBe(false);
     key(tabs[0], "End");
@@ -112,11 +112,47 @@ describe("hydrate", () => {
     expect(q(".vg-box-title").textContent).toBe("Status");
     click(q('.vg-box [data-vg-step="1"]'));
     expect(q(".vg-box-title").textContent).toBe("Overview");
-    click(q('.vg-box [data-vg-theme="dark"]'));
+    click(q('.vg-box [data-vg-set-theme="dark"]'));
     expect(q<HTMLImageElement>(".vg-box-view img").getAttribute("src")).toMatch(/overview-dark-1440\.png$/);
     click(q(".vg-box [data-vg-close]"));
     expect(box.open).toBe(false);
     expect(document.activeElement).toBe(link);
+  });
+
+  it("offers only the sizes the open screen has, and steps on from a screen outside the list", () => {
+    const g = page("fleetlayer");
+    click(q('[data-vg-screen="access"] a'));
+    const phone = q('.vg-box [data-vg-set-size="phone"]');
+    expect(q(".vg-box-sizes").hidden).toBe(true); // Access is desktop only
+    g.open("pages-edit-preview"); // phone only: the gallery switches to phone to show it
+    expect(g.root.dataset.vgSize).toBe("phone");
+    expect(q<HTMLImageElement>(".vg-box-view img").getAttribute("src")).toMatch(/pages-edit-preview-light-390\.png$/);
+    g.open("overview");
+    expect(q(".vg-box-sizes").hidden).toBe(false);
+    expect(phone.hidden).toBe(false);
+  });
+
+  it("gives the full-size image the image's own size, not the thumbnail's", () => {
+    page("fleetlayer");
+    click(q('[data-vg-screen="access"] a'));
+    const big = q<HTMLImageElement>(".vg-box-view img");
+    expect([big.getAttribute("width"), big.getAttribute("height")]).toEqual(["1440", "1252"]);
+  });
+
+  it("shows an image's description when it can't load", () => {
+    page("fleetlayer");
+    const img = q<HTMLImageElement>('[data-vg-screen="overview"] img');
+    img.dispatchEvent(new Event("error"));
+    const missing = q('[data-vg-screen="overview"] .vg-missing');
+    expect(missing.textContent).toBe("Overview, desktop, light");
+    expect(missing.getAttribute("data-vg-size")).toBe("desktop");
+  });
+
+  it("destroy removes its listeners", () => {
+    const g = page("fleetlayer");
+    g.destroy();
+    click(q('#vg-panel-web [data-vg-set-theme="dark"]'));
+    expect(g.root.dataset.vgTheme).toBe("light");
   });
 
   it("uses the 2x copy in the full-size view", () => {
@@ -138,11 +174,11 @@ describe("hydrate", () => {
   it("follows the page's theme when it has no theme buttons", async () => {
     document.documentElement.dataset.theme = "dark";
     const g = page("page-theme");
-    expect(qa("[data-vg-theme]")).toHaveLength(0);
-    expect(g.root.dataset.theme).toBe("dark");
+    expect(qa("[data-vg-set-theme]")).toHaveLength(0);
+    expect(g.root.dataset.vgTheme).toBe("dark");
     document.documentElement.dataset.theme = "light";
     await new Promise((r) => setTimeout(r, 0)); // the MutationObserver's callback
-    expect(g.root.dataset.theme).toBe("light");
+    expect(g.root.dataset.vgTheme).toBe("light");
   });
 
   it("opens a screen by key on its own tab", () => {
@@ -161,7 +197,7 @@ describe("hydrate", () => {
 
   it("strip: scroll buttons and the full-size view", () => {
     const g = page("strip");
-    expect(g.root.dataset.size).toBe("desktop");
+    expect(g.root.dataset.vgSize).toBe("desktop");
     const track = q(".vg-track");
     const scrollBy = vi.fn();
     track.scrollBy = scrollBy as never;
@@ -169,7 +205,7 @@ describe("hydrate", () => {
     expect(scrollBy).toHaveBeenCalledOnce();
     click(q('[data-vg-screen="screenshots/signing"] a'));
     expect(q(".vg-box-title").textContent).toBe("Signing");
-    expect(qa(".vg-box [data-vg-size]")).toHaveLength(0);
+    expect(qa(".vg-box [data-vg-set-size]")).toHaveLength(0);
   });
 });
 
@@ -185,7 +221,7 @@ describe("load and mount", () => {
     expect(qa("#g .vg-card").map((c) => c.dataset.vgScreen)).toEqual(
       [...expected.querySelectorAll<HTMLElement>(".vg-card")].map((c) => c.dataset.vgScreen),
     );
-    expect(g.root.dataset.theme).toBe("light");
+    expect(g.root.dataset.vgTheme).toBe("light");
   });
 
   it("load fails, naming the URL, when the manifest can't be read, after its attempts", async () => {
@@ -200,6 +236,15 @@ describe("load and mount", () => {
     const fetch = vi.fn(ok('{"groups":[]}'));
     await expect(load({ manifest: "https://x/m.json", fetch })).rejects.toThrow(/can't show https:\/\/x\/m\.json/);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("mounting again replaces the gallery and drops the old one's listeners", async () => {
+    document.body.innerHTML = '<div id="g"></div>';
+    const opts = { manifest: "https://x/m.json", fetch: ok(manifest("visualci")) };
+    const first = await mount(q("#g"), opts);
+    const second = await mount(q("#g"), opts);
+    expect(second).not.toBe(first);
+    expect(qa("#g [data-vg]")).toHaveLength(1);
   });
 
   it("mount says so in the element when it can't load", async () => {

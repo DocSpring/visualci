@@ -31,6 +31,16 @@ describe("golden fixtures", () => {
   }
 });
 
+describe("options every renderer refuses (with the visualci fixture's manifest)", () => {
+  const dir = join(contract, "option-errors");
+  const manifest = read(join(fixtures, "visualci", "manifest.json")) as Manifest;
+  for (const name of readdirSync(dir).sort()) {
+    it(name, () => {
+      expect(() => buildModel(manifest, read(join(dir, name)) as Options)).toThrow(/gallery option/);
+    });
+  }
+});
+
 describe("manifests that can't be shown", () => {
   const errors = join(contract, "errors");
   for (const name of readdirSync(errors).sort()) {

@@ -99,9 +99,11 @@ export const DEFAULT_TITLE = "Screenshots";
 
 const SIZES: Size[] = ["desktop", "phone"];
 const THEMES: Theme[] = ["light", "dark"];
-const EXTENSION = /\.(png|jpe?g|webp)$/i;
-const WIDTH_THEME = /^(\d+)-(light|dark)(-2x)?$/;
-const SCREEN_THEME = /^(.+?)-(light|dark)(?:-(\d+))?(-2x)?$/;
+// Whole-string matches, ASCII digits only and "any character" including line breaks, so every language's regex
+// engine agrees (contract/SPEC.md, "A shot's name").
+const EXTENSION = /\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])$/;
+const WIDTH_THEME = /^([0-9]+)-(light|dark)(-2x)?$/;
+const SCREEN_THEME = /^([\s\S]+?)-(light|dark)(?:-([0-9]+))?(-2x)?$/;
 
 export const SEE_ALL_TEXT = "See all screenshots";
 
@@ -182,23 +184,84 @@ function compare(a: string, b: string): number {
   return x.length - y.length;
 }
 
-/** The manifest as the gallery shows it (contract/SPEC.md). Throws when nothing in it can be shown. */
+/** A URL a page may link to or load: http or https, with no spaces or control characters (which browsers strip,
+ * so `java\tscript:` would still run). */
+const ABSOLUTE = /^[hH][tT][tT][pP][sS]?:\/\/[^\x00-\x20\x7f]+$/;
+/** A link that's absolute (as above) or relative: no scheme, no spaces or control characters. */
+function safeHref(value: string): boolean {
+  return ABSOLUTE.test(value) || (value !== "" && !/[\x00-\x20\x7f]/.test(value) && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value));
+}
+const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
+function fail(message: string): never {
+  throw new Error(message);
+}
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isSize = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v > 0;
+/** An option's value, with null meaning absent. */
+function opt<T>(value: T | null | undefined, check: (v: T) => boolean, what: string): T | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (!check(value)) fail(`gallery option ${what} is invalid: ${JSON.stringify(value)}`);
+  return value;
+}
+const isString = (v: unknown) => typeof v === "string";
+const isStrings = (v: unknown) => Array.isArray(v) && v.every(isString);
+const isTexts = (keys: string[]) => (v: unknown) =>
+  isObject(v) &&
+  Object.values(v).every(
+    (entry) => isObject(entry) && Object.entries(entry).every(([k, x]) => keys.includes(k) && (x === null || isString(x))),
+  );
+
+/** The manifest's shape (contract/SPEC.md, "Validation"): anything else is refused. */
+function checkManifest(manifest: unknown): asserts manifest is Manifest {
+  if (!isObject(manifest) || !Array.isArray(manifest.groups)) fail("not a gallery manifest: it has no groups");
+  manifest.groups.forEach((g: unknown, i: number) => {
+    if (!isObject(g) || typeof g.name !== "string" || g.name === "") fail(`gallery manifest group ${i} has no name`);
+    if (g.title !== undefined && g.title !== null && typeof g.title !== "string") fail(`gallery manifest group ${g.name}: its title isn't a string`);
+    if (!Array.isArray(g.items)) fail(`gallery manifest group ${g.name} has no items`);
+    g.items.forEach((item: unknown, j: number) => {
+      const where = `gallery manifest group ${g.name}, item ${j}`;
+      if (!isObject(item) || typeof item.name !== "string" || item.name === "") fail(`${where} has no name`);
+      if (typeof item.url !== "string" || !ABSOLUTE.test(item.url)) fail(`${where} (${item.name}): its url isn't an http(s) URL`);
+      if (!isSize(item.width) || !isSize(item.height)) fail(`${where} (${item.name}): its width and height aren't positive integers`);
+    });
+  });
+}
+
+/** The manifest as the gallery shows it (contract/SPEC.md). Throws when it or the options are invalid, or nothing in
+ * it can be shown. */
 export function buildModel(manifest: Manifest, options: Options = {}): Model {
-  if (!manifest || !Array.isArray(manifest.groups)) throw new Error("not a gallery manifest: it has no groups");
-  const headingLevel = Math.min(Math.max(Math.trunc(options.headingLevel ?? 2), 1), 4);
-  const title = options.title === undefined ? DEFAULT_TITLE : options.title;
+  checkManifest(manifest);
+  if (!isObject(options)) fail("gallery options must be an object");
+  const o = options as Record<string, never>;
+  const level = opt<number>(o.headingLevel, (v) => Number.isInteger(v), "headingLevel") ?? 2;
+  const headingLevel = Math.min(Math.max(level, 1), 4);
+  const title = o.title === undefined ? DEFAULT_TITLE : opt<string>(o.title, isString, "title") ?? null;
+  const id = opt<string>(o.id, (v) => isString(v) && ID.test(v), "id") ?? "vg";
+  const screensOpt = opt<Record<string, ScreenOptions>>(o.screens, isTexts(["title", "caption"]), "screens") ?? {};
+  const groupsOpt = opt<Record<string, GroupOptions>>(o.groups, isTexts(["title"]), "groups") ?? {};
+  const order = opt<string[]>(o.order, isStrings, "order");
+  const groupOrder = opt<string[]>(o.groupOrder, isStrings, "groupOrder");
+  const credit = opt<boolean>(o.credit, (v) => typeof v === "boolean", "credit") ?? true;
+  const themeSwitchOpt = opt<boolean>(o.themeSwitch, (v) => typeof v === "boolean", "themeSwitch") ?? true;
+  const layout = opt<Layout>(o.layout, (v) => v === "grid" || v === "strip", "layout") ?? "grid";
+  const seeAllOpt = opt<{ href: string; text?: string | null }>(
+    o.seeAll,
+    (v) => isObject(v) && isString(v.href) && safeHref(v.href) && (v.text === undefined || v.text === null || isString(v.text)),
+    "seeAll",
+  );
   const slugs = new Set<string>();
 
   const groups: Group[] = [];
   for (const g of manifest.groups) {
     const screens = new Map<string, Map<string, Variant>>();
-    for (const item of g.items ?? []) {
+    for (const item of g.items) {
       const shot = parseShot(item.name, item.width, item.height);
       const variants = screens.get(shot.key) ?? new Map<string, Variant>();
       screens.set(shot.key, variants);
       for (const theme of shot.theme ? [shot.theme] : THEMES) {
-        const id = `${shot.size}-${theme}`;
-        const v = variants.get(id) ?? { size: shot.size, theme, url: "", url2x: null, width: 0, height: 0 };
+        const vid = `${shot.size}-${theme}`;
+        const v = variants.get(vid) ?? { size: shot.size, theme, url: "", url2x: null, width: 0, height: 0 };
         if (shot.x2) {
           if (v.url2x === null) v.url2x = item.url;
         } else if (v.url === "") {
@@ -209,18 +272,24 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
           const height = scaled ? Math.floor((2 * item.height * shot.cssWidth! + item.width) / (2 * item.width)) : item.height;
           Object.assign(v, { url: item.url, width, height });
         }
-        variants.set(id, v);
+        variants.set(vid, v);
       }
     }
-    const keys = [...screens.keys()];
-    const prefix = commonFolder(keys).length;
-    const rank = rankBy(options.order);
-    const list: Screen[] = keys
-      .map((key) => {
-        const variants = [...screens.get(key)!.values()]
+    // The screens that have something to show; titles are made from these keys only.
+    const kept = [...screens]
+      .map(([key, variants]) => ({
+        key,
+        variants: [...variants.values()]
           .filter((v) => v.url !== "")
-          .sort((a, b) => SIZES.indexOf(a.size) - SIZES.indexOf(b.size) || THEMES.indexOf(a.theme) - THEMES.indexOf(b.theme));
-        const set = options.screens?.[key];
+          .sort((a, b) => SIZES.indexOf(a.size) - SIZES.indexOf(b.size) || THEMES.indexOf(a.theme) - THEMES.indexOf(b.theme)),
+      }))
+      .filter((sc) => sc.variants.length > 0);
+    if (kept.length === 0) continue;
+    const prefix = commonFolder(kept.map((sc) => sc.key)).length;
+    const rank = rankBy(order);
+    const list: Screen[] = kept
+      .map(({ key, variants }) => {
+        const set = Object.prototype.hasOwnProperty.call(screensOpt, key) ? screensOpt[key] : undefined;
         return {
           key,
           title: set?.title ?? humanize(key.split("/").slice(prefix)),
@@ -228,38 +297,35 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
           variants,
         };
       })
-      .filter((s) => s.variants.length > 0)
       .sort((a, b) => rank(a.key) - rank(b.key) || compare(a.key, b.key));
-    if (list.length === 0) continue;
 
     let slug = slugify(g.name);
     for (let n = 2; slugs.has(slug); n++) slug = `${slugify(g.name)}-${n}`;
     slugs.add(slug);
+    const groupSet = Object.prototype.hasOwnProperty.call(groupsOpt, g.name) ? groupsOpt[g.name] : undefined;
     groups.push({
       name: g.name,
-      title: options.groups?.[g.name]?.title ?? g.title ?? g.name,
+      title: groupSet?.title ?? g.title ?? g.name,
       slug,
-      sizes: SIZES.filter((s) => list.some((sc) => sc.variants.some((v) => v.size === s))),
+      sizes: SIZES.filter((sz) => list.some((sc) => sc.variants.some((v) => v.size === sz))),
       screens: list,
     });
   }
-  if (groups.length === 0) throw new Error("the gallery manifest has no screenshots to show");
+  if (groups.length === 0) fail("the gallery manifest has no screenshots to show");
 
-  const groupRank = rankBy(options.groupOrder);
-  const order = groups.map((g) => g.name);
-  groups.sort((a, b) => groupRank(a.name) - groupRank(b.name) || order.indexOf(a.name) - order.indexOf(b.name));
+  // Named groups first; the rest keep the manifest's order (the sort is stable).
+  const groupRank = rankBy(groupOrder);
+  groups.sort((a, b) => groupRank(a.name) - groupRank(b.name));
 
-  const layout: Layout = options.layout === "strip" ? "strip" : "grid";
-  const seeAll = options.seeAll ? { href: options.seeAll.href, text: options.seeAll.text ?? SEE_ALL_TEXT } : null;
   return {
     layout,
-    themeSwitch: layout === "grid" && options.themeSwitch !== false,
-    seeAll,
+    themeSwitch: layout === "grid" && themeSwitchOpt,
+    seeAll: seeAllOpt ? { href: seeAllOpt.href, text: seeAllOpt.text ?? SEE_ALL_TEXT } : null,
     title,
     label: title ?? DEFAULT_TITLE,
     headingLevel,
-    id: options.id ?? "vg",
-    credit: options.credit ?? true,
+    id,
+    credit,
     groups,
   };
 }

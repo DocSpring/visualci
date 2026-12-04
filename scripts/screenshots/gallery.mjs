@@ -102,8 +102,22 @@ async function main() {
           const path = join(opts.out, 'gallery', view.name, `${width}-${theme}.png`)
           await mkdir(dirname(path), { recursive: true })
           await page.screenshot({ path, fullPage: !view.viewport, animations: 'disabled' })
-          // No sideways scrolling, at any width.
-          const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+          // The full-size view shows the image at its own size (up to the view's width), not the thumbnail's.
+          if (view.name === 'lightbox') {
+            const [shown, room] = await page.evaluate(() => {
+              const img = document.querySelector('.vg-box-view img')
+              const box = document.querySelector('.vg-box-view')
+              return [img.getBoundingClientRect().width, box.clientWidth - 32]
+            })
+            if (shown < Math.min(room, 1440) - 2) throw new Error(`lightbox at ${width} px shows the image ${shown}px wide in ${room}px`)
+          }
+          // No sideways scrolling, at any width, even on a page with no margin around the gallery.
+          const overflow = await page.evaluate(() => {
+            document.body.style.padding = '0'
+            const over = document.documentElement.scrollWidth - document.documentElement.clientWidth
+            document.body.style.padding = ''
+            return over
+          })
           if (overflow > 0) throw new Error(`gallery ${view.name} at ${width} px scrolls sideways by ${overflow}px`)
           await ctx.close()
           shots++

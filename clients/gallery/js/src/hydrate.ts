@@ -2,6 +2,8 @@
 // and its full-size view, tabs, the strip's scroll buttons, and the full-size view itself, a native <dialog> with
 // previous and next. It reads only the markup, so it works the same on HTML a server rendered and on HTML mount()
 // rendered. Without <dialog> (Safari before 15.4) each card stays a link to its image.
+//
+// Every attribute it reads or sets starts with data-vg-, so a site's own [data-theme] rules never reach the gallery.
 
 import type { Size, Theme } from "./model.js";
 
@@ -38,8 +40,8 @@ function watch(img: HTMLImageElement) {
   const fail = () => {
     const span = document.createElement("span");
     span.className = "vg-img vg-missing";
-    span.setAttribute("data-size", img.getAttribute("data-size") ?? "");
-    span.setAttribute("data-theme", img.getAttribute("data-theme") ?? "");
+    span.setAttribute("data-vg-size", img.getAttribute("data-vg-size") ?? "");
+    span.setAttribute("data-vg-theme", img.getAttribute("data-vg-theme") ?? "");
     span.textContent = img.alt;
     img.replaceWith(span);
   };
@@ -48,6 +50,12 @@ function watch(img: HTMLImageElement) {
 }
 
 const listOf = (value: string | null | undefined) => (value ?? "").split(" ").filter(Boolean);
+const toArray = <T extends Element>(list: NodeListOf<T>) => Array.prototype.slice.call(list) as T[];
+
+/** The gallery already hydrated on this element, if any. */
+export function hydratedGallery(root: HTMLElement): Gallery | undefined {
+  return hydrated.get(root);
+}
 
 /** Hydrates a gallery's markup: `el` is the contract's `section.vg`, or an element holding one. Hydrating twice
  * returns the first. */
@@ -61,24 +69,23 @@ export function hydrate(el: HTMLElement): Gallery {
   const box = root.querySelector<HTMLDialogElement>(".vg-box")!;
   const view = box.querySelector<HTMLElement>(".vg-box-view")!;
   const boxTitle = box.querySelector<HTMLElement>(".vg-box-title")!;
-  const all = (selector: string) => Array.prototype.slice.call(root.querySelectorAll(selector)) as HTMLElement[];
-  const tabs = all('[role="tab"]') as HTMLButtonElement[];
+  const all = <T extends HTMLElement = HTMLElement>(selector: string) => toArray(root.querySelectorAll<T>(selector));
+  const tabs = all<HTMLButtonElement>('[role="tab"]');
   const track = root.querySelector<HTMLElement>(".vg-track");
   const followsPage = root.getAttribute("data-vg-theme-source") === "page";
   let current: HTMLElement | null = null;
   let opener: HTMLElement | null = null;
 
+  const theme = () => root.getAttribute("data-vg-theme") ?? "light";
+  const size = () => root.getAttribute("data-vg-size") ?? "desktop";
   const panel = () => root.querySelector<HTMLElement>(".vg-panel:not([hidden])");
   const panelOf = (t: HTMLButtonElement) => all(".vg-panel").find((p) => p.id === t.getAttribute("aria-controls")) ?? null;
   const cardOf = (key: string, within: HTMLElement) =>
-    (Array.prototype.slice.call(within.querySelectorAll("[data-vg-screen]")) as HTMLElement[]).find(
-      (c) => c.getAttribute("data-vg-screen") === key,
-    ) ?? null;
+    toArray(within.querySelectorAll<HTMLElement>("[data-vg-screen]")).find((c) => c.getAttribute("data-vg-screen") === key) ?? null;
+  const sizesOf = (el: Element | null) => listOf(el?.getAttribute("data-vg-sizes")) as Size[];
   /** The card's image for the gallery's theme and size. */
   const shownIn = (card: HTMLElement) =>
-    card.querySelector<HTMLElement>(
-      `.vg-img[data-size="${root.getAttribute("data-size")}"][data-theme~="${root.getAttribute("data-theme")}"]`,
-    );
+    card.querySelector<HTMLElement>(`.vg-img[data-vg-size="${size()}"][data-vg-theme~="${theme()}"]`);
 
   function sync() {
     // Each card links to the image it shows, so a middle click or a browser without <dialog> opens that one.
@@ -91,9 +98,9 @@ export function hydrate(el: HTMLElement): Gallery {
   }
 
   function set(key: "theme" | "size", value: string) {
-    root.setAttribute(`data-${key}`, value);
-    for (const b of all(`[data-vg-${key}]`)) {
-      b.setAttribute("aria-pressed", String(b.getAttribute(`data-vg-${key}`) === value));
+    root.setAttribute(`data-vg-${key}`, value);
+    for (const b of all(`[data-vg-set-${key}]`)) {
+      b.setAttribute("aria-pressed", String(b.getAttribute(`data-vg-set-${key}`) === value));
     }
     sync();
   }
@@ -102,7 +109,7 @@ export function hydrate(el: HTMLElement): Gallery {
   // without changing the choice, so the next tab is back at the chosen size.
   let chosen: Size = matchMedia("(max-width: 47.99rem)").matches ? "phone" : "desktop";
   function fit() {
-    const sizes = listOf(panel()?.getAttribute("data-sizes")) as Size[];
+    const sizes = sizesOf(panel());
     set("size", sizes.length === 0 || sizes.indexOf(chosen) !== -1 ? chosen : sizes[0]);
   }
 
@@ -118,32 +125,34 @@ export function hydrate(el: HTMLElement): Gallery {
     fit();
   }
 
+  /** The cards the full-size view steps through: the shown panel's, at the gallery's size. */
   function cards(): HTMLElement[] {
-    const size = root.getAttribute("data-size") ?? "";
-    return all(".vg-panel:not([hidden]) .vg-card").filter((c) => listOf(c.getAttribute("data-sizes")).indexOf(size) !== -1);
+    return all(".vg-panel:not([hidden]) .vg-card").filter((c) => sizesOf(c).indexOf(size() as Size) !== -1);
   }
 
   function show(card: HTMLElement) {
     current = card;
     boxTitle.textContent = card.querySelector(".vg-card-title")?.textContent ?? "";
-    const sizes = listOf(card.closest(".vg-panel")?.getAttribute("data-sizes"));
+    // The view's size buttons: only the sizes this screen has, so switching never shows nothing.
+    const sizes = sizesOf(card);
     const boxSizes = box.querySelector<HTMLElement>(".vg-box-sizes");
     if (boxSizes) {
       boxSizes.hidden = sizes.length < 2;
-      for (const b of Array.prototype.slice.call(boxSizes.querySelectorAll("[data-vg-size]")) as HTMLElement[]) {
-        b.hidden = sizes.indexOf(b.getAttribute("data-vg-size") ?? "") === -1;
+      for (const b of toArray(boxSizes.querySelectorAll<HTMLElement>("[data-vg-set-size]"))) {
+        b.hidden = sizes.indexOf(b.getAttribute("data-vg-set-size") as Size) === -1;
       }
     }
     const shown = shownIn(card);
-    view.setAttribute("data-size", root.getAttribute("data-size") ?? "");
+    view.setAttribute("data-vg-size", size());
     // A new element each time: reusing one keeps the previous picture on screen until the new one loads.
     view.replaceChildren();
     if (shown instanceof HTMLImageElement) {
       const big = document.createElement("img");
       const src = shown.getAttribute("src") ?? "";
       big.alt = shown.alt;
-      big.width = shown.width;
-      big.height = shown.height;
+      // The image's own size from the markup (its .width is the thumbnail's rendered width).
+      big.setAttribute("width", shown.getAttribute("width") ?? "");
+      big.setAttribute("height", shown.getAttribute("height") ?? "");
       big.decoding = "async";
       const x2 = shown.getAttribute("data-src-2x");
       if (x2) {
@@ -160,6 +169,9 @@ export function hydrate(el: HTMLElement): Gallery {
   }
 
   function open(card: HTMLElement) {
+    // A screen without the gallery's size (opened by key) shows the size it has.
+    const sizes = sizesOf(card);
+    if (sizes.length && sizes.indexOf(size() as Size) === -1) set("size", sizes[0]);
     opener = card.querySelector<HTMLElement>("[data-vg-open]");
     show(card);
     if (!box.open) box.showModal();
@@ -169,7 +181,9 @@ export function hydrate(el: HTMLElement): Gallery {
     const list = cards();
     if (!current || list.length === 0) return;
     const i = list.indexOf(current);
-    show(list[(Math.max(i, 0) + by + list.length) % list.length]);
+    // From a screen that isn't in the list (it lacks this size): the first or the last.
+    const next = i === -1 ? (by > 0 ? 0 : list.length - 1) : (i + by + list.length) % list.length;
+    show(list[next]);
   }
 
   function edges() {
@@ -192,14 +206,14 @@ export function hydrate(el: HTMLElement): Gallery {
     }
     const b = target.closest<HTMLButtonElement>("button");
     if (!b || !root.contains(b)) return;
-    const theme = b.getAttribute("data-vg-theme");
-    const size = b.getAttribute("data-vg-size") as Size | null;
+    const setTheme = b.getAttribute("data-vg-set-theme");
+    const setSize = b.getAttribute("data-vg-set-size") as Size | null;
     const stepBy = b.getAttribute("data-vg-step");
     const scroll = b.getAttribute("data-vg-scroll");
-    if (theme) set("theme", theme);
-    else if (size) {
-      chosen = size;
-      set("size", size);
+    if (setTheme) set("theme", setTheme);
+    else if (setSize) {
+      chosen = setSize;
+      set("size", setSize);
     } else if (stepBy) step(Number(stepBy));
     else if (scroll && track) {
       track.scrollBy({ left: Number(scroll) * track.clientWidth * 0.9, behavior: reducedMotion() ? "auto" : "smooth" });
@@ -237,12 +251,15 @@ export function hydrate(el: HTMLElement): Gallery {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     scheme.addEventListener?.("change", onScheme);
   }
+  // The strip's buttons follow its width too (a rotated phone, a gallery that was hidden when it hydrated).
+  const resize = track && typeof ResizeObserver === "function" ? new ResizeObserver(edges) : null;
+  if (track && resize) resize.observe(track);
 
   root.addEventListener("click", onClick);
   root.addEventListener("keydown", onKey);
   box.addEventListener("close", onClose);
   track?.addEventListener("scroll", edges, { passive: true });
-  for (const img of all("img.vg-img") as HTMLImageElement[]) watch(img);
+  for (const img of all<HTMLImageElement>("img.vg-img")) watch(img);
 
   set("theme", pageTheme());
   fit();
@@ -272,6 +289,7 @@ export function hydrate(el: HTMLElement): Gallery {
       box.removeEventListener("close", onClose);
       track?.removeEventListener("scroll", edges);
       observer?.disconnect();
+      resize?.disconnect();
       scheme.removeEventListener?.("change", onScheme);
       hydrated.delete(root);
     },

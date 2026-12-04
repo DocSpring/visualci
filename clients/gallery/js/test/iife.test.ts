@@ -19,6 +19,6 @@ it("dist/gallery.iife.js hydrates the golden markup with nothing but window.Visu
   const added = Object.keys(dom.window).filter((k) => !before.has(k) && k !== "matchMedia");
   expect(added).toEqual(["VisualCIGallery"]);
   const g = dom.window.VisualCIGallery.hydrate(dom.window.document.querySelector("main"));
-  expect(g.root.dataset.theme).toBe("light");
-  expect(g.root.dataset.size).toBe("desktop");
+  expect(g.root.dataset.vgTheme).toBe("light");
+  expect(g.root.dataset.vgSize).toBe("desktop");
 });

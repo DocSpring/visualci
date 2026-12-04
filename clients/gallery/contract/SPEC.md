@@ -25,12 +25,33 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
    | `groups` | `{}` | `{"<group name>": {title?}}`, over the manifest's titles. |
    | `groupOrder` | `[]` | Group names in the order they show. |
    | `credit` | `true` | The "Powered by VisualCI" line. |
-   | `layout` | `"grid"` | `"grid"` or `"strip"`; anything else is `"grid"`. |
+   | `layout` | `"grid"` | `"grid"` or `"strip"`. |
    | `themeSwitch` | `true` | Light and Dark buttons. Always false for the strip. |
    | `seeAll` | `null` | `{href, text?}`: a link under the gallery; `text` defaults to "See all screenshots". |
 
-   Each language takes them in its own spelling (`heading_level`, `group_order`, `theme_switch`, `see_all` in Ruby,
+   An option set to `null` is the same as leaving it out, except `title`, where `null` means no heading. An empty
+   string is kept as it is. Each language takes them in its own spelling (`heading_level`, `group_order`, `theme_switch`, `see_all` in Ruby,
    Python and Rust) with the same meaning.
+
+## Validation
+
+A renderer refuses (fails with an error naming the problem) a manifest or options that break these rules, before
+building anything. `errors/*.json` are manifests every renderer must refuse; `option-errors/*.json` are options every
+renderer must refuse with the `visualci` fixture's manifest.
+
+- The manifest is an object with a `groups` array. Each group is an object with a non-empty string `name`, a `title`
+  that's absent, null or a string, and an `items` array (possibly empty). Each item is an object with a non-empty
+  string `name`, a `url`, and a `width` and `height` that are positive integers (JSON numbers with no fraction).
+- An item's `url` must be an absolute http or https URL: it starts with `http://` or `https://` (scheme in any case)
+  and has no character from U+0000 to U+0020 or U+007F anywhere (browsers drop those, so `java\tscript:` would
+  still run).
+- Options: `title` absent, null or a string; `headingLevel` an integer (then clamped to 1–4); `id` matching
+  `^[A-Za-z][A-Za-z0-9_-]*$`; `screens` an object whose values are objects with only `title` and `caption`, each null
+  or a string; `groups` the same with only `title`; `order` and `groupOrder` arrays of strings; `credit` and
+  `themeSwitch` booleans; `layout` `"grid"` or `"strip"`; `seeAll` an object with a string `href` and a `text` that's
+  absent, null or a string. `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
+  U+0000 to U+0020 or U+007F, and not starting with a scheme (`^[A-Za-z][A-Za-z0-9+.-]*:`).
+- Other fields, in the manifest or the options, are ignored.
 
 ## Reading the manifest
 
@@ -56,12 +77,14 @@ order below, a newline at the end). Renderers in other languages compare it as d
 
 ### A shot's name
 
-Strip a trailing `.png`, `.jpg`, `.jpeg` or `.webp` (any case). Split it on `/`: the last part is `last`, the parts
-before it joined with `/` are `folder` (possibly empty). Then, in this order:
+Strip a trailing `.png`, `.jpg`, `.jpeg` or `.webp` (ASCII letters in any case). Split it on `/`: the last part is
+`last`, the parts before it joined with `/` are `folder` (possibly empty). Then, in this order, where each pattern
+must match the whole of `last` (JS `^…$` without the m flag; Ruby `\A…\z`; Python `re.fullmatch`), `[0-9]` means
+ASCII digits only, and `.` means any character at all, line breaks included:
 
-1. `last` matches `^(\d+)-(light|dark)(-2x)?$` and `folder` isn't empty: the screen key is `folder`, the CSS width
+1. `last` matches `([0-9]+)-(light|dark)(-2x)?` and `folder` isn't empty: the screen key is `folder`, the CSS width
    is the number, the theme the word, 2x when the suffix is there. (`screenshots/app/billing/1440-dark-2x`)
-2. `last` matches `^(.+?)-(light|dark)(?:-(\d+))?(-2x)?$` (the first group lazy): the key is `folder/` (when there
+2. `last` matches `(.+?)-(light|dark)(?:-([0-9]+))?(-2x)?` (the first group lazy): the key is `folder/` (when there
    is a folder) followed by the first group; the theme, CSS width (when present) and 2x as above.
    (`ios/usage-light`, `overview-dark-1440`, `pages-edit-changed-light-390`)
 3. Otherwise the key is the whole name without its extension, with no theme (it stands for both), no CSS width, not
@@ -87,7 +110,7 @@ For each manifest group, in order, for each item, in order:
 ### Screens
 
 - **Title:** `options.screens[key].title`, else made from the key: drop the longest run of leading folder parts that
-  every screen key in the group shares (folder parts are every part but the last), then for each remaining part
+  every kept screen key in the group shares (screens dropped above don't count) (folder parts are every part but the last), then for each remaining part
   replace each run of `-` and `_` with one space and trim spaces, join the parts with `, `, and upper-case the first
   character (`screenshots/app/billing/free` among `screenshots/app/…` keys: "Billing, free"). Upper-casing uses the
   language's Unicode-aware upper case of that one character.
@@ -102,7 +125,8 @@ For each manifest group, in order, for each item, in order:
   `0`–`9` replaced by `-`, leading and trailing `-` removed; `group` when nothing is left. A slug already taken by
   an earlier group (in manifest order) gets `-2`, `-3`, … appended to the base slug until it's free.
 - `sizes`: `desktop` and `phone`, in that order, each when any of its screens has a variant at that size.
-- **Order:** names in `options.groupOrder` first, in that order; then the rest, in the manifest's order.
+- **Order:** names in `options.groupOrder` first, in that order (groups with the same name keep their manifest
+  order); then the rest, in the manifest's order.
 
 ### The rest
 
@@ -125,7 +149,7 @@ the default text), `headingLevel`, `id`, `credit` as above.
   group has a desktop variant, else `phone`.
 
 ```
-<section class="vg" data-vg data-layout="{layout}" aria-label="{label}" data-size="{S}"[ data-vg-theme-source="page" when !themeSwitch]>
+<section class="vg" data-vg data-vg-layout="{layout}" aria-label="{label}" data-vg-size="{S}"[ data-vg-theme-source="page" when !themeSwitch]>
 [<h(0) class="vg-title">{title}</h(0)>                                 when title isn't null]
 … the grid's or the strip's lines …
 [<p class="vg-see-all"><a href="{seeAll.href}">{seeAll.text}</a></p>    when seeAll]
@@ -139,9 +163,9 @@ the default text), `headingLevel`, `id`, `credit` as above.
 
 with these fragments (no newlines inside them):
 
-- `THEMES`: `<div class="vg-seg" role="group" aria-label="Theme"><button type="button" data-vg-theme="light" aria-pressed="false">Light</button><button type="button" data-vg-theme="dark" aria-pressed="false">Dark</button></div>`
+- `THEMES`: `<div class="vg-seg" role="group" aria-label="Theme"><button type="button" data-vg-set-theme="light" aria-pressed="false">Light</button><button type="button" data-vg-set-theme="dark" aria-pressed="false">Dark</button></div>`
 - `SIZES(sizes, extra)`: `<div class="vg-seg{extra}" role="group" aria-label="Screen size">` then for each size
-  `<button type="button" data-vg-size="{size}" aria-pressed="false">{Desktop|Phone}</button>`, then `</div>`.
+  `<button type="button" data-vg-set-size="{size}" aria-pressed="false">{Desktop|Phone}</button>`, then `</div>`.
 - `STEP(-1)`: `<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button>`;
   `STEP(1)`: the same with `1`, `Next screen` and `›`; `CLOSE`:
   `<button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button>`.
@@ -159,7 +183,7 @@ With more than one group, the tabs:
 Then for each group, `i` its index:
 
 ```
-<div class="vg-panel" id="{id}-panel-{slug}" data-sizes="{sizes joined with a space}"[ role="tabpanel" aria-labelledby="{id}-tab-{slug}" with tabs][ hidden when i > 0]>
+<div class="vg-panel" id="{id}-panel-{slug}" data-vg-sizes="{sizes joined with a space}"[ role="tabpanel" aria-labelledby="{id}-tab-{slug}" with tabs][ hidden when i > 0]>
 <div class="vg-bar"><h(B) class="vg-group-title">{group title}</h(B)>[<div class="vg-controls">{THEMES if themeSwitch}{SIZES(sizes, "") if two sizes}</div> when either]</div>
 <ul class="vg-grid">
 {CARD(screen, group sizes, h(B + 1), with caption)}   (one line per screen)
@@ -172,7 +196,7 @@ Then for each group, `i` its index:
 Every screen of every group, in order, that has a variant at size `S`, in one row:
 
 ```
-<div class="vg-panel" id="{id}-strip" data-sizes="{S}">
+<div class="vg-panel" id="{id}-strip" data-vg-sizes="{S}">
 <div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="Scroll back">‹</button>
 <ul class="vg-grid vg-track">
 {CARD(screen, [S], h(B), without caption)}   (one line per screen)
@@ -188,21 +212,23 @@ order), the images: one image for both themes (`light dark`) when the size has o
 `url2x` are the same; else one image per variant, for its theme. `first` is the first variant of the first shown size.
 
 ```
-<li class="vg-card" data-vg-screen="{key}" data-sizes="{shown joined with a space}"><a class="vg-thumb" href="{first.url}" data-vg-open aria-label="{title}: view full size">{IMAGES}</a><heading class="vg-card-title">{title}</heading>[<p class="vg-caption">{caption}</p> when wanted and not null]</li>
+<li class="vg-card" data-vg-screen="{key}" data-vg-sizes="{shown joined with a space}"><a class="vg-thumb" href="{first.url}" data-vg-open aria-label="{title}: view full size">{IMAGES}</a><heading class="vg-card-title">{title}</heading>[<p class="vg-caption">{caption}</p> when wanted and not null]</li>
 ```
 
-An image, for a variant and its themes (`light`, `dark`, or `light dark`):
+An image, for a variant, the themes it's shown in (`light`, `dark`, or `light dark`) and the themes it really is
+(its variant's theme; both, `light and dark`, only when two variants share it):
 
 ```
-<img class="vg-img" data-size="{size}" data-theme="{themes}" src="{url}"[ data-src-2x="{url2x}"] width="{width}" height="{height}" alt="{title}, {desktop|phone}, {themes joined with " and "}" loading="lazy" decoding="async">
+<img class="vg-img" data-vg-size="{size}" data-vg-theme="{shown in, joined with a space}" src="{url}"[ data-src-2x="{url2x}"] width="{width}" height="{height}" alt="{title}, {desktop|phone}, {really is, joined with " and "}" loading="lazy" decoding="async">
 ```
 
 ## Behaviour
 
 `hydrate(el)` (the JS library) works from the markup alone:
 
-- The gallery's theme and size are attributes on the section (`data-theme`, `data-size`), and the CSS shows only the
-  matching image in each card, and only the cards with a variant at that size. Before the script runs, the theme
+- The gallery's theme and size are attributes on the section (`data-vg-theme`, `data-vg-size`), and the CSS shows
+  only the matching image in each card, and only the cards with a variant at that size. Every attribute is
+  `data-vg-*`, so a site's own `[data-theme]` rules don't reach the gallery. Before the script runs, the theme
   follows the reader's setting and the size is `S`.
 - Theme: `<html data-theme="light|dark">` when set, else `prefers-color-scheme`. With the Light and Dark buttons the
   reader then chooses; without them (`data-vg-theme-source="page"`) the gallery follows `<html data-theme>` as it
@@ -211,8 +237,9 @@ An image, for a variant and its themes (`light`, `dark`, or `light dark`):
   without changing the choice.
 - Tabs follow the WAI-ARIA tabs pattern: one panel at a time, arrow keys, Home and End, roving tabindex.
 - A card is a link to the image it shows, so it works without the script, with a modified or middle click, and in a
-  browser without `<dialog>`. Otherwise a click opens the full-size view: a modal `<dialog>` with the same switches,
-  previous and next (buttons and arrow keys) through the cards shown at that size, Escape or a click on the backdrop
+  browser without `<dialog>`. Otherwise a click opens the full-size view: a modal `<dialog>` with the same switches
+  (only the sizes the open screen has), previous and next (buttons and arrow keys) through the cards shown at that size, Escape or a click on the backdrop
   to close, and focus back on the card. A `data-src-2x` copy becomes the view's 2x source.
-- The strip's buttons scroll it by most of its width (instantly with reduced motion) and are disabled at its ends.
+- The strip's buttons scroll it by most of its width (instantly with reduced motion) and are disabled at its ends,
+  checked again when its width changes.
 - An image that can't load is replaced by its alt text, in the same place.

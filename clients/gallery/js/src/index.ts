@@ -9,7 +9,7 @@
 
 import type { Model } from "./model.js";
 import { render } from "./render.js";
-import { hydrate, type Gallery } from "./hydrate.js";
+import { hydrate, hydratedGallery, type Gallery } from "./hydrate.js";
 import { load, type LoadOptions } from "./load.js";
 
 export { buildModel, parseShot, humanize, slugify, DEFAULT_TITLE } from "./model.js";
@@ -31,6 +31,9 @@ export async function mount(el: HTMLElement, options: LoadOptions): Promise<Gall
     el.replaceChildren(p);
     throw e;
   }
+  // Mounting again replaces the gallery: the old one's listeners go first.
+  const old = el.querySelector<HTMLElement>("[data-vg]");
+  if (old) hydratedGallery(old)?.destroy();
   el.innerHTML = render(model);
   return hydrate(el);
 }

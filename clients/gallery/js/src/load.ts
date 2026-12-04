@@ -13,6 +13,14 @@ export interface LoadOptions extends Options {
   fetch?: typeof fetch;
 }
 
+/** A signal that aborts after `ms` (AbortSignal.timeout is missing before Safari 16). */
+function timeout(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
+
 /** Fetches the manifest and builds its model. Throws, naming the URL, when it can't be read or shows nothing. */
 export async function load(options: LoadOptions): Promise<Model> {
   const get = options.fetch ?? fetch;
@@ -21,7 +29,7 @@ export async function load(options: LoadOptions): Promise<Model> {
   let manifest: Manifest | undefined;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const res = await get(options.manifest, { signal: AbortSignal.timeout(options.timeout ?? 20000) });
+      const res = await get(options.manifest, { signal: timeout(options.timeout ?? 20000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       manifest = (await res.json()) as Manifest;
       break;

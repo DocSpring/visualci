@@ -14,6 +14,8 @@ describe("parseShot", () => {
     ["dark-mode-light", 1440, 900, { key: "dark-mode", theme: "light", size: "desktop", x2: false, cssWidth: null }],
     // A width and theme with no folder isn't a screen of its own: it pairs as `<screen>-<theme>`.
     ["1440-dark", 1440, 900, { key: "1440", theme: "dark", size: "desktop", x2: false, cssWidth: null }],
+    ["x/\u0661\u0664\u0664\u0660-light", 1440, 900, { key: "x/\u0661\u0664\u0664\u0660", theme: "light", size: "desktop", x2: false, cssWidth: null }],
+    ["a-light-1440\n", 1440, 900, { key: "a-light-1440\n", theme: null, size: "desktop", x2: false, cssWidth: null }],
     ["logo.PNG", 1200, 630, { key: "logo", theme: null, size: "desktop", x2: false, cssWidth: null }],
   ] as const)("%s", (name, w, h, shot) => {
     expect(parseShot(name, w, h)).toEqual(shot);
@@ -51,6 +53,6 @@ describe("buildModel", () => {
     const groups = [{ name: "G", items: [item("a-light-1440")] }];
     expect(buildModel({ groups }, { headingLevel: 9 }).headingLevel).toBe(4);
     expect(buildModel({ groups }, { headingLevel: 0 }).headingLevel).toBe(1);
-    expect(buildModel({ groups }, { headingLevel: 2.7 }).headingLevel).toBe(2);
+    expect(() => buildModel({ groups }, { headingLevel: 2.7 })).toThrow(/headingLevel/);
   });
 });

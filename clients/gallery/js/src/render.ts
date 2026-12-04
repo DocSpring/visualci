@@ -18,8 +18,8 @@ const SIZE_LABEL: Record<Size, string> = { desktop: "Desktop", phone: "Phone" };
 function themeSwitch(): string {
   return (
     '<div class="vg-seg" role="group" aria-label="Theme">' +
-    '<button type="button" data-vg-theme="light" aria-pressed="false">Light</button>' +
-    '<button type="button" data-vg-theme="dark" aria-pressed="false">Dark</button>' +
+    '<button type="button" data-vg-set-theme="light" aria-pressed="false">Light</button>' +
+    '<button type="button" data-vg-set-theme="dark" aria-pressed="false">Dark</button>' +
     "</div>"
   );
 }
@@ -27,15 +27,16 @@ function themeSwitch(): string {
 function sizeSwitch(sizes: Size[], extra = ""): string {
   return (
     `<div class="vg-seg${extra}" role="group" aria-label="Screen size">` +
-    sizes.map((s) => `<button type="button" data-vg-size="${s}" aria-pressed="false">${SIZE_LABEL[s]}</button>`).join("") +
+    sizes.map((s) => `<button type="button" data-vg-set-size="${s}" aria-pressed="false">${SIZE_LABEL[s]}</button>`).join("") +
     "</div>"
   );
 }
 
-function image(title: string, v: Variant, themes: Theme[]): string {
-  const alt = `${title}, ${SIZE_LABEL[v.size].toLowerCase()}, ${themes.join(" and ")}`;
+/** An image, shown for `themes`; its alt text names the themes it really is (`shows`). */
+function image(title: string, v: Variant, themes: Theme[], shows: Theme[]): string {
+  const alt = `${title}, ${SIZE_LABEL[v.size].toLowerCase()}, ${shows.join(" and ")}`;
   return (
-    `<img class="vg-img" data-size="${v.size}" data-theme="${themes.join(" ")}" src="${escapeHtml(v.url)}"` +
+    `<img class="vg-img" data-vg-size="${v.size}" data-vg-theme="${themes.join(" ")}" src="${escapeHtml(v.url)}"` +
     (v.url2x ? ` data-src-2x="${escapeHtml(v.url2x)}"` : "") +
     ` width="${v.width}" height="${v.height}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">`
   );
@@ -53,13 +54,13 @@ function card(sc: Screen, sizes: Size[], heading: string, caption: boolean): str
     shown.push(size);
     first ??= at[0];
     // A size with one theme, or the same image for both, shows one image in both.
-    if (at.length === 1 || (at[0].url === at[1].url && at[0].url2x === at[1].url2x)) {
-      imgs.push(image(sc.title, at[0], ["light", "dark"]));
-    }
-    else for (const v of at) imgs.push(image(sc.title, v, [v.theme]));
+    if (at.length === 1) imgs.push(image(sc.title, at[0], ["light", "dark"], [at[0].theme]));
+    else if (at[0].url === at[1].url && at[0].url2x === at[1].url2x) {
+      imgs.push(image(sc.title, at[0], ["light", "dark"], ["light", "dark"]));
+    } else for (const v of at) imgs.push(image(sc.title, v, [v.theme], [v.theme]));
   }
   return (
-    `<li class="vg-card" data-vg-screen="${escapeHtml(sc.key)}" data-sizes="${shown.join(" ")}">` +
+    `<li class="vg-card" data-vg-screen="${escapeHtml(sc.key)}" data-vg-sizes="${shown.join(" ")}">` +
     `<a class="vg-thumb" href="${escapeHtml(first!.url)}" data-vg-open aria-label="${escapeHtml(sc.title)}: view full size">` +
     imgs.join("") +
     "</a>" +
@@ -79,7 +80,7 @@ export function render(model: Model): string {
   // The size shown before the script runs: the first panel's (only it shows without the script).
   const size = model.layout === "strip" ? stripSize(model) : model.groups[0].sizes[0];
   out.push(
-    `<section class="vg" data-vg data-layout="${model.layout}" aria-label="${escapeHtml(model.label)}" data-size="${size}"` +
+    `<section class="vg" data-vg data-vg-layout="${model.layout}" aria-label="${escapeHtml(model.label)}" data-vg-size="${size}"` +
       (model.themeSwitch ? "" : ' data-vg-theme-source="page"') +
       ">",
   );
@@ -124,7 +125,7 @@ function grid(model: Model, id: string, gh: string, ch: string, out: string[]) {
   }
   model.groups.forEach((g, i) => {
     out.push(
-      `<div class="vg-panel" id="${id}-panel-${g.slug}" data-sizes="${g.sizes.join(" ")}"` +
+      `<div class="vg-panel" id="${id}-panel-${g.slug}" data-vg-sizes="${g.sizes.join(" ")}"` +
         (tabs ? ` role="tabpanel" aria-labelledby="${id}-tab-${g.slug}"` : "") +
         (i > 0 ? " hidden" : "") +
         ">",
@@ -149,7 +150,7 @@ function stripSize(model: Model): Size {
 
 function strip(model: Model, id: string, ch: string, out: string[]) {
   const size = stripSize(model);
-  out.push(`<div class="vg-panel" id="${id}-strip" data-sizes="${size}">`);
+  out.push(`<div class="vg-panel" id="${id}-strip" data-vg-sizes="${size}">`);
   out.push(
     '<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="Scroll back">‹</button>',
   );

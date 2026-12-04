@@ -39,6 +39,10 @@
 .vg :where(h1, h2, h3, h4, h5, h6, p, ul) {
   margin: 0;
 }
+/* Long names break rather than push the page sideways. */
+.vg :where(.vg-title, .vg-group-title, .vg-card-title, .vg-caption, .vg-box-title, [role="tab"]) {
+  overflow-wrap: anywhere;
+}
 
 .vg-title {
   font-size: var(--vg-title-size);
@@ -146,7 +150,7 @@
   gap: calc(var(--vg-gap) * 1.33) var(--vg-gap);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--vg-card-min)), 1fr));
 }
-.vg[data-size="phone"] .vg-grid {
+.vg[data-vg-size="phone"] .vg-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--vg-phone-card-min)), 1fr));
   gap: var(--vg-gap) calc(var(--vg-gap) * 0.67);
 }
@@ -168,7 +172,7 @@
   box-shadow: var(--vg-shadow);
   transition: transform var(--vg-duration) var(--vg-ease);
 }
-.vg[data-size="phone"] .vg-thumb {
+.vg[data-vg-size="phone"] .vg-thumb {
   aspect-ratio: var(--vg-phone-ratio);
 }
 .vg-thumb:hover {
@@ -185,7 +189,7 @@
   font-size: var(--vg-small);
   color: var(--vg-muted);
 }
-.vg[data-size="phone"] .vg-caption {
+.vg[data-vg-size="phone"] .vg-caption {
   display: none;
 }
 
@@ -205,29 +209,29 @@
   text-align: center;
 }
 /* A screen with no shot at this size isn't shown at it. */
-.vg[data-size="desktop"] .vg-card:not([data-sizes~="desktop"]),
-.vg[data-size="phone"] .vg-card:not([data-sizes~="phone"]) {
+.vg[data-vg-size="desktop"] .vg-card:not([data-vg-sizes~="desktop"]),
+.vg[data-vg-size="phone"] .vg-card:not([data-vg-sizes~="phone"]) {
   display: none;
 }
-.vg[data-size="desktop"] .vg-img[data-size="desktop"],
-.vg[data-size="phone"] .vg-img[data-size="phone"] {
+.vg[data-vg-size="desktop"] .vg-img[data-vg-size="desktop"],
+.vg[data-vg-size="phone"] .vg-img[data-vg-size="phone"] {
   display: block;
 }
-.vg[data-size="desktop"] .vg-missing[data-size="desktop"],
-.vg[data-size="phone"] .vg-missing[data-size="phone"] {
+.vg[data-vg-size="desktop"] .vg-missing[data-vg-size="desktop"],
+.vg[data-vg-size="phone"] .vg-missing[data-vg-size="phone"] {
   display: grid;
 }
-.vg[data-theme="light"] .vg-img:not([data-theme~="light"]),
-.vg[data-theme="dark"] .vg-img:not([data-theme~="dark"]) {
+.vg[data-vg-theme="light"] .vg-img:not([data-vg-theme~="light"]),
+.vg[data-vg-theme="dark"] .vg-img:not([data-vg-theme~="dark"]) {
   display: none;
 }
-@media not (prefers-color-scheme: dark) {
-  .vg:not([data-theme]) .vg-img:not([data-theme~="light"]) {
+@media not all and (prefers-color-scheme: dark) {
+  .vg:not([data-vg-theme]) .vg-img:not([data-vg-theme~="light"]) {
     display: none;
   }
 }
 @media (prefers-color-scheme: dark) {
-  .vg:not([data-theme]) .vg-img:not([data-theme~="dark"]) {
+  .vg:not([data-vg-theme]) .vg-img:not([data-vg-theme~="dark"]) {
     display: none;
   }
 }
@@ -235,6 +239,7 @@
 /* The strip: one row that scrolls sideways, snapping to each card, with a button at each end. */
 .vg-strip {
   position: relative;
+  min-width: 0;
 }
 .vg-track {
   display: grid;
@@ -248,7 +253,7 @@
   padding: 0.25rem 0.25rem 0.75rem;
   scrollbar-width: thin;
 }
-.vg[data-size="phone"] .vg-track {
+.vg[data-vg-size="phone"] .vg-track {
   grid-auto-columns: var(--vg-strip-phone-card, min(11rem, 45%));
   grid-template-columns: none;
 }
@@ -263,14 +268,13 @@
   box-shadow: var(--vg-shadow);
 }
 .vg-strip-prev {
-  left: -0.75rem;
+  left: 0.25rem;
 }
 .vg-strip-next {
-  right: -0.75rem;
+  right: 0.25rem;
 }
 .vg-strip .vg-icon:disabled {
-  opacity: 0;
-  pointer-events: none;
+  visibility: hidden;
 }
 .vg-see-all {
   margin-top: 1rem;
@@ -340,7 +344,7 @@
   border-radius: var(--vg-radius-sm);
   border: var(--vg-rule-width) solid var(--vg-rule);
 }
-.vg-box-view[data-size="phone"] img {
+.vg-box-view[data-vg-size="phone"] img {
   max-width: min(100%, 390px);
 }
 .vg-box-view .vg-missing {
