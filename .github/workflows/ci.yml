@@ -1,4 +1,4 @@
-# VisualCI's CI: lint, test (the CLI's crates; app/ with Postgres and RustFS; the Ruby client; the frontend
+# VisualCI's CI: lint, test (the CLI's crates; app/ with Postgres and RustFS; the Ruby client; the gallery library; the frontend
 # build), then on main build and push the app and renderer images and deploy them by committing their digests to
 # talira-ai/infra (k3s/resources/visualci/kustomization.yaml), which ArgoCD applies. That commit is the deploy;
 # reverting it is the rollback.
@@ -227,6 +227,8 @@ jobs:
         working-directory: frontend
         env:
           GITHUB_TOKEN: ${{ github.token }} # the docs' CLI release (scripts/cli-version.mjs)
+      - run: pnpm install --frozen-lockfile && pnpm build
+        working-directory: clients/gallery/js
       - uses: ./.github/actions/playwright
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
@@ -430,6 +432,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      # The gallery library (clients/gallery): its type check, its build (the ES5 file's test reads it) and its tests,
+      # which check the contract's golden fixtures.
+      - run: pnpm install --frozen-lockfile && pnpm typecheck && pnpm build && pnpm test
+        working-directory: clients/gallery/js
       # The Compare two PDFs page runs crates/visualci-wasm in the browser (scripts/wasm.mjs builds it).
       - run: rustup target add wasm32-unknown-unknown
       # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the

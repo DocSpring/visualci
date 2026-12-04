@@ -1,0 +1,95 @@
+{
+  "layout": "grid",
+  "themeSwitch": true,
+  "seeAll": null,
+  "title": "Shots <& \"friends\">",
+  "label": "Shots <& \"friends\">",
+  "headingLevel": 2,
+  "id": "vg",
+  "credit": true,
+  "groups": [
+    {
+      "name": "Web & <Mobile>",
+      "title": "\"Quotes\" & 'apostrophes' <b>",
+      "slug": "web-mobile",
+      "sizes": [
+        "desktop"
+      ],
+      "screens": [
+        {
+          "key": "q&a",
+          "title": "Q&a",
+          "caption": "Ask & answer <fast>",
+          "variants": [
+            {
+              "size": "desktop",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/q&a-light-1440.png?x=\"1\"",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/q&a-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Web  Mobile",
+      "title": "Web  Mobile",
+      "slug": "web-mobile-2",
+      "sizes": [
+        "phone"
+      ],
+      "screens": [
+        {
+          "key": "café",
+          "title": "Café",
+          "caption": null,
+          "variants": [
+            {
+              "size": "phone",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/caf%C3%A9-light-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "!!!",
+      "title": "!!!",
+      "slug": "group",
+      "sizes": [
+        "phone"
+      ],
+      "screens": [
+        {
+          "key": "x",
+          "title": "X",
+          "caption": null,
+          "variants": [
+            {
+              "size": "phone",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/x-dark-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

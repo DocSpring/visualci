@@ -624,6 +624,12 @@ review is the publish step. Only images from the `ci` environment are published.
   gallery`); 304s, 404s and the manifest are free. Serving never stops when the organization is out of credits:
   breaking a customer's page is worse. A per-address limit (120 a minute per web process) keeps the URLs from being
   free image hosting.
+- **Renderers for sites** (`clients/gallery/`, epic sc-9295): one screenshots page from a manifest on any site. The
+  pairing of names into screens (theme, size, 2x copies), the defaults and the HTML are a contract
+  (`clients/gallery/contract/SPEC.md`) with golden fixtures, so the browser library (`js/`, which also hydrates
+  markup a server rendered) and the server renderers (Astro, Ruby, Python, Rust) emit the same markup byte for byte.
+  A renderer that fetches the manifest fails when it can't read it or it shows nothing: a site's build fails rather
+  than shipping an empty gallery.
 
 ## Multi-tenancy and security
 
