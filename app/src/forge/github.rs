@@ -77,48 +77,95 @@ pub struct Reach {
     pub listings: Vec<Listing>,
 }
 
+/// How many of a listing's GitHub calls are in flight at once: a sign-in's wait is its slowest chain of calls, not their
+/// sum, and four stays well inside GitHub's secondary rate limit on concurrent requests.
+const CONCURRENT_CALLS: usize = 4;
+
 /// List what the person's token reaches ([`Reach`]): at most one page of installations and
-/// [`SIGN_IN_REPOSITORY_PAGES`] pages of repositories.
+/// [`SIGN_IN_REPOSITORY_PAGES`] pages of repositories. The first page of each installation's repositories is read at
+/// once (each says its total), then the pages left are shared out in installation order and read at once too, so the
+/// wait is about three calls long however many it makes.
 ///
 /// # Errors
 /// When GitHub can't be reached or refuses.
 pub async fn reachable(token: &str) -> laravel::Result<Reach> {
-    let mut listings = Vec::new();
-    let mut found = Vec::new();
-    let mut out = Vec::new();
-    let mut reachable = Vec::new();
-    let listed = pages(token, "/user/installations", "installations", 1).await?;
-    if listed.more {
+    use futures_util::{StreamExt as _, TryStreamExt as _};
+
+    let (installations, _) = page(token, "/user/installations", "installations", 1).await?;
+    if installations.len() >= 100 {
         tracing::warn!(shown = SIGN_IN_INSTALLATIONS, "a sign-in can reach more installations than it lists");
     }
-    let mut pages_left = SIGN_IN_REPOSITORY_PAGES;
-    let mut skipped = 0;
-    for item in listed.items {
+    let mut found = Vec::new();
+    let mut ids = Vec::new();
+    for item in &installations {
         let Some(installation) = item["id"].as_i64() else { continue };
         if let Some(account) = installation_account(installation.to_string(), &item["account"]) {
             found.push(account);
         }
-        if pages_left == 0 {
-            skipped += 1;
-            listings.push(Listing { installation_id: installation.to_string(), listed: 0, total: None });
+        ids.push(installation);
+    }
+    let paths: Vec<String> = ids.iter().map(|id| format!("/user/installations/{id}/repositories")).collect();
+
+    // Each installation's first page, up to the cap: what's past it gets none
+    let firsts = usize::try_from(SIGN_IN_REPOSITORY_PAGES).unwrap_or(usize::MAX).min(ids.len());
+    // Collected first: a stream over a closure isn't `Send` enough for a job's future
+    let calls: Vec<_> = paths[..firsts]
+        .iter()
+        .cloned()
+        .map(|path| async move { page(token, &path, "repositories", 1).await })
+        .collect();
+    let first_pages: Vec<(Vec<Value>, Option<i64>)> =
+        futures_util::stream::iter(calls).buffered(CONCURRENT_CALLS).try_collect().await?;
+
+    // The pages left, shared out in installation order: as many as each one's total needs, up to its own cap
+    let mut left = SIGN_IN_REPOSITORY_PAGES - u32::try_from(firsts).unwrap_or(SIGN_IN_REPOSITORY_PAGES);
+    let mut more_pages: Vec<(usize, u32)> = Vec::new();
+    for (i, (items, total)) in first_pages.iter().enumerate() {
+        if items.len() < 100 {
             continue;
         }
-        let path = format!("/user/installations/{installation}/repositories");
-        let repos = pages(token, &path, "repositories", pages_left.min(SIGN_IN_PAGES_PER_INSTALLATION)).await?;
-        pages_left -= repos.read;
+        let needed =
+            total.map_or(SIGN_IN_PAGES_PER_INSTALLATION, |t| u32::try_from((t + 99) / 100).unwrap_or(u32::MAX));
+        let more = needed.min(SIGN_IN_PAGES_PER_INSTALLATION).saturating_sub(1).min(left);
+        left -= more;
+        more_pages.extend((2..2 + more).map(|n| (i, n)));
+    }
+    let calls: Vec<_> = more_pages
+        .iter()
+        .map(|&(i, n)| {
+            let path = paths[i].clone();
+            async move { page(token, &path, "repositories", n).await }
+        })
+        .collect();
+    let rest: Vec<(Vec<Value>, Option<i64>)> =
+        futures_util::stream::iter(calls).buffered(CONCURRENT_CALLS).try_collect().await?;
+    let mut by_installation: Vec<Vec<Value>> = first_pages.iter().map(|(items, _)| items.clone()).collect();
+    for (&(i, _), (items, _)) in more_pages.iter().zip(rest) {
+        by_installation[i].extend(items);
+    }
+
+    let mut listings = Vec::new();
+    let mut out = Vec::new();
+    let mut reachable = Vec::new();
+    for (i, installation) in ids.iter().enumerate() {
+        let Some(repos) = by_installation.get_mut(i).map(std::mem::take) else {
+            listings.push(Listing { installation_id: installation.to_string(), listed: 0, total: None });
+            continue;
+        };
+        let total = first_pages[i].1;
         listings.push(Listing {
             installation_id: installation.to_string(),
-            listed: i32::try_from(repos.items.len()).unwrap_or(i32::MAX),
-            total: repos.total.map(|t| i32::try_from(t).unwrap_or(i32::MAX)),
+            listed: i32::try_from(repos.len()).unwrap_or(i32::MAX),
+            total: total.map(|t| i32::try_from(t).unwrap_or(i32::MAX)),
         });
-        if repos.more {
+        if total.is_some_and(|t| i64::try_from(repos.len()).unwrap_or(i64::MAX) < t) {
             tracing::warn!(
                 installation,
-                listed = repos.items.len(),
+                listed = repos.len(),
                 "a sign-in listed only some of an installation's repositories"
             );
         }
-        for repo in repos.items {
+        for repo in repos {
             let (Some(repository), Some(permission)) =
                 (repo["full_name"].as_str().and_then(Repository::parse), permission_from_flags(&repo["permissions"]))
             else {
@@ -137,9 +184,9 @@ pub async fn reachable(token: &str) -> laravel::Result<Reach> {
             out.push((repository, permission));
         }
     }
-    if skipped > 0 {
+    if ids.len() > firsts {
         tracing::warn!(
-            installations = skipped,
+            installations = ids.len() - firsts,
             "a sign-in listed no repositories of some installations: past its page cap"
         );
     }
@@ -157,46 +204,22 @@ pub fn installation_account(id: String, account: &Value) -> Option<Installation>
     })
 }
 
-/// Items of a paged list, and whether GitHub has more past the pages read.
-struct Paged {
-    items: Vec<Value>,
-    /// GitHub's `total_count` on the first page, when it says.
-    total: Option<i64>,
-    /// Pages read (GitHub calls made).
-    read: u32,
-    more: bool,
-}
-
-/// The items of a paged list (`key` in each page's object), 100 a page, up to `max_pages` pages.
-async fn pages(token: &str, path: &str, key: &str, max_pages: u32) -> laravel::Result<Paged> {
-    let mut paged = Paged { items: Vec::new(), total: None, read: 0, more: false };
-    for page in 1..=max_pages {
-        let response = client::get(format!("{}{path}", api()))
-            .token(token)
-            .accept_json()
-            .query([("per_page", 100), ("page", page)])
-            .await?;
-        paged.read += 1;
-        if response.status() == 401 {
-            // The person's token: revoked, or expired before it was forgotten
-            return Err(laravel::abort_with(401, format!("GitHub {path}: HTTP 401, the token isn't valid")));
-        }
-        if !response.successful() {
-            return Err(laravel::Error::msg(format!("GitHub {path}: HTTP {}", response.status())));
-        }
-        let body: Value = response.json()?;
-        if page == 1 {
-            paged.total = body["total_count"].as_i64();
-        }
-        let list = body[key].as_array().cloned().unwrap_or_default();
-        let full = list.len() >= 100;
-        paged.items.extend(list);
-        if !full {
-            return Ok(paged);
-        }
-        paged.more = page == max_pages;
+/// Page `n` of a paged list (`key` in its object, 100 a page), and GitHub's `total_count` when it says.
+async fn page(token: &str, path: &str, key: &str, n: u32) -> laravel::Result<(Vec<Value>, Option<i64>)> {
+    let response = client::get(format!("{}{path}", api()))
+        .token(token)
+        .accept_json()
+        .query([("per_page", 100), ("page", n)])
+        .await?;
+    if response.status() == 401 {
+        // The person's token: revoked, or expired before it was forgotten
+        return Err(laravel::abort_with(401, format!("GitHub {path}: HTTP 401, the token isn't valid")));
     }
-    Ok(paged)
+    if !response.successful() {
+        return Err(laravel::Error::msg(format!("GitHub {path}: HTTP {}", response.status())));
+    }
+    let body: Value = response.json()?;
+    Ok((body[key].as_array().cloned().unwrap_or_default(), body["total_count"].as_i64()))
 }
 
 /// The highest permission GitHub's flags give (`{"admin": false, "push": true, …}`).

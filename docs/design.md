@@ -502,7 +502,8 @@ Every request's GitHub calls are counted (`forge::calls`): a fixed budget per ro
 for linking a repository), logged per request, and under
 `APP_ENV=testing` a request over budget answers 500, so a handler that loops over a GitHub list fails CI; queued jobs
 count their own and stop at page caps (a sign-in's listing reads at most 20 pages of repositories, 10 per
-installation). The picker answers each installation's `listed` and `total`; for an installation
+installation: the first page of each installation, then the pages their totals need in installation order, four calls
+at a time, so the person waits about three calls, not twenty; 4 Dec 2026, five calls one after another took 6.5 s). The picker answers each installation's `listed` and `total`; for an installation
 the sign-in didn't list completely, its search asks GitHub once as the person (`search/repositories` scoped to the
 account, with the GitHub token kept encrypted from their sign-in, which reaches only what both they and the App can; 30
 searches a minute per person) and records what it finds in `user_repositories`. Repository picks go up to 500 at once,
