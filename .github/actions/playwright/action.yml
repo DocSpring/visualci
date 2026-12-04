@@ -39,14 +39,19 @@ runs:
     - shell: bash
       working-directory: scripts/screenshots
       run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
-    # Only the versions installed now are kept, so the cache doesn't grow with every package update.
-    - id: debs
+    # apt's settings go back, and the folder becomes the runner's, even when the install failed.
+    - if: always()
       shell: bash
       run: |
         dir=$HOME/.cache/playwright-debs
         sudo rm -f /etc/apt/apt.conf.d/99playwright-debs
         sudo chown -R "$(id -u):$(id -g)" "$dir"
         rm -rf "$dir/partial" "$dir/lock"
+    # Only the versions installed now are kept, so the cache doesn't grow with every package update.
+    - id: debs
+      shell: bash
+      run: |
+        dir=$HOME/.cache/playwright-debs
         for f in "$dir"/*.deb; do
           [ -e "$f" ] || continue
           pkg=$(dpkg-deb -f "$f" Package)
