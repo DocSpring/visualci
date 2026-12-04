@@ -45,6 +45,10 @@ pub fn configure() -> ApplicationBuilder {
             ("SESSION_DRIVER", "database"),
             ("WORKFLOW_STORE", "memory"),
             ("DB_CONNECTION", "pgsql"),
+            // Each test has its own application and pool, and the whole suite is one binary whose tests boot at once:
+            // at the default 10 connections each, a CI runner's threads asked Postgres for more than its 100 and tests
+            // failed at boot with "pool timed out" (sc-9385). A test needs a few at most.
+            ("DB_MAX_CONNECTIONS", "4"),
             ("VISUALCI_S3_BUCKET", "visualci-test"),
             ("VISUALCI_S3_ACCESS_KEY_ID", "visualci"),
             ("VISUALCI_S3_SECRET_ACCESS_KEY", "visualci-dev-secret"),
