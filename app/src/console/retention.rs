@@ -74,3 +74,28 @@ impl GroupsCheck {
         Ok(())
     }
 }
+
+/// `blobs:check`, on demand: every blob a snapshot needs (its source file, its pages' images and diff overlays) is in
+/// the store ([`retention::missing_blobs`]). Read-only: one request to the store per distinct blob. Fails, listing the
+/// first 20, when any is missing.
+#[derive(clap::Parser)]
+#[command(name = "blobs:check")]
+pub struct BlobsCheck;
+
+#[command]
+impl BlobsCheck {
+    async fn handle(self, console: &mut Console) -> laravel::Result<()> {
+        let store = BlobStore::current().await?;
+        let missing = retention::missing_blobs(&store).await?;
+        if !missing.is_empty() {
+            let shown: Vec<&str> = missing.iter().take(20).map(String::as_str).collect();
+            return Err(laravel::Error::msg(format!(
+                "{} blobs snapshots need aren't in the store: {}",
+                missing.len(),
+                shown.join(", ")
+            )));
+        }
+        console.line("blobs:check: every blob a snapshot needs is in the store");
+        Ok(())
+    }
+}

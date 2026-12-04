@@ -140,6 +140,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_commands(|commands, _| {
             commands.add::<console::retention::RetentionPrune>();
             commands.add::<console::retention::GroupsCheck>();
+            commands.add::<console::retention::BlobsCheck>();
             commands.add::<console::demo::DemoReset>();
             commands.add::<console::demo::ScreenshotsSeed>();
             commands.add::<console::staff::UserSetStaff>();

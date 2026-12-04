@@ -376,3 +376,22 @@ async fn retention_keeps_the_baselines_of_a_branch_pull_requests_target(app: App
     assert!(blob_of(&feature).await.is_none(), "a feature branch's baseline goes with its last build");
     Ok(())
 }
+
+/// `blobs:check` finds a blob a snapshot needs that's gone from the store, and passes while every one is there.
+#[laravel::test]
+async fn the_blob_check_finds_a_snapshots_file_missing_from_the_store(app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let kept = build(&app, &token, "kept", [10, 20, 30]).await;
+    // The bucket is shared by every test, and blobs by their bytes: the one deleted is a colour no other test uses.
+    let unique = laravel::str::uuid7().into_bytes();
+    let lost = build(&app, &token, "lost", [unique[13], unique[14], unique[15]]).await;
+    let (kept, lost) = (blob_of(&kept).await.unwrap().sha256, blob_of(&lost).await.unwrap().sha256);
+    app.command("blobs:check").await.assert_successful().assert_output_contains("every blob a snapshot needs");
+
+    store.delete(&lost).await?;
+    let missing = retention::missing_blobs(&store).await?;
+    assert!(missing.contains(&lost) && !missing.contains(&kept), "{missing:?}");
+    app.command("blobs:check").await.assert_failed().assert_error_output_contains(&lost);
+    Ok(())
+}
