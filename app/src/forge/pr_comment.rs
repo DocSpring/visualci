@@ -29,9 +29,6 @@ use crate::storage::BlobStore;
 pub const MARKER: &str = "<!-- visualci:pr-comment -->";
 /// At most this many changed snapshots get images; the rest are counted, with a link to the build.
 pub const MAX_IMAGES: usize = 4;
-/// How long a changed page's comment images ([`comment_images`]) are remembered, by diff: less than the week its
-/// embed links last, and far less than retention's window for new blobs.
-const IMAGES_CACHED_DAYS: i64 = 6;
 /// At most this many removed snapshots are named.
 pub const MAX_REMOVED: usize = 20;
 
@@ -233,26 +230,47 @@ struct PageImages {
 }
 
 /// A changed page's comment images ([`comment_images`]) as week-long links: its page with the changes boxed, and the
-/// before and after close-ups of its largest change. Made once per diff and remembered for [`IMAGES_CACHED_DAYS`]. A
-/// page without a diff, or whose images retention deleted or that don't decode, has none.
+/// before and after close-ups of its largest change. Made once per diff and kept on it (`diffs.comment_images`), so
+/// retention keeps them with the diff's overlay and a project's purge deletes them; made again when retention has
+/// deleted them. A page without a diff, or whose images are gone or don't decode, has none, and so does one whose
+/// images couldn't be made or stored: the comment goes out without them.
 async fn images(store: &BlobStore, page: &SnapshotPage) -> laravel::Result<PageImages> {
-    use laravel::time::ToSpan;
     let Some(diff_id) = page.diff_id.filter(|_| page.state == "changed") else { return Ok(PageImages::default()) };
-    let key = format!("pr-comment-images:v2:{diff_id}");
-    let cached = laravel::cache::get::<(Vec<String>, bool)>(&key).await.unwrap_or_else(|e| {
-        tracing::warn!(diff_id, error = %e, "the cache store didn't answer for a comment's images");
-        None
-    });
-    let (shas, moved) = match cached {
-        Some(made) => made,
-        None => {
-            let Some(made) = make_images(store, page, diff_id).await? else { return Ok(PageImages::default()) };
-            if let Err(e) = laravel::cache::put(&key, made.clone(), IMAGES_CACHED_DAYS.days()).await {
-                tracing::warn!(diff_id, error = %e, "couldn't remember a comment's images");
-            }
-            made
+    let Some(diff) = crate::models::Diff::find(diff_id).await? else { return Ok(PageImages::default()) };
+    let made: Option<Kept> = diff.comment_images.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
+    if let Some(Kept { shas, moved }) = made {
+        let shown = links(store, &shas, moved).await?;
+        if shown.boxed.is_some() {
+            return Ok(shown);
+        }
+    }
+    let (shas, moved, complete) = match make_images(store, page, &diff).await {
+        Ok(Some(made)) => made,
+        Ok(None) => return Ok(PageImages::default()),
+        Err(e) => {
+            tracing::warn!(diff_id, error = %e, "couldn't make a comment's images; the comment goes without them");
+            return Ok(PageImages::default());
         }
     };
+    // Kept only when every source was there: a store that failed to answer once mustn't leave the diff without its
+    // close-ups for good
+    if complete {
+        let kept = serde_json::json!({ "shas": shas, "moved": moved });
+        if let Err(e) = db::query!("UPDATE diffs SET comment_images = {kept} WHERE id = {diff_id}").update().await {
+            tracing::warn!(diff_id, error = %e, "couldn't keep a comment's images");
+        }
+    }
+    links(store, &shas, moved).await
+}
+
+/// `diffs.comment_images`.
+#[derive(serde::Deserialize)]
+struct Kept {
+    shas: Vec<String>,
+    moved: bool,
+}
+
+async fn links(store: &BlobStore, shas: &[String], moved: bool) -> laravel::Result<PageImages> {
     let boxed = embed(store, shas.first()).await?;
     let closeup = match (embed(store, shas.get(1)).await?, embed(store, shas.get(2)).await?) {
         (Some(before), Some(after)) => Some((before, after)),
@@ -262,16 +280,14 @@ async fn images(store: &BlobStore, page: &SnapshotPage) -> laravel::Result<PageI
 }
 
 /// Render and store a changed page's comment images: their SHA-256s (the boxed page, then the before and after
-/// close-ups when there are any) and whether its content moved. `None` when the diff, its overlay or the page's
-/// images are gone.
+/// close-ups when there are any), whether its content moved, and whether every source image was there (the overlay,
+/// and the before and after the page has). `None` when the diff's result or every image is gone.
 async fn make_images(
     store: &BlobStore,
     page: &SnapshotPage,
-    diff_id: i64,
-) -> laravel::Result<Option<(Vec<String>, bool)>> {
-    let Some(diff) = crate::models::Diff::find(diff_id).await? else { return Ok(None) };
-    let Some(result) = crate::domain::diffs::result(&diff) else { return Ok(None) };
-    let Some(overlay) = diff.overlay_blob.as_ref().or(page.head_image.as_ref()) else { return Ok(None) };
+    diff: &crate::models::Diff,
+) -> laravel::Result<Option<(Vec<String>, bool, bool)>> {
+    let Some(result) = crate::domain::diffs::result(diff) else { return Ok(None) };
     let fetch = |sha: Option<&String>| {
         let sha = sha.cloned();
         async move {
@@ -279,19 +295,22 @@ async fn make_images(
                 Some(sha) => store
                     .get(&sha)
                     .await
-                    .inspect_err(|e| {
-                        tracing::warn!(sha, error = %e, "a comment image's source is gone");
-                    })
+                    .inspect_err(|e| tracing::warn!(sha, error = %e, "a comment image's source is gone"))
                     .ok(),
                 None => None,
             }
         }
     };
-    let Some(overlay) = fetch(Some(overlay)).await else { return Ok(None) };
+    let overlay = fetch(diff.overlay_blob.as_ref()).await;
     let (base, head) = (fetch(page.base_image.as_ref()).await, fetch(page.head_image.as_ref()).await);
+    let complete = overlay.is_some()
+        && (page.base_image.is_none() || base.is_some())
+        && (page.head_image.is_none() || head.is_some());
+    // Without its overlay, the page's after image stands in
+    let Some(shown) = overlay.or_else(|| head.clone()) else { return Ok(None) };
     let regions = result.regions;
     let rendered = tokio::task::spawn_blocking(move || {
-        super::comment_images::render(&overlay, base.as_deref(), head.as_deref(), &regions)
+        super::comment_images::render(&shown, base.as_deref(), head.as_deref(), &regions)
     })
     .await
     .map_err(|e| laravel::Error::msg(format!("rendering a comment's images stopped: {e}")))?;
@@ -301,7 +320,7 @@ async fn make_images(
         shas.push(crate::domain::blobs::put(store, before.0, before.1).await?.sha256);
         shas.push(crate::domain::blobs::put(store, after.0, after.1).await?.sha256);
     }
-    Ok(Some((shas, rendered.moved)))
+    Ok(Some((shas, rendered.moved, complete)))
 }
 
 /// A week-long URL for an image, unless retention has deleted it.

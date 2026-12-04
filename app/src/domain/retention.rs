@@ -154,6 +154,9 @@ async fn keep_sets(days: i32) -> laravel::Result<()> {
            WHERE p.base_image IS NOT NULL \
          UNION SELECT d.overlay_blob FROM snapshot_pages p JOIN keep_snapshots k ON k.id = p.snapshot_id \
            JOIN diffs d ON d.id = p.diff_id WHERE d.overlay_blob IS NOT NULL \
+         UNION SELECT jsonb_array_elements_text(d.comment_images->'shas') FROM snapshot_pages p \
+           JOIN keep_snapshots k ON k.id = p.snapshot_id JOIN diffs d ON d.id = p.diff_id \
+           WHERE d.comment_images IS NOT NULL \
          UNION SELECT r.source_blob FROM renders r JOIN keep_renders k ON k.id = r.id \
          UNION SELECT pg->>'image' FROM renders r JOIN keep_renders k ON k.id = r.id, jsonb_array_elements(r.pages) pg \
          ON CONFLICT DO NOTHING"

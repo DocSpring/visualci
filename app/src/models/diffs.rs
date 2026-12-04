@@ -18,4 +18,7 @@ pub struct Diff {
     pub updated_at: Timestamp,
     /// When a comparison last reused it (retention leaves its overlay alone for a day after).
     pub used_at: Option<Timestamp>,
+    /// Its images for the pull request comment, made on first use: `{"shas": [boxed, before, after], "moved": bool}`
+    /// (`forge::pr_comment`).
+    pub comment_images: Option<serde_json::Value>,
 }

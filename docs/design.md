@@ -293,8 +293,11 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   shows what changed at a glance (sc-8784, `forge::comment_images`): its diff overlay with each group of changes boxed
   in the region colour, and a before and after close-up of its largest region (enlarged up to 4×, never reduced: a
   region too big shows where it begins), with the full images linked. One region over half the page is content that
-  moved: only the band where it starts is boxed, and the row says "Content below here moved". They're
-  rendered on the blocking pool when the comment is posted, stored as blobs and remembered by diff for 6 days; links
+  moved (it starts below the top and runs to the bottom of a page at least 400 px tall): only the band where it
+  starts is boxed, red only there, and the row says "Content below here moved". They're
+  rendered on the blocking pool when the comment is first posted and kept on the diff (`diffs.comment_images`), so
+  retention keeps them with its overlay, a project's purge deletes them, and they're made again if retention deleted
+  them. A failure to make them sends the comment without them. Links
   are week-long signed URLs, since the forge shows them long after VisualCI could refresh them. `get_snapshot` gives the
   same week-long `embed_url`s, so an agent can put images in its own comment. Without permission to comment (403) it
   logs and waits. The PR-vs-base summary and open threads join it with their stories (sc-8567, sc-8565).

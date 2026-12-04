@@ -39,6 +39,12 @@ const BOX_WIDTH: u32 = 4;
 const MOVED_SHARE: f64 = 0.5;
 /// For content that moved, the band boxed where it starts, in page pixels.
 const MOVED_BAND: u32 = 96;
+/// A page shorter than this has no content that moves: its big change is a real one.
+const MOVED_MIN_HEIGHT: u32 = 400;
+/// The diff's tile size: a region's edges are on its grid, so one that runs to the bottom ends within a tile of it.
+const TILE: u32 = 16;
+/// A changed pixel in the overlay (`visualci_core::diff`).
+const CHANGED: Rgba<u8> = Rgba([255, 0, 0, 255]);
 
 /// An encoded image and its media type.
 pub type Encoded = (Vec<u8>, &'static str);
@@ -60,9 +66,7 @@ pub struct Images {
 pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions: &[Region]) -> Option<Images> {
     let mut overlay = visualci_core::image_hash::decode(overlay).ok()?;
     let mut groups = clusters(regions, CLUSTER_GAP);
-    let page = u64::from(overlay.width()) * u64::from(overlay.height());
-    let moved =
-        groups.first().is_some_and(|g| (u64::from(g.width) * u64::from(g.height)) as f64 > MOVED_SHARE * page as f64);
+    let moved = groups.first().is_some_and(|g| moved(g, overlay.width(), overlay.height()));
     if moved {
         // Red only in the band where it starts; below it, the faded after image, since a wall of red reads as
         // "everything broke" when the content only moved
@@ -94,14 +98,29 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
     Some(Images { boxed, closeup, moved })
 }
 
-/// The overlay with `area` shown as the faded head image again (where the head has pixels), as the overlay shows
-/// unchanged pixels.
+/// Whether a group is content that moved: over [`MOVED_SHARE`] of a page at least [`MOVED_MIN_HEIGHT`] tall,
+/// starting below its top and running to its bottom. A change that starts at the top (a new theme, a component's
+/// screenshot whose label changed) is a real change, not content that moved.
+#[must_use]
+pub fn moved(group: &Region, width: u32, height: u32) -> bool {
+    let page = u64::from(width) * u64::from(height);
+    let area = u64::from(group.width) * u64::from(group.height);
+    height >= MOVED_MIN_HEIGHT
+        && group.y > 0
+        && group.y + group.height + TILE >= height
+        && area as f64 > MOVED_SHARE * page as f64
+}
+
+/// The overlay's changed (red) pixels in `area` shown as the faded head image again, as the overlay shows unchanged
+/// pixels; masked areas keep their hatching.
 fn unmark(mut overlay: RgbaImage, head: &DynamicImage, area: Region) -> RgbaImage {
     let (w, h) = overlay.dimensions();
     let (hw, hh) = head.dimensions();
     for y in area.y..(area.y + area.height).min(h).min(hh) {
         for x in area.x..(area.x + area.width).min(w).min(hw) {
-            overlay.put_pixel(x, y, faded(head.get_pixel(x, y)));
+            if *overlay.get_pixel(x, y) == CHANGED {
+                overlay.put_pixel(x, y, faded(head.get_pixel(x, y)));
+            }
         }
     }
     overlay
@@ -312,6 +331,15 @@ mod tests {
         assert_eq!(before.dimensions(), (320, 160), "a window at 1x, not the region shrunk");
         // A small change isn't content that moved
         assert!(!render(&page, Some(&page), Some(&page), &[r(10, 10, 64, 32)]).unwrap().moved);
+    }
+
+    #[test]
+    fn only_a_big_change_from_below_the_top_to_the_bottom_of_a_tall_page_is_content_that_moved() {
+        assert!(moved(&r(0, 300, 640, 1700), 640, 2000));
+        assert!(!moved(&r(0, 0, 640, 2000), 640, 2000), "a new theme: changed from the top");
+        assert!(!moved(&r(0, 10, 200, 38), 200, 48), "a component's screenshot");
+        assert!(!moved(&r(0, 300, 640, 900), 640, 2000), "ends well above the bottom");
+        assert!(!moved(&r(0, 1500, 640, 500), 640, 2000), "too small a share");
     }
 
     #[test]

@@ -62,8 +62,12 @@ async fn a_changed_page_shows_its_changes_boxed_and_a_closeup(app: Application) 
     )
     .insert()
     .await?;
-    build(&app, &token, "aaa111", &[], [255, 0, 0]).await;
-    let changed = build(&app, &token, "bbb222", &["aaa111"], [0, 0, 255]).await;
+    // Colours of this run's own, so its diff is its own: diffs are shared by identical images, and an earlier run's
+    // project would keep a shared one from the purge
+    let tint = laravel::str::uuid7().as_bytes()[15] % 200;
+    let (old, new) = ([255, tint, 0], [0, tint, 255]);
+    build(&app, &token, "aaa111", &[], old).await;
+    let changed = build(&app, &token, "bbb222", &["aaa111"], new).await;
     let number = changed["number"].as_i64().unwrap();
     db::query!("UPDATE builds SET pr_number = 5 WHERE project_id = {project_id} AND number = {number}")
         .update()
@@ -86,10 +90,11 @@ async fn a_changed_page_shows_its_changes_boxed_and_a_closeup(app: Application) 
     .scalar()
     .await?
     .expect("a diff");
-    let shas: Vec<String> = laravel::cache::get::<(Vec<String>, bool)>(&format!("pr-comment-images:v2:{diff_id}"))
-        .await?
-        .expect("the images remembered")
-        .0;
+    let kept: Option<serde_json::Value> =
+        db::query!("SELECT comment_images FROM diffs WHERE id = {diff_id}").scalar().await?;
+    let kept = kept.expect("the images kept on the diff");
+    assert_eq!(kept["moved"], false);
+    let shas: Vec<String> = serde_json::from_value(kept["shas"].clone()).unwrap();
     assert_eq!(shas.len(), 3);
     let store = app::storage::BlobStore::current().await?;
     let decode = |bytes: Vec<u8>| visualci_core::image_hash::decode(&bytes).unwrap().to_rgba8();
@@ -98,14 +103,38 @@ async fn a_changed_page_shows_its_changes_boxed_and_a_closeup(app: Application) 
     assert!(page.pixels().any(|p| p.0 == [223, 0, 163, 255]), "a box in the region colour");
     let has = |img: &image::RgbaImage, rgb: [u8; 3]| img.pixels().any(|p| p.0 == [rgb[0], rgb[1], rgb[2], 255]);
     let (before, after) = (decode(store.get(&shas[1]).await?), decode(store.get(&shas[2]).await?));
-    assert!(has(&before, [255, 0, 0]) && !has(&before, [0, 0, 255]), "the close-up before is red");
-    assert!(has(&after, [0, 0, 255]) && !has(&after, [255, 0, 0]), "the close-up after is blue");
+    assert!(has(&before, old) && !has(&before, new), "the close-up before has the old colour");
+    assert!(has(&after, new) && !has(&after, old), "the close-up after has the new colour");
     assert!(before.width() > 96, "enlarged: {:?}", before.dimensions());
 
-    // A second post makes nothing new
-    let blobs = db::query!("SELECT count(*) FROM blobs").scalar::<i64>().await?;
+    // A second post uses the images kept on the diff: here, swapped, so a fresh render would show
+    let swapped = json!({ "shas": [shas[1], shas[0], shas[2]], "moved": false });
+    db::query!("UPDATE diffs SET comment_images = {swapped} WHERE id = {diff_id}").update().await?;
     let again = app::forge::pr_comment::suites(&project, &org, 5).await?;
-    assert!(again[0].changes[0].boxed.is_some());
-    assert_eq!(db::query!("SELECT count(*) FROM blobs").scalar::<i64>().await?, blobs, "nothing new stored");
+    let boxed = again[0].changes[0].boxed.clone().unwrap();
+    assert!(boxed.contains(&shas[1]), "the kept images, not a new render: {boxed}");
+
+    // Images retention deleted are made again
+    let gone = &shas[1];
+    db::query!("DELETE FROM blobs WHERE sha256 = {gone}").delete().await?;
+    let again = app::forge::pr_comment::suites(&project, &org, 5).await?;
+    let boxed = again[0].changes[0].boxed.clone().unwrap();
+    assert!(boxed.contains(&shas[0]), "made again: {boxed}");
+    let kept: Option<serde_json::Value> =
+        db::query!("SELECT comment_images FROM diffs WHERE id = {diff_id}").scalar().await?;
+    let kept: Vec<String> = serde_json::from_value(kept.unwrap()["shas"].clone()).unwrap();
+    assert_eq!(kept[0], shas[0]);
+
+    // A project's purge deletes its comment images with its other images
+    db::query!("UPDATE projects SET deleted_at = now() - interval '8 days' WHERE id = {project_id}").update().await?;
+    db::query!("UPDATE blobs SET updated_at = now() - interval '2 days', created_at = now() - interval '2 days'")
+        .update()
+        .await?;
+    db::query!("UPDATE diffs SET created_at = now() - interval '2 days', used_at = NULL WHERE id = {diff_id}")
+        .update()
+        .await?;
+    app::domain::project_deletion::purge(project_id, Some(&store)).await?.expect("purged");
+    let left: Option<i64> = db::query!("SELECT count(*) FROM blobs WHERE sha256 IN ({...kept})").scalar().await?;
+    assert_eq!(left, Some(0), "the comment images went with the project");
     Ok(())
 }

@@ -250,6 +250,9 @@ pub async fn purge(project_id: i64, store: Option<&BlobStore>) -> laravel::Resul
                  JOIN builds b ON b.id = s.build_id WHERE b.project_id = {project_id} \
                UNION SELECT d.overlay_blob FROM snapshot_pages p JOIN snapshots s ON s.id = p.snapshot_id \
                  JOIN builds b ON b.id = s.build_id JOIN diffs d ON d.id = p.diff_id WHERE b.project_id = {project_id} \
+               UNION SELECT jsonb_array_elements_text(d.comment_images->'shas') FROM snapshot_pages p \
+                 JOIN snapshots s ON s.id = p.snapshot_id JOIN builds b ON b.id = s.build_id \
+                 JOIN diffs d ON d.id = p.diff_id WHERE b.project_id = {project_id} \
                UNION SELECT r.source_blob FROM renders r WHERE r.project_id = {project_id} \
                UNION SELECT pg->>'image' FROM renders r, jsonb_array_elements(r.pages) pg \
                  WHERE r.project_id = {project_id} \
@@ -373,6 +376,7 @@ pub async fn purge(project_id: i64, store: Option<&BlobStore>) -> laravel::Resul
                      AND NOT EXISTS (SELECT 1 FROM snapshot_pages p WHERE p.head_image = b.sha256) \
                      AND NOT EXISTS (SELECT 1 FROM snapshot_pages p WHERE p.base_image = b.sha256) \
                      AND NOT EXISTS (SELECT 1 FROM diffs d WHERE d.overlay_blob = b.sha256) \
+                     AND NOT EXISTS (SELECT 1 FROM diffs d WHERE d.comment_images->'shas' @> to_jsonb(b.sha256)) \
                      AND NOT EXISTS (SELECT 1 FROM renders r WHERE r.source_blob = b.sha256) \
                      AND NOT EXISTS (SELECT 1 FROM variants v WHERE v.image = b.sha256) \
                      AND NOT EXISTS (SELECT 1 FROM renders r, jsonb_array_elements(r.pages) pg \
