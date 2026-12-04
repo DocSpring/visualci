@@ -71,36 +71,28 @@ impl UserSetStaff {
     }
 }
 
-/// Ends every OAuth connection of someone's that holds the `admin` scope (the admin MCP endpoint): its access and
-/// refresh tokens stop working, and a code not yet exchanged can't be. The endpoint also checks `users.staff` on
-/// every call; this makes the tokens themselves useless. Their other connections (`mcp`) are left alone. Returns
-/// how many connections it ended.
+/// Ends every OAuth connection of someone's to the admin MCP endpoint (`/mcp/admin`, the only resource that grants the
+/// `admin` scope): its access and refresh tokens stop working, and a code not yet exchanged can't be. The endpoint also
+/// checks `users.staff` on every call; this makes the tokens themselves useless. Their other connections (`mcp`) are
+/// left alone. Returns how many connections it ended.
+///
+/// oauth-provider-laravel does the revoking (`OAuth::disconnect_resource`), so it follows that crate's tables. Every
+/// admin resource the OAuth server is configured with is covered, and the one the endpoint checks tokens against.
 ///
 /// # Errors
 /// On a database error.
 pub async fn revoke_admin_connections(subject: &str) -> laravel::Result<u64> {
-    let now = laravel::now().timestamp().as_microsecond();
-    let families: Vec<String> = db::query!(
-        "SELECT family_id FROM oauth_tokens WHERE subject = {subject} AND ' ' || scope || ' ' LIKE '% admin %' \
-           AND revoked_at IS NULL \
-         UNION SELECT family_id FROM oauth_codes WHERE subject = {subject} AND ' ' || scope || ' ' LIKE '% admin %' \
-           AND used_at IS NULL AND NOT EXISTS (SELECT 1 FROM oauth_families f \
-             WHERE f.family_id = oauth_codes.family_id AND f.revoked_at IS NOT NULL)"
-    )
-    .select_as::<String>()
-    .await?;
-    for family in &families {
-        db::query!(
-            "INSERT INTO oauth_families (family_id, revoked_at) VALUES ({family}, {now}) \
-             ON CONFLICT (family_id) DO UPDATE SET revoked_at = COALESCE(oauth_families.revoked_at, excluded.revoked_at)"
-        )
-        .insert()
-        .await?;
-        db::query!("UPDATE oauth_tokens SET revoked_at = {now} WHERE family_id = {family} AND revoked_at IS NULL")
-            .update()
-            .await?;
+    let oauth = laravel::container::resolve::<oauth_provider_laravel::OAuth>().await?;
+    let mut resources: Vec<String> =
+        oauth.config().resources.iter().filter(|r| crate::auth::oauth::is_admin_resource(r)).cloned().collect();
+    resources.push(crate::mcp::admin::resource());
+    resources.sort();
+    resources.dedup();
+    let mut revoked = 0;
+    for resource in &resources {
+        revoked += oauth.disconnect_resource(subject, resource).await?.families;
     }
-    Ok(families.len() as u64)
+    Ok(revoked)
 }
 
 /// `org:add-member --org <slug> --user <email or forge login> [--role admin|member|read]`: add an existing user to an
