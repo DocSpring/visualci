@@ -313,7 +313,13 @@
   text-align: center;
 }
 
-/* The full-size view: the screen's whole image, scrolled inside the dialog. */
+/* The page behind an open full-size view doesn't scroll; the gutter keeps it from shifting sideways. */
+html:has(.vg-box[open]) {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+/* The full-size view: the screen's whole image inside the dialog. */
 .vg-box {
   width: min(100vw - 2rem, 92rem);
   max-width: none;
@@ -364,6 +370,7 @@
 }
 .vg-box-view {
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 1rem;
   background: var(--vg-paper-2);
   min-height: 0;
@@ -379,6 +386,21 @@
 }
 .vg-box-view[data-vg-size="phone"] img {
   max-width: min(100%, 390px);
+}
+/* A shot of one screen (a phone's, a window) fits the view whole; a full-page capture scrolls. */
+.vg-box:has(.vg-box-view[data-vg-fit]) {
+  height: calc(100dvh - 2rem);
+}
+.vg-box-view[data-vg-fit] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.vg-box-view[data-vg-fit] img {
+  width: auto;
+  max-height: 100%;
+  object-fit: contain;
 }
 .vg-box-view .vg-missing {
   display: grid;

@@ -144,6 +144,14 @@ export function hydrate(el: HTMLElement): Gallery {
     }
     const shown = shownIn(card);
     view.setAttribute("data-vg-size", size());
+    // One screen's worth fits the view whole: a window (a group shown whole), a phone screen at most 2.4 times as
+    // tall as it is wide, or a desktop one shorter than it is wide. A taller full-page capture scrolls.
+    const tall = Number(shown?.getAttribute("height")) / Number(shown?.getAttribute("width"));
+    const whole =
+      shown instanceof HTMLImageElement &&
+      (card.getAttribute("data-vg-fit") === "contain" || tall <= (size() === "phone" ? 2.4 : 0.8));
+    if (whole) view.setAttribute("data-vg-fit", "");
+    else view.removeAttribute("data-vg-fit");
     // A new element each time: reusing one keeps the previous picture on screen until the new one loads.
     view.replaceChildren();
     if (shown instanceof HTMLImageElement) {

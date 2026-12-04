@@ -139,6 +139,35 @@ describe("hydrate", () => {
     expect([big.getAttribute("width"), big.getAttribute("height")]).toEqual(["1440", "1252"]);
   });
 
+  it("fits one screen's worth in the full-size view whole, and lets a full-page capture scroll", () => {
+    const g = page("fleetlayer");
+    const view = q(".vg-box-view");
+    const fits = () => view.hasAttribute("data-vg-fit");
+    g.open("overview"); // 1440×900: one desktop screen
+    expect(fits()).toBe(true);
+    g.open("access"); // 1440×1252: a full page, taller than a desktop screen
+    expect(fits()).toBe(false);
+    g.open("mac/proposal"); // a window, in a group shown whole, though taller than wide
+    expect(fits()).toBe(true);
+    g.setSize("phone");
+    g.open("overview"); // 390×844: one phone screen
+    expect(fits()).toBe(true);
+    g.open("ios/sessions"); // 1206×2622, a phone's own screenshot
+    expect(fits()).toBe(true);
+    g.close();
+    document.body.innerHTML = `<main>${golden("fleetlayer").replace('width="390" height="844"', 'width="390" height="2400"')}</main>`;
+    const tall = hydrate(document.querySelector("main")!);
+    tall.setSize("phone");
+    tall.open("overview"); // 390×2400: a full-page phone capture
+    expect(q(".vg-box-view").hasAttribute("data-vg-fit")).toBe(false);
+  });
+
+  it("stops the page behind an open full-size view from scrolling", () => {
+    const css = readFileSync(join(import.meta.dirname, "../src/gallery.css"), "utf8");
+    expect(css).toMatch(/html:has\(\.vg-box\[open\]\) \{\s*overflow: hidden;/);
+    expect(css).toMatch(/\.vg-box-view \{[^}]*overscroll-behavior: contain;/);
+  });
+
   it("shows an image's description when it can't load", () => {
     page("fleetlayer");
     const img = q<HTMLImageElement>('[data-vg-screen="overview"] img');

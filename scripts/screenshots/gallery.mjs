@@ -54,13 +54,25 @@ const PAGE_CSS = `
   *, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }
 `
 
+/** Opens a screen's full-size view by its key (a phone-width page hides a desktop-only card). */
+const openScreen = (page, key) => page.evaluate((k) => window.VisualCIGallery.hydrate(document.querySelector('main')).open(k), key)
+
 // What each shot shows: a fixture's markup, and what to do before the shot.
 const VIEWS = [
   { name: 'grid', fixture: 'fleetlayer' },
   { name: 'grid-phone-tab', fixture: 'fleetlayer', act: (p) => p.click('[role="tab"] >> nth=1') },
   { name: 'titled', fixture: 'visualci' },
   { name: 'strip', fixture: 'strip' },
-  { name: 'lightbox', fixture: 'fleetlayer', act: (p) => p.click('[data-vg-screen="overview"] a'), viewport: true },
+  // One screen's worth (a desktop or phone screen, a window) fits the full-size view whole; a full page scrolls in it.
+  { name: 'lightbox', fixture: 'fleetlayer', act: (p) => p.click('[data-vg-screen="overview"] a'), viewport: true, fits: true },
+  { name: 'lightbox-page', fixture: 'fleetlayer', act: (p) => openScreen(p, 'access'), viewport: true, fits: false },
+  {
+    name: 'lightbox-window',
+    fixture: 'fleetlayer',
+    act: (p) => openScreen(p, 'mac/proposal'),
+    viewport: true,
+    fits: true,
+  },
 ]
 
 async function main() {
@@ -102,14 +114,38 @@ async function main() {
           const path = join(opts.out, 'gallery', view.name, `${width}-${theme}.png`)
           await mkdir(dirname(path), { recursive: true })
           await page.screenshot({ path, fullPage: !view.viewport, animations: 'disabled' })
-          // The full-size view shows the image at its own size (up to the view's width), not the thumbnail's.
-          if (view.name === 'lightbox') {
-            const [shown, room] = await page.evaluate(() => {
+          if (view.fits !== undefined) {
+            const v = await page.evaluate(() => {
               const img = document.querySelector('.vg-box-view img')
               const box = document.querySelector('.vg-box-view')
-              return [img.getBoundingClientRect().width, box.clientWidth - 32]
+              const r = img.getBoundingClientRect()
+              const pad = parseFloat(getComputedStyle(box).paddingTop) * 2
+              return {
+                fits: box.hasAttribute('data-vg-fit'),
+                w: r.width,
+                h: r.height,
+                roomW: box.clientWidth - pad,
+                roomH: box.clientHeight - pad,
+                natural: Number(img.getAttribute('width')),
+                cap: parseFloat(getComputedStyle(img).maxWidth) || Infinity,
+                scrolls: box.scrollHeight > box.clientHeight + 1,
+                pageScrolls: getComputedStyle(document.documentElement).overflow === 'hidden' ? false : true,
+              }
             })
-            if (shown < Math.min(room, 1440) - 2) throw new Error(`lightbox at ${width} px shows the image ${shown}px wide in ${room}px`)
+            const at = `${view.name} at ${width} px ${theme}`
+            if (v.fits !== view.fits) throw new Error(`${at}: data-vg-fit is ${v.fits}, expected ${view.fits}`)
+            if (v.pageScrolls) throw new Error(`${at}: the page behind the open view can still scroll`)
+            if (view.fits) {
+              // Whole, with no scroll, as large as the view's width or height allows.
+              if (v.scrolls || v.h > v.roomH + 1 || v.w > v.roomW + 1) throw new Error(`${at}: the image (${v.w}×${v.h}) doesn't fit ${v.roomW}×${v.roomH}`)
+              if (v.h < v.roomH - 2 && v.w < Math.min(v.roomW, v.natural, v.cap) - 2) {
+                throw new Error(`${at}: the image (${v.w}×${v.h}) is smaller than ${v.roomW}×${v.roomH} allows`)
+              }
+            } else {
+              // The full page at its own size (up to the view's width), scrolling in the view.
+              if (v.w < Math.min(v.roomW, v.natural) - 2) throw new Error(`${at}: shows the image ${v.w}px wide in ${v.roomW}px`)
+              if (v.h > v.roomH + 1 && !v.scrolls) throw new Error(`${at}: a full-page capture taller than the view should scroll in it`)
+            }
           }
           // No sideways scrolling, at any width, even on a page with no margin around the gallery.
           const overflow = await page.evaluate(() => {
