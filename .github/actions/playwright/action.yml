@@ -1,0 +1,65 @@
+# Playwright's Chromium and the system packages it needs (scripts/screenshots), with those packages' .deb files kept in
+# the GitHub Actions cache. GitHub's Azure apt mirror sometimes serves them at ~50 kB/s, and 6% of runs spent 8 to 17
+# minutes in `playwright install --with-deps` (Dec 2026). The same packages are installed either way, so the fonts the
+# screenshots are taken with don't change: apt only reads the .deb files from the cache instead of the mirror, and
+# downloads whatever the cache lacks.
+name: Playwright
+description: pnpm install in scripts/screenshots and Playwright's Chromium with its system packages, from a .deb cache.
+
+inputs:
+  save:
+    description: Save the .deb cache when its packages changed (main only).
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    # One cache per Ubuntu release and architecture: the packages differ between them.
+    - id: prefix
+      shell: bash
+      run: |
+        . /etc/os-release
+        echo "key=playwright-debs-$ID-$VERSION_ID-$(dpkg --print-architecture)-" >>"$GITHUB_OUTPUT"
+    - id: restore
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.cache/playwright-debs
+        key: ${{ steps.prefix.outputs.key }}none
+        restore-keys: ${{ steps.prefix.outputs.key }}
+    # apt-get (which Playwright runs under sudo) keeps the packages it downloads in the cache's folder.
+    - shell: bash
+      run: |
+        dir=$HOME/.cache/playwright-debs
+        mkdir -p "$dir/partial"
+        printf 'Dir::Cache::Archives "%s/";\nAPT::Keep-Downloaded-Packages "true";\nBinary::apt-get::APT::Keep-Downloaded-Packages "true";\n' "$dir" |
+          sudo tee /etc/apt/apt.conf.d/99playwright-debs >/dev/null
+        sudo rm -f /etc/apt/apt.conf.d/docker-clean
+        echo "$(find "$dir" -name '*.deb' | wc -l) cached .deb files"
+    - shell: bash
+      working-directory: scripts/screenshots
+      run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+    # Only the versions installed now are kept, so the cache doesn't grow with every package update.
+    - id: debs
+      shell: bash
+      run: |
+        dir=$HOME/.cache/playwright-debs
+        sudo rm -f /etc/apt/apt.conf.d/99playwright-debs
+        sudo chown -R "$(id -u):$(id -g)" "$dir"
+        rm -rf "$dir/partial" "$dir/lock"
+        for f in "$dir"/*.deb; do
+          [ -e "$f" ] || continue
+          pkg=$(dpkg-deb -f "$f" Package)
+          ver=$(dpkg-deb -f "$f" Version)
+          [ "$(dpkg-query -W -f '${Version}' "$pkg" 2>/dev/null)" = "$ver" ] || rm -f "$f"
+        done
+        n=$(find "$dir" -name '*.deb' | wc -l)
+        echo "$n .deb files to keep"
+        hash=$(find "$dir" -name '*.deb' -printf '%f\n' | sort | sha256sum | cut -c1-16)
+        echo "key=${{ steps.prefix.outputs.key }}$hash" >>"$GITHUB_OUTPUT"
+        echo "count=$n" >>"$GITHUB_OUTPUT"
+    - if: inputs.save == 'true' && steps.debs.outputs.count != '0' && steps.debs.outputs.key != steps.restore.outputs.cache-matched-key
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.cache/playwright-debs
+        key: ${{ steps.debs.outputs.key }}
