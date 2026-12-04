@@ -21,7 +21,7 @@ module VisualCI
           out << %(<p class="vg-see-all"><a href="#{esc(see['href'])}">#{esc(see['text'])}</a></p>)
         end
         if @m['credit']
-          out << '<p class="vg-credit">Screenshot Gallery Powered by <a href="https://visualci.com">VisualCI.com</a></p>'
+          out << '<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>'
         end
         out << %(<dialog class="vg-box" aria-labelledby="#{@id}-box-title">)
         out << %(<div class="vg-box-bar"><#{h(@below)} class="vg-box-title" id="#{@id}-box-title"></#{h(@below)}>) +
@@ -30,8 +30,9 @@ module VisualCI
                (@m['layout'] == 'grid' ? sizes(%w[desktop phone], ' vg-box-sizes') : '') +
                '<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button>' \
                '<button type="button" class="vg-icon" data-vg-step="1" aria-label="Next screen">›</button>' \
+               '</div>' \
                '<button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button>' \
-               '</div></div>'
+               '</div>'
         out << '<div class="vg-box-view"></div>'
         out << '</dialog>'
         out << '</section>'

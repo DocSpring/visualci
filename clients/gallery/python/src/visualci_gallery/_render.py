@@ -150,7 +150,7 @@ def render_model(model: dict[str, Any]) -> str:
             f'<p class="vg-see-all"><a href="{escape(model["seeAll"]["href"])}">{escape(model["seeAll"]["text"])}</a></p>'
         )
     if model["credit"]:
-        out.append('<p class="vg-credit">Screenshot Gallery Powered by <a href="https://visualci.com">VisualCI.com</a></p>')
+        out.append('<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>')
     out.append(f'<dialog class="vg-box" aria-labelledby="{gid}-box-title">')
     out.append(
         f'<div class="vg-box-bar"><{h(below)} class="vg-box-title" id="{gid}-box-title"></{h(below)}>'
@@ -159,8 +159,9 @@ def render_model(model: dict[str, Any]) -> str:
         + (_size_switch(["desktop", "phone"], " vg-box-sizes") if model["layout"] == "grid" else "")
         + '<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button>'
         + '<button type="button" class="vg-icon" data-vg-step="1" aria-label="Next screen">›</button>'
+        + "</div>"
         + '<button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button>'
-        + "</div></div>"
+        + "</div>"
     )
     out.append('<div class="vg-box-view"></div>')
     out.append("</dialog>")

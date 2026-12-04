@@ -24,7 +24,7 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
    | `order` | `[]` | Screen keys in the order they show. |
    | `groups` | `{}` | `{"<group name>": {title?, size?, fit?}}`: a title over the manifest's; `size` (`"desktop"` or `"phone"`), the size of the group's shots whose names give no width, over the image's shape; `fit`, `"cover"` (the default: the image fills its card, cropped at the bottom) or `"contain"` (shown whole and centred, for a Mac app's windows). |
    | `groupOrder` | `[]` | Group names in the order they show. |
-   | `credit` | `true` | The "Powered by VisualCI" line. |
+   | `credit` | `true` | The "Screenshots by VisualCI" line; false leaves it out. |
    | `layout` | `"grid"` | `"grid"` or `"strip"`. |
    | `themeSwitch` | `true` | Light and Dark buttons. Always false for the strip. |
    | `seeAll` | `null` | `{href, text?}`: a link under the gallery; `text` defaults to "See all screenshots". |
@@ -167,9 +167,9 @@ the default text), `headingLevel`, `id`, `credit` as above.
 [<h(0) class="vg-title">{title}</h(0)>                                 when title isn't null]
 … the grid's or the strip's lines …
 [<p class="vg-see-all"><a href="{seeAll.href}">{seeAll.text}</a></p>    when seeAll]
-[<p class="vg-credit">Screenshot Gallery Powered by <a href="https://visualci.com">VisualCI.com</a></p>   when credit]
+[<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>   when credit]
 <dialog class="vg-box" aria-labelledby="{id}-box-title">
-<div class="vg-box-bar"><h(B) class="vg-box-title" id="{id}-box-title"></h(B)><div class="vg-controls">{THEMES if themeSwitch}{SIZES(desktop phone, " vg-box-sizes") if grid}{STEP(-1)}{STEP(1)}{CLOSE}</div></div>
+<div class="vg-box-bar"><h(B) class="vg-box-title" id="{id}-box-title"></h(B)><div class="vg-controls">{THEMES if themeSwitch}{SIZES(desktop phone, " vg-box-sizes") if grid}{STEP(-1)}{STEP(1)}</div>{CLOSE}</div>
 <div class="vg-box-view"></div>
 </dialog>
 </section>

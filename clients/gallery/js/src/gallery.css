@@ -16,6 +16,8 @@
   --vg-radius-lg: 12px;
   --vg-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.08);
   --vg-backdrop: rgb(0 0 0 / 0.6);
+  /* The strip's scroll buttons, over a screenshot. */
+  --vg-float-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 2px 10px rgb(0 0 0 / 0.3);
   --vg-rule-width: 1px;
   --vg-gap: 1.5rem;
   --vg-card-min: 22rem;
@@ -275,7 +277,7 @@
   top: calc(50% - 1.5rem);
   z-index: 1;
   background: var(--vg-paper);
-  box-shadow: var(--vg-shadow);
+  box-shadow: var(--vg-float-shadow);
 }
 .vg-strip-prev {
   left: 0.25rem;
@@ -335,9 +337,30 @@
   border-bottom: var(--vg-rule-width) solid var(--vg-rule);
 }
 .vg-box-title {
+  flex: 1;
   font-size: 1.25rem;
   font-weight: 600;
   color: var(--vg-ink);
+}
+/* On a narrow screen the header is two rows: the title with ‹ › × beside it, then the switches. */
+@media (max-width: 40rem) {
+  .vg-box-bar {
+    column-gap: 0.5rem;
+  }
+  .vg-box-bar .vg-controls {
+    display: contents;
+  }
+  .vg-box-bar .vg-icon {
+    order: 1;
+  }
+  .vg-box-bar:has(.vg-seg:not([hidden]))::after {
+    content: "";
+    order: 2;
+    flex-basis: 100%;
+  }
+  .vg-box-bar .vg-seg {
+    order: 3;
+  }
 }
 .vg-box-view {
   overflow: auto;

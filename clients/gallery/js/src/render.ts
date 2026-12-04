@@ -93,7 +93,7 @@ export function render(model: Model): string {
     out.push(`<p class="vg-see-all"><a href="${escapeHtml(model.seeAll.href)}">${escapeHtml(model.seeAll.text)}</a></p>`);
   }
   if (model.credit) {
-    out.push('<p class="vg-credit">Screenshot Gallery Powered by <a href="https://visualci.com">VisualCI.com</a></p>');
+    out.push('<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>');
   }
   out.push(`<dialog class="vg-box" aria-labelledby="${id}-box-title">`);
   out.push(
@@ -103,8 +103,9 @@ export function render(model: Model): string {
       (model.layout === "grid" ? sizeSwitch(["desktop", "phone"], " vg-box-sizes") : "") +
       '<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button>' +
       '<button type="button" class="vg-icon" data-vg-step="1" aria-label="Next screen">›</button>' +
+      "</div>" +
       '<button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button>' +
-      "</div></div>",
+      "</div>",
   );
   out.push('<div class="vg-box-view"></div>');
   out.push("</dialog>");
