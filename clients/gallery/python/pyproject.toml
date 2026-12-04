@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "visualci-gallery"
+version = "0.1.0"
+description = "A screenshots page from VisualCI's public gallery, rendered in Python and hydrated by the visualci-gallery script."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+keywords = ["screenshots", "gallery", "visualci"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Framework :: Django",
+  "Topic :: Internet :: WWW/HTTP :: Dynamic Content",
+]
+
+[project.urls]
+Homepage = "https://visualci.com/docs/gallery/"
+Source = "https://github.com/DocSpring/visualci/tree/main/clients/gallery/python"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/visualci_gallery"]
+# bin/assets copies the JS library's build here; it's ignored by git but must be in the wheel.
+artifacts = ["src/visualci_gallery/static/**"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/visualci_gallery", "README.md", "tests"]
+artifacts = ["src/visualci_gallery/static/**"]

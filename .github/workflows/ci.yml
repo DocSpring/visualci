@@ -443,6 +443,19 @@ jobs:
       # The gem carries the library's built script and stylesheet, and the licence: it builds with them.
       - run: bin/assets && gem build visualci-gallery.gemspec && tar -xOf visualci-gallery-*.gem data.tar.gz | tar -tz > /tmp/gem-files && grep -x app/assets/javascripts/visualci_gallery.js /tmp/gem-files && grep -x LICENSE /tmp/gem-files
         working-directory: clients/gallery/ruby
+      # The gallery's Python renderer: the contract's golden fixtures, on the oldest Python it supports and the newest.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: |
+            3.10
+            3.14
+      - run: python3.10 -W error -m unittest discover -s tests && python3.14 -W error -m unittest discover -s tests
+        working-directory: clients/gallery/python
+        env:
+          PYTHONPATH: src
+      # Its wheel carries the library's built script and stylesheet.
+      - run: bin/assets && python3.14 -m pip install --quiet build && python3.14 -m build --wheel && unzip -l dist/*.whl | grep -q visualci_gallery/static/visualci_gallery/visualci_gallery.js
+        working-directory: clients/gallery/python
       # The Compare two PDFs page runs crates/visualci-wasm in the browser (scripts/wasm.mjs builds it).
       - run: rustup target add wasm32-unknown-unknown
       # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
