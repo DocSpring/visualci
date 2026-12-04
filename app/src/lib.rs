@@ -24,6 +24,10 @@ pub mod testing;
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 
+/// The migrations' contents hash (build.rs): reading it makes them part of this crate's compile key, so a new
+/// migration rebuilds it.
+const _MIGRATIONS_HASH: &str = env!("VISUALCI_MIGRATIONS_HASH");
+
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(laravel::db::migrations!("database/migrations"))

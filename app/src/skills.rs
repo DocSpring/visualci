@@ -4,6 +4,9 @@
 use include_dir::{Dir, include_dir};
 
 static SKILLS: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../skills");
+/// The skills' contents hash (build.rs): reading it makes them part of this crate's compile key, so an edited skill
+/// rebuilds it.
+const _SKILLS_HASH: &str = env!("VISUALCI_SKILLS_HASH");
 
 /// One skill: its name, description and SKILL.md.
 pub struct Skill {

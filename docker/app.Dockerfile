@@ -11,6 +11,8 @@ COPY frontend/ ./
 # 1 in CI's production image: the app's Plausible snippet (frontend/analytics.ts).
 ARG VISUALCI_ANALYTICS=0
 ENV VISUALCI_ANALYTICS=${VISUALCI_ANALYTICS}
+# The site's Compare two PDFs page (and its WebAssembly) is served by the site's Worker, never by the app.
+ENV VISUALCI_SKIP_WASM=1
 RUN if [ -f pnpm-lock.yaml ]; then pnpm build; else npm run build; fi
 
 # cargo-chef: the dependencies build in a layer of their own, rebuilt only when a Cargo.toml or Cargo.lock changes.

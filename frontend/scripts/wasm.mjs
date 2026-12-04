@@ -4,6 +4,7 @@
 //
 // Needs Rust's wasm32-unknown-unknown target (`rustup target add wasm32-unknown-unknown`). Without Rust it warns and
 // leaves the page's tool unable to start, unless VISUALCI_REQUIRE_WASM=1 (the production site's build), where it fails.
+// VISUALCI_SKIP_WASM=1 skips it quietly, for a build that serves no site page (the app's image).
 import { spawnSync } from 'node:child_process'
 import { copyFile, mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -13,6 +14,12 @@ const repo = join(root, '..')
 const target = 'wasm32-unknown-unknown'
 const out = join(root, 'public/visualci-pdf.wasm')
 const required = process.env.VISUALCI_REQUIRE_WASM === '1'
+
+// The app's image (docker/app.Dockerfile) serves no site page, so it builds without the wasm on purpose.
+if (process.env.VISUALCI_SKIP_WASM === '1') {
+  console.log('wasm: skipped (VISUALCI_SKIP_WASM=1: this build serves no Compare two PDFs page)')
+  process.exit(0)
+}
 
 const build = spawnSync('cargo', ['build', '--release', '--locked', '-p', 'visualci-wasm', '--target', target], {
   cwd: repo,
