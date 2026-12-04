@@ -9,6 +9,8 @@ edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
 publish = false
+# The integration tests are one binary (tests/all.rs), linked once: see that file.
+autotests = false
 
 # Laravel Rust's convention: the library is `app`.
 [lib]
@@ -17,6 +19,26 @@ name = "app"
 [[bin]]
 name = "visualci-app"
 path = "src/main.rs"
+
+[[test]]
+name = "app"
+path = "tests/all.rs"
+
+[[test]]
+name = "live"
+path = "tests/live.rs"
+
+[[test]]
+name = "live_limits"
+path = "tests/live_limits.rs"
+
+[[test]]
+name = "mcp_hosts"
+path = "tests/mcp_hosts.rs"
+
+[[test]]
+name = "proxies"
+path = "tests/proxies.rs"
 
 [dependencies]
 # Pinned exactly: each 0.x minor of Laravel Rust may break, and upgrades are deliberate.

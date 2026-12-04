@@ -3,7 +3,7 @@
 //! arrives inside a test's rolled-back transaction, so what a stream sends after its snapshot is tested on its own
 //! channel.
 
-mod oauth_client;
+use crate::oauth_client;
 
 use std::time::Duration;
 
