@@ -54,6 +54,11 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
       {results.map((r) => (
         <SetUpResult key={r.installation_id} org={org} result={r} />
       ))}
+      {setup.github_sync === 'syncing' && offers.length === 0 && (
+        <p className="muted setup-sync" aria-live="polite">
+          Looking for your GitHub installations…
+        </p>
+      )}
       {offers.length > 0 && (
         <ul className="setup-offers">
           {offers.map((o) => (

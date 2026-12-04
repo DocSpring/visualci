@@ -14,6 +14,8 @@
 //!   through the organization's installations, from their last GitHub sign-in, with no GitHub call. `POST` with
 //!   `repository_ids` makes the chosen ones into projects through a queued job; `GET
 //!   /api/ui/orgs/{org}/repository-imports/{id}` is its progress.
+//! - `POST /api/ui/github/sync` lists what their GitHub sign-in reaches again, after a listing failed: 202, or 409
+//!   `sign_in_again` when the token from their sign-in has expired.
 
 use laravel::auth::{Auth, Authenticated};
 use laravel::prelude::*;
@@ -22,6 +24,7 @@ use laravel::session::Session;
 use crate::config::GithubApp;
 use crate::forge::github_app;
 use crate::forge::installations::{self, SetUp};
+use crate::forge::sign_in_sync::{self, State};
 use crate::models::User;
 
 pub fn routes(route: &mut Router) {
@@ -31,6 +34,7 @@ pub fn routes(route: &mut Router) {
     route.get("/api/ui/orgs/{org}/repositories", picker);
     route.post("/api/ui/orgs/{org}/repositories", import);
     route.get("/api/ui/orgs/{org}/repository-imports/{id}", import_progress);
+    route.post("/api/ui/github/sync", sync_again);
 }
 
 /// The session key holding the `state` sent to GitHub with an install.
@@ -61,13 +65,15 @@ pub async fn install(session: Session) -> Redirect {
 
 /// Back to this page after signing in with GitHub. The ID is digits and the state letters and digits, so both are
 /// safe in the URL as they are.
-fn through_sign_in(installation_id: &str, state: Option<&str>) -> Redirect {
+fn sign_in_url(installation_id: &str, state: Option<&str>) -> String {
     let state = state
         .filter(|s| s.bytes().all(|b| b.is_ascii_alphanumeric()))
         .map_or(String::new(), |s| format!("%26state%3D{s}"));
-    Redirect::to(format!(
-        "/auth/github?return_to=%2Fgithub%2Fsetup%3Finstallation_id%3D{installation_id}{state}%26refreshed%3D1"
-    ))
+    format!("/auth/github?return_to=%2Fgithub%2Fsetup%3Finstallation_id%3D{installation_id}{state}%26refreshed%3D1")
+}
+
+fn through_sign_in(installation_id: &str, state: Option<&str>) -> Redirect {
+    Redirect::to(sign_in_url(installation_id, state))
 }
 
 /// `GET /github/setup`: GitHub's redirect after someone installs the App.
@@ -90,7 +96,23 @@ pub async fn setup_page(
     let Some(user) = auth.user().await? else {
         return Ok(laravel::http::Response::new(through_sign_in(&id, q.state.as_deref())));
     };
-    let known = installations::reachable(user.id, &id).await?;
+    let mut known = installations::reachable(user.id, &id).await?;
+    // Back from the sign-in that refreshes their installations: its listing runs after it (`sign_in_sync`), so wait
+    // for it while it hasn't found this one yet
+    if q.refreshed.is_some() && !(known && installations::knows_repositories(user.id, &id).await?) {
+        match sign_in_sync::state(user.id).await? {
+            State::Syncing => return Ok(waiting_page()),
+            State::Failed | State::SignInAgain => {
+                return Ok(page_with(
+                    "Couldn't read your GitHub repositories",
+                    "GitHub didn't list your installations of the VisualCI GitHub App this time.",
+                    None,
+                    Some((&sign_in_url(&id, q.state.as_deref()), "Try again")),
+                ));
+            }
+            State::Done => known = installations::reachable(user.id, &id).await?,
+        }
+    }
     // Reachable only through the `installation` webhook (they installed it): sign in once more for its repositories
     if known && q.refreshed.is_none() && !installations::knows_repositories(user.id, &id).await? {
         return Ok(laravel::http::Response::new(through_sign_in(&id, q.state.as_deref())));
@@ -142,16 +164,35 @@ pub async fn setup(
 
 /// A one-message page, in the sign-in page's style.
 fn page(title: &str, message: &str) -> laravel::http::Response {
+    page_with(title, message, None, None)
+}
+
+/// The page shown while the listing after their sign-in runs: it loads itself again every second.
+fn waiting_page() -> laravel::http::Response {
+    page_with("Finding your GitHub repositories…", "This takes a few seconds.", Some(1), None)
+}
+
+/// A one-message page that may load itself again after `refresh` seconds, and may link somewhere other than the app.
+fn page_with(
+    title: &str,
+    message: &str,
+    refresh: Option<u32>,
+    link: Option<(&str, &str)>,
+) -> laravel::http::Response {
     let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let refresh = refresh.map_or(String::new(), |s| format!("<meta http-equiv=\"refresh\" content=\"{s}\">"));
+    let (href, label) = link.unwrap_or(("/", "Go to VisualCI"));
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
-         content=\"width=device-width, initial-scale=1\"><title>{t} · VisualCI</title><style>body{{font:16px/1.5 \
+         content=\"width=device-width, initial-scale=1\">{refresh}<title>{t} · VisualCI</title><style>body{{font:16px/1.5 \
          system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;color:#1a1a1a;\
          background:#fff}}@media (prefers-color-scheme:dark){{body{{color:#eee;background:#111}}a{{color:#9cf}}}}\
          main{{max-width:34rem}}h1{{font-size:1.25rem;margin:0 0 8px}}p{{margin:0 0 12px}}</style></head><body><main>\
-         <h1>{t}</h1><p>{m}</p><p><a href=\"/\">Go to VisualCI</a></p></main></body></html>",
+         <h1>{t}</h1><p>{m}</p><p><a href=\"{h}\">{l}</a></p></main></body></html>",
         t = esc(title),
-        m = esc(message)
+        m = esc(message),
+        h = esc(href),
+        l = esc(label)
     );
     laravel::http::Response::new(laravel::view::Html::raw(html))
 }
@@ -221,4 +262,22 @@ pub async fn import_progress(
         return Err(laravel::abort(404));
     }
     Ok(Json(state))
+}
+
+/// `POST /api/ui/github/sync`: list what their GitHub sign-in reaches again (the picker's "Try again"). 409 with
+/// `sign_in_again` when the token from their sign-in has expired, so they sign in again instead.
+pub async fn sync_again(Authenticated(user): Authenticated<User>) -> laravel::Result<laravel::http::Response> {
+    if crate::forge::github::user_token(user.id).await.is_none() {
+        return Ok(laravel::http::Response::new(Json(serde_json::json!({
+            "error": "sign_in_again",
+            "message": "Sign in with GitHub again to list your repositories",
+        })))
+        .with_status(409));
+    }
+    let limit = laravel::rate_limit::Limit::per_minute(6);
+    if laravel::rate_limit::attempt(&format!("github-sync:{}", user.id), limit).await?.is_err() {
+        return Err(laravel::abort_with(429, "too many tries: try again in a minute"));
+    }
+    sign_in_sync::request(user.id).await?;
+    Ok(laravel::http::Response::new(Json(serde_json::json!({ "sync": "syncing" }))).with_status(202))
 }

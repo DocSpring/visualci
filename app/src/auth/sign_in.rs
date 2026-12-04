@@ -5,8 +5,10 @@
 //! The callback finds the person by their forge identity, else (when they asked to link it) the signed-in user, else
 //! an account with one of their verified email addresses, else makes an account: or, with sign-ups closed
 //! (`VISUALCI_WAITLIST=true`), puts them on the waitlist and shows one line instead. A new account fires
-//! [`SignedUp`] (the domain side gives it its own organization); every sign-in fires [`SignedIn`] with the
-//! repositories the forge says they can reach, for their memberships.
+//! [`SignedUp`] (the domain side gives it its own organization). A GitLab sign-in fires [`SignedIn`] with the
+//! repositories the forge says they can reach, for their memberships; a GitHub sign-in redirects at once, and a queued
+//! job lists what it reaches and fires it (`forge::sign_in_sync`). The log line `sign-in callback` gives each one's
+//! time and GitHub calls.
 
 use laravel::auth::Auth;
 use laravel::auth::social::{self, Provider};
@@ -159,6 +161,8 @@ pub async fn callback(
     hosts: laravel::config::Section<crate::config::HostUrls>,
     session: Session,
 ) -> laravel::Result<laravel::http::Response> {
+    // From GitHub's redirect to ours, the code exchange and `/user` included
+    let started = std::time::Instant::now();
     let provider = provider(&forge)?;
     let return_to: Option<String> = session.pull(RETURN_TO);
     let linking: bool = session.pull(LINKING).unwrap_or(false);
@@ -169,36 +173,47 @@ pub async fn callback(
         }
         Err(e) => return Err(e.into()),
     };
-    let sign_in = match ForgeKind::parse(&forge) {
-        Some(ForgeKind::Gitlab) => forge::gitlab::sign_in(&gitlab.url, &profile).await?,
-        _ => forge::github::sign_in(&profile).await?,
+    let kind = ForgeKind::parse(&forge).unwrap_or(ForgeKind::Github);
+    // Who they are. A GitHub sign-in reads nothing more here (their verified addresses only when no account has this
+    // GitHub account yet): what it can reach is listed after it, by a queued job (`forge::sign_in_sync`)
+    let (identity, gitlab_repositories) = match kind {
+        ForgeKind::Gitlab => {
+            let sign_in = forge::gitlab::sign_in(&gitlab.url, &profile).await?;
+            (sign_in.identity, Some(sign_in.repositories))
+        }
+        ForgeKind::Github => {
+            let mut identity = forge::github::identity(&profile);
+            if identity_owner(&identity).await?.is_none() {
+                identity.verified_emails = forge::github::verified_emails(&profile.token.access).await?;
+            }
+            (identity, None)
+        }
     };
     let current = auth.user().await?;
     let link_to = current.as_ref().filter(|_| linking);
     let via = return_to.as_deref().and_then(mcp_client).map_or_else(|| "web".to_string(), |c| format!("mcp: {c}"));
 
-    if sign_ups.closed() && is_new_person(&sign_in.identity, link_to).await? {
-        record_waitlist(&sign_in.identity, &via).await?;
-        return Ok(waitlist_page(&sign_in.identity));
+    if sign_ups.closed() && is_new_person(&identity, link_to).await? {
+        record_waitlist(&identity, &via).await?;
+        return Ok(waitlist_page(&identity));
     }
-    let (user, created) = user_for_sign_in(&sign_in.identity, link_to).await?;
+    let (user, created) = user_for_sign_in(&identity, link_to).await?;
     if created {
         SignedUp { user_id: user.id, via: via.clone() }.dispatch().await?;
     }
-    // The GitHub App's installations they can reach, for the setup page and the checklist's offers
-    if sign_in.identity.forge == ForgeKind::Github {
-        forge::installations::remember(user.id, &sign_in.installations, &sign_in.reachable).await?;
-        forge::installations::remember_listings(user.id, &sign_in.listings).await?;
-        forge::github::remember_user_token(user.id, &profile.token).await;
+    match gitlab_repositories {
+        Some(repositories) => {
+            SignedIn { user_id: user.id, forge: identity.forge, site: identity.site.clone(), repositories }
+                .dispatch()
+                .await?;
+        }
+        None => {
+            // Their token, for the job and the picker's search; then the job lists what it reaches. What an earlier
+            // sign-in listed stays until it has
+            forge::github::remember_user_token(user.id, &profile.token).await;
+            forge::sign_in_sync::request(user.id).await?;
+        }
     }
-    SignedIn {
-        user_id: user.id,
-        forge: sign_in.identity.forge,
-        site: sign_in.identity.site.clone(),
-        repositories: sign_in.repositories,
-    }
-    .dispatch()
-    .await?;
     auth.login(&user).await?;
     // Back where they started: the return address they came with, else the page that sent them to sign in (an MCP
     // client's consent page), else the app
@@ -213,6 +228,15 @@ pub async fn callback(
                 .unwrap_or_else(|| "/".to_string()),
         ),
     };
+    tracing::info!(
+        forge = kind.as_str(),
+        user_id = user.id,
+        created,
+        elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        // Besides the code exchange and `/user`, which the framework's own client makes
+        github_calls = forge::calls::so_far(),
+        "sign-in callback"
+    );
     Ok(laravel::http::Response::new(back).with_cookie(signed_in_hint(&hosts, true)))
 }
 

@@ -53,15 +53,15 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
     let complete = steps.last().is_some_and(|(_, done)| *done);
     // The person's installations of the App (an offer to set one up that isn't yet), and what setting up this
     // organization's installations did (the repositories they couldn't add, and why)
-    let offers = match &subject {
-        Some(pid) => {
-            let user_id: Option<i64> = db::query!("SELECT id FROM users WHERE pid = {pid}::uuid").scalar().await?;
-            match user_id {
-                Some(id) => crate::forge::installations::offers(id).await?,
-                None => Vec::new(),
-            }
+    let user_id: Option<i64> = match &subject {
+        Some(pid) => db::query!("SELECT id FROM users WHERE pid = {pid}::uuid").scalar().await?,
+        None => None,
+    };
+    let (offers, github_sync) = match user_id {
+        Some(id) => {
+            (crate::forge::installations::offers(id).await?, crate::forge::sign_in_sync::state(id).await?.as_str())
         }
-        None => Vec::new(),
+        None => (Vec::new(), "done"),
     };
     let set_up = db::query!(
         "SELECT installation_id, account_login, setup_result::text AS result FROM github_installations \
@@ -86,6 +86,8 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
         "dismissed": row.try_get::<Option<bool>>("dismissed")?.unwrap_or(false),
         "install_url": "/github/install",
         "installations": offers,
+        // How the listing after their last GitHub sign-in is going (`sign_in_sync::State`): the offers above wait for it
+        "github_sync": github_sync,
         "github": set_up,
     }))
 }

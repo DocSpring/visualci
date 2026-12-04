@@ -396,8 +396,16 @@ setting it up at once can't both win. The GET sets up only the install this brow
 calls at most, so it answers at once even for an organization with hundreds of repositories (3 Dec 2026: making a
 project per repository inside the request ran past the 30 s limit on DocSpring's 255). It lands on the repository
 picker (`/{org}/repositories`), which reads `user_repositories`: every repository each person can reach through each
-installation, with their permission, as of their last GitHub sign-in (which lists them anyway), so it pages and
-searches with no GitHub call. The repositories they pick (Maintain or Admin, not archived, at most 500 at a time) become
+installation, with their permission, as of their last GitHub sign-in, so it pages and searches with no GitHub call.
+The sign-in's callback doesn't list them: it reads who they are (their verified addresses only when no account has
+their GitHub account yet; three GitHub calls at most), signs them in and redirects, and a queued job on the `sign-in`
+queue (`SyncGithubAccess`, which workers take first and one worker takes alone) lists their installations and
+repositories with the token kept from the sign-in, records them in one statement each, and fires `SignedIn` for their
+memberships (4 Dec 2026: listing them in the callback took 6.3 s). What the previous sign-in listed stays until then.
+`users.github_sync_*` says how it's going: the picker and the checklist show the repositories loading (`sync`), with a
+retry when it failed or took over 90 s (`POST /api/ui/github/sync`, or a new sign-in when the token has expired), and
+`/github/setup` back from a sign-in waits on a page that reloads itself until the listing has found the installation.
+`/status` reports `oldest_sign_in_sync_seconds`, and the callback logs `sign-in callback` with its time and calls. The repositories they pick (Maintain or Admin, not archived, at most 500 at a time) become
 a `repository_imports` row and a queued job (`ImportRepositories`) links them one by one through the usual link checks,
 saving progress after each; the picker shows it, and `/status` reports `stalled_repository_import_seconds`. Nothing
 becomes a project on its own: repositories added to an installation later wait in the picker too. The checklist (`install_github_app`, `connect_agent`, `add_to_ci`, `review_changes`: the coding agent comes before CI because it adds VisualCI to CI, from a prompt the step pre-fills for the project) offers
@@ -441,10 +449,11 @@ one debounced `RecheckAccess` run (30 s after the last delivery, at most 2 minut
 `oldest_access_recheck_seconds`, and the hourly sync clears the queue too. Installation tokens are cached (encrypted)
 until five minutes before GitHub's expiry and forgotten on a 401.
 
-Every request's GitHub calls are counted (`forge::calls`): a fixed budget per route (5, more for a sign-in, which reads
-at most 20 pages of repositories and 10 per installation, and for linking a repository), logged per request, and under
+Every request's GitHub calls are counted (`forge::calls`): a fixed budget per route (5; 1 for a sign-in's callback; more
+for linking a repository), logged per request, and under
 `APP_ENV=testing` a request over budget answers 500, so a handler that loops over a GitHub list fails CI; queued jobs
-count their own and stop at page caps. The picker answers each installation's `listed` and `total`; for an installation
+count their own and stop at page caps (a sign-in's listing reads at most 20 pages of repositories, 10 per
+installation). The picker answers each installation's `listed` and `total`; for an installation
 the sign-in didn't list completely, its search asks GitHub once as the person (`search/repositories` scoped to the
 account, with the GitHub token kept encrypted from their sign-in, which reaches only what both they and the App can; 30
 searches a minute per person) and records what it finds in `user_repositories`. Repository picks go up to 500 at once,

@@ -159,6 +159,9 @@ export type RepositoryImport = {
   error: string | null
 }
 
+/** How the listing after the person's last GitHub sign-in is going: until `done`, what the one before listed. */
+export type GithubSync = 'done' | 'syncing' | 'sign_in_again' | 'failed'
+
 /** A page of the repository picker. */
 export type RepositoryPicker = {
   repositories: PickerRepository[]
@@ -168,6 +171,7 @@ export type RepositoryPicker = {
   query: string
   installations: { installation_id: string; account_login: string }[]
   running: RepositoryImport | null
+  sync: GithubSync
 }
 
 /** The "Set up VisualCI" checklist: each step ticks itself from what happened. */
@@ -183,6 +187,8 @@ export type Setup = {
   installations: InstallationOffer[]
   /** The installations set up for this organization, with what their last set-up did. */
   github: { installation_id: string; account_login: string; result: InstallationSetUp | null }[]
+  /** How the listing after their last GitHub sign-in is going: `installations` waits for it. */
+  github_sync: GithubSync
 }
 
 export type Signup = { name: string; email: string; login: string | null; created_at: string; heard_about: string | null }

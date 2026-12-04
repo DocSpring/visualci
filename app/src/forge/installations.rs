@@ -79,43 +79,71 @@ fn refused(status: u16, message: impl Into<String>) -> laravel::Error {
 /// # Errors
 /// On a database error.
 pub async fn remember(user_id: i64, found: &[Installation], reachable: &[Reachable]) -> laravel::Result<()> {
-    let found = found.to_vec();
-    let reachable = reachable.to_vec();
+    // Three statements however many there are, each list one JSON parameter (4 Dec 2026: a row at a time, hundreds of
+    // repositories made the sign-in seconds slower)
+    let installations = Value::Array(
+        found
+            .iter()
+            .map(|i| {
+                json!({ "id": i.id, "account_id": i.account_id, "login": i.account_login, "kind": i.account_type })
+            })
+            .collect(),
+    )
+    .to_string();
+    let repositories = Value::Array(
+        reachable
+            .iter()
+            .filter(|r| found.iter().any(|i| i.id == r.installation_id))
+            .filter_map(|r| {
+                Some(json!({
+                    "installation_id": r.installation_id,
+                    "repository_id": r.repository.id.clone()?,
+                    "full_name": r.repository.path,
+                    "permission": r.permission.as_str(),
+                    "private": r.private,
+                    "archived": r.archived,
+                }))
+            })
+            .collect(),
+    )
+    .to_string();
     db::transaction(async |_| {
-        for i in &found {
-            upsert(i).await?;
-        }
-        db::query!("DELETE FROM user_installations WHERE user_id = {user_id}").delete().await?;
+        db::query!(
+            "INSERT INTO github_installations (installation_id, account_id, account_login, account_type) \
+             SELECT id, account_id, login, kind \
+             FROM jsonb_to_recordset({installations}::jsonb) AS i(id text, account_id text, login text, kind text) \
+             ON CONFLICT (installation_id) DO UPDATE SET account_id = EXCLUDED.account_id, \
+               account_login = EXCLUDED.account_login, account_type = EXCLUDED.account_type, deleted_at = NULL, \
+               updated_at = now()"
+        )
+        .statement()
+        .await?;
+        db::query!(
+            "DELETE FROM user_installations WHERE user_id = {user_id} AND installation_id NOT IN \
+               (SELECT id FROM jsonb_to_recordset({installations}::jsonb) AS i(id text))"
+        )
+        .delete()
+        .await?;
+        db::query!(
+            "INSERT INTO user_installations (user_id, installation_id, seen_at) \
+             SELECT {user_id}, id, now() FROM jsonb_to_recordset({installations}::jsonb) AS i(id text) \
+             ON CONFLICT (user_id, installation_id) DO UPDATE SET seen_at = now()"
+        )
+        .statement()
+        .await?;
         db::query!("DELETE FROM user_repositories WHERE user_id = {user_id}").delete().await?;
-        for i in &found {
-            let id = i.id.clone();
-            db::query!(
-                "INSERT INTO user_installations (user_id, installation_id, seen_at) VALUES ({user_id}, {id}, now()) \
-                 ON CONFLICT (user_id, installation_id) DO UPDATE SET seen_at = now()"
-            )
-            .insert()
-            .await?;
-        }
-        for r in reachable.iter().filter(|r| found.iter().any(|i| i.id == r.installation_id)) {
-            let (installation, repository_id, name, permission, private, archived) = (
-                r.installation_id.clone(),
-                r.repository.id.clone(),
-                r.repository.path.clone(),
-                r.permission.as_str(),
-                r.private,
-                r.archived,
-            );
-            db::query!(
-                "INSERT INTO user_repositories (user_id, installation_id, repository_id, full_name, permission, \
-                   private, archived) \
-                 VALUES ({user_id}, {installation}, {repository_id}, {name}, {permission}, {private}, {archived}) \
-                 ON CONFLICT (user_id, installation_id, repository_id) DO UPDATE SET full_name = EXCLUDED.full_name, \
-                   permission = EXCLUDED.permission, private = EXCLUDED.private, archived = EXCLUDED.archived, \
-                   seen_at = now()"
-            )
-            .insert()
-            .await?;
-        }
+        db::query!(
+            "INSERT INTO user_repositories (user_id, installation_id, repository_id, full_name, permission, private, \
+               archived) \
+             SELECT {user_id}, installation_id, repository_id, full_name, permission, private, archived \
+             FROM jsonb_to_recordset({repositories}::jsonb) AS r(installation_id text, repository_id text, \
+               full_name text, permission text, private boolean, archived boolean) \
+             ON CONFLICT (user_id, installation_id, repository_id) DO UPDATE SET full_name = EXCLUDED.full_name, \
+               permission = EXCLUDED.permission, private = EXCLUDED.private, archived = EXCLUDED.archived, \
+               seen_at = now()"
+        )
+        .statement()
+        .await?;
         Ok(())
     })
     .await
@@ -672,6 +700,9 @@ pub async fn picker(
         "installations": installations,
         "running": running,
         "search": search,
+        // How the listing after their last GitHub sign-in is going (`sign_in_sync::State`): the repositories above are
+        // what the one before listed until it's `done`
+        "sync": super::sign_in_sync::state(user_id).await?.as_str(),
     }))
 }
 

@@ -455,6 +455,62 @@ await journey('personal-and-organization-installations', async ({ page, shot }) 
   await shot('not-yours')
 })
 
+// 10b. Signing in redirects at once (4 Dec 2026: the callback listed every repository first, 6.3 s for Nathan): at most
+//      three GitHub calls in the callback and under a second, even when GitHub is slow to list installations. The
+//      listing follows in the background: the picker shows the last sign-in's repositories meanwhile, says when the
+//      listing failed, and "Try again" lists them.
+await journey('sign-in-redirects-at-once-and-lists-after', async ({ page, shot }) => {
+  const quick = { id: 600004, login: 'journey-quick', name: 'Quinn Journey', email: 'quick@journeys.test' }
+  await signInAs(page, shot, quick)
+  await stub(page, '/_stub/target', { account: { id: 600004, login: 'journey-quick', type: 'User' }, selection: 'all', count: 120 })
+  const { org } = await install(page)
+  await page.getByText('1–50 of 120').waitFor()
+
+  const signOut = async () => {
+    await page.evaluate(() => fetch('/auth/logout', { method: 'POST', headers: { accept: 'application/json' } }))
+    await page.context().clearCookies()
+  }
+  // Signed in again with GitHub slow to list installations: the callback doesn't wait for it
+  await signOut()
+  await stub(page, '/_stub/listing', { slow_ms: 3000 })
+  await stub(page, '/_stub/requests/clear')
+  let asked = 0
+  let answered = 0
+  const onRequest = (r) => r.url().includes('/auth/github/callback') && (asked = Date.now())
+  const onResponse = (r) => r.url().includes('/auth/github/callback') && (answered = Date.now())
+  page.on('request', onRequest)
+  page.on('response', onResponse)
+  await signInFromSite(page, shot)
+  page.off('request', onRequest)
+  page.off('response', onResponse)
+  expect(asked > 0 && answered >= asked, 'never saw the sign-in callback')
+  const ms = answered - asked
+  expect(ms < 1000, `the sign-in callback took ${ms} ms`)
+  const timed = await (await page.request.get(`${GITHUB}/_stub/timed`)).json()
+  const inCallback = timed.filter((c) => c.started >= asked && c.finished !== null && c.finished <= answered).map((c) => c.call)
+  expect(inCallback.length <= 3, `the sign-in callback made ${inCallback.length} GitHub calls: ${inCallback.join(', ')}`)
+
+  // The picker meanwhile: the last sign-in's repositories, while the new listing loads
+  await page.goto(`${APP}/${org}/repositories`)
+  await page.getByText('1–50 of 120').waitFor()
+  await page.getByText('Loading your repositories from GitHub…').waitFor()
+  await shot('picker-refreshing')
+  await page.getByText('Loading your repositories from GitHub…').waitFor({ state: 'detached', timeout: 15000 })
+
+  // A listing GitHub fails: said so, the last one kept, and "Try again" lists them
+  await stub(page, '/_stub/listing', { fail: true })
+  await signOut()
+  await signInFromSite(page, shot)
+  await page.goto(`${APP}/${org}/repositories`)
+  await page.getByText('Couldn’t load your repositories from GitHub.').waitFor({ timeout: 15000 })
+  expect(await page.getByText('1–50 of 120').isVisible(), 'a failed listing kept the last one')
+  await shot('picker-listing-failed')
+  await stub(page, '/_stub/listing', {})
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await page.getByText('Couldn’t load your repositories from GitHub.').waitFor({ state: 'detached', timeout: 15000 })
+  await page.getByText('1–50 of 120').waitFor()
+})
+
 // 11. The App is public: an installation on an account with no VisualCI user stays unclaimed, and its deliveries
 //     answer 200 without errors (nothing queued to retry).
 await journey('strangers-installation-stays-unclaimed', async ({ page }) => {

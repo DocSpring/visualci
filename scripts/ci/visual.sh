@@ -91,7 +91,7 @@ EOF
   "$app" screenshots:seed >>"$out/seed.log" 2>&1 || { cat "$out/seed.log"; exit 1; }
   (cd "$run" && exec "$app" serve >"$out/server.log" 2>&1) &
   server_pid=$!
-  (cd "$run" && exec "$app" queue:work >"$out/worker.log" 2>&1) &
+  (cd "$run" && exec "$app" queue:work --queue=sign-in,default >"$out/worker.log" 2>&1) &
   worker_pid=$!
   trap 'kill $server_pid $worker_pid 2>/dev/null || true' EXIT
   for _ in $(seq 1 60); do

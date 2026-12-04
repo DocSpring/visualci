@@ -898,6 +898,17 @@ select.input {
   color: var(--color-ink);
 }
 
+/* The repository picker while the listing after a GitHub sign-in runs, or after it failed */
+.picker-sync {
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.picker-sync[aria-live] {
+  justify-content: flex-start;
+}
+
 .project-notice {
   justify-content: space-between;
   align-items: center;

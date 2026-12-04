@@ -1,46 +1,42 @@
 //! GitHub, as a sign-in sees it (ported from today's server). Laravel's social login does the OAuth dance with the
-//! GitHub App's client ID and hands over the person's token; with it, [`sign_in`] reads every verified email address
-//! and the repositories the person can reach through the app's installations, with their permission on each.
+//! GitHub App's client ID and hands over the person's token. The callback takes who they are from the profile
+//! ([`identity`]), reading their verified addresses ([`verified_emails`]) only when it needs them to find an account;
+//! after it, a queued job lists the repositories they can reach through the App's installations, with their permission
+//! on each ([`reachable`], `sign_in_sync`).
 
 use laravel::http::client;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{ForgeKind, Identity, Installation, Listing, Permission, Repository, SignIn};
+use super::{ForgeKind, Identity, Installation, Listing, Permission, Repository};
 
 fn api() -> String {
     super::github_api()
 }
 
-/// Everything a GitHub sign-in learns, from the profile Laravel's social login fetched and the person's token.
-///
-/// # Errors
-/// When GitHub can't be reached or refuses.
-pub async fn sign_in(profile: &laravel::auth::social::User) -> laravel::Result<SignIn> {
-    let token = profile.token.access.as_str();
+/// Who a GitHub sign-in is, from the profile Laravel's social login fetched: no GitHub call. Their verified addresses
+/// are left empty; [`verified_emails`] reads them.
+#[must_use]
+pub fn identity(profile: &laravel::auth::social::User) -> Identity {
     // The GitHub username: the profile's nickname, or the `/user` payload's `login`
     let login =
         profile.nickname.clone().or_else(|| profile.raw["login"].as_str().map(str::to_string)).unwrap_or_default();
-    let (installations, repositories, reachable, listings) = installations(token).await?;
-    Ok(SignIn {
-        identity: Identity {
-            forge: ForgeKind::Github,
-            id: profile.id.clone(),
-            login,
-            name: profile.name.clone(),
-            avatar_url: profile.avatar.clone(),
-            verified_emails: verified_emails(token).await?,
-            site: String::new(),
-        },
-        repositories,
-        installations,
-        reachable,
-        listings,
-    })
+    Identity {
+        forge: ForgeKind::Github,
+        id: profile.id.clone(),
+        login,
+        name: profile.name.clone(),
+        avatar_url: profile.avatar.clone(),
+        verified_emails: Vec::new(),
+        site: String::new(),
+    }
 }
 
-/// The person's verified addresses, primary first, lowercased.
-async fn verified_emails(token: &str) -> laravel::Result<Vec<String>> {
+/// The person's verified addresses, primary first, lowercased: one GitHub call.
+///
+/// # Errors
+/// When GitHub can't be reached.
+pub async fn verified_emails(token: &str) -> laravel::Result<Vec<String>> {
     #[derive(Deserialize)]
     struct Email {
         email: String,
@@ -63,20 +59,30 @@ async fn verified_emails(token: &str) -> laravel::Result<Vec<String>> {
 pub const SIGN_IN_INSTALLATIONS: u32 = 100;
 
 /// The most pages of repositories (100 each) a sign-in reads across all the installations, so it takes a fixed number
-/// of GitHub calls however many repositories the person can reach (sc-9124, `calls::SIGN_IN_BUDGET`).
+/// of GitHub calls however many repositories the person can reach (sc-9124, `calls::SIGN_IN_SYNC_BUDGET`).
 pub const SIGN_IN_REPOSITORY_PAGES: u32 = 20;
 
 /// The most pages of repositories a sign-in reads for one installation: 1,000 repositories, so one installation with
 /// many (anyone's, the App being public) can't use up the pages the others need.
 pub const SIGN_IN_PAGES_PER_INSTALLATION: u32 = 10;
 
-/// The App's installations the person can reach, every repository the App can see through them that the person has a
-/// permission on, and the same repositories by installation (with whether each is private or archived), up to the caps
-/// above. What's past a cap isn't listed, and the log says so.
-#[allow(clippy::type_complexity)]
-async fn installations(
-    token: &str,
-) -> laravel::Result<(Vec<Installation>, Vec<(Repository, Permission)>, Vec<super::Reachable>, Vec<Listing>)> {
+/// What a GitHub sign-in can reach: the App's installations, every repository the App can see through them that the
+/// person has a permission on, the same repositories by installation (with whether each is private or archived), and
+/// how many of each installation's repositories were listed, up to the caps above. What's past a cap isn't listed, and
+/// the log says so.
+pub struct Reach {
+    pub installations: Vec<Installation>,
+    pub repositories: Vec<(Repository, Permission)>,
+    pub reachable: Vec<super::Reachable>,
+    pub listings: Vec<Listing>,
+}
+
+/// List what the person's token reaches ([`Reach`]): at most one page of installations and
+/// [`SIGN_IN_REPOSITORY_PAGES`] pages of repositories.
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub async fn reachable(token: &str) -> laravel::Result<Reach> {
     let mut listings = Vec::new();
     let mut found = Vec::new();
     let mut out = Vec::new();
@@ -137,7 +143,7 @@ async fn installations(
             "a sign-in listed no repositories of some installations: past its page cap"
         );
     }
-    Ok((found, out, reachable, listings))
+    Ok(Reach { installations: found, repositories: out, reachable, listings })
 }
 
 /// An installation from GitHub's `account` object (on `/user/installations` and the `installation` webhook).

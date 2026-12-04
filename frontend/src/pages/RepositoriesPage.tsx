@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { ArrowRightIcon, CaretLeftIcon, CaretRightIcon, LockSimpleIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
-import { useImportRepositories, useOrg, useRepositoryImport, useRepositoryPicker } from '../api/hooks'
-import type { PickerRepository, RepositoryImport, SetupStepKey } from '../api/types'
+import { ApiError } from '../api/client'
+import { useImportRepositories, useOrg, useRepositoryImport, useRepositoryPicker, useRetryGithubSync } from '../api/hooks'
+import type { GithubSync, PickerRepository, RepositoryImport, SetupStepKey } from '../api/types'
 import { QueryState } from '../components/QueryState'
-import { Button, Empty, Help } from '../components/ui'
+import { Button, Empty, Help, Spinner } from '../components/ui'
 
 const route = getRouteApi('/_app/$org/repositories')
 
@@ -104,6 +105,8 @@ export function RepositoriesPage() {
         </div>
       )}
 
+      <SyncNotice sync={p.sync} refresh={refresh} />
+
       <div className="picker-tools">
         <label className="picker-search">
           <MagnifyingGlassIcon size={16} aria-hidden />
@@ -138,7 +141,7 @@ export function RepositoriesPage() {
         </span>
       </div>
 
-      {p.total === 0 ? (
+      {p.total === 0 && !p.query && p.sync === 'syncing' ? null : p.total === 0 ? (
         <Empty title={p.query ? `Nothing matches “${p.query}”` : 'No repositories yet'}>
           {!p.query && (
             <p className="muted">
@@ -312,6 +315,35 @@ function Progress({ org, orgName, next, state, onMore }: { org: string; orgName:
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/** The listing after their last GitHub sign-in: loading, or failed with a way to try again. Nothing once it's in. */
+function SyncNotice({ sync, refresh }: { sync: GithubSync; refresh: string }) {
+  const retry = useRetryGithubSync()
+  if (sync === 'done') return null
+  if (sync === 'syncing') {
+    return (
+      <div className="notice picker-sync" aria-live="polite">
+        <Spinner small />
+        <span>Loading your repositories from GitHub…</span>
+      </div>
+    )
+  }
+  const expired = sync === 'sign_in_again' || (retry.error instanceof ApiError && retry.error.code === 'sign_in_again')
+  return (
+    <div className="notice picker-sync" data-tone="removed" role="alert">
+      <span>{expired ? 'Sign in with GitHub again to load your repositories.' : 'Couldn’t load your repositories from GitHub.'}</span>
+      {expired ? (
+        <a className="btn btn-secondary btn-sm" href={refresh}>
+          Sign in with GitHub again
+        </a>
+      ) : (
+        <Button size="sm" loading={retry.isPending} onClick={() => retry.mutate()}>
+          Try again
+        </Button>
+      )}
     </div>
   )
 }
