@@ -58,12 +58,22 @@ pub struct Images {
 /// `base` and `head` images, and the diff's `regions` (canvas pixels). `None` when the overlay doesn't decode.
 #[must_use]
 pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions: &[Region]) -> Option<Images> {
-    let overlay = visualci_core::image_hash::decode(overlay).ok()?;
+    let mut overlay = visualci_core::image_hash::decode(overlay).ok()?;
     let mut groups = clusters(regions, CLUSTER_GAP);
     let page = u64::from(overlay.width()) * u64::from(overlay.height());
     let moved =
         groups.first().is_some_and(|g| (u64::from(g.width) * u64::from(g.height)) as f64 > MOVED_SHARE * page as f64);
     if moved {
+        // Red only in the band where it starts; below it, the faded after image, since a wall of red reads as
+        // "everything broke" when the content only moved
+        let below = Region {
+            y: groups[0].y + MOVED_BAND.min(groups[0].height),
+            height: groups[0].height.saturating_sub(MOVED_BAND),
+            ..groups[0]
+        };
+        if let Some(head) = head.and_then(|h| visualci_core::image_hash::decode(h).ok()) {
+            overlay = DynamicImage::ImageRgba8(unmark(overlay.to_rgba8(), &head, below));
+        }
         groups[0].height = groups[0].height.min(MOVED_BAND);
     }
     let boxed = crate::mcp::images::encode(&DynamicImage::ImageRgba8(boxed(&overlay, &groups)));
@@ -82,6 +92,29 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
         ))
     });
     Some(Images { boxed, closeup, moved })
+}
+
+/// The overlay with `area` shown as the faded head image again (where the head has pixels), as the overlay shows
+/// unchanged pixels.
+fn unmark(mut overlay: RgbaImage, head: &DynamicImage, area: Region) -> RgbaImage {
+    let (w, h) = overlay.dimensions();
+    let (hw, hh) = head.dimensions();
+    for y in area.y..(area.y + area.height).min(h).min(hh) {
+        for x in area.x..(area.x + area.width).min(w).min(hw) {
+            overlay.put_pixel(x, y, faded(head.get_pixel(x, y)));
+        }
+    }
+    overlay
+}
+
+/// An unchanged pixel in the overlay: the same fade `visualci_core::diff` gives it (private there, and the CLI's crate
+/// isn't changed for this).
+fn faded(p: Rgba<u8>) -> Rgba<u8> {
+    let [r, g, b, a] = p.0;
+    let luma = (0.299 * f64::from(r) + 0.587 * f64::from(g) + 0.114 * f64::from(b)) * f64::from(a) / 255.0
+        + 255.0 * (1.0 - f64::from(a) / 255.0);
+    let v = (255.0 - (255.0 - luma) * 0.25) as u8;
+    Rgba([v, v, v, 255])
 }
 
 /// Regions merged into groups: any two closer than `gap` become one box. Largest first.
@@ -253,8 +286,14 @@ mod tests {
     #[test]
     fn content_that_moved_gets_a_band_where_it_starts_and_a_closeup_at_1x_or_more() {
         let page = png(&RgbaImage::from_pixel(640, 2000, Rgba([255, 255, 255, 255])));
-        // Everything from y=300 down changed: content that moved
-        let i = render(&page, Some(&page), Some(&page), &[r(0, 300, 640, 1700)]).unwrap();
+        // Everything from y=300 down changed: content that moved. The overlay is red there
+        let mut red = RgbaImage::from_pixel(640, 2000, Rgba([240, 240, 240, 255]));
+        for y in 300..2000 {
+            for x in 0..640 {
+                red.put_pixel(x, y, Rgba([255, 0, 0, 255]));
+            }
+        }
+        let i = render(&png(&red), Some(&page), Some(&page), &[r(0, 300, 640, 1700)]).unwrap();
         assert!(i.moved);
         let boxed = visualci_core::image_hash::decode(&i.boxed.0).unwrap().to_rgba8();
         assert_eq!(boxed.dimensions(), (640, BOXED_MAX_HEIGHT));
@@ -265,6 +304,9 @@ mod tests {
             (band_bottom + 20..BOXED_MAX_HEIGHT)
                 .all(|y| *boxed.get_pixel(320, y) != BOX && *boxed.get_pixel(2, y) != BOX)
         );
+        // Red only in the band; below it, the faded after image
+        assert_eq!(*boxed.get_pixel(320, 340), Rgba([255, 0, 0, 255]));
+        assert_eq!(*boxed.get_pixel(320, 700), Rgba([255, 255, 255, 255]));
         let (before, _) = i.closeup.unwrap();
         let before = visualci_core::image_hash::decode(&before.0).unwrap();
         assert_eq!(before.dimensions(), (320, 160), "a window at 1x, not the region shrunk");
