@@ -2,7 +2,7 @@
 //! build of that suite already compared, shows that build's result instead of failing as empty.
 
 use app::domain::builds::EMPTY_BUILD;
-use app::domain::reruns::covered_warning;
+use app::domain::reruns::{covered_warning, twin_warning};
 use app::models::{Build, Organization, Project};
 use app::testing::fixtures;
 use laravel::db;
@@ -124,6 +124,7 @@ fn warnings(build: &Value) -> Vec<String> {
 }
 
 const RED: [u8; 3] = [255, 0, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
 
 #[laravel::test]
 async fn an_empty_rerun_shows_the_result_of_the_build_that_covers_its_commit(app: Application) -> laravel::Result<()> {
@@ -269,5 +270,56 @@ async fn an_empty_build_with_no_earlier_build_of_its_suite_and_commit_still_fail
     // An empty build never covers a later one: #5 (pdf on c2) fails too, rather than following #3.
     let empty = run(&app, &token, &run_of("pdf", "c2", "main", "w5"), &[]).await;
     assert_eq!(empty["error"], json!(EMPTY_BUILD), "{empty}");
+    Ok(())
+}
+
+/// A workflow that runs on both push and pull_request sends a PR's commit twice. The second build was sent exactly what
+/// the first was, so it follows it instead of comparing (and charging) again; a review of the first reaches it. A build
+/// sent anything different is compared as usual (case studies, 9b).
+#[laravel::test]
+async fn a_second_run_that_sent_the_same_snapshots_follows_the_first(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let pdf = |commit, nonce| Run { name: "pdf", commit, branch: "feature", nonce };
+
+    // #1: the push run adds a screenshot, which waits for review. #2: the pull_request run sends the same.
+    let push = run(&app, &token, &pdf("f1", "push-run"), &[("invoice.png", RED)]).await;
+    assert_eq!((&push["conclusion"], &push["review_state"]), (&json!("changes"), &json!("pending")), "{push}");
+    let id = send(&app, &token, &pdf("f1", "pull-request-run"), &[("invoice.png", RED)]).await;
+    db::query!("UPDATE builds SET pr_number = 7 WHERE number = 2").update().await?;
+    let pull = finalize(&app, &token, &id, false).await;
+    assert_eq!(
+        (&pull["state"], &pull["conclusion"], &pull["review_state"]),
+        (&json!("completed"), &json!("changes"), &json!("pending")),
+        "{pull}"
+    );
+    assert!(warnings(&pull).contains(&twin_warning(1)), "{pull}");
+    let (one, two) = (build(1).await?, build(2).await?);
+    assert_eq!(two.covered_by_build_id, Some(one.id));
+    // Its snapshots were checked as they came in, as any build's are; nothing was compared again.
+    assert_eq!(
+        (&two.charged["image_diffs"], &two.charged["rendered_pages"]),
+        (&json!(0), &json!(0)),
+        "{}",
+        two.charged
+    );
+
+    // Approving #1 approves #2.
+    let via = app::domain::reviews::Via::default();
+    let approved = app::domain::reviews::review(one, None, &via, "approve", None, None).await?.expect("approved");
+    app::events::BuildChanged { build_id: approved.id }.dispatch().await?;
+    let pull = fetch(&app, &token, &pull["id"]).await;
+    assert_eq!((&pull["review_state"], &pull["passed"]), (&json!("approved"), &json!(true)), "{pull}");
+
+    // A pull_request run that sent something else (a flaky screenshot) is compared on its own.
+    let id = send(&app, &token, &pdf("f1", "third-run"), &[("invoice.png", BLUE)]).await;
+    db::query!("UPDATE builds SET pr_number = 7 WHERE number = 3").update().await?;
+    let other = finalize(&app, &token, &id, false).await;
+    assert!(!warnings(&other).contains(&twin_warning(1)), "{other}");
+    assert_eq!(build(3).await?.covered_by_build_id, None);
+
+    // So is a re-run of the push run (#1 has no pull request either): it may follow other approvals or settings.
+    run(&app, &token, &pdf("f1", "push-run-again"), &[("invoice.png", RED)]).await;
+    assert_eq!(build(4).await?.covered_by_build_id, None);
     Ok(())
 }
