@@ -1,0 +1,61 @@
+# Copies the images in .github/mirror.txt from Docker Hub to ghcr.io/docspring/mirror/<name>, keeping their digests,
+# so CI pulls them from GitHub's own registry. Runs on main when the list changes, weekly to repair a deleted copy, and
+# by hand. Only main runs it; CI pins the copies by digest, so a tag overwritten from a branch changes nothing CI runs.
+name: Mirror base images
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/mirror.txt, .github/workflows/mirror.yml]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: mirror-base-images
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install crane (go-containerregistry), checksum verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: v0.22.1
+          SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download "$VERSION" -R google/go-containerregistry \
+            -p go-containerregistry_Linux_x86_64.tar.gz
+          # Pinned here, not read from the release's own checksums.txt, so a replaced release can't pass.
+          echo "$SHA256  go-containerregistry_Linux_x86_64.tar.gz" | sha256sum -c -
+          tar -xzf go-containerregistry_Linux_x86_64.tar.gz crane
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: printf '%s' "$TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+      - name: Copy each image, retrying Docker Hub's hiccups
+        run: |
+          status=0
+          while read -r name source; do
+            case "$name" in ''|\#*) continue ;; esac
+            want=${source##*@}
+            dest=ghcr.io/docspring/mirror/$name
+            if [ "$(crane digest "$dest" 2>/dev/null)" = "$want" ]; then echo "up to date: $dest"; continue; fi
+            for attempt in 1 2 3 4 5; do
+              crane copy "$source" "$dest" && break
+              [ "$attempt" = 5 ] || { echo "attempt $attempt failed; retrying in $((attempt * 20)) s"; sleep $((attempt * 20)); }
+            done
+            got=$(crane digest "$dest" 2>/dev/null || true)
+            if [ "$got" = "$want" ]; then echo "copied: $dest@$want"; else echo "::error::$dest is ${got:-missing}, want $want"; status=1; fi
+          done < .github/mirror.txt
+          exit $status
