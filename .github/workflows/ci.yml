@@ -269,6 +269,7 @@ jobs:
             frontend/src --from vitest --prefix components/
             app/tests/golden/api --prefix json/api/ --format json
             app/tests/golden/mcp --prefix json/mcp/ --format json
+            app/tests/golden/mcp_admin --prefix json/mcp_admin/ --format json
             tmp/email-snapshots --prefix emails/ --keep-extension
 
   # The journeys (scripts/journeys/run.sh): VisualCI as production runs it, on four .test hosts behind Caddy with
