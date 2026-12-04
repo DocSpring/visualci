@@ -61,6 +61,9 @@ fn the_comment_shows_counts_images_and_removals() {
         kind: "image".into(),
         before: before.map(Into::into),
         after: after.map(Into::into),
+        // A changed page has its boxed overlay and close-ups; an added one only its image
+        boxed: before.map(|_| "https://boxed".into()),
+        closeup: before.map(|_| ("https://zoom-before".into(), "https://zoom-after".into())),
         masked: usize::from(name == "home|1440"),
     };
     let web = Suite {

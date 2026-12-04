@@ -1,0 +1,109 @@
+//! The pull request comment's images (sc-8784): a changed page shows its overlay with the changes boxed and a before
+//! and after close-up of the largest change, made once per diff and remembered.
+
+use app::testing::fixtures;
+use laravel::db;
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+
+/// A white page with a coloured square: a small change in a larger page.
+fn png(rgb: [u8; 3]) -> Vec<u8> {
+    let mut img = image::RgbImage::from_pixel(800, 600, image::Rgb([255, 255, 255]));
+    for x in 390..410 {
+        for y in 290..310 {
+            img.put_pixel(x, y, image::Rgb(rgb));
+        }
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+/// A finished CI build of one image on main.
+async fn build(app: &Application, token: &str, commit: &str, parents: &[&str], rgb: [u8; 3]) -> Value {
+    let auth = format!("Bearer {token}");
+    let created = app
+        .post("/api/v1/builds")
+        .header("authorization", &auth)
+        .json(json!({ "commit": commit, "branch": "main", "parent_commits": parents }))
+        .await
+        .json()
+        .clone();
+    let id = created["id"].as_str().unwrap().to_string();
+    let bytes = png(rgb);
+    let snapshot = json!({
+        "name": "home", "kind": "image", "sha256": visualci_core::sha256_hex(&bytes), "size": bytes.len(),
+        "content_type": "image/png", "fingerprint": visualci_core::image_hash::fingerprint_bytes(&bytes).unwrap(),
+    });
+    let registered = app
+        .post(format!("/api/v1/builds/{id}/snapshots"))
+        .header("authorization", &auth)
+        .json(json!({ "snapshots": [snapshot] }))
+        .await;
+    registered.assert_ok();
+    if let Some(url) = registered.json()["snapshots"][0]["upload_url"].as_str() {
+        let r = reqwest::Client::new().put(url).header("content-type", "image/png").body(bytes).send().await.unwrap();
+        assert!(r.status().is_success());
+    }
+    let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await.json().clone();
+    assert_eq!(done["state"], "completed", "{done}");
+    done
+}
+
+#[laravel::test]
+async fn a_changed_page_shows_its_changes_boxed_and_a_closeup(app: Application) -> laravel::Result<()> {
+    let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
+    let project = fixtures::project(&org, "web").await?;
+    let token = format!("vci_{}", laravel::str::uuid7().simple());
+    let (hash, project_id) = (app::models::token_hash(&token), project.id);
+    db::query!(
+        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
+    )
+    .insert()
+    .await?;
+    build(&app, &token, "aaa111", &[], [255, 0, 0]).await;
+    let changed = build(&app, &token, "bbb222", &["aaa111"], [0, 0, 255]).await;
+    let number = changed["number"].as_i64().unwrap();
+    db::query!("UPDATE builds SET pr_number = 5 WHERE project_id = {project_id} AND number = {number}")
+        .update()
+        .await?;
+
+    let suites = app::forge::pr_comment::suites(&project, &org, 5).await?;
+    let change = &suites[0].changes[0];
+    assert_eq!((change.name.as_str(), change.state.as_str()), ("home", "changed"));
+    let boxed = change.boxed.clone().expect("the page with its change boxed");
+    let (zoom_before, zoom_after) = change.closeup.clone().expect("the close-ups");
+    let after = change.after.clone().expect("the full after image, linked");
+    assert_ne!(boxed, after);
+    assert_ne!(zoom_before, zoom_after);
+
+    // Remembered by diff: the boxed page has the box colour, and the close-ups show the square's two colours
+    let diff_id: i64 = db::query!(
+        "SELECT sp.diff_id FROM snapshot_pages sp JOIN snapshots s ON s.id = sp.snapshot_id \
+         JOIN builds b ON b.id = s.build_id WHERE b.project_id = {project_id} AND b.number = {number}"
+    )
+    .scalar()
+    .await?
+    .expect("a diff");
+    let shas: Vec<String> =
+        laravel::cache::get(&format!("pr-comment-images:v1:{diff_id}")).await?.expect("the images remembered");
+    assert_eq!(shas.len(), 3);
+    let store = app::storage::BlobStore::current().await?;
+    let decode = |bytes: Vec<u8>| visualci_core::image_hash::decode(&bytes).unwrap().to_rgba8();
+    let page = decode(store.get(&shas[0]).await?);
+    assert_eq!(page.dimensions(), (640, 480), "scaled to the comment's width");
+    assert!(page.pixels().any(|p| p.0 == [223, 0, 163, 255]), "a box in the region colour");
+    let has = |img: &image::RgbaImage, rgb: [u8; 3]| img.pixels().any(|p| p.0 == [rgb[0], rgb[1], rgb[2], 255]);
+    let (before, after) = (decode(store.get(&shas[1]).await?), decode(store.get(&shas[2]).await?));
+    assert!(has(&before, [255, 0, 0]) && !has(&before, [0, 0, 255]), "the close-up before is red");
+    assert!(has(&after, [0, 0, 255]) && !has(&after, [255, 0, 0]), "the close-up after is blue");
+    assert!(before.width() > 96, "enlarged: {:?}", before.dimensions());
+
+    // A second post makes nothing new
+    let blobs = db::query!("SELECT count(*) FROM blobs").scalar::<i64>().await?;
+    let again = app::forge::pr_comment::suites(&project, &org, 5).await?;
+    assert!(again[0].changes[0].boxed.is_some());
+    assert_eq!(db::query!("SELECT count(*) FROM blobs").scalar::<i64>().await?, blobs, "nothing new stored");
+    Ok(())
+}

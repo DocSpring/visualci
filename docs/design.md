@@ -289,8 +289,11 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   `failure` if rejected).
 - One comment per project and pull request (`forge::pr_comment`, through `Forge::upsert_pr_comment`; the id is in
   `pr_comments`), edited in place whenever one of its builds changes and only when its text would: each suite's newest
-  build with counts, review state, before/after images of up to eight changed snapshots (week-long signed URLs, since
-  the forge shows them long after VisualCI could refresh them), what was removed, and a link. `get_snapshot` gives the
+  build with counts, review state, up to four changed snapshots, what was removed, and a link. Each changed page
+  shows what changed at a glance (sc-8784, `forge::comment_images`): its diff overlay with each group of changes boxed
+  in the region colour, and a before and after close-up of its largest region, with the full images linked. They're
+  rendered on the blocking pool when the comment is posted, stored as blobs and remembered by diff for 6 days; links
+  are week-long signed URLs, since the forge shows them long after VisualCI could refresh them. `get_snapshot` gives the
   same week-long `embed_url`s, so an agent can put images in its own comment. Without permission to comment (403) it
   logs and waits. The PR-vs-base summary and open threads join it with their stories (sc-8567, sc-8565).
 - Retention (`domain::retention`, the daily `retention:prune` task, 90 days): images, PDFs and render rows are

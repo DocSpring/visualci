@@ -4,6 +4,7 @@
 
 pub mod calls;
 pub mod checks;
+pub mod comment_images;
 pub mod deliveries;
 pub mod events;
 pub mod github;

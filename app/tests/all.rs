@@ -55,6 +55,7 @@ mod oauth;
 mod org_settings;
 mod organizations;
 mod orgs;
+mod pr_comment_images;
 mod processing;
 mod processing_lock;
 mod project_deletion;
