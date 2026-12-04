@@ -1,4 +1,4 @@
-//! The builds sweep (every five minutes): abandoned builds expire, idle local builds close, builds that stopped
+//! The builds sweep (every minute): abandoned builds expire, idle local builds close, builds that stopped
 //! progressing run again, and builds stuck for hours fail. `/status` reports how far behind the background work is.
 
 use app::domain::builds::{self, CreateParams};
@@ -76,5 +76,30 @@ async fn the_sweep_expires_closes_restarts_and_gives_up(app: Application) -> lar
 
     let again = processing::sweep().await?;
     assert_eq!(again, processing::Swept::default(), "a second sweep finds nothing");
+    Ok(())
+}
+
+/// A build whose run was killed (a deploy) after the job's next attempt found the dead run's hold and left: the sweep
+/// runs it again once the hold has lapsed, a few minutes after its last change, and never while a live run holds it
+/// (4 Dec 2026, build 1069 sat in processing with no job).
+#[laravel::test]
+async fn the_sweep_runs_a_stalled_build_again_once_nothing_holds_it(_app: Application) -> laravel::Result<()> {
+    use laravel::time::ToSpan;
+    let org = fixtures::organization("acme").await?;
+    let project = fixtures::project(&org, "docs").await?;
+    let stalled = build(&project, "b1", "ci").await?;
+    db::query!(
+        "UPDATE builds SET state = 'processing', finalized_at = now() - interval '5 minutes', \
+           updated_at = now() - interval '4 minutes' WHERE id = {stalled}"
+    )
+    .update()
+    .await?;
+    let held = laravel::cache::lock(&format!("builds.process:{stalled}"), 120.seconds())?;
+    assert!(held.acquire().await?, "the test takes the build's hold");
+    assert_eq!(processing::sweep().await?.restarted, 0, "a run holds it");
+    assert_eq!(Build::find_or_fail(stalled).await?.state, "processing");
+    held.release().await?;
+    assert_eq!(processing::sweep().await?.restarted, 1, "nothing holds it now");
+    assert_ne!(Build::find_or_fail(stalled).await?.state, "processing", "run again: an empty build concludes");
     Ok(())
 }

@@ -127,6 +127,17 @@ pub struct Hold {
     pub heartbeat: std::time::Duration,
 }
 
+/// The name of a build's processing lock ([`exclusive`]).
+fn processing_lock_name(build_id: i64) -> String {
+    format!("builds.process:{build_id}")
+}
+
+/// A build's processing lock, to see whether a run holds it.
+fn processing_lock(build_id: i64) -> laravel::Result<laravel::cache::Lock> {
+    use laravel::time::ToSpan;
+    laravel::cache::lock(&processing_lock_name(build_id), 1.seconds())
+}
+
 /// [`exclusive`] with its timing given.
 ///
 /// # Errors
@@ -137,7 +148,7 @@ where
     Fut: std::future::Future<Output = laravel::Result<T>>,
 {
     use laravel::time::ToSpan;
-    let lock = laravel::cache::lock(&format!("builds.process:{build_id}"), hold.seconds.seconds())?;
+    let lock = laravel::cache::lock(&processing_lock_name(build_id), hold.seconds.seconds())?;
     let out = lock
         .block(wait_seconds.seconds())
         .get(|| async {
@@ -1177,8 +1188,10 @@ pub async fn compare_now(
 pub const LOCAL_IDLE: &str = "Closed without review: a local build, idle for 7 days.";
 /// How long a local build waits for its own person's review before it leaves the waiting lists.
 pub const LOCAL_IDLE_DAYS: i32 = 7;
-/// A build still processing this long after its last change is run again: its job's dispatch may have been lost.
-pub const RESTART_AFTER_MINUTES: i32 = 10;
+/// A build still processing this long after its last change, with no run holding it, is run again: its job's dispatch
+/// was lost, or its run's worker was killed (a deploy) and the job's next attempt found the dead run's hold still there
+/// and left it a note it never read (4 Dec 2026, build 1069). A live run renews its hold, so it's never run twice.
+pub const RESTART_AFTER_MINUTES: i32 = 3;
 /// A build still processing this long after it was finalized fails: something keeps it from finishing.
 pub const GIVE_UP_AFTER_HOURS: i32 = 6;
 /// The error on a build that never finished processing.
@@ -1233,8 +1246,13 @@ pub async fn sweep() -> laravel::Result<Swept> {
     for id in idle.iter().chain(&stuck) {
         crate::events::BuildChanged { build_id: *id }.dispatch().await?;
     }
-    for id in &restart {
-        crate::jobs::process_build::ProcessBuild { build_id: *id }.dispatch().await?;
+    let mut restarted = 0;
+    for id in restart {
+        if processing_lock(id)?.is_locked().await? {
+            continue;
+        }
+        crate::jobs::process_build::ProcessBuild { build_id: id }.dispatch().await?;
+        restarted += 1;
     }
-    Ok(Swept { expired, idle_local_closed: idle.len(), restarted: restart.len(), stuck_failed: stuck.len() })
+    Ok(Swept { expired, idle_local_closed: idle.len(), restarted, stuck_failed: stuck.len() })
 }

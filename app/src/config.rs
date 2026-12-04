@@ -422,7 +422,7 @@ pub struct Heartbeats {
     /// The demo reset's token.
     #[env("VISUALCI_DEMO_HEARTBEAT_TOKEN", secret)]
     pub demo_token: Option<String>,
-    /// The sweep of abandoned builds (every five minutes).
+    /// The builds sweep (every minute).
     #[env("VISUALCI_BUILDS_EXPIRE_HEARTBEAT_URL")]
     pub builds_expire_url: Option<String>,
     /// The builds sweep's token.
