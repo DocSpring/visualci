@@ -20,6 +20,7 @@ mod abuse;
 mod api_builds;
 mod app_shell;
 mod auth;
+mod automatic_packs;
 mod baselines;
 mod billing;
 mod branches;
