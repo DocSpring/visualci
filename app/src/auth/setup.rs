@@ -1,5 +1,6 @@
 //! The "Set up VisualCI" checklist (sc-8900, ported from today's server): each step ticks itself from what has actually
-//! happened, with no "mark done". An organization's admins can close it, or open it again.
+//! happened, with no "mark done". It shows until it's complete; an organization's admins can hide it or show it again
+//! at any time, complete or not (`organizations.setup_shown`, `NULL` until one of them chooses).
 
 use laravel::auth::Authenticated;
 use laravel::db;
@@ -19,7 +20,8 @@ pub const STEPS: &[&str] = &["install_github_app", "connect_agent", "add_to_ci",
 
 /// The checklist for an organization as `user_pid` sees it (a connected agent is per person: an MCP connection, or a
 /// personal token that has been used; with no person, such as a project token, it isn't done): each step and whether
-/// it's done, the next one, whether it's complete (a build has been approved) and whether someone closed it. Callers
+/// it's done, the next one, whether it's complete (a build has been approved) and whether it shows: an admin's choice,
+/// else until it's complete. Callers
 /// check first that the person may see the organization: this reads it as asked.
 ///
 /// # Errors
@@ -40,7 +42,7 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
                    WHERE p.organization_id = {org_id} AND b.mode = 'ci') AS add_to_ci, \
            EXISTS (SELECT 1 FROM reviews r JOIN builds b ON b.id = r.build_id JOIN projects p ON p.id = b.project_id \
                    WHERE p.organization_id = {org_id} AND r.action = 'approve') AS review_changes, \
-           (SELECT setup_dismissed_at IS NOT NULL FROM organizations WHERE id = {org_id}) AS dismissed"
+           (SELECT setup_shown FROM organizations WHERE id = {org_id}) AS shown"
     )
     .select_one()
     .await?
@@ -83,7 +85,7 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
         "steps": steps.iter().map(|(key, done)| json!({ "key": key, "done": done })).collect::<Vec<_>>(),
         "next": next,
         "complete": complete,
-        "dismissed": row.try_get::<Option<bool>>("dismissed")?.unwrap_or(false),
+        "shown": row.try_get::<Option<bool>>("shown")?.unwrap_or(!complete),
         "install_url": "/github/install",
         "installations": offers,
         // How the listing after their last GitHub sign-in is going (`sign_in_sync::State`): the offers above wait for it
@@ -95,10 +97,10 @@ pub async fn state(org_id: i64, user_pid: Option<laravel::str::Uuid>) -> laravel
 #[laravel::input]
 #[validate(authenticated)]
 pub struct SetupInput {
-    dismissed: bool,
+    shown: bool,
 }
 
-/// `POST /api/ui/orgs/{org}/setup` (admins): close the checklist, or open it again.
+/// `POST /api/ui/orgs/{org}/setup` (admins): show the checklist or hide it, complete or not.
 pub async fn update(
     Authenticated(user): Authenticated<User>,
     Params(org): Params<String>,
@@ -118,12 +120,9 @@ pub async fn update(
         Some(_) => return Err(laravel::abort_with(403, "only admins can change the setup checklist")),
         None => return Err(laravel::abort(404)),
     }
-    let dismissed = p.dismissed;
-    db::query!(
-        "UPDATE organizations SET setup_dismissed_at = CASE WHEN {dismissed} THEN now() END, updated_at = now() \
-         WHERE id = {org_id}"
-    )
-    .update()
-    .await?;
+    let shown = p.shown;
+    db::query!("UPDATE organizations SET setup_shown = {shown}, updated_at = now() WHERE id = {org_id}")
+        .update()
+        .await?;
     Ok(Json(state(org_id, Some(user.pid)).await?))
 }

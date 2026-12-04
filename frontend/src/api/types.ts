@@ -180,7 +180,8 @@ export type Setup = {
   next: SetupStepKey | null
   /** A build has been reviewed. */
   complete: boolean
-  dismissed: boolean
+  /** Whether it shows: an admin's choice, else until it's complete. */
+  shown: boolean
   /** Where to install the GitHub App. */
   install_url: string
   /** The person's installations of the App. */
@@ -272,6 +273,24 @@ export type Org = OrgSummary & {
   gitlab_instances: GitlabInstance[]
   /** Whether this server can add them (it has a key to store their secrets with). */
   gitlab_instances_enabled: boolean
+  /** The person's own organization, made at sign-up: they can't leave it. */
+  personal: boolean
+  /** Where the person's own access comes from. */
+  source: MemberSource
+  /** The settings a new project starts with. */
+  project_defaults: { threshold: number; comment_when_unchanged: boolean }
+  /** The GitHub App's installations set up for it. */
+  github_installations: GithubInstallation[]
+}
+
+export type GithubInstallation = {
+  installation_id: string
+  account_login: string
+  /** `User` or `Organization`. */
+  account_type: string
+  suspended: boolean
+  /** Repositories its projects link through it. */
+  repositories: number
 }
 
 export type GitlabInstance = {

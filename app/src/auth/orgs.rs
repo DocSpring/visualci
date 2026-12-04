@@ -13,6 +13,7 @@ use crate::models::{Build, Organization, User};
 pub fn routes(route: &mut Router) {
     route.post("/api/ui/orgs", create);
     route.get("/api/ui/orgs/{org}", show);
+    route.patch("/api/ui/orgs/{org}", update);
     route.get("/api/ui/org-exists/{slug}", exists);
 }
 
@@ -158,7 +159,8 @@ async fn usage_by_project(org_id: i64) -> laravel::Result<Vec<Value>> {
 
 /// `GET /api/ui/orgs/{org}`: the organization's page for a member: its projects with their newest build, the last 50
 /// charges, this month's usage (in all and by project), its members, and for admins its billing email and pending
-/// invitations. Self-managed GitLab is off until sc-8634, so its section is empty and hidden.
+/// invitations; for its settings page, whether it's the person's own (made at sign-up) and where their access comes from, the settings new projects
+/// start with and its GitHub App installations. Self-managed GitLab is off until sc-8634, so its section is empty and hidden.
 pub async fn show(
     Authenticated(user): Authenticated<User>,
     Params(org): Params<String>,
@@ -195,6 +197,14 @@ pub async fn show(
     })
     .collect::<laravel::Result<_>>()?;
     let invitations = if admin { super::invitations::pending(org_id).await? } else { Vec::new() };
+    let user_id = user.id;
+    let mine = db::query!(
+        "SELECT u.personal_organization_id IS NOT DISTINCT FROM {org_id} AS personal, m.source FROM users u \
+         JOIN memberships m ON m.user_id = u.id AND m.organization_id = {org_id} WHERE u.id = {user_id}"
+    )
+    .select_one()
+    .await?
+    .ok_or_else(|| laravel::abort(404))?;
     Ok(Json(json!({
         "slug": org.slug, "name": org.name, "role": role.as_str(),
         "usage": crate::domain::credits::usage(&org).await?,
@@ -203,6 +213,86 @@ pub async fn show(
         "projects": list, "history": history, "usage_by_project": usage_by_project(org_id).await?,
         "members": super::invitations::members_json(org_id, admin).await?, "invitations": invitations,
         "setup": super::setup::state(org_id, Some(user.pid)).await?,
+        "personal": mine.try_get::<bool>("personal")?,
+        "source": mine.try_get::<String>("source")?,
+        "project_defaults": {
+            "threshold": org.project_threshold, "comment_when_unchanged": org.project_comment_when_unchanged,
+        },
+        "github_installations": installations(org_id).await?,
         "gitlab_instances": [], "gitlab_instances_enabled": false,
+    })))
+}
+
+/// The GitHub App's installations set up for an organization, for its settings page: the account, whether it's a
+/// person's or a GitHub organization's, and how many repositories its projects link through it.
+async fn installations(org_id: i64) -> laravel::Result<Vec<Value>> {
+    let rows = db::query!(
+        "SELECT g.installation_id, g.account_login, g.account_type, g.suspended_at IS NOT NULL AS suspended, \
+           (SELECT count(DISTINCT p.repository_id) FROM projects p \
+            WHERE p.organization_id = {org_id} AND p.forge_installation = g.installation_id)::bigint AS repositories \
+         FROM github_installations g WHERE g.organization_id = {org_id} AND g.deleted_at IS NULL \
+         ORDER BY lower(g.account_login)"
+    )
+    .select()
+    .await?;
+    rows.iter()
+        .map(|r| {
+            Ok(json!({
+                "installation_id": r.try_get::<String>("installation_id")?,
+                "account_login": r.try_get::<String>("account_login")?,
+                "account_type": r.try_get::<String>("account_type")?,
+                "suspended": r.try_get::<bool>("suspended")?,
+                "repositories": r.try_get::<i64>("repositories")?,
+            }))
+        })
+        .collect()
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct UpdateInput {
+    /// The organization's display name.
+    name: Option<String>,
+    /// The diff threshold a new project starts with, 0 to 1.
+    project_threshold: Option<f64>,
+    /// Whether a new project comments on pull requests whose builds are unchanged.
+    project_comment_when_unchanged: Option<bool>,
+}
+
+/// `PATCH /api/ui/orgs/{org}` (admins): its name and the settings new projects start with; fields left out stay as
+/// they are. Existing projects keep their own settings.
+pub async fn update(
+    Authenticated(user): Authenticated<User>,
+    Params(slug): Params<String>,
+    Valid(p): Valid<UpdateInput>,
+) -> laravel::Result<Json<Value>> {
+    let (org_id, _, role) = super::invitations::org_role(&user, &slug).await?;
+    if role < Role::Admin {
+        return Err(laravel::abort_with(403, "only admins can change the organization's settings"));
+    }
+    let name = p.name.as_deref().map(str::trim).map(str::to_string);
+    if let Some(name) = &name
+        && (name.is_empty() || name.chars().count() > MAX_NAME)
+    {
+        return Err(laravel::abort_with(422, format!("an organization's name is 1 to {MAX_NAME} characters")));
+    }
+    if p.project_threshold.is_some_and(|t| !(0.0..=1.0).contains(&t)) {
+        return Err(laravel::abort_with(422, "threshold must be between 0 and 1"));
+    }
+    let (threshold, comment) = (p.project_threshold, p.project_comment_when_unchanged);
+    db::query!(
+        "UPDATE organizations SET name = COALESCE({name}, name), \
+           project_threshold = COALESCE({threshold}, project_threshold), \
+           project_comment_when_unchanged = COALESCE({comment}, project_comment_when_unchanged), \
+           updated_at = now() WHERE id = {org_id}"
+    )
+    .update()
+    .await?;
+    let org = Organization::find_or_fail(org_id).await?;
+    Ok(Json(json!({
+        "slug": org.slug, "name": org.name,
+        "project_defaults": {
+            "threshold": org.project_threshold, "comment_when_unchanged": org.project_comment_when_unchanged,
+        },
     })))
 }

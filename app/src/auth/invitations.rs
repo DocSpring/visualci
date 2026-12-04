@@ -24,6 +24,7 @@ pub fn routes(route: &mut Router) {
     route.delete("/api/ui/orgs/{org}/invitations/{id}", withdraw);
     route.patch("/api/ui/orgs/{org}/members/{id}", update_member);
     route.delete("/api/ui/orgs/{org}/members/{id}", remove_member);
+    route.post("/api/ui/orgs/{org}/leave", leave);
 }
 
 /// Invitation emails an organization may send in a day, and one address may receive from all organizations: inviting,
@@ -543,6 +544,36 @@ pub async fn remove_member(
         MembershipChanged::now(org_id, member, None).dispatch().await?;
     }
     Ok(Json(json!({ "members": members_json(org_id, true).await? })))
+}
+
+/// `POST /api/ui/orgs/{org}/leave` (any member): leave the organization. Refused for the person's own organization
+/// (made at sign-up), for access the forge decides (it would come back at their next sign-in), and for its last admin.
+pub async fn leave(
+    Authenticated(user): Authenticated<User>,
+    Params(org): Params<String>,
+) -> laravel::Result<Json<Value>> {
+    let (org_id, _, _) = org_role(&user, &org).await?;
+    let user_id = user.id;
+    let row = db::query!(
+        "SELECT m.source, u.personal_organization_id = {org_id} AS personal FROM memberships m \
+         JOIN users u ON u.id = m.user_id WHERE m.organization_id = {org_id} AND m.user_id = {user_id}"
+    )
+    .select_one()
+    .await?
+    .ok_or_else(|| laravel::abort(404))?;
+    if row.try_get::<Option<bool>>("personal")?.unwrap_or(false) {
+        return Err(laravel::abort_with(422, "this is your own organization: you can't leave it"));
+    }
+    if let Some(forge) = ForgeKind::parse(&row.try_get::<String>("source")?) {
+        return Err(laravel::abort_with(
+            422,
+            format!("your access comes from {}: it follows your permission on the repository there", forge.label()),
+        ));
+    }
+    if !change_member(org_id, user_id, None).await? {
+        return Err(laravel::abort_with(422, "the organization needs another admin first"));
+    }
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[cfg(test)]

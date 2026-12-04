@@ -7,6 +7,7 @@ import { Home } from './pages/Home'
 import { OrgPage } from './pages/OrgPage'
 import { RepositoriesPage } from './pages/RepositoriesPage'
 import { BillingPage } from './pages/BillingPage'
+import { SettingsPage } from './pages/SettingsPage'
 import { ProjectPage, type ProjectTab } from './pages/ProjectPage'
 import { BuildPage } from './pages/BuildPage'
 import { PullPage } from './pages/PullPage'
@@ -75,6 +76,8 @@ const repositoriesRoute = createRoute({
   }),
 })
 
+// Every member reads the organization's settings; its admins change them
+const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '$org/settings', component: SettingsPage })
 const billingRoute = createRoute({ getParentRoute: () => appRoute, path: '$org/billing', component: () => <BillingPage tab="plan" /> })
 const billingUsageRoute = createRoute({ getParentRoute: () => appRoute, path: '$org/billing/usage', component: () => <BillingPage tab="usage" /> })
 const billingMethodsRoute = createRoute({
@@ -141,7 +144,7 @@ const snapshotRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   authorizeRoute,
-  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, staffEmailsRoute, orgRoute, repositoriesRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, pullRoute, snapshotRoute]),
+  appRoute.addChildren([accountRoute, askRoute, deviceRoute, staffRoute, staffFeedbackRoute, staffEmailsRoute, orgRoute, repositoriesRoute, settingsRoute, billingRoute, billingUsageRoute, billingMethodsRoute, billingInvoicesRoute, projectRoute, buildRoute, pullRoute, snapshotRoute]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {

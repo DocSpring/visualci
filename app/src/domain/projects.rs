@@ -41,14 +41,17 @@ pub fn renderer_key(engine: &str, dpi: i32, renderer_version: &str) -> String {
     format!("{engine}/{dpi}dpi/{renderer_version}")
 }
 
-/// Lowercase letters, digits and dashes, at most 60, and not `billing` (the organization's billing page is
-/// `app.visualci.com/<org>/billing`).
+/// The organization's own pages under `app.visualci.com/<org>/`, which a project's slug can't take.
+pub const RESERVED_SLUGS: &[&str] = &["billing", "repositories", "settings"];
+
+/// Lowercase letters, digits and dashes, at most 60, and not one of the organization's own pages
+/// ([`RESERVED_SLUGS`]).
 #[must_use]
 pub fn valid_slug(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 60
         && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        && s != "billing"
+        && !RESERVED_SLUGS.contains(&s)
 }
 
 /// A project's settings, as the web app shows them and the MCP server returns them.
@@ -189,7 +192,8 @@ pub enum Refused {
 }
 
 /// The message for a slug that isn't valid.
-pub const INVALID_SLUG: &str = "project slugs use lowercase letters, digits and dashes, and can't be billing";
+pub const INVALID_SLUG: &str =
+    "project slugs use lowercase letters, digits and dashes, and can't be billing, repositories or settings";
 
 /// Whether a database error is a unique violation (PostgreSQL's 23505): a row another request inserted first.
 #[must_use]
@@ -198,7 +202,7 @@ pub fn is_unique_violation(e: &laravel::Error) -> bool {
     text.contains("23505") || text.contains("duplicate key value violates unique constraint")
 }
 
-/// Make a project in an organization, with the default settings.
+/// Make a project in an organization, with the organization's settings for new projects.
 ///
 /// # Errors
 /// `Ok(Err(_))` for a slug that isn't valid or is taken; `Err` on a database error.
@@ -212,11 +216,15 @@ pub async fn create(organization_id: i64, slug: &str, name: &str) -> laravel::Re
         return Ok(Err(Refused::Taken));
     }
     let name = name.trim();
+    // It starts with the organization's defaults for new projects
+    let org = crate::models::Organization::find_or_fail(organization_id).await?;
     match laravel::model::create!(Project {
         pid: laravel::str::uuid7(),
         organization_id: organization_id,
         slug: slug,
         name: name,
+        threshold: org.project_threshold,
+        comment_when_unchanged: org.project_comment_when_unchanged,
     })
     .await
     {

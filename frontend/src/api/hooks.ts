@@ -458,12 +458,42 @@ export function useStaffSignups() {
   })
 }
 
-/** Close the setup checklist, or open it again. */
+/** Show the setup checklist or hide it, complete or not. */
 export function useUpdateSetup(org: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (dismissed: boolean) => post<Setup>(`${orgPath(org)}/setup`, { dismissed }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
+    mutationFn: (shown: boolean) => post<Setup>(`${orgPath(org)}/setup`, { shown }),
+    // The answer is the checklist as it is now: shown at once, before the page's refetch
+    onSuccess: (setup) => {
+      qc.setQueryData<Org>(keys.org(org), (o) => (o ? { ...o, setup } : o))
+      qc.invalidateQueries({ queryKey: keys.org(org) })
+    },
+  })
+}
+
+export type OrgChange = { name?: string; project_threshold?: number; project_comment_when_unchanged?: boolean }
+
+/** Rename the organization, or change the settings new projects start with (admins). */
+export function useUpdateOrg(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (change: OrgChange) => patch(orgPath(org), change),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.org(org) })
+      qc.invalidateQueries({ queryKey: keys.me })
+    },
+  })
+}
+
+/** Leave the organization. */
+export function useLeaveOrg(org: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => post(`${orgPath(org)}/leave`, {}),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: keys.org(org) })
+      qc.invalidateQueries({ queryKey: keys.me })
+    },
   })
 }
 

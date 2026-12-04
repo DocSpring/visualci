@@ -47,13 +47,51 @@ async fn the_checklist_follows_what_happened(app: Application) -> laravel::Resul
     assert_eq!(state["next"], "add_to_ci");
     assert_eq!(state["complete"], false);
 
-    let close = |dismissed: bool| {
+    assert_eq!(state["shown"], true, "shown until it's complete");
+
+    let show = |user: &User, shown: bool| {
         app.post("/api/ui/orgs/acme/setup")
-            .acting_as(&ada)
+            .acting_as(user)
             .header("sec-fetch-site", "same-origin")
-            .json(json!({ "dismissed": dismissed }))
+            .json(json!({ "shown": shown }))
     };
-    close(true).await.assert_ok().assert_json_path("dismissed", true);
-    close(false).await.assert_ok().assert_json_path("dismissed", false);
+    show(&ada, false).await.assert_ok().assert_json_path("shown", false);
+    show(&ada, true).await.assert_ok().assert_json_path("shown", true);
+    // Only admins choose; anyone outside gets a 404
+    let bob = create!(User { pid: laravel::str::uuid7(), name: "Bob", email: "bob@example.com", staff: false }).await?;
+    let eve = create!(User { pid: laravel::str::uuid7(), name: "Eve", email: "eve@example.com", staff: false }).await?;
+    let bob_id = bob.id;
+    db::query!(
+        "INSERT INTO memberships (organization_id, user_id, role, source, created_at, updated_at) \
+         VALUES ({org}, {bob_id}, 'member', 'invite', now(), now())"
+    )
+    .insert()
+    .await?;
+    show(&bob, false).await.assert_status(403);
+    show(&eve, false).await.assert_status(404);
+
+    // Complete: hidden by default, every step ticked, and an admin can show it again
+    db::query!("UPDATE organizations SET setup_shown = NULL WHERE id = {org}").update().await?;
+    let project: i64 = db::query!("SELECT id FROM projects WHERE organization_id = {org}").scalar().await?.unwrap();
+    let build: i64 = db::query!(
+        "INSERT INTO builds (pid, project_id, number, mode, branch, commit_sha, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {project}, 1, 'ci', 'main', 'abc', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    db::query!(
+        "INSERT INTO reviews (build_id, user_id, action, created_at, updated_at) \
+         VALUES ({build}, {ada_id}, 'approve', now(), now())"
+    )
+    .insert()
+    .await?;
+    let state = app::auth::setup::state(org, Some(ada.pid)).await?;
+    assert_eq!(state["complete"], true);
+    assert_eq!(state["next"], json!(null));
+    assert!(state["steps"].as_array().unwrap().iter().all(|s| s["done"] == true), "{}", state["steps"]);
+    assert_eq!(state["shown"], false, "hidden once complete");
+    show(&ada, true).await.assert_ok().assert_json_path("shown", true).assert_json_path("complete", true);
+    show(&ada, false).await.assert_ok().assert_json_path("shown", false);
     Ok(())
 }

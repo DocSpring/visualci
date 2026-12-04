@@ -90,6 +90,18 @@ await journey('sign-in-from-the-site', async ({ page, shot }) => {
   await shot('dashboard')
   const me = await page.evaluate(() => fetch('/api/ui/me', { headers: { accept: 'application/json' } }).then((r) => r.status))
   expect(me === 200, `signed in, /api/ui/me answers ${me}`)
+  // The logo: on an organization's page back to the app's home, on the app's home on to the site
+  const slug = await page.evaluate(() =>
+    fetch('/api/ui/me', { headers: { accept: 'application/json' } }).then((r) => r.json()).then((m) => m.organizations[0].slug),
+  )
+  await page.goto(`${APP}/${slug}`)
+  await page.locator('h1').first().waitFor()
+  const inApp = await page.locator('header .logo').getAttribute('href')
+  expect(inApp === '/', `the logo on /${slug} links to ${inApp}`)
+  await page.goto(`${APP}/?all=1`)
+  await page.locator('h1').first().waitFor()
+  const onHome = await page.locator('header .logo').getAttribute('href')
+  expect(onHome === `${SITE}/`, `the logo on the app's home links to ${onHome}`)
 })
 
 // 2. Signed in, the site's "Open app" stays in the app (the cookie-name bounce: the app's / sent everyone back to
@@ -381,8 +393,27 @@ await journey('setup-picks-from-300-repositories', async ({ page, shot }) => {
   }
   await page.getByText('2 picked').waitFor()
   await shot('picked')
+  // From the click until the importer replaces the picker, the pick stays exactly as it was (it flashed "Nothing
+  // picked yet" with its boxes cleared while the importer loaded)
+  await page.evaluate(() => {
+    const seen = (window.__pickChanges = [])
+    const check = () => {
+      const bar = document.querySelector('.picker-bar')
+      if (!bar) return
+      const text = bar.textContent ?? ''
+      if (!text.includes('2 picked')) seen.push(`bar: ${text}`)
+      for (const row of document.querySelectorAll('.picker-row label')) {
+        const name = row.querySelector('.picker-name')?.textContent ?? ''
+        const box = row.querySelector('input[type=checkbox]')
+        if (['journey-big/repo-001', 'journey-big/repo-002'].includes(name) && box && !box.checked) seen.push(`${name} unchecked`)
+      }
+    }
+    new MutationObserver(check).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true })
+  })
   await page.getByRole('button', { name: 'Add 2 repositories' }).click()
   await page.getByRole('heading', { name: 'Added 2 projects' }).waitFor({ timeout: 30000 })
+  const changes = await page.evaluate(() => window.__pickChanges)
+  expect(changes.length === 0, `the pick changed before the importer showed: ${[...new Set(changes)].join('; ')}`)
   // The finished state, settled: the bar full, the next step offered, and the refetches that follow it done
   await page.getByRole('button', { name: 'Next: connect your coding agent' }).waitFor()
   await page.waitForFunction(() => {
@@ -531,6 +562,72 @@ await journey('strangers-installation-stays-unclaimed', async ({ page }) => {
   }
   const status = await (await page.request.get(`${APP.replace('app.', 'api.')}/status`)).json()
   expect(status.forge_posts_failed === 0 && status.forge_posts_retrying === 0, `forge posts failing: ${JSON.stringify(status)}`)
+})
+
+// 12. The organization's settings: its admin renames it, hides the setup steps and shows them again (complete or
+//     not, 4 Dec 2026: a finished checklist couldn't be brought back), invites someone, and can't leave their own
+//     organization; the person invited sees the same page read-only, light and dark.
+await journey('organization-settings', async ({ page, shot }) => {
+  await signInAs(page, shot, { id: 600020, login: 'journey-admin', name: 'Ann Admin', email: 'admin@journeys.test' })
+  const slug = (await api(page, '/api/ui/me')).organizations[0].slug
+  await page.goto(`${APP}/${slug}`)
+  await page.getByRole('heading', { name: /Set up VisualCI/ }).waitFor()
+  await page.locator('.section-actions').getByRole('link', { name: 'Settings' }).click()
+  await page.waitForURL((url) => url.pathname === `/${slug}/settings`)
+  await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor()
+  await shot('admin')
+
+  await page.getByLabel('Display name').fill('Ann’s Team')
+  await page.getByRole('button', { name: 'Save' }).first().click()
+  await page.waitForFunction(async (s) => {
+    const r = await fetch(`/api/ui/orgs/${s}`, { headers: { accept: 'application/json' } })
+    return (await r.json()).name === 'Ann’s Team'
+  }, slug)
+
+  // Hidden here, gone from the organization's page; shown again, back
+  const steps = page.getByRole('checkbox', { name: /Show getting started steps/ })
+  expect(await steps.isChecked(), 'the setup steps start shown')
+  await steps.uncheck()
+  await page.waitForFunction(async (s) => {
+    const r = await fetch(`/api/ui/orgs/${s}`, { headers: { accept: 'application/json' } })
+    return (await r.json()).setup.shown === false
+  }, slug)
+  await page.goto(`${APP}/${slug}`)
+  await page.getByRole('heading', { name: 'Projects', exact: true }).waitFor()
+  expect((await page.getByRole('heading', { name: /Set up VisualCI/ }).count()) === 0, 'the hidden setup steps still show')
+  await page.goto(`${APP}/${slug}/settings`)
+  await steps.check()
+  await page.goto(`${APP}/${slug}`)
+  await page.getByRole('heading', { name: /Set up VisualCI/ }).waitFor()
+
+  await page.goto(`${APP}/${slug}/settings`)
+  await page.getByLabel('Email address or GitHub login').fill('journey-reader')
+  await page.getByRole('button', { name: 'Invite' }).click()
+  await page.getByText('Invited journey-reader').waitFor()
+  expect(await page.getByRole('button', { name: 'Leave organization' }).isDisabled(), 'leaving your own organization is offered')
+  await page.getByText('It’s your own organization.').waitFor()
+  await shot('admin-invited')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('admin-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+
+  // The person invited joins, and sees the settings read-only
+  await stub(page, '/_stub/person', { id: 600021, login: 'journey-reader', name: 'Rhea Reader', email: 'reader@journeys.test' })
+  await page.evaluate(() => fetch('/auth/logout', { method: 'POST', headers: { accept: 'application/json' } }))
+  await page.context().clearCookies()
+  await signInFromSite(page, shot)
+  await page.getByRole('button', { name: 'Accept' }).click()
+  await page.waitForURL((url) => url.pathname === `/${slug}`)
+  await page.goto(`${APP}/${slug}/settings`)
+  await page.getByText('Only admins can change these.').waitFor()
+  expect(await page.getByLabel('Display name').getAttribute('readonly') !== null, 'a read-only member can edit the name')
+  expect(await page.getByRole('checkbox', { name: /Show getting started steps/ }).isDisabled(), 'a member can hide the setup steps')
+  expect((await page.getByRole('button', { name: 'Save' }).count()) === 0, 'a member sees Save buttons')
+  expect((await page.getByLabel('Email address or GitHub login').count()) === 0, 'a member can invite')
+  expect(!(await page.getByRole('button', { name: 'Leave organization' }).isDisabled()), 'a member can’t leave')
+  await shot('member')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('member-dark')
 })
 
 // 7. With sign-ups closed (VISUALCI_WAITLIST=true, as production runs until launch), someone new signing in from the

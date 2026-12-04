@@ -1338,6 +1338,7 @@ select.input {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-3);
   margin-bottom: var(--space-3);
 }
@@ -1668,6 +1669,93 @@ tr.row-clickable button,
   font-size: var(--text-md);
   font-weight: 600;
   color: var(--color-ink);
+}
+
+/* An organization's settings: one section after another, each under a rule. */
+.org-settings {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.org-settings > section {
+  min-width: 0;
+}
+
+.org-settings > section + section {
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-rule);
+}
+
+.settings-fields {
+  display: grid;
+  gap: var(--space-5);
+  max-width: 560px;
+  min-width: 0;
+}
+
+.settings-fields .input-row .input {
+  min-width: 0;
+}
+
+/* A fieldset that only groups (and disables) its fields. */
+.settings-plain {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.settings-value {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-sunken);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* An installation's kind and repositories, under its account */
+.install-meta {
+  display: block;
+  font-size: var(--text-sm);
+}
+
+.danger-zone {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.danger-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-4);
+  border: 1px solid var(--color-removed-line);
+  border-radius: var(--radius);
+}
+
+.danger-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.danger-text .muted {
+  font-size: var(--text-sm);
+}
+
+.danger-row strong {
+  color: var(--color-ink);
+  font-weight: 500;
 }
 
 textarea.input {
@@ -4585,9 +4673,26 @@ svg.regions-dim {
   }
 }
 
+/* The organization page's Settings: the gear alone on a phone, its label kept for screen readers. */
+@media (max-width: 640px) {
+  .settings-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
 .section-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
