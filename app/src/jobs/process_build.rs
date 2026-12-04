@@ -23,7 +23,7 @@ pub struct ProcessBuild {
     max_wait = 30.seconds(),
     timeout = 15.minutes(),
     tries = 3,
-    backoff = [3.minutes(), 5.minutes()]
+    backoff = [90.seconds(), 5.minutes()]
 )]
 impl ProcessBuild {
     fn debounce_id(&self) -> i64 {

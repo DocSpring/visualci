@@ -213,7 +213,7 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         "renders_queued": get("renders_queued")?,
         "oldest_render_seconds": get("oldest_render_seconds")?,
         "builds_processing": get("builds_processing")?,
-        // The builds sweep (every five minutes) runs a build again after 10 minutes without progress and fails it
+        // The builds sweep (every minute) runs a build again 3 minutes after its last progress once nothing holds it, and fails it
         // after 6 hours: past that, the sweep has stopped.
         "oldest_processing_seconds": get("oldest_processing_seconds")?,
         "last_render_seconds_ago": get("last_render_seconds_ago")?,

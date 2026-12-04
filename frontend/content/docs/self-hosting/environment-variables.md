@@ -194,7 +194,7 @@ Each scheduled job pushes its result to a [Gatus](https://gatus.io) external end
 | `VISUALCI_RETENTION_HEARTBEAT_TOKEN` | string |  | Secret. Image retention's token. |
 | `VISUALCI_DEMO_HEARTBEAT_URL` | string |  | The demo organization's daily reset. |
 | `VISUALCI_DEMO_HEARTBEAT_TOKEN` | string |  | Secret. The demo reset's token. |
-| `VISUALCI_BUILDS_EXPIRE_HEARTBEAT_URL` | string |  | The sweep of abandoned builds (every five minutes). |
+| `VISUALCI_BUILDS_EXPIRE_HEARTBEAT_URL` | string |  | The builds sweep (every minute). |
 | `VISUALCI_BUILDS_EXPIRE_HEARTBEAT_TOKEN` | string |  | Secret. The builds sweep's token. |
 | `VISUALCI_GROUPS_CHECK_HEARTBEAT_URL` | string |  | The daily check of snapshot groups. |
 | `VISUALCI_GROUPS_CHECK_HEARTBEAT_TOKEN` | string |  | Secret. The groups check's token. |
