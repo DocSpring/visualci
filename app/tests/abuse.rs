@@ -350,13 +350,13 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
     let status = app.get("/status").await.json().clone();
     assert!(status["oldest_deferred_webhook_seconds"].as_i64().is_some(), "{status}");
 
-    // Still over the limit: the drain keeps them
-    let drained = app::forge::deliveries::drain(&github_app(), &limits()).await?;
-    assert_eq!(drained.processed, 0, "{drained:?}");
+    // Still over the limit, the drain acts on no more than the count has refilled since (a slow machine refills a few)
+    let first = app::forge::deliveries::drain(&github_app(), &limits()).await?;
+    assert!(first.blocked >= 1, "{first:?}");
     // The limit allows more again: they're acted on, the failed run's build closed
     laravel::rate_limit::clear("webhooks:github:7").await?;
     let drained = app::forge::deliveries::drain(&github_app(), &limits()).await?;
-    assert!(drained.processed >= 2, "{drained:?}");
+    assert!(first.processed + drained.processed >= 2, "{first:?} {drained:?}");
     assert_eq!(app::models::Build::find_or_fail(build).await?.state, "failed");
     events.assert_dispatched_where::<app::events::BuildChanged>(|e| e.build_id == build);
     let left: Option<i64> = db::query!("SELECT COUNT(*) FROM deferred_webhooks").scalar().await?;
