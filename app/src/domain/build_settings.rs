@@ -51,15 +51,100 @@ fn strictness(mode: &str) -> usize {
     MODES.iter().position(|m| *m == mode).unwrap_or(0)
 }
 
+/// `error_code` of a build that failed because its stored `visualci.yml` no longer validates.
+pub const CONFIG_INVALID: &str = "config_invalid";
+
+/// A build's stored `visualci.yml` that no longer validates: one an earlier version accepted that a later, stricter
+/// one refuses, or one a parsing bug refuses. The build's settings can't be known, so nothing falls back to the
+/// project's quietly: processing fails the build with this message, early comparisons and uploads refuse with it, and
+/// pages that show an already-compared build add it to the build's warnings ([`warnings_of`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigInvalid {
+    /// The parser's message, naming the field: `threshold: a threshold is a number, not "x"`.
+    pub reason: String,
+}
+
+impl std::fmt::Display for ConfigInvalid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "visualci.yml no longer validates: {}; send the build again", self.reason)
+    }
+}
+
+impl std::error::Error for ConfigInvalid {}
+
+/// Parse a `visualci.yml` sent as JSON, with a message that names the field at fault (`threshold: …`,
+/// `pdf.dpi: …`). Creation and every later read of a stored config use this, so they agree.
+///
+/// # Errors
+/// The first problem, prefixed with the path to the field when it's not the top level.
+pub fn parse_config(value: &serde_json::Value) -> Result<Config, String> {
+    let config: Config = serde_path_to_error::deserialize(value.clone()).map_err(|e| {
+        let path = e.path().to_string();
+        let inner = e.into_inner();
+        if path == "." { inner.to_string() } else { format!("{path}: {inner}") }
+    })?;
+    config.validate()?;
+    Ok(config)
+}
+
+/// A build's stored `visualci.yml`, parsed: `Ok(None)` when it was sent none.
+///
+/// # Errors
+/// When the stored file no longer validates.
+pub fn stored_config(build: &Build) -> Result<Option<Config>, ConfigInvalid> {
+    match &build.config {
+        Some(v) if !v.is_null() => parse_config(v).map(Some).map_err(|reason| ConfigInvalid { reason }),
+        _ => Ok(None),
+    }
+}
+
+/// The warnings to show with a build: the ones stored when it was created and processed, and, when its stored
+/// `visualci.yml` no longer validates and the build didn't already fail for it, that problem first. Used by every view
+/// of a build (the API and MCP answers, the build's page, its check), so a build compared before its file stopped
+/// validating says so wherever it's read.
+#[must_use]
+pub fn warnings_of(build: &Build) -> Vec<String> {
+    let mut out: Vec<String> = serde_json::from_value(build.warnings.clone()).unwrap_or_default();
+    if build.error_code.as_deref() != Some(CONFIG_INVALID)
+        && let Err(e) = stored_config(build)
+    {
+        out.insert(
+            0,
+            format!(
+                "visualci.yml no longer validates: {}. This build was compared before the file stopped validating, \
+                 and is now shown with the project's settings; send the build again to compare it with a valid file.",
+                e.reason
+            ),
+        );
+    }
+    out
+}
+
 impl<'a> BuildSettings<'a> {
-    pub fn new(project: &'a Project, build: &Build) -> Self {
-        // The config was validated when the build was created; one that no longer parses (a later, stricter version)
-        // is treated as absent rather than failing the build.
-        let config = build.config.as_ref().and_then(|v| {
-            Config::from_json(v)
-                .inspect_err(|e| tracing::warn!(build = build.id, error = %e, "stored config no longer validates"))
-                .ok()
-        });
+    /// The settings a build runs with. Every path that compares, registers or uploads uses this and refuses (or fails
+    /// the build) on the error.
+    ///
+    /// # Errors
+    /// When the build's stored `visualci.yml` no longer validates.
+    pub fn new(project: &'a Project, build: &Build) -> Result<Self, ConfigInvalid> {
+        Ok(Self::with_config(project, stored_config(build)?))
+    }
+
+    /// The settings for showing a build that has already been compared or has failed: its own, or when its stored
+    /// `visualci.yml` no longer validates, the project's. That case is never silent: [`warnings_of`] adds the problem to
+    /// the build's warnings in every view, and a build processed since fails with it. Never use this to compare.
+    #[must_use]
+    pub fn shown(project: &'a Project, build: &Build) -> Self {
+        Self::with_config(project, stored_config(build).unwrap_or(None))
+    }
+
+    /// The project's settings alone, as for a build sent without a `visualci.yml`.
+    #[must_use]
+    pub fn of_project(project: &'a Project) -> Self {
+        Self::with_config(project, None)
+    }
+
+    fn with_config(project: &'a Project, config: Option<Config>) -> Self {
         let (source, scoped) = match config.as_ref().and_then(|c| c.ignore.clone()) {
             Some(rules) => (Source::File, rules),
             None => (Source::Project, super::projects::ignore_rules(project)),
@@ -251,7 +336,7 @@ impl<'a> BuildSettings<'a> {
 /// # Errors
 /// A message that starts with `visualci.yml:`.
 pub fn validate_config(value: &serde_json::Value) -> Result<serde_json::Value, String> {
-    let config = Config::from_json(value).map_err(|e| format!("visualci.yml: {e}"))?;
+    let config = parse_config(value).map_err(|e| format!("visualci.yml: {e}"))?;
     serde_json::to_value(config).map_err(|e| format!("visualci.yml: {e}"))
 }
 

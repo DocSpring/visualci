@@ -320,7 +320,7 @@ async fn get_build_pages_long_lists_and_get_snapshot_finds_a_unique_name_without
     params.extend((0..5).map(|i| snap(format!("api/{i}"), "")));
     params.push(snap("twice".into(), "chrome"));
     params.push(snap("twice".into(), "firefox"));
-    let settings = BuildSettings::new(&project, &build);
+    let settings = BuildSettings::new(&project, &build).expect("the stored config validates");
     for p in &params {
         snapshots::register(&build, &settings, "test", p).await?.expect("registered");
     }
@@ -972,7 +972,7 @@ async fn visualci_yml_overrides(app: Application) -> laravel::Result<()> {
         }))
         .unwrap()
     };
-    let settings = BuildSettings::new(&project, &build);
+    let settings = BuildSettings::new(&project, &build).expect("the stored config validates");
     let mut regs = Vec::new();
     for p in [text("api/invoice", Some(json!({ "json_paths": ["$.in_test"] }))), text("other", None)] {
         p.validate().unwrap();
@@ -1028,7 +1028,7 @@ async fn visualci_yml_overrides(app: Application) -> laravel::Result<()> {
     let number = i32::try_from(loose["number"].as_i64().unwrap()).unwrap();
     let loose =
         Build::query().filter(Build::project_id.eq(project.id) & Build::number.eq(number)).first().await?.unwrap();
-    assert_eq!(BuildSettings::new(&project, &loose).ci_mode(), "strict");
+    assert_eq!(BuildSettings::new(&project, &loose).expect("the stored config validates").ci_mode(), "strict");
     assert!(loose.warnings.to_string().contains("only make the mode"), "{}", loose.warnings);
 
     // A file that hides more than its base's needs review; one that hides less doesn't.
@@ -1042,10 +1042,10 @@ async fn visualci_yml_overrides(app: Application) -> laravel::Result<()> {
     let higher = make(json!({ "ignore": [{ "snapshots": "api/**", "json_paths": ["$.a"] }], "threshold": 0.3 }));
     let fewer = make(json!({ "ignore": [], "threshold": 0.05 }));
     let (b, w, h, l) = (
-        BuildSettings::new(&project, &base),
-        BuildSettings::new(&project, &wider),
-        BuildSettings::new(&project, &higher),
-        BuildSettings::new(&project, &fewer),
+        BuildSettings::new(&project, &base).expect("the stored config validates"),
+        BuildSettings::new(&project, &wider).expect("the stored config validates"),
+        BuildSettings::new(&project, &higher).expect("the stored config validates"),
+        BuildSettings::new(&project, &fewer).expect("the stored config validates"),
     );
     assert!(w.hides_more_than(&b));
     assert!(h.hides_more_than(&b));
@@ -1057,7 +1057,7 @@ async fn visualci_yml_overrides(app: Application) -> laravel::Result<()> {
     // A build without a file uses the project's settings.
     call(&app, TEST, t, "create_build", json!({ "commit": "def", "branch": "main" })).await;
     let plain = Build::query().filter(Build::project_id.eq(project.id) & Build::number.eq(3)).first().await?.unwrap();
-    let settings = BuildSettings::new(&project, &plain);
+    let settings = BuildSettings::new(&project, &plain).expect("the stored config validates");
     let other =
         app::domain::snapshots::register(&plain, &settings, "test", &text("other", None)).await?.unwrap().snapshot;
     assert_eq!(settings.ci_mode(), "strict");

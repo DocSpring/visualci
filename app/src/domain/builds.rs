@@ -241,7 +241,11 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
     }
     // Warnings the CLI prints when the build is created: a ci_mode the file can't loosen, a build from another
     // repository than the project's.
-    let mut warnings = BuildSettings::new(project, &build).config_warnings();
+    // The file was validated above, so it parses; were it not to, the build says so rather than drop it.
+    let mut warnings = match BuildSettings::new(project, &build) {
+        Ok(settings) => settings.config_warnings(),
+        Err(invalid) => vec![invalid.to_string()],
+    };
     if let Some(w) = repository_warning(project, &build) {
         warnings.push(w);
     }

@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use laravel::db::{self, Json};
-use visualci_core::config::{Config, Gallery};
+use visualci_core::config::Gallery;
 
 use crate::models::{Blob, Build, Organization, Project};
 
@@ -79,9 +79,15 @@ async fn newest_builds(project: &Project) -> laravel::Result<Vec<Build>> {
     Ok(all.into_iter().filter(|b| seen.insert(b.name.clone())).collect())
 }
 
-/// The gallery a build's visualci.yml asks for, if any.
+/// The gallery a build's visualci.yml asks for, if any. A file that no longer validates has none: the public page can't
+/// show why, so it's logged as an error, and the build's warnings say so to its members
+/// ([`super::build_settings::warnings_of`]).
 fn gallery_of(build: &Build) -> Option<Gallery> {
-    build.config.as_ref().and_then(|c| Config::from_json(c).ok()).and_then(|c| c.gallery)
+    super::build_settings::stored_config(build)
+        .inspect_err(|e| tracing::error!(build = build.id, error = %e, "no gallery: the stored visualci.yml no longer validates"))
+        .ok()
+        .flatten()
+        .and_then(|c| c.gallery)
 }
 
 /// How long a computed gallery is reused when nothing it depends on changed.

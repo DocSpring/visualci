@@ -255,6 +255,7 @@ async fn normalized_text(
         slot.insert((build, project));
     }
     let (build, project) = &settings_of[&snapshot.build_id];
-    let rules = BuildSettings::new(project, build).compiled_rules(snapshot);
+    // Shown, not compared again: a file that no longer validates is in the build's warnings.
+    let rules = BuildSettings::shown(project, build).compiled_rules(snapshot);
     Ok(visualci_core::snapshot_text::normalize(format, &raw, &rules).text)
 }

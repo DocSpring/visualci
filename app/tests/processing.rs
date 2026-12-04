@@ -304,3 +304,162 @@ async fn an_upload_registering_a_blob_does_not_wait_for_a_build_processing_it(ap
     assert_eq!(blob.sha256, sha);
     Ok(())
 }
+
+/// Write a build's stored visualci.yml straight to the database: creation refuses a bad one, so this is how a config
+/// stored by an earlier version (or a parsing bug) reaches processing.
+async fn store_config(pid: &str, config: &Value) -> laravel::Result<()> {
+    let config = config.to_string();
+    db::query!("UPDATE builds SET config = {config}::jsonb WHERE pid::text = {pid}").update().await?;
+    Ok(())
+}
+
+async fn build_number(number: i32) -> laravel::Result<Build> {
+    Ok(Build::query().filter(Build::number.eq(number)).first().await?.expect("the build"))
+}
+
+/// Call an MCP tool with a project token and return its structured answer.
+async fn mcp(app: &Application, token: &str, tool: &str, args: Value) -> Value {
+    let response = app
+        .post("/mcp")
+        .header("authorization", format!("Bearer {token}"))
+        .json(
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } }),
+        )
+        .header("accept", "application/json, text/event-stream")
+        .await;
+    response.assert_ok();
+    let body = response.json().clone();
+    assert!(!body["result"]["isError"].as_bool().unwrap_or(false), "{tool}: {body}");
+    body["result"]["structuredContent"].clone()
+}
+
+/// A stored visualci.yml that no longer validates is never dropped quietly: processing fails the build with the field
+/// and the problem, early comparisons and uploads refuse with the same message, every view of the build shows it, and
+/// a build compared before its file stopped validating says so in its warnings.
+#[laravel::test]
+async fn a_stored_config_that_no_longer_validates_fails_the_build_and_names_the_field(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let auth = format!("Bearer {token}");
+    let (red, green) = ([255, 0, 0], [0, 200, 0]);
+
+    // Creation still refuses a bad file, naming the field.
+    let refused = app
+        .post("/api/v1/builds")
+        .header("authorization", &auth)
+        .json(json!({ "commit": "c0", "branch": "main", "config": { "threshold": "not a number" } }))
+        .await;
+    assert_eq!(refused.status().as_u16(), 400, "{}", refused.json());
+    let description = refused.json()["description"].as_str().unwrap_or_default().to_string();
+    assert!(description.starts_with("visualci.yml: threshold: a threshold is a number"), "{description}");
+
+    // #1: a valid file processes as before.
+    let one = send(&app, &token, "c1", "c0", &[("home.png", red)]).await;
+    store_config(&one, &json!({ "threshold": 0.1, "ci_mode": "wait" })).await?;
+    let done = finalize(&app, &token, &one).await;
+    assert_eq!(done["state"], "completed", "{done}");
+    assert!(done["error"].is_null(), "{done}");
+    assert_eq!(done["warnings"], json!([]), "{done}");
+    assert_eq!(done["ci_mode"], "wait", "{done}");
+
+    // #2: a threshold that isn't a number. Early comparisons and uploads refuse; finalizing fails the build.
+    let two = send(&app, &token, "c2", "c1", &[("home.png", green)]).await;
+    store_config(&two, &json!({ "threshold": "not a number" })).await?;
+    let expected = "visualci.yml no longer validates: threshold: a threshold is a number, not \"not a number\"; send \
+                    the build again";
+    let compared = app
+        .post(format!("/api/v1/builds/{two}/compare"))
+        .header("authorization", &auth)
+        .json(json!({ "snapshots": [{ "name": "home.png" }] }))
+        .await;
+    assert_eq!(compared.status().as_u16(), 400, "{}", compared.json());
+    assert_eq!(compared.json()["description"], expected);
+    let added = app
+        .post(format!("/api/v1/builds/{two}/snapshots"))
+        .header("authorization", &auth)
+        .json(json!({ "snapshots": [{
+            "name": "other.png", "kind": "image", "fingerprint": "0", "sha256": "0".repeat(64), "size": 1,
+            "content_type": "image/png"
+        }] }))
+        .await;
+    assert_eq!(added.status().as_u16(), 400, "{}", added.json());
+    assert_eq!(added.json()["description"], expected);
+    let done = finalize(&app, &token, &two).await;
+    assert_eq!(done["state"], "failed", "{done}");
+    assert_eq!(done["error"], expected, "{done}");
+    let build = build_number(2).await?;
+    assert_eq!(build.error_code.as_deref(), Some("config_invalid"));
+    assert_eq!(build.conclusion.as_deref(), Some("failed"));
+    assert!(build.completed_at.is_some());
+    // get_build says why, once (not again in its warnings).
+    let got = mcp(&app, &token, "get_build", json!({ "build": "2" })).await;
+    assert_eq!(got["state"], "failed", "{got}");
+    assert_eq!(got["error"], expected, "{got}");
+    assert_eq!(got["warnings"], json!([]), "{got}");
+    // The check fails with the message as its title, and the summary has it in full.
+    let project = app::models::Project::find_or_fail(build.project_id).await?;
+    let org = app::models::Organization::find_or_fail(project.organization_id).await?;
+    let (status, conclusion, title) = app::forge::checks::check_state(&build, &project, None);
+    assert_eq!((status.as_str(), conclusion.as_deref()), ("completed", Some("failure")));
+    assert!(title.starts_with("visualci.yml no longer validates: threshold: a threshold is a number"), "{title}");
+    let check = app::forge::checks::check_for(&build, &project, &org).await?;
+    assert!(check.summary.contains(&format!("**Error:** {expected}")), "{}", check.summary);
+
+    // #3: an unknown key under a struct that denies them names the key and where it is.
+    let three = send(&app, &token, "c3", "c1", &[("home.png", green)]).await;
+    store_config(&three, &json!({ "pdf": { "dpi": 150, "colour": "red" } })).await?;
+    let done = finalize(&app, &token, &three).await;
+    assert_eq!(done["state"], "failed", "{done}");
+    let error = done["error"].as_str().unwrap_or_default();
+    assert!(error.starts_with("visualci.yml no longer validates: pdf"), "{error}");
+    assert!(error.contains("unknown field `colour`"), "{error}");
+
+    // #1, compared before its file stopped validating (a later, stricter version): every view says so.
+    store_config(&one, &json!({ "threshold": 2 })).await?;
+    let shown = app.get(format!("/api/v1/builds/{one}")).header("authorization", &auth).await;
+    shown.assert_ok();
+    let warning = shown.json()["warnings"][0].as_str().unwrap_or_default().to_string();
+    assert!(warning.starts_with("visualci.yml no longer validates: threshold must be between 0 and 1"), "{warning}");
+    let got = mcp(&app, &token, "get_build", json!({ "build": "1" })).await;
+    assert_eq!(got["warnings"][0], warning, "{got}");
+    let check = app::forge::checks::check_for(&build_number(1).await?, &project, &org).await?;
+    assert!(check.summary.contains(&format!("**Warning:** {warning}")), "{}", check.summary);
+
+    // #4: a valid file whose base (#1) no longer validates is compared with the project's settings, and says so.
+    let four = send(&app, &token, "c4", "c1", &[("home.png", red)]).await;
+    store_config(&four, &json!({ "threshold": 0.05 })).await?;
+    let done = finalize(&app, &token, &four).await;
+    assert_eq!(done["state"], "completed", "{done}");
+    let warnings = done["warnings"].to_string();
+    assert!(warnings.contains("Build #1's visualci.yml, which this build's settings are compared with"), "{warnings}");
+    Ok(())
+}
+
+/// fleetlayer's and quietdeck's stored file (`threshold: {"**": 0.1}`), read as raw JSON from the database under the
+/// app's build, where serde_json's `arbitrary_precision` is on: it validates, the threshold applies to every snapshot,
+/// and the build processes. Failing on a stored file must never fail theirs.
+#[laravel::test]
+async fn a_stored_fractional_threshold_by_glob_validates_and_applies(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let one = send(&app, &token, "c1", "c0", &[("home.png", [255, 0, 0])]).await;
+    let raw = r#"{"threshold": {"**": 0.1}}"#;
+    db::query!("UPDATE builds SET config = {raw}::jsonb WHERE pid::text = {one}").update().await?;
+    let build = build_number(1).await?;
+    let project_id = build.project_id;
+    // The project's own threshold differs, so the file's is the one in force.
+    db::query!("UPDATE projects SET threshold = 0 WHERE id = {project_id}").update().await?;
+    let project = app::models::Project::find_or_fail(project_id).await?;
+    let settings =
+        app::domain::build_settings::BuildSettings::new(&project, &build).expect("the stored file validates");
+    assert_eq!(settings.review_settings()["threshold"], json!({ "**": 0.1 }));
+    let snapshot = app::domain::snapshots::of_build(build.id).await?.into_iter().next().expect("a snapshot");
+    assert!(snapshot.threshold.is_none());
+    assert!((settings.diff_options(&snapshot).threshold - 0.1).abs() < f64::EPSILON);
+    let done = finalize(&app, &token, &one).await;
+    assert_eq!(done["state"], "completed", "{done}");
+    assert_eq!(done["warnings"], json!([]), "{done}");
+    Ok(())
+}

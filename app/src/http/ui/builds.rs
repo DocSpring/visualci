@@ -186,9 +186,9 @@ pub async fn show_build(auth: Auth<User>, Params((org, project, number)): Params
             }
             let mut summary = build_summary(&build, member);
             summary["base_build_number"] = json!(base_number);
-            summary["ci_mode"] = json!(BuildSettings::new(project, &build).ci_mode());
+            summary["ci_mode"] = json!(BuildSettings::shown(project, &build).ci_mode());
             summary["config"] = json!(build.config);
-            summary["warnings"] = build.warnings.clone();
+            summary["warnings"] = json!(domain::build_settings::warnings_of(&build));
             summary["error"] = json!(build.error);
             // What changed, computed from the comparison.
             summary["summary"] = json!(domain::summary::summary_line(&build).await?);
@@ -238,7 +238,8 @@ pub async fn show_snapshot(
                 (Some("previous"), Some((b, s))) => Some((b, s)),
                 _ => None,
             };
-            let settings = BuildSettings::new(project, &build);
+            // A view of a compared build: a file that no longer validates is in the build's warnings.
+            let settings = BuildSettings::shown(project, &build);
             let shown = match against {
                 Some((_, earlier)) => {
                     let options = settings.diff_options(&snapshot);

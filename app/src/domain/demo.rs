@@ -409,7 +409,7 @@ impl Seeder<'_> {
             Err(Err(e)) => Err(e),
         };
         let build = outcome(super::builds::create(project, &params, None).await)?;
-        let settings = BuildSettings::new(project, &build);
+        let settings = BuildSettings::new(project, &build).map_err(error)?;
         for item in items {
             let snapshot = self.snapshot(project, item).await?;
             snapshot.validate().map_err(error)?;

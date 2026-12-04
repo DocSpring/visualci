@@ -8,7 +8,7 @@ use laravel::model::update;
 use visualci_core::manifest::{self, Entry};
 
 use super::baselines::{self, Resolved};
-use super::build_settings::{BuildSettings, Source};
+use super::build_settings::{BuildSettings, CONFIG_INVALID, ConfigInvalid, Source};
 use super::builds::{
     CREDITS_PER_GROUP_CHECK, CREDITS_PER_IMAGE_DIFF, CREDITS_PER_RENDERED_PAGE, CREDITS_PER_SNAPSHOT_CHECK,
     CREDITS_PER_TEXT_DIFF, EMPTY_BUILD, Stats,
@@ -232,6 +232,28 @@ pub async fn run(build_id: i64, store: &BlobStore, renderer_version: &str) -> la
     Ok(())
 }
 
+/// Fail a processing build whose stored `visualci.yml` no longer validates, rather than compare it with settings it
+/// wasn't sent: its `error` names the field and the problem (shown by get_build, its page and its check's title), and
+/// its queued renders that nothing else waits on are dropped.
+///
+/// # Errors
+/// On a database error.
+async fn fail_for_config(mut build: Build, invalid: &ConfigInvalid) -> laravel::Result<()> {
+    tracing::warn!(build = build.id, reason = %invalid.reason, "stored visualci.yml no longer validates; failing the build");
+    let error = Some(invalid.to_string());
+    let completed_at = Some(laravel::now().timestamp());
+    update!(build {
+        state: "failed",
+        conclusion: Some("failed".to_string()),
+        review_state: "none",
+        error_code: Some(CONFIG_INVALID.to_string()),
+        error,
+        completed_at,
+    })
+    .await?;
+    drop_unneeded_renders(build.id).await
+}
+
 /// The build concluded (or stopped): billing hears what was spent, and its checks, comment and pages follow.
 async fn finished(build_id: i64, project_id: i64) -> laravel::Result<()> {
     if let Some(project) = Project::find(project_id).await? {
@@ -413,7 +435,13 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
         return Ok(build.state == "completed");
     }
     let project = Project::find_or_fail(build.project_id).await?;
-    let settings = BuildSettings::new(&project, &build);
+    let settings = match BuildSettings::new(&project, &build) {
+        Ok(s) => s,
+        Err(invalid) => {
+            fail_for_config(build, &invalid).await?;
+            return Ok(true);
+        }
+    };
     let id = build.id;
     // The "visualci.yml" item is worked out again below.
     db::query!("DELETE FROM snapshots WHERE build_id = {id} AND platform = 'visualci'").delete().await?;
@@ -588,7 +616,16 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     // with the settings that item was compared with.
     if let Some(a) = &anchor {
         let base = approved_settings_build(a.clone()).await?;
-        let base_settings = BuildSettings::new(&project, &base);
+        // A base whose own file no longer validates can't say what it hid: compare with the project's settings, and
+        // say so in the build's warnings.
+        let base_settings = BuildSettings::new(&project, &base).unwrap_or_else(|invalid| {
+            warnings.push(format!(
+                "Build #{}'s visualci.yml, which this build's settings are compared with, no longer validates ({}), \
+                 so they were compared with the project's settings instead.",
+                base.number, invalid.reason
+            ));
+            BuildSettings::of_project(&project)
+        });
         if settings.hides_more_than(&base_settings) {
             let base_item = Snapshot::query()
                 .filter(Snapshot::build_id.eq(base.id) & Snapshot::platform.eq(CONFIG_PLATFORM))
@@ -1038,7 +1075,10 @@ pub async fn compare_now(
             )));
         }
     }
-    let settings = BuildSettings::new(&project, build);
+    let settings = match BuildSettings::new(&project, build) {
+        Ok(s) => s,
+        Err(invalid) => return Ok(Err(invalid.to_string())),
+    };
     let mut snapshots: Vec<Snapshot> = super::snapshots::of_build(build.id)
         .await?
         .into_iter()
