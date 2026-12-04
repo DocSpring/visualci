@@ -1,3 +1,4 @@
+# (fork PR test of GHCR mirror pulls; do not merge)
 # Images CI pulls, copied from Docker Hub to ghcr.io/docspring/mirror/<name> by .github/workflows/mirror.yml, so a
 # Docker Hub outage can't stop CI (4 Dec 2026: 502s from auth.docker.io failed a PR's journeys and images jobs).
 # crane copy keeps the digest, so CI pins ghcr.io/docspring/mirror/<name>@<digest> to the same bytes as the source.
