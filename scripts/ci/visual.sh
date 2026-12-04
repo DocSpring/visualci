@@ -2,7 +2,7 @@
 # VisualCI tests itself: seed a database, start the app (app/, the Laravel Rust app production runs) against it, take
 # screenshots of the landing page, the docs home and the app, and send them to VisualCI in one build with the Vitest
 # component snapshots, the request tests' JSON snapshots and a few files the site serves to agents. CI runs it in the
-# `visual` job (.github/workflows/ci.yml); it also runs on a build box with Postgres and S3 storage (RustFS) up.
+# `visual-capture` and `visual` jobs (ci.yml); it also runs on a build box with Postgres and S3 storage (RustFS) up.
 #
 #   scripts/ci/visual.sh capture    seed, serve, take screenshots and component snapshots into tmp/visual
 #   scripts/ci/visual.sh upload     send tmp/visual (and $VISUAL_JSON_DIR) to VisualCI as one build, and finalize it
