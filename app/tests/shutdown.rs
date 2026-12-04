@@ -1,0 +1,132 @@
+//! A deploy's `SIGTERM` stops a build's run between snapshots: the run releases the build and queues it again at once,
+//! and the next run finishes the build (`domain::shutdown`). Its own binary: `SIGTERM` and the stopping
+//! flag are process-wide.
+
+use app::domain::{processing, shutdown};
+use app::jobs::process_build::ProcessBuild;
+use app::models::Build;
+use app::testing::fixtures;
+use laravel::db;
+use laravel::testing::prelude::*;
+use serde_json::json;
+
+fn png(rgb: [u8; 3]) -> Vec<u8> {
+    let image = image::RgbaImage::from_pixel(16, 16, image::Rgba([rgb[0], rgb[1], rgb[2], 255]));
+    let mut bytes = Vec::new();
+    image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).expect("a PNG encodes");
+    bytes
+}
+
+/// Create a build of these screenshots on `commit` and upload them, without finalizing it. Returns its id.
+async fn send(app: &Application, auth: &str, commit: &str, parent: &str, shots: &[(String, [u8; 3])]) -> String {
+    let build = app
+        .post("/api/v1/builds")
+        .header("authorization", auth)
+        .json(json!({ "commit": commit, "branch": "main", "parent_commits": [parent] }))
+        .await;
+    build.assert_ok();
+    let id = build.json()["id"].as_str().unwrap().to_string();
+    let mut files = Vec::new();
+    let mut snapshots = Vec::new();
+    for (name, rgb) in shots {
+        let bytes = png(*rgb);
+        let image = image::load_from_memory(&bytes).unwrap().to_rgba8();
+        snapshots.push(json!({
+            "name": name, "kind": "image", "fingerprint": visualci_core::image_hash::fingerprint_rgba(&image),
+            "sha256": visualci_core::sha256_hex(&bytes), "size": bytes.len(), "content_type": "image/png"
+        }));
+        files.push(bytes);
+    }
+    let registered = app
+        .post(format!("/api/v1/builds/{id}/snapshots"))
+        .header("authorization", auth)
+        .json(json!({ "snapshots": snapshots }))
+        .await;
+    registered.assert_ok();
+    let client = reqwest::Client::new();
+    for (answer, bytes) in registered.json()["snapshots"].as_array().unwrap().iter().zip(files) {
+        if let Some(url) = answer["upload_url"].as_str() {
+            let put = client.put(url).header("content-type", "image/png").body(bytes).send().await.expect("an upload");
+            assert!(put.status().is_success(), "uploading: {}", put.status());
+        }
+    }
+    id
+}
+
+async fn finalize(app: &Application, auth: &str, id: &str) {
+    app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", auth).await.assert_ok();
+}
+
+async fn compared(build_id: i64) -> laravel::Result<i64> {
+    Ok(db::query!("SELECT COUNT(*) FROM snapshots WHERE build_id = {build_id} AND state IN ('changed', 'unchanged')")
+        .scalar()
+        .await?
+        .unwrap_or(0))
+}
+
+#[laravel::test]
+async fn a_sigterm_stops_a_run_between_snapshots_and_queues_the_build_again(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let org = fixtures::organization("sigterm").await?;
+    let project = fixtures::project(&org, "web").await?;
+    let token = format!("vci_{}", laravel::str::uuid7().simple());
+    let (hash, project_id) = (app::models::token_hash(&token), project.id);
+    db::query!(
+        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
+    )
+    .insert()
+    .await?;
+    let auth = format!("Bearer {token}");
+    let shots = |blue: u8| -> Vec<(String, [u8; 3])> {
+        (0..5u8).map(|i| (format!("page-{i}.png"), [i * 40, 0, blue])).collect()
+    };
+
+    // The baseline processes inline (the sync queue), before any SIGTERM.
+    let base = send(&app, &auth, "c1", "c0", &shots(0)).await;
+    finalize(&app, &auth, &base).await;
+
+    // The worker receives SIGTERM: the listener a ProcessBuild run starts sets the flag.
+    shutdown::watch();
+    let pid = std::process::id().to_string();
+    let killed = std::process::Command::new("kill").args(["-TERM", &pid]).status().expect("kill runs");
+    assert!(killed.success());
+    for _ in 0..500 {
+        if shutdown::stopping() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(shutdown::stopping(), "SIGTERM sets the stopping flag");
+
+    // Queued jobs are held, so the run below is the worker's: finalize queues it, and the test runs it.
+    let jobs = laravel::queue::fake();
+    let head = send(&app, &auth, "c2", "c1", &shots(200)).await;
+    finalize(&app, &auth, &head).await;
+    let build = Build::query()
+        .filter(Build::number.eq(2))
+        .filter(Build::project_id.eq(project_id))
+        .first()
+        .await?
+        .expect("build 2");
+    let store = app::storage::BlobStore::current().await?;
+    let version = app::http::api::builds::renderer_version();
+    processing::run(build.id, &store, &version).await?;
+
+    let stopped = Build::find_or_fail(build.id).await?;
+    assert_eq!(stopped.state, "processing", "a stopped run neither finishes nor fails the build: {:?}", stopped.error);
+    assert_eq!(compared(build.id).await?, 0, "it stopped before the first comparison");
+    jobs.assert_pushed_times::<ProcessBuild>(2);
+    jobs.assert_pushed_where::<ProcessBuild>(|job| job.job().build_id == build.id);
+    // The build's lock is free for the next worker straight away, not after its hold lapses.
+    processing::exclusive(build.id, 0, || async { Ok(()) }).await?;
+
+    // The next worker's run finishes the build.
+    shutdown::reset();
+    processing::run(build.id, &store, &version).await?;
+    let done = Build::find_or_fail(build.id).await?;
+    assert_ne!(done.state, "processing", "the next run finishes the build");
+    assert_ne!(done.state, "failed", "{:?}", done.error);
+    assert_eq!(compared(build.id).await?, 5);
+    Ok(())
+}
