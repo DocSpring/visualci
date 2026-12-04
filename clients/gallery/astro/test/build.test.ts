@@ -12,7 +12,7 @@ it("builds a page with the markup, the stylesheet and the hydrating script", () 
   // The CLI in its own process: Astro's build doesn't run inside Vitest's Vite.
   execFileSync(join(import.meta.dirname, "../node_modules/.bin/astro"), ["build", "--root", site], {
     stdio: "pipe",
-    env: { ...process.env, GALLERY_MANIFEST: join(fixture, "manifest.json") },
+    env: { ...process.env, GALLERY_MANIFEST: join(fixture, "manifest.json"), GALLERY_OPTIONS: join(fixture, "options.json") },
   });
   const dist = join(site, "dist");
   const page = readFileSync(join(dist, "index.html"), "utf8");
