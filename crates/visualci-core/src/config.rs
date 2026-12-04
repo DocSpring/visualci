@@ -55,7 +55,8 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uploads: Vec<Upload>,
     /// Screenshots to publish: their approved default-branch versions are served at public URLs and in an embeddable
-    /// gallery. Nothing is public unless a group includes it.
+    /// gallery. Nothing is public unless a group includes it and the project's gallery is on: a new project's starts off
+    /// (turn it on in the project's settings, or `update_project` with `gallery_enabled: true`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gallery: Option<Gallery>,
 }

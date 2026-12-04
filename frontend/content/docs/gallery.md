@@ -9,7 +9,9 @@ Two examples: VisualCI's own [screenshots page](/screenshots/) and the images on
 
 ## Choose what's public
 
-Name groups of screenshots in `visualci.yml`. Nothing is public unless a group includes it:
+First turn the gallery on: a new project's gallery is off, so nothing it names is public until someone with admin rights switches it on in the project's **Settings** tab, or with `update_project` and `gallery_enabled: true` over MCP. While it's off, each build whose `visualci.yml` names a gallery says so in its warnings.
+
+Then name groups of screenshots in `visualci.yml`. Nothing is public unless a group includes it:
 
 ```yaml
 gallery:
