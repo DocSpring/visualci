@@ -367,6 +367,44 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      # The GitHub Action (sc-9246): with no token and no VISUALCI_TOKEN it fails, so a missing or misnamed secret
+      # can't pass quietly; with VISUALCI_TOKEN only in env, every CLI call gets it. It skips fork and Dependabot
+      # runs, so these checks run only on this repository's own.
+      - id: no-token
+        if: github.actor != 'dependabot[bot]' && !github.event.repository.fork && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: ./clients/github-action
+        continue-on-error: true
+      - if: github.actor != 'dependabot[bot]' && !github.event.repository.fork && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          OUTCOME: ${{ steps.no-token.outcome }}
+          SKIPPED: ${{ steps.no-token.outputs.skipped }}
+        run: |
+          if [ "$OUTCOME" != failure ] || [ -n "$SKIPPED" ]; then
+            echo "::error::the action without a token should fail at its token step (outcome $OUTCOME, skipped '$SKIPPED')"
+            exit 1
+          fi
+          # A stub CLI that records the token each call gets.
+          cat > "$RUNNER_TEMP/visualci-stub" <<'STUB'
+          #!/bin/sh
+          echo "$1 $VISUALCI_TOKEN" >> "$RUNNER_TEMP/visualci-stub.log"
+          [ "$1" = build ] && [ "$2" = create ] && echo 1
+          exit 0
+          STUB
+      - id: env-token
+        if: github.actor != 'dependabot[bot]' && !github.event.repository.fork && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: ./clients/github-action
+        env:
+          VISUALCI_TOKEN: env-only-token
+        with:
+          cli: ${{ runner.temp }}/visualci-stub
+          upload: some/dir
+      - if: github.actor != 'dependabot[bot]' && !github.event.repository.fork && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          SKIPPED: ${{ steps.env-token.outputs.skipped }}
+        run: |
+          cat "$RUNNER_TEMP/visualci-stub.log"
+          [ "$SKIPPED" = false ] || { echo "::error::skipped with VISUALCI_TOKEN in env ($SKIPPED)"; exit 1; }
+          [ "$(grep -c ' env-only-token$' "$RUNNER_TEMP/visualci-stub.log")" = 3 ] || { echo "::error::not every CLI call got the env token"; exit 1; }
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.4"

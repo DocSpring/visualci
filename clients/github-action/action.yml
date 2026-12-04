@@ -8,8 +8,10 @@ branding:
 inputs:
   token:
     description: >
-      A VisualCI project token (secrets.VISUALCI_TOKEN). Empty on pull requests from forks, which are skipped with a
-      notice; send theirs from a workflow_run workflow instead (visualci.com/docs/ci/github-actions/#pull-requests-from-forks).
+      A VisualCI project token (secrets.VISUALCI_TOKEN). Left out, the action reads VISUALCI_TOKEN from the workflow's
+      or job's env. With neither, the step fails, except where GitHub passes no repository secrets (a fork's pull
+      request, a run in a fork, Dependabot's pull requests), which are skipped with a notice; send theirs from a workflow_run workflow instead
+      (visualci.com/docs/ci/github-actions/#pull-requests-from-forks).
     required: false
     default: ""
   upload:
@@ -66,7 +68,7 @@ outputs:
     description: The build's id (empty when skipped).
     value: ${{ steps.build.outputs.id }}
   skipped:
-    description: true when there was no token (a fork's pull request).
+    description: true when VisualCI was skipped for lack of secrets (a fork's pull request, a run in a fork, or Dependabot's).
     value: ${{ steps.token.outputs.skipped }}
 
 runs:
@@ -75,13 +77,30 @@ runs:
     - id: token
       shell: bash
       env:
-        TOKEN: ${{ inputs.token }}
+        TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
+        EVENT: ${{ github.event_name }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        REPO: ${{ github.repository }}
+        ACTOR: ${{ github.actor }}
+        IS_FORK: ${{ github.event.repository.fork }}
       run: |
-        if [ -z "$TOKEN" ]; then
-          echo "::notice title=VisualCI skipped::No VisualCI token (secrets aren't passed to pull requests from forks)."
+        # Skipped only where GitHub passes no repository secrets: a fork's pull request (its head repository differs,
+        # or was deleted), a run in a fork itself, and Dependabot's own events (Dependabot secrets only). Everywhere
+        # else, pull_request_target and workflow_run included, a missing token is a mistake and fails.
+        if [ -n "$TOKEN" ]; then
+          echo "skipped=false" >> "$GITHUB_OUTPUT"
+        elif [ "$IS_FORK" = true ]; then
+          echo "::notice title=VisualCI skipped::No VisualCI token: this workflow runs in a fork, which has no VisualCI token. Its pull request is sent from the upstream repository."
+          echo "skipped=true" >> "$GITHUB_OUTPUT"
+        elif [ "$EVENT" = pull_request ] && [ "$HEAD_REPO" != "$REPO" ]; then
+          echo "::notice title=VisualCI skipped::No VisualCI token: GitHub passes no secrets to a pull request from a fork. Send its snapshots from a workflow_run workflow: https://visualci.com/docs/ci/github-actions/#pull-requests-from-forks"
+          echo "skipped=true" >> "$GITHUB_OUTPUT"
+        elif [ "$ACTOR" = "dependabot[bot]" ] && [ "$EVENT" != workflow_run ] && [ "$EVENT" != pull_request_target ]; then
+          echo "::notice title=VisualCI skipped::No VisualCI token: Dependabot's runs get only Dependabot secrets. Add VISUALCI_TOKEN to the repository's Dependabot secrets to review its pull requests too."
           echo "skipped=true" >> "$GITHUB_OUTPUT"
         else
-          echo "skipped=false" >> "$GITHUB_OUTPUT"
+          echo "::error title=No VisualCI token::Pass the project token as the action's token input (the VISUALCI_TOKEN secret) or set VISUALCI_TOKEN in the job's env. If the secret is set, check its name and that this workflow can read it."
+          exit 1
         fi
 
     # In a workflow_run workflow (a fork's pull request, sent with secrets afterwards), the build belongs to the
@@ -156,7 +175,7 @@ runs:
       if: steps.token.outputs.skipped == 'false'
       shell: bash
       env:
-        VISUALCI_TOKEN: ${{ inputs.token }}
+        VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
         VISUALCI_API_URL: ${{ inputs.api-url }}
         NAME: ${{ inputs.name }}
       run: |
@@ -167,7 +186,7 @@ runs:
     - if: steps.token.outputs.skipped == 'false' && inputs.finalize-only != 'true'
       shell: bash
       env:
-        VISUALCI_TOKEN: ${{ inputs.token }}
+        VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
         VISUALCI_API_URL: ${{ inputs.api-url }}
         VISUALCI_BUILD_ID: ${{ steps.build.outputs.id }}
         UPLOAD: ${{ inputs.upload }}
@@ -192,7 +211,7 @@ runs:
     - if: steps.token.outputs.skipped == 'false' && (inputs.finalize == 'true' || inputs.finalize-only == 'true')
       shell: bash
       env:
-        VISUALCI_TOKEN: ${{ inputs.token }}
+        VISUALCI_TOKEN: ${{ inputs.token || env.VISUALCI_TOKEN }}
         VISUALCI_API_URL: ${{ inputs.api-url }}
         VISUALCI_BUILD_ID: ${{ steps.build.outputs.id }}
         WAIT: ${{ inputs.wait }}
