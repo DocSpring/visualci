@@ -77,14 +77,14 @@ async fn a_handler_that_loops_over_a_github_list_fails(app: Application) -> lara
 }
 
 /// A page of `count` repositories numbered from `first`, for installation `owner`.
-fn page_of(owner: &str, first: usize, count: usize) -> serde_json::Value {
+fn page_of(owner: &str, first: usize, count: usize, total: usize) -> serde_json::Value {
     let repositories: Vec<serde_json::Value> = (first..first + count)
         .map(|n| {
             json!({ "id": 10_000_000 + n, "full_name": format!("{owner}/repo-{n}"), "private": true,
                     "permissions": { "admin": true, "maintain": true, "push": true, "pull": true } })
         })
         .collect();
-    json!({ "repositories": repositories })
+    json!({ "total_count": total, "repositories": repositories })
 }
 
 /// The `page` a request asked for.
@@ -108,7 +108,7 @@ fn four_organizations(delay: std::time::Duration) -> client::HttpFake {
                 std::thread::sleep(delay);
                 let page = page_asked(r.url());
                 let first = (page - 1) * 100;
-                page_of(&owner, first, size.saturating_sub(first).min(100))
+                page_of(&owner, first, size.saturating_sub(first).min(100), size)
             },
         );
     }
@@ -189,9 +189,13 @@ async fn the_listing_after_a_sign_in_reaching_thousands_of_repositories_stays_wi
         db::query!("SELECT github_sync_error FROM users WHERE github_sync_error IS NOT NULL").scalar().await?;
     assert_eq!(error, None, "the listing failed");
     let per = i64::from(SIGN_IN_PAGES_PER_INSTALLATION) * 100;
-    // 3 pages for acme, 10 for huge, the 7 left for huger, none for late
-    let left = (i64::from(SIGN_IN_REPOSITORY_PAGES) - 3 - i64::from(SIGN_IN_PAGES_PER_INSTALLATION)) * 100;
-    assert_eq!(listed, vec![("1".into(), 250), ("2".into(), per), ("3".into(), left)], "{listed:?}");
+    // A first page each, then the pages left in order: 2 more for acme, 9 for huge, the rest for huger, none for late
+    let left = (i64::from(SIGN_IN_REPOSITORY_PAGES) - 4 - 2 - (i64::from(SIGN_IN_PAGES_PER_INSTALLATION) - 1)) * 100;
+    assert_eq!(
+        listed,
+        vec![("1".into(), 250), ("2".into(), per), ("3".into(), 100 + left), ("4".into(), 100)],
+        "{listed:?}"
+    );
     let recorded: Option<i64> = db::query!("SELECT COUNT(*) FROM user_installations").scalar().await?;
     assert_eq!(recorded, Some(4), "every installation recorded, repositories listed or not");
     assert_eq!(sign_in_sync::state(ada_id().await?).await?, State::Done);
@@ -251,7 +255,7 @@ async fn an_installation_delivery_with_hundreds_of_repositories_makes_one_call(
         .await?;
     }
     let github = client::fake().with("api.github.com/app/installations/7", json!({ "id": 7 }));
-    let repositories: Vec<serde_json::Value> = page_of("acme", 0, 300)["repositories"].as_array().unwrap().clone();
+    let repositories: Vec<serde_json::Value> = page_of("acme", 0, 300, 300)["repositories"].as_array().unwrap().clone();
     let body = json!({ "action": "created", "installation": { "id": 7, "account": { "id": 5005, "login": "acme",
                        "type": "Organization" } }, "repositories": repositories })
     .to_string();
