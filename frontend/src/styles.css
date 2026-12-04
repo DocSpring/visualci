@@ -1721,6 +1721,12 @@ tr.row-clickable button,
   min-width: 0;
 }
 
+/* An installation's kind and repositories, under its account */
+.install-meta {
+  display: block;
+  font-size: var(--text-sm);
+}
+
 .danger-zone {
   display: grid;
   gap: var(--space-3);

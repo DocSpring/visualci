@@ -148,7 +148,6 @@ function Github({ org, admin }: { org: Org; admin: boolean }) {
             <thead>
               <tr>
                 <th>Account</th>
-                <th className="num">Repositories</th>
                 <th className="num">
                   <span className="sr-only">Actions</span>
                 </th>
@@ -158,11 +157,13 @@ function Github({ org, admin }: { org: Org; admin: boolean }) {
               {installs.map((i) => (
                 <tr key={i.installation_id}>
                   <td>
-                    <strong>{i.account_login}</strong>{' '}
-                    <span className="muted">{i.account_type === 'Organization' ? 'organization' : 'personal account'}</span>
-                    {i.suspended && <span className="muted"> · suspended</span>}
+                    <strong>{i.account_login}</strong>
+                    <span className="muted install-meta">
+                      {i.account_type === 'Organization' ? 'Organization' : 'Personal account'} ·{' '}
+                      {i.repositories === 1 ? '1 repository' : `${n(i.repositories)} repositories`}
+                      {i.suspended && ' · suspended'}
+                    </span>
                   </td>
-                  <td className="num mono">{n(i.repositories)}</td>
                   <td className="num">
                     <a href={githubManageUrl(i)} className="btn btn-sm btn-ghost" target="_blank" rel="noreferrer">
                       Manage on GitHub <ArrowSquareOutIcon size={13} aria-hidden />
