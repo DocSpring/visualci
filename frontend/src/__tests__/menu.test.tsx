@@ -36,7 +36,7 @@ describe('the account menu', () => {
     const menu = container.querySelector('details.menu') as HTMLDetailsElement
     const items = Array.from(container.querySelectorAll('.menu-item'))
     expect(items.map((i) => i.textContent?.trim())).toEqual(
-      expect.arrayContaining(['Acme', 'Other', 'All organizations', 'Account and tokens', 'Billing', 'Sign out']),
+      expect.arrayContaining(['Acme', 'Other', 'All organizations', 'Add a GitHub organization', 'Account and tokens', 'Billing', 'Sign out']),
     )
     for (const item of items) {
       menu.open = true

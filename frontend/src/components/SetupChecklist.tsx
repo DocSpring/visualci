@@ -74,15 +74,6 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
           {setUp.error.message}
         </p>
       )}
-      {elsewhere.map((o) => (
-        <p key={o.installation_id} className="muted">
-          The GitHub App on <strong>{o.account_login}</strong> is set up in the{' '}
-          <Link to="/$org" params={{ org: o.organization! }}>
-            {o.organization}
-          </Link>{' '}
-          organization.
-        </p>
-      ))}
       <div className="setup-row">
         <a
           className={offers.length || results.length ? 'btn btn-sm' : 'btn btn-sm btn-primary'}
@@ -96,6 +87,22 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
           your code.
         </Help>
       </div>
+      {elsewhere.length > 0 && (
+        // Installations set up in other organizations: for reference, below this step's action
+        <div className="setup-elsewhere">
+          <h4>Your other GitHub installations</h4>
+          <ul>
+            {elsewhere.map((o) => (
+              <li key={o.installation_id}>
+                {o.account_login}: in{' '}
+                <Link to="/$org" params={{ org: o.organization! }}>
+                  {o.organization}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {onCreateProject && (
         <p className="muted">
           Not on GitHub?{' '}

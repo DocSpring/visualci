@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router'
-import { ChatTextIcon, CreditCardIcon, KeyIcon, MonitorIcon, MoonIcon, PaperPlaneTiltIcon, SignOutIcon, SunIcon, UsersIcon } from '@phosphor-icons/react'
+import { ChatTextIcon, CreditCardIcon, GithubLogoIcon, KeyIcon, MonitorIcon, MoonIcon, PaperPlaneTiltIcon, SignOutIcon, SunIcon, UsersIcon } from '@phosphor-icons/react'
 import { useInvitationAnswer, useLogout, useMe, useProject, useSnapshot } from '../api/hooks'
 import { errorMessage } from '../api/client'
 import { useTheme, type ThemePref } from '../lib/theme'
@@ -83,6 +83,9 @@ export function UserMenu() {
             </Link>
           </div>
         )}
+        <a href="/github/install" className="menu-item">
+          <GithubLogoIcon size={15} aria-hidden /> Add a GitHub organization
+        </a>
         <Link to="/account" className="menu-item">
           <KeyIcon size={15} aria-hidden /> Account and tokens
         </Link>

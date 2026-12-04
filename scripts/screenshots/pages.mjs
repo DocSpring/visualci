@@ -40,6 +40,8 @@ export function pages() {
     ['app/repositories', '/acme/repositories', true, ALL],
     ['app/repositories/search', '/acme/repositories?q=pdf', true, ['1440-light', '390-light']],
     ['app/repositories/progress', '/side-project/repositories', true, ALL],
+    // A personal organization's checklist: Ada's own installation, and Acme's listed under "Your other GitHub installations"
+    ['app/org/personal', '/side-project', true, ['1440-light', '390-light']],
     ['app/billing/team', '/acme/billing', true, ALL],
     ['app/billing/free', '/side-project/billing', true, ALL],
     ['app/account', '/account', true, ALL],
