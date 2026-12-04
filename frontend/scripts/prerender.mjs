@@ -420,4 +420,19 @@ console.log(`wrote dist/llms.txt and dist/llms-full.txt (${full.length} characte
   console.log(`wrote the hosts into ${count} site pages`)
 }
 
+// public/'s Markdown and text files for agents (ci.md and the rest) are copied as they are: fill in the CLI release there too.
+async function publicTextFiles(dir, base = dir) {
+  const out = []
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) out.push(...(await publicTextFiles(path, base)))
+    else if (/\.(md|txt)$/.test(entry.name)) out.push(path.slice(base.length + 1))
+  }
+  return out
+}
+for (const file of await publicTextFiles(join(root, 'public'))) {
+  const text = await readFile(join(dist, file), 'utf8')
+  if (text.search(/\{\{cli_version\}\}/) >= 0) await writeFile(join(dist, file), fillCliVersion(text, cliVersion))
+}
+
 await rm(join(root, 'dist-ssr'), { recursive: true, force: true })
