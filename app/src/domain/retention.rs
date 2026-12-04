@@ -423,15 +423,21 @@ pub async fn empty_groups() -> laravel::Result<Vec<(i64, String)>> {
 
 /// Every blob a snapshot needs that isn't in the store: its source file, its pages' head and base images, and their
 /// diff overlays. Each should be none. Retention clears a reference before it deletes the object, so one missing means
-/// a blob was deleted while still in use (sc-9380) or never arrived. Reads the store once per distinct blob, a few at
-/// a time.
+/// a blob was deleted while still in use (sc-9380) or never arrived. A source a snapshot never needed uploaded isn't
+/// counted unless it was uploaded: a document whose render already existed (the render's pages stand in for the file,
+/// so the client is never asked for it), a snapshot that failed in the client, a file a build still receiving may not
+/// have sent yet, and one a failed build never got (a CI run that stopped before it finalized).
+/// Reads the store once per distinct blob, a few at a time.
 ///
 /// # Errors
 /// On a database error, or when the store can't be reached.
 pub async fn missing_blobs(store: &BlobStore) -> laravel::Result<Vec<String>> {
     use futures_util::{StreamExt, TryStreamExt};
     let rows = db::query!(
-        "SELECT source_blob AS sha256 FROM snapshots WHERE source_blob IS NOT NULL \
+        "SELECT s.source_blob AS sha256 FROM snapshots s JOIN builds b ON b.id = s.build_id \
+           LEFT JOIN blobs bl ON bl.sha256 = s.source_blob \
+           WHERE s.source_blob IS NOT NULL AND (bl.uploaded_at IS NOT NULL \
+             OR (s.render_id IS NULL AND s.error IS NULL AND b.state NOT IN ('receiving', 'failed'))) \
          UNION SELECT head_image FROM snapshot_pages WHERE head_image IS NOT NULL \
          UNION SELECT base_image FROM snapshot_pages WHERE base_image IS NOT NULL \
          UNION SELECT d.overlay_blob FROM snapshot_pages p JOIN diffs d ON d.id = p.diff_id \

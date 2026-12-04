@@ -393,5 +393,21 @@ async fn the_blob_check_finds_a_snapshots_file_missing_from_the_store(app: Appli
     let missing = retention::missing_blobs(&store).await?;
     assert!(missing.contains(&lost) && !missing.contains(&kept), "{missing:?}");
     app.command("blobs:check").await.assert_failed().assert_error_output_contains(&lost);
+
+    // A source never uploaded, as a document's is when its render already existed: its pages are the render's images,
+    // not the file.
+    let snapshot = Snapshot::query().filter(Snapshot::source_blob.eq(lost.clone())).first().await?.unwrap();
+    let (id, build_id) = (snapshot.id, snapshot.build_id);
+    db::query!("UPDATE blobs SET uploaded_at = NULL WHERE sha256 = {lost}").update().await?;
+    db::query!("UPDATE snapshot_pages SET head_image = NULL WHERE snapshot_id = {id}").update().await?;
+    // Without an excuse, it's missing: the build needed it.
+    assert!(retention::missing_blobs(&store).await?.contains(&lost), "needed and never sent");
+    // A snapshot that failed in the client was never asked for its file.
+    db::query!("UPDATE snapshots SET error = 'the client couldn''t read it' WHERE id = {id}").update().await?;
+    assert!(!retention::missing_blobs(&store).await?.contains(&lost), "a failed snapshot");
+    // Nor is a file a build that failed before it finalized never got.
+    db::query!("UPDATE snapshots SET error = NULL WHERE id = {id}").update().await?;
+    db::query!("UPDATE builds SET state = 'failed' WHERE id = {build_id}").update().await?;
+    assert!(!retention::missing_blobs(&store).await?.contains(&lost), "a build that never finalized");
     Ok(())
 }
