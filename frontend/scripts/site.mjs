@@ -121,6 +121,15 @@ if (blogPosts.length) {
 for (const f of [...files].filter((f) => f.endsWith('.html') && f !== '404.html')) {
   if (!f.endsWith('index.html')) problems.push(`${f} isn't at a directory URL, so the sitemap can't list it`)
 }
+// Each page's link-preview image is its own card from the prerender (dist/og/<path>.png, scripts/og.mjs), or the
+// site's og.png on the landing page: an og:image or twitter:image naming a file the site doesn't have is a broken preview.
+for (const f of [...files].filter((f) => f.endsWith('.html') && f !== '404.html')) {
+  const html = await readFile(join(out, f), 'utf8')
+  const images = [...html.matchAll(/<meta (?:property="og:image"|name="twitter:image") content="https:\/\/visualci\.com\/([^"]+)"/g)].map((m) => m[1])
+  if (images.length !== 2) problems.push(`${f} has ${images.length} of og:image and twitter:image, not both`)
+  for (const image of images) if (!files.has(image)) problems.push(`${f}: its link-preview image ${image} isn't in the site`)
+  if (f !== 'index.html' && images.includes('og.png')) problems.push(`${f} uses the site's og.png, not its own card`)
+}
 if (pageUrls.length < 40) problems.push(`sitemap.xml lists only ${pageUrls.length} pages`)
 const landing = await readFile(join(out, 'index.html'), 'utf8')
 // To the app the site was built for (scripts/hosts.mjs: visualci.com's, unless VISUALCI_*_URL name others)

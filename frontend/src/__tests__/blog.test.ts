@@ -32,6 +32,12 @@ describe('blog', () => {
     expect(feed).toContain('<updated>2026-12-04T03:49:04+13:00</updated>')
   })
 
+  it("points the feed and JSON-LD at the post's generated card", () => {
+    const p = post('a', '2026-12-04T03:49:04+13:00')
+    expect(postJsonLd(p)).toContain('"image":["https://visualci.com/og/blog/a.png"]')
+    expect(atomFeed([p], new Map([['a', '<p>Body.</p>']]))).toContain('<media:thumbnail url="https://visualci.com/og/blog/a.png" width="1200" height="630"/>')
+  })
+
   it('lists the WeasyPrint case study before the starter kit published earlier that day', async () => {
     const slugs = (await loadPosts()).map((p) => p.slug)
     expect(slugs.indexOf('weasyprint-case-study')).toBeLessThan(slugs.indexOf('laravel-rust-starter-kit'))

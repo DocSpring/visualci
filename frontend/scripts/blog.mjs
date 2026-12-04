@@ -4,7 +4,7 @@
 //
 // Front matter: title, description, date and author, all required. `date` is when the post was published, with its
 // time and timezone (2026-12-04T18:18:16+13:00): posts are sorted by it, and the page shows its date as written; `image`, a PNG or JPG in the post's
-// folder for its link preview; `draft: true` keeps a post out of the build unless VISUALCI_BLOG_DRAFTS=1 (a dev server).
+// folder, shown cropped on its link-preview card (scripts/og.mjs draws one for every post, with or without it); `draft: true` keeps a post out of the build unless VISUALCI_BLOG_DRAFTS=1 (a dev server).
 // A published post with a `[TODO` placeholder left in it fails the build.
 // With no published posts there's no /blog/ at all, so the site never links an empty blog.
 import { cp, readdir, readFile, stat } from 'node:fs/promises'
@@ -99,6 +99,10 @@ export async function copyPostFiles(posts, dist) {
 export const postPath = (post) => `/blog/${post.slug}/`
 export const postMarkdown = (post) => `/blog/${post.slug}.md`
 export const postImage = (post) => (post.image ? `${SITE}/blog/${post.slug}/${post.image}` : null)
+/** The post's link-preview card (scripts/og.mjs), made at build time from its title, date, author and image. */
+export const postOgImage = (post) => `${SITE}/og/blog/${post.slug}.png`
+/** The line under the title on the post's card. */
+export const postOgLine = (post) => `${formatDate(post.day)} · ${post.author}`
 
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
@@ -126,7 +130,7 @@ export function postJsonLd(post) {
     publisher: { '@type': 'Organization', name: 'VisualCI', url: SITE },
     url: `${SITE}${postPath(post)}`,
     mainEntityOfPage: `${SITE}${postPath(post)}`,
-    ...(post.image ? { image: postImage(post) } : {}),
+    image: [postOgImage(post), ...(post.image ? [postImage(post)] : [])],
   }
   return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`
 }
@@ -160,11 +164,12 @@ export function atomFeed(posts, htmlBySlug) {
     <updated>${p.date}</updated>
     <author><name>${escapeHtml(p.author)}</name></author>
     <summary>${escapeHtml(p.description)}</summary>
+    <media:thumbnail url="${postOgImage(p)}" width="1200" height="630"/>
     <content type="html">${escapeHtml(absolute(htmlBySlug.get(p.slug)))}</content>
   </entry>`,
   )
   return `<?xml version="1.0" encoding="utf-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
   <title>VisualCI blog</title>
   <subtitle>Notes from the people building VisualCI.</subtitle>
   <link rel="self" type="application/atom+xml" href="${SITE}/blog/feed.xml"/>
