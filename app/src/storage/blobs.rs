@@ -200,7 +200,8 @@ impl BlobStore {
     ///
     /// # Errors
     /// When the store can't be reached.
-    pub async fn put(&self, bytes: Vec<u8>, content_type: &str) -> Result<String> {
+    pub async fn put(&self, bytes: impl Into<bytes::Bytes>, content_type: &str) -> Result<String> {
+        let bytes: bytes::Bytes = bytes.into();
         let sha256 = visualci_core::sha256_hex(&bytes);
         let url = self.bucket.put_object(Some(&self.credentials), &key(&sha256)?).sign(URL_TTL);
         let response = self

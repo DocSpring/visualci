@@ -70,13 +70,16 @@ When a request's snapshots need many new files (the CLI does this past 200), sen
 
    The answer is `{"id": "…", "upload_url": "…"}`.
 2. PUT the bundle to `upload_url` within 15 minutes. The URL takes exactly `compressed_size` bytes.
-3. `POST /api/v1/builds/{id}/bundles/{bundle id}/complete`, once.
+3. `POST /api/v1/builds/{id}/bundles/{bundle id}/complete`. The answer is `{"id": "…", "state": "uploaded"}`.
+
+Both requests are safe to retry. Declaring the same files and size again before completing returns the same bundle with a new URL, and completing it again answers with its state. A bundle not completed within an hour expires, and completing it then answers 409.
 
 A bundle is a tar archive compressed with zstd (`.tar.zst`). It holds one regular file per declared file, named by its SHA-256 alone, with no folders. The rules:
 
 - At most 1,000 files and 1 GiB unpacked, each file at most 64 MiB, and each one the file of a snapshot registered in this build.
 - `compressed_size` can't be more than the files could take: their sizes, plus 1,536 bytes a file, plus 64 KiB.
 - VisualCI checks the whole bundle before it stores anything. Every file must be one it declared, of its declared size, with bytes matching its SHA-256, and every declared file must be there. Links, folders, devices and paths outside are refused.
+- A file can be in only one open bundle of a build: declaring a different bundle with a file an open one holds answers 409.
 - A bundle that breaks any rule stores nothing, and the build fails with the reason.
 - The build waits for its bundles once it's finalized.
 

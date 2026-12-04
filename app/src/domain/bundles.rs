@@ -8,13 +8,16 @@
 //!   compressed size no larger than the files could take ([`max_compressed`]).
 //! - **One URL, once.** The URL is signed for exactly the declared compressed size and lasts minutes; the bundle is
 //!   unpacked once (pending, then uploaded, then unpacking, each a conditional update), and its object is deleted
-//!   afterwards.
+//!   afterwards. A file may be in only one open bundle of a build, so bundles can't be declared over and over for the
+//!   same files; declaring the same bundle again (a retry) returns it, and completing it again answers as the first
+//!   time did.
 //! - **Checked whole, then stored.** The job copies the object to a local file (stopping past the declared size) and
 //!   reads it strictly (`visualci_core::bundle::for_each_file`): regular files only, safe names, the entry count, each
 //!   file's size and the total capped at what was declared, so a zstd bomb stops at the limit. Every entry must be a
 //!   declared hash not seen before, of its declared size, whose bytes hash to it, and every declared file must be
 //!   there. Only when the whole bundle passes is anything stored: a bad bundle stores nothing, fails, and its build
-//!   fails with the reason.
+//!   fails with the reason. A store that fails part-way isn't the bundle's fault: it goes back to uploaded for the
+//!   sweep to try again, and fails only after [`MAX_ATTEMPTS`].
 
 use std::collections::{HashMap, HashSet};
 
@@ -34,9 +37,12 @@ pub const MAX_FILES: usize = 1000;
 /// waiting, one being stored), so this and [`MAX_BLOB_BYTES`] are sized to a worker's disk and memory. The CLI sends
 /// at most this much in one bundle.
 pub const MAX_UNPACKED_BYTES: u64 = 1024 * 1024 * 1024;
-/// The most bundles a build may have open (declared, uploaded or unpacking) at once.
-pub const MAX_OPEN_PER_BUILD: i64 = 20;
-/// An uploaded bundle no job has taken after this long is dispatched again (a lost dispatch).
+/// How many times a bundle is unpacked when the store keeps failing part-way, before it fails.
+pub const MAX_ATTEMPTS: i32 = 3;
+/// How many times one file is sent to the store before unpacking stops ([`MAX_ATTEMPTS`] then counts it).
+const PUT_TRIES: u32 = 3;
+/// An uploaded bundle no job has taken after this long is dispatched again (a lost dispatch, or a store that failed
+/// part-way).
 pub const REDISPATCH_AFTER_MINUTES: i32 = 10;
 /// A bundle still unpacking this long after its last change has stopped (a worker killed by a deploy): it fails, and
 /// its build with it, so the client sends the build again.
@@ -74,7 +80,8 @@ pub enum Refused {
 }
 
 /// Record a bundle the client is about to upload, after checking what it declares against the limits and the build's
-/// own snapshots. The caller checks the build is receiving.
+/// own snapshots. A declaration identical to an open one of the build's that's still pending (a retry) returns that
+/// bundle; one naming a file another open bundle holds is refused. The caller checks the build is receiving.
 ///
 /// # Errors
 /// On a database error.
@@ -130,34 +137,52 @@ pub async fn declare(
         return invalid(format!("{stray} isn't the file of any snapshot registered in this build"));
     }
     let build_id = build.id;
-    let open: i64 = db::query!(
-        "SELECT COUNT(*) FROM bundle_uploads \
-         WHERE build_id = {build_id} AND state IN ('pending', 'uploaded', 'unpacking')"
-    )
-    .scalar()
-    .await?
-    .unwrap_or(0);
-    if open >= MAX_OPEN_PER_BUILD {
-        return Ok(Err(Refused::Conflict(format!(
-            "this build has {open} bundles open: complete them first (at most {MAX_OPEN_PER_BUILD} at once)"
-        ))));
-    }
-    let pid = laravel::str::uuid7();
+    let compressed = i64::try_from(compressed).unwrap_or(i64::MAX);
     let entries = serde_json::Value::Array(
         files.iter().map(|f| serde_json::json!({ "sha256": f.sha256, "size": f.size })).collect(),
     );
-    let bundle = create!(BundleUpload {
-        pid: pid,
-        build_id: build_id,
-        object_key: format!("bundles/{pid}.tar.zst"),
-        entries: entries,
-        files: i32::try_from(files.len()).unwrap_or(i32::MAX),
-        compressed_bytes: i64::try_from(compressed).unwrap_or(i64::MAX),
-        unpacked_bytes: i64::try_from(unpacked).unwrap_or(i64::MAX),
-        state: "pending",
+    db::transaction(async |_| {
+        // One declaration at a time per build, so two can't both find a file free.
+        db::query!("SELECT id FROM builds WHERE id = {build_id} FOR UPDATE").select().await?;
+        let open = BundleUpload::query()
+            .filter(BundleUpload::build_id.eq(build_id))
+            .filter(BundleUpload::state.is_in(vec!["pending", "uploaded", "unpacking"]))
+            .get()
+            .await?;
+        if let Some(same) = open.iter().find(|b| b.state == "pending" && b.compressed_bytes == compressed)
+            && declared_files(&same.entries) == declared_files(&entries)
+        {
+            return Ok(Ok(same.clone()));
+        }
+        for other in &open {
+            let held: HashSet<String> = declared_files(&other.entries).into_iter().map(|d| d.sha256).collect();
+            if let Some(f) = files.iter().find(|f| held.contains(&f.sha256)) {
+                return Ok(Err(Refused::Conflict(format!(
+                    "{} is in bundle {}, which is {}: a file is sent in one bundle at a time",
+                    f.sha256, other.pid, other.state
+                ))));
+            }
+        }
+        let pid = laravel::str::uuid7();
+        let bundle = create!(BundleUpload {
+            pid: pid,
+            build_id: build_id,
+            object_key: format!("bundles/{pid}.tar.zst"),
+            entries: entries.clone(),
+            files: i32::try_from(files.len()).unwrap_or(i32::MAX),
+            compressed_bytes: compressed,
+            unpacked_bytes: i64::try_from(unpacked).unwrap_or(i64::MAX),
+            state: "pending",
+        })
+        .await?;
+        Ok(Ok(bundle))
     })
-    .await?;
-    Ok(Ok(bundle))
+    .await
+}
+
+/// What a bundle declared (empty if its record is unreadable, which a declaration written by [`declare`] never is).
+fn declared_files(entries: &serde_json::Value) -> Vec<Declared> {
+    serde_json::from_value(entries.clone()).unwrap_or_default()
 }
 
 /// The URL the client PUTs the bundle to: exactly its declared compressed size, for minutes.
@@ -167,13 +192,16 @@ pub fn upload_url(store: &BlobStore, bundle: &BundleUpload) -> String {
 }
 
 /// The client has uploaded the bundle: check it's there with its declared size, mark it uploaded (once) and queue
-/// the job that unpacks it.
+/// the job that unpacks it. Returns the bundle's state. Completing it again (a client retrying a request whose answer
+/// it lost) answers with its state and does nothing more; only an expired bundle is refused.
 ///
 /// # Errors
 /// On a database, storage or queue error.
-pub async fn complete(bundle: &BundleUpload, store: &BlobStore) -> laravel::Result<Result<(), Refused>> {
-    if bundle.state != "pending" {
-        return Ok(Err(Refused::Conflict(format!("this bundle is {}: a bundle is completed once", bundle.state))));
+pub async fn complete(bundle: &BundleUpload, store: &BlobStore) -> laravel::Result<Result<String, Refused>> {
+    match bundle.state.as_str() {
+        "pending" => {}
+        "expired" => return Ok(Err(expired())),
+        state => return Ok(Ok(state.to_string())),
     }
     let declared = u64::try_from(bundle.compressed_bytes).unwrap_or(0);
     match store.object_size(&bundle.object_key).await? {
@@ -192,17 +220,34 @@ pub async fn complete(bundle: &BundleUpload, store: &BlobStore) -> laravel::Resu
     .update()
     .await?;
     if taken == 0 {
-        return Ok(Err(Refused::Conflict("this bundle was completed already: a bundle is completed once".into())));
+        // Completed meanwhile by a request racing this one, or expired by the sweep.
+        let state = BundleUpload::find(id).await?.map_or_else(|| "expired".to_string(), |b| b.state);
+        return Ok(if state == "expired" { Err(expired()) } else { Ok(state) });
     }
     crate::jobs::unpack_bundle::UnpackBundle { bundle_id: id }.dispatch().await?;
-    Ok(Ok(()))
+    Ok(Ok("uploaded".into()))
+}
+
+fn expired() -> Refused {
+    Refused::Conflict(format!(
+        "this bundle expired: it wasn't completed within {KEEP_MINUTES} minutes. Declare it again"
+    ))
+}
+
+/// Why unpacking a bundle stopped: the bundle itself (it fails at once), or the store or the worker (it's tried
+/// again, up to [`MAX_ATTEMPTS`]).
+enum Failure {
+    Refused(String),
+    Transient(String),
 }
 
 /// Unpack an uploaded bundle: check it whole, then store its files. It ends `done`, or `failed` with the reason and
-/// nothing stored. Either way its object is deleted and its build, if it's processing, runs again.
+/// nothing stored; either way its object is deleted and its build, if it's processing, runs again. When the store
+/// fails part-way, the files stored so far (all checked) are kept, and the bundle goes back to `uploaded` for the
+/// sweep to dispatch again; after [`MAX_ATTEMPTS`] it fails.
 ///
 /// # Errors
-/// On a database or queue error (a bad bundle, or a store that fails while storing, is recorded on the bundle).
+/// On a database or queue error (a bad bundle, or a store that keeps failing, is recorded on the bundle).
 pub async fn unpack(bundle: BundleUpload, store: &BlobStore) -> laravel::Result<()> {
     let id = bundle.id;
     // One conditional update: a second job for the same bundle (a retry, the sweep's dispatch) finds it taken.
@@ -214,27 +259,47 @@ pub async fn unpack(bundle: BundleUpload, store: &BlobStore) -> laravel::Result<
     if taken == 0 {
         return Ok(());
     }
-    let result = tokio::time::timeout(UNPACK_TIMEOUT, check_and_store(&bundle, store))
-        .await
-        .unwrap_or_else(|_| Err(format!("unpacking took longer than {} minutes", UNPACK_TIMEOUT.as_secs() / 60)));
+    let mut stored = Vec::new();
+    let result =
+        tokio::time::timeout(UNPACK_TIMEOUT, check_and_store(&bundle, store, &mut stored)).await.unwrap_or_else(|_| {
+            Err(Failure::Transient(format!("unpacking took longer than {} minutes", UNPACK_TIMEOUT.as_secs() / 60)))
+        });
+    // Whatever was stored passed the check, so it counts even when the store failed on a later file.
+    for (sha256, size) in stored {
+        let size = i64::try_from(size).unwrap_or(i64::MAX);
+        db::query!(
+            "UPDATE blobs SET uploaded_at = now(), size = {size}, updated_at = now() \
+             WHERE sha256 = {sha256} AND (uploaded_at IS NULL OR deleting)"
+        )
+        .update()
+        .await?;
+    }
     match result {
-        Ok(stored) => {
-            for (sha256, size) in stored {
-                let size = i64::try_from(size).unwrap_or(i64::MAX);
-                db::query!(
-                    "UPDATE blobs SET uploaded_at = now(), size = {size}, updated_at = now() \
-                     WHERE sha256 = {sha256} AND (uploaded_at IS NULL OR deleting)"
-                )
-                .update()
-                .await?;
-            }
+        Ok(()) => {
             db::query!("UPDATE bundle_uploads SET state = 'done', updated_at = now() WHERE id = {id}").update().await?;
         }
-        Err(e) => {
+        Err(Failure::Transient(e)) if bundle.attempts + 1 < MAX_ATTEMPTS => {
+            tracing::warn!(bundle = %bundle.pid, build = bundle.build_id, error = %e, "unpacking a bundle stopped; the sweep tries again");
+            db::query!(
+                "UPDATE bundle_uploads SET state = 'uploaded', attempts = attempts + 1, error = {e}, \
+                   updated_at = now() WHERE id = {id}"
+            )
+            .update()
+            .await?;
+            return Ok(());
+        }
+        Err(failure) => {
+            let e = match failure {
+                Failure::Refused(e) => e,
+                Failure::Transient(e) => format!("the store kept failing ({MAX_ATTEMPTS} attempts): {e}"),
+            };
             tracing::warn!(bundle = %bundle.pid, build = bundle.build_id, error = %e, "a bundle upload was refused");
-            db::query!("UPDATE bundle_uploads SET state = 'failed', error = {e}, updated_at = now() WHERE id = {id}")
-                .update()
-                .await?;
+            db::query!(
+                "UPDATE bundle_uploads SET state = 'failed', attempts = attempts + 1, error = {e}, updated_at = now() \
+                 WHERE id = {id}"
+            )
+            .update()
+            .await?;
         }
     }
     if let Err(e) = store.delete_object(&bundle.object_key).await {
@@ -251,22 +316,33 @@ async fn wake(build_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Copy the bundle to a local file, check every entry, and only then store the files the bucket doesn't have yet.
-/// Returns each stored file's hash and size. The local copy can't change between the check and the storing, as the
-/// object could (its URL still works for a few minutes).
-async fn check_and_store(bundle: &BundleUpload, store: &BlobStore) -> Result<Vec<(String, u64)>, String> {
+/// Copy the bundle to a local file, check every entry, and only then store the files the bucket doesn't have yet,
+/// adding each stored file's hash and size to `stored` as it goes. The local copy can't change between the check and
+/// the storing, as the object could (its URL still works for a few minutes).
+async fn check_and_store(
+    bundle: &BundleUpload,
+    store: &BlobStore,
+    stored: &mut Vec<(String, u64)>,
+) -> Result<(), Failure> {
     let declared: HashMap<String, u64> = serde_json::from_value::<Vec<Declared>>(bundle.entries.clone())
-        .map_err(|e| format!("the bundle's declaration is unreadable: {e}"))?
+        .map_err(|e| Failure::Refused(format!("the bundle's declaration is unreadable: {e}")))?
         .into_iter()
         .map(|d| (d.sha256, d.size))
         .collect();
     let compressed = u64::try_from(bundle.compressed_bytes).unwrap_or(0);
     let unpacked = u64::try_from(bundle.unpacked_bytes).unwrap_or(0);
-    let temp = tempfile::NamedTempFile::new().map_err(|e| format!("no room to unpack: {e}"))?;
-    let mut file = tokio::fs::File::from_std(temp.reopen().map_err(|e| format!("no room to unpack: {e}"))?);
-    match store.copy_object_to(&bundle.object_key, &mut file, compressed).await.map_err(|e| e.to_string())? {
-        None => return Err("the bundle is no longer in the bucket".into()),
-        Some(n) if n != compressed => return Err(format!("the bundle is {n} bytes, not the {compressed} declared")),
+    let no_room = |e: std::io::Error| Failure::Transient(format!("no room to unpack: {e}"));
+    let temp = tempfile::NamedTempFile::new().map_err(no_room)?;
+    let mut file = tokio::fs::File::from_std(temp.reopen().map_err(no_room)?);
+    let copied = store
+        .copy_object_to(&bundle.object_key, &mut file, compressed)
+        .await
+        .map_err(|e| Failure::Transient(format!("downloading the bundle failed: {e}")))?;
+    match copied {
+        None => return Err(Failure::Refused("the bundle is no longer in the bucket".into())),
+        Some(n) if n != compressed => {
+            return Err(Failure::Refused(format!("the bundle is {n} bytes, not the {compressed} declared")));
+        }
         Some(_) => {}
     }
     drop(file);
@@ -291,13 +367,19 @@ async fn check_and_store(bundle: &BundleUpload, store: &BlobStore) -> Result<Vec
         Ok(())
     })
     .await
-    .map_err(|e| format!("checking the bundle stopped: {e}"))??;
+    .map_err(|e| Failure::Transient(format!("checking the bundle stopped: {e}")))?
+    .map_err(Failure::Refused)?;
 
-    // The storing: read it again, sending each file the bucket lacks to the store, a few in flight at once.
+    // The storing: read it again, sending each file the bucket lacks to the store, one at a time.
     let shas: Vec<String> = declared.keys().cloned().collect();
     let mut kinds: HashMap<String, (String, bool)> = HashMap::new();
     for chunk in shas.chunks(1000) {
-        for blob in Blob::query().filter(Blob::sha256.is_in(chunk.to_vec())).get().await.map_err(|e| e.to_string())? {
+        let blobs = Blob::query()
+            .filter(Blob::sha256.is_in(chunk.to_vec()))
+            .get()
+            .await
+            .map_err(|e| Failure::Transient(e.to_string()))?;
+        for blob in blobs {
             let have = super::blobs::is_uploaded(&blob);
             kinds.insert(blob.sha256, (blob.content_type, have));
         }
@@ -315,7 +397,6 @@ async fn check_and_store(bundle: &BundleUpload, store: &BlobStore) -> Result<Vec
             Err(bad) => bad.to_string(),
         })
     });
-    let mut stored = Vec::new();
     let mut failed = None;
     while let Some((sha256, bytes)) = rx.recv().await {
         let Some((content_type, have)) = kinds.get(&sha256) else { continue };
@@ -323,8 +404,8 @@ async fn check_and_store(bundle: &BundleUpload, store: &BlobStore) -> Result<Vec
             continue;
         }
         let size = bytes.len() as u64;
-        match store.put(bytes, content_type).await {
-            Ok(_) => stored.push((sha256, size)),
+        match put(store, bytes.into(), content_type).await {
+            Ok(()) => stored.push((sha256, size)),
             Err(e) => {
                 failed = Some(format!("storing {sha256} failed: {e}"));
                 break;
@@ -332,12 +413,28 @@ async fn check_and_store(bundle: &BundleUpload, store: &BlobStore) -> Result<Vec
         }
     }
     drop(rx);
-    let read = reader.await.map_err(|e| format!("reading the bundle stopped: {e}"))?;
+    let read = reader.await.map_err(|e| Failure::Transient(format!("reading the bundle stopped: {e}")))?;
     if let Some(e) = failed {
-        return Err(e);
+        return Err(Failure::Transient(e));
     }
-    read?;
-    Ok(stored)
+    // The file was read whole once already, so a second read that fails is the worker's disk, not the bundle.
+    read.map_err(Failure::Transient)
+}
+
+/// Send one file to the store, trying [`PUT_TRIES`] times with a pause between.
+async fn put(store: &BlobStore, bytes: bytes::Bytes, content_type: &str) -> laravel::Result<()> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        match store.put(bytes.clone(), content_type).await {
+            Ok(_) => return Ok(()),
+            Err(e) if tries >= PUT_TRIES => return Err(e),
+            Err(e) => {
+                tracing::warn!(error = %e, tries, "storing a bundle's file failed; trying again");
+                tokio::time::sleep(std::time::Duration::from_millis(500 * u64::from(tries))).await;
+            }
+        }
+    }
 }
 
 /// Check one entry: a declared hash not seen before, of its declared size, whose bytes hash to it.
@@ -419,8 +516,10 @@ pub struct Swept {
 pub async fn sweep(store: Option<&BlobStore>) -> laravel::Result<Swept> {
     let mut swept = Swept::default();
     let minutes = REDISPATCH_AFTER_MINUTES;
+    // Marked as it's dispatched, so the next sweep leaves it to that job for another while.
     let lost: Vec<i64> = db::query!(
-        "SELECT id FROM bundle_uploads WHERE state = 'uploaded' AND updated_at < now() - make_interval(mins => {minutes})"
+        "UPDATE bundle_uploads SET updated_at = now() \
+         WHERE state = 'uploaded' AND updated_at < now() - make_interval(mins => {minutes}) RETURNING id"
     )
     .select_as()
     .await?;

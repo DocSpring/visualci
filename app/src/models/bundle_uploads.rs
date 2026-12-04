@@ -18,6 +18,9 @@ pub struct BundleUpload {
     #[default]
     pub state: String,
     pub error: Option<String>,
+    /// Unpackings the store stopped part-way (`bundles::MAX_ATTEMPTS`).
+    #[default]
+    pub attempts: i32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

@@ -101,17 +101,22 @@ snapshot or 1,000 (the blobs' upsert and read, one renders query, the snapshots'
 A request that needs more than 200 new files (the CLI decides, per registration batch, and only up to 1 GiB of them)
 sends them as one tar.zst whose entries are named by their SHA-256: `POST /builds/:id/bundles` declares each file's
 hash and size and the compressed size, the answer's URL is signed for exactly that size for 15 minutes, and
-`POST /builds/:id/bundles/:bundle/complete` (once: pending → uploaded, a conditional update) queues
-`bundles.unpack`. A bundle is untrusted, so `domain::bundles` limits what can be declared (only this build's
+`POST /builds/:id/bundles/:bundle/complete` (pending → uploaded, a conditional update) queues `bundles.unpack`.
+Both are safe to retry: declaring the same files and size again while the bundle is pending returns it with a fresh
+URL, and completing it again answers with its state (409 only once it's expired). A file may be in only one open
+bundle of a build (checked under a lock on the build row), which also bounds how many bundles a build can hold open. A bundle is untrusted, so `domain::bundles` limits what can be declared (only this build's
 registered hashes, 1,000 files, 1 GiB, a compressed size the files could fit in) and the job copies the object to a
 local file and reads it twice with `visualci_core::bundle::for_each_file`, which takes regular files only (no links,
 devices, folders, or GNU and pax extension headers), and refuses past the entry count, a file's size or the declared
 total from each header before reading its bytes, so a zstd bomb stops at the limit. The first pass checks every entry
 (declared, not seen before, its declared size, its bytes hashing to its name) and that every declared file is
 there; only then does the second store the files the bucket lacks. A bad bundle stores nothing, ends `failed`, and its
-build fails with `error_code` `bundle_refused` and the reason. Processing waits while a build has a bundle uploaded or
+build fails with `error_code` `bundle_refused` and the reason. A store that fails part-way (a download or put error,
+each put tried three times, or the 14-minute timeout) isn't the bundle's fault: the files stored so far are kept, the
+bundle goes back to uploaded with `attempts` counted, and the sweep dispatches it again; the third such failure fails
+it. Processing waits while a build has a bundle uploaded or
 unpacking, and the job runs the build again when it's done. The build sweep dispatches again an uploaded bundle no job
-took (10 minutes), fails one whose unpacking stopped (20 minutes), and deletes the objects of bundles older than an
+took (10 minutes, bumping its `updated_at` so the next sweeps leave it to that job), fails one whose unpacking stopped (20 minutes), and deletes the objects of bundles older than an
 hour. A bundle declared and never completed holds nothing up: its files are missing, as any never uploaded.
 
 ### Large suites: manifest and group hashes (sc-8868)

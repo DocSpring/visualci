@@ -5,6 +5,8 @@
 //! Every test makes its own images from a fresh UUID: the bucket is shared by every test, and blobs are keyed by
 //! content, so a fixed image one test deletes could be another's.
 
+use std::collections::HashSet;
+
 use app::models::{Build, BundleUpload};
 use app::testing::fixtures;
 use laravel::db;
@@ -380,12 +382,154 @@ async fn a_bundle_is_completed_once_and_only_once_uploaded(app: Application) -> 
     longer.push(0);
     assert!(!put(&url, longer).await.is_success(), "a larger upload than declared is refused");
     assert!(put(&url, bytes).await.is_success());
-    complete(&app, &token, &id, &bundle).await.assert_ok();
+    let first = complete(&app, &token, &id, &bundle).await;
+    first.assert_ok();
+    // A client retrying a complete whose answer it lost gets the bundle's state, and nothing runs twice.
     let again = complete(&app, &token, &id, &bundle).await;
-    again.assert_status(409);
+    again.assert_ok();
+    assert_eq!(again.json()["state"], "done", "{}", again.json());
     // Another project's token can't complete it.
     let other = project_token().await?;
     complete(&app, &other, &id, &bundle).await.assert_status(404);
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_expired_bundle_cant_be_completed(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let files = fresh_pngs(1);
+    let id = create(&app, &token).await;
+    register(&app, &token, &id, &files).await;
+    let answer = declare(&app, &token, &id, &declared(&files), 100).await;
+    answer.assert_ok();
+    let bundle = answer.json()["id"].as_str().unwrap().to_string();
+    let pid: laravel::str::Uuid = bundle.parse().unwrap();
+    db::query!("UPDATE bundle_uploads SET state = 'expired', object_key = '' WHERE pid = {pid}").update().await?;
+    let late = complete(&app, &token, &id, &bundle).await;
+    late.assert_status(409);
+    assert!(late.json()["description"].as_str().unwrap().contains("expired"), "{}", late.json());
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_file_is_in_one_open_bundle_at_a_time_and_a_repeated_declaration_returns_the_same_bundle(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let files = fresh_pngs(30);
+    let id = create(&app, &token).await;
+    register(&app, &token, &id, &files).await;
+    // Many open bundles at once, as a sharded run sends them: each file in one.
+    let mut ids = HashSet::new();
+    for f in &files[..25] {
+        let answer = declare(&app, &token, &id, &declared(std::slice::from_ref(f)), 100).await;
+        answer.assert_ok();
+        ids.insert(answer.json()["id"].as_str().unwrap().to_string());
+    }
+    assert_eq!(ids.len(), 25);
+    // The same declaration again is a retry: the same bundle, with a URL.
+    let again = declare(&app, &token, &id, &declared(&files[..1]), 100).await;
+    again.assert_ok();
+    assert!(ids.contains(again.json()["id"].as_str().unwrap()), "{}", again.json());
+    assert!(again.json()["upload_url"].is_string());
+    assert_eq!(BundleUpload::query().count().await?, 25, "no new bundle for a retry");
+    // A different declaration naming a file an open bundle holds is refused.
+    let overlap = declare(&app, &token, &id, &declared(&files[..2]), 100).await;
+    overlap.assert_status(409);
+    let text = overlap.json()["description"].as_str().unwrap_or_default().to_string();
+    assert!(text.contains(&sha(&files[0])) && text.contains("one bundle at a time"), "{text}");
+    let resized = declare(&app, &token, &id, &declared(&files[..1]), 101).await;
+    resized.assert_status(409);
+    // Files no open bundle holds are fine.
+    declare(&app, &token, &id, &declared(&files[25..]), 100).await.assert_ok();
+    Ok(())
+}
+
+/// A store at an address nothing listens on: every request to it fails at once.
+fn dead_store() -> app::storage::BlobStore {
+    app::storage::BlobStore::new(&app::config::Storage {
+        endpoint: "http://127.0.0.1:1".into(),
+        public_endpoint: None,
+        bucket: "visualci".into(),
+        region: "auto".into(),
+        access_key_id: "none".into(),
+        secret_access_key: "none".into(),
+    })
+    .unwrap()
+}
+
+/// Declare and upload a bundle and mark it uploaded without queueing its job (which a test's sync queue would run).
+async fn uploaded(app: &Application, token: &str, id: &str, files: &[Vec<u8>]) -> laravel::Result<BundleUpload> {
+    let bytes = bundle_of(files);
+    let answer = declare(app, token, id, &declared(files), bytes.len() as u64).await;
+    answer.assert_ok();
+    assert!(put(answer.json()["upload_url"].as_str().unwrap(), bytes).await.is_success());
+    let row = bundle_row(answer.json()["id"].as_str().unwrap()).await?;
+    let bundle_id = row.id;
+    db::query!("UPDATE bundle_uploads SET state = 'uploaded' WHERE id = {bundle_id}").update().await?;
+    Ok(BundleUpload::find(bundle_id).await?.unwrap())
+}
+
+#[laravel::test]
+async fn a_store_that_fails_is_tried_again_and_the_sweep_finishes_the_bundle(app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let files = fresh_pngs(2);
+    let id = create(&app, &token).await;
+    register(&app, &token, &id, &files).await;
+    let bundle = uploaded(&app, &token, &id, &files).await?;
+    app::domain::bundles::unpack(bundle.clone(), &dead_store()).await?;
+    let row = BundleUpload::find(bundle.id).await?.unwrap();
+    assert_eq!((row.state.as_str(), row.attempts), ("uploaded", 1), "{:?}", row.error);
+    assert!(store.object_size(&row.object_key).await?.is_some(), "the object stays for the next attempt");
+    let waiting = finalize(&app, &token, &id).await;
+    assert_eq!(waiting["state"], "processing", "the build waits: {waiting}");
+    // The sweep dispatches it again once it's been left a while, and this time the store works.
+    let bundle_id = bundle.id;
+    db::query!("UPDATE bundle_uploads SET updated_at = now() - interval '11 minutes' WHERE id = {bundle_id}")
+        .update()
+        .await?;
+    let swept = app::domain::bundles::sweep(Some(&store)).await?;
+    assert_eq!(swept.redispatched, 1, "{swept:?}");
+    assert_eq!(BundleUpload::find(bundle_id).await?.unwrap().state, "done");
+    for f in &files {
+        assert!(store.exists(&sha(f)).await?, "stored on the second attempt");
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_store_that_keeps_failing_fails_the_bundle_after_three_attempts(app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let files = fresh_pngs(2);
+    let id = create(&app, &token).await;
+    register(&app, &token, &id, &files).await;
+    let bundle = uploaded(&app, &token, &id, &files).await?;
+    for attempt in 1..=app::domain::bundles::MAX_ATTEMPTS {
+        let row = BundleUpload::find(bundle.id).await?.unwrap();
+        assert_eq!(row.state, "uploaded", "attempt {attempt}");
+        app::domain::bundles::unpack(row, &dead_store()).await?;
+    }
+    let row = BundleUpload::find(bundle.id).await?.unwrap();
+    assert_eq!(row.state, "failed");
+    assert!(row.error.as_deref().unwrap_or_default().contains("the store kept failing"), "{:?}", row.error);
+    let done = finalize(&app, &token, &id).await;
+    assert_eq!(done["state"], "failed", "{done}");
+    assert!(done["error"].as_str().unwrap_or_default().contains("the store kept failing"), "{done}");
+    for f in &files {
+        assert!(!store.exists(&sha(f)).await?);
+    }
+    // The dead store couldn't delete the object either: the sweep does, an hour on.
+    assert!(store.object_size(&row.object_key).await?.is_some());
+    let bundle_id = bundle.id;
+    db::query!("UPDATE bundle_uploads SET updated_at = now() - interval '2 hours' WHERE id = {bundle_id}")
+        .update()
+        .await?;
+    app::domain::bundles::sweep(Some(&store)).await?;
+    assert_eq!(store.object_size(&row.object_key).await?, None);
     Ok(())
 }
 

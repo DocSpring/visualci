@@ -2,7 +2,8 @@
 //! one presigned URL; a job unpacks it, checking every file against its hash, and stores each as a blob. `entries` is
 //! what the client declared (`[{sha256, size}]`): nothing else in the bundle is kept. `state`: pending (declared, the
 //! URL handed out), uploaded (the client said it's there, with the declared size), unpacking, done, failed (`error`
-//! says why, and the build fails with it), expired (never completed, or its object cleaned up).
+//! says why, and the build fails with it), expired (never completed, or its object cleaned up). `attempts` counts
+//! unpackings the store stopped part-way (a transient error): the bundle goes back to uploaded until the third.
 
 use laravel::db::AnyTransaction;
 
@@ -24,9 +25,10 @@ CREATE TABLE bundle_uploads (
     unpacked_bytes bigint NOT NULL,
     state text DEFAULT 'pending'::text NOT NULL,
     error text,
+    attempts integer DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
 CREATE INDEX bundle_uploads_build ON bundle_uploads USING btree (build_id, state);
-CREATE INDEX bundle_uploads_open ON bundle_uploads USING btree (state, updated_at) WHERE state <> 'expired';
+CREATE INDEX bundle_uploads_open ON bundle_uploads USING btree (state, updated_at) WHERE object_key <> '';
 ";

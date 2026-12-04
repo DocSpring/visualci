@@ -286,11 +286,12 @@ pub async fn declare_bundle(
 #[derive(Debug, Serialize)]
 struct CompletedResponse {
     id: Uuid,
-    state: &'static str,
+    state: String,
 }
 
 /// `POST /api/v1/builds/{pid}/bundles/{bundle}/complete`: the bundle is uploaded. It's checked and unpacked by a job;
-/// the build waits for it once finalized, and fails with the reason if it's refused. Once per bundle.
+/// the build waits for it once finalized, and fails with the reason if it's refused. Completing it again answers with
+/// its state (a retry); an expired bundle is refused with 409.
 pub async fn complete_bundle(
     auth: Result<ApiProject, ApiError>,
     Params((pid, bundle_pid)): Params<(Uuid, Uuid)>,
@@ -306,8 +307,8 @@ pub async fn complete_bundle(
                 .first()
                 .await?
                 .ok_or_else(ApiError::not_found)?;
-            crate::domain::bundles::complete(&bundle, &store).await?.map_err(refused)?;
-            Ok(CompletedResponse { id: bundle.pid, state: "uploaded" })
+            let state = crate::domain::bundles::complete(&bundle, &store).await?.map_err(refused)?;
+            Ok(CompletedResponse { id: bundle.pid, state })
         }
         .await,
     )
