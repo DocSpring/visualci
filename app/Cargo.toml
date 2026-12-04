@@ -41,6 +41,10 @@ name = "proxies"
 path = "tests/proxies.rs"
 
 [[test]]
+name = "sentry"
+path = "tests/sentry.rs"
+
+[[test]]
 name = "shutdown"
 path = "tests/shutdown.rs"
 
@@ -72,6 +76,9 @@ globset = "0.4"
 schemars = "1"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres"] }
 tracing = "0.1"
+# Errors to Sentry when SENTRY_DSN is set: every failure Laravel logs at error level (lib.rs)
+sentry = { version = "0.49", default-features = false, features = ["backtrace", "contexts", "panic", "tracing", "reqwest", "rustls"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "registry"] }
 include_dir = "0.7"
 rmcp = { version = "3.12", features = ["server", "transport-streamable-http-server", "macros"] }
 tower = { version = "0.5", features = ["util"] }
@@ -84,6 +91,8 @@ visualci-core = { path = "../crates/visualci-core", features = ["bundle"] }
 snapshot-diff = { path = "../crates/snapshot-diff" }
 
 [dev-dependencies]
+# Sentry's test transport (tests/sentry.rs)
+sentry = { version = "0.49", default-features = false, features = ["test"] }
 regex = "1"
 # Capturing logs in config.rs's tests
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }

@@ -63,6 +63,7 @@ app reads is in `app/src/config.rs`, and the generated reference is
 | `VISUALCI_POSTMARK_SERVER_TOKEN` | transactional email through the "VisualCI" Postmark server (1Password `talira-cluster/visualci-postmark`); production refuses to boot without it. `VISUALCI_MAIL_FROM`, `VISUALCI_MAIL_REPLY_TO` and `VISUALCI_TEAM_EMAIL` (support@visualci.com, which forwards to DocSpring's Intercom: new feedback and sign-ups go there) |
 | `VISUALCI_WAITLIST` | `true`: sign-ups join the waitlist |
 | `VISUALCI_*_HEARTBEAT_URL`, `_TOKEN` | the Gatus external endpoints the scheduled jobs push to (Monitoring, below) |
+| `SENTRY_DSN` | the DSN of DocSpring Sentry's `visualci` project (Secret `visualci-sentry`): every error the app logs (a 500, a failed job) goes there, tagged with `APP_ENV` and the build's commit. Unset, nothing is sent. Sentry's own `SENTRY_*` variables also work |
 
 `VISUALCI_RENDERER_VERSION` is baked into both images from `docker/renderer.version`; don't set it.
 

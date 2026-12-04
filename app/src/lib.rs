@@ -28,8 +28,25 @@ use laravel::foundation::ApplicationBuilder;
 /// migration rebuilds it.
 const _MIGRATIONS_HASH: &str = env!("VISUALCI_MIGRATIONS_HASH");
 
+/// Sentry's settings: its DSN, environment and the rest from `SENTRY_*` (none set: Sentry stays off), and this build's
+/// commit as the release. No request bodies, cookies or addresses are sent.
+fn sentry_options() -> sentry::ClientOptions {
+    let mut options = sentry::ClientOptions::new();
+    options.release = (http::status::COMMIT != "dev").then(|| http::status::COMMIT.into());
+    options.environment = std::env::var("APP_ENV").ok().map(Into::into);
+    options.send_default_pii = false;
+    options
+}
+
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
+        // Every failure Laravel logs at error level goes to Sentry too, when SENTRY_DSN is set
+        .with_logging(|logging, _| {
+            use tracing_subscriber::Layer;
+            logging.layer(
+                sentry::integrations::tracing::layer().with_filter(tracing_subscriber::filter::LevelFilter::ERROR),
+            );
+        })
         .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_providers(|providers| {
             providers.add(auth::oauth::provider());
@@ -40,6 +57,8 @@ pub fn configure() -> ApplicationBuilder {
         // Every VisualCI setting, from the environment (config.rs)
         .with_config(config::install)
         .with_services(|app| {
+            // Started in a boot hook, after Laravel loads .env; the container keeps the guard, which flushes on exit
+            app.singleton(|_| async { Ok(sentry::init(sentry_options())) });
             // Counts each request's GitHub calls against its budget (forge::calls)
             app.instance(forge::calls::client());
             app.social().extend("gitlab", |config| forge::gitlab::Driver {
@@ -47,6 +66,7 @@ pub fn configure() -> ApplicationBuilder {
             });
         })
         .booted(async |app| {
+            app.resolve::<sentry::ClientInitGuard>().await.map(drop)?;
             let config = app.config();
             let production = config.app.env.is_production();
             config::check(config)?;
