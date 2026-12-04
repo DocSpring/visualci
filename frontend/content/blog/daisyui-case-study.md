@@ -1,7 +1,7 @@
 ---
 title: "Case study: one CSS selector, two daisyUI regressions, eighteen releases"
 description: A button cleanup in daisyUI underlined link buttons inside prose for 16 releases. The fix then took the underline off every link in prose. We replayed both commits with VisualCI, and each build flagged exactly the pages it broke.
-date: 2026-12-04T23:53:00+13:00
+date: 2026-12-05T01:32:00+13:00
 author: Nathan Broadbent
 image: daisy-prose-releases-5.png
 ---
