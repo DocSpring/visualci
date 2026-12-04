@@ -144,15 +144,26 @@ pub async fn declare(
     db::transaction(async |_| {
         // One declaration at a time per build, so two can't both find a file free.
         db::query!("SELECT id FROM builds WHERE id = {build_id} FOR UPDATE").select().await?;
-        let open = BundleUpload::query()
+        let mut open = BundleUpload::query()
             .filter(BundleUpload::build_id.eq(build_id))
             .filter(BundleUpload::state.is_in(vec!["pending", "uploaded", "unpacking"]))
             .get()
             .await?;
-        if let Some(same) = open.iter().find(|b| b.state == "pending" && b.compressed_bytes == compressed)
-            && declared_files(&same.entries) == declared_files(&entries)
-        {
-            return Ok(Ok(same.clone()));
+        let wanted = file_set(files);
+        if let Some(same) = open.iter().find(|b| {
+            b.state == "pending" && b.compressed_bytes == compressed && file_set(&declared_files(&b.entries)) == wanted
+        }) {
+            // A retry: the bundle's hour starts again, unless the sweep expired it a moment ago.
+            let same_id = same.id;
+            let kept: Vec<i64> = db::query!(
+                "UPDATE bundle_uploads SET updated_at = now() WHERE id = {same_id} AND state = 'pending' RETURNING id"
+            )
+            .select_as()
+            .await?;
+            if !kept.is_empty() {
+                return Ok(Ok(same.clone()));
+            }
+            open.retain(|b| b.id != same_id);
         }
         for other in &open {
             let held: HashSet<String> = declared_files(&other.entries).into_iter().map(|d| d.sha256).collect();
@@ -178,6 +189,11 @@ pub async fn declare(
         Ok(Ok(bundle))
     })
     .await
+}
+
+/// The files of a declaration, whatever order they came in.
+fn file_set(files: &[Declared]) -> HashSet<(&str, u64)> {
+    files.iter().map(|d| (d.sha256.as_str(), d.size)).collect()
 }
 
 /// What a bundle declared (empty if its record is unreadable, which a declaration written by [`declare`] never is).
@@ -274,15 +290,21 @@ pub async fn unpack(bundle: BundleUpload, store: &BlobStore) -> laravel::Result<
         .update()
         .await?;
     }
-    match result {
+    // Each ending only from `unpacking`: a sweep that took the bundle as stopped (a job past its time) decides instead.
+    let ended = match result {
         Ok(()) => {
-            db::query!("UPDATE bundle_uploads SET state = 'done', updated_at = now() WHERE id = {id}").update().await?;
+            db::query!(
+                "UPDATE bundle_uploads SET state = 'done', error = NULL, updated_at = now() \
+                 WHERE id = {id} AND state = 'unpacking'"
+            )
+            .update()
+            .await?
         }
         Err(Failure::Transient(e)) if bundle.attempts + 1 < MAX_ATTEMPTS => {
             tracing::warn!(bundle = %bundle.pid, build = bundle.build_id, error = %e, "unpacking a bundle stopped; the sweep tries again");
             db::query!(
                 "UPDATE bundle_uploads SET state = 'uploaded', attempts = attempts + 1, error = {e}, \
-                   updated_at = now() WHERE id = {id}"
+                   updated_at = now() WHERE id = {id} AND state = 'unpacking'"
             )
             .update()
             .await?;
@@ -296,11 +318,14 @@ pub async fn unpack(bundle: BundleUpload, store: &BlobStore) -> laravel::Result<
             tracing::warn!(bundle = %bundle.pid, build = bundle.build_id, error = %e, "a bundle upload was refused");
             db::query!(
                 "UPDATE bundle_uploads SET state = 'failed', attempts = attempts + 1, error = {e}, updated_at = now() \
-                 WHERE id = {id}"
+                 WHERE id = {id} AND state = 'unpacking'"
             )
             .update()
-            .await?;
+            .await?
         }
+    };
+    if ended == 0 {
+        return Ok(());
     }
     if let Err(e) = store.delete_object(&bundle.object_key).await {
         tracing::warn!(bundle = %bundle.pid, error = %e, "deleting an unpacked bundle failed; the sweep tries again");
@@ -507,9 +532,10 @@ pub struct Swept {
     pub expired: usize,
 }
 
-/// The sweep: dispatch again uploaded bundles no job took ([`REDISPATCH_AFTER_MINUTES`]), fail ones whose unpacking
-/// stopped ([`STALE_AFTER_MINUTES`]) and run their builds again (so they fail with it), and delete the objects of
-/// bundles older than [`KEEP_MINUTES`] that are finished or were never completed.
+/// The sweep: dispatch again uploaded bundles no job took ([`REDISPATCH_AFTER_MINUTES`]), try again ones whose
+/// unpacking stopped ([`STALE_AFTER_MINUTES`]), failing them on the last of [`MAX_ATTEMPTS`] and running their builds
+/// again (so they fail with it), and delete the objects of bundles older than [`KEEP_MINUTES`] that are finished or
+/// were never completed.
 ///
 /// # Errors
 /// On a database or queue error. An object the store can't delete is logged and left for the next sweep.
@@ -527,35 +553,53 @@ pub async fn sweep(store: Option<&BlobStore>) -> laravel::Result<Swept> {
         crate::jobs::unpack_bundle::UnpackBundle { bundle_id }.dispatch().await?;
         swept.redispatched += 1;
     }
-    let stale = STALE_AFTER_MINUTES;
-    let stopped: Vec<i64> = db::query!(
-        "UPDATE bundle_uploads SET state = 'failed', error = {STOPPED}, updated_at = now() \
-         WHERE state = 'unpacking' AND updated_at < now() - make_interval(mins => {stale}) RETURNING build_id"
+    // A worker killed mid-unpack (a deploy) is an attempt like any other: back to uploaded, failing on the last.
+    let (stale, max) = (STALE_AFTER_MINUTES, MAX_ATTEMPTS);
+    let stopped = db::query!(
+        "UPDATE bundle_uploads SET attempts = attempts + 1, error = {STOPPED}, updated_at = now(), \
+           state = CASE WHEN attempts + 1 >= {max} THEN 'failed' ELSE 'uploaded' END \
+         WHERE state = 'unpacking' AND updated_at < now() - make_interval(mins => {stale}) \
+         RETURNING id, build_id, state"
     )
-    .select_as()
+    .select()
     .await?;
-    swept.stopped = stopped.len();
-    for build_id in stopped {
-        wake(build_id).await?;
+    for row in &stopped {
+        let (bundle_id, build_id, state): (i64, i64, String) =
+            (row.try_get("id")?, row.try_get("build_id")?, row.try_get("state")?);
+        if state == "failed" {
+            swept.stopped += 1;
+            wake(build_id).await?;
+        } else {
+            crate::jobs::unpack_bundle::UnpackBundle { bundle_id }.dispatch().await?;
+            swept.redispatched += 1;
+        }
     }
     if let Some(store) = store {
         let keep = KEEP_MINUTES;
         let old: Vec<BundleUpload> = db::query!(
-            "SELECT * FROM bundle_uploads WHERE state IN ('pending', 'done', 'failed') AND object_key <> '' \
+            "SELECT * FROM bundle_uploads WHERE state IN ('pending', 'done', 'failed', 'expired') AND object_key <> '' \
              AND updated_at < now() - make_interval(mins => {keep}) ORDER BY id LIMIT 1000"
         )
         .select_as()
         .await?;
         for bundle in old {
+            let id = bundle.id;
+            // A pending bundle is expired before its object goes, in one conditional update: one completed (or
+            // declared again) since the select keeps its object.
+            if bundle.state == "pending" {
+                let claimed = db::query!(
+                    "UPDATE bundle_uploads SET state = 'expired', updated_at = now() WHERE id = {id} \
+                     AND state = 'pending' AND updated_at < now() - make_interval(mins => {keep})"
+                )
+                .update()
+                .await?;
+                if claimed == 0 {
+                    continue;
+                }
+            }
             match store.delete_object(&bundle.object_key).await {
                 Ok(()) => {
-                    let id = bundle.id;
-                    db::query!(
-                        "UPDATE bundle_uploads SET state = CASE WHEN state = 'pending' THEN 'expired' ELSE state END, \
-                           object_key = '', updated_at = now() WHERE id = {id}"
-                    )
-                    .update()
-                    .await?;
+                    db::query!("UPDATE bundle_uploads SET object_key = '' WHERE id = {id}").update().await?;
                     swept.expired += 1;
                 }
                 Err(e) => tracing::warn!(bundle = %bundle.pid, error = %e, "deleting a bundle's object failed"),

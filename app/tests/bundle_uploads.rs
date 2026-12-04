@@ -439,7 +439,10 @@ async fn a_file_is_in_one_open_bundle_at_a_time_and_a_repeated_declaration_retur
     let overlap = declare(&app, &token, &id, &declared(&files[..2]), 100).await;
     overlap.assert_status(409);
     let text = overlap.json()["description"].as_str().unwrap_or_default().to_string();
-    assert!(text.contains(&sha(&files[0])) && text.contains("one bundle at a time"), "{text}");
+    assert!(
+        (text.contains(&sha(&files[0])) || text.contains(&sha(&files[1]))) && text.contains("one bundle at a time"),
+        "{text}"
+    );
     let resized = declare(&app, &token, &id, &declared(&files[..1]), 101).await;
     resized.assert_status(409);
     // Files no open bundle holds are fine.
@@ -548,11 +551,12 @@ async fn the_sweep_fails_a_stopped_unpacking_and_clears_old_bundles(app: Applica
     let never = declare(&app, &token, &id, &declared(&files[1..]), 100).await;
     never.assert_ok();
     let never = never.json()["id"].as_str().unwrap().to_string();
-    // One left unpacking by a worker that died, one declared and never completed, both long ago.
+    // One left unpacking by a worker that died on its last attempt, one declared and never completed, both long ago.
     let (stuck_pid, never_pid): (laravel::str::Uuid, laravel::str::Uuid) =
         (stuck.parse().unwrap(), never.parse().unwrap());
     db::query!(
-        "UPDATE bundle_uploads SET state = 'unpacking', updated_at = now() - interval '2 hours' WHERE pid = {stuck_pid}"
+        "UPDATE bundle_uploads SET state = 'unpacking', attempts = 2, updated_at = now() - interval '2 hours' \
+         WHERE pid = {stuck_pid}"
     )
     .update()
     .await?;
@@ -580,5 +584,58 @@ async fn the_sweep_fails_a_stopped_unpacking_and_clears_old_bundles(app: Applica
     assert_eq!(swept.expired, 1, "{swept:?}");
     assert_eq!(store.object_size(&row.object_key).await?, None);
     assert_eq!(app::domain::bundles::sweep(Some(&store)).await?.expired, 0, "nothing is swept twice");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_worker_killed_mid_unpack_is_an_attempt_and_the_sweep_tries_again(app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let files = fresh_pngs(2);
+    let id = create(&app, &token).await;
+    register(&app, &token, &id, &files).await;
+    let bundle = uploaded(&app, &token, &id, &files).await?;
+    let bundle_id = bundle.id;
+    db::query!(
+        "UPDATE bundle_uploads SET state = 'unpacking', updated_at = now() - interval '30 minutes' WHERE id = {bundle_id}"
+    )
+    .update()
+    .await?;
+    let swept = app::domain::bundles::sweep(Some(&store)).await?;
+    assert_eq!((swept.stopped, swept.redispatched), (0, 1), "{swept:?}");
+    let row = BundleUpload::find(bundle_id).await?.unwrap();
+    assert_eq!((row.state.as_str(), row.attempts, row.error.as_deref()), ("done", 1, None));
+    for f in &files {
+        assert!(store.exists(&sha(f)).await?);
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn declaring_again_in_any_order_keeps_the_bundle_from_expiring(app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let files = fresh_pngs(3);
+    let id = create(&app, &token).await;
+    register(&app, &token, &id, &files).await;
+    // Another pending bundle of the same compressed size comes first, so a retry has to look past it.
+    declare(&app, &token, &id, &declared(&files[2..]), 100).await.assert_ok();
+    let first = declare(&app, &token, &id, &declared(&files[..2]), 100).await;
+    first.assert_ok();
+    let bundle = first.json()["id"].as_str().unwrap().to_string();
+    let pid: laravel::str::Uuid = bundle.parse().unwrap();
+    db::query!("UPDATE bundle_uploads SET updated_at = now() - interval '59 minutes' WHERE pid = {pid}")
+        .update()
+        .await?;
+    let mut reversed = declared(&files[..2]);
+    reversed.reverse();
+    let again = declare(&app, &token, &id, &reversed, 100).await;
+    again.assert_ok();
+    assert_eq!(again.json()["id"].as_str().unwrap(), bundle, "{}", again.json());
+    db::query!("UPDATE bundle_uploads SET updated_at = updated_at - interval '2 minutes' WHERE pid = {pid}")
+        .update()
+        .await?;
+    app::domain::bundles::sweep(Some(&store)).await?;
+    assert_eq!(bundle_row(&bundle).await?.state, "pending", "the retry started its hour again");
     Ok(())
 }

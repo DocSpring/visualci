@@ -116,8 +116,8 @@ each put tried three times, or the 14-minute timeout) isn't the bundle's fault: 
 bundle goes back to uploaded with `attempts` counted, and the sweep dispatches it again; the third such failure fails
 it. Processing waits while a build has a bundle uploaded or
 unpacking, and the job runs the build again when it's done. The build sweep dispatches again an uploaded bundle no job
-took (10 minutes, bumping its `updated_at` so the next sweeps leave it to that job), fails one whose unpacking stopped (20 minutes), and deletes the objects of bundles older than an
-hour. A bundle declared and never completed holds nothing up: its files are missing, as any never uploaded.
+took (10 minutes, bumping its `updated_at` so the next sweeps leave it to that job), tries again one whose unpacking stopped (20 minutes: a killed worker counts as an attempt, the third fails it), and deletes the objects of bundles older than an
+hour (a pending one is expired first, in one conditional update, so a bundle completed meanwhile keeps its object). A bundle declared and never completed holds nothing up: its files are missing, as any never uploaded.
 
 ### Large suites: manifest and group hashes (sc-8868)
 
