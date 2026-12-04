@@ -149,8 +149,11 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
     if params.base_branch.as_ref().is_some_and(|b| b.len() > 255 || b.chars().any(char::is_control)) {
         return invalid("base_branch must be at most 255 characters");
     }
-    // A base branch that's the build's own branch names nothing.
-    let base_branch = params.base_branch.clone().filter(|b| !b.is_empty() && *b != params.branch);
+    // A base branch names nothing on a build without a pull request, on the default branch, or as the build's own
+    // branch: a push build mustn't take another branch's approvals (`baselines::base_branch` checks again).
+    let base_branch = params.base_branch.clone().filter(|b| {
+        !b.is_empty() && *b != params.branch && params.pr_number.is_some() && params.branch != project.default_branch
+    });
     if params.name.trim().is_empty() || params.name.len() > 100 {
         return invalid("name must be 1 to 100 characters");
     }

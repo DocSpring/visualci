@@ -16,7 +16,8 @@
 //! 3. **Merges**: a pull request's approvals reach its base branch only when it merges ([`record_merge`] copies them
 //!    to the merge commit), and count through that commit's place in a build's history. Nothing is taken from an
 //!    unrelated branch, and only the default branch's first build is approved without review. A pull request's base
-//!    branch counts as the default branch does for it: its CI approvals are the pull request's starting point.
+//!    branch takes the default branch's place for it: its CI approvals are the pull request's starting point, and the
+//!    default branch's then count only through the build's history (or when the anchor came from it).
 //!
 //! Documents and text are the same everywhere and keep one shared set (environment `""`). Screenshots keep a set per
 //! environment: CI's comes from the anchor and CI approvals; a laptop's from its own approvals on the branch (or CI
@@ -47,31 +48,43 @@ pub fn ancestry(build: &Build) -> Vec<String> {
 }
 
 /// The branch a build's changes are measured against: its pull request's base branch when CI named one, else the
-/// project's default branch.
+/// project's default branch. A base branch counts only on a pull request's build that isn't on the default branch: a
+/// push build naming one would otherwise take an unmerged branch's approvals.
 #[must_use]
 pub fn base_branch<'a>(build: &'a Build, project: &'a Project) -> &'a str {
-    build.base_branch.as_deref().filter(|b| !b.is_empty() && *b != build.branch).unwrap_or(&project.default_branch)
+    build
+        .base_branch
+        .as_deref()
+        .filter(|b| {
+            !b.is_empty() && *b != build.branch && build.pr_number.is_some() && build.branch != project.default_branch
+        })
+        .unwrap_or(&project.default_branch)
 }
 
-/// The branches whose CI approvals a build starts from besides its own: its base branch and the default branch.
-fn starting_branches<'a>(build: &'a Build, project: &'a Project) -> Vec<&'a str> {
-    let mut out = vec![base_branch(build, project)];
-    if out[0] != project.default_branch {
-        out.push(&project.default_branch);
+/// The branches whose CI approvals count for a build wherever on the branch they were made: its base branch, and the
+/// branch its anchor came from (the default branch, when the base branch had no approved build). The default branch's
+/// other approvals count only through the build's history: a pull request into a release branch never takes the
+/// default branch's newer approvals.
+fn trusted_branches(build: &Build, project: &Project, anchor: Option<&Build>) -> Vec<String> {
+    let mut out = vec![base_branch(build, project).to_string()];
+    if let Some(a) = anchor
+        && a.branch == project.default_branch
+        && !out.contains(&a.branch)
+    {
+        out.push(a.branch.clone());
     }
     out
 }
 
-/// The nearest ancestor commit's completed CI build of this suite, whatever its review: approved builds only when
-/// `approved_only`. Never the build itself, nor an empty build that follows another (`domain::reruns`: it holds no
-/// snapshots, and the build it follows is on the same commit).
-async fn nearest_on_ancestry(build: &Build, approved_only: bool) -> laravel::Result<Option<Build>> {
+/// The nearest ancestor commit's approved CI build of this suite. Never the build itself, nor an empty build that
+/// follows another (`domain::reruns`: it holds no snapshots, and the build it follows is on the same commit).
+async fn nearest_approved(build: &Build) -> laravel::Result<Option<Build>> {
     let commits = ancestry(build);
     let (project_id, name, id) = (build.project_id, build.name.as_str(), build.id);
     let candidates: Vec<Build> = db::query!(
         "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND mode = 'ci' \
            AND state = 'completed' AND id <> {id} AND commit_sha IN ({...commits}) AND covered_by_build_id IS NULL \
-           AND (NOT {approved_only} OR review_state IN ('approved', 'auto_approved')) ORDER BY id DESC"
+           AND review_state IN ('approved', 'auto_approved') ORDER BY id DESC"
     )
     .select_as()
     .await?;
@@ -86,11 +99,13 @@ async fn nearest_on_ancestry(build: &Build, approved_only: bool) -> laravel::Res
 /// # Errors
 /// On a database error.
 pub async fn anchor(build: &Build, project: &Project) -> laravel::Result<Option<Build>> {
-    if let Some(best) = nearest_on_ancestry(build, true).await? {
+    if let Some(best) = nearest_approved(build).await? {
         return Ok(Some(best));
     }
     let (project_id, name, id) = (build.project_id, build.name.as_str(), build.id);
-    for branch in starting_branches(build, project) {
+    let base = base_branch(build, project);
+    let order = if base == project.default_branch { vec![base] } else { vec![base, project.default_branch.as_str()] };
+    for branch in order {
         let newest: Option<Build> = db::query!(
             "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND mode = 'ci' \
                AND state = 'completed' AND branch = {branch} AND covered_by_build_id IS NULL \
@@ -105,13 +120,37 @@ pub async fn anchor(build: &Build, project: &Project) -> laravel::Result<Option<
     Ok(None)
 }
 
-/// The nearest ancestor commit's completed CI build whatever its review (for [`super::inherited`]: a pull request
-/// built on top of an unreviewed base-branch build).
+/// The nearest ancestor commit's CI build on `branch` that's still waiting for review, older than the build (for
+/// [`super::inherited`]: a pull request built on top of an unreviewed base-branch build).
 ///
 /// # Errors
 /// On a database error.
-pub async fn nearest(build: &Build) -> laravel::Result<Option<Build>> {
-    nearest_on_ancestry(build, false).await
+pub async fn nearest_pending_on(build: &Build, branch: &str) -> laravel::Result<Option<Build>> {
+    let commits = ancestry(build);
+    let (project_id, name, id) = (build.project_id, build.name.as_str(), build.id);
+    let candidates: Vec<Build> = db::query!(
+        "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND mode = 'ci' \
+           AND state = 'completed' AND id < {id} AND branch = {branch} AND commit_sha IN ({...commits}) \
+           AND covered_by_build_id IS NULL AND review_state = 'pending' ORDER BY id DESC"
+    )
+    .select_as()
+    .await?;
+    Ok(commits.iter().find_map(|c| candidates.iter().find(|b| &b.commit_sha == c)).cloned())
+}
+
+/// Whether the suite has any CI build on `branch`.
+///
+/// # Errors
+/// On a database error.
+pub async fn branch_has_builds(build: &Build, branch: &str) -> laravel::Result<bool> {
+    let (project_id, name) = (build.project_id, build.name.as_str());
+    let found: Option<i32> = db::query!(
+        "SELECT 1 FROM builds WHERE project_id = {project_id} AND name = {name} AND mode = 'ci' AND branch = {branch} \
+         LIMIT 1"
+    )
+    .scalar()
+    .await?;
+    Ok(found.is_some())
 }
 
 /// What a build says about one snapshot's approved state.
@@ -174,12 +213,12 @@ async fn effective(
     for_build: &Build,
     project: &Project,
 ) -> laravel::Result<HashMap<(String, String), Snapshot>> {
-    // Only builds on the resolving build's history count: its ancestors, its branch, its base and default branches.
+    // Only builds on the resolving build's history count: its ancestors, its branch, its base branch (and the default
+    // branch when the anchor came from it).
     let ancestors: HashSet<String> = ancestry(for_build).into_iter().collect();
-    let starting = starting_branches(for_build, project);
-    let counts = |b: &Build| {
-        ancestors.contains(&b.commit_sha) || b.branch == for_build.branch || starting.contains(&b.branch.as_str())
-    };
+    let trusted = trusted_branches(for_build, project, Some(anchor));
+    let counts =
+        |b: &Build| ancestors.contains(&b.commit_sha) || b.branch == for_build.branch || trusted.contains(&b.branch);
     let mut out = HashMap::new();
     let mut pending: Option<HashSet<(String, String)>> = None;
     let mut seen = HashSet::new();
@@ -240,21 +279,30 @@ pub async fn resolve(
         None => HashMap::new(),
     };
     let after = anchor.as_ref().map_or(0, |a| a.id);
+    let history = ancestry(build);
+    // Commits nearer than the anchor's in this build's history (all of it when the anchor isn't on it): an approval made
+    // there is newer than the anchor whatever its id. A pull request build approved in part before the default branch
+    // built its parent commit keeps those approvals when the next build anchors on that later build.
+    let anchor_at = anchor.as_ref().and_then(|a| history.iter().position(|c| c == &a.commit_sha));
+    let nearer: Vec<String> = history[..anchor_at.unwrap_or(history.len())].to_vec();
+    let nearer_or_none = if nearer.is_empty() { vec![String::new()] } else { nearer.clone() };
+    let nearer_set: HashSet<&String> = nearer.iter().collect();
 
-    // Approvals newer than the anchor: CI ones on the ancestry, and any on this branch. A merged pull request's
+    // Approvals newer than the anchor (by id, or by commit nearer in the history): CI ones on the ancestry, and any on
+    // this branch. A merged pull request's
     // approvals count only through their merge commit's place in this build's history. For local environments also
     // older ones, since the anchor (a CI build) doesn't carry their screenshots. Local approvals apply only to their
-    // own branch; on the base and default branches only CI approvals count for other branches.
-    let history = ancestry(build);
-    let starting: Vec<String> = starting_branches(build, project).into_iter().map(str::to_string).collect();
+    // own branch; on the base branch (and the default branch when the anchor came from it) only CI approvals count for
+    // other branches.
+    let trusted = trusted_branches(build, project, anchor.as_ref());
     let (project_id, build_name, id, branch) = (build.project_id, build.name.as_str(), build.id, build.branch.as_str());
     let rows: Vec<Baseline> = db::query!(
         "SELECT * FROM baselines WHERE project_id = {project_id} AND build_name = {build_name} AND build_id <> {id} \
            AND ( \
-             (build_id > {after} AND approval <> 'merged' \
+             (approval <> 'merged' AND (build_id > {after} OR commit_sha IN ({...nearer_or_none})) \
                AND ((mode = 'ci' AND commit_sha IN ({...history})) OR branch = {branch})) \
              OR (approval = 'merged' AND commit_sha IN ({...history})) \
-             OR (environment NOT IN ('', 'ci') AND (branch = {branch} OR (branch IN ({...starting}) AND mode = 'ci'))) \
+             OR (environment NOT IN ('', 'ci') AND (branch = {branch} OR (branch IN ({...trusted}) AND mode = 'ci'))) \
            ) ORDER BY id"
     )
     .select_as()
@@ -269,7 +317,8 @@ pub async fn resolve(
     // The latest row per (name, platform, environment); rows newer than the anchor or on this branch win over older
     // default-branch ones.
     let mut latest: HashMap<(String, String, String), Baseline> = HashMap::new();
-    let rank = |r: &Baseline| (r.build_id > after || r.branch == build.branch || merged_and_new(r), r.id);
+    let newer = |r: &Baseline| r.build_id > after || nearer_set.contains(&r.commit_sha);
+    let rank = |r: &Baseline| (newer(r) || r.branch == build.branch || merged_and_new(r), r.id);
     // Between two merged pull requests' approvals, the nearer merge in this build's history wins (it was merged later
     // on this line), whatever order the webhooks arrived in.
     let nearness = |r: &Baseline| history.iter().position(|c| c == &r.commit_sha).unwrap_or(usize::MAX);

@@ -36,21 +36,36 @@ impl Inherited {
     }
 }
 
-/// The build's changes that are an unreviewed base-branch build's unreviewed changes: the nearest build on its history
-/// is one of the base branch's (`baselines::base_branch`), still waiting for review and newer than the build it was
-/// compared with, and this build isn't on that branch. `None` when there are none.
+/// The build's changes that are an unreviewed base-branch build's unreviewed changes: the nearest build of the base
+/// branch (`baselines::base_branch`, or the default branch when the named one has no builds) on this build's history
+/// that's still waiting for review, when it's nearer than the approved build this one was compared with, and this
+/// build isn't on that branch. The pull request's own earlier builds don't count. `None` when there are none.
 ///
 /// # Errors
 /// On a database error.
 pub async fn of_build(build: &Build, project: &Project) -> laravel::Result<Option<Inherited>> {
-    let base_branch = super::baselines::base_branch(build, project);
+    let named = super::baselines::base_branch(build, project);
+    let base_branch = if named == project.default_branch || super::baselines::branch_has_builds(build, named).await? {
+        named
+    } else {
+        project.default_branch.as_str()
+    };
     if build.branch == base_branch {
         return Ok(None);
     }
-    let Some(base) = super::baselines::nearest(build).await? else { return Ok(None) };
-    let newer = build.base_build_id.is_none_or(|compared_with| base.id > compared_with);
-    if base.branch != base_branch || base.review_state != "pending" || !newer || base.id > build.id {
-        return Ok(None);
+    let Some(base) = super::baselines::nearest_pending_on(build, base_branch).await? else { return Ok(None) };
+    // Nearer than the anchor in this build's history (or, at the same commit, newer): else the anchor already holds
+    // whatever was approved since.
+    if let Some(anchor) = match build.base_build_id {
+        Some(id) => Build::find(id).await?,
+        None => None,
+    } {
+        let history = super::baselines::ancestry(build);
+        let at = |sha: &str| history.iter().position(|c| c == sha).unwrap_or(usize::MAX);
+        let (pending_at, anchor_at) = (at(&base.commit_sha), at(&anchor.commit_sha));
+        if pending_at > anchor_at || (pending_at == anchor_at && base.id < anchor.id) {
+            return Ok(None);
+        }
     }
     // The base build's changes that nobody has approved, by snapshot.
     let pending: HashMap<(String, String), Snapshot> = super::snapshots::of_build(base.id)

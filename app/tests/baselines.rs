@@ -65,7 +65,20 @@ impl World {
         parents: &[&str],
         files: &[(&str, [u8; 3])],
     ) -> Build {
-        Box::pin(self.build_inner(app, commit, branch, Some(base), parents, files)).await
+        Box::pin(self.build_inner(app, commit, branch, Some((base, Some(1))), parents, files)).await
+    }
+
+    /// [`World::build`] for a push (no pull request) that names a base branch anyway.
+    async fn build_naming(
+        &self,
+        app: &Application,
+        commit: &str,
+        branch: &str,
+        base: &str,
+        parents: &[&str],
+        files: &[(&str, [u8; 3])],
+    ) -> Build {
+        Box::pin(self.build_inner(app, commit, branch, Some((base, None)), parents, files)).await
     }
 
     async fn build_inner(
@@ -73,15 +86,18 @@ impl World {
         app: &Application,
         commit: &str,
         branch: &str,
-        base: Option<&str>,
+        // The base branch it names, and its pull request.
+        base: Option<(&str, Option<i32>)>,
         parents: &[&str],
         files: &[(&str, [u8; 3])],
     ) -> Build {
         let auth = format!("Bearer {}", self.token);
         let mut body = json!({ "commit": commit, "branch": branch, "parent_commits": parents });
-        if let Some(base) = base {
+        if let Some((base, pr)) = base {
             body["base_branch"] = json!(base);
-            body["pr_number"] = json!(1);
+            if let Some(pr) = pr {
+                body["pr_number"] = json!(pr);
+            }
         }
         let created = app.post("/api/v1/builds").header("authorization", &auth).json(body).await;
         created.assert_ok();
@@ -355,5 +371,117 @@ async fn a_build_that_follows_another_is_never_the_base(app: Application) -> lar
         .await;
     assert_eq!(f2.base_build_id, Some(f1.id), "the build it follows, not the empty follower");
     assert_eq!(f2.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&f2).await?);
+    Ok(())
+}
+
+/// Review of #178: a pull request build approved in part before the default branch built its parent commit keeps
+/// those approvals when its next build anchors on that later (higher-id) build: an approval is newer than the anchor
+/// when its commit is nearer in the build's history, whatever its id.
+#[laravel::test]
+async fn a_partial_approval_survives_a_later_anchor_on_an_older_commit(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    // The pull request changes the home page and removes the about page.
+    let p1 = w.build_into(&app, "p1", "feature", "main", &["m2", "m1", "m0"], &[("web/home", GREEN)]).await;
+    assert_eq!(states(&p1).await?, vec![("web/about".into(), "removed".into()), ("web/home".into(), "changed".into())]);
+    // The reviewer approves only the removal (a removal has no image for an exact match to find).
+    let all = app::domain::snapshots::of_build(p1.id).await?;
+    let about: Vec<&app::models::Snapshot> = all.iter().filter(|s| s.name == "web/about").collect();
+    baselines::record(&p1, &about, None, None, "review").await?;
+    // main builds the pull request's parent commit afterwards, and it's approved (nothing changed).
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    assert_eq!(m2.review_state, "auto_approved");
+    assert!(m2.id > p1.id);
+
+    let p2 = w.build_into(&app, "p2", "feature", "main", &["p1", "m2", "m1", "m0"], &[("web/home", GREEN)]).await;
+    assert_eq!(p2.base_build_id, Some(m2.id));
+    assert_eq!(
+        states(&p2).await?,
+        vec![("web/home".into(), "changed".into())],
+        "the approved removal stays approved; the home page still waits"
+    );
+    Ok(())
+}
+
+/// Review of #178: a push build (no pull request) that names a base branch takes nothing from it: an unmerged branch's
+/// approval mustn't pass a change on main.
+#[laravel::test]
+async fn a_push_build_naming_a_base_branch_takes_nothing_from_it(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let x = w.build(&app, "x1", "feature-x", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    w.approve(x).await;
+    let m2 = w
+        .build_naming(&app, "m2", "main", "feature-x", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)])
+        .await;
+    assert_eq!(m2.base_branch, None, "not stored without a pull request");
+    assert_eq!(
+        states(&m2).await?,
+        vec![("web/about".into(), "unchanged".into()), ("web/home".into(), "changed".into())],
+        "feature-x's approval doesn't pass main's change"
+    );
+    Ok(())
+}
+
+/// Review of #178: a pull request into release-1 takes the default branch's approvals only through its history, never
+/// a newer main approval that release-1 doesn't have.
+#[laravel::test]
+async fn a_pull_request_into_a_release_branch_ignores_mains_newer_approvals(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let r1 = w.build(&app, "r1", "release-1", &["m1", "m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    assert_eq!(r1.review_state, "auto_approved");
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    w.approve(m2).await;
+
+    let pr = w
+        .build_into(&app, "f1", "fix", "release-1", &["r1", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)])
+        .await;
+    assert_eq!(pr.base_build_id, Some(r1.id));
+    assert_eq!(
+        states(&pr).await?,
+        vec![("web/about".into(), "unchanged".into()), ("web/home".into(), "changed".into())],
+        "main approved green at a commit release-1 doesn't have: still a change for release-1"
+    );
+    Ok(())
+}
+
+/// Review of #178: from a pull request's second build on, its own earlier build is nearer in its history than the
+/// base branch's unreviewed build; the inherited changes are still found on the base branch itself.
+#[laravel::test]
+async fn inherited_changes_are_found_from_the_pull_requests_second_build_on(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let m1 = w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    assert_eq!(m2.review_state, "pending");
+    w.build_into(&app, "f1", "feature", "main", &["m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", BLUE)]).await;
+    let f2 = w
+        .build_into(
+            &app,
+            "f2",
+            "feature",
+            "main",
+            &["f1", "m2", "m1", "m0"],
+            &[("web/home", GREEN), ("web/about", BLUE)],
+        )
+        .await;
+    assert_eq!(f2.base_build_id, Some(m1.id));
+    let found = inherited::of_build(&f2, &w.project).await?.expect("main's unreviewed change is still marked");
+    assert_eq!((found.build, found.snapshot_ids.len()), (m2.number, 1));
+    Ok(())
+}
+
+/// Review of #178: a base branch with no builds at all (a wrong name, or one VisualCI never built) leaves the inherited
+/// changes to the default branch, as the anchor falls back to it.
+#[laravel::test]
+async fn inherited_falls_back_to_the_default_branch_for_an_unbuilt_base(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    let pr = w
+        .build_into(&app, "f1", "feature", "develop", &["m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", BLUE)])
+        .await;
+    let found = inherited::of_build(&pr, &w.project).await?.expect("main's unreviewed change is marked");
+    assert_eq!((found.build, found.snapshot_ids.len()), (m2.number, 1));
     Ok(())
 }

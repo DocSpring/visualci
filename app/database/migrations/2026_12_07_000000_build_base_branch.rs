@@ -4,6 +4,7 @@
 use laravel::db::AnyTransaction;
 
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
-    tx.query("ALTER TABLE builds ADD COLUMN base_branch TEXT").unprepared().await?;
+    // Never queued behind a long transaction on builds (holding every query on the table up behind it).
+    tx.query("SET LOCAL lock_timeout = '5s'; ALTER TABLE builds ADD COLUMN base_branch TEXT").unprepared().await?;
     Ok(())
 }
