@@ -268,8 +268,11 @@ pub async fn finalize(
             let was_receiving = build.state == "receiving";
             let allow_empty = params.allow_empty || params.empty_reason.is_some();
             let build = domain::finalize_shard(build, params.shard, allow_empty).await.map_err(ApiError::from)?;
-            let build =
-                if was_receiving { crate::domain::processing::stop_if_out_of_credits(build).await? } else { build };
+            let build = if was_receiving {
+                crate::domain::processing::stop_if_out_of_credits_without_reloading(build).await?
+            } else {
+                build
+            };
             if was_receiving && build.state == "processing" {
                 crate::live::tell(project.id, Some(build.id)).await;
                 crate::jobs::process_build::ProcessBuild { build_id: build.id }.dispatch().await?;

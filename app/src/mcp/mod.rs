@@ -2040,7 +2040,7 @@ impl VisualCi {
             Err(refused) => return Ok(refused),
         };
         let build = if was_receiving {
-            domain::processing::stop_if_out_of_credits(build).await.map_err(internal)?
+            domain::processing::stop_if_out_of_credits_without_reloading(build).await.map_err(internal)?
         } else {
             build
         };
