@@ -192,7 +192,7 @@ pub async fn show_build(auth: Auth<User>, Params((org, project, number)): Params
             summary["base_build_number"] = json!(base_number);
             summary["ci_mode"] = json!(BuildSettings::shown(project, &build).ci_mode());
             summary["config"] = json!(build.config);
-            summary["warnings"] = json!(domain::build_settings::warnings_of(&build));
+            summary["warnings"] = json!(domain::build_settings::warnings_of(project, &build));
             summary["error"] = json!(build.error);
             // What changed, computed from the comparison.
             summary["summary"] = json!(domain::summary::summary_line(&build).await?);

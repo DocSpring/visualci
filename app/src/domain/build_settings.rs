@@ -98,15 +98,27 @@ pub fn stored_config(build: &Build) -> Result<Option<Config>, ConfigInvalid> {
     }
 }
 
+/// The warning for a build whose visualci.yml asks for a gallery the project has turned off (or never turned on).
+pub const GALLERY_OFF: &str = "visualci.yml's gallery names screenshots to publish, but this project's gallery is off, \
+     so none of them is public. Turn the gallery on in the project's settings (gallery_enabled) to publish them.";
+
 /// The warnings to show with a build: the ones stored when it was created and processed, and, when its stored
 /// `visualci.yml` no longer validates and the build didn't already fail for it, that problem first. Used by every view
 /// of a build (the API and MCP answers, the build's page, its check), so a build compared before its file stopped
-/// validating says so wherever it's read.
+/// validating says so wherever it's read. A file whose `gallery` asks to publish screenshots while the project's gallery
+/// is off says that too, since nothing it names is public until someone turns the gallery on.
 #[must_use]
-pub fn warnings_of(build: &Build) -> Vec<String> {
+pub fn warnings_of(project: &Project, build: &Build) -> Vec<String> {
     let mut out: Vec<String> = serde_json::from_value(build.warnings.clone()).unwrap_or_default();
+    let config = stored_config(build);
+    if !project.gallery_enabled
+        && let Ok(Some(c)) = &config
+        && c.gallery.as_ref().is_some_and(|g| !g.groups.is_empty())
+    {
+        out.push(GALLERY_OFF.to_string());
+    }
     if build.error_code.as_deref() != Some(CONFIG_INVALID)
-        && let Err(e) = stored_config(build)
+        && let Err(e) = config
     {
         out.insert(
             0,

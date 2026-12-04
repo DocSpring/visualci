@@ -76,7 +76,7 @@ impl BuildResponse {
             stats: domain::stats(build),
             error: build.error.clone(),
             url: format!("{}/{}/{}/builds/{}", app_url(), organization.slug, project.slug, build.number),
-            warnings: crate::domain::build_settings::warnings_of(build),
+            warnings: crate::domain::build_settings::warnings_of(project, build),
             reviewable: domain::reviewable(build),
             blocked: None,
         }
