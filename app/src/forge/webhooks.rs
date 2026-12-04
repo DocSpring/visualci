@@ -391,12 +391,19 @@ pub async fn read_delivery_body(
 const HOOK_ADDRESSES: &str = "github:hook-addresses";
 
 /// Whether an address is one of GitHub's webhook sources. `true` while the list isn't known yet (a new server, a
-/// development one), so nothing is refused for want of it. The address is the request's as the trusted proxies resolve
+/// development one), so nothing is refused for want of it; `false` when the cache store can't be read. The address is the request's as the trusted proxies resolve
 /// it (`VISUALCI_TRUSTED_PROXIES`: behind Cloudflare's tunnel and Envoy, the client Cloudflare names), which a client
 /// can't choose by sending headers.
 pub async fn from_github(ip: std::net::IpAddr) -> bool {
-    let Ok(Some(ranges)) = laravel::cache::get::<Vec<String>>(HOOK_ADDRESSES).await else { return true };
-    ranges.is_empty() || ranges.iter().any(|r| in_range(ip, r))
+    match laravel::cache::get::<Vec<String>>(HOOK_ADDRESSES).await {
+        Ok(Some(ranges)) => ranges.is_empty() || ranges.iter().any(|r| in_range(ip, r)),
+        Ok(None) => true,
+        // The cache store failing: the small budget, not GitHub's
+        Err(e) => {
+            tracing::warn!(error = %e, "GitHub's hook addresses couldn't be read: treating the request as from outside");
+            false
+        }
+    }
 }
 
 /// Whether `ip` is in a CIDR range (`192.30.252.0/22`, `2a0a:a440::/29`).
@@ -420,8 +427,10 @@ pub fn in_range(ip: std::net::IpAddr, range: &str) -> bool {
     }
 }
 
-/// Hourly: read GitHub's webhook source addresses (`GET /meta`, `hooks`) into the cache store for [`from_github`], with
-/// when they were read (`/status` reports `github_hook_addresses_seconds`, so a refresh that keeps failing alerts).
+/// Read GitHub's webhook source addresses (`GET /meta`, `hooks`) into the cache store for [`from_github`], with when
+/// they were read (`/status` reports `github_hook_addresses_seconds`, so a refresh that keeps failing alerts). Scheduled
+/// every five minutes, it reads them when they're missing (a new server: within five minutes of starting) or an hour
+/// old.
 #[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RefreshGithubHookAddresses;
 
@@ -429,6 +438,11 @@ pub struct RefreshGithubHookAddresses;
 impl RefreshGithubHookAddresses {
     async fn handle(self) -> laravel::Result<()> {
         use laravel::time::ToSpan;
+        let read_at: Option<i64> = laravel::cache::get("github:hook-addresses-at").await.ok().flatten();
+        let fresh = read_at.is_some_and(|at| laravel::now().timestamp().as_second() - at < 3600);
+        if fresh && laravel::cache::get::<Vec<String>>(HOOK_ADDRESSES).await.ok().flatten().is_some() {
+            return Ok(());
+        }
         let meta = super::calls::in_job("RefreshGithubHookAddresses", async {
             laravel::http::client::get(format!("{}/meta", super::github_api()))
                 .header("accept", "application/vnd.github+json")
@@ -455,7 +469,7 @@ impl RefreshGithubHookAddresses {
 
 #[schedule::tasks]
 fn hook_addresses(schedule: &mut Schedule) {
-    schedule.job(RefreshGithubHookAddresses).hourly().without_overlapping();
+    schedule.job(RefreshGithubHookAddresses).every_five_minutes().without_overlapping();
 }
 
 /// Whether a signature header has the shape GitHub sends (`sha256=` and 64 hex digits): anything else is refused
@@ -630,25 +644,66 @@ fn log_dropped(installation: Option<&str>, kind: &str, delivery: &str) {
     }
 }
 
-/// Claim a claimed installation's delivery (by `X-GitHub-Delivery`) for acting on: `false` when it was claimed already
-/// (GitHub sent it twice, such as a redelivery of one that ran past its 10-second wait), so it's acted on once. A
-/// delivery without a GUID is always acted on. Kept three days (the redelivery check prunes them).
+/// Whether a delivery may be acted on now ([`claim_delivery`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeliveryClaim {
+    /// Claimed for acting on (new, or taking over one abandoned mid-way).
+    Claimed,
+    /// Acted on already: a duplicate.
+    Done,
+    /// Being acted on right now by another request or worker.
+    InProgress,
+}
+
+/// How long a claim stays `processing` before another delivery of the same GUID may take it over: past the 30-second
+/// request limit, so a claim older than this was abandoned (a request cut off, a panic, a worker gone).
+pub const CLAIM_TAKEOVER_SECONDS: i64 = 120;
+
+/// Claim a claimed installation's delivery (by `X-GitHub-Delivery`) for acting on, so one GitHub sends twice (such as
+/// a redelivery of one that ran past its 10-second wait) is acted on once. Only a delivery acted on to the end
+/// ([`finish_delivery`]) counts as a duplicate; one still `processing` after [`CLAIM_TAKEOVER_SECONDS`] is taken over.
+/// A delivery without a GUID is always claimed. Kept three days (the redelivery check prunes them).
 ///
 /// # Errors
 /// On a database error.
-pub async fn claim_delivery(delivery: &str) -> laravel::Result<bool> {
+pub async fn claim_delivery(delivery: &str) -> laravel::Result<DeliveryClaim> {
     if delivery.is_empty() {
-        return Ok(true);
+        return Ok(DeliveryClaim::Claimed);
     }
     let guid = delivery.to_string();
-    let inserted =
-        db::query!("INSERT INTO webhook_deliveries_seen (delivery) VALUES ({guid}) ON CONFLICT (delivery) DO NOTHING")
-            .insert()
-            .await?;
-    Ok(inserted.rows_affected() > 0)
+    let claimed = db::query!(
+        "INSERT INTO webhook_deliveries_seen (delivery) VALUES ({guid}) \
+         ON CONFLICT (delivery) DO UPDATE SET started_at = now(), seen_at = now() \
+         WHERE webhook_deliveries_seen.state = 'processing' \
+           AND webhook_deliveries_seen.started_at < now() - {CLAIM_TAKEOVER_SECONDS} * interval '1 second'"
+    )
+    .insert()
+    .await?;
+    if claimed.rows_affected() > 0 {
+        return Ok(DeliveryClaim::Claimed);
+    }
+    let state: Option<String> =
+        db::query!("SELECT state FROM webhook_deliveries_seen WHERE delivery = {guid}").scalar().await?;
+    Ok(if state.as_deref() == Some("done") { DeliveryClaim::Done } else { DeliveryClaim::InProgress })
 }
 
-/// Let a claimed delivery go after acting on it failed, so GitHub's redelivery of it is acted on.
+/// Mark a claimed delivery acted on to the end: from now on it's a duplicate.
+///
+/// # Errors
+/// On a database error.
+pub async fn finish_delivery(delivery: &str) -> laravel::Result<()> {
+    if delivery.is_empty() {
+        return Ok(());
+    }
+    let guid = delivery.to_string();
+    db::query!("UPDATE webhook_deliveries_seen SET state = 'done', seen_at = now() WHERE delivery = {guid}")
+        .update()
+        .await?;
+    Ok(())
+}
+
+/// Let a claimed delivery go after acting on it failed, so GitHub's redelivery of it is acted on. (One abandoned
+/// without this is taken over after [`CLAIM_TAKEOVER_SECONDS`].)
 ///
 /// # Errors
 /// On a database error.
@@ -657,7 +712,7 @@ pub async fn release_delivery(delivery: &str) -> laravel::Result<()> {
         return Ok(());
     }
     let guid = delivery.to_string();
-    db::query!("DELETE FROM webhook_deliveries_seen WHERE delivery = {guid}").delete().await?;
+    db::query!("DELETE FROM webhook_deliveries_seen WHERE delivery = {guid} AND state = 'processing'").delete().await?;
     Ok(())
 }
 
@@ -725,8 +780,16 @@ pub async fn github(
         return keep(202, json!({ "dropped": "over the limit" }));
     }
     let dedupe = installation.is_some() && claim.claimed();
-    if dedupe && !claim_delivery(&delivery).await? {
-        return keep(200, json!({ "duplicate": "acted on already" }));
+    if dedupe {
+        match claim_delivery(&delivery).await? {
+            DeliveryClaim::Claimed => {}
+            DeliveryClaim::Done => return keep(200, json!({ "duplicate": "acted on already" })),
+            // Not a 2xx: if the other one never finishes, GitHub's log shows this attempt failed, and the redelivery
+            // check sends it again once the claim can be taken over
+            DeliveryClaim::InProgress => {
+                return keep(409, json!({ "in_progress": "this delivery is being acted on now" }));
+            }
+        }
     }
     let outcome = match process(&app, &kind, &event, claim.claimed()).await {
         Ok(outcome) => outcome,
@@ -737,6 +800,9 @@ pub async fn github(
             return Err(e);
         }
     };
+    if dedupe {
+        finish_delivery(&delivery).await?;
+    }
     tracing::info!(forge = "github", kind, delivery, ?claim, outcome = %outcome, "webhook");
     Ok(laravel::http::Response::new(Json(outcome)))
 }

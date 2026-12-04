@@ -57,6 +57,8 @@ CREATE INDEX deferred_webhooks_installation ON deferred_webhooks (installation_i
 CREATE TABLE webhook_redeliveries (
     guid TEXT PRIMARY KEY,
     installation_id TEXT,
+    -- Whether its installation was a paid organization's when it was recorded: paid ones are asked for first.
+    paid BOOLEAN NOT NULL DEFAULT false,
     -- The oldest and the newest attempt seen, and the attempt last asked to be redelivered.
     first_attempt_id BIGINT NOT NULL,
     last_attempt_id BIGINT NOT NULL,
@@ -68,7 +70,7 @@ CREATE TABLE webhook_redeliveries (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX webhook_redeliveries_pending ON webhook_redeliveries (next_at) WHERE state = 'pending';
+CREATE INDEX webhook_redeliveries_pending ON webhook_redeliveries (paid DESC, first_attempt_id) WHERE state = 'pending';
 
 -- How far the redelivery check has read GitHub's delivery log: everything at or below `delivery_id` is read. A run
 -- that stopped at its page cap keeps where to go on (`resume_cursor`) and the newest ID that scan started from
@@ -88,9 +90,13 @@ CREATE TABLE deferred_webhook_bytes (
     bytes BIGINT NOT NULL DEFAULT 0
 );
 
--- Claimed installations' deliveries acted on, by GUID, so one sent twice is acted on once. Kept three days.
+-- Claimed installations' deliveries, by GUID, so one sent twice is acted on once: `processing` from `started_at` (a
+-- claim older than two minutes was abandoned, a request cut off or a worker gone, and the next delivery takes it
+-- over), then `done`. Kept three days.
 CREATE TABLE webhook_deliveries_seen (
     delivery TEXT PRIMARY KEY,
+    state TEXT NOT NULL DEFAULT 'processing',
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX webhook_deliveries_seen_at ON webhook_deliveries_seen (seen_at);

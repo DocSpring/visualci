@@ -163,8 +163,9 @@ Limits on the work anyone on the internet can start: the GitHub App is public, s
 | `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_PER_FREE_INSTALLATION_MB` | integer | `5` | The most megabytes kept for later for one free installation. |
 | `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_FREE_TOTAL_MB` | integer | `50` | The most megabytes kept for later for every free installation together, so free installations, which anyone can make, can't fill the store paid ones need. |
 | `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_TOTAL_MB` | integer | `500` | The most megabytes kept for later for every installation together. |
-| `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS` | integer | `20` | OAuth client registrations (`/oauth/register`) an hour from one address (an IPv6 address's /64, since one host gets a whole /64), and three times that from an IPv6 /48. |
-| `VISUALCI_OAUTH_UNUSED_CLIENTS` | integer | `5000` | The most registered OAuth clients that have never connected. A registration past it first deletes the oldest of them registered over a day ago with no sign-in under way (a warning in the log), and is refused with a 429 while none is that old; `oauth:prune` deletes the rest after a week. |
+| `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS` | integer | `5` | OAuth client registrations (`/oauth/register`) a day from one address (an IPv6 address's /64, since one host gets a whole /64), and three times that from an IPv6 /48. An MCP client registers once. |
+| `VISUALCI_OAUTH_UNUSED_CLIENTS` | integer | `100000` | The most registered OAuth clients that have never connected. A registration past it first deletes the oldest of them registered over a day ago with no sign-in under way (a warning in the log), and is refused with a 429 while none is that old; `oauth:prune` deletes the rest after a week. |
+| `VISUALCI_OAUTH_UNUSED_CLIENTS_CEILING` | integer | `150000` | Past this many clients that have never connected, the oldest are deleted whatever their age, so young registrations can't keep new ones out. |
 
 ## Heartbeats
 

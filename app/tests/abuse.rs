@@ -503,7 +503,7 @@ async fn oauth_registrations_are_limited_per_address_with_or_without_a_trailing_
         statuses.push(register(&app, path).await.status().as_u16());
     }
     let created = statuses.iter().filter(|s| (200..300).contains(*s)).count();
-    assert!(created <= 3, "3 an hour from one address, whatever the path's spelling: {statuses:?}");
+    assert!(created <= 3, "3 a day from one address, whatever the path's spelling: {statuses:?}");
     assert!(statuses.contains(&429), "{statuses:?}");
     let r = register(&app, "/oauth/register/").await;
     assert!(!r.status().is_success(), "{}", r.status());
@@ -524,7 +524,11 @@ async fn oauth_registrations_are_limited_per_address_with_or_without_a_trailing_
 
 fn few_unused_clients() -> Application {
     app::testing::configure()
-        .with_envs([("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", "100"), ("VISUALCI_OAUTH_UNUSED_CLIENTS", "3")])
+        .with_envs([
+            ("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", "100"),
+            ("VISUALCI_OAUTH_UNUSED_CLIENTS", "3"),
+            ("VISUALCI_OAUTH_UNUSED_CLIENTS_CEILING", "1000"),
+        ])
         .create()
 }
 
@@ -940,4 +944,191 @@ async fn only_the_organization_set_up_decides_the_plan(_app: Application) -> lar
     assert_eq!(claim("9").await?, Claim::Free, "the paid organization's project linked through it doesn't lift it");
     assert_eq!(claim("10").await?, Claim::Unclaimed);
     Ok(())
+}
+
+/// A claim left `processing` (its request cut off mid-way, its worker gone) is taken over by the next delivery of the
+/// same GUID after the takeover time, and the delivery is acted on once; one being acted on right now gets a 409 (not a
+/// 2xx, so GitHub's log keeps it for the redelivery check), never "duplicate".
+#[laravel::test(app = limited)]
+async fn an_abandoned_claim_is_taken_over_and_acted_on_once(app: Application) -> laravel::Result<()> {
+    use app::forge::events::BranchClosed;
+    claimed_installation().await?;
+    let events = laravel::event::fake();
+    db::query!(
+        "INSERT INTO webhook_deliveries_seen (delivery, state, started_at) VALUES \
+           ('abandoned', 'processing', now() - interval '3 minutes'), ('busy', 'processing', now())"
+    )
+    .insert()
+    .await?;
+    let body = pull_request("closed").to_string();
+    let s = signature(&body);
+    let send_it = |guid: &'static str| {
+        app.post("/webhooks/github")
+            .header("x-github-event", "pull_request")
+            .header("x-github-delivery", guid)
+            .header("x-hub-signature-256", s.clone())
+            .header("content-type", "application/json")
+            .body(body.clone())
+    };
+    send_it("busy").await.assert_status(409);
+    events.assert_not_dispatched::<BranchClosed>();
+    send_it("abandoned").await.assert_ok().assert_json_path("dispatched", 1);
+    send_it("abandoned").await.assert_ok().assert_json_path("duplicate", "acted on already");
+    events.assert_dispatched_times::<BranchClosed>(1);
+    let state: Option<String> =
+        db::query!("SELECT state FROM webhook_deliveries_seen WHERE delivery = 'abandoned'").scalar().await?;
+    assert_eq!(state.as_deref(), Some("done"));
+    Ok(())
+}
+
+/// Paid installations' failed deliveries are asked for first: 3,000 older ones of free installations don't hold up a
+/// paid customer's. A free installation's 507 (its own store at its cap) isn't recorded at all.
+#[laravel::test(app = limited)]
+async fn a_paid_failure_is_redelivered_ahead_of_older_free_ones(_app: Application) -> laravel::Result<()> {
+    use app::forge::deliveries::redeliver_failed;
+    claimed_installation().await?;
+    db::query!(
+        "INSERT INTO webhook_redeliveries (guid, installation_id, paid, first_attempt_id, last_attempt_id) \
+         SELECT 'free-' || n, (1000 + n / 100)::text, false, n, n FROM generate_series(1, 3000) n"
+    )
+    .insert()
+    .await?;
+    let log = json!([
+        { "id": 9001, "guid": "paid-fail", "delivered_at": minutes_ago(1), "status_code": 503, "installation_id": 7 },
+        { "id": 9000, "guid": "full-store", "delivered_at": minutes_ago(1), "status_code": 507, "installation_id": 7 },
+    ]);
+    let github = client::fake()
+        .with("api.github.com/app/hook/deliveries/*/attempts", 202)
+        .with("api.github.com/app/hook/deliveries*", client::response().json(log));
+    redeliver_failed(&github_app(), 10).await?;
+    assert!(
+        github.sent().iter().any(|r| r.url().ends_with("/deliveries/9001/attempts")),
+        "the paid failure was asked for in this run"
+    );
+    let full: Option<i64> =
+        db::query!("SELECT COUNT(*) FROM webhook_redeliveries WHERE guid = 'full-store'").scalar().await?;
+    assert_eq!(full, Some(0), "a 507 isn't recorded");
+    Ok(())
+}
+
+/// One free installation can have at most 100 failed deliveries waiting; the rest are given up at once.
+#[laravel::test(app = limited)]
+async fn a_free_installation_has_at_most_a_hundred_waiting(_app: Application) -> laravel::Result<()> {
+    use app::forge::deliveries::{PENDING_PER_FREE_INSTALLATION, redeliver_failed};
+    let org = app::testing::fixtures::organization("freebie").await?;
+    let org_id = org.id;
+    db::query!(
+        "INSERT INTO github_installations (installation_id, account_id, account_login, account_type, organization_id) \
+         VALUES ('55', '5555', 'freebie', 'Organization', {org_id})"
+    )
+    .insert()
+    .await?;
+    let log: Vec<serde_json::Value> = (1..=150)
+        .rev()
+        .map(|n| {
+            json!({ "id": n, "guid": format!("f-{n}"), "delivered_at": minutes_ago(1), "status_code": 503,
+                         "installation_id": 55 })
+        })
+        .collect();
+    let _github = client::fake()
+        .with("api.github.com/app/hook/deliveries/*/attempts", 202)
+        .with("api.github.com/app/hook/deliveries*", client::response().json(serde_json::Value::Array(log)));
+    redeliver_failed(&github_app(), 10).await?;
+    let waiting: Option<i64> = db::query!(
+        "SELECT COUNT(*) FROM webhook_redeliveries WHERE installation_id = '55' AND state IN ('pending', 'redelivered')"
+    )
+    .scalar()
+    .await?;
+    assert_eq!(waiting, Some(PENDING_PER_FREE_INSTALLATION));
+    Ok(())
+}
+
+/// A saved cursor GitHub no longer takes: the run starts again from the newest page.
+#[laravel::test(app = limited)]
+async fn a_rejected_resume_cursor_starts_again_from_the_top(_app: Application) -> laravel::Result<()> {
+    use app::forge::deliveries::redeliver_failed;
+    claimed_installation().await?;
+    db::query!(
+        "INSERT INTO webhook_redelivery_marks (name, delivery_id, resume_cursor, resume_newest) \
+         VALUES ('github', 10, 'expired', 50)"
+    )
+    .insert()
+    .await?;
+    let github = client::fake()
+        .with("api.github.com/app/hook/deliveries/*/attempts", 202)
+        .with("api.github.com/app/hook/deliveries*", |r: &client::Request| {
+            if r.url().contains("cursor=expired") {
+                client::response().status(422).json(json!({ "message": "invalid cursor" }))
+            } else {
+                client::response().json(json!([
+                    { "id": 60, "guid": "late", "delivered_at": minutes_ago(1), "status_code": 500, "installation_id": 7 },
+                ]))
+            }
+        });
+    let run = redeliver_failed(&github_app(), 10).await?;
+    assert!(!run.partial, "{run:?}");
+    assert_eq!(run.redelivered, 1, "{run:?}");
+    assert!(github.sent().iter().any(|r| r.url().ends_with("/deliveries/60/attempts")));
+    let state =
+        db::query!("SELECT delivery_id, resume_cursor FROM webhook_redelivery_marks").select_one().await?.unwrap();
+    assert_eq!(state.try_get::<Option<i64>>("delivery_id")?, Some(60));
+    assert_eq!(state.try_get::<Option<String>>("resume_cursor")?, None);
+    Ok(())
+}
+
+/// Registrations: 5 a day from one address by default (an MCP client registers once).
+#[laravel::test]
+async fn oauth_registrations_are_five_a_day_from_one_address(app: Application) -> laravel::Result<()> {
+    for n in 1..=5 {
+        assert!(register(&app, "/oauth/register").await.status().is_success(), "registration {n}");
+    }
+    register(&app, "/oauth/register").await.assert_status(429);
+    Ok(())
+}
+
+fn tight_ceiling() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", "100"),
+            ("VISUALCI_OAUTH_UNUSED_CLIENTS", "2"),
+            ("VISUALCI_OAUTH_UNUSED_CLIENTS_CEILING", "3"),
+        ])
+        .create()
+}
+
+/// Past the ceiling, the oldest unused clients are deleted whatever their age, so young registrations can't keep the
+/// table full for good.
+#[laravel::test(app = tight_ceiling)]
+async fn past_the_ceiling_the_oldest_unused_clients_go_whatever_their_age(app: Application) -> laravel::Result<()> {
+    let now = laravel::now().timestamp().as_second() * 1_000_000;
+    for n in 0..5i64 {
+        let (key, id, at) = (format!("young-{n}"), format!("young-{n}"), now - n * 1_000_000);
+        db::query!(
+            "INSERT INTO oauth_clients (client_key, client_id, registration, name, redirect_uris, created_at) \
+             VALUES ({key}, {id}, 'dynamic', 'Young', '[]', {at})"
+        )
+        .insert()
+        .await?;
+    }
+    // Five young clients, past the ceiling of 3: the three oldest go, then the cap of 2 has nothing old enough to free
+    register(&app, "/oauth/register").await.assert_status(429);
+    assert_eq!(count("oauth_clients").await?, 2);
+    let left: Vec<String> = db::query!("SELECT client_key FROM oauth_clients ORDER BY client_key")
+        .select()
+        .await?
+        .iter()
+        .map(|r| r.try_get("client_key"))
+        .collect::<Result<_, _>>()?;
+    assert_eq!(left, vec!["young-0".to_string(), "young-1".to_string()], "the newest stay");
+    Ok(())
+}
+
+#[test]
+fn addresses_are_matched_against_cidr_ranges() {
+    use app::forge::webhooks::in_range;
+    assert!(in_range("192.30.252.10".parse().unwrap(), "192.30.252.0/22"));
+    assert!(!in_range("192.30.0.1".parse().unwrap(), "192.30.252.0/22"));
+    assert!(in_range("2a0a:a440::1".parse().unwrap(), "2a0a:a440::/29"));
+    assert!(!in_range("2a0a:a440::1".parse().unwrap(), "192.30.252.0/22"));
+    assert!(in_range("::ffff:192.30.252.10".parse().unwrap(), "192.30.252.0/22"));
 }

@@ -320,15 +320,19 @@ pub struct Limits {
     /// The most megabytes kept for later for every installation together.
     #[env("VISUALCI_GITHUB_WEBHOOKS_DEFERRED_TOTAL_MB", default = 500)]
     pub webhooks_deferred_total_mb: u64,
-    /// OAuth client registrations (`/oauth/register`) an hour from one address (an IPv6 address's /64, since one host
-    /// gets a whole /64), and three times that from an IPv6 /48.
-    #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", default = 20)]
+    /// OAuth client registrations (`/oauth/register`) a day from one address (an IPv6 address's /64, since one host
+    /// gets a whole /64), and three times that from an IPv6 /48. An MCP client registers once.
+    #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", default = 5)]
     pub oauth_registrations_per_address: u32,
     /// The most registered OAuth clients that have never connected. A registration past it first deletes the oldest of
     /// them registered over a day ago with no sign-in under way (a warning in the log), and is refused with a 429 while
     /// none is that old; `oauth:prune` deletes the rest after a week.
-    #[env("VISUALCI_OAUTH_UNUSED_CLIENTS", default = 5000)]
+    #[env("VISUALCI_OAUTH_UNUSED_CLIENTS", default = 100_000)]
     pub oauth_unused_clients: i64,
+    /// Past this many clients that have never connected, the oldest are deleted whatever their age, so young
+    /// registrations can't keep new ones out.
+    #[env("VISUALCI_OAUTH_UNUSED_CLIENTS_CEILING", default = 150_000)]
+    pub oauth_unused_clients_ceiling: i64,
 }
 
 /// Each scheduled job pushes its result to a [Gatus](https://gatus.io) external endpoint, so a run that failed, or no
