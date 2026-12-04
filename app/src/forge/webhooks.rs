@@ -324,8 +324,9 @@ pub async fn claimed(installation: &str) -> laravel::Result<bool> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Admission {
     Accepted,
-    /// Over a limit: dropped, answered with this status (202 for an installation nobody has claimed, 429 otherwise).
-    Dropped(u16),
+    /// Over a limit: a claimed installation's delivery is kept for later ([`super::deliveries::defer`]), an unclaimed
+    /// one's dropped with a 202.
+    Over,
 }
 
 /// Count a delivery against its limits (`config::Limits`), its installation's first, then the shared ones, so one
@@ -337,13 +338,9 @@ pub enum Admission {
 ///   GitHub's pages makes them) count only in the total, so a flood can't drop the one that lets someone set it up;
 /// - everything: `webhooks_total`.
 ///
-/// Over a limit, a claimed installation's delivery gets a 429: GitHub never redelivers on its own, and the delivery
-/// log shows it failed, so it can be redelivered by hand or through the API. An unclaimed one's gets a 202: nothing of
-/// a customer's depends on it, so it isn't worth redelivering. The cache store failing lets deliveries through: the
-/// webhook is customers' first.
-///
-/// # Errors
-/// None: a cache error is logged and the delivery accepted.
+/// GitHub never redelivers on its own, so over a limit a claimed installation's delivery is kept and acted on later at
+/// the allowed rate; an unclaimed one's is dropped with a 202, since nothing of a customer's depends on it. The cache
+/// store failing lets deliveries through: the webhook is customers' first.
 pub async fn admit(limits: &Limits, kind: &str, installation: Option<&str>, claimed: bool) -> Admission {
     use laravel::rate_limit::{self, Limit};
     let mut checks: Vec<(String, Limit)> = Vec::new();
@@ -363,7 +360,7 @@ pub async fn admit(limits: &Limits, kind: &str, installation: Option<&str>, clai
     for (key, limit) in checks {
         match rate_limit::attempt(&key, limit).await {
             Ok(Ok(_)) => {}
-            Ok(Err(_)) => return Admission::Dropped(if claimed || installation.is_none() { 429 } else { 202 }),
+            Ok(Err(_)) => return Admission::Over,
             Err(e) => {
                 tracing::error!(error = %e, key, "webhook limits: the cache store didn't answer; accepting the delivery");
                 return Admission::Accepted;
@@ -403,7 +400,8 @@ fn log_dropped(installation: Option<&str>, kind: &str, delivery: &str, claimed: 
 
 /// `POST /webhooks/github`. The signature is checked before anything else: a missing or malformed one before the body
 /// is read, a wrong one before the body is parsed, and neither touches the database. Then the delivery is counted
-/// against its limits ([`admit`]) and acted on.
+/// against its limits ([`admit`]) and acted on ([`process`]), or over them kept for later (a claimed installation's)
+/// or dropped (an unclaimed one's), with a 202 either way.
 pub async fn github(
     app: laravel::config::Section<GithubApp>,
     limits: laravel::config::Section<Limits>,
@@ -430,26 +428,36 @@ pub async fn github(
         Some(id) => claimed(id).await?,
         None => true,
     };
-    if let Admission::Dropped(status) = admit(&limits, &kind, installation.as_deref(), claimed).await {
-        log_dropped(installation.as_deref(), &kind, &delivery, claimed);
-        let mut response =
-            laravel::http::Response::new(Json(json!({ "dropped": "over the limit" }))).with_status(status);
-        if status == 429 {
-            response = response.with_header("retry-after", "60");
+    if admit(&limits, &kind, installation.as_deref(), claimed).await == Admission::Over {
+        if claimed {
+            let outcome =
+                super::deliveries::defer(&limits, installation.as_deref().unwrap_or(""), &delivery, &kind, &body)
+                    .await?;
+            return Ok(laravel::http::Response::new(Json(outcome)).with_status(202));
         }
-        return Ok(response);
+        log_dropped(installation.as_deref(), &kind, &delivery, claimed);
+        return Ok(laravel::http::Response::new(Json(json!({ "dropped": "over the limit" }))).with_status(202));
     }
-    let read = read_event(&kind, &event).map_err(|e| laravel::abort_with(400, e))?;
-    let mut outcome = handle(&app, read, claimed).await?;
+    let outcome = process(&app, &kind, &event, claimed).await?;
+    tracing::info!(forge = "github", kind, delivery, claimed, outcome = %outcome, "webhook");
+    Ok(laravel::http::Response::new(Json(outcome)))
+}
+
+/// Act on one verified delivery (its `X-GitHub-Event` and parsed body): now, or later when it was kept over the limit.
+///
+/// # Errors
+/// 400 for a delivery VisualCI can't read; database and GitHub errors.
+pub async fn process(app: &GithubApp, kind: &str, event: &Value, claimed: bool) -> laravel::Result<Value> {
+    let read = read_event(kind, event).map_err(|e| laravel::abort_with(400, e))?;
+    let mut outcome = handle(app, read, claimed).await?;
     // Installations recorded (after `handle` has attached the projects already linked)
-    let installations = super::installations::from_webhook(&kind, &event).await?;
+    let installations = super::installations::from_webhook(kind, event).await?;
     if !installations.is_null()
         && let Some(map) = outcome.as_object_mut()
     {
         map.insert("installations".into(), installations);
     }
-    tracing::info!(forge = "github", kind, delivery, claimed, outcome = %outcome, "webhook");
-    Ok(laravel::http::Response::new(Json(outcome)))
+    Ok(outcome)
 }
 
 /// Act on one event; returns what happened, for the delivery's log on GitHub. `claimed` is whether anyone has claimed

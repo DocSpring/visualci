@@ -86,7 +86,9 @@ async fn numbers() -> laravel::Result<Json<Value>> {
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(updated_at)) FROM repository_imports \
              WHERE finished_at IS NULL), 0)::BIGINT AS stalled_repository_import_seconds, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(queued_at)) FROM access_rechecks), 0)::BIGINT \
-             AS oldest_access_recheck_seconds"
+             AS oldest_access_recheck_seconds, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(received_at)) FROM deferred_webhooks), 0)::BIGINT \
+             AS oldest_deferred_webhook_seconds"
     )
     .select_one()
     .await?
@@ -128,5 +130,8 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         // The longest anyone a webhook queued for an access recheck has waited: the debounced run takes them within
         // about 2 minutes, and the hourly forge sync anyway, so past an hour and a bit both have stopped.
         "oldest_access_recheck_seconds": get("oldest_access_recheck_seconds")?,
+        // The longest a GitHub delivery kept over its installation's rate limit has waited: the drain (every minute)
+        // acts on them at the allowed rate, so past ten minutes it has stopped or the installation is flooding.
+        "oldest_deferred_webhook_seconds": get("oldest_deferred_webhook_seconds")?,
     })))
 }

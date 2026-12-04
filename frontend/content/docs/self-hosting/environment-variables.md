@@ -154,10 +154,12 @@ Limits on the work anyone on the internet can start: the GitHub App is public, s
 
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
-| `VISUALCI_GITHUB_WEBHOOKS_PER_INSTALLATION` | integer | `600` | GitHub App deliveries a minute for one installation that's set up for an organization (or linked to a project). Past it a delivery is refused with a 429, which GitHub's delivery log shows as failed, so it can be redelivered. |
+| `VISUALCI_GITHUB_WEBHOOKS_PER_INSTALLATION` | integer | `600` | GitHub App deliveries a minute acted on at once for one installation that's set up for an organization (or linked to a project). Past it a delivery is kept and acted on later at this rate (GitHub never redelivers on its own), within `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_*`. |
+| `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_PER_INSTALLATION_MB` | integer | `50` | The most megabytes of deliveries kept for later for one claimed installation. Past it a delivery is dropped with an error in the log. |
+| `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_TOTAL_MB` | integer | `500` | The most megabytes of deliveries kept for later for every installation together. |
 | `VISUALCI_GITHUB_WEBHOOKS_PER_UNCLAIMED_INSTALLATION` | integer | `60` | GitHub App deliveries a minute for one installation nobody has set up. Past it a delivery is dropped (a 202, and a warning in the log): nothing of a customer's depends on it. Its `installation` deliveries (installed, suspended, removed), which setting it up needs, count only in `VISUALCI_GITHUB_WEBHOOKS_TOTAL`. |
 | `VISUALCI_GITHUB_WEBHOOKS_UNCLAIMED_TOTAL` | integer | `600` | GitHub App deliveries a minute for all the installations nobody has set up, together, so many strangers' installations can't crowd out customers' deliveries. Dropped as above past it. |
-| `VISUALCI_GITHUB_WEBHOOKS_TOTAL` | integer | `6000` | GitHub App deliveries a minute for every installation together: the last line, well above customers' traffic. |
+| `VISUALCI_GITHUB_WEBHOOKS_TOTAL` | integer | `6000` | GitHub App deliveries a minute for every installation together: the last line, well above customers' traffic. A claimed installation's delivery past it is kept for later too. |
 | `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS` | integer | `20` | OAuth client registrations (`/oauth/register`) an hour from one address. Registrations that never connect are deleted after a week (`oauth:prune`). |
 | `VISUALCI_OAUTH_REGISTRATIONS_TOTAL` | integer | `1000` | OAuth client registrations a day from everyone together. |
 
@@ -187,6 +189,8 @@ Each scheduled job pushes its result to a [Gatus](https://gatus.io) external end
 | `VISUALCI_GROUPS_CHECK_HEARTBEAT_TOKEN` | string |  | Secret. The groups check's token. |
 | `VISUALCI_CREDIT_OVERRIDES_HEARTBEAT_URL` | string |  | The daily reminder to organizations whose credit override ends within a week. |
 | `VISUALCI_CREDIT_OVERRIDES_HEARTBEAT_TOKEN` | string |  | Secret. The credit override reminder's token. |
+| `VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_URL` | string |  | The check for GitHub App deliveries that failed (every ten minutes), which asks GitHub to redeliver them. |
+| `VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_TOKEN` | string |  | Secret. The redelivery check's token. |
 
 ## Laravel Rust
 

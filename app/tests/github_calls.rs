@@ -181,3 +181,52 @@ async fn an_installation_delivery_with_hundreds_of_repositories_makes_one_call(
     assert_eq!(github.sent().len(), 1);
     Ok(())
 }
+
+fn github_app() -> app::config::GithubApp {
+    app::config::GithubApp {
+        app_id: Some("1".into()),
+        private_key_base64: Some(app_key().into()),
+        webhook_secret: None,
+    }
+}
+
+/// Installation tokens are cached until five minutes before GitHub's expiry, so two calls within the hour mint one;
+/// a 401 with the cached token forgets it, and the next call mints a new one.
+#[laravel::test(app = github)]
+async fn installation_tokens_are_cached_for_their_lifetime(_app: Application) -> laravel::Result<()> {
+    use app::forge::github_app::{installation_token, repository_path, token_refused};
+    let expires = laravel::time::Timestamp::from_second(laravel::now().timestamp().as_second() + 3600)
+        .expect("a time")
+        .to_string();
+    let minted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = minted.clone();
+    let github = client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", move |_: &client::Request| {
+            let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            json!({ "token": format!("token-{n}"), "expires_at": expires })
+        })
+        .with("api.github.com/repositories/42", |r: &client::Request| {
+            if r.has_header("authorization", "Bearer token-1") {
+                client::response().status(401).json(json!({ "message": "Bad credentials" }))
+            } else {
+                client::response().json(json!({ "full_name": "acme/web" }))
+            }
+        });
+    let first = installation_token(&github_app(), "7").await?;
+    let second = installation_token(&github_app(), "7").await?;
+    assert_eq!((first.as_str(), second.as_str()), ("token-1", "token-1"));
+    assert_eq!(minted.load(std::sync::atomic::Ordering::SeqCst), 1, "one token minted for two calls");
+    let cached: Option<String> =
+        db::query!("SELECT value FROM cache WHERE key LIKE '%github:installation-token:7'").scalar().await?;
+    assert!(cached.is_some_and(|v| !v.contains("token-1")), "cached encrypted");
+
+    // GitHub refuses it: forgotten, and the next call mints another
+    assert!(repository_path(&first, "42").await.is_err());
+    let third = installation_token(&github_app(), "7").await?;
+    assert_eq!(third, "token-2");
+    assert_eq!(repository_path(&third, "42").await?.as_deref(), Some("acme/web"));
+    token_refused("not-a-cached-token").await;
+    assert_eq!(installation_token(&github_app(), "7").await?, "token-2");
+    assert_eq!(github.sent().iter().filter(|r| r.url().ends_with("/access_tokens")).count(), 2);
+    Ok(())
+}

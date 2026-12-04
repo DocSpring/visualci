@@ -96,6 +96,7 @@ pub async fn sign_in(base: &str, profile: &social::User) -> laravel::Result<Sign
         repositories,
         installations: Vec::new(),
         reachable: Vec::new(),
+        listings: Vec::new(),
     })
 }
 

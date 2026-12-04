@@ -284,10 +284,18 @@ pub struct Live {
 #[derive(Clone, Settings)]
 #[settings(title = "Abuse limits")]
 pub struct Limits {
-    /// GitHub App deliveries a minute for one installation that's set up for an organization (or linked to a project).
-    /// Past it a delivery is refused with a 429, which GitHub's delivery log shows as failed, so it can be redelivered.
+    /// GitHub App deliveries a minute acted on at once for one installation that's set up for an organization (or
+    /// linked to a project). Past it a delivery is kept and acted on later at this rate (GitHub never redelivers on
+    /// its own), within `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_*`.
     #[env("VISUALCI_GITHUB_WEBHOOKS_PER_INSTALLATION", default = 600)]
     pub webhooks_per_installation: u32,
+    /// The most megabytes of deliveries kept for later for one claimed installation. Past it a delivery is dropped
+    /// with an error in the log.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_DEFERRED_PER_INSTALLATION_MB", default = 50)]
+    pub webhooks_deferred_per_installation_mb: u64,
+    /// The most megabytes of deliveries kept for later for every installation together.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_DEFERRED_TOTAL_MB", default = 500)]
+    pub webhooks_deferred_total_mb: u64,
     /// GitHub App deliveries a minute for one installation nobody has set up. Past it a delivery is dropped (a 202, and
     /// a warning in the log): nothing of a customer's depends on it. Its `installation` deliveries (installed,
     /// suspended, removed), which setting it up needs, count only in `VISUALCI_GITHUB_WEBHOOKS_TOTAL`.
@@ -297,7 +305,8 @@ pub struct Limits {
     /// installations can't crowd out customers' deliveries. Dropped as above past it.
     #[env("VISUALCI_GITHUB_WEBHOOKS_UNCLAIMED_TOTAL", default = 600)]
     pub webhooks_unclaimed_total: u32,
-    /// GitHub App deliveries a minute for every installation together: the last line, well above customers' traffic.
+    /// GitHub App deliveries a minute for every installation together: the last line, well above customers' traffic. A
+    /// claimed installation's delivery past it is kept for later too.
     #[env("VISUALCI_GITHUB_WEBHOOKS_TOTAL", default = 6000)]
     pub webhooks_total: u32,
     /// OAuth client registrations (`/oauth/register`) an hour from one address. Registrations that never connect are
@@ -374,6 +383,12 @@ pub struct Heartbeats {
     /// The credit override reminder's token.
     #[env("VISUALCI_CREDIT_OVERRIDES_HEARTBEAT_TOKEN", secret)]
     pub credit_overrides_token: Option<String>,
+    /// The check for GitHub App deliveries that failed (every ten minutes), which asks GitHub to redeliver them.
+    #[env("VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_URL")]
+    pub webhook_redelivery_url: Option<String>,
+    /// The redelivery check's token.
+    #[env("VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_TOKEN", secret)]
+    pub webhook_redelivery_token: Option<String>,
 }
 
 /// The variables Laravel Rust reads itself. VisualCI keeps the framework's names for them.

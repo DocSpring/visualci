@@ -273,25 +273,176 @@ async fn a_flood_from_unclaimed_installations_stays_bounded(app: Application) ->
     Ok(())
 }
 
-/// A claimed installation past its own limit gets a 429 (GitHub's delivery log keeps it for redelivery), and a delivery
-/// larger than GitHub sends is refused.
+/// A build receiving snapshots from run 9 of acme/web on `commit`.
+async fn receiving(project_id: i64, commit: &str) -> laravel::Result<i64> {
+    let project = app::models::Project::find_or_fail(project_id).await?;
+    let params: app::domain::builds::CreateParams = serde_json::from_value(json!({
+        "commit": commit, "branch": "feature", "mode": "ci",
+        "environment_info": { "provider": "github", "job_url": "https://github.com/acme/web/actions/runs/9" },
+    }))?;
+    let build = app::domain::builds::create(&project, &params, None)
+        .await
+        .map_err(|e| laravel::Error::msg(format!("{e:?}")))?;
+    Ok(build.id)
+}
+
+fn limits() -> app::config::Limits {
+    laravel::config().get::<app::config::Limits>().cloned().expect("the limits")
+}
+
+fn github_app() -> app::config::GithubApp {
+    app::config::GithubApp {
+        app_id: Some("1".into()),
+        private_key_base64: Some(app_key().into()),
+        webhook_secret: Some(SECRET.into()),
+    }
+}
+
+/// A claimed installation past its own limit loses nothing: GitHub never redelivers, so each delivery over it is kept
+/// (202) and acted on once the limit allows: a failed run still closes the build it was sending.
 #[laravel::test(app = limited)]
-async fn a_claimed_installation_past_its_limit_gets_a_429(app: Application) -> laravel::Result<()> {
-    claimed_installation().await?;
-    let _events = laravel::event::fake();
+async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted_on(
+    app: Application,
+) -> laravel::Result<()> {
+    let project = claimed_installation().await?;
+    let build = receiving(project, "abc123").await?;
+    let events = laravel::event::fake();
     let push = json!({ "ref": "refs/heads/main", "installation": { "id": 7 }, "repository": { "id": 42, "full_name": "acme/web" } });
     let mut statuses = std::collections::BTreeMap::<u16, u32>::new();
-    for _ in 0..(PER_INSTALLATION + 20) {
+    for _ in 0..(PER_INSTALLATION + 5) {
         *statuses.entry(deliver(&app, "push", &push).await.status().as_u16()).or_default() += 1;
     }
-    assert!(statuses.get(&429).copied().unwrap_or(0) >= 10, "{statuses:?}");
     assert!(statuses.get(&200).copied().unwrap_or(0) >= PER_INSTALLATION, "{statuses:?}");
-    assert_eq!(statuses.get(&202), None, "a claimed installation's deliveries are never dropped quietly");
+    assert!(statuses.get(&202).copied().unwrap_or(0) >= 1, "{statuses:?}");
+    assert_eq!(statuses.get(&429), None, "never refused: GitHub wouldn't redeliver it");
+    let run = json!({
+        "action": "completed", "installation": { "id": 7 }, "repository": { "id": 42, "full_name": "acme/web" },
+        "workflow_run": { "head_sha": "abc123", "conclusion": "failure",
+          "html_url": "https://github.com/acme/web/actions/runs/9" },
+    });
+    let body = run.to_string();
+    let s = signature(&body);
+    let r = app
+        .post("/webhooks/github")
+        .header("x-github-event", "workflow_run")
+        .header("x-github-delivery", "run-9")
+        .header("x-hub-signature-256", s)
+        .header("content-type", "application/json")
+        .body(body)
+        .await;
+    r.assert_status(202).assert_json_path("deferred", "over the limit: kept, and acted on shortly");
+    assert_eq!(app::models::Build::find_or_fail(build).await?.state, "receiving", "not yet");
+    let kept: Option<i64> =
+        db::query!("SELECT COUNT(*) FROM deferred_webhooks WHERE installation_id = '7'").scalar().await?;
+    assert!(kept.unwrap_or(0) >= 2, "{kept:?}");
+    let status = app.get("/status").await.json().clone();
+    assert!(status["oldest_deferred_webhook_seconds"].as_i64().is_some(), "{status}");
+
+    // Still over the limit: the drain keeps them
+    let drained = app::forge::deliveries::drain(&github_app(), &limits()).await?;
+    assert_eq!(drained.processed, 0, "{drained:?}");
+    // The limit allows more again: they're acted on, the failed run's build closed
+    laravel::rate_limit::clear("webhooks:github:7").await?;
+    let drained = app::forge::deliveries::drain(&github_app(), &limits()).await?;
+    assert!(drained.processed >= 2, "{drained:?}");
+    assert_eq!(app::models::Build::find_or_fail(build).await?.state, "failed");
+    events.assert_dispatched_where::<app::events::BuildChanged>(|e| e.build_id == build);
+    let left: Option<i64> = db::query!("SELECT COUNT(*) FROM deferred_webhooks").scalar().await?;
+    assert_eq!(left, Some(0));
 
     let huge = format!("{{\"pad\":\"{}\"}}", "x".repeat(26 * 1024 * 1024));
     let s = signature(&huge);
     let r = send(&app, "push", huge, Some(s)).await;
     assert_eq!(r.status().as_u16(), 413, "{}", r.status());
+    Ok(())
+}
+
+fn tight_store() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("VISUALCI_GITHUB_WEBHOOK_SECRET", SECRET.to_string()),
+            ("VISUALCI_GITHUB_APP_ID", "1".to_string()),
+            ("VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64", app_key().to_string()),
+            ("VISUALCI_GITHUB_WEBHOOKS_PER_INSTALLATION", "1".to_string()),
+            ("VISUALCI_GITHUB_WEBHOOKS_DEFERRED_PER_INSTALLATION_MB", "1".to_string()),
+            ("VISUALCI_GITHUB_WEBHOOKS_DEFERRED_TOTAL_MB", "2".to_string()),
+        ])
+        .create()
+}
+
+/// What's kept for later is capped per installation and in total: past a cap a claimed delivery is dropped (202, an
+/// error in the log), and the store stays within it.
+#[laravel::test(app = tight_store)]
+async fn the_deliveries_kept_for_later_stay_within_their_caps(app: Application) -> laravel::Result<()> {
+    claimed_installation().await?;
+    let _events = laravel::event::fake();
+    let pad = "x".repeat(300 * 1024);
+    let mut outcomes = std::collections::BTreeMap::<String, u32>::new();
+    for n in 0..8 {
+        let push = json!({ "ref": "refs/heads/main", "installation": { "id": 7 }, "pad": pad,
+                           "repository": { "id": 42, "full_name": "acme/web" } });
+        let body = push.to_string();
+        let s = signature(&body);
+        let r = app
+            .post("/webhooks/github")
+            .header("x-github-event", "push")
+            .header("x-github-delivery", format!("pad-{n}"))
+            .header("x-hub-signature-256", s)
+            .header("content-type", "application/json")
+            .body(body)
+            .await;
+        let key = r.json().as_object().and_then(|o| o.keys().next().cloned()).unwrap_or_default();
+        *outcomes.entry(format!("{} {key}", r.status().as_u16())).or_default() += 1;
+    }
+    assert!(outcomes.contains_key("202 deferred"), "{outcomes:?}");
+    assert!(outcomes.contains_key("202 dropped"), "{outcomes:?}");
+    let kept: Option<i64> =
+        db::query!("SELECT COALESCE(SUM(bytes), 0)::BIGINT FROM deferred_webhooks").scalar().await?;
+    assert!(kept.unwrap_or(0) <= 1024 * 1024, "{kept:?} bytes kept for one installation");
+    Ok(())
+}
+
+/// The ten-minute check redelivers a claimed installation's failed delivery once, and leaves alone an unclaimed one's,
+/// one that succeeded on a later attempt, and one older than its window.
+#[laravel::test(app = limited)]
+async fn failed_deliveries_of_claimed_installations_are_redelivered_once(_app: Application) -> laravel::Result<()> {
+    claimed_installation().await?;
+    let now = laravel::now().timestamp();
+    let at = |minutes: i64| {
+        laravel::time::Timestamp::from_second(now.as_second() - minutes * 60).expect("a time").to_string()
+    };
+    let page_one = json!([
+        { "id": 11, "guid": "claimed-failed", "delivered_at": at(5), "status_code": 503, "installation_id": 7, "event": "workflow_run" },
+        { "id": 12, "guid": "unclaimed-failed", "delivered_at": at(6), "status_code": 0, "installation_id": 999, "event": "push" },
+        { "id": 13, "guid": "retried-ok", "delivered_at": at(7), "status_code": 200, "installation_id": 7, "event": "push" },
+    ]);
+    let page_two = json!([
+        { "id": 9, "guid": "retried-ok", "delivered_at": at(9), "status_code": 502, "installation_id": 7, "event": "push" },
+        { "id": 8, "guid": "too-old", "delivered_at": at(60 * 30), "status_code": 500, "installation_id": 7, "event": "push" },
+    ]);
+    let github = client::fake()
+        .with("api.github.com/app/hook/deliveries/*/attempts", client::response().status(202).json(json!({})))
+        .with("api.github.com/app/hook/deliveries*", move |r: &client::Request| {
+            if r.url().contains("cursor=two") {
+                client::response().json(page_two.clone())
+            } else {
+                client::response()
+                    .header(
+                        "link",
+                        "<https://api.github.com/app/hook/deliveries?per_page=100&cursor=two>; rel=\"next\"",
+                    )
+                    .json(page_one.clone())
+            }
+        });
+    let first = app::forge::deliveries::redeliver_failed(&github_app()).await?;
+    assert_eq!(first.redelivered, 1, "{first:?}");
+    let posted: Vec<String> =
+        github.sent().iter().filter(|r| r.url().ends_with("/attempts")).map(|r| r.url().to_string()).collect();
+    assert_eq!(posted, vec!["https://api.github.com/app/hook/deliveries/11/attempts".to_string()]);
+    // Again: already redelivered, so not again
+    let second = app::forge::deliveries::redeliver_failed(&github_app()).await?;
+    assert_eq!(second.redelivered, 0, "{second:?}");
+    assert_eq!(github.sent().iter().filter(|r| r.url().ends_with("/attempts")).count(), 1);
     Ok(())
 }
 

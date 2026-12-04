@@ -175,9 +175,12 @@ pub async fn report_check(
                 None => client::post(format!("{}/repos/{path}/check-runs", github())),
             };
             let request =
-                request.token(token).header("accept", "application/vnd.github+json").header("user-agent", "visualci");
+                request.token(&token).header("accept", "application/vnd.github+json").header("user-agent", "visualci");
             let request = request.json(github_check_run(check));
             let reply = outbound::exchange(request, &github()).await?;
+            if reply.status == 401 {
+                github_app::token_refused(&token).await;
+            }
             if !reply.successful() {
                 return Err(refused("GitHub check run", &reply));
             }
@@ -250,7 +253,11 @@ pub async fn upsert_comment(
         } else {
             request
         };
-        outbound::exchange(request, &base).await
+        let reply = outbound::exchange(request, &base).await?;
+        if github && reply.status == 401 {
+            github_app::token_refused(&token).await;
+        }
+        Ok::<_, laravel::Error>(reply)
     };
     // No comment remembered (the first post, or one whose row wasn't saved after the forge took it): look for
     // VisualCI's own on the pull request before posting, so a retry edits it instead of posting a second

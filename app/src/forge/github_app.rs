@@ -40,7 +40,8 @@ fn app_jwt(app: &GithubApp) -> laravel::Result<String> {
     jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256), &claims, &key).map_err(err)
 }
 
-/// GET a GitHub API path as JSON; `None` on 404.
+/// GET a GitHub API path as JSON; `None` on 404. A 401 forgets the installation token it was sent with, if it was one
+/// ([`token_refused`]).
 async fn get(token: &str, path: &str) -> laravel::Result<Option<Value>> {
     let response = client::get(format!("{}{path}", api()))
         .token(token)
@@ -50,17 +51,45 @@ async fn get(token: &str, path: &str) -> laravel::Result<Option<Value>> {
     if response.status() == 404 {
         return Ok(None);
     }
+    if response.status() == 401 {
+        token_refused(token).await;
+    }
     if !response.successful() {
         return Err(err(format!("GET {path}: HTTP {}", response.status())));
     }
     Ok(Some(response.json()?))
 }
 
-/// A token for one of the App's installations.
+/// How long before GitHub's expiry a cached installation token stops being used.
+const TOKEN_MARGIN_SECONDS: i64 = 300;
+
+fn token_key(installation: &str) -> String {
+    format!("github:installation-token:{installation}")
+}
+
+/// The cache key naming the installation a token belongs to, by the token's SHA-256 (the token itself is never a key).
+fn token_owner_key(token: &str) -> String {
+    use sha2::Digest;
+    format!("github:installation-token-owner:{}", hex::encode(sha2::Sha256::digest(token.as_bytes())))
+}
+
+/// A token for one of the App's installations: the cached one (encrypted with `APP_KEY` in the cache store) until five
+/// minutes before GitHub's expiry, else a new one, so linking repositories, rechecks and checks don't each mint one with
+/// the App's own credentials, whose rate limit every customer shares. A token GitHub didn't say the expiry of isn't
+/// cached.
 ///
 /// # Errors
 /// When the App isn't configured, or GitHub refuses its credentials.
 pub async fn installation_token(app: &GithubApp, installation: &str) -> laravel::Result<String> {
+    let key = token_key(installation);
+    match laravel::cache::get::<String>(&key).await {
+        Ok(Some(sealed)) => match laravel::crypt::decrypt_string(&sealed) {
+            Ok(token) => return Ok(token),
+            Err(e) => tracing::warn!(installation, error = %e, "a cached installation token didn't decrypt"),
+        },
+        Ok(None) => {}
+        Err(e) => tracing::warn!(installation, error = %e, "the cache store didn't answer for an installation token"),
+    }
     let response = client::post(format!("{}/app/installations/{installation}/access_tokens", api()))
         .token(app_jwt(app)?)
         .header("accept", "application/vnd.github+json")
@@ -70,7 +99,47 @@ pub async fn installation_token(app: &GithubApp, installation: &str) -> laravel:
         return Err(err(format!("installation token: HTTP {}", response.status())));
     }
     let body: Value = response.json()?;
-    body["token"].as_str().map(str::to_string).ok_or_else(|| err("an installation token response without a token"))
+    let token = body["token"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| err("an installation token response without a token"))?;
+    let expires = body["expires_at"].as_str().and_then(|t| t.parse::<laravel::time::Timestamp>().ok());
+    if let Some(expires) = expires {
+        let seconds = expires.as_second() - laravel::now().timestamp().as_second() - TOKEN_MARGIN_SECONDS;
+        if seconds > 60 {
+            remember_token(installation, &token, seconds).await;
+        }
+    }
+    Ok(token)
+}
+
+async fn remember_token(installation: &str, token: &str, seconds: i64) {
+    use laravel::time::ToSpan;
+    let sealed = match laravel::crypt::encrypt_string(token) {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::warn!(error = %e, "couldn't encrypt an installation token to cache it");
+            return;
+        }
+    };
+    let stored = async {
+        laravel::cache::put(&token_key(installation), sealed, seconds.seconds()).await?;
+        laravel::cache::put(&token_owner_key(token), installation.to_string(), seconds.seconds()).await
+    };
+    if let Err(e) = stored.await {
+        tracing::warn!(installation, error = %e, "couldn't cache an installation token");
+    }
+}
+
+/// GitHub answered 401 to a request with this token: if it's a cached installation token, forget it, so the next call
+/// mints a new one.
+pub async fn token_refused(token: &str) {
+    let owner = token_owner_key(token);
+    if let Ok(Some(installation)) = laravel::cache::get::<String>(&owner).await {
+        let _ = laravel::cache::forget(&token_key(&installation)).await;
+        let _ = laravel::cache::forget(&owner).await;
+        tracing::info!(installation, "GitHub refused a cached installation token: forgotten");
+    }
 }
 
 /// Whether the App's installation `id` exists (a delivery can be stale, or redelivered after the installation went).
@@ -127,6 +196,55 @@ pub async fn organization_role(token: &str, org: &str, user_id: &str) -> laravel
     }
 }
 
+/// A page of the App's webhook deliveries, newest first (`GET /app/hook/deliveries`, as the App), and the cursor of the
+/// next page from the `Link` header, if there is one.
+///
+/// # Errors
+/// When the App isn't configured, or GitHub refuses.
+pub async fn hook_deliveries(app: &GithubApp, cursor: Option<&str>) -> laravel::Result<(Vec<Value>, Option<String>)> {
+    let mut query = vec![("per_page", "100".to_string())];
+    if let Some(cursor) = cursor {
+        query.push(("cursor", cursor.to_string()));
+    }
+    let response = client::get(format!("{}/app/hook/deliveries", api()))
+        .token(app_jwt(app)?)
+        .header("accept", "application/vnd.github+json")
+        .header("user-agent", "visualci")
+        .query(query)
+        .await?;
+    if !response.successful() {
+        return Err(err(format!("GET /app/hook/deliveries: HTTP {}", response.status())));
+    }
+    let next = response.header("link").and_then(next_cursor);
+    Ok((response.json()?, next))
+}
+
+/// The `cursor` of a `Link` header's `rel="next"` URL.
+#[must_use]
+pub fn next_cursor(link: &str) -> Option<String> {
+    link.split(',').find(|part| part.contains("rel=\"next\"")).and_then(|part| {
+        let url = part.split(';').next()?.trim().trim_start_matches('<').trim_end_matches('>');
+        let query = url.split_once('?')?.1;
+        url::form_urlencoded::parse(query.as_bytes()).find(|(k, _)| k == "cursor").map(|(_, v)| v.into_owned())
+    })
+}
+
+/// Ask GitHub to deliver a webhook delivery again (`POST /app/hook/deliveries/{id}/attempts`, as the App).
+///
+/// # Errors
+/// When the App isn't configured, or GitHub refuses.
+pub async fn redeliver(app: &GithubApp, delivery_id: i64) -> laravel::Result<()> {
+    let response = client::post(format!("{}/app/hook/deliveries/{delivery_id}/attempts", api()))
+        .token(app_jwt(app)?)
+        .header("accept", "application/vnd.github+json")
+        .header("user-agent", "visualci")
+        .await?;
+    if !response.successful() {
+        return Err(err(format!("redelivering {delivery_id}: HTTP {}", response.status())));
+    }
+    Ok(())
+}
+
 /// Where people install the App on their repositories.
 #[must_use]
 pub fn install_url() -> String {
@@ -169,6 +287,9 @@ pub async fn collaborators(token: &str, repo: &str) -> laravel::Result<Vec<(Stri
             .header("user-agent", "visualci")
             .query([("affiliation", "all".to_string()), ("per_page", "100".to_string()), ("page", page.to_string())])
             .await?;
+        if response.status() == 401 {
+            token_refused(token).await;
+        }
         if !response.successful() {
             return Err(err(format!("GET /repos/{repo}/collaborators: HTTP {}", response.status())));
         }
@@ -301,6 +422,10 @@ pub async fn permission(
     match collaborator.status().as_u16() {
         204 | 200 => {}
         404 => return Ok(None),
+        401 => {
+            token_refused(&token).await;
+            return Err(err(format!("GET /repos/{repo}/collaborators/{login}: HTTP 401")));
+        }
         s => return Err(err(format!("GET /repos/{repo}/collaborators/{login}: HTTP {s}"))),
     }
     let Some(v) = get(&token, &format!("/repos/{repo}/collaborators/{login}/permission")).await? else {
