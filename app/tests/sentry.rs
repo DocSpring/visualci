@@ -4,7 +4,7 @@
 
 use laravel::testing::prelude::*;
 
-#[laravel::test]
+#[laravel::test(app = app::testing::create_without_test_logs)]
 async fn an_error_the_app_logs_reaches_sentry(app: Application) -> laravel::Result<()> {
     // `run` installs the logger for every command; a test application doesn't, so install it as `run` does.
     let _logging = app.init_logging().expect("the logger installs");

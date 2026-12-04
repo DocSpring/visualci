@@ -42,6 +42,16 @@ fn log_to_test_output() {
 
 pub fn configure() -> ApplicationBuilder {
     log_to_test_output();
+    configure_without_test_logs()
+}
+
+/// A test application that leaves the process's tracing subscriber alone, for a test that installs the app's own logger
+/// (`tests/sentry.rs`): with [`configure`]'s test logger installed first, the app's can't be.
+pub fn create_without_test_logs() -> Application {
+    configure_without_test_logs().create()
+}
+
+fn configure_without_test_logs() -> ApplicationBuilder {
     let url = database_url();
     crate::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
