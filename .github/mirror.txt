@@ -1,0 +1,12 @@
+# Images CI pulls, copied from Docker Hub to ghcr.io/docspring/mirror/<name> by .github/workflows/mirror.yml, so a
+# Docker Hub outage can't stop CI (4 Dec 2026: 502s from auth.docker.io failed a PR's journeys and images jobs).
+# crane copy keeps the digest, so CI pins ghcr.io/docspring/mirror/<name>@<digest> to the same bytes as the source.
+# To add or bump one: change its line here, merge, and once the workflow has run on main, use the new digest in CI.
+# <name:tag>                     <source>@<digest>
+postgres:17                      docker.io/library/postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+rustfs:1.0.6                     docker.io/rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+rust:1.99.1-trixie               docker.io/library/rust@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07
+node:24-trixie-slim              docker.io/library/node@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
+debian:trixie-slim               docker.io/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+aws-cli:2.17.0                   docker.io/amazon/aws-cli@sha256:643507c10ada7964ca6157b3d799f030b90577643da9955d319a77399ed80d73
+buildkit:buildx-stable-1         docker.io/moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
