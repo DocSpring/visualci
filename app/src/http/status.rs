@@ -77,7 +77,8 @@ fn decide(r: &mut Reused, now: std::time::Instant) -> Decision {
 
 /// [`numbers`], reused for [`REUSE_SECONDS`]: while one request asks the database (for at most [`ASKING_SECONDS`]),
 /// others get the last answer, never one older than [`OLDEST_SECONDS`]. A failure is reused for [`FAILURE_SECONDS`].
-/// The live stream fields are this process's own and always fresh.
+/// The cache-store numbers ([`add_oauth_numbers`]) are read with the database's and reused with them, so anonymous
+/// requests don't each read the store. The live stream fields are this process's own and always fresh.
 async fn cached() -> laravel::Result<Value> {
     use std::time::Instant;
     if matches!(laravel::config().app.env, laravel::config::app::Environment::Testing) {
@@ -94,10 +95,16 @@ async fn cached() -> laravel::Result<Value> {
         Some(answer) => answer?,
         None => {
             let guard = Asking;
-            let asked = numbers().await;
+            let asked = match numbers().await {
+                Ok(Json(mut body)) => {
+                    add_oauth_numbers(&mut body).await;
+                    Ok(body)
+                }
+                Err(e) => Err(e),
+            };
             let mut r = reused();
             match asked {
-                Ok(Json(body)) => {
+                Ok(body) => {
                     r.answer = Some((Instant::now(), body.clone()));
                     r.failed = None;
                     drop(r);
@@ -115,11 +122,10 @@ async fn cached() -> laravel::Result<Value> {
     };
     body["live_streams_open"] = json!(super::live::STREAMS.open());
     body["live_listener"] = json!(crate::live::listener_state());
-    add_oauth_numbers(&mut body).await;
     Ok(body)
 }
 
-/// Numbers read from the cache store, always fresh: GitHub's hook addresses' age, OAuth registrations refused in the
+/// Numbers read from the cache store (reused with the database's for [`REUSE_SECONDS`]): GitHub's hook addresses' age, OAuth registrations refused in the
 /// last hour (any limit: an alert means a flood, or a platform outgrowing its allowance), how much of each known
 /// platform's pool for unverified addresses is used today, and how old OpenAI's published egress ranges are (`-1`
 /// when never read).

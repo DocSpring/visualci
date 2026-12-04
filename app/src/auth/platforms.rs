@@ -92,14 +92,38 @@ pub async fn verified(limits: &Limits, platform: &str, ip: std::net::IpAddr) -> 
     ranges(limits, platform).await.iter().any(|r| crate::forge::webhooks::in_range(ip, r))
 }
 
-/// The prefixes in OpenAI's list (`{"prefixes": [{"ipv4Prefix": …}, {"ipv6Prefix": …}]}`).
+/// The broadest prefix taken from a fetched list: an IPv4 /16 or an IPv6 /32. A broader one (a /0 or a /8 from a
+/// broken or tampered list) would give the platform allowance to much of the internet.
+const BROADEST_IPV4: u8 = 16;
+const BROADEST_IPV6: u8 = 32;
+
+/// Whether `cidr` (`address/length`) parses and is no broader than [`BROADEST_IPV4`] or [`BROADEST_IPV6`].
+fn narrow_enough(cidr: &str) -> bool {
+    let Some((address, length)) = cidr.split_once('/') else { return false };
+    let (Ok(address), Ok(length)) = (address.parse::<std::net::IpAddr>(), length.parse::<u8>()) else { return false };
+    match address {
+        std::net::IpAddr::V4(_) => (BROADEST_IPV4..=32).contains(&length),
+        std::net::IpAddr::V6(_) => (BROADEST_IPV6..=128).contains(&length),
+    }
+}
+
+/// The prefixes in OpenAI's list (`{"prefixes": [{"ipv4Prefix": …}, {"ipv6Prefix": …}]}`). An entry that doesn't
+/// parse, or is broader than an IPv4 /16 or an IPv6 /32, is skipped with a warning.
 #[must_use]
 pub fn openai_prefixes(body: &Value) -> Vec<String> {
     body["prefixes"]
         .as_array()
         .map(|l| {
             l.iter()
-                .filter_map(|p| p["ipv4Prefix"].as_str().or_else(|| p["ipv6Prefix"].as_str()).map(str::to_string))
+                .filter_map(|p| p["ipv4Prefix"].as_str().or_else(|| p["ipv6Prefix"].as_str()))
+                .filter(|cidr| {
+                    let ok = narrow_enough(cidr);
+                    if !ok {
+                        tracing::warn!(prefix = %cidr, "OpenAI's egress ranges: skipping a malformed or too-broad prefix");
+                    }
+                    ok
+                })
+                .map(str::to_string)
                 .collect()
         })
         .unwrap_or_default()
@@ -109,7 +133,7 @@ pub fn openai_prefixes(body: &Value) -> Vec<String> {
 /// prefixes it holds.
 ///
 /// # Errors
-/// When the list can't be read or has no prefixes.
+/// When the list can't be read or has no usable prefixes (every entry skipped counts as a failed read).
 pub async fn refresh_openai() -> laravel::Result<usize> {
     use laravel::time::ToSpan;
     let response = laravel::http::client::get(OPENAI_CONNECTORS_URL).accept_json().await?;
@@ -118,7 +142,7 @@ pub async fn refresh_openai() -> laravel::Result<usize> {
     }
     let prefixes = openai_prefixes(&response.json()?);
     if prefixes.is_empty() {
-        return Err(laravel::Error::msg(format!("{OPENAI_CONNECTORS_URL} lists no prefixes")));
+        return Err(laravel::Error::msg(format!("{OPENAI_CONNECTORS_URL} lists no usable prefixes")));
     }
     let n = prefixes.len();
     laravel::cache::put(OPENAI_CACHE, prefixes, 30.days()).await?;
@@ -194,5 +218,17 @@ mod tests {
         let body = serde_json::json!({ "creationTime": "x", "prefixes": [
             { "ipv4Prefix": "100.31.168.162/32" }, { "ipv6Prefix": "2001:db8::/32" }, { "other": 1 } ] });
         assert_eq!(openai_prefixes(&body), vec!["100.31.168.162/32".to_string(), "2001:db8::/32".to_string()]);
+    }
+
+    #[test]
+    fn openais_list_skips_prefixes_that_are_too_broad() {
+        let body = serde_json::json!({ "prefixes": [
+            { "ipv4Prefix": "0.0.0.0/0" }, { "ipv4Prefix": "10.0.0.0/8" }, { "ipv4Prefix": "100.31.0.0/16" },
+            { "ipv6Prefix": "::/0" }, { "ipv6Prefix": "2001::/16" }, { "ipv6Prefix": "2001:db8::/32" },
+            { "ipv4Prefix": "not-a-prefix" } ] });
+        assert_eq!(openai_prefixes(&body), vec!["100.31.0.0/16".to_string(), "2001:db8::/32".to_string()]);
+        let only_broad =
+            serde_json::json!({ "prefixes": [{ "ipv4Prefix": "0.0.0.0/0" }, { "ipv4Prefix": "10.0.0.0/8" }] });
+        assert!(openai_prefixes(&only_broad).is_empty(), "nothing usable: refresh_openai treats it as a failed read");
     }
 }

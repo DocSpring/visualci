@@ -1339,6 +1339,14 @@ async fn openais_published_ranges_are_read_and_kept(_app: Application) -> larave
     let limits = limits();
     assert!(app::auth::platforms::verified(&limits, "chatgpt.com", "9.129.1.2".parse().unwrap()).await);
     assert!(!app::auth::platforms::verified(&limits, "chatgpt.com", "8.8.8.8".parse().unwrap()).await);
+    let broad = client::fake().with(
+        OPENAI_CONNECTORS_URL,
+        json!({ "prefixes": [{ "ipv4Prefix": "0.0.0.0/0" }, { "ipv4Prefix": "10.0.0.0/8" }] }),
+    );
+    assert!(refresh_openai().await.is_err(), "only too-broad prefixes: a failed read");
+    drop(broad);
+    assert!(!app::auth::platforms::verified(&limits, "chatgpt.com", "8.8.8.8".parse().unwrap()).await);
+    assert_eq!(ranges(&limits, "chatgpt.com").await.len(), 2, "the last good copy");
     let _down = client::fake().with(OPENAI_CONNECTORS_URL, client::response().status(503));
     assert!(refresh_openai().await.is_err());
     assert_eq!(ranges(&limits, "chatgpt.com").await.len(), 2, "the last good copy");

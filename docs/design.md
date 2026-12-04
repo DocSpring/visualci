@@ -455,7 +455,7 @@ and redirect URI host (50 a day per IPv4 address or IPv6 /64 for one host, 60 ac
 address, three times the 60 per IPv6 /48); a registration whose every redirect host is one known platform's (`VISUALCI_OAUTH_PLATFORM_REDIRECT_HOSTS`:
 claude.ai, claude.com, chatgpt.com), whose users register from the platform's shared addresses, gets 2,000 a day per
 address from the platform's published egress ranges (Anthropic's a dated constant from its docs that a test makes us
-re-verify every 90 days; OpenAI's machine-readable list read daily, with the last good copy kept and a heartbeat), and
+re-verify every 90 days; OpenAI's machine-readable list read daily (entries broader than an IPv4 /16 or IPv6 /32 skipped; none left counts as a failed read), with the last good copy kept and a heartbeat), and
 from any other address a share (500 a day) of one pool per platform for all such addresses (2,000 a day), outside the
 per-address limits. `/status` reports `oauth_registrations_refused_last_hour`, each platform's unverified pool used
 today and the age of OpenAI's list and by a cap on clients that never connected
