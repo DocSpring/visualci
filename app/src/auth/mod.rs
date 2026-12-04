@@ -15,6 +15,7 @@ pub mod me;
 pub mod memberships;
 pub mod oauth;
 pub mod orgs;
+pub mod platforms;
 pub mod setup;
 pub mod sign_in;
 pub mod staff;

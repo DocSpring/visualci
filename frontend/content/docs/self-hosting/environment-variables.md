@@ -167,7 +167,10 @@ Limits on the work anyone on the internet can start: the GitHub App is public, s
 | `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS` | integer | `60` | OAuth client registrations a day from one address (or IPv6 /64) across every redirect host that isn't a known platform's, and three times that from an IPv6 /48. |
 | `VISUALCI_OAUTH_REDIRECT_HOSTS_PER_ADDRESS` | integer | `3` | How many different redirect hosts (other than known platforms') one address registers clients for in a day. |
 | `VISUALCI_OAUTH_PLATFORM_REDIRECT_HOSTS` | comma-separated list | `claude.ai,claude.com,chatgpt.com` | Known platforms' callback hosts (a host or any subdomain of it): their users' MCP clients register from the platform's shared addresses, so each gets `VISUALCI_OAUTH_REGISTRATIONS_PER_PLATFORM_HOST` a day per address, outside the per-address limit. |
-| `VISUALCI_OAUTH_REGISTRATIONS_PER_PLATFORM_HOST` | integer | `2000` | OAuth client registrations a day from one address for one known platform's callback host. |
+| `VISUALCI_OAUTH_REGISTRATIONS_PER_PLATFORM_HOST` | integer | `2000` | OAuth client registrations a day for one known platform's callback host from one address in the platform's published egress ranges. |
+| `VISUALCI_OAUTH_PLATFORM_ADDRESSES` | string | (empty) | Replaces known platforms' egress ranges: `host=cidr,cidr;host=cidr`. Unset, claude.ai and claude.com use Anthropic's published outbound ranges and chatgpt.com OpenAI's published list, read daily. |
+| `VISUALCI_OAUTH_PLATFORM_UNVERIFIED_PER_DAY` | integer | `2000` | OAuth client registrations a day for one known platform's callback host from every address outside its egress ranges together: a shared pool, so naming a platform's host from elsewhere can use up only this. |
+| `VISUALCI_OAUTH_PLATFORM_UNVERIFIED_PER_ADDRESS` | integer | `500` | Of that pool, how many one address may use in a day. |
 | `VISUALCI_OAUTH_UNUSED_CLIENTS` | integer | `100000` | The most registered OAuth clients that have never connected. A registration past it first deletes the oldest of them registered over a day ago with no sign-in under way (a warning in the log), and is refused with a 429 while none is that old; `oauth:prune` deletes the rest after a week. |
 | `VISUALCI_OAUTH_UNUSED_CLIENTS_CEILING` | integer | `150000` | Past this many clients that have never connected, the oldest are deleted whatever their age, so young registrations can't keep new ones out. |
 
@@ -199,6 +202,8 @@ Each scheduled job pushes its result to a [Gatus](https://gatus.io) external end
 | `VISUALCI_CREDIT_OVERRIDES_HEARTBEAT_TOKEN` | string |  | Secret. The credit override reminder's token. |
 | `VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_URL` | string |  | The check for GitHub App deliveries that failed (every ten minutes), which asks GitHub to redeliver them. |
 | `VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_TOKEN` | string |  | Secret. The redelivery check's token. |
+| `VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_URL` | string |  | Reading known platforms' published egress ranges (hourly; healthy while the copy kept is under two days old). |
+| `VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_TOKEN` | string |  | Secret. The platform ranges check's token. |
 
 ## Laravel Rust
 

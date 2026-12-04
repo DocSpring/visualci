@@ -1261,3 +1261,89 @@ async fn a_free_installation_with_a_paid_project_linked_is_still_redelivered(app
     assert_eq!(row.try_get::<i64>("given_up")?, 0);
     Ok(())
 }
+
+fn claude_everywhere() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("VISUALCI_OAUTH_PLATFORM_ADDRESSES", "claude.ai=0.0.0.0/0,::/0"),
+            ("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", "3"),
+        ])
+        .create()
+}
+
+/// From an address in the platform's egress ranges (here every address), a registration whose every redirect host is
+/// claude.ai gets the platform's allowance; one mixing claude.ai with another host gets the ordinary limits.
+#[laravel::test(app = claude_everywhere)]
+async fn a_platform_host_from_its_ranges_gets_the_platform_allowance(app: Application) -> laravel::Result<()> {
+    for n in 1..=20 {
+        let r = register_for(&app, "https://claude.ai/api/mcp/auth_callback").await;
+        assert!(r.status().is_success(), "verified claude.ai registration {n}: {}", r.status());
+    }
+    let mixed = |app: &Application| {
+        app.post("/oauth/register").json(json!({
+            "client_name": "Mixed", "redirect_uris": ["https://claude.ai/cb", "https://evil.example/cb"],
+            "token_endpoint_auth_method": "none", "grant_types": ["authorization_code"], "response_types": ["code"],
+        }))
+    };
+    for n in 1..=3 {
+        assert!(mixed(&app).await.status().is_success(), "mixed registration {n}");
+    }
+    mixed(&app).await.assert_status(429);
+    assert!(register_for(&app, "https://claude.ai/cb").await.status().is_success(), "the platform's own count");
+    assert_eq!(
+        app::auth::oauth::redirect_hosts(
+            br#"{"redirect_uris":["https://claude.ai/a","https://Claude.ai/b","https://x.example/c"]}"#
+        ),
+        vec!["claude.ai".to_string(), "x.example".to_string()]
+    );
+    Ok(())
+}
+
+fn claude_elsewhere() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("VISUALCI_OAUTH_PLATFORM_ADDRESSES", "claude.ai=203.0.113.0/24"),
+            ("VISUALCI_OAUTH_PLATFORM_UNVERIFIED_PER_ADDRESS", "10"),
+            ("VISUALCI_OAUTH_PLATFORM_UNVERIFIED_PER_DAY", "4"),
+        ])
+        .create()
+}
+
+/// From an address outside the platform's ranges, claude.ai registrations share one pool for every such address (and a
+/// per-address share of it), never the platform's per-address allowance; refusals show on /status.
+#[laravel::test(app = claude_elsewhere)]
+async fn a_platform_host_from_elsewhere_shares_one_pool(app: Application) -> laravel::Result<()> {
+    for n in 1..=4 {
+        let r = register_for(&app, "https://claude.ai/api/mcp/auth_callback").await;
+        assert!(r.status().is_success(), "unverified claude.ai registration {n}: {}", r.status());
+    }
+    register_for(&app, "https://claude.ai/api/mcp/auth_callback").await.assert_status(429);
+    let status = app.get("/status").await.json().clone();
+    assert_eq!(status["oauth_platform_unverified_used_today"]["claude.ai"], 4, "{status}");
+    assert!(status["oauth_registrations_refused_last_hour"].as_i64().unwrap_or(0) >= 1, "{status}");
+    // Ordinary hosts from the same address aren't held back by the platform's pool
+    assert!(register_for(&app, "https://own.example/cb").await.status().is_success());
+    Ok(())
+}
+
+/// OpenAI's published list is read into the cache store, and a failed read keeps the last good copy.
+#[laravel::test(app = limited)]
+async fn openais_published_ranges_are_read_and_kept(_app: Application) -> laravel::Result<()> {
+    use app::auth::platforms::{OPENAI_CONNECTORS_URL, ranges, refresh_openai};
+    let good = client::fake().with(
+        OPENAI_CONNECTORS_URL,
+        json!({ "creationTime": "2026-12-04", "prefixes": [{ "ipv4Prefix": "52.17.188.55/32" }, { "ipv4Prefix": "9.129.0.0/16" }] }),
+    );
+    assert_eq!(refresh_openai().await?, 2);
+    drop(good);
+    let limits = limits();
+    assert!(app::auth::platforms::verified(&limits, "chatgpt.com", "9.129.1.2".parse().unwrap()).await);
+    assert!(!app::auth::platforms::verified(&limits, "chatgpt.com", "8.8.8.8".parse().unwrap()).await);
+    let _down = client::fake().with(OPENAI_CONNECTORS_URL, client::response().status(503));
+    assert!(refresh_openai().await.is_err());
+    assert_eq!(ranges(&limits, "chatgpt.com").await.len(), 2, "the last good copy");
+    // Anthropic's: the dated constant
+    assert!(app::auth::platforms::verified(&limits, "claude.ai", "160.79.105.1".parse().unwrap()).await);
+    assert!(app::auth::platforms::verified(&limits, "claude.com", "153.61.210.9".parse().unwrap()).await);
+    Ok(())
+}

@@ -20,6 +20,7 @@ pub enum Heartbeat {
     GroupsCheck,
     CreditOverrides,
     WebhookRedelivery,
+    PlatformAddresses,
 }
 
 impl Heartbeats {
@@ -38,6 +39,7 @@ impl Heartbeats {
             Heartbeat::GroupsCheck => (&self.groups_check_url, &self.groups_check_token),
             Heartbeat::CreditOverrides => (&self.credit_overrides_url, &self.credit_overrides_token),
             Heartbeat::WebhookRedelivery => (&self.webhook_redelivery_url, &self.webhook_redelivery_token),
+            Heartbeat::PlatformAddresses => (&self.platform_addresses_url, &self.platform_addresses_token),
         };
         (url.as_deref(), token.as_deref())
     }

@@ -82,7 +82,7 @@ async fn cached() -> laravel::Result<Value> {
     use std::time::Instant;
     if matches!(laravel::config().app.env, laravel::config::app::Environment::Testing) {
         let mut body = numbers().await.map(|Json(v)| v)?;
-        body["github_hook_addresses_seconds"] = json!(hook_addresses_age().await);
+        add_oauth_numbers(&mut body).await;
         return Ok(body);
     }
     let reuse = match decide(&mut reused(), Instant::now()) {
@@ -115,8 +115,22 @@ async fn cached() -> laravel::Result<Value> {
     };
     body["live_streams_open"] = json!(super::live::STREAMS.open());
     body["live_listener"] = json!(crate::live::listener_state());
-    body["github_hook_addresses_seconds"] = json!(hook_addresses_age().await);
+    add_oauth_numbers(&mut body).await;
     Ok(body)
+}
+
+/// Numbers read from the cache store, always fresh: GitHub's hook addresses' age, OAuth registrations refused in the
+/// last hour (any limit: an alert means a flood, or a platform outgrowing its allowance), how much of each known
+/// platform's pool for unverified addresses is used today, and how old OpenAI's published egress ranges are (`-1`
+/// when never read).
+async fn add_oauth_numbers(body: &mut Value) {
+    body["github_hook_addresses_seconds"] = json!(hook_addresses_age().await);
+    body["oauth_registrations_refused_last_hour"] = json!(crate::auth::oauth::refused_last_hour().await);
+    if let Some(limits) = laravel::config().get::<crate::config::Limits>() {
+        body["oauth_platform_unverified_used_today"] =
+            Value::Object(crate::auth::oauth::platform_unverified_used(limits).await);
+    }
+    body["platform_addresses_seconds"] = json!(crate::auth::platforms::openai_age_seconds().await.unwrap_or(-1));
 }
 
 /// How long ago GitHub's webhook addresses were read (`-1` when never): the hourly refresh keeps it under an hour.

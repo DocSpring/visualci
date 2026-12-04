@@ -337,9 +337,21 @@ pub struct Limits {
     /// outside the per-address limit.
     #[env("VISUALCI_OAUTH_PLATFORM_REDIRECT_HOSTS", default = "claude.ai,claude.com,chatgpt.com")]
     pub oauth_platform_redirect_hosts: Vec<String>,
-    /// OAuth client registrations a day from one address for one known platform's callback host.
+    /// OAuth client registrations a day for one known platform's callback host from one address in the platform's
+    /// published egress ranges.
     #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_PLATFORM_HOST", default = 2000)]
     pub oauth_registrations_per_platform_host: u32,
+    /// Replaces known platforms' egress ranges: `host=cidr,cidr;host=cidr`. Unset, claude.ai and claude.com use
+    /// Anthropic's published outbound ranges and chatgpt.com OpenAI's published list, read daily.
+    #[env("VISUALCI_OAUTH_PLATFORM_ADDRESSES", default = "")]
+    pub oauth_platform_addresses: String,
+    /// OAuth client registrations a day for one known platform's callback host from every address outside its egress
+    /// ranges together: a shared pool, so naming a platform's host from elsewhere can use up only this.
+    #[env("VISUALCI_OAUTH_PLATFORM_UNVERIFIED_PER_DAY", default = 2000)]
+    pub oauth_platform_unverified_per_day: u32,
+    /// Of that pool, how many one address may use in a day.
+    #[env("VISUALCI_OAUTH_PLATFORM_UNVERIFIED_PER_ADDRESS", default = 500)]
+    pub oauth_platform_unverified_per_address: u32,
     /// The most registered OAuth clients that have never connected. A registration past it first deletes the oldest of
     /// them registered over a day ago with no sign-in under way (a warning in the log), and is refused with a 429 while
     /// none is that old; `oauth:prune` deletes the rest after a week.
@@ -422,6 +434,12 @@ pub struct Heartbeats {
     /// The redelivery check's token.
     #[env("VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_TOKEN", secret)]
     pub webhook_redelivery_token: Option<String>,
+    /// Reading known platforms' published egress ranges (hourly; healthy while the copy kept is under two days old).
+    #[env("VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_URL")]
+    pub platform_addresses_url: Option<String>,
+    /// The platform ranges check's token.
+    #[env("VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_TOKEN", secret)]
+    pub platform_addresses_token: Option<String>,
 }
 
 /// The variables Laravel Rust reads itself. VisualCI keeps the framework's names for them.
