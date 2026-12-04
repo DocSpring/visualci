@@ -26,7 +26,9 @@ export function pages() {
   return bothThemes([
     ['landing', '/', false, ALL],
     ['docs/index', '/docs/', false, ALL],
-    // The blog's list (newest first: the order Nathan checks) and a post, whose header the docs pages share.
+    ['docs/page', '/docs/quick-start/', false, ALL],
+    // The blog's list (newest first: the order Nathan checks) and a post. Only a post has its title on a row of its
+    // own; the list and the docs keep the buttons on the title row.
     ['blog/index', '/blog/', false, ALL],
     ['blog/post', '/blog/weasyprint-case-study/', false, ALL],
     ['app/orgs', '/', true, ALL],
