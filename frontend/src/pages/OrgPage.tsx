@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { GearSixIcon, PlusIcon } from '@phosphor-icons/react'
-import { useCreateProject, useMe, useOrg, useUpdateSetup } from '../api/hooks'
+import { useCreateProject, useMe, useOrg } from '../api/hooks'
 import { CreateForm } from '../components/CreateForm'
 import { HeardAboutCard } from '../components/HeardAboutCard'
 import { GitlabInstances } from '../components/GitlabInstances'
-import { Members } from '../components/Members'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { QueryState } from '../components/QueryState'
 import { BuildResult, Button, Empty, StatCounts } from '../components/ui'
@@ -21,12 +20,11 @@ export function OrgPage() {
   const navigate = useNavigate()
   const [creating, setCreating] = useState(false)
   const me = useMe()
-  const reopen = useUpdateSetup(org)
 
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const o = q.data
   const canCreate = o.role === 'admin'
-  // Shown until it's complete, unless an admin chose otherwise (here, or under Settings)
+  // Shown until it's complete, unless an admin chose otherwise (its Hide, or Settings' toggle)
   const showSetup = o.setup.shown
 
   return (
@@ -67,11 +65,6 @@ export function OrgPage() {
         <div className="section-head">
           <h2>Projects</h2>
           <div className="section-actions">
-            {canCreate && !showSetup && (
-              <Button size="sm" variant="ghost" loading={reopen.isPending} onClick={() => reopen.mutate(true)}>
-                Show setup steps
-              </Button>
-            )}
             {canCreate && o.setup.github.length > 0 && (
               <Link to="/$org/repositories" params={{ org }} className="btn btn-sm">
                 <PlusIcon size={14} weight="bold" /> Add repositories
@@ -82,8 +75,10 @@ export function OrgPage() {
                 <PlusIcon size={14} weight="bold" /> New project
               </Button>
             )}
-            <Link to="/$org/settings" params={{ org }} className="btn btn-sm btn-ghost">
-              <GearSixIcon size={14} weight="bold" /> Settings
+            {/* On a phone the label is hidden and the gear stays: still named "Settings" for screen readers */}
+            <Link to="/$org/settings" params={{ org }} className="btn btn-sm btn-ghost settings-btn" title="Settings">
+              <GearSixIcon size={14} weight="bold" aria-hidden />
+              <span className="settings-btn-label">Settings</span>
             </Link>
           </div>
         </div>
@@ -199,7 +194,6 @@ export function OrgPage() {
         )}
       </section>
 
-      <Members org={org} members={o.members} invitations={o.invitations} isAdmin={o.role === 'admin'} />
       {(o.gitlab_instances_enabled || (o.gitlab_instances ?? []).length > 0) && (
         <GitlabInstances org={org} instances={o.gitlab_instances ?? []} isAdmin={o.role === 'admin' && o.gitlab_instances_enabled} />
       )}

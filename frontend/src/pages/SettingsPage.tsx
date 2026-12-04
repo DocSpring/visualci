@@ -250,9 +250,9 @@ function DangerZone({ org }: { org: Org }) {
         <h2 id="danger-zone">Danger zone</h2>
       </div>
       <div className="danger-row">
-        <span>
+        <span className="danger-text">
           <strong>Leave {org.name}</strong>
-          {refusal && <span className="muted"> {refusal}</span>}
+          {refusal && <span className="muted">{refusal}</span>}
         </span>
         {confirming ? (
           <span className="confirm">
