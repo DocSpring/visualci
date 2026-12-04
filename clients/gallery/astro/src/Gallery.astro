@@ -1,0 +1,36 @@
+---
+// A screenshots page from a VisualCI public gallery manifest (https://visualci.com/docs/gallery/): fetched and
+// rendered when the site builds, as the gallery contract's markup (clients/gallery/contract/SPEC.md), and hydrated by
+// visualci-gallery in the browser. A manifest that can't be read, or that has nothing to show, fails the build.
+//
+//   <Gallery manifest="https://app.visualci.com/g/acme/web.json" screens={{ overview: { title: "Overview" } }} />
+//
+// The props are the library's options (title, headingLevel, id, screens, order, groups, groupOrder, credit, layout,
+// themeSwitch, seeAll) and load()'s (manifest, timeout, attempts, fetch). The default stylesheet comes with it; set the
+// --vg-* variables on .vg (or an ancestor) to give it the site's look.
+import { load, render, type LoadOptions } from "visualci-gallery/render";
+import "visualci-gallery/gallery.css";
+
+export type Props = LoadOptions;
+
+const html = render(await load(Astro.props));
+---
+
+<Fragment set:html={html} />
+
+<script>
+  // Every gallery on the page, once (hydrate does nothing on one it already has). With Astro's view transitions the
+  // script runs once per document, so it hydrates again after each navigation and lets the old page's galleries go.
+  import { hydrate, type Gallery } from "visualci-gallery";
+
+  const live = new Set<Gallery>();
+  const all = () => {
+    for (const el of document.querySelectorAll<HTMLElement>("[data-vg]")) live.add(hydrate(el));
+  };
+  all();
+  document.addEventListener("astro:page-load", all);
+  document.addEventListener("astro:before-swap", () => {
+    for (const g of live) g.destroy();
+    live.clear();
+  });
+</script>

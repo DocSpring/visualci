@@ -1,0 +1,41 @@
+{
+  "name": "visualci-astro-gallery",
+  "version": "0.1.0",
+  "description": "An Astro component for a screenshots page from VisualCI's public gallery: rendered at build time, hydrated by visualci-gallery.",
+  "license": "Apache-2.0",
+  "homepage": "https://visualci.com/docs/gallery/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DocSpring/visualci.git",
+    "directory": "clients/gallery/astro"
+  },
+  "type": "module",
+  "packageManager": "pnpm@10.12.4",
+  "exports": {
+    ".": "./src/index.ts",
+    "./Gallery.astro": "./src/Gallery.astro"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "astro-component",
+    "screenshots",
+    "gallery",
+    "visualci"
+  ],
+  "scripts": {
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "astro": ">=5"
+  },
+  "dependencies": {
+    "visualci-gallery": "workspace:^"
+  },
+  "devDependencies": {
+    "astro": "^7.4.14",
+    "vitest": "^4.1.12"
+  }
+}

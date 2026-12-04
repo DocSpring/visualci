@@ -1,0 +1,17 @@
+---
+// A site that uses the component, built by test/build.test.ts: the manifest and options are the contract's fleetlayer
+// fixture (the test names the files in GALLERY_MANIFEST and GALLERY_OPTIONS), the manifest served by a stub fetch.
+import { readFileSync } from "node:fs";
+import Gallery from "../../../../src/Gallery.astro";
+
+const manifest = readFileSync(process.env.GALLERY_MANIFEST!, "utf8");
+const options = JSON.parse(readFileSync(process.env.GALLERY_OPTIONS!, "utf8"));
+const fetch = async () => new Response(manifest);
+---
+
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Screenshots</title></head>
+  <body>
+    <Gallery manifest="https://app.visualci.com/g/acme/web.json" fetch={fetch} {...options} />
+  </body>
+</html>

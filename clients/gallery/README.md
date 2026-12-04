@@ -7,6 +7,7 @@ variables.
 - [`contract/`](contract/SPEC.md): how a manifest becomes a gallery (pairing, defaults, the exact HTML) and the golden
   fixtures every renderer's tests check.
 - [`js/`](js/README.md): `visualci-gallery`, the browser library and reference renderer.
+- [`astro/`](astro/README.md): `visualci-astro-gallery`, rendered when the site builds and hydrated by the library.
 
-Coming: the Astro component, the Ruby gem, the Python package and the Rust crate, each emitting the contract's markup
-for the JS library to hydrate.
+A pnpm workspace: `pnpm install && pnpm build && pnpm test` here. Coming: the Ruby gem, the Python package and the Rust
+crate, each emitting the contract's markup for the JS library to hydrate.

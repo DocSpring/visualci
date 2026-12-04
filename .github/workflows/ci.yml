@@ -227,8 +227,8 @@ jobs:
         working-directory: frontend
         env:
           GITHUB_TOKEN: ${{ github.token }} # the docs' CLI release (scripts/cli-version.mjs)
-      - run: pnpm install --frozen-lockfile && pnpm build
-        working-directory: clients/gallery/js
+      - run: pnpm install --frozen-lockfile && pnpm --filter visualci-gallery build
+        working-directory: clients/gallery
       - uses: ./.github/actions/playwright
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
@@ -432,10 +432,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      # The gallery library (clients/gallery): its type check, its build (the ES5 file's test reads it) and its tests,
-      # which check the contract's golden fixtures.
-      - run: pnpm install --frozen-lockfile && pnpm typecheck && pnpm build && pnpm test
-        working-directory: clients/gallery/js
+      # The gallery (clients/gallery, a pnpm workspace): the library's type check and build (the ES5 file's test reads
+      # it), then every package's tests, which check the contract's golden fixtures (the Astro component's include a
+      # real astro build).
+      - run: pnpm install --frozen-lockfile && pnpm --filter visualci-gallery typecheck && pnpm build && pnpm test
+        working-directory: clients/gallery
       # The Compare two PDFs page runs crates/visualci-wasm in the browser (scripts/wasm.mjs builds it).
       - run: rustup target add wasm32-unknown-unknown
       # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the

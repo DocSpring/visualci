@@ -50,5 +50,5 @@ your site.
 
 ## Development
 
-`pnpm build && pnpm test`. The tests check the contract's golden fixtures; `UPDATE_GOLDEN=1 pnpm test` rewrites them
+`pnpm build && pnpm test` (after `pnpm install` in `clients/gallery`, the workspace). The tests check the contract's golden fixtures; `UPDATE_GOLDEN=1 pnpm test` rewrites them
 (review the diff).
