@@ -12,6 +12,6 @@ variables.
   pipeline.
 - [`python/`](python/README.md): the `visualci-gallery` package, standard library only, with the library's files for
   Django's static files.
+- [`rust/`](rust/README.md): the `visualci-gallery` crate, from plain Rust or an Askama template.
 
-A pnpm workspace: `pnpm install && pnpm build && pnpm test` here. Coming: the Rust crate, emitting the contract's
-markup for the JS library to hydrate.
+The JS packages are a pnpm workspace: `pnpm install && pnpm build && pnpm test` here.
