@@ -47,6 +47,8 @@ pub struct Config {
     #[settings(nested)]
     pub live: Live,
     #[settings(nested)]
+    pub limits: Limits,
+    #[settings(nested)]
     pub heartbeats: Heartbeats,
 }
 
@@ -275,6 +277,38 @@ pub struct Live {
     pub stream_seconds: u64,
 }
 
+/// Limits on the work anyone on the internet can start: the GitHub App is public, so anyone can install it and send
+/// its webhook deliveries, and MCP clients register themselves with the OAuth server. Each count is shared by every
+/// web process (the cache store). A count fills at once and empties evenly: 60 a minute allows a burst of 60, then one
+/// a second.
+#[derive(Clone, Settings)]
+#[settings(title = "Abuse limits")]
+pub struct Limits {
+    /// GitHub App deliveries a minute for one installation that's set up for an organization (or linked to a project).
+    /// Past it a delivery is refused with a 429, which GitHub's delivery log shows as failed, so it can be redelivered.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_PER_INSTALLATION", default = 600)]
+    pub webhooks_per_installation: u32,
+    /// GitHub App deliveries a minute for one installation nobody has set up. Past it a delivery is dropped (a 202, and
+    /// a warning in the log): nothing of a customer's depends on it. Its `installation` deliveries (installed,
+    /// suspended, removed), which setting it up needs, count only in `VISUALCI_GITHUB_WEBHOOKS_TOTAL`.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_PER_UNCLAIMED_INSTALLATION", default = 60)]
+    pub webhooks_per_unclaimed_installation: u32,
+    /// GitHub App deliveries a minute for all the installations nobody has set up, together, so many strangers'
+    /// installations can't crowd out customers' deliveries. Dropped as above past it.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_UNCLAIMED_TOTAL", default = 600)]
+    pub webhooks_unclaimed_total: u32,
+    /// GitHub App deliveries a minute for every installation together: the last line, well above customers' traffic.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_TOTAL", default = 6000)]
+    pub webhooks_total: u32,
+    /// OAuth client registrations (`/oauth/register`) an hour from one address. Registrations that never connect are
+    /// deleted after a week (`oauth:prune`).
+    #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", default = 20)]
+    pub oauth_registrations_per_address: u32,
+    /// OAuth client registrations a day from everyone together.
+    #[env("VISUALCI_OAUTH_REGISTRATIONS_TOTAL", default = 1000)]
+    pub oauth_registrations_total: u32,
+}
+
 /// Each scheduled job pushes its result to a [Gatus](https://gatus.io) external endpoint, so a run that failed, or no
 /// run at all, alerts. Each pair is the endpoint's URL and its token; a job without a URL pushes nothing.
 #[derive(Clone, Settings)]
@@ -490,6 +524,7 @@ pub fn install(config: &mut laravel::config::Config, env: &laravel::config::Env)
         .set(settings.cloudflare.clone())
         .set(settings.gallery.clone())
         .set(settings.live.clone())
+        .set(settings.limits.clone())
         .set(settings.heartbeats.clone())
         .set(settings);
 }

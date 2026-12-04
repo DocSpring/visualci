@@ -40,6 +40,8 @@ pub fn configure() -> ApplicationBuilder {
         // Every VisualCI setting, from the environment (config.rs)
         .with_config(config::install)
         .with_services(|app| {
+            // Counts each request's GitHub calls against its budget (forge::calls)
+            app.instance(forge::calls::client());
             app.social().extend("gitlab", |config| forge::gitlab::Driver {
                 url: config.section::<config::Gitlab>().url.clone(),
             });
@@ -67,6 +69,10 @@ pub fn configure() -> ApplicationBuilder {
                 tracing::error!(error = %e, "VISUALCI_TRUSTED_PROXIES: trusting no proxies");
             }
             middleware.prepend(http::hosts::route_by_host);
+            // Every request's GitHub calls, held to a fixed budget (sc-9124)
+            middleware.prepend(forge::calls::count_github_calls);
+            // Anonymous OAuth client registrations, limited per address and in total (sc-9144)
+            middleware.prepend(auth::oauth::limit_registrations);
             // The site's signed-in hint is read by its script: plain, not encrypted
             middleware.replace(laravel::cookie::EncryptCookies::except([auth::sign_in::SIGNED_IN_HINT]));
             // Laravel's TrustHosts would trust APP_URL's host alone, refusing the API and MCP hosts and the pods' own

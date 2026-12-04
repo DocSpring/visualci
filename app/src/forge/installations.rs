@@ -31,6 +31,10 @@ pub const PAGE_SIZE: i64 = 50;
 /// The most repositories one pick makes into projects.
 pub const IMPORT_LIMIT: usize = 50;
 
+/// The most picks one person makes in an hour (up to 1,000 repositories): each repository a pick makes into a project
+/// takes about ten GitHub calls, some of them as the App itself, whose rate limit every customer shares (sc-9144).
+pub const PICKS_PER_HOUR: u32 = 20;
+
 /// A project made or found for a repository.
 #[derive(Clone, Debug, Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct Linked {
@@ -574,7 +578,8 @@ pub async fn picker(
 /// ([`import_state`]).
 ///
 /// # Errors
-/// 422 for none, more than [`IMPORT_LIMIT`], or one they can't add; database and queue errors.
+/// 422 for none, more than [`IMPORT_LIMIT`], or one they can't add; 429 past [`PICKS_PER_HOUR`]; database and queue
+/// errors.
 pub async fn import(user: &User, organization_id: i64, repository_ids: &[String]) -> laravel::Result<i64> {
     if repository_ids.is_empty() {
         return Err(refused(422, "pick at least one repository"));
@@ -619,6 +624,15 @@ pub async fn import(user: &User, organization_id: i64, repository_ids: &[String]
     }
     if requested.is_empty() {
         return Err(refused(422, "those repositories are already projects here"));
+    }
+    let limit = laravel::rate_limit::Limit::per_hour(PICKS_PER_HOUR);
+    if laravel::rate_limit::attempt(&format!("repository-imports:{user_id}"), limit).await?.is_err() {
+        return Err(refused(
+            429,
+            format!(
+                "you've picked repositories {PICKS_PER_HOUR} times in the last hour: wait a few minutes and pick again"
+            ),
+        ));
     }
     let requested = Value::Array(requested).to_string();
     let id: Option<i64> = db::query!(
@@ -666,50 +680,54 @@ pub struct ImportRepositories {
 #[job]
 impl ImportRepositories {
     async fn handle(self) -> laravel::Result<()> {
-        let id = self.import_id;
-        let Some(row) = db::query!(
-            "SELECT organization_id, user_id, requested::text AS requested, finished_at IS NOT NULL AS finished \
-             FROM repository_imports WHERE id = {id}"
-        )
-        .select_one()
-        .await?
-        else {
-            return Ok(());
-        };
-        if row.try_get::<bool>("finished")? {
-            return Ok(());
-        }
-        let organization_id: i64 = row.try_get("organization_id")?;
-        let requested: Vec<Value> = serde_json::from_str(&row.try_get::<String>("requested")?)
-            .map_err(|e| laravel::Error::msg(e.to_string()))?;
-        let user = match row.try_get::<Option<i64>>("user_id")? {
-            Some(u) => User::find(u).await?,
-            None => None,
-        };
-        let Some(user) = user else {
-            return finish(id, Some("the person who picked these repositories is gone")).await;
-        };
-        let (mut linked, mut skipped) = (Vec::<Linked>::new(), Vec::<Skipped>::new());
-        for r in &requested {
-            let Some(name) = r["full_name"].as_str() else { continue };
-            let Some(repository) =
-                Repository::parse(name).map(|repo| repo.with_id(r["repository_id"].as_str().map(str::to_string)))
-            else {
-                continue;
-            };
-            match add_one(organization_id, &user, &repository).await {
-                Ok(Ok(l)) => linked.push(l),
-                Ok(Err(s)) => skipped.push(s),
-                Err(e) => {
-                    save_progress(id, &linked, &skipped).await?;
-                    tracing::warn!(import = id, error = %e, "repository import stopped");
-                    return finish(id, Some(&format!("{name}: {e}"))).await;
-                }
-            }
-            save_progress(id, &linked, &skipped).await?;
-        }
-        finish(id, None).await
+        super::calls::in_job("ImportRepositories", import_all(self.import_id)).await
     }
+}
+
+/// Make a pick's repositories into projects, saving progress after each ([`ImportRepositories`]).
+async fn import_all(id: i64) -> laravel::Result<()> {
+    let Some(row) = db::query!(
+        "SELECT organization_id, user_id, requested::text AS requested, finished_at IS NOT NULL AS finished \
+         FROM repository_imports WHERE id = {id}"
+    )
+    .select_one()
+    .await?
+    else {
+        return Ok(());
+    };
+    if row.try_get::<bool>("finished")? {
+        return Ok(());
+    }
+    let organization_id: i64 = row.try_get("organization_id")?;
+    let requested: Vec<Value> =
+        serde_json::from_str(&row.try_get::<String>("requested")?).map_err(|e| laravel::Error::msg(e.to_string()))?;
+    let user = match row.try_get::<Option<i64>>("user_id")? {
+        Some(u) => User::find(u).await?,
+        None => None,
+    };
+    let Some(user) = user else {
+        return finish(id, Some("the person who picked these repositories is gone")).await;
+    };
+    let (mut linked, mut skipped) = (Vec::<Linked>::new(), Vec::<Skipped>::new());
+    for r in &requested {
+        let Some(name) = r["full_name"].as_str() else { continue };
+        let Some(repository) =
+            Repository::parse(name).map(|repo| repo.with_id(r["repository_id"].as_str().map(str::to_string)))
+        else {
+            continue;
+        };
+        match add_one(organization_id, &user, &repository).await {
+            Ok(Ok(l)) => linked.push(l),
+            Ok(Err(s)) => skipped.push(s),
+            Err(e) => {
+                save_progress(id, &linked, &skipped).await?;
+                tracing::warn!(import = id, error = %e, "repository import stopped");
+                return finish(id, Some(&format!("{name}: {e}"))).await;
+            }
+        }
+        save_progress(id, &linked, &skipped).await?;
+    }
+    finish(id, None).await
 }
 
 async fn save_progress(id: i64, linked: &[Linked], skipped: &[Skipped]) -> laravel::Result<()> {

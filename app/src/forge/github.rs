@@ -57,21 +57,53 @@ async fn verified_emails(token: &str) -> laravel::Result<Vec<String>> {
     Ok(emails.into_iter().map(|e| e.email.to_lowercase()).collect())
 }
 
+/// The most installations a sign-in lists: one page. Someone who can reach more (a member of over a hundred
+/// organizations with the App) sees the first hundred GitHub lists.
+pub const SIGN_IN_INSTALLATIONS: u32 = 100;
+
+/// The most pages of repositories (100 each) a sign-in reads across all the installations, so it takes a fixed number
+/// of GitHub calls however many repositories the person can reach (sc-9124, `calls::SIGN_IN_BUDGET`).
+pub const SIGN_IN_REPOSITORY_PAGES: u32 = 20;
+
+/// The most pages of repositories a sign-in reads for one installation: 1,000 repositories, so one installation with
+/// many (anyone's, the App being public) can't use up the pages the others need.
+pub const SIGN_IN_PAGES_PER_INSTALLATION: u32 = 10;
+
 /// The App's installations the person can reach, every repository the App can see through them that the person has a
-/// permission on, and the same repositories by installation (with whether each is private or archived).
+/// permission on, and the same repositories by installation (with whether each is private or archived), up to the caps
+/// above. What's past a cap isn't listed, and the log says so.
 async fn installations(
     token: &str,
 ) -> laravel::Result<(Vec<Installation>, Vec<(Repository, Permission)>, Vec<super::Reachable>)> {
     let mut found = Vec::new();
     let mut out = Vec::new();
     let mut reachable = Vec::new();
-    for item in all_pages(token, "/user/installations", "installations").await? {
+    let listed = pages(token, "/user/installations", "installations", 1).await?;
+    if listed.more {
+        tracing::warn!(shown = SIGN_IN_INSTALLATIONS, "a sign-in can reach more installations than it lists");
+    }
+    let mut pages_left = SIGN_IN_REPOSITORY_PAGES;
+    let mut skipped = 0;
+    for item in listed.items {
         let Some(installation) = item["id"].as_i64() else { continue };
         if let Some(account) = installation_account(installation.to_string(), &item["account"]) {
             found.push(account);
         }
+        if pages_left == 0 {
+            skipped += 1;
+            continue;
+        }
         let path = format!("/user/installations/{installation}/repositories");
-        for repo in all_pages(token, &path, "repositories").await? {
+        let repos = pages(token, &path, "repositories", pages_left.min(SIGN_IN_PAGES_PER_INSTALLATION)).await?;
+        pages_left -= repos.read;
+        if repos.more {
+            tracing::warn!(
+                installation,
+                listed = repos.items.len(),
+                "a sign-in listed only some of an installation's repositories"
+            );
+        }
+        for repo in repos.items {
             let (Some(repository), Some(permission)) =
                 (repo["full_name"].as_str().and_then(Repository::parse), permission_from_flags(&repo["permissions"]))
             else {
@@ -90,6 +122,12 @@ async fn installations(
             out.push((repository, permission));
         }
     }
+    if skipped > 0 {
+        tracing::warn!(
+            installations = skipped,
+            "a sign-in listed no repositories of some installations: past its page cap"
+        );
+    }
     Ok((found, out, reachable))
 }
 
@@ -104,27 +142,37 @@ pub fn installation_account(id: String, account: &Value) -> Option<Installation>
     })
 }
 
-/// Every item of a paged list (`key` in each page's object), 100 a page, up to 50 pages.
-async fn all_pages(token: &str, path: &str, key: &str) -> laravel::Result<Vec<Value>> {
-    let mut items = Vec::new();
-    for page in 1..=50 {
+/// Items of a paged list, and whether GitHub has more past the pages read.
+struct Paged {
+    items: Vec<Value>,
+    /// Pages read (GitHub calls made).
+    read: u32,
+    more: bool,
+}
+
+/// The items of a paged list (`key` in each page's object), 100 a page, up to `max_pages` pages.
+async fn pages(token: &str, path: &str, key: &str, max_pages: u32) -> laravel::Result<Paged> {
+    let mut paged = Paged { items: Vec::new(), read: 0, more: false };
+    for page in 1..=max_pages {
         let response = client::get(format!("{}{path}", api()))
             .token(token)
             .accept_json()
             .query([("per_page", 100), ("page", page)])
             .await?;
+        paged.read += 1;
         if !response.successful() {
             return Err(laravel::Error::msg(format!("GitHub {path}: HTTP {}", response.status())));
         }
         let body: Value = response.json()?;
         let list = body[key].as_array().cloned().unwrap_or_default();
-        let done = list.len() < 100;
-        items.extend(list);
-        if done {
-            break;
+        let full = list.len() >= 100;
+        paged.items.extend(list);
+        if !full {
+            return Ok(paged);
         }
+        paged.more = page == max_pages;
     }
-    Ok(items)
+    Ok(paged)
 }
 
 /// The highest permission GitHub's flags give (`{"admin": false, "push": true, …}`).

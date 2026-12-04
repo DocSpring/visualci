@@ -108,10 +108,14 @@ pub fn site_of(base: &str) -> String {
     if base == "https://gitlab.com" { String::new() } else { base }
 }
 
-/// Every item of a paged API list, 100 a page, up to 50 pages.
+/// The most pages (100 items each) a GitLab sign-in reads, so it makes a fixed number of calls however many projects
+/// the person can reach. Past it the log says the list was cut short.
+pub const SIGN_IN_PAGES: u32 = 20;
+
+/// The items of a paged API list, 100 a page, up to [`SIGN_IN_PAGES`] pages.
 async fn all_pages(base: &str, token: &str, path: &str) -> laravel::Result<Vec<Value>> {
     let mut items = Vec::new();
-    for page in 1..=50 {
+    for page in 1..=SIGN_IN_PAGES {
         let sep = if path.contains('?') { '&' } else { '?' };
         let response =
             client::get(format!("{base}/api/v4{path}{sep}per_page=100&page={page}")).token(token).accept_json().await?;
@@ -122,9 +126,10 @@ async fn all_pages(base: &str, token: &str, path: &str) -> laravel::Result<Vec<V
         let done = batch.len() < 100;
         items.extend(batch);
         if done {
-            break;
+            return Ok(items);
         }
     }
+    tracing::warn!(path, listed = items.len(), "a GitLab sign-in listed only some of a paged list");
     Ok(items)
 }
 

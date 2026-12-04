@@ -24,6 +24,7 @@ use laravel::auth::{Auth, Authenticated};
 use laravel::container::Inject;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::prelude::*;
+use laravel::rate_limit::Limit;
 use oauth_provider_laravel::{OAuth, OAuthConfig, OAuthServiceProvider, OAuthTokens};
 use serde_json::{Value, json};
 
@@ -156,6 +157,63 @@ pub async fn consent_scopes(auth: Auth<User>, oauth: Inject<OAuth>, request: Req
     }
     let response = next.run(Request::from_http(axum::http::Request::from_parts(parts, body))).await;
     if get && admin { admin_warning(response, &redirect_uri).await } else { response }
+}
+
+/// Anonymous client registrations (RFC 7591, `POST /oauth/register`): at most `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS`
+/// an hour from one address and `VISUALCI_OAUTH_REGISTRATIONS_TOTAL` a day from everyone (sc-9144). Each registration
+/// is a row, and only clients that never connect are pruned (after a week, `oauth:prune`), so without these anyone
+/// could fill the table. Past either, a `429` with `Retry-After`; an MCP client registers once and keeps its client.
+#[middleware]
+pub async fn limit_registrations(
+    oauth: Inject<OAuth>,
+    limits: laravel::config::Section<crate::config::Limits>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if request.method() != laravel::http::Method::POST {
+        return next.run(request).await;
+    }
+    let path = oauth
+        .config()
+        .registration_endpoint
+        .as_deref()
+        .map(|e| url::Url::parse(e).map_or_else(|_| e.to_string(), |u| u.path().to_string()));
+    if path.as_deref() != Some(request.path()) {
+        return next.run(request).await;
+    }
+    let address = request.ip().to_string();
+    let checks = [
+        (format!("oauth:register:{address}"), Limit::per_hour(limits.oauth_registrations_per_address.max(1))),
+        ("oauth:register".to_string(), Limit::per_day(limits.oauth_registrations_total.max(1))),
+    ];
+    for (key, limit) in checks {
+        match laravel::rate_limit::attempt(&key, limit).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(over)) => {
+                let wait = over
+                    .headers()
+                    .get(axum::http::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("60")
+                    .to_string();
+                tracing::warn!(address, key, "OAuth client registration refused: over the limit");
+                return Response::new(axum::Json(json!({
+                    "error": "too_many_requests",
+                    "error_description": "Too many client registrations: try again later, or reuse the client you registered.",
+                })))
+                .with_status(429)
+                .with_header("retry-after", wait);
+            }
+            // The cache store not answering: refuse rather than register without a limit
+            Err(e) => {
+                tracing::error!(error = %e, "OAuth registration limit: the cache store didn't answer");
+                return Response::new(axum::Json(json!({ "error": "temporarily_unavailable" })))
+                    .with_status(503)
+                    .with_header("retry-after", "30");
+            }
+        }
+    }
+    next.run(request).await
 }
 
 /// The admin consent page's warning, under its heading: what admin access lets the app do, and the host the person is

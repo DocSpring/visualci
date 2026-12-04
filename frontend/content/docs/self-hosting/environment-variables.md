@@ -148,6 +148,19 @@ The server-sent event streams the build and project pages and the CLI's `--wait`
 | `VISUALCI_LIVE_MAX_STREAMS_PER_BUILD` | integer | `100` | The most streams following one build in one web process. |
 | `VISUALCI_LIVE_STREAM_SECONDS` | integer | `1800` | How long one stream lasts, in seconds. It then ends, and the browser or the CLI connects again, so access is checked again. |
 
+## Abuse limits
+
+Limits on the work anyone on the internet can start: the GitHub App is public, so anyone can install it and send its webhook deliveries, and MCP clients register themselves with the OAuth server. Each count is shared by every web process (the cache store). A count fills at once and empties evenly: 60 a minute allows a burst of 60, then one a second.
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `VISUALCI_GITHUB_WEBHOOKS_PER_INSTALLATION` | integer | `600` | GitHub App deliveries a minute for one installation that's set up for an organization (or linked to a project). Past it a delivery is refused with a 429, which GitHub's delivery log shows as failed, so it can be redelivered. |
+| `VISUALCI_GITHUB_WEBHOOKS_PER_UNCLAIMED_INSTALLATION` | integer | `60` | GitHub App deliveries a minute for one installation nobody has set up. Past it a delivery is dropped (a 202, and a warning in the log): nothing of a customer's depends on it. Its `installation` deliveries (installed, suspended, removed), which setting it up needs, count only in `VISUALCI_GITHUB_WEBHOOKS_TOTAL`. |
+| `VISUALCI_GITHUB_WEBHOOKS_UNCLAIMED_TOTAL` | integer | `600` | GitHub App deliveries a minute for all the installations nobody has set up, together, so many strangers' installations can't crowd out customers' deliveries. Dropped as above past it. |
+| `VISUALCI_GITHUB_WEBHOOKS_TOTAL` | integer | `6000` | GitHub App deliveries a minute for every installation together: the last line, well above customers' traffic. |
+| `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS` | integer | `20` | OAuth client registrations (`/oauth/register`) an hour from one address. Registrations that never connect are deleted after a week (`oauth:prune`). |
+| `VISUALCI_OAUTH_REGISTRATIONS_TOTAL` | integer | `1000` | OAuth client registrations a day from everyone together. |
+
 ## Heartbeats
 
 Each scheduled job pushes its result to a [Gatus](https://gatus.io) external endpoint, so a run that failed, or no run at all, alerts. Each pair is the endpoint's URL and its token; a job without a URL pushes nothing.

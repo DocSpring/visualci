@@ -22,7 +22,7 @@ use sha2::Sha256;
 use super::events::{BranchClosed, BranchReopened, PullRequestMerged, RepositoryVisibilityChanged};
 use super::github_app;
 use super::{ForgeKind, Permission, Repository};
-use crate::config::GithubApp;
+use crate::config::{GithubApp, Limits};
 
 /// One delivery, as VisualCI acts on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -260,23 +260,187 @@ async fn linked(repository: &Repository) -> laravel::Result<Vec<Linked>> {
         .collect()
 }
 
-/// `POST /webhooks/github`.
+/// The GitHub projects linked to any of these repositories, as [`linked`] finds them, in two queries however many
+/// there are (an installation's delivery lists every repository it was granted).
+async fn linked_any(repositories: &[Repository]) -> laravel::Result<Vec<Linked>> {
+    if repositories.is_empty() {
+        return Ok(Vec::new());
+    }
+    let list = Value::Array(repositories.iter().map(|r| json!({ "id": r.id, "url": r.url.to_lowercase() })).collect())
+        .to_string();
+    db::query!(
+        "WITH r AS (SELECT * FROM jsonb_to_recordset({list}::jsonb) AS x(id text, url text) WHERE id IS NOT NULL) \
+         UPDATE projects p SET repository_id = r.id, updated_at = now() FROM r \
+         WHERE p.forge = 'github' AND p.repository_id IS NULL AND lower(p.repository_url) = r.url"
+    )
+    .update()
+    .await?;
+    let rows = db::query!(
+        "WITH r AS (SELECT * FROM jsonb_to_recordset({list}::jsonb) AS x(id text, url text)) \
+         SELECT DISTINCT p.id, p.organization_id, p.forge_installation FROM projects p JOIN r ON p.forge = 'github' \
+           AND ((r.id IS NOT NULL AND p.repository_id = r.id) \
+             OR ((r.id IS NULL OR p.repository_id IS NULL) AND lower(p.repository_url) = r.url)) \
+         ORDER BY p.id"
+    )
+    .select()
+    .await?;
+    rows.iter()
+        .map(|r| {
+            Ok(Linked {
+                id: r.try_get("id")?,
+                organization_id: r.try_get("organization_id")?,
+                installation: r.try_get("forge_installation")?,
+            })
+        })
+        .collect()
+}
+
+/// GitHub sends deliveries of up to 25 MB.
+pub const MAX_BODY: usize = 25 * 1024 * 1024;
+
+/// Whether a signature header has the shape GitHub sends (`sha256=` and 64 hex digits): anything else is refused
+/// before the body is read.
+fn well_formed(header: &str) -> bool {
+    header.strip_prefix("sha256=").is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Whether anyone has claimed an installation: set up for an organization, or linked to a project. Deliveries for one
+/// nobody has claimed can't touch a customer's data, so they get tighter limits and start no access recheck.
+///
+/// # Errors
+/// On a database error.
+pub async fn claimed(installation: &str) -> laravel::Result<bool> {
+    let id = installation.to_string();
+    let found: Option<bool> = db::query!(
+        "SELECT EXISTS (SELECT 1 FROM github_installations WHERE installation_id = {id} AND organization_id IS NOT NULL) \
+           OR EXISTS (SELECT 1 FROM projects WHERE forge = 'github' AND forge_installation = {id})"
+    )
+    .scalar()
+    .await?;
+    Ok(found.unwrap_or(false))
+}
+
+/// What the limits said about a delivery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Admission {
+    Accepted,
+    /// Over a limit: dropped, answered with this status (202 for an installation nobody has claimed, 429 otherwise).
+    Dropped(u16),
+}
+
+/// Count a delivery against its limits (`config::Limits`), its installation's first, then the shared ones, so one
+/// noisy installation uses up only its own count:
+///
+/// - one claimed installation: `webhooks_per_installation` a minute;
+/// - one unclaimed installation: `webhooks_per_unclaimed_installation`, and every unclaimed installation together
+///   `webhooks_unclaimed_total`. Its `installation` deliveries (installed, suspended, removed: only a person in
+///   GitHub's pages makes them) count only in the total, so a flood can't drop the one that lets someone set it up;
+/// - everything: `webhooks_total`.
+///
+/// Over a limit, a claimed installation's delivery gets a 429: GitHub never redelivers on its own, and the delivery
+/// log shows it failed, so it can be redelivered by hand or through the API. An unclaimed one's gets a 202: nothing of
+/// a customer's depends on it, so it isn't worth redelivering. The cache store failing lets deliveries through: the
+/// webhook is customers' first.
+///
+/// # Errors
+/// None: a cache error is logged and the delivery accepted.
+pub async fn admit(limits: &Limits, kind: &str, installation: Option<&str>, claimed: bool) -> Admission {
+    use laravel::rate_limit::{self, Limit};
+    let mut checks: Vec<(String, Limit)> = Vec::new();
+    if let Some(id) = installation {
+        if claimed {
+            checks.push((format!("webhooks:github:{id}"), Limit::per_minute(limits.webhooks_per_installation.max(1))));
+        } else if kind != "installation" {
+            checks.push((
+                format!("webhooks:github:{id}"),
+                Limit::per_minute(limits.webhooks_per_unclaimed_installation.max(1)),
+            ));
+            checks
+                .push(("webhooks:github:unclaimed".into(), Limit::per_minute(limits.webhooks_unclaimed_total.max(1))));
+        }
+    }
+    checks.push(("webhooks:github".into(), Limit::per_minute(limits.webhooks_total.max(1))));
+    for (key, limit) in checks {
+        match rate_limit::attempt(&key, limit).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(_)) => return Admission::Dropped(if claimed || installation.is_none() { 429 } else { 202 }),
+            Err(e) => {
+                tracing::error!(error = %e, key, "webhook limits: the cache store didn't answer; accepting the delivery");
+                return Admission::Accepted;
+            }
+        }
+    }
+    Admission::Accepted
+}
+
+/// Log a dropped delivery at most once a minute per installation in each process, so a flood doesn't flood the log.
+fn log_dropped(installation: Option<&str>, kind: &str, delivery: &str, claimed: bool) {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+    static LAST: OnceLock<Mutex<HashMap<String, (Instant, u64)>>> = OnceLock::new();
+    let key = installation.unwrap_or("-").to_string();
+    let mut last = LAST.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner());
+    if last.len() > 10_000 {
+        last.clear();
+    }
+    let now = Instant::now();
+    let entry = last.entry(key).or_insert((now - Duration::from_secs(61), 0));
+    entry.1 += 1;
+    if now.duration_since(entry.0) >= Duration::from_secs(60) {
+        let dropped = std::mem::take(&mut entry.1);
+        entry.0 = now;
+        tracing::warn!(
+            forge = "github",
+            installation,
+            kind,
+            delivery,
+            claimed,
+            dropped,
+            "webhook deliveries dropped: over the limit"
+        );
+    }
+}
+
+/// `POST /webhooks/github`. The signature is checked before anything else: a missing or malformed one before the body
+/// is read, a wrong one before the body is parsed, and neither touches the database. Then the delivery is counted
+/// against its limits ([`admit`]) and acted on.
 pub async fn github(
     app: laravel::config::Section<GithubApp>,
-    headers: axum::http::HeaderMap,
-    body: axum::body::Bytes,
-) -> laravel::Result<Json<Value>> {
-    let Some(secret) = app.webhook_secret.as_deref().filter(|s| !s.is_empty()) else {
+    limits: laravel::config::Section<Limits>,
+    request: laravel::http::Request,
+) -> laravel::Result<laravel::http::Response> {
+    let Some(secret) = app.webhook_secret.clone().filter(|s| !s.is_empty()) else {
         return Err(laravel::abort(404));
     };
-    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
-    if !signed(secret, &header("x-hub-signature-256"), &body) {
+    let header = |name: &str| request.header(name).unwrap_or_default().to_string();
+    let signature = header("x-hub-signature-256");
+    if !well_formed(&signature) {
+        return Err(laravel::abort_with(401, "bad signature"));
+    }
+    let (kind, delivery) = (header("x-github-event"), header("x-github-delivery"));
+    let body = axum::body::to_bytes(request.into_http().into_body(), MAX_BODY)
+        .await
+        .map_err(|_| laravel::abort_with(413, "a delivery is at most 25 MB"))?;
+    if !signed(&secret, &signature, &body) {
         return Err(laravel::abort_with(401, "bad signature"));
     }
     let event: Value = serde_json::from_slice(&body).map_err(|e| laravel::abort_with(400, e.to_string()))?;
-    let (kind, delivery) = (header("x-github-event"), header("x-github-delivery"));
+    let installation = event["installation"]["id"].as_i64().map(|i| i.to_string());
+    let claimed = match &installation {
+        Some(id) => claimed(id).await?,
+        None => true,
+    };
+    if let Admission::Dropped(status) = admit(&limits, &kind, installation.as_deref(), claimed).await {
+        log_dropped(installation.as_deref(), &kind, &delivery, claimed);
+        let mut response =
+            laravel::http::Response::new(Json(json!({ "dropped": "over the limit" }))).with_status(status);
+        if status == 429 {
+            response = response.with_header("retry-after", "60");
+        }
+        return Ok(response);
+    }
     let read = read_event(&kind, &event).map_err(|e| laravel::abort_with(400, e))?;
-    let mut outcome = handle(&app, read).await?;
+    let mut outcome = handle(&app, read, claimed).await?;
     // Installations recorded (after `handle` has attached the projects already linked)
     let installations = super::installations::from_webhook(&kind, &event).await?;
     if !installations.is_null()
@@ -284,15 +448,20 @@ pub async fn github(
     {
         map.insert("installations".into(), installations);
     }
-    tracing::info!(forge = "github", kind, delivery, outcome = %outcome, "webhook");
-    Ok(Json(outcome))
+    tracing::info!(forge = "github", kind, delivery, claimed, outcome = %outcome, "webhook");
+    Ok(laravel::http::Response::new(Json(outcome)))
 }
 
-/// Act on one event; returns what happened, for the delivery's log on GitHub.
+/// Act on one event; returns what happened, for the delivery's log on GitHub. `claimed` is whether anyone has claimed
+/// the delivery's installation ([`claimed`]): an unclaimed one's membership changes recheck nobody, since no
+/// organization's access comes through it.
+///
+/// Each event costs a fixed number of queries and GitHub calls, whatever its size: an installation's repositories are
+/// looked up in one query, and GitHub is asked whether the installation exists only when a project would change.
 ///
 /// # Errors
 /// On a database error.
-pub async fn handle(app: &GithubApp, event: ForgeEvent) -> laravel::Result<Value> {
+pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> laravel::Result<Value> {
     Ok(match event {
         ForgeEvent::Merged { repository, head, base, merge_commit } => {
             let projects = linked(&repository).await?;
@@ -340,34 +509,37 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent) -> laravel::Result<Value
             json!({ "moved": moved })
         }
         ForgeEvent::Installation { installation, previous, repositories } => {
+            let mut changes = Vec::new();
+            for p in linked_any(&repositories).await? {
+                // Removal only from the installation being removed; a project already on another keeps it
+                if previous.is_some() && p.installation != previous {
+                    continue;
+                }
+                if p.installation == installation {
+                    continue;
+                }
+                changes.push(p);
+            }
             // A stale or redelivered "created" mustn't attach an installation that's gone
-            if let Some(id) = &installation
+            if !changes.is_empty()
+                && let Some(id) = &installation
                 && !github_app::installation_exists(app, id).await?
             {
                 return Ok(json!({ "ignored": "no such installation" }));
             }
-            let mut changed = 0;
             let mut affected = HashSet::new();
-            for repository in &repositories {
-                for p in linked(repository).await? {
-                    // Removal only from the installation being removed; a project already on another keeps it
-                    if previous.is_some() && p.installation != previous {
-                        continue;
-                    }
-                    if p.installation == installation {
-                        continue;
-                    }
-                    let (id, to) = (p.id, installation.clone());
-                    db::query!("UPDATE projects SET forge_installation = {to}, updated_at = now() WHERE id = {id}")
-                        .update()
-                        .await?;
-                    affected.insert(p.organization_id);
-                    changed += 1;
-                }
+            for p in &changes {
+                let (id, to) = (p.id, installation.clone());
+                db::query!("UPDATE projects SET forge_installation = {to}, updated_at = now() WHERE id = {id}")
+                    .update()
+                    .await?;
+                affected.insert(p.organization_id);
             }
             recheck_organizations(affected.into_iter().collect()).await?;
+            let changed = changes.len();
             if installation.is_some() { json!({ "linked": changed }) } else { json!({ "unlinked": changed }) }
         }
+        ForgeEvent::Access { .. } if !claimed => json!({ "ignored": "unclaimed installation" }),
         ForgeEvent::Access { people } => {
             let mut users = Vec::new();
             for person in people {
@@ -379,9 +551,7 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent) -> laravel::Result<Value
                 users.extend(found);
             }
             let n = users.len();
-            if n > 0 {
-                RecheckAccess { user_ids: users }.dispatch().await?;
-            }
+            queue_recheck(users).await?;
             json!({ "rechecking": n })
         }
         ForgeEvent::AccessAll { installation } => {
@@ -417,23 +587,63 @@ async fn recheck_organizations(orgs: Vec<i64>) -> laravel::Result<()> {
             users.insert(r.try_get::<i64>("user_id")?);
         }
     }
-    if !users.is_empty() {
-        RecheckAccess { user_ids: users.into_iter().collect() }.dispatch().await?;
+    queue_recheck(users.into_iter().collect()).await
+}
+
+/// Queue these people for the next [`RecheckAccess`] run: they wait in `access_rechecks`, and the debounced run
+/// rechecks everyone waiting at once.
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn queue_recheck(user_ids: Vec<i64>) -> laravel::Result<()> {
+    if user_ids.is_empty() {
+        return Ok(());
+    }
+    wait_for_recheck(&user_ids).await?;
+    RecheckAccess { user_ids }.dispatch().await?;
+    Ok(())
+}
+
+/// Add people to `access_rechecks` (those whose accounts still exist).
+async fn wait_for_recheck(user_ids: &[i64]) -> laravel::Result<()> {
+    for &user_id in user_ids {
+        db::query!(
+            "INSERT INTO access_rechecks (user_id) SELECT id FROM users WHERE id = {user_id} \
+             ON CONFLICT (user_id) DO NOTHING"
+        )
+        .insert()
+        .await?;
     }
     Ok(())
 }
 
-/// Recheck people's memberships from GitHub through the App ([`recheck`]).
+/// Recheck people's memberships from GitHub through the App ([`recheck`]): everyone waiting in `access_rechecks`, and
+/// `user_ids`. Debounced: deliveries in a burst (a team's repositories changed, members added one by one) make one run
+/// that lists every linked repository's collaborators once, 30 seconds after the last of them and at most 2 minutes
+/// after the first. When GitHub can't answer, the people go back to wait for the retry or the hourly sync, which
+/// rechecks everyone.
 #[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RecheckAccess {
     pub user_ids: Vec<i64>,
 }
 
-#[job]
+#[job(debounce_for = 30.seconds(), max_wait = 2.minutes())]
 impl RecheckAccess {
     async fn handle(self, app: laravel::config::Section<GithubApp>) -> laravel::Result<()> {
-        recheck(&app, &self.user_ids).await?;
-        Ok(())
+        super::calls::in_job("RecheckAccess", async move {
+            let mut users: HashSet<i64> = self.user_ids.iter().copied().collect();
+            let waiting = db::query!("DELETE FROM access_rechecks RETURNING user_id").select().await?;
+            for r in waiting {
+                users.insert(r.try_get::<i64>("user_id")?);
+            }
+            let users: Vec<i64> = users.into_iter().collect();
+            if let Err(e) = recheck(&app, &users).await {
+                wait_for_recheck(&users).await?;
+                return Err(e);
+            }
+            Ok(())
+        })
+        .await
     }
 }
 

@@ -12,9 +12,37 @@ pub const COMMIT: &str = match option_env!("BUILD_SHA") {
     None => "dev",
 };
 
+/// How long one process reuses its answer: `/status` is anonymous and its query counts rows across several tables, so
+/// a flood of requests runs it at most once per this many seconds per process instead of once each. Gatus polls every
+/// minute. Not under `APP_ENV=testing`, whose tests change rows and read the numbers again at once.
+const REUSE_SECONDS: u64 = 10;
+
+/// The last answer and when it was made; the lock also makes concurrent requests wait for one query.
+static LAST: tokio::sync::Mutex<Option<(std::time::Instant, Value)>> = tokio::sync::Mutex::const_new(None);
+
+/// [`numbers`], reused for [`REUSE_SECONDS`]. The live stream fields are this process's own and always fresh.
+async fn cached() -> laravel::Result<Value> {
+    if matches!(laravel::config().app.env, laravel::config::app::Environment::Testing) {
+        return numbers().await.map(|Json(v)| v);
+    }
+    let mut last = LAST.lock().await;
+    let mut body = match last.as_ref() {
+        Some((at, body)) if at.elapsed() < std::time::Duration::from_secs(REUSE_SECONDS) => body.clone(),
+        _ => {
+            let Json(body) = numbers().await?;
+            *last = Some((std::time::Instant::now(), body.clone()));
+            body
+        }
+    };
+    drop(last);
+    body["live_streams_open"] = json!(super::live::STREAMS.open());
+    body["live_listener"] = json!(crate::live::listener_state());
+    Ok(body)
+}
+
 pub async fn status() -> axum::response::Response {
     use axum::response::IntoResponse;
-    match numbers().await {
+    match cached().await.map(Json) {
         Ok(body) => body.into_response(),
         // Every connection busy, or the database down: a fast 503 that Gatus alerts on, never a hang.
         Err(e) => {
@@ -56,7 +84,9 @@ async fn numbers() -> laravel::Result<Json<Value>> {
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(synced_at)) FROM memberships \
              WHERE source = 'github' AND synced_at IS NOT NULL), 0)::BIGINT AS oldest_forge_sync_seconds, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(updated_at)) FROM repository_imports \
-             WHERE finished_at IS NULL), 0)::BIGINT AS stalled_repository_import_seconds"
+             WHERE finished_at IS NULL), 0)::BIGINT AS stalled_repository_import_seconds, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(queued_at)) FROM access_rechecks), 0)::BIGINT \
+             AS oldest_access_recheck_seconds"
     )
     .select_one()
     .await?
@@ -95,5 +125,8 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         // The longest an unfinished pick of repositories has gone without progress: its job saves after each repository
         // (a few seconds), so past a few minutes the queue has stopped or the job died.
         "stalled_repository_import_seconds": get("stalled_repository_import_seconds")?,
+        // The longest anyone a webhook queued for an access recheck has waited: the debounced run takes them within
+        // about 2 minutes, and the hourly forge sync anyway, so past an hour and a bit both have stopped.
+        "oldest_access_recheck_seconds": get("oldest_access_recheck_seconds")?,
     })))
 }

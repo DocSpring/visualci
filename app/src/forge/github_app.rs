@@ -95,43 +95,6 @@ pub async fn installation(app: &GithubApp, id: &str) -> laravel::Result<Option<V
     get(&app_jwt(app)?, &format!("/app/installations/{id}")).await
 }
 
-/// A repository an installation was granted: `owner/name`, GitHub's ID for it, and whether it's archived.
-pub struct Granted {
-    pub full_name: String,
-    pub id: Option<String>,
-    pub archived: bool,
-}
-
-/// Every repository an installation was granted (with its token), up to `limit`.
-///
-/// # Errors
-/// When GitHub can't be reached or refuses.
-pub async fn installation_repositories(token: &str, limit: usize) -> laravel::Result<Vec<Granted>> {
-    let mut out = Vec::new();
-    for page in 1..=50 {
-        let Some(body) = get(token, &format!("/installation/repositories?per_page=100&page={page}")).await? else {
-            break;
-        };
-        let items = body["repositories"].as_array().cloned().unwrap_or_default();
-        let n = items.len();
-        for r in items {
-            let Some(full_name) = r["full_name"].as_str() else { continue };
-            out.push(Granted {
-                full_name: full_name.to_string(),
-                id: r["id"].as_i64().map(|i| i.to_string()),
-                archived: r["archived"].as_bool().unwrap_or(false),
-            });
-            if out.len() >= limit {
-                return Ok(out);
-            }
-        }
-        if n < 100 {
-            break;
-        }
-    }
-    Ok(out)
-}
-
 /// An account's display name on GitHub (an organization's or a person's `name`), else its login.
 ///
 /// # Errors
