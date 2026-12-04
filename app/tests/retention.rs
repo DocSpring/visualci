@@ -343,3 +343,36 @@ async fn no_mark_outlives(app: Application) -> laravel::Result<()> {
     assert!(Blob::query().filter(Blob::sha256.eq(registered)).first().await?.is_some(), "registered just now: kept");
     Ok(())
 }
+
+/// A release branch with no builds in the window keeps its current baselines while a pull request has ever targeted it:
+/// the next pull request into it compares with them, not an older build or the default branch's. A feature branch's go.
+#[laravel::test]
+async fn retention_keeps_the_baselines_of_a_branch_pull_requests_target(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let release = build(&app, &token, "release-1", [255, 0, 0]).await;
+    let feature = build(&app, &token, "old-feature", [0, 0, 255]).await;
+    let pull = build(&app, &token, "fix-for-release", [0, 255, 0]).await;
+    for b in [&release, &feature, &pull] {
+        age(b).await?;
+    }
+    // Each branch's approved snapshot is its current baseline; the old pull request targeted release-1.
+    for b in [&release, &feature] {
+        let (project_id, build_id, branch, sha) = (b.project_id, b.id, b.branch.clone(), b.commit_sha.clone());
+        db::query!(
+            "INSERT INTO baselines (project_id, build_name, name, platform, environment, branch, commit_sha, build_id, \
+               snapshot_id, approval, created_at) \
+             SELECT {project_id}, 'default', name, platform, environment, {branch}, {sha}, {build_id}, id, 'approved', \
+               now() - interval '200 days' FROM snapshots WHERE build_id = {build_id}"
+        )
+        .insert()
+        .await?;
+    }
+    let pull_id = pull.id;
+    db::query!("UPDATE builds SET base_branch = 'release-1', pr_number = 3 WHERE id = {pull_id}").update().await?;
+
+    retention::prune(None, retention::RETENTION_DAYS, false).await?;
+    assert!(blob_of(&release).await.is_some(), "the release branch's baseline stays");
+    assert!(blob_of(&feature).await.is_none(), "a feature branch's baseline goes with its last build");
+    Ok(())
+}
