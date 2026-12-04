@@ -67,6 +67,14 @@ function CopyPage({ href }: { href: string }) {
 export function DocsPage({ page }: { page: DocsPageData }) {
   const current = page.nav.flatMap((s) => s.pages).find((p) => p.slug === page.slug)
   const markdown = page.markdown ?? docsMarkdownPath(page.slug)
+  const actions = (
+    <div className="docs-actions">
+      <a className="btn btn-sm" href={markdown}>
+        <FileTextIcon size={15} aria-hidden /> View as Markdown
+      </a>
+      <CopyPage href={markdown} />
+    </div>
+  )
   const standalone = page.nav.length === 0
   return (
     <div className="landing docs">
@@ -110,18 +118,22 @@ export function DocsPage({ page }: { page: DocsPageData }) {
         )}
         <main className="docs-main">
           <article className="docs-content">
-            <header className="docs-head">
-              <h1>{page.title}</h1>
-              <div className="docs-head-row">
-                {page.meta && <p className="blog-meta" dangerouslySetInnerHTML={{ __html: page.meta }} />}
-                <div className="docs-actions">
-                  <a className="btn btn-sm" href={markdown}>
-                    <FileTextIcon size={15} aria-hidden /> View as Markdown
-                  </a>
-                  <CopyPage href={markdown} />
+            {/* A blog post has its title on a row of its own, then its date and author beside the buttons. Every other
+                page has the buttons on the title row. */}
+            {page.meta ? (
+              <header className="docs-head docs-head-post">
+                <h1>{page.title}</h1>
+                <div className="docs-head-row">
+                  <p className="blog-meta" dangerouslySetInnerHTML={{ __html: page.meta }} />
+                  {actions}
                 </div>
-              </div>
-            </header>
+              </header>
+            ) : (
+              <header className="docs-head">
+                <h1>{page.title}</h1>
+                {actions}
+              </header>
+            )}
             <div dangerouslySetInnerHTML={{ __html: page.html }} />
           </article>
         </main>

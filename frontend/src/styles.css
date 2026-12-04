@@ -4251,9 +4251,25 @@ svg.regions-dim {
    Copy page on the right. On a phone the buttons wrap below the date and author. */
 .docs-head {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
   margin-bottom: var(--space-8);
+}
+
+@media (max-width: 640px) {
+  .docs-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* A blog post: the title on its own row, then the date and author with the buttons on the right. */
+.docs-head-post {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: var(--space-6);
 }
 
 .docs-head-row {
@@ -4272,11 +4288,14 @@ svg.regions-dim {
   display: flex;
   flex: none;
   gap: var(--space-2);
+}
+
+.docs-head-row .docs-actions {
   margin-left: auto;
 }
 
 @media (max-width: 640px) {
-  .docs-actions {
+  .docs-head-row .docs-actions {
     margin-left: 0;
   }
 }
