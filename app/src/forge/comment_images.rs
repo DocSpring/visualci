@@ -5,7 +5,10 @@
 //!   comment's width, with a strong box around each group of changes (in the web app's region colour). A very tall
 //!   page is cut to a window around the largest change.
 //! - **A close-up of the largest change** (its largest connected region): the same area of the before and the after
-//!   image, enlarged so the difference is plain.
+//!   image, enlarged so the difference is plain, never reduced. A region too big for that shows where it begins.
+//!
+//! One region over half the page is almost always content that moved (something above it grew or shrank): only the
+//! band where it starts is boxed, and the comment says the content below moved.
 //!
 //! Everything here is pure and CPU-bound: the job runs it on the blocking pool, with only the bytes.
 
@@ -32,6 +35,10 @@ const MAX_BOXES: usize = 12;
 const BOX: Rgba<u8> = Rgba([223, 0, 163, 255]);
 /// The box's line width on the boxed image, in its own pixels.
 const BOX_WIDTH: u32 = 4;
+/// A region over this share of the page is content that moved ([`Images::moved`]).
+const MOVED_SHARE: f64 = 0.5;
+/// For content that moved, the band boxed where it starts, in page pixels.
+const MOVED_BAND: u32 = 96;
 
 /// An encoded image and its media type.
 pub type Encoded = (Vec<u8>, &'static str);
@@ -42,6 +49,9 @@ pub struct Images {
     pub boxed: Encoded,
     /// The before and after close-ups; `None` when there's no change to zoom in on.
     pub closeup: Option<(Encoded, Encoded)>,
+    /// One region covers most of the page: content that moved. Only the band where it starts is boxed, and the
+    /// comment says the content below moved.
+    pub moved: bool,
 }
 
 /// The comment images for one changed page: its diff `overlay` (or the head image, when the overlay is gone), the
@@ -49,7 +59,13 @@ pub struct Images {
 #[must_use]
 pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions: &[Region]) -> Option<Images> {
     let overlay = visualci_core::image_hash::decode(overlay).ok()?;
-    let groups = clusters(regions, CLUSTER_GAP);
+    let mut groups = clusters(regions, CLUSTER_GAP);
+    let page = u64::from(overlay.width()) * u64::from(overlay.height());
+    let moved =
+        groups.first().is_some_and(|g| (u64::from(g.width) * u64::from(g.height)) as f64 > MOVED_SHARE * page as f64);
+    if moved {
+        groups[0].height = groups[0].height.min(MOVED_BAND);
+    }
     let boxed = crate::mcp::images::encode(&DynamicImage::ImageRgba8(boxed(&overlay, &groups)));
     // The close-up zooms in on the largest single region (a connected group of changes), not a merged box, so a
     // small change near others is still enlarged
@@ -65,7 +81,7 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
             crate::mcp::images::encode(&DynamicImage::ImageRgba8(closeup(&head, area))),
         ))
     });
-    Some(Images { boxed, closeup })
+    Some(Images { boxed, closeup, moved })
 }
 
 /// Regions merged into groups: any two closer than `gap` become one box. Largest first.
@@ -158,20 +174,30 @@ fn draw_box(img: &mut RgbaImage, x0: u32, y0: u32, x1: u32, y1: u32) {
     }
 }
 
-/// The area a close-up shows: the group with a margin, at least [`CLOSEUP_MIN`], inside the canvas.
+/// The area a close-up shows: the region with a margin, at least [`CLOSEUP_MIN`], inside the canvas. Never bigger than
+/// [`CLOSEUP_SIZE`] wide or half that high, so a close-up is never reduced: a region too big for that is shown from its
+/// top left corner, where the change begins.
 #[must_use]
-pub fn closeup_area(group: Region, width: u32, height: u32) -> Region {
-    let margin = (group.width.max(group.height) / 4).max(16);
-    let want_w = (group.width + 2 * margin).max(CLOSEUP_MIN.0).min(width.max(1));
-    let want_h = (group.height + 2 * margin).max(CLOSEUP_MIN.1).min(height.max(1));
-    let (cx, cy) = (group.x + group.width / 2, group.y + group.height / 2);
-    let x = cx.saturating_sub(want_w / 2).min(width.saturating_sub(want_w));
-    let y = cy.saturating_sub(want_h / 2).min(height.saturating_sub(want_h));
-    Region { x, y, width: want_w, height: want_h }
+pub fn closeup_area(region: Region, width: u32, height: u32) -> Region {
+    let margin = (region.width.max(region.height) / 4).clamp(16, 32);
+    let fit = |min: u32, max: u32, start: u32, len: u32, page: u32| {
+        let want = (len + 2 * margin).max(min);
+        let size = want.min(max).min(page.max(1));
+        let pos = if want > max {
+            // Too big: from just before where it starts
+            start.saturating_sub(margin)
+        } else {
+            (start + len / 2).saturating_sub(size / 2)
+        };
+        (pos.min(page.saturating_sub(size)), size)
+    };
+    let (x, w) = fit(CLOSEUP_MIN.0, CLOSEUP_SIZE, region.x, region.width, width);
+    let (y, h) = fit(CLOSEUP_MIN.1, CLOSEUP_SIZE / 2, region.y, region.height, height);
+    Region { x, y, width: w, height: h }
 }
 
-/// One image's close-up of `area`: enlarged (crisp pixels, at most [`CLOSEUP_MAX_ZOOM`]) or reduced so its larger
-/// side is [`CLOSEUP_SIZE`]. Where the area runs past this image (a page that grew or shrank), it's transparent.
+/// One image's close-up of `area`: enlarged (crisp pixels, at most [`CLOSEUP_MAX_ZOOM`]) so its larger side is
+/// [`CLOSEUP_SIZE`], never reduced. Where the area runs past this image (a page that grew or shrank), it's transparent.
 #[must_use]
 pub fn closeup(img: &DynamicImage, area: Region) -> RgbaImage {
     let mut cut = RgbaImage::from_pixel(area.width, area.height, Rgba([0, 0, 0, 0]));
@@ -180,7 +206,7 @@ pub fn closeup(img: &DynamicImage, area: Region) -> RgbaImage {
         let part = img.crop_imm(area.x, area.y, area.width.min(w - area.x), area.height.min(h - area.y));
         image::imageops::overlay(&mut cut, &part.to_rgba8(), 0, 0);
     }
-    let zoom = (f64::from(CLOSEUP_SIZE) / f64::from(area.width.max(area.height))).min(CLOSEUP_MAX_ZOOM);
+    let zoom = (f64::from(CLOSEUP_SIZE) / f64::from(area.width.max(area.height))).clamp(1.0, CLOSEUP_MAX_ZOOM);
     let zw = (f64::from(area.width) * zoom).round().max(1.0) as u32;
     let zh = (f64::from(area.height) * zoom).round().max(1.0) as u32;
     let filter = if zoom > 1.0 { FilterType::Nearest } else { FilterType::Triangle };
@@ -214,6 +240,36 @@ mod tests {
         assert_eq!((a.x, a.y), (0, 0));
         // A change as big as the page shows the whole page
         assert_eq!(closeup_area(r(0, 0, 200, 100), 200, 100), r(0, 0, 200, 100));
+        // A region too big to enlarge is shown from just before where it starts, never reduced
+        assert_eq!(closeup_area(r(144, 256, 1152, 2320), 1440, 2785), r(112, 224, 320, 160));
+    }
+
+    fn png(img: &RgbaImage) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn content_that_moved_gets_a_band_where_it_starts_and_a_closeup_at_1x_or_more() {
+        let page = png(&RgbaImage::from_pixel(640, 2000, Rgba([255, 255, 255, 255])));
+        // Everything from y=300 down changed: content that moved
+        let i = render(&page, Some(&page), Some(&page), &[r(0, 300, 640, 1700)]).unwrap();
+        assert!(i.moved);
+        let boxed = visualci_core::image_hash::decode(&i.boxed.0).unwrap().to_rgba8();
+        assert_eq!(boxed.dimensions(), (640, BOXED_MAX_HEIGHT));
+        // The band's box ends just below its start; further down the page isn't boxed
+        let band_bottom = 300 + MOVED_BAND + 6; // centred near the top: the window starts at the page's top
+        assert_eq!(*boxed.get_pixel(320, band_bottom - 1), BOX);
+        assert!(
+            (band_bottom + 20..BOXED_MAX_HEIGHT)
+                .all(|y| *boxed.get_pixel(320, y) != BOX && *boxed.get_pixel(2, y) != BOX)
+        );
+        let (before, _) = i.closeup.unwrap();
+        let before = visualci_core::image_hash::decode(&before.0).unwrap();
+        assert_eq!(before.dimensions(), (320, 160), "a window at 1x, not the region shrunk");
+        // A small change isn't content that moved
+        assert!(!render(&page, Some(&page), Some(&page), &[r(10, 10, 64, 32)]).unwrap().moved);
     }
 
     #[test]

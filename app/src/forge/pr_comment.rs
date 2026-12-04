@@ -49,6 +49,8 @@ pub struct Change {
     pub boxed: Option<String>,
     /// The largest change, before and after, enlarged.
     pub closeup: Option<(String, String)>,
+    /// Content moved down or up the page: only the band where it starts is boxed, and the row says so.
+    pub moved: bool,
     /// How many areas of the shown page an ignore rule masked: left out of its diff, and named in the row, since the
     /// images are shown as they are.
     pub masked: usize,
@@ -180,7 +182,10 @@ fn change_row(c: &Change) -> String {
         name.push_str(&format!("<br><sub>{}</sub>", links.join(" · ")));
     }
     let img = |u: &str, w: u32| format!("<img src=\"{u}\" width=\"{w}\">");
-    let page = c.boxed.as_deref().or(c.after.as_deref()).map_or_else(|| "–".to_string(), |u| img(u, 320));
+    let mut page = c.boxed.as_deref().or(c.after.as_deref()).map_or_else(|| "–".to_string(), |u| img(u, 320));
+    if c.moved && c.boxed.is_some() {
+        page.push_str("<br><sub>Content below here moved</sub>");
+    }
     let closeup =
         c.closeup.as_ref().map_or_else(|| "–".to_string(), |(b, a)| format!("{} {}", img(b, 160), img(a, 160)));
     format!("| {name} | {page} | {closeup} |")
@@ -219,25 +224,33 @@ pub fn all_unchanged(suites: &[Suite]) -> bool {
     })
 }
 
+/// A changed page's comment images, as week-long links.
+#[derive(Default)]
+struct PageImages {
+    boxed: Option<String>,
+    closeup: Option<(String, String)>,
+    moved: bool,
+}
+
 /// A changed page's comment images ([`comment_images`]) as week-long links: its page with the changes boxed, and the
 /// before and after close-ups of its largest change. Made once per diff and remembered for [`IMAGES_CACHED_DAYS`]. A
 /// page without a diff, or whose images retention deleted or that don't decode, has none.
-async fn images(store: &BlobStore, page: &SnapshotPage) -> laravel::Result<(Option<String>, Option<(String, String)>)> {
+async fn images(store: &BlobStore, page: &SnapshotPage) -> laravel::Result<PageImages> {
     use laravel::time::ToSpan;
-    let Some(diff_id) = page.diff_id.filter(|_| page.state == "changed") else { return Ok((None, None)) };
-    let key = format!("pr-comment-images:v1:{diff_id}");
-    let cached = laravel::cache::get::<Vec<String>>(&key).await.unwrap_or_else(|e| {
+    let Some(diff_id) = page.diff_id.filter(|_| page.state == "changed") else { return Ok(PageImages::default()) };
+    let key = format!("pr-comment-images:v2:{diff_id}");
+    let cached = laravel::cache::get::<(Vec<String>, bool)>(&key).await.unwrap_or_else(|e| {
         tracing::warn!(diff_id, error = %e, "the cache store didn't answer for a comment's images");
         None
     });
-    let shas = match cached {
-        Some(shas) => shas,
+    let (shas, moved) = match cached {
+        Some(made) => made,
         None => {
-            let Some(shas) = make_images(store, page, diff_id).await? else { return Ok((None, None)) };
-            if let Err(e) = laravel::cache::put(&key, shas.clone(), IMAGES_CACHED_DAYS.days()).await {
+            let Some(made) = make_images(store, page, diff_id).await? else { return Ok(PageImages::default()) };
+            if let Err(e) = laravel::cache::put(&key, made.clone(), IMAGES_CACHED_DAYS.days()).await {
                 tracing::warn!(diff_id, error = %e, "couldn't remember a comment's images");
             }
-            shas
+            made
         }
     };
     let boxed = embed(store, shas.first()).await?;
@@ -245,12 +258,17 @@ async fn images(store: &BlobStore, page: &SnapshotPage) -> laravel::Result<(Opti
         (Some(before), Some(after)) => Some((before, after)),
         _ => None,
     };
-    Ok((boxed, closeup))
+    Ok(PageImages { boxed, closeup, moved })
 }
 
 /// Render and store a changed page's comment images: their SHA-256s (the boxed page, then the before and after
-/// close-ups when there are any). `None` when the diff, its overlay or the page's images are gone.
-async fn make_images(store: &BlobStore, page: &SnapshotPage, diff_id: i64) -> laravel::Result<Option<Vec<String>>> {
+/// close-ups when there are any) and whether its content moved. `None` when the diff, its overlay or the page's
+/// images are gone.
+async fn make_images(
+    store: &BlobStore,
+    page: &SnapshotPage,
+    diff_id: i64,
+) -> laravel::Result<Option<(Vec<String>, bool)>> {
     let Some(diff) = crate::models::Diff::find(diff_id).await? else { return Ok(None) };
     let Some(result) = crate::domain::diffs::result(&diff) else { return Ok(None) };
     let Some(overlay) = diff.overlay_blob.as_ref().or(page.head_image.as_ref()) else { return Ok(None) };
@@ -283,7 +301,7 @@ async fn make_images(store: &BlobStore, page: &SnapshotPage, diff_id: i64) -> la
         shas.push(crate::domain::blobs::put(store, before.0, before.1).await?.sha256);
         shas.push(crate::domain::blobs::put(store, after.0, after.1).await?.sha256);
     }
-    Ok(Some(shas))
+    Ok(Some((shas, rendered.moved)))
 }
 
 /// A week-long URL for an image, unless retention has deleted it.
@@ -352,9 +370,9 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
                     .map_or(0, |r| r.masked.len()),
                 None => 0,
             };
-            let (boxed, closeup) = match page {
+            let page_images = match page {
                 Some(p) if s.kind != "text" => images(&store, p).await?,
-                _ => (None, None),
+                _ => PageImages::default(),
             };
             shown.push(Change {
                 name: s.name.clone(),
@@ -362,8 +380,9 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
                 kind: s.kind.clone(),
                 before: embed(&store, page.and_then(|p| p.base_image.as_ref())).await?,
                 after: embed(&store, page.and_then(|p| p.head_image.as_ref())).await?,
-                boxed,
-                closeup,
+                boxed: page_images.boxed,
+                closeup: page_images.closeup,
+                moved: page_images.moved,
                 masked,
             });
         }

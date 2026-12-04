@@ -86,8 +86,10 @@ async fn a_changed_page_shows_its_changes_boxed_and_a_closeup(app: Application) 
     .scalar()
     .await?
     .expect("a diff");
-    let shas: Vec<String> =
-        laravel::cache::get(&format!("pr-comment-images:v1:{diff_id}")).await?.expect("the images remembered");
+    let shas: Vec<String> = laravel::cache::get::<(Vec<String>, bool)>(&format!("pr-comment-images:v2:{diff_id}"))
+        .await?
+        .expect("the images remembered")
+        .0;
     assert_eq!(shas.len(), 3);
     let store = app::storage::BlobStore::current().await?;
     let decode = |bytes: Vec<u8>| visualci_core::image_hash::decode(&bytes).unwrap().to_rgba8();

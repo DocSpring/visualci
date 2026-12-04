@@ -64,6 +64,7 @@ fn the_comment_shows_counts_images_and_removals() {
         // A changed page has its boxed overlay and close-ups; an added one only its image
         boxed: before.map(|_| "https://boxed".into()),
         closeup: before.map(|_| ("https://zoom-before".into(), "https://zoom-after".into())),
+        moved: name == "list",
         masked: usize::from(name == "home|1440"),
     };
     let web = Suite {
@@ -77,6 +78,7 @@ fn the_comment_shows_counts_images_and_removals() {
         changes: vec![
             image("home|1440", "changed", Some("https://b"), Some("https://a")),
             image("cart", "added", None, Some("https://c")),
+            image("list", "changed", Some("https://lb"), Some("https://la")),
             Change { name: "api.json".into(), state: "changed".into(), kind: "text".into(), ..Default::default() },
         ],
         more_changes: 3,
