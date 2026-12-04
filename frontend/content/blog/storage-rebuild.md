@@ -18,7 +18,7 @@ On 3 December, before the change, production had:
 - Page text stored inline, 119 MiB raw and 59 MiB on disk after Postgres's default compression.
 - About 271 snapshot rows a build for our own project, docspring/visualci, nearly all of them unchanged.
 
-In the development database, 75% of page rows belonged to snapshots that hadn't changed, with about 1.7 KiB of text in each row.
+In the development database, 75% of page rows belonged to snapshots that hadn't changed, each one still carrying its page's text.
 
 The question that started it was mine: "for a build with zero changes and ~4000 images, can we just skip writing 4000 rows to the db?" And then: "if 1 out of 4000 images changes we write the other 3999 unchanged rows as well? why do that?"
 
