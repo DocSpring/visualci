@@ -70,6 +70,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   anything main's code still names. This is deploy safety, not backwards compatibility: the old column still goes, one
   release later. (4 Dec 2026, a dropped organizations column failed every request for ~20 s, a new user's first build
   among them.)
+- The server connects with sqlx's prepared-statement cache off (`config::without_statement_cache`): a migration that
+  adds a column makes Postgres refuse an old pod's cached `SELECT table.*` ("cached plan must not change result type").
+  Keep it off. `tests/rollouts.rs` fails if it comes back on. (4 Dec 2026, #178's rollout.)
 - Every background process (workers, renderers, scheduled jobs) ships with a health check or heartbeat that checks
   the work is done, not just that the process is up, in the same change.
 - Production reads its secrets from 1Password through the cluster's ExternalSecrets (talira-ai/infra,
