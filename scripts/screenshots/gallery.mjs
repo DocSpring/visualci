@@ -52,6 +52,11 @@ const PAGE_CSS = `
   body { margin: 0; padding: 32px 24px; font-family: "DejaVu Sans", sans-serif; background: Canvas; color: CanvasText; }
   main { max-width: 1200px; margin: 0 auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }
+  /* A host page's article styles, which outrank an element reset: the gallery must look the same under them. */
+  main h2, main h3 { margin: 40px 0 12px; }
+  main p, main ul { margin: 0 0 16px; }
+  main ul { padding-left: 24px; }
+  main li + li { margin-top: 4px; }
 `
 
 /** Opens a screen's full-size view by its key (a phone-width page hides a desktop-only card). */

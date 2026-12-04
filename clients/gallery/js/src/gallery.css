@@ -40,15 +40,33 @@
 .vg *::after {
   box-sizing: border-box;
 }
-.vg :where(h1, h2, h3, h4, h5, h6, p, ul) {
+.vg :where(h1, h2, h3, h4, h5, h6, p, ul, li) {
   margin: 0;
+}
+/* A host page's article styles (`.content h2 { margin: … }`, `.content ul { padding-left: … }`, `.content li + li`)
+ * outrank an element reset, so each of the gallery's own elements is set again by class, inside .vg. */
+.vg .vg-title,
+.vg .vg-group-title,
+.vg .vg-card,
+.vg .vg-card-title,
+.vg .vg-caption,
+.vg .vg-box-title,
+.vg .vg-see-all,
+.vg .vg-credit {
+  margin: 0;
+  padding: 0;
+}
+.vg .vg-grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 /* Long names break rather than push the page sideways. */
 .vg :where(.vg-title, .vg-group-title, .vg-card-title, .vg-caption, .vg-box-title, [role="tab"]) {
   overflow-wrap: anywhere;
 }
 
-.vg-title {
+.vg .vg-title {
   font-size: var(--vg-title-size);
   font-weight: 650;
   margin-bottom: calc(var(--vg-gap) * 1.33);
@@ -182,13 +200,13 @@
 .vg-thumb:hover {
   transform: translateY(-2px);
 }
-.vg-card-title {
+.vg .vg-card-title {
   margin-top: 0.75rem;
   font-size: var(--vg-card-title-size);
   font-weight: 600;
   color: var(--vg-ink);
 }
-.vg-caption {
+.vg .vg-caption {
   margin-top: 0.25rem;
   font-size: var(--vg-small);
   color: var(--vg-muted);
@@ -253,7 +271,7 @@
   position: relative;
   min-width: 0;
 }
-.vg-track {
+.vg .vg-track {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: var(--vg-strip-card, min(22.5rem, 80%));
@@ -288,7 +306,7 @@
 .vg-strip .vg-icon:disabled {
   visibility: hidden;
 }
-.vg-see-all {
+.vg .vg-see-all {
   margin-top: 1rem;
   text-align: center;
 }
@@ -297,7 +315,7 @@
   font-weight: 500;
 }
 
-.vg-credit {
+.vg .vg-credit {
   margin-top: calc(var(--vg-gap) * 2);
   font-size: var(--vg-small);
   color: var(--vg-muted);
