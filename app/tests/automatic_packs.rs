@@ -275,3 +275,64 @@ async fn a_pay_call_cut_off_after_the_charge_credits_the_pack(_app: Application)
     assert_eq!(paused, Some(false), "a timeout isn't a declined card");
     Ok(())
 }
+
+/// A receiving build of `org`'s new project, with its project token.
+async fn receiving_build(app: &Application, org: i64) -> laravel::Result<(String, String)> {
+    let organization = app::models::Organization::find_or_fail(org).await?;
+    let project = fixtures::project(&organization, "web").await?;
+    let token = format!("vci_{}", laravel::str::uuid7().simple());
+    let (hash, project_id) = (app::models::token_hash(&token), project.id);
+    db::query!(
+        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
+    )
+    .insert()
+    .await?;
+    let created = app
+        .post("/api/v1/builds")
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "commit": "c1", "branch": "main", "parent_commits": [] }))
+        .await;
+    created.assert_ok();
+    let pid = created.json()["id"].as_str().expect("the build's id").to_string();
+    Ok((token, pid))
+}
+
+/// Finalizing a build of an organization out of credits never waits on Stripe: with an automatic pack possible the
+/// build stays processing and its job buys the pack; without one it fails at once, as before (sc-9146).
+#[laravel::test(app = with_stripe_key)]
+async fn finalizing_leaves_the_automatic_pack_to_the_job(app: Application) -> laravel::Result<()> {
+    let jobs = laravel::queue::fake();
+    let fake = stripe(true);
+    let org = team_out_of_credits("acme", 2).await?;
+    let (token, pid) = receiving_build(&app, org).await?;
+    let finalized = app
+        .post(format!("/api/v1/builds/{pid}/finalize"))
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "allow_empty": true }))
+        .await;
+    finalized.assert_ok().assert_json_path("state", "processing");
+    assert!(
+        fake.sent().is_empty(),
+        "the request called Stripe: {:?}",
+        fake.sent().iter().map(|r| r.url().to_string()).collect::<Vec<_>>()
+    );
+    assert_eq!(jobs.pushed::<app::jobs::process_build::ProcessBuild>().len(), 1, "the job buys the pack");
+
+    db::query!("UPDATE organizations SET auto_reload_packs = 0 WHERE id = {org}").update().await?;
+    let created = app
+        .post("/api/v1/builds")
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "commit": "c2", "branch": "main", "parent_commits": [] }))
+        .await;
+    let pid = created.json()["id"].as_str().expect("the build's id").to_string();
+    let finalized = app
+        .post(format!("/api/v1/builds/{pid}/finalize"))
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "allow_empty": true }))
+        .await;
+    finalized.assert_ok().assert_json_path("state", "failed");
+    let error = finalized.json()["error"].as_str().unwrap_or_default().to_string();
+    assert!(error.contains("no pack credits left"), "{error}");
+    Ok(())
+}

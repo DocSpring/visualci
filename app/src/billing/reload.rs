@@ -37,6 +37,19 @@ pub enum Reload {
 ///
 /// # Errors
 /// On a database error, or when Stripe can't be reached.
+/// Whether an automatic pack could still be bought for `org` this month: Team with a Stripe customer, packs on and
+/// not paused, and the month's limit not reached. Says nothing of whether one is needed.
+///
+/// # Errors
+/// On a database error.
+pub async fn may_reload(org: &Organization) -> laravel::Result<bool> {
+    Ok(plan_by_id(&org.plan).credit_packs
+        && org.stripe_customer_id.is_some()
+        && org.reloads_paused_at.is_none()
+        && org.auto_reload_packs > 0
+        && credits::reloads_this_month(org.id).await? < i64::from(org.auto_reload_packs))
+}
+
 pub async fn auto_reload(key: &str, organization_id: i64) -> laravel::Result<Reload> {
     let org = Organization::find_or_fail(organization_id).await?;
     if !plan_by_id(&org.plan).credit_packs || org.stripe_customer_id.is_none() {
@@ -185,12 +198,7 @@ async fn charge_pack(key: &str, org: &Organization, idempotency: &str) -> larave
             if let Err(e) = stripe::post(key, &format!("invoices/{invoice_id}/void"), &[]).await {
                 tracing::warn!(org_id = org.id, invoice_id, error = %e, "couldn't void a failed reload invoice");
             }
-            super::webhook::record_payment_problem(
-                org.id,
-                "An automatic credit pack was declined. Update the card in Manage billing, then turn automatic packs \
-                 back on.",
-            )
-            .await?;
+            super::webhook::record_payment_problem(org.id, super::webhook::AUTO_PACK_DECLINED).await?;
             let kind = Kind::AutoBuyPaused(Paused::Declined(decline_reason(&reason)));
             let dedupe = format!("auto_buy_declined:{}:{invoice_id}", org.id);
             if let Err(e) = notify::queue(&kind, To::Billing(org.id), None, &dedupe).await {

@@ -990,6 +990,26 @@ async fn charge_locked(build: &Build) -> laravel::Result<()> {
     Ok(())
 }
 
+/// [`stop_if_out_of_credits`] for a request (finalizing a build through the API or MCP): it fails the build at once
+/// only when no automatic pack could help. When one could, the build stays processing and its job, which runs this
+/// check again before comparing anything, buys the pack: a request never waits on Stripe's calls (sc-9146).
+///
+/// # Errors
+/// On a database error.
+pub async fn stop_if_out_of_credits_without_reloading(build: Build) -> laravel::Result<Build> {
+    if build.state != "processing" {
+        return Ok(build);
+    }
+    let project = Project::find_or_fail(build.project_id).await?;
+    let org = Organization::find_or_fail(project.organization_id).await?;
+    if credits::out_of_credits_for(&org, Spender::of(&project)).await?
+        && crate::billing::reload::may_reload(&org).await?
+    {
+        return Ok(build);
+    }
+    stop_if_out_of_credits(build).await
+}
+
 /// Fail a build that's processing when its organization is out of credits, after billing's chance to reload (the
 /// `CreditsRanOut` event's listeners run first). Billing's listeners hear `BuildStoppedForCredits` (the monthly email).
 ///

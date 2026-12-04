@@ -18,6 +18,7 @@ pub const CREDIT_PACK: CreditPack = CreditPack { credits: 500_000, price_cents: 
 
 pub mod listeners;
 pub mod reload;
+pub mod reversals;
 pub mod routes;
 pub mod stripe;
 pub mod webhook;
