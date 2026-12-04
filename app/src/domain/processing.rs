@@ -85,10 +85,10 @@ pub async fn lock(build_id: i64) -> laravel::Result<()> {
 /// [`HEARTBEAT_SECONDS`]; a run that ends releases it, and one whose worker was killed (a deploy, an out-of-memory
 /// kill) stops renewing it, so the build is free again within this time and the sweep runs it again. (A lock held for a
 /// whole run's timeout kept a killed run's build stuck for 20 minutes.)
-pub const HOLD_SECONDS: i64 = 120;
+pub const HOLD_SECONDS: i64 = 60;
 
 /// How often a run renews its hold on the build.
-const HEARTBEAT_SECONDS: u64 = 30;
+const HEARTBEAT_SECONDS: u64 = 15;
 
 /// How long the note to run a build again lasts ([`run`]): longer than any run.
 const AGAIN_MINUTES: i64 = 20;
