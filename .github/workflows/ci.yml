@@ -367,6 +367,17 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      # The GitHub Action with no token and no VISUALCI_TOKEN fails (sc-9246): a missing or misnamed secret must not
+      # pass quietly. Only a fork's or Dependabot's pull request is skipped, and this repository's aren't either.
+      - id: no-token
+        if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: ./clients/github-action
+        continue-on-error: true
+      - if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          OUTCOME: ${{ steps.no-token.outcome }}
+        run: |
+          if [ "$OUTCOME" != failure ]; then echo "::error::the action passed without a token ($OUTCOME)"; exit 1; fi
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.4"

@@ -31,11 +31,11 @@ jobs:
             screenshots --platform chromium-linux --threshold 0.1
 ```
 
-The action installs the CLI, creates the build, uploads and finalizes it. `upload` takes one `visualci upload` per line, as its arguments (paths, `--from`, `--prefix`, `--platform`, `--format`); leave it out to send the `uploads` in [visualci.yml](https://visualci.com/docs/reference/config.md). Pull requests from forks get no secrets, so the action skips them with a notice; [send theirs from a second workflow](#pull-requests-from-forks).
+The action installs the CLI, creates the build, uploads and finalizes it. `upload` takes one `visualci upload` per line, as its arguments (paths, `--from`, `--prefix`, `--platform`, `--format`); leave it out to send the `uploads` in [visualci.yml](https://visualci.com/docs/reference/config.md). Without a token the step fails, so a misnamed secret can't pass quietly. The exception is a pull request from a fork or from Dependabot: GitHub gives those no secrets, so the action skips them with a notice; [send a fork's from a second workflow](#pull-requests-from-forks).
 
 | Input | What it does |
 | --- | --- |
-| `token` | The project token. Empty skips VisualCI with a notice. |
+| `token` | The project token. Left out, the action reads `VISUALCI_TOKEN` from the environment. With neither, the step fails, except on a fork's or Dependabot's pull request, which is skipped with a notice. |
 | `upload` | What to send, one `visualci upload` argument line per line. |
 | `name` | The build's name, one per suite, each with its own GitHub check. Default `default`. |
 | `wait` | Wait for the result, and fail the step when the project's CI mode says CI should fail. |
