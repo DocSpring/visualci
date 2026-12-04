@@ -3,7 +3,9 @@
 # Cargo.toml files drop `publish = false`, envschema-derive and envschema).
 # A release happens by itself once CI passes on main with a workspace version (Cargo.toml) that has no release yet, so
 # a version bump is all it takes and the docs never describe a CLI nobody can download. The cli-version job in ci.yml
-# fails when the CLI changed since its last release without a bump. Pushing a v* tag by hand still works too.
+# fails when the CLI changed since its last release without a bump. Pushing a vX.Y.Z tag by hand still works too.
+# Each release also moves the floating major tag (v0) to it: the docs pin the GitHub Action as @v0, so users get the
+# newest action, and through its default `version`, the newest CLI, without editing their workflows.
 name: Release CLI
 
 on:
@@ -12,7 +14,7 @@ on:
     types: [completed]
     branches: [main]
   push:
-    tags: ["v*"]
+    tags: ["v*.*.*"]
 
 permissions:
   contents: write
@@ -97,6 +99,21 @@ jobs:
         run: |
           gh release create "${{ needs.version.outputs.tag }}" visualci-*.tar.gz* -R "${{ github.repository }}" \
             --target "${{ needs.version.outputs.sha }}" --generate-notes
+      # The floating major tag (v0) follows the newest release. Created with the workflow's token, so it starts no
+      # workflow of its own (and the tag trigger above only matches vX.Y.Z).
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          SHA: ${{ needs.version.outputs.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          major="${TAG%%.*}"
+          if gh api "repos/$REPO/git/ref/tags/$major" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$REPO/git/refs/tags/$major" -f sha="$SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/$major" -f sha="$SHA" >/dev/null
+          fi
+          echo "$major now points at $TAG ($SHA)"
 
   # snapshot-diff on crates.io (https://crates.io/crates/snapshot-diff), once per version in its Cargo.toml, with
   # crates.io's trusted publishing: the job trades GitHub's OIDC token for a short-lived crates.io token (configured on

@@ -3,7 +3,8 @@
 //! `VISUALCI_COMMIT`, `VISUALCI_BRANCH` and `VISUALCI_PR` always win. Otherwise the provider is detected from the
 //! variable it always sets, and only that provider's variables are read, so a stray `GIT_COMMIT` on another system
 //! can't leak in. On pull requests the head commit and the branch's own name are preferred to the merge commit and
-//! the target branch some providers report.
+//! the target branch some providers report. The target branch is reported apart, as `base_branch`: a pull request's
+//! build compares with what its base branch approved (`VISUALCI_BASE_BRANCH` wins here too).
 
 /// What the provider told us. Each field is `None` when it didn't say, and the caller falls back to git.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -12,6 +13,8 @@ pub struct CiContext {
     pub commit: Option<String>,
     pub branch: Option<String>,
     pub pr_number: Option<i32>,
+    /// The branch a pull request merges into, when the provider says.
+    pub base_branch: Option<String>,
 }
 
 /// Reads the context from an environment lookup (empty values count as unset) and a reader for files the provider
@@ -27,6 +30,8 @@ pub fn detect(env: &dyn Fn(&str) -> Option<String>, read_file: &dyn Fn(&str) -> 
             commit: get("CIRCLE_SHA1"),
             branch: get("CIRCLE_BRANCH"),
             pr_number: get("CIRCLE_PULL_REQUEST").and_then(|u| u.rsplit('/').next().and_then(parse_pr)),
+            // CircleCI doesn't name a pull request's base branch.
+            base_branch: None,
         }
     } else if get("GITHUB_ACTIONS").is_some() {
         github(&get, read_file)
@@ -37,6 +42,7 @@ pub fn detect(env: &dyn Fn(&str) -> Option<String>, read_file: &dyn Fn(&str) -> 
             commit: get("BUILDKITE_COMMIT").filter(|c| c != "HEAD"),
             branch: get("BUILDKITE_BRANCH"),
             pr_number: pr(&["BUILDKITE_PULL_REQUEST"]),
+            base_branch: get("BUILDKITE_PULL_REQUEST_BASE_BRANCH"),
         }
     } else if get("GITLAB_CI").is_some() {
         let branch = first(&["CI_MERGE_REQUEST_SOURCE_BRANCH_NAME", "CI_COMMIT_BRANCH", "CI_COMMIT_REF_NAME"]);
@@ -54,6 +60,7 @@ pub fn detect(env: &dyn Fn(&str) -> Option<String>, read_file: &dyn Fn(&str) -> 
                 (_, branch) => branch,
             },
             pr_number: pr(&["CI_MERGE_REQUEST_IID"]),
+            base_branch: get("CI_MERGE_REQUEST_TARGET_BRANCH_NAME"),
         }
     } else if get("JENKINS_URL").is_some() || get("JENKINS_HOME").is_some() {
         CiContext {
@@ -63,6 +70,7 @@ pub fn detect(env: &dyn Fn(&str) -> Option<String>, read_file: &dyn Fn(&str) -> 
             branch: first(&["CHANGE_BRANCH", "BRANCH_NAME"])
                 .or_else(|| get("GIT_BRANCH").map(|b| b.strip_prefix("origin/").map(str::to_string).unwrap_or(b))),
             pr_number: pr(&["CHANGE_ID"]),
+            base_branch: get("CHANGE_TARGET"),
         }
     } else if get("BITBUCKET_BUILD_NUMBER").is_some() {
         CiContext {
@@ -70,6 +78,7 @@ pub fn detect(env: &dyn Fn(&str) -> Option<String>, read_file: &dyn Fn(&str) -> 
             commit: get("BITBUCKET_COMMIT"),
             branch: get("BITBUCKET_BRANCH"),
             pr_number: pr(&["BITBUCKET_PR_ID"]),
+            base_branch: get("BITBUCKET_PR_DESTINATION_BRANCH"),
         }
     } else if get("SEMAPHORE").is_some() {
         CiContext {
@@ -78,6 +87,7 @@ pub fn detect(env: &dyn Fn(&str) -> Option<String>, read_file: &dyn Fn(&str) -> 
             commit: first(&["SEMAPHORE_GIT_PR_SHA", "SEMAPHORE_GIT_SHA"]),
             branch: first(&["SEMAPHORE_GIT_PR_BRANCH", "SEMAPHORE_GIT_BRANCH"]),
             pr_number: pr(&["SEMAPHORE_GIT_PR_NUMBER"]),
+            base_branch: get("SEMAPHORE_GIT_PR_BRANCH").and_then(|_| get("SEMAPHORE_GIT_BRANCH")),
         }
     } else if get("TRAVIS").is_some() {
         CiContext {
@@ -86,6 +96,7 @@ pub fn detect(env: &dyn Fn(&str) -> Option<String>, read_file: &dyn Fn(&str) -> 
             commit: first(&["TRAVIS_PULL_REQUEST_SHA", "TRAVIS_COMMIT"]),
             branch: first(&["TRAVIS_PULL_REQUEST_BRANCH", "TRAVIS_BRANCH"]),
             pr_number: pr(&["TRAVIS_PULL_REQUEST"]),
+            base_branch: pr(&["TRAVIS_PULL_REQUEST"]).and_then(|_| get("TRAVIS_BRANCH")),
         }
     } else {
         CiContext::default()
@@ -100,6 +111,13 @@ pub fn detect(env: &dyn Fn(&str) -> Option<String>, read_file: &dyn Fn(&str) -> 
     if let Some(p) = get("VISUALCI_PR") {
         // An explicit value that isn't a number ("false") means no pull request.
         ctx.pr_number = parse_pr(&p);
+    }
+    if let Some(b) = get("VISUALCI_BASE_BRANCH") {
+        ctx.base_branch = Some(b);
+    }
+    // No pull request, no base branch: a push build compares along its own history.
+    if ctx.pr_number.is_none() {
+        ctx.base_branch = None;
     }
     ctx
 }
@@ -127,6 +145,10 @@ fn github(get: &dyn Fn(&str) -> Option<String>, read_file: &dyn Fn(&str) -> Opti
         commit: head_sha.or_else(|| get("GITHUB_SHA")),
         branch: label.or_else(|| get("GITHUB_HEAD_REF")).or_else(|| get("GITHUB_REF_NAME")),
         pr_number: number,
+        base_branch: pull
+            .and_then(|p| p["base"]["ref"].as_str())
+            .map(str::to_string)
+            .or_else(|| get("GITHUB_BASE_REF")),
     }
 }
 
@@ -250,7 +272,17 @@ mod tests {
     }
 
     fn ctx(provider: &'static str, commit: &str, branch: &str, pr: Option<i32>) -> CiContext {
-        CiContext { provider: Some(provider), commit: Some(commit.into()), branch: Some(branch.into()), pr_number: pr }
+        CiContext {
+            provider: Some(provider),
+            commit: Some(commit.into()),
+            branch: Some(branch.into()),
+            pr_number: pr,
+            base_branch: None,
+        }
+    }
+
+    fn into(base: &str, c: CiContext) -> CiContext {
+        CiContext { base_branch: Some(base.into()), ..c }
     }
 
     #[test]
@@ -293,6 +325,12 @@ mod tests {
         ]);
         assert_eq!(c, ctx("circleci", "bbb", "feature", None));
         assert_eq!(run(&[("VISUALCI_PR", "9")]).pr_number, Some(9));
+        // A base branch only goes with a pull request.
+        assert_eq!(
+            run(&[("VISUALCI_PR", "9"), ("VISUALCI_BASE_BRANCH", "release-1")]).base_branch.as_deref(),
+            Some("release-1")
+        );
+        assert_eq!(run(&[("VISUALCI_PR", "false"), ("VISUALCI_BASE_BRANCH", "release-1")]).base_branch, None);
     }
 
     #[test]
@@ -327,11 +365,12 @@ mod tests {
                 ("GITHUB_REF", "refs/pull/7/merge"),
                 ("GITHUB_REF_NAME", "7/merge"),
                 ("GITHUB_HEAD_REF", "feature"),
+                ("GITHUB_BASE_REF", "main"),
                 ("GITHUB_EVENT_PATH", "/event.json"),
             ],
-            &[("/event.json", r#"{"pull_request":{"number":7,"head":{"sha":"head"}}}"#)],
+            &[("/event.json", r#"{"pull_request":{"number":7,"head":{"sha":"head"},"base":{"ref":"release-1"}}}"#)],
         );
-        assert_eq!(c, ctx("github", "head", "feature", Some(7)));
+        assert_eq!(c, into("release-1", ctx("github", "head", "feature", Some(7))));
     }
 
     #[test]
@@ -357,8 +396,9 @@ mod tests {
             ("GITHUB_SHA", "merge"),
             ("GITHUB_REF", "refs/pull/7/merge"),
             ("GITHUB_HEAD_REF", "feature"),
+            ("GITHUB_BASE_REF", "release-1"),
         ]);
-        assert_eq!(c, ctx("github", "merge", "feature", Some(7)));
+        assert_eq!(c, into("release-1", ctx("github", "merge", "feature", Some(7))));
     }
 
     #[test]
@@ -368,8 +408,9 @@ mod tests {
             ("BUILDKITE_COMMIT", "aaa"),
             ("BUILDKITE_BRANCH", "feature"),
             ("BUILDKITE_PULL_REQUEST", "12"),
+            ("BUILDKITE_PULL_REQUEST_BASE_BRANCH", "main"),
         ]);
-        assert_eq!(c, ctx("buildkite", "aaa", "feature", Some(12)));
+        assert_eq!(c, into("main", ctx("buildkite", "aaa", "feature", Some(12))));
         let c = run(&[
             ("BUILDKITE", "true"),
             ("BUILDKITE_COMMIT", "HEAD"),
@@ -395,8 +436,9 @@ mod tests {
             ("CI_MERGE_REQUEST_SOURCE_BRANCH_SHA", "head"),
             ("CI_MERGE_REQUEST_SOURCE_BRANCH_NAME", "feature"),
             ("CI_MERGE_REQUEST_IID", "5"),
+            ("CI_MERGE_REQUEST_TARGET_BRANCH_NAME", "release-1"),
         ]);
-        assert_eq!(c, ctx("gitlab", "head", "feature", Some(5)));
+        assert_eq!(c, into("release-1", ctx("gitlab", "head", "feature", Some(5))));
         // From a fork: the fork's branch, named with the fork's path.
         let c = run(&[
             ("GITLAB_CI", "true"),
@@ -418,8 +460,9 @@ mod tests {
             ("BRANCH_NAME", "PR-3"),
             ("CHANGE_BRANCH", "feature"),
             ("CHANGE_ID", "3"),
+            ("CHANGE_TARGET", "main"),
         ]);
-        assert_eq!(c, ctx("jenkins", "aaa", "feature", Some(3)));
+        assert_eq!(c, into("main", ctx("jenkins", "aaa", "feature", Some(3))));
         let c = run(&[("JENKINS_HOME", "/var/jenkins"), ("GIT_COMMIT", "aaa"), ("GIT_BRANCH", "origin/main")]);
         assert_eq!(c, ctx("jenkins", "aaa", "main", None));
     }
@@ -431,8 +474,9 @@ mod tests {
             ("BITBUCKET_COMMIT", "aaa"),
             ("BITBUCKET_BRANCH", "feature"),
             ("BITBUCKET_PR_ID", "8"),
+            ("BITBUCKET_PR_DESTINATION_BRANCH", "main"),
         ]);
-        assert_eq!(c, ctx("bitbucket", "aaa", "feature", Some(8)));
+        assert_eq!(c, into("main", ctx("bitbucket", "aaa", "feature", Some(8))));
     }
 
     #[test]
@@ -445,7 +489,7 @@ mod tests {
             ("SEMAPHORE_GIT_PR_BRANCH", "feature"),
             ("SEMAPHORE_GIT_PR_NUMBER", "6"),
         ]);
-        assert_eq!(c, ctx("semaphore", "head", "feature", Some(6)));
+        assert_eq!(c, into("main", ctx("semaphore", "head", "feature", Some(6))));
     }
 
     #[test]
@@ -467,6 +511,6 @@ mod tests {
             ("TRAVIS_PULL_REQUEST_SHA", "head"),
             ("TRAVIS_PULL_REQUEST_BRANCH", "feature"),
         ]);
-        assert_eq!(c, ctx("travis", "head", "feature", Some(11)));
+        assert_eq!(c, into("main", ctx("travis", "head", "feature", Some(11))));
     }
 }
