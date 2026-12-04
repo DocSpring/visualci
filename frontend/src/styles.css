@@ -1338,6 +1338,7 @@ select.input {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-3);
   margin-bottom: var(--space-3);
 }
@@ -1677,6 +1678,10 @@ tr.row-clickable button,
   min-width: 0;
 }
 
+.org-settings > section {
+  min-width: 0;
+}
+
 .org-settings > section + section {
   padding-top: var(--space-6);
   border-top: 1px solid var(--color-rule);
@@ -1686,6 +1691,10 @@ tr.row-clickable button,
   display: grid;
   gap: var(--space-5);
   max-width: 560px;
+  min-width: 0;
+}
+
+.settings-fields .input-row .input {
   min-width: 0;
 }
 
@@ -4651,6 +4660,8 @@ svg.regions-dim {
 .section-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 

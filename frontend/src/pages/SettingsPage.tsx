@@ -94,6 +94,8 @@ function General({ org, admin }: { org: Org; admin: boolean }) {
 
 function GettingStarted({ org, admin }: { org: Org; admin: boolean }) {
   const update = useUpdateSetup(org.slug)
+  // The box follows the click at once; a refusal puts it back
+  const [choice, setChoice] = useState<boolean | null>(null)
   return (
     <section aria-labelledby="getting-started">
       <div className="section-head">
@@ -102,9 +104,12 @@ function GettingStarted({ org, admin }: { org: Org; admin: boolean }) {
       <label className="check">
         <input
           type="checkbox"
-          checked={org.setup.shown}
+          checked={choice ?? org.setup.shown}
           disabled={!admin || update.isPending}
-          onChange={(e) => update.mutate(e.target.checked)}
+          onChange={(e) => {
+            setChoice(e.target.checked)
+            update.mutate(e.target.checked, { onSettled: () => setChoice(null) })
+          }}
         />
         <span>
           <strong>

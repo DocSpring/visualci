@@ -463,7 +463,11 @@ export function useUpdateSetup(org: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (shown: boolean) => post<Setup>(`${orgPath(org)}/setup`, { shown }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.org(org) }),
+    // The answer is the checklist as it is now: shown at once, before the page's refetch
+    onSuccess: (setup) => {
+      qc.setQueryData<Org>(keys.org(org), (o) => (o ? { ...o, setup } : o))
+      qc.invalidateQueries({ queryKey: keys.org(org) })
+    },
   })
 }
 
