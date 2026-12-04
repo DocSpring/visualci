@@ -8,6 +8,8 @@
 //! - `invoice.paid`: an automatic reload's credits (if the reload itself didn't record them), and the billing problem
 //!   that invoice caused is over (another problem stays).
 //! - `invoice.payment_failed`: shows the problem and pauses automatic reloads.
+//! - `charge.refunded`, `charge.dispute.created`: the payment's credits are taken back (its refunded share, or all of
+//!   them for a dispute); `charge.dispute.closed` as won gives a dispute's credits back ([`super::reversals`]).
 //!
 //! Subscription events apply only to the organization's own subscription, and only when newer than the last one
 //! applied: Stripe sends events in any order and retries them for days.
@@ -46,7 +48,13 @@ pub async fn handle(
     let object = &event["data"]["object"];
     let text = |v: &Value| v.as_str().map(str::to_string);
     let kind = event["type"].as_str().unwrap_or_default();
-    let Some(org_id) = org_for(object).await? else {
+    let key = stripe.secret_key.as_deref().filter(|k| !k.is_empty());
+    // A dispute names its charge but not the customer: the charge says whose it is.
+    let disputed = match (kind.starts_with("charge.dispute."), key, object["charge"].as_str()) {
+        (true, Some(key), Some(charge)) => Some(super::stripe::get(key, &format!("charges/{charge}"), &[]).await?),
+        _ => None,
+    };
+    let Some(org_id) = org_for(disputed.as_ref().unwrap_or(object)).await? else {
         return Ok(Json(json!({ "ignored": "not a VisualCI organization's" })));
     };
     let created = event["created"].as_i64().unwrap_or_default();
@@ -135,6 +143,37 @@ pub async fn handle(
         "invoice.payment_failed" => {
             // Stripe emails the failed payment itself; a declined automatic pack has its own email (the reload)
             record_payment_problem(org_id, &invoice_failed(object)).await?;
+        }
+        "charge.refunded" | "charge.dispute.created" | "charge.dispute.closed" => {
+            let charge = disputed.as_ref().unwrap_or(object);
+            let (Some(key), Some(charge_id)) = (key, charge["id"].as_str()) else {
+                return Ok(Json(json!({ "ignored": "no Stripe key to trace the charge with" })));
+            };
+            use super::reversals::{self, Reversal};
+            let reversal = match kind {
+                // The amount refunded so far, in the charge's currency: turned into credits once the purchase is known.
+                "charge.refunded" => Reversal::Refunded(charge["amount_refunded"].as_i64().unwrap_or(0)),
+                "charge.dispute.created" => Reversal::Disputed,
+                // Won, or an inquiry closed without a chargeback: the credits come back. Lost: they stay taken.
+                _ if matches!(object["status"].as_str(), Some("won" | "warning_closed")) => Reversal::DisputeWon,
+                _ => return Ok(Json(json!({ "ignored": "a lost dispute keeps the credits taken" }))),
+            };
+            let purchase = match reversals::reversed_purchase(org_id, charge_id).await? {
+                Some(p) => Some(p),
+                None => reversals::purchase_of(key, org_id, charge).await?,
+            };
+            let Some(purchase) = purchase else {
+                return Ok(Json(json!({ "ignored": "the charge bought no credits" })));
+            };
+            let reversal = match reversal {
+                Reversal::Refunded(refunded) => Reversal::Refunded(reversals::refunded_share(
+                    purchase.credits,
+                    charge["amount"].as_i64().unwrap_or(0),
+                    refunded,
+                )),
+                other => other,
+            };
+            reversals::apply(org_id, charge_id, &purchase, reversal).await?;
         }
         _ => return Ok(Json(json!({ "ignored": true }))),
     }

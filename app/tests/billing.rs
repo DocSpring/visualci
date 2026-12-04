@@ -391,3 +391,147 @@ fn a_checkout_window_is_half_an_hour_and_its_session_outlives_it() {
     assert_ne!(checkout_window(7, 1_800_001_800).0, key);
     assert_ne!(checkout_window(8, 1_800_000_000).0, key);
 }
+
+fn stripe_with_key() -> Application {
+    app::testing::configure()
+        .with_envs([("VISUALCI_STRIPE_WEBHOOK_SECRET", SECRET), ("VISUALCI_STRIPE_SECRET_KEY", "sk_test_x")])
+        .create()
+}
+
+/// Stripe as the refunds see it: payment intent `pi_pack` paid Checkout session `cs_9`, `pi_reload` paid automatic
+/// pack invoice `in_9`, and charge `ch_1` (customer `cus_1`) is the one disputed.
+fn stripe_charges() -> client::HttpFake {
+    client::fake().with("api.stripe.com/*", |r: &client::Request| -> client::FakeResponse {
+        let url = r.url().to_string();
+        let path = url.split_once("/v1/").map_or("", |(_, p)| p).split('?').next().unwrap_or("").to_string();
+        let empty = client::response().json(json!({ "data": [] }));
+        match path.as_str() {
+            "checkout/sessions" if url.contains("pi_pack") => {
+                client::response().json(json!({ "data": [{ "id": "cs_9" }] }))
+            }
+            "invoice_payments" if url.contains("pi_reload") => {
+                client::response().json(json!({ "data": [{ "invoice": "in_9" }] }))
+            }
+            "charges/ch_1" => {
+                client::response().json(json!({
+                "id": "ch_1", "customer": "cus_1", "payment_intent": "pi_pack", "amount": 2000, "amount_refunded": 0 }))
+            }
+            _ => empty,
+        }
+    })
+}
+
+/// An organization with Stripe customer `cus_1` that bought 2 packs through Checkout `cs_9`.
+async fn org_with_packs() -> laravel::Result<i64> {
+    let org = org().await?;
+    db::query!("UPDATE organizations SET stripe_customer_id = 'cus_1' WHERE id = {org}").update().await?;
+    app::domain::credits::add_purchased_credits(org, 2 * app::billing::CREDIT_PACK.credits, "packs: cs_9").await?;
+    Ok(org)
+}
+
+async fn balance(org: i64) -> laravel::Result<i64> {
+    Ok(db::query!("SELECT credits_balance FROM organizations WHERE id = {org}").scalar::<i64>().await?.unwrap_or(-1))
+}
+
+fn refunded(charge: &str, intent: &str, refunded: i64) -> serde_json::Value {
+    json!({ "type": "charge.refunded", "created": 100, "livemode": false, "data": { "object": {
+        "id": charge, "customer": "cus_1", "payment_intent": intent, "amount": 2000, "amount_refunded": refunded } } })
+}
+
+/// A refund takes back its share of the pack's credits, once however often Stripe sends it, and a second refund the
+/// rest (terms.md: "If a payment is refunded or disputed, the credits it bought are removed"; sc-9146).
+#[laravel::test(app = stripe_with_key)]
+async fn a_refund_takes_back_its_share_of_the_credits_once(app: Application) -> laravel::Result<()> {
+    let _stripe = stripe_charges();
+    let org = org_with_packs().await?;
+    let pack = app::billing::CREDIT_PACK.credits;
+    for _ in 0..2 {
+        post(&app, refunded("ch_2", "pi_pack", 1000)).await.assert_ok();
+        assert_eq!(balance(org).await?, pack, "half refunded: one pack's credits back, once");
+    }
+    post(&app, refunded("ch_2", "pi_pack", 2000)).await.assert_ok();
+    assert_eq!(balance(org).await?, 0);
+    Ok(())
+}
+
+/// Credits already spent can't be taken back: the balance stops at zero, and a pack bought afterwards keeps its credits.
+#[laravel::test(app = stripe_with_key)]
+async fn a_refund_never_takes_more_than_is_left(app: Application) -> laravel::Result<()> {
+    let _stripe = stripe_charges();
+    let org = org_with_packs().await?;
+    let pack = app::billing::CREDIT_PACK.credits;
+    app::domain::credits::add_credits(org, -(2 * pack - 10), "build", None).await?;
+    post(&app, refunded("ch_2", "pi_pack", 2000)).await.assert_ok();
+    assert_eq!(balance(org).await?, 0);
+    app::domain::credits::add_purchased_credits(org, pack, "packs: cs_10").await?;
+    post(&app, refunded("ch_2", "pi_pack", 2000)).await.assert_ok();
+    assert_eq!(balance(org).await?, pack, "the new pack isn't charged for the old refund");
+    Ok(())
+}
+
+/// An automatic pack's charge is traced through its invoice; a subscription's charge bought no credits.
+#[laravel::test(app = stripe_with_key)]
+async fn refunds_are_traced_to_automatic_packs_and_skip_subscriptions(app: Application) -> laravel::Result<()> {
+    let _stripe = stripe_charges();
+    let org = org_with_packs().await?;
+    let pack = app::billing::CREDIT_PACK.credits;
+    app::domain::credits::add_purchased_credits(org, pack, "auto-reload: in_9").await?;
+    post(&app, refunded("ch_3", "pi_subscription", 2000))
+        .await
+        .assert_ok()
+        .assert_json_path("ignored", "the charge bought no credits");
+    assert_eq!(balance(org).await?, 3 * pack);
+    post(&app, refunded("ch_4", "pi_reload", 2000)).await.assert_ok();
+    assert_eq!(balance(org).await?, 2 * pack);
+    Ok(())
+}
+
+/// A dispute takes back all the pack's credits; won, it gives them back once; lost, they stay removed.
+#[laravel::test(app = stripe_with_key)]
+async fn a_dispute_takes_the_credits_and_a_won_one_gives_them_back(app: Application) -> laravel::Result<()> {
+    let _stripe = stripe_charges();
+    let org = org_with_packs().await?;
+    let pack = app::billing::CREDIT_PACK.credits;
+    let dispute = |kind: &str, status: &str| {
+        json!({ "type": kind, "created": 100, "livemode": false, "data": { "object": {
+            "id": "dp_1", "charge": "ch_1", "payment_intent": "pi_pack", "status": status } } })
+    };
+    post(&app, dispute("charge.dispute.created", "needs_response")).await.assert_ok();
+    assert_eq!(balance(org).await?, 0);
+    for _ in 0..2 {
+        post(&app, dispute("charge.dispute.closed", "won")).await.assert_ok();
+        assert_eq!(balance(org).await?, 2 * pack, "given back once");
+    }
+    post(&app, dispute("charge.dispute.closed", "lost")).await.assert_ok();
+    assert_eq!(balance(org).await?, 2 * pack, "a late 'lost' after 'won' changes nothing");
+    Ok(())
+}
+
+#[test]
+fn a_refunded_share_rounds_down() {
+    use app::billing::reversals::refunded_share;
+    assert_eq!(refunded_share(500_000, 2000, 1000), 250_000);
+    assert_eq!(refunded_share(500_000, 3000, 1000), 166_666);
+    assert_eq!(refunded_share(500_000, 2000, 5000), 500_000, "never more than the purchase");
+    assert_eq!(refunded_share(500_000, 0, 0), 0);
+}
+
+/// A refund while a dispute is open takes nothing more (the dispute took it all); won, the dispute gives back only
+/// what the refund doesn't keep.
+#[laravel::test(app = stripe_with_key)]
+async fn a_won_dispute_keeps_a_refunds_share(app: Application) -> laravel::Result<()> {
+    let _stripe = stripe_charges();
+    let org = org_with_packs().await?;
+    let pack = app::billing::CREDIT_PACK.credits;
+    let dispute = |kind: &str, status: &str| {
+        json!({ "type": kind, "created": 100, "livemode": false, "data": { "object": {
+            "id": "dp_1", "charge": "ch_1", "payment_intent": "pi_pack", "status": status } } })
+    };
+    post(&app, dispute("charge.dispute.created", "needs_response")).await.assert_ok();
+    assert_eq!(balance(org).await?, 0);
+    post(&app, refunded("ch_1", "pi_pack", 1000)).await.assert_ok();
+    assert_eq!(balance(org).await?, 0);
+    post(&app, dispute("charge.dispute.closed", "won")).await.assert_ok();
+    assert_eq!(balance(org).await?, pack, "half was refunded: that half stays taken");
+    Ok(())
+}
