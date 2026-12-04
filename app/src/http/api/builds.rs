@@ -19,6 +19,8 @@ pub fn routes(route: &mut Router) {
     route.post("/v1/builds/{pid}/snapshots", add_snapshots);
     route.post("/v1/builds/{pid}/finalize", finalize);
     route.post("/v1/builds/{pid}/groups", check_groups);
+    route.post("/v1/builds/{pid}/bundles", declare_bundle);
+    route.post("/v1/builds/{pid}/bundles/{bundle}/complete", complete_bundle);
     route.post("/v1/builds/{pid}/compare", compare);
     route.get("/v1/builds/{pid}/snapshots", list_snapshots);
 }
@@ -228,6 +230,84 @@ pub async fn add_snapshots(
                 });
             }
             Ok(SnapshotsResponse { snapshots })
+        }
+        .await,
+    )
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BundleParams {
+    files: Vec<crate::domain::bundles::Declared>,
+    compressed_size: u64,
+}
+
+#[derive(Debug, Serialize)]
+struct BundleResponse {
+    id: Uuid,
+    upload_url: String,
+}
+
+fn refused(r: crate::domain::bundles::Refused) -> ApiError {
+    match r {
+        crate::domain::bundles::Refused::Invalid(m) => ApiError::bad_request(m),
+        crate::domain::bundles::Refused::Conflict(m) => ApiError::conflict(m),
+    }
+}
+
+/// `POST /api/v1/builds/{pid}/bundles` (sc-8868): declare a bundle of new files (each file's SHA-256 and size, and
+/// the bundle's compressed size), and get one URL to PUT it to, signed for exactly that size, for minutes. Each file
+/// must be one this build's snapshots registered. `docs/design-storage.md` has the rest.
+pub async fn declare_bundle(
+    auth: Result<ApiProject, ApiError>,
+    Params(pid): Params<Uuid>,
+    Body(params): Body<BundleParams>,
+) -> Response {
+    respond(
+        async {
+            let ApiProject { project, .. } = auth?;
+            let store = BlobStore::current().await?;
+            let build = own_build(&project, pid).await?;
+            if build.state != "receiving" {
+                return Err(ApiError::bad_request(format!(
+                    "build {} is {}, not receiving files",
+                    build.number, build.state
+                )));
+            }
+            let bundle = crate::domain::bundles::declare(&build, &params.files, params.compressed_size)
+                .await?
+                .map_err(refused)?;
+            Ok(BundleResponse { id: bundle.pid, upload_url: crate::domain::bundles::upload_url(&store, &bundle) })
+        }
+        .await,
+    )
+}
+
+#[derive(Debug, Serialize)]
+struct CompletedResponse {
+    id: Uuid,
+    state: &'static str,
+}
+
+/// `POST /api/v1/builds/{pid}/bundles/{bundle}/complete`: the bundle is uploaded. It's checked and unpacked by a job;
+/// the build waits for it once finalized, and fails with the reason if it's refused. Once per bundle.
+pub async fn complete_bundle(
+    auth: Result<ApiProject, ApiError>,
+    Params((pid, bundle_pid)): Params<(Uuid, Uuid)>,
+) -> Response {
+    respond(
+        async {
+            let ApiProject { project, .. } = auth?;
+            let store = BlobStore::current().await?;
+            let build = own_build(&project, pid).await?;
+            let bundle = crate::models::BundleUpload::query()
+                .filter(crate::models::BundleUpload::pid.eq(bundle_pid))
+                .filter(crate::models::BundleUpload::build_id.eq(build.id))
+                .first()
+                .await?
+                .ok_or_else(ApiError::not_found)?;
+            crate::domain::bundles::complete(&bundle, &store).await?.map_err(refused)?;
+            Ok(CompletedResponse { id: bundle.pid, state: "uploaded" })
         }
         .await,
     )

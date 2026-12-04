@@ -306,6 +306,25 @@ async fn fail_for_config(mut build: Build, invalid: &ConfigInvalid) -> laravel::
     drop_unneeded_renders(build.id).await
 }
 
+/// The error code on a build whose bundle upload was refused.
+pub const BUNDLE_REFUSED: &str = "bundle_refused";
+
+/// A bundle upload of the build was refused (`domain::bundles`): the build fails with the reason, and nothing it sent
+/// in that bundle was stored.
+async fn fail_for_bundle(mut build: Build, error: String) -> laravel::Result<()> {
+    let completed_at = Some(laravel::now().timestamp());
+    update!(build {
+        state: "failed",
+        conclusion: Some("failed".to_string()),
+        review_state: "none",
+        error_code: Some(BUNDLE_REFUSED.to_string()),
+        error: Some(error),
+        completed_at,
+    })
+    .await?;
+    drop_unneeded_renders(build.id).await
+}
+
 /// The build concluded (or stopped): billing hears what was spent, and its checks, comment and pages follow.
 async fn finished(build_id: i64, project_id: i64) -> laravel::Result<()> {
     // The build's check and live pages first: billing's listeners (an automatic pack, the low-credit emails) call
@@ -513,6 +532,16 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
         }
     };
     let id = build.id;
+    // Its bundle uploads (sc-8868): wait while one is being unpacked (the unpacking runs the build again), and fail
+    // with the reason when one was refused.
+    match super::bundles::readiness(id).await? {
+        super::bundles::Readiness::Ready => {}
+        super::bundles::Readiness::Waiting => return Ok(false),
+        super::bundles::Readiness::Refused(error) => {
+            fail_for_bundle(build, error).await?;
+            return Ok(true);
+        }
+    }
     // The "visualci.yml" item is worked out again below.
     db::query!("DELETE FROM snapshots WHERE build_id = {id} AND platform = 'visualci'").delete().await?;
     // A CI build sent nothing, on a commit an earlier build of its suite compared (a rerun of only the failed jobs):

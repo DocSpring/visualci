@@ -58,6 +58,28 @@ A test that crashed before it wrote its file sends the snapshot with `error` and
 
 A name (with its platform) is one snapshot per build. Registering it again with the same file is fine (a retried job does), but other content under a name already in the build is refused with `409 Conflict` naming the snapshot: names must be unique across a build's jobs and shards.
 
+## Send many files as one bundle
+
+When a request's snapshots need many new files (the CLI does this past 200), send them as one bundle instead of a PUT each:
+
+1. `POST /api/v1/builds/{id}/bundles` with each file's SHA-256 and size, and the bundle's size:
+
+   ```json
+   { "files": [{ "sha256": "…", "size": 48213 }], "compressed_size": 1830211 }
+   ```
+
+   The answer is `{"id": "…", "upload_url": "…"}`.
+2. PUT the bundle to `upload_url` within 15 minutes. The URL takes exactly `compressed_size` bytes.
+3. `POST /api/v1/builds/{id}/bundles/{bundle id}/complete`, once.
+
+A bundle is a tar archive compressed with zstd (`.tar.zst`). It holds one regular file per declared file, named by its SHA-256 alone, with no folders. The rules:
+
+- At most 1,000 files and 4 GiB unpacked, each file at most 64 MiB, and each one the file of a snapshot registered in this build.
+- `compressed_size` can't be more than the files could take: their sizes, plus 1,536 bytes a file, plus 64 KiB.
+- VisualCI checks the whole bundle before it stores anything. Every file must be one it declared, of its declared size, with bytes matching its SHA-256, and every declared file must be there. Links, folders, devices and paths outside are refused.
+- A bundle that breaks any rule stores nothing, and the build fails with the reason.
+- The build waits for its bundles once it's finalized.
+
 ## Finalize
 
 `POST /api/v1/builds/{id}/finalize`, with an empty body or `{"shard": 0}`. VisualCI compares the build once every shard has finalized. The response is the build. A build that was sent no snapshots fails; send `"allow_empty": true` when it's empty on purpose, or `"empty_reason": "inputs unchanged"`, which implies it and puts the reason in the build's summary with the build its baseline came from.

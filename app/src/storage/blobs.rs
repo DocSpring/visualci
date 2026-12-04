@@ -237,6 +237,54 @@ impl BlobStore {
         self.public_bucket.get_object(Some(&self.credentials), key).sign(URL_TTL).to_string()
     }
 
+    /// The size of a stored object other than a blob (a client's bundle), or `None` when nothing is there.
+    ///
+    /// # Errors
+    /// When the store can't be reached or refuses.
+    pub async fn object_size(&self, key: &str) -> Result<Option<u64>> {
+        let url = self.bucket.head_object(Some(&self.credentials), key).sign(URL_TTL);
+        let response = self.http.head(url).send().await.map_err(|e| error(e.to_string()))?;
+        if response.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            return Err(error(format!("{key}: HTTP {}", response.status())));
+        }
+        let length = response.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+        Ok(Some(length.unwrap_or(0)))
+    }
+
+    /// Copy a stored object other than a blob (a client's bundle) into `file`, reading it in chunks, and return how
+    /// many bytes it had: `None` when nothing is there, `Some(n)` with `n > max` as soon as it's longer than `max` (the
+    /// copy stops there, so an object larger than it should be is never read whole).
+    ///
+    /// # Errors
+    /// When the store can't be reached or refuses, or the file can't be written.
+    pub async fn copy_object_to(&self, key: &str, file: &mut tokio::fs::File, max: u64) -> Result<Option<u64>> {
+        use tokio::io::AsyncWriteExt;
+        let url = self.bucket.get_object(Some(&self.credentials), key).sign(URL_TTL);
+        let mut response = self.http.get(url).send().await.map_err(|e| error(e.to_string()))?;
+        if response.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            return Err(error(format!("{key}: HTTP {}", response.status())));
+        }
+        if let Some(n) = response.content_length().filter(|n| *n > max) {
+            return Ok(Some(n));
+        }
+        let mut read: u64 = 0;
+        while let Some(chunk) = response.chunk().await.map_err(|e| error(e.to_string()))? {
+            read += chunk.len() as u64;
+            if read > max {
+                return Ok(Some(read));
+            }
+            file.write_all(&chunk).await.map_err(|e| error(e.to_string()))?;
+        }
+        file.flush().await.map_err(|e| error(e.to_string()))?;
+        Ok(Some(read))
+    }
+
     /// Delete a stored object other than a blob. Deleting one that isn't there succeeds.
     ///
     /// # Errors

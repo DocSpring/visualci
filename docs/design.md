@@ -67,7 +67,8 @@ client (CLI / Ruby gem / JS SDK)
   1. POST /builds  {project, commit, branch, pr, parents, mode}
   2. POST /builds/:id/snapshots  [{name, kind, sha256, fingerprint?, size, threshold?, meta}]   (batched)
        ← per snapshot: "known" | "upload": presigned R2 URL
-  3. PUT only the sources the server lacks (PDF bytes, DOM snapshot bundle, PNG)
+  3. PUT only the sources the server lacks (PDF bytes, DOM snapshot bundle, PNG), or, past 200 new files in a
+     request, one bundle of them (POST /builds/:id/bundles, PUT, POST …/complete: sc-8868, below)
   4. POST /builds/:id/finalize  (or once per shard; the build closes when all shards finish)
 server
   5. per snapshot: render cache hit?  no → enqueue render (render node, gVisor)
@@ -94,6 +95,24 @@ carry the CLI's fingerprint (with the same open-source library the server and re
 every run (creation dates, IDs) while what it draws doesn't, so without it every PDF would be uploaded, and drawn, on
 every run. CLIs before 0.2.20 send every fingerprint, and the server takes them as they are. Registration costs the same few statements for 1
 snapshot or 1,000 (the blobs' upsert and read, one renders query, the snapshots' upsert).
+
+### Bundle uploads (sc-8868 part 3)
+
+A request that needs more than 200 new files (the CLI decides, per registration batch, and only up to 1 GiB of them)
+sends them as one tar.zst whose entries are named by their SHA-256: `POST /builds/:id/bundles` declares each file's
+hash and size and the compressed size, the answer's URL is signed for exactly that size for 15 minutes, and
+`POST /builds/:id/bundles/:bundle/complete` (once: pending → uploaded, a conditional update) queues
+`bundles.unpack`. A bundle is untrusted, so `domain::bundles` limits what can be declared (only this build's
+registered hashes, 1,000 files, 4 GiB, a compressed size the files could fit in) and the job copies the object to a
+local file and reads it twice with `visualci_core::bundle::for_each_file`, which takes regular files only (no links,
+devices, folders, or GNU and pax extension headers), and refuses past the entry count, a file's size or the declared
+total from each header before reading its bytes, so a zstd bomb stops at the limit. The first pass checks every entry
+(declared, not seen before, its declared size, its bytes hashing to its name) and that every declared file is
+there; only then does the second store the files the bucket lacks. A bad bundle stores nothing, ends `failed`, and its
+build fails with `error_code` `bundle_refused` and the reason. Processing waits while a build has a bundle uploaded or
+unpacking, and the job runs the build again when it's done. The build sweep dispatches again an uploaded bundle no job
+took (10 minutes), fails one whose unpacking stopped (20 minutes), and deletes the objects of bundles older than an
+hour. A bundle declared and never completed holds nothing up: its files are missing, as any never uploaded.
 
 ### Large suites: manifest and group hashes (sc-8868)
 
