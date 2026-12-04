@@ -1,0 +1,45 @@
+# Publish the visualci-gallery gem (clients/gallery/ruby) to RubyGems with trusted publishing: RubyGems trusts this
+# workflow through GitHub's OIDC token, so no API key is stored anywhere. Runs for a gallery-ruby-v* tag (matching
+# VisualCI::Gallery::VERSION) or by hand. The gem carries the JS library's ES5 build and stylesheet (bin/assets).
+name: Release gallery gem
+
+on:
+  push:
+    tags: ["gallery-ruby-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: clients/gallery/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: pnpm install --frozen-lockfile && pnpm --filter visualci-gallery build
+        working-directory: clients/gallery
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - name: The tag matches the gem's version
+        if: startsWith(github.ref, 'refs/tags/gallery-ruby-v')
+        working-directory: clients/gallery/ruby
+        run: |
+          version=$(ruby -r ./lib/visualci/gallery/version -e 'print VisualCI::Gallery::VERSION')
+          test "gallery-ruby-v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, gem $version"; exit 1; }
+      - run: ruby -Ilib test/gallery_test.rb
+        working-directory: clients/gallery/ruby
+      - uses: rubygems/configure-rubygems-credentials@v2.2.0
+        with:
+          # The RubyGems.org account that owns the gem (needed for the first push through a pending trusted publisher).
+          owner: "48431"
+      - run: bin/assets && gem build visualci-gallery.gemspec && gem push visualci-gallery-*.gem
+        working-directory: clients/gallery/ruby

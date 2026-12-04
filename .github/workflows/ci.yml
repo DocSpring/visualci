@@ -426,6 +426,9 @@ jobs:
           ruby-version: "3.4"
       - run: ruby -Ilib spec/visualci_spec.rb
         working-directory: clients/ruby
+      # The gallery's Ruby renderer: the contract's golden fixtures.
+      - run: ruby -Ilib test/gallery_test.rb
+        working-directory: clients/gallery/ruby
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: frontend/package.json
@@ -437,6 +440,9 @@ jobs:
       # real astro build).
       - run: pnpm install --frozen-lockfile && pnpm --filter visualci-gallery typecheck && pnpm build && pnpm test
         working-directory: clients/gallery
+      # The gem carries the library's built script and stylesheet, and the licence: it builds with them.
+      - run: bin/assets && gem build visualci-gallery.gemspec && tar -xOf visualci-gallery-*.gem data.tar.gz | tar -tz > /tmp/gem-files && grep -x app/assets/javascripts/visualci_gallery.js /tmp/gem-files && grep -x LICENSE /tmp/gem-files
+        working-directory: clients/gallery/ruby
       # The Compare two PDFs page runs crates/visualci-wasm in the browser (scripts/wasm.mjs builds it).
       - run: rustup target add wasm32-unknown-unknown
       # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the

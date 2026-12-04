@@ -1,0 +1,46 @@
+{
+  "project": "acme/web",
+  "groups": [
+    {
+      "name": "Web",
+      "items": [
+        {
+          "name": "home-light-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home-light-1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "s-home-light-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home-dark-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home-dark-1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "s-home-dark-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home-light-0000000000000000000390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home-light-0000000000000000000390.png",
+          "width": 780,
+          "height": 1688,
+          "sha256": "s-home-light-0000000000000000000390",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home-dark-0000000000000000000390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home-dark-0000000000000000000390.png",
+          "width": 780,
+          "height": 1688,
+          "sha256": "s-home-dark-0000000000000000000390",
+          "since": "2026-12-01T09:00:00+00:00"
+        }
+      ]
+    }
+  ]
+}

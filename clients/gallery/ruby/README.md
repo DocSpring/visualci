@@ -1,0 +1,45 @@
+# visualci-gallery (Ruby)
+
+A screenshots page from a VisualCI [public gallery](https://visualci.com/docs/gallery/) manifest, rendered in Ruby as
+the [gallery contract](../contract/SPEC.md)'s markup: byte for byte what the `visualci-gallery` JS library renders, so
+the library's script hydrates it (tabs, light and dark, desktop and phone, the full-size view).
+
+```ruby
+require 'visualci/gallery'
+
+manifest = VisualCI::Gallery.fetch('https://app.visualci.com/g/acme/web.json') # raises VisualCI::Gallery::Error
+html = VisualCI::Gallery.render(manifest, title: nil, layout: 'strip', theme_switch: false,
+                                          screens: { 'screenshots/templates' => { title: 'Templates' } },
+                                          see_all: { href: '/screenshots' })
+```
+
+`fetch` raises when the manifest can't be read, and `render` raises when it has nothing to show or the options are
+invalid. A site that mustn't fail at request time fetches the manifest when it builds (a Docker build step that
+writes it to a file, failing the build if it can't) and renders from that file.
+
+## Rails
+
+The gem's engine adds a view helper and serves the library's files to the asset pipeline:
+
+```erb
+<%= stylesheet_link_tag 'visualci_gallery' %>
+<%= visualci_gallery(JSON.parse(File.read(Rails.root.join('config/screenshots.json'))), title: nil) %>
+<%= javascript_include_tag 'visualci_gallery' %>
+<script nonce="<%= content_security_policy_nonce %>">
+  document.querySelectorAll('[data-vg]').forEach(function (el) { VisualCIGallery.hydrate(el); });
+</script>
+```
+
+`visualci_gallery.js` is the library's ES5 build (it sets `window.VisualCIGallery`); `visualci_gallery.css` is its
+stylesheet, styled through the `--vg-*` CSS variables.
+
+## Options
+
+Keyword arguments, the contract's options in Ruby spelling: `title` (default "Screenshots"; `nil` for no heading),
+`heading_level`, `id`, `screens`, `order`, `groups` (`{ 'Mac approver' => { size: 'desktop', fit: 'contain' } }` for an app's windows), `group_order`, `credit`, `layout` (`'grid'` or `'strip'`),
+`theme_switch`, `see_all`. Hash keys may be strings or symbols.
+
+## Development
+
+`ruby -Ilib test/gallery_test.rb` checks the contract's golden fixtures. `bin/assets` copies the JS library's build
+into `app/assets` before `gem build`.
