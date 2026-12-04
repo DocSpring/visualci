@@ -27,6 +27,10 @@ pub struct CreateParams {
     pub branch: String,
     #[serde(default, deserialize_with = "super::lenient::optional")]
     pub pr_number: Option<i32>,
+    /// The branch the pull request merges into: the build compares with what it approved. Without one, the default
+    /// branch.
+    #[serde(default)]
+    pub base_branch: Option<String>,
     /// Ancestor commits, nearest first, for finding the baseline.
     #[serde(default)]
     pub parent_commits: Vec<String>,
@@ -142,6 +146,14 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
     if params.branch.len() > 255 || params.branch.chars().any(char::is_control) {
         return invalid("branch must be at most 255 characters");
     }
+    if params.base_branch.as_ref().is_some_and(|b| b.len() > 255 || b.chars().any(char::is_control)) {
+        return invalid("base_branch must be at most 255 characters");
+    }
+    // A base branch names nothing on a build without a pull request, on the default branch, or as the build's own
+    // branch: a push build mustn't take another branch's approvals (`baselines::base_branch` checks again).
+    let base_branch = params.base_branch.clone().filter(|b| {
+        !b.is_empty() && *b != params.branch && params.pr_number.is_some() && params.branch != project.default_branch
+    });
     if params.name.trim().is_empty() || params.name.len() > 100 {
         return invalid("name must be 1 to 100 characters");
     }
@@ -208,6 +220,7 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
             commit_sha: params.commit.as_str(),
             branch: params.branch.as_str(),
             pr_number: params.pr_number,
+            base_branch: base_branch.clone(),
             parent_commits: Json(parents.clone()),
             mode: params.mode.as_str(),
             subset: params.subset,

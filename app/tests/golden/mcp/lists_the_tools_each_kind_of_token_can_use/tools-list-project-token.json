@@ -83,11 +83,18 @@
         "readOnlyHint": false,
         "title": "Create build"
       },
-      "description": "Start a build, as CI does: then `upload_snapshots` and `finalize_build`. VisualCI compares it with the baseline from the branch's ancestors (or the default branch).",
+      "description": "Start a build, as CI does: then `upload_snapshots` and `finalize_build`. VisualCI compares it with the approved baseline from the branch's ancestors, else the pull request's base branch (`base_branch`), else the default branch.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "base_branch": {
+            "description": "The branch the pull request merges into: the build compares with what it approved. Default: the project's\ndefault branch.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "branch": {
             "type": "string"
           },

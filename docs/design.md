@@ -212,20 +212,40 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
 ## Baselines and review
 
 - **Baselines are per snapshot**, in two layers (`domain::baselines`):
-  1. The **anchor**: the nearest ancestor commit's completed CI build of the suite (else the default branch's latest
-     approved one). Every build records every snapshot, so the anchor has each one's approved state at that commit: an
-     approved change is its new version, an unapproved change the version it was compared with, an unchanged snapshot
-     itself. The anchor is the build shown as "compared with #N", and its approved visualci.yml is what a config
-     change is compared with.
+  1. The **anchor**: the nearest ancestor commit's approved CI build of the suite, else the newest approved one on the
+     build's **base branch** (`builds.base_branch`: the branch its pull request merges into, the API's and MCP
+     `create_build`'s `base_branch`; ignored without a pull request or on the default branch), else on the default
+     branch. Every build records
+     every snapshot, so the anchor has each one's approved state at that commit. The anchor is the build shown as
+     "compared with #N", and its approved visualci.yml is what a config change is compared with. **Only an approved
+     build is ever an anchor** (approved in review, or approved on its own: the default branch's first build, or one
+     with no changes); never a pending, rejected or failed one, the pull request's own earlier run included. A pending
+     anchor once stood for whatever it had been compared with: a rerun of a pull request's commit compared with its
+     own unreviewed build, and so with a branch that wasn't the default any more, hiding the pull request's changes
+     (sc-9247, the daisyUI case study). An empty build that follows another (`covered_by_build_id`, a rerun of failed
+     jobs) is never an anchor either: it mirrors that build's review state but holds no snapshots, and that build is on
+     the same commit. Per-snapshot approvals of a pending build aren't lost: they're rows in
+     `baselines`, laid on top below.
   2. **Approvals since** (`baselines` table, one row per approved change or removal, with build, commit, branch,
      environment and mode): rows newer than the anchor are laid on top, CI approvals on the build's ancestry and any
-     approval on its own branch. Approving three of four changes keeps those three. Rejecting withdraws the rows.
+     approval on its own branch. "Newer" is by id, or by commit: an approval at a commit nearer than the anchor's in
+     the build's history counts even when the anchor was built later (a PR build approved in part before main built its
+     parent commit). Approving three of four changes keeps those three. Rejecting withdraws the rows. For local
+     environments, CI approvals on the base branch (and the default branch when the anchor came from it) count too.
   3. **Merges**: the GitHub App's `pull_request` webhook (`/webhooks/github`) copies a merged pull request's current
      CI approvals to the base branch at the merge commit (rows with approval `merged`). They count for builds whose
      history has the merge commit and whose anchor doesn't, so a squash merge doesn't ask for the same approvals
      again, and a later approval on the base branch wins. Installation events keep projects' installations current.
      This is the only way a pull request's approvals reach its base branch: a build never takes approvals from a
      branch outside its history.
+- **A pull request compares with its base branch.** A pull request into a release branch, a stacked pull request, or
+  a fork whose default branch differs compares with what its base branch approved (the merge-base's approved build when
+  the history reaches it, else the base branch's newest approved build), not the default branch's baseline; the
+  default branch only when nothing names a base or the base branch has no approved build. For that build the base
+  branch takes the default branch's place in the anchor's walk back, local environments' rows and the exact-match
+  passes, and the default branch's approvals count only through the build's history (a PR into release-1 never
+  passes on main's newer approval). (sc-9247: a PR into `replay/c1e1e11-base` compared with the default branch's
+  daisyUI 5.8.3.)
 - **Nothing becomes a baseline unreviewed.** A CI build with nothing to compare against is approved on its own only
   on the project's default branch (`projects.default_branch`): that first build is the baseline. A pull request
   branch's first build with no base waits for review like any change, and its approval reaches the default branch at
@@ -236,8 +256,8 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   laptop's approved PDFs and text, with "approved locally by … on …" on the snapshot. From a working tree with
   uncommitted changes, an approval sets only that environment's screenshots. A local build can't use the `ci`
   environment, nor a CI build a `local-*` one. Exact-match passes (an image or text approved in another environment)
-  use only current rows: CI approvals on the default branch or the build's own branch's, not superseded, never
-  another branch's.
+  use only current rows: CI approvals on the build's base branch (else the default branch), the default branch's at a
+  commit in its history, or the build's own branch's, not superseded, never another branch's.
 - **Environments**: `ci`, `local-mac`, `local-linux` (the CLI detects them: a CI provider or `CI=true` means `ci`,
   else the OS; `VISUALCI_ENVIRONMENT` overrides). Only client-made images (screenshots) keep a set per environment;
   documents are rendered on VisualCI's servers and text is the same everywhere, so they share one set
@@ -256,8 +276,10 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   PR's build changed and approved (the same box, the same old and new pixels) points at that build
   (`snapshots.matches_build_id`, `domain::matching`, found while processing): "matches PR #8's approved change", a hint
   that approves nothing; `review` with `only: "matching"` approves those (sc-8785).
-- A pull request build compared on top of an unreviewed default-branch build shows that build's changes again. Those
-  that are exactly the base build's unreviewed change (the same snapshot and new content) are marked
+- A pull request build on top of an unreviewed base-branch build (the base branch's nearest pending build on its
+  history, nearer than the approved anchor it's compared with; the default branch's when the named base branch has no
+  builds) shows that build's changes again. Those that are exactly that build's unreviewed
+  change (the same snapshot and new content) are marked
   (`domain::inherited`, `on_main_unreviewed`) and the build says "N changes are already on main and unreviewed (build
   #X)", linking there. Approval and the check still go by approved baselines (sc-8770).
 - Partial approval per snapshot. "Accept as variant" adds the image to the name's variants without replacing the

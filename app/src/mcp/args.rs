@@ -364,6 +364,9 @@ pub struct CreateBuildArgs {
     pub commit: String,
     pub branch: String,
     pub pr_number: Option<i32>,
+    /// The branch the pull request merges into: the build compares with what it approved. Default: the project's
+    /// default branch.
+    pub base_branch: Option<String>,
     /// Ancestor commits, nearest first, for finding the baseline.
     #[serde(default)]
     pub parent_commits: Vec<String>,
