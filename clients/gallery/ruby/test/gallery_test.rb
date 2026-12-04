@@ -1,0 +1,120 @@
+# frozen_string_literal: true
+
+require 'minitest/autorun'
+require 'json'
+require 'socket'
+require_relative '../lib/visualci/gallery'
+
+# The gallery contract's golden fixtures (../contract): every fixture's manifest and options give exactly its
+# model.json and gallery.html, and every manifest in errors/ and option in option-errors/ is refused.
+class GalleryContractTest < Minitest::Test
+  CONTRACT = File.expand_path('../../contract', __dir__)
+  OPTION_NAMES = { 'headingLevel' => :heading_level, 'groupOrder' => :group_order, 'themeSwitch' => :theme_switch,
+                   'seeAll' => :see_all }.freeze
+
+  def self.options(json)
+    json.to_h { |k, v| [OPTION_NAMES.fetch(k, k.to_sym), v] }
+  end
+
+  def read(path) = JSON.parse(File.read(path, encoding: 'UTF-8'))
+
+  Dir[File.join(CONTRACT, 'fixtures', '*')].each do |dir|
+    name = File.basename(dir)
+    define_method("test_fixture_#{name}") do
+      manifest = read(File.join(dir, 'manifest.json'))
+      options = self.class.options(read(File.join(dir, 'options.json')))
+      assert_equal read(File.join(dir, 'model.json')), VisualCI::Gallery.model(manifest, **options)
+      assert_equal File.read(File.join(dir, 'gallery.html'), encoding: 'UTF-8'), VisualCI::Gallery.render(manifest, **options)
+    end
+  end
+
+  # A refusal's message, word for word: <name>.message beside <name>.json.
+  def assert_refused(path)
+    error = assert_raises(VisualCI::Gallery::Error) { yield }
+    assert_equal File.read(path.sub(/\.json\z/, '.message'), encoding: 'UTF-8'), "#{error.message}\n"
+  end
+
+  Dir[File.join(CONTRACT, 'errors', '*.json')].each do |path|
+    define_method("test_refuses_manifest_#{File.basename(path, '.json')}") do
+      assert_refused(path) { VisualCI::Gallery.render(read(path)) }
+    end
+  end
+
+  Dir[File.join(CONTRACT, 'option-errors', '*.json')].each do |path|
+    define_method("test_refuses_option_#{File.basename(path, '.json')}") do
+      manifest = read(File.join(CONTRACT, 'fixtures', 'visualci', 'manifest.json'))
+      assert_refused(path) { VisualCI::Gallery.render(manifest, **self.class.options(read(path))) }
+    end
+  end
+
+  def test_has_fixtures
+    refute_empty Dir[File.join(CONTRACT, 'fixtures', '*')]
+  end
+end
+
+# Ruby spellings: symbol keys work as well as strings.
+class GalleryOptionsTest < Minitest::Test
+  MANIFEST = JSON.parse(File.read(File.expand_path('../../contract/fixtures/fleetlayer/manifest.json', __dir__), encoding: 'UTF-8'))
+
+  def test_symbol_keys
+    html = VisualCI::Gallery.render(MANIFEST, title: nil, screens: { overview: { title: 'Overview!' } },
+                                              see_all: { href: '/all' })
+    assert_includes html, '<h3 class="vg-card-title">Overview!</h3>'
+    assert_includes html, '<a href="/all">See all screenshots</a>'
+  end
+
+  def test_parse_shot_and_titles
+    assert_equal({ key: 'shots/app/billing', theme: 'dark', size: 'desktop', x2: true, css_width: 1440 },
+                 VisualCI::Gallery.parse_shot('shots/app/billing/1440-dark-2x', 2880, 1800))
+    assert_equal 'SSig', VisualCI::Gallery.humanize(['ßig'])
+    assert_equal 'os', VisualCI::Gallery.slugify('İOS')
+  end
+end
+
+# fetch: the manifest over HTTP, and a clear error when it can't be read.
+class GalleryFetchTest < Minitest::Test
+  def serve(status, body, headers = '')
+    server = TCPServer.new('127.0.0.1', 0)
+    thread = Thread.new do
+      loop do
+        client = server.accept
+        client.gets
+        while (line = client.gets) && line != "\r\n"; end
+        client.write("HTTP/1.1 #{status}\r\nContent-Type: application/json\r\nContent-Length: #{body.bytesize}\r\n" \
+                     "#{headers}Connection: close\r\n\r\n#{body}")
+        client.close
+      end
+    end
+    yield "http://127.0.0.1:#{server.addr[1]}/g/acme/web.json"
+  ensure
+    thread&.kill
+    server&.close
+  end
+
+  def test_follows_redirects
+    serve('200 OK', '{"groups": []}') do |target|
+      serve('302 Found', '', "Location: #{target}\r\n") do |url|
+        assert_equal({ 'groups' => [] }, VisualCI::Gallery.fetch(url, attempts: 1))
+      end
+    end
+  end
+
+  def test_fetches_and_parses
+    serve('200 OK', '{"groups":[]}') do |url|
+      assert_equal({ 'groups' => [] }, VisualCI::Gallery.fetch(url))
+    end
+  end
+
+  def test_raises_naming_the_url
+    serve('503 Service Unavailable', 'down') do |url|
+      error = assert_raises(VisualCI::Gallery::Error) { VisualCI::Gallery.fetch(url, attempts: 1) }
+      assert_equal "The screenshots gallery couldn't read #{url}: HTTP 503", error.message
+    end
+  end
+
+  def test_raises_on_bad_json
+    serve('200 OK', 'not json') do |url|
+      assert_raises(VisualCI::Gallery::Error) { VisualCI::Gallery.fetch(url, attempts: 1) }
+    end
+  end
+end

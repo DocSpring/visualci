@@ -1,0 +1,12 @@
+#!/bin/sh
+# Copies the JS library's ES5 build and stylesheet into app/assets, where the Rails engine serves them, and the repo's
+# LICENSE, which the gem carries. Run before `gem build` (the release workflow does), after `pnpm build` in
+# clients/gallery.
+set -eu
+here=$(cd "$(dirname "$0")/.." && pwd)
+dist=$here/../js/dist
+[ -f "$dist/gallery.iife.js" ] || { echo "no $dist/gallery.iife.js: run pnpm build in clients/gallery first" >&2; exit 1; }
+mkdir -p "$here/app/assets/javascripts" "$here/app/assets/stylesheets"
+cp "$dist/gallery.iife.js" "$here/app/assets/javascripts/visualci_gallery.js"
+cp "$dist/gallery.css" "$here/app/assets/stylesheets/visualci_gallery.css"
+cp "$here/../../../LICENSE" "$here/LICENSE"
