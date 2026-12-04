@@ -607,3 +607,26 @@ async fn a_test_that_crashed_shows_its_snapshot_failed_in_place_and_keeps_the_ba
     assert_eq!(third["conclusion"], "unchanged", "{third}");
     Ok(())
 }
+
+/// A document's base drawn again the way its head is drawn (another engine, DPI or renderer version) is a render the
+/// head's build made but none of its snapshots points at: the build pays for its pages like any other it drew (#199).
+#[laravel::test]
+async fn a_build_pays_for_the_base_it_drew_again(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let id = send(&app, &token, "c1", "c0", &[("home/hero/desktop.png", [255, 0, 0])]).await;
+    finalize(&app, &token, &id).await;
+    let build = Build::query().filter(Build::number.eq(1)).first().await?.expect("the build");
+    let (build_id, project_id) = (build.id, build.project_id);
+    let pages = json!([{ "image": "a" }, { "image": "b" }, { "image": "c" }]);
+    db::query!(
+        "INSERT INTO renders (project_id, source_fingerprint, renderer, source_blob, state, pages, made_by_build_id) \
+         SELECT {project_id}, 'base-fp', 'pdfium-300', sha256, 'done', {pages}, {build_id} FROM blobs LIMIT 1"
+    )
+    .insert()
+    .await?;
+    app::domain::processing::charge(&build).await?;
+    let charged = Build::find_or_fail(build_id).await?.charged;
+    assert_eq!(charged["rendered_pages"], 3, "{charged}");
+    Ok(())
+}
