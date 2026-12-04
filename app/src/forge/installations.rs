@@ -739,15 +739,25 @@ pub async fn import(user: &User, organization_id: i64, repository_ids: &[String]
     if requested.is_empty() {
         return Err(refused(422, "those repositories are already projects here"));
     }
-    within_pick_limits(user_id, organization_id, requested.len()).await?;
+    let wanted = requested.len();
     let requested = Value::Array(requested).to_string();
-    let id: Option<i64> = db::query!(
-        "INSERT INTO repository_imports (organization_id, user_id, requested) \
-         VALUES ({organization_id}, {user_id}, {requested}::jsonb) RETURNING id"
-    )
-    .scalar()
+    // The limits checked and the pick recorded under the organization's and the person's locks, so picks made at once
+    // can't each fit under a limit the sum passes
+    let id = db::transaction(async |_| {
+        let (org_lock, user_lock) =
+            (format!("repository-imports:org:{organization_id}"), format!("repository-imports:user:{user_id}"));
+        db::query!("SELECT pg_advisory_xact_lock(hashtext({org_lock}))").statement().await?;
+        db::query!("SELECT pg_advisory_xact_lock(hashtext({user_lock}))").statement().await?;
+        within_pick_limits(user_id, organization_id, wanted).await?;
+        let id: Option<i64> = db::query!(
+            "INSERT INTO repository_imports (organization_id, user_id, requested) \
+             VALUES ({organization_id}, {user_id}, {requested}::jsonb) RETURNING id"
+        )
+        .scalar()
+        .await?;
+        id.ok_or_else(|| laravel::Error::msg("no import row"))
+    })
     .await?;
-    let id = id.ok_or_else(|| laravel::Error::msg("no import row"))?;
     ImportRepositories { import_id: id }.dispatch().await?;
     Ok(id)
 }
@@ -758,7 +768,11 @@ async fn picks_in_window(user_id: Option<i64>, organization_id: Option<i64>) -> 
         (Some(user_id), _) => {
             db::query!(
                 "SELECT jsonb_array_length(requested)::BIGINT AS n, \
-                   to_char((created_at + interval '1 hour') AT TIME ZONE 'UTC', 'HH24:MI') AS free_at \
+                   to_char((created_at + interval '1 hour') AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC' || \
+                     CASE WHEN ((created_at + interval '1 hour') AT TIME ZONE 'UTC')::date \
+                       <> (now() AT TIME ZONE 'UTC')::date \
+                     THEN to_char((created_at + interval '1 hour') AT TIME ZONE 'UTC', ' \"on\" FMDD Mon') ELSE '' END \
+                     AS free_at \
                  FROM repository_imports WHERE user_id = {user_id} AND created_at > now() - interval '1 hour' \
                  ORDER BY created_at"
             )
@@ -768,7 +782,11 @@ async fn picks_in_window(user_id: Option<i64>, organization_id: Option<i64>) -> 
         (None, Some(organization_id)) => {
             db::query!(
                 "SELECT jsonb_array_length(requested)::BIGINT AS n, \
-                   to_char((created_at + interval '1 day') AT TIME ZONE 'UTC', 'HH24:MI') AS free_at \
+                   to_char((created_at + interval '1 day') AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC' || \
+                     CASE WHEN ((created_at + interval '1 day') AT TIME ZONE 'UTC')::date \
+                       <> (now() AT TIME ZONE 'UTC')::date \
+                     THEN to_char((created_at + interval '1 day') AT TIME ZONE 'UTC', ' \"on\" FMDD Mon') ELSE '' END \
+                     AS free_at \
                  FROM repository_imports WHERE organization_id = {organization_id} \
                    AND created_at > now() - interval '1 day' ORDER BY created_at"
             )
@@ -780,8 +798,8 @@ async fn picks_in_window(user_id: Option<i64>, organization_id: Option<i64>) -> 
     rows.iter().map(|r| Ok((r.try_get::<i64>("n")?, r.try_get::<String>("free_at")?))).collect()
 }
 
-/// When a pick of `wanted` fits under `limit`, given the picks in the window: `None` now, else the time (HH:MM UTC)
-/// enough of them have left it.
+/// When a pick of `wanted` fits under `limit`, given the picks in the window: `None` now, else the time enough of them
+/// have left it (`14:20 UTC`, with the day when it isn't today: `09:05 UTC on 5 Dec`).
 #[must_use]
 pub fn fits_at(picks: &[(i64, String)], wanted: i64, limit: i64) -> Option<String> {
     let used: i64 = picks.iter().map(|(n, _)| n).sum();
@@ -808,7 +826,7 @@ async fn within_pick_limits(user_id: i64, organization_id: i64, wanted: usize) -
             429,
             format!(
                 "You've added {used} repositories in the last hour, and the most is {PICKS_PER_PERSON_PER_HOUR} an hour: \
-                 try again at {at} UTC."
+                 try again at {at}."
             ),
         ));
     }
@@ -819,7 +837,7 @@ async fn within_pick_limits(user_id: i64, organization_id: i64, wanted: usize) -
             429,
             format!(
                 "This organization has added {used} repositories in the last day, and the most is \
-                 {PICKS_PER_ORGANIZATION_PER_DAY} a day: try again at {at} UTC."
+                 {PICKS_PER_ORGANIZATION_PER_DAY} a day: try again at {at}."
             ),
         ));
     }
@@ -903,6 +921,12 @@ pub async fn import_batch(id: i64) -> laravel::Result<bool> {
         finish(id, Some("the person who picked these repositories is gone")).await?;
         return Ok(false);
     };
+    // Each batch only while they're still an admin of the organization
+    if role_in(organization_id, user.id).await? != Some(Role::Admin) {
+        finish(id, Some("the person who picked these repositories isn't an admin of this organization any more"))
+            .await?;
+        return Ok(false);
+    }
     let start = linked.len() + skipped.len();
     for r in requested.iter().skip(start).take(IMPORT_BATCH) {
         let name = r["full_name"].as_str().unwrap_or_default().to_string();

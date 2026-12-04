@@ -154,14 +154,17 @@ Limits on the work anyone on the internet can start: the GitHub App is public, s
 
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
-| `VISUALCI_GITHUB_WEBHOOKS_PER_INSTALLATION` | integer | `600` | GitHub App deliveries a minute acted on at once for one installation that's set up for an organization (or linked to a project). Past it a delivery is kept and acted on later at this rate (GitHub never redelivers on its own), within `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_*`. |
-| `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_PER_INSTALLATION_MB` | integer | `50` | The most megabytes of deliveries kept for later for one claimed installation. Past it a delivery is dropped with an error in the log. |
-| `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_TOTAL_MB` | integer | `500` | The most megabytes of deliveries kept for later for every installation together. |
+| `VISUALCI_GITHUB_WEBHOOKS_PER_INSTALLATION` | integer | `600` | GitHub App deliveries a minute acted on at once for one installation set up for an organization on a paid plan (or linked to a project of one). Past it a delivery is kept and acted on later at this rate (GitHub never redelivers on its own). A paid installation's deliveries count against nothing shared. |
+| `VISUALCI_GITHUB_WEBHOOKS_PER_FREE_INSTALLATION` | integer | `120` | The same for an installation set up for an organization on the free plan, which anyone can make. Its deliveries also count against `VISUALCI_GITHUB_WEBHOOKS_TOTAL`. |
 | `VISUALCI_GITHUB_WEBHOOKS_PER_UNCLAIMED_INSTALLATION` | integer | `60` | GitHub App deliveries a minute for one installation nobody has set up. Past it a delivery is dropped (a 202, and a warning in the log): nothing of a customer's depends on it. Its `installation` deliveries (installed, suspended, removed), which setting it up needs, count only in `VISUALCI_GITHUB_WEBHOOKS_TOTAL`. |
 | `VISUALCI_GITHUB_WEBHOOKS_UNCLAIMED_TOTAL` | integer | `600` | GitHub App deliveries a minute for all the installations nobody has set up, together, so many strangers' installations can't crowd out customers' deliveries. Dropped as above past it. |
-| `VISUALCI_GITHUB_WEBHOOKS_TOTAL` | integer | `6000` | GitHub App deliveries a minute for every installation together: the last line, well above customers' traffic. A claimed installation's delivery past it is kept for later too. |
-| `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS` | integer | `20` | OAuth client registrations (`/oauth/register`) an hour from one address. Registrations that never connect are deleted after a week (`oauth:prune`). |
-| `VISUALCI_OAUTH_REGISTRATIONS_TOTAL` | integer | `1000` | OAuth client registrations a day from everyone together. |
+| `VISUALCI_GITHUB_WEBHOOKS_TOTAL` | integer | `6000` | GitHub App deliveries a minute for unclaimed and free installations together (paid installations' don't count). A free installation's delivery past it is kept for later; an unclaimed one's dropped. |
+| `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_PER_INSTALLATION_MB` | integer | `50` | The most megabytes of deliveries kept for later for one paid installation. Past a cap, a delivery is answered 503 (GitHub logs it as failed, and the redelivery check sends it again later) with an error in the log. |
+| `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_PER_FREE_INSTALLATION_MB` | integer | `5` | The most megabytes kept for later for one free installation. |
+| `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_FREE_TOTAL_MB` | integer | `50` | The most megabytes kept for later for every free installation together, so free installations, which anyone can make, can't fill the store paid ones need. |
+| `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_TOTAL_MB` | integer | `500` | The most megabytes kept for later for every installation together. |
+| `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS` | integer | `20` | OAuth client registrations (`/oauth/register`) an hour from one address (an IPv6 address's /64, since one host gets a whole /64). |
+| `VISUALCI_OAUTH_UNUSED_CLIENTS` | integer | `5000` | The most registered OAuth clients that have never connected. A registration past it first deletes the oldest of them (older than ten minutes, with no sign-in under way), so new clients can always register; `oauth:prune` deletes the rest after a week. |
 
 ## Heartbeats
 

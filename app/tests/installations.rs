@@ -51,7 +51,7 @@ async fn deliver(app: &Application, kind: &str, event: serde_json::Value) -> lar
     let signature = format!("sha256={}", hex::encode(mac.finalize().into_bytes()));
     app.post("/webhooks/github")
         .header("x-github-event", kind)
-        .header("x-github-delivery", "d-1")
+        .header("x-github-delivery", laravel::str::uuid7().to_string())
         .header("x-hub-signature-256", signature)
         .header("content-type", "application/json")
         .body(body)
@@ -762,7 +762,16 @@ async fn past_the_pick_limits_the_refusal_says_when_to_try_again(app: Applicatio
     r.assert_status(429);
     let text = r.text();
     assert!(text.contains("This organization has added 2000 repositories in the last day"), "{text}");
-    assert!(text.contains("try again at "), "{text}");
+    // When the oldest of today's picks leaves the day: tomorrow, unless it's just after midnight, so with its date
+    let expected: Option<String> = db::query!(
+        "SELECT to_char(t, 'HH24:MI') || ' UTC' || CASE WHEN t::date <> (now() AT TIME ZONE 'UTC')::date \
+           THEN to_char(t, ' \"on\" FMDD Mon') ELSE '' END \
+         FROM (SELECT (now() - interval '5 hours' + interval '1 day') AT TIME ZONE 'UTC' AS t) x"
+    )
+    .scalar()
+    .await?;
+    let expected = expected.unwrap();
+    assert!(text.contains(&format!("try again at {expected}.")), "{text} / {expected}");
     Ok(())
 }
 
@@ -825,5 +834,55 @@ async fn a_search_finds_a_repository_past_the_cap_on_github(app: Application) ->
     let r = ui(&app, &ada, "GET", &format!("{path}?q=far"), None).await;
     r.assert_ok().assert_json_path("search", "rate_limited").assert_json_path("total", 1);
     assert_eq!(github.sent().len(), SEARCHES_PER_MINUTE as usize);
+    Ok(())
+}
+
+/// Two picks at once can't each fit under a limit their sum passes: the limit is checked and the pick recorded under the
+/// person's and the organization's locks.
+#[laravel::test(app = github)]
+async fn picks_made_at_once_share_the_limit(app: Application) -> laravel::Result<()> {
+    let (ada, _) = ada().await?;
+    remember(ada.id, &[installation("7", "5005", "acme", "Organization")], &three_hundred()).await?;
+    {
+        let _github = acme_all("7");
+        installations::set_up(&github_app(), &ada, "7").await?;
+    }
+    let _jobs = laravel::queue::fake();
+    let ids: Vec<String> = three_hundred().iter().map(|r| r.repository.id.clone().expect("an ID")).collect();
+    let path = "/api/ui/orgs/acme/repositories";
+    let (a, b) = tokio::join!(
+        ui(&app, &ada, "POST", path, Some(json!({ "repository_ids": ids[..280].to_vec() }))),
+        ui(&app, &ada, "POST", path, Some(json!({ "repository_ids": ids[..260].to_vec() }))),
+    );
+    let statuses = [a.status().as_u16(), b.status().as_u16()];
+    assert_eq!(statuses.iter().filter(|s| **s == 200).count(), 1, "{statuses:?}: 280 + 260 is past 500 an hour");
+    assert_eq!(statuses.iter().filter(|s| **s == 429).count(), 1, "{statuses:?}");
+    let recorded: Option<i64> =
+        db::query!("SELECT COALESCE(SUM(jsonb_array_length(requested)), 0)::BIGINT FROM repository_imports")
+            .scalar()
+            .await?;
+    assert!(recorded.unwrap_or(0) <= installations::PICKS_PER_PERSON_PER_HOUR, "{recorded:?}");
+    Ok(())
+}
+
+/// Signing out forgets the GitHub token kept from the sign-in for the picker's search.
+#[laravel::test(app = github)]
+async fn signing_out_forgets_the_kept_github_token(app: Application) -> laravel::Result<()> {
+    let (ada, _) = ada().await?;
+    let token = laravel::auth::social::Token {
+        access: "user-token".into(),
+        refresh: None,
+        expires_at: None,
+        scopes: Vec::new(),
+    };
+    app::forge::github::remember_user_token(ada.id, &token).await;
+    assert_eq!(app::forge::github::user_token(ada.id).await.as_deref(), Some("user-token"));
+    app.post("/auth/logout")
+        .acting_as(&ada)
+        .header("sec-fetch-site", "same-origin")
+        .header("accept", "application/json")
+        .await
+        .assert_ok();
+    assert_eq!(app::forge::github::user_token(ada.id).await, None);
     Ok(())
 }

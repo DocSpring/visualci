@@ -68,7 +68,10 @@ fn under(path: &str, prefix: &str) -> bool {
 fn is_oauth_server_path(path: &str) -> bool {
     under(path, "/.well-known/oauth-authorization-server")
         || under(path, "/.well-known/oauth-protected-resource")
-        || matches!(path, "/oauth/register" | "/oauth/token" | "/oauth/revoke" | "/oauth/introspect")
+        || matches!(
+            path.trim_end_matches('/'),
+            "/oauth/register" | "/oauth/token" | "/oauth/revoke" | "/oauth/introspect"
+        )
 }
 
 fn is_site_path(path: &str) -> bool {

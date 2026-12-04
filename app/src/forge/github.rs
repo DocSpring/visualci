@@ -228,6 +228,13 @@ pub async fn remember_user_token(user_id: i64, token: &laravel::auth::social::To
     }
 }
 
+/// Forget the person's kept GitHub token (they signed out).
+pub async fn forget_user_token(user_id: i64) {
+    if let Err(e) = laravel::cache::forget(&user_token_key(user_id)).await {
+        tracing::warn!(user_id, error = %e, "couldn't forget a kept GitHub token");
+    }
+}
+
 /// The person's GitHub token from their last sign-in, while it lasts.
 pub async fn user_token(user_id: i64) -> Option<String> {
     let sealed = laravel::cache::get::<String>(&user_token_key(user_id)).await.ok().flatten()?;

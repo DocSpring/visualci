@@ -17,24 +17,65 @@ pub const COMMIT: &str = match option_env!("BUILD_SHA") {
 /// minute. Not under `APP_ENV=testing`, whose tests change rows and read the numbers again at once.
 const REUSE_SECONDS: u64 = 10;
 
-/// The last answer and when it was made; the lock also makes concurrent requests wait for one query.
-static LAST: tokio::sync::Mutex<Option<(std::time::Instant, Value)>> = tokio::sync::Mutex::const_new(None);
+/// How long a failed query is remembered: a database that hangs or fails is asked at most this often per process,
+/// and requests meanwhile get the 503 at once.
+const FAILURE_SECONDS: u64 = 2;
 
-/// [`numbers`], reused for [`REUSE_SECONDS`]. The live stream fields are this process's own and always fresh.
+/// The last answer and when, the last failure's time, and whether a request is asking the database now. The lock is
+/// held only to read or write these, never across the query.
+#[derive(Default)]
+struct Reused {
+    answer: Option<(std::time::Instant, Value)>,
+    failed: Option<std::time::Instant>,
+    asking: bool,
+}
+
+fn reused() -> std::sync::MutexGuard<'static, Reused> {
+    static LAST: std::sync::OnceLock<std::sync::Mutex<Reused>> = std::sync::OnceLock::new();
+    LAST.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// [`numbers`], reused for [`REUSE_SECONDS`]: while one request asks the database, others get the last answer (or
+/// ask too, before there is one). A failure is reused for [`FAILURE_SECONDS`]. The live stream fields are this
+/// process's own and always fresh.
 async fn cached() -> laravel::Result<Value> {
+    use std::time::{Duration, Instant};
     if matches!(laravel::config().app.env, laravel::config::app::Environment::Testing) {
         return numbers().await.map(|Json(v)| v);
     }
-    let mut last = LAST.lock().await;
-    let mut body = match last.as_ref() {
-        Some((at, body)) if at.elapsed() < std::time::Duration::from_secs(REUSE_SECONDS) => body.clone(),
-        _ => {
-            let Json(body) = numbers().await?;
-            *last = Some((std::time::Instant::now(), body.clone()));
-            body
+    let reuse = {
+        let mut r = reused();
+        match (&r.answer, r.failed) {
+            (Some((at, body)), _) if at.elapsed() < Duration::from_secs(REUSE_SECONDS) => Some(Ok(body.clone())),
+            (_, Some(at)) if at.elapsed() < Duration::from_secs(FAILURE_SECONDS) => {
+                Some(Err(laravel::Error::msg("the database didn't answer a moment ago")))
+            }
+            (Some((_, body)), _) if r.asking => Some(Ok(body.clone())),
+            _ => {
+                r.asking = true;
+                None
+            }
         }
     };
-    drop(last);
+    let mut body = match reuse {
+        Some(answer) => answer?,
+        None => {
+            let asked = numbers().await;
+            let mut r = reused();
+            r.asking = false;
+            match asked {
+                Ok(Json(body)) => {
+                    r.answer = Some((Instant::now(), body.clone()));
+                    r.failed = None;
+                    body
+                }
+                Err(e) => {
+                    r.failed = Some(Instant::now());
+                    return Err(e);
+                }
+            }
+        }
+    };
     body["live_streams_open"] = json!(super::live::STREAMS.open());
     body["live_listener"] = json!(crate::live::listener_state());
     Ok(body)

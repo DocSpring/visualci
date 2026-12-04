@@ -21,6 +21,8 @@ path = "src/main.rs"
 [dependencies]
 # Pinned exactly: each 0.x minor of Laravel Rust may break, and upgrades are deliberate.
 laravel-rust = { version = "=0.1.4", features = ["database-postgres", "minijinja"] }
+# The framework's rate-limit buckets, for giving a count back (`laravel::rate_limit` doesn't export `Bucket` in 0.1.4)
+laravel_cache = { package = "laravel-rust-cache", version = "=0.1.4", default-features = false }
 # The same axum Laravel Rust runs on, for extractors (auth::Principal)
 axum = "0.8"
 base64 = "0.22"

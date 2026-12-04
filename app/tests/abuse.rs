@@ -44,7 +44,6 @@ fn limited() -> Application {
             ("VISUALCI_GITHUB_WEBHOOKS_PER_INSTALLATION", PER_INSTALLATION.to_string()),
             ("VISUALCI_GITHUB_WEBHOOKS_TOTAL", TOTAL.to_string()),
             ("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", "3".to_string()),
-            ("VISUALCI_OAUTH_REGISTRATIONS_TOTAL", "5".to_string()),
         ])
         .create()
 }
@@ -59,7 +58,7 @@ async fn send(app: &Application, kind: &str, body: String, signature: Option<Str
     let mut request = app
         .post("/webhooks/github")
         .header("x-github-event", kind)
-        .header("x-github-delivery", "flood")
+        .header("x-github-delivery", laravel::str::uuid7().to_string())
         .header("content-type", "application/json");
     if let Some(s) = signature {
         request = request.header("x-hub-signature-256", s);
@@ -99,6 +98,8 @@ async fn claimed_installation() -> laravel::Result<i64> {
     .await?;
     let org = app::testing::fixtures::organization("acme").await?;
     let org_id = org.id;
+    // A paying customer: its own limits, and nothing shared
+    db::query!("UPDATE organizations SET plan = 'team' WHERE id = {org_id}").update().await?;
     db::query!(
         "INSERT INTO memberships (organization_id, user_id, role, source, created_at, updated_at) \
          VALUES ({org_id}, {ada_id}, 'member', 'github', now(), now())"
@@ -330,7 +331,7 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
         .header("content-type", "application/json")
         .body(body)
         .await;
-    r.assert_status(202).assert_json_path("deferred", "over the limit: kept, and acted on shortly");
+    r.assert_status(202).assert_json_path("deferred", "kept, and acted on shortly in the order it came");
     assert_eq!(app::models::Build::find_or_fail(build).await?.state, "receiving", "not yet");
     let kept: Option<i64> =
         db::query!("SELECT COUNT(*) FROM deferred_webhooks WHERE installation_id = '7'").scalar().await?;
@@ -370,8 +371,9 @@ fn tight_store() -> Application {
         .create()
 }
 
-/// What's kept for later is capped per installation and in total: past a cap a claimed delivery is dropped (202, an
-/// error in the log), and the store stays within it.
+/// What's kept for later is capped per installation and in total: past a cap a claimed delivery is refused with a 503
+/// (GitHub logs it as failed, so the redelivery check sends it again), never answered 202 and lost, and the store stays
+/// within the cap.
 #[laravel::test(app = tight_store)]
 async fn the_deliveries_kept_for_later_stay_within_their_caps(app: Application) -> laravel::Result<()> {
     claimed_installation().await?;
@@ -395,7 +397,8 @@ async fn the_deliveries_kept_for_later_stay_within_their_caps(app: Application) 
         *outcomes.entry(format!("{} {key}", r.status().as_u16())).or_default() += 1;
     }
     assert!(outcomes.contains_key("202 deferred"), "{outcomes:?}");
-    assert!(outcomes.contains_key("202 dropped"), "{outcomes:?}");
+    assert!(outcomes.contains_key("503 refused"), "{outcomes:?}");
+    assert!(!outcomes.keys().any(|k| k.contains("dropped")), "{outcomes:?}");
     let kept: Option<i64> =
         db::query!("SELECT COALESCE(SUM(bytes), 0)::BIGINT FROM deferred_webhooks").scalar().await?;
     assert!(kept.unwrap_or(0) <= 1024 * 1024, "{kept:?} bytes kept for one installation");
@@ -434,14 +437,19 @@ async fn failed_deliveries_of_claimed_installations_are_redelivered_once(_app: A
                     .json(page_one.clone())
             }
         });
-    let first = app::forge::deliveries::redeliver_failed(&github_app()).await?;
+    let first = app::forge::deliveries::redeliver_failed(&github_app(), 10).await?;
     assert_eq!(first.redelivered, 1, "{first:?}");
+    assert!(!first.partial, "read back to the window's start");
+    let pages = |g: &client::HttpFake| g.sent().iter().filter(|r| !r.url().ends_with("/attempts")).count();
+    assert_eq!(pages(&github), 2);
     let posted: Vec<String> =
         github.sent().iter().filter(|r| r.url().ends_with("/attempts")).map(|r| r.url().to_string()).collect();
     assert_eq!(posted, vec!["https://api.github.com/app/hook/deliveries/11/attempts".to_string()]);
-    // Again: already redelivered, so not again
-    let second = app::forge::deliveries::redeliver_failed(&github_app()).await?;
+    // Again: the newest page reaches the last run's mark at once, so it reads one page and redelivers nothing
+    let second = app::forge::deliveries::redeliver_failed(&github_app(), 10).await?;
     assert_eq!(second.redelivered, 0, "{second:?}");
+    assert_eq!((second.read, second.partial), (0, false), "{second:?}");
+    assert_eq!(pages(&github), 3, "one page, back to the mark");
     assert_eq!(github.sent().iter().filter(|r| r.url().ends_with("/attempts")).count(), 1);
     Ok(())
 }
@@ -467,28 +475,224 @@ async fn an_unclaimed_installation_still_attaches_projects_that_link_its_reposit
     Ok(())
 }
 
-/// Anonymous OAuth client registrations: a few an hour from one address, a few a day in total.
+fn register(app: &Application, path: &str) -> laravel::testing::TestRequest {
+    app.post(path).json(json!({
+        "client_name": "Flood", "redirect_uris": ["http://127.0.0.1:3000/callback"],
+        "token_endpoint_auth_method": "none", "grant_types": ["authorization_code"], "response_types": ["code"],
+    }))
+}
+
+/// Anonymous OAuth client registrations: a few an hour from one address, with or without a trailing slash.
 #[laravel::test(app = limited)]
-async fn oauth_registrations_are_limited_per_address_and_in_total(app: Application) -> laravel::Result<()> {
-    let register = |address: &'static str| {
-        app.post("/oauth/register").header("x-forwarded-for", address).json(json!({
-            "client_name": "Flood", "redirect_uris": ["http://127.0.0.1:3000/callback"],
-            "token_endpoint_auth_method": "none", "grant_types": ["authorization_code"], "response_types": ["code"],
-        }))
-    };
+async fn oauth_registrations_are_limited_per_address_with_or_without_a_trailing_slash(
+    app: Application,
+) -> laravel::Result<()> {
     let mut statuses = Vec::new();
-    for _ in 0..4 {
-        statuses.push(register("203.0.113.1").await.status().as_u16());
+    for path in ["/oauth/register", "/oauth/register/", "/oauth/register", "/oauth/register/", "/OAUTH/register//"] {
+        statuses.push(register(&app, path).await.status().as_u16());
     }
-    assert_eq!(statuses.iter().filter(|s| **s == 429).count(), 1, "the fourth from one address: {statuses:?}");
-    assert!(statuses[..3].iter().all(|s| (200..300).contains(s)), "{statuses:?}");
-    let r = register("203.0.113.1").await;
-    r.assert_status(429);
-    assert!(r.header("retry-after").is_some());
-    let clients_before = count("oauth_clients").await?;
-    for _ in 0..5 {
-        register("203.0.113.2").await;
+    let created = statuses.iter().filter(|s| (200..300).contains(*s)).count();
+    assert!(created <= 3, "3 an hour from one address, whatever the path's spelling: {statuses:?}");
+    assert!(statuses.contains(&429), "{statuses:?}");
+    let r = register(&app, "/oauth/register/").await;
+    assert!(!r.status().is_success(), "{}", r.status());
+    assert!(app::http::hosts::serves(app::http::hosts::Host::Mcp, "/oauth/register/"));
+    assert!(!app::http::hosts::serves(app::http::hosts::Host::App, "/oauth/register/"));
+    // An IPv6 host counts by its /64
+    let a: std::net::IpAddr = "2001:db8:1:2:aaaa::1".parse().unwrap();
+    let b: std::net::IpAddr = "2001:db8:1:2:bbbb::2".parse().unwrap();
+    assert_eq!(app::auth::oauth::registration_address(a), app::auth::oauth::registration_address(b));
+    assert_eq!(app::auth::oauth::registration_address("203.0.113.9".parse().unwrap()), "203.0.113.9");
+    Ok(())
+}
+
+fn few_unused_clients() -> Application {
+    app::testing::configure()
+        .with_envs([("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", "100"), ("VISUALCI_OAUTH_UNUSED_CLIENTS", "3")])
+        .create()
+}
+
+/// Clients that never connect are capped: a registration past the cap deletes the oldest unused one (older than ten
+/// minutes), so new clients can always register, and is refused only while every unused one is newer than that.
+#[laravel::test(app = few_unused_clients)]
+async fn unused_oauth_clients_are_capped_by_deleting_the_oldest(app: Application) -> laravel::Result<()> {
+    for _ in 0..3 {
+        assert!(register(&app, "/oauth/register").await.status().is_success());
     }
-    assert!(count("oauth_clients").await? - clients_before <= 2, "5 a day in total");
+    register(&app, "/oauth/register").await.assert_status(429);
+    assert_eq!(count("oauth_clients").await?, 3);
+    let oldest: Option<String> =
+        db::query!("SELECT client_key FROM oauth_clients ORDER BY created_at LIMIT 1").scalar().await?;
+    let oldest = oldest.unwrap();
+    db::query!("UPDATE oauth_clients SET created_at = created_at - 1200000000 WHERE client_key = {oldest}")
+        .update()
+        .await?;
+    assert!(register(&app, "/oauth/register").await.status().is_success());
+    assert_eq!(count("oauth_clients").await?, 3);
+    let gone: Option<bool> =
+        db::query!("SELECT NOT EXISTS (SELECT 1 FROM oauth_clients WHERE client_key = {oldest})").scalar().await?;
+    assert_eq!(gone, Some(true), "the oldest unused client made room");
+    Ok(())
+}
+
+/// Counts that can't be read never let a delivery through: claimed ones are kept for later, unclaimed ones dropped.
+#[test]
+fn uncounted_deliveries_are_never_accepted() {
+    use app::forge::webhooks::{Admission, Claim, when_uncounted};
+    for claim in [Claim::Unclaimed, Claim::Free, Claim::Paid] {
+        assert_eq!(when_uncounted(claim), Admission::Over, "{claim:?}");
+    }
+}
+
+fn free_with_a_small_total() -> Application {
+    app::testing::configure()
+        .with_envs([("VISUALCI_GITHUB_WEBHOOKS_PER_FREE_INSTALLATION", "2"), ("VISUALCI_GITHUB_WEBHOOKS_TOTAL", "1")])
+        .create()
+}
+
+/// A free installation's delivery its own count allows but the shared one refuses gets its own count back, so the
+/// refusal costs it nothing; a paid installation counts against nothing shared.
+#[laravel::test(app = free_with_a_small_total)]
+async fn a_refused_delivery_gives_its_counts_back(_app: Application) -> laravel::Result<()> {
+    use app::forge::webhooks::{Admission, Claim, admit};
+    let limits = limits();
+    assert_eq!(admit(&limits, "push", Some("7"), Claim::Free).await, Admission::Accepted);
+    // The shared count is used up: refused, and installation 7's second count given back
+    assert_eq!(admit(&limits, "push", Some("7"), Claim::Free).await, Admission::Over);
+    laravel::rate_limit::clear("webhooks:github").await?;
+    assert_eq!(admit(&limits, "push", Some("7"), Claim::Free).await, Admission::Accepted, "its count was given back");
+    // Paid: the shared count doesn't apply
+    assert_eq!(admit(&limits, "push", Some("8"), Claim::Paid).await, Admission::Accepted);
+    assert_eq!(admit(&limits, "push", Some("8"), Claim::Paid).await, Admission::Accepted);
+    Ok(())
+}
+
+fn one_a_minute() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("VISUALCI_GITHUB_WEBHOOK_SECRET", SECRET.to_string()),
+            ("VISUALCI_GITHUB_APP_ID", "1".to_string()),
+            ("VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64", app_key().to_string()),
+            ("VISUALCI_GITHUB_WEBHOOKS_PER_INSTALLATION", "1".to_string()),
+        ])
+        .create()
+}
+
+fn pull_request(action: &str) -> serde_json::Value {
+    json!({ "action": action, "installation": { "id": 7 }, "repository": { "id": 42, "full_name": "acme/web" },
+            "pull_request": { "merged": false, "head": { "ref": "feature", "repo": { "full_name": "acme/web" } } } })
+}
+
+/// While an installation has deliveries kept for later, its new ones are kept behind them, even when its limit allows
+/// them again: a pull request closed (kept) and then reopened is acted on in that order. Two drains at once act on
+/// each delivery once.
+#[laravel::test(app = one_a_minute)]
+async fn kept_deliveries_are_acted_on_in_order_and_once(app: Application) -> laravel::Result<()> {
+    use app::forge::events::{BranchClosed, BranchReopened};
+    claimed_installation().await?;
+    let events = laravel::event::fake();
+    // The drain runs when the test says, not inline as tests' queue would run it
+    let _jobs = laravel::queue::fake();
+    let push = json!({ "ref": "refs/heads/main", "installation": { "id": 7 }, "repository": { "id": 42, "full_name": "acme/web" } });
+    deliver(&app, "push", &push).await.assert_ok();
+    deliver(&app, "pull_request", &pull_request("closed")).await.assert_status(202);
+    laravel::rate_limit::clear("webhooks:github:7").await?;
+    // Its limit allows one now, but the closed one is waiting: the reopened one waits behind it
+    deliver(&app, "pull_request", &pull_request("reopened")).await.assert_status(202);
+    events.assert_not_dispatched::<BranchClosed>();
+    events.assert_not_dispatched::<BranchReopened>();
+    let kinds: Vec<String> = db::query!("SELECT payload::jsonb->>'action' AS a FROM deferred_webhooks ORDER BY id")
+        .select()
+        .await?
+        .iter()
+        .map(|r| r.try_get("a"))
+        .collect::<Result<_, _>>()?;
+    assert_eq!(kinds, vec!["closed".to_string(), "reopened".to_string()]);
+
+    laravel::rate_limit::clear("webhooks:github:7").await?;
+    let unlimited = app::config::Limits { webhooks_per_installation: 1000, ..limits() };
+    let github = github_app();
+    let (a, b) = tokio::join!(
+        app::forge::deliveries::drain(&github, &unlimited),
+        app::forge::deliveries::drain(&github, &unlimited)
+    );
+    let (a, b) = (a?, b?);
+    assert_eq!(a.processed + b.processed, 2, "{a:?} {b:?}");
+    events.assert_dispatched_times::<BranchClosed>(1);
+    events.assert_dispatched_times::<BranchReopened>(1);
+    assert_eq!(count_deferred().await?, 0);
+    Ok(())
+}
+
+async fn count_deferred() -> laravel::Result<i64> {
+    Ok(db::query!("SELECT COUNT(*) FROM deferred_webhooks").scalar::<i64>().await?.unwrap_or(0))
+}
+
+/// A claimed installation's delivery sent twice (GitHub redelivering one that ran past its 10-second wait) is acted on
+/// once.
+#[laravel::test(app = limited)]
+async fn a_delivery_sent_twice_is_acted_on_once(app: Application) -> laravel::Result<()> {
+    use app::forge::events::BranchClosed;
+    claimed_installation().await?;
+    let events = laravel::event::fake();
+    let body = pull_request("closed").to_string();
+    let s = signature(&body);
+    let send_it = || {
+        app.post("/webhooks/github")
+            .header("x-github-event", "pull_request")
+            .header("x-github-delivery", "same-guid")
+            .header("x-hub-signature-256", s.clone())
+            .header("content-type", "application/json")
+            .body(body.clone())
+    };
+    send_it().await.assert_ok().assert_json_path("dispatched", 1);
+    send_it().await.assert_ok().assert_json_path("duplicate", "acted on already");
+    events.assert_dispatched_times::<BranchClosed>(1);
+    Ok(())
+}
+
+/// A redelivery GitHub refuses is recorded and the run goes on to the next; later runs ask for it again first. A run
+/// that couldn't read back to the last run's mark reports its heartbeat failed.
+#[laravel::test(app = limited)]
+async fn a_refused_redelivery_is_recorded_and_the_run_goes_on(_app: Application) -> laravel::Result<()> {
+    use app::forge::deliveries::{health, redeliver_failed};
+    claimed_installation().await?;
+    let at = laravel::time::Timestamp::from_second(laravel::now().timestamp().as_second() - 60).unwrap().to_string();
+    let log = json!([
+        { "id": 22, "guid": "second", "delivered_at": at, "status_code": 500, "installation_id": 7 },
+        { "id": 21, "guid": "first", "delivered_at": at, "status_code": 500, "installation_id": 7 },
+    ]);
+    let refuse = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let refusing = refuse.clone();
+    let github = client::fake()
+        .with("api.github.com/app/hook/deliveries/21/attempts", move |_: &client::Request| {
+            if refusing.load(std::sync::atomic::Ordering::SeqCst) { 500 } else { 202 }
+        })
+        .with("api.github.com/app/hook/deliveries/*/attempts", 202)
+        .with("api.github.com/app/hook/deliveries*", client::response().json(log));
+    let run = redeliver_failed(&github_app(), 10).await?;
+    assert_eq!((run.redelivered, run.refused), (1, 1), "{run:?}");
+    let error: Option<Option<String>> =
+        db::query!("SELECT error FROM webhook_redeliveries WHERE guid = 'first'").scalar().await?;
+    assert!(error.flatten().is_some_and(|e| e.contains("500")));
+    // Next run: the refused one is asked for again first (the log back to the mark has nothing new)
+    refuse.store(false, std::sync::atomic::Ordering::SeqCst);
+    let run = redeliver_failed(&github_app(), 10).await?;
+    assert_eq!((run.redelivered, run.refused), (1, 0), "{run:?}");
+    let attempts = github.sent().iter().filter(|r| r.url().ends_with("/21/attempts")).count();
+    assert_eq!(attempts, 2);
+    assert_eq!(github.sent().iter().filter(|r| r.url().ends_with("/22/attempts")).count(), 1);
+
+    // Partial: the page cap reached before the mark, or the window's start
+    db::query!("DELETE FROM webhook_redelivery_marks").delete().await?;
+    let _paged = client::fake().with(
+        "api.github.com/app/hook/deliveries*",
+        client::response()
+            .header("link", "<https://api.github.com/app/hook/deliveries?cursor=next>; rel=\"next\"")
+            .json(json!([{ "id": 30, "guid": "x", "delivered_at": at, "status_code": 200, "installation_id": 7 }])),
+    );
+    let run = redeliver_failed(&github_app(), 1).await?;
+    assert!(run.partial, "{run:?}");
+    assert!(health(&run).is_err());
     Ok(())
 }
