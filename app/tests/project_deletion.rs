@@ -232,7 +232,10 @@ async fn the_purge_removes_its_rows_and_objects_keeps_shared_blobs_and_usage(app
     .insert()
     .await?;
 
-    let own = build(&app, &w.token, "main", [10, 20, 30]).await;
+    // The bucket is shared by every test, and blobs by their bytes: the purge deletes this image's object, so it's a
+    // colour no other test uploads (another test's finalize would find its upload gone).
+    let unique = laravel::str::uuid7().into_bytes();
+    let own = build(&app, &w.token, "main", [unique[13], unique[14], unique[15]]).await;
     let shared = build(&app, &w.token, "feature", [40, 50, 60]).await;
     // The other project sends the same image: one blob, used by both.
     let kept = build(&app, &other_token, "main", [40, 50, 60]).await;
