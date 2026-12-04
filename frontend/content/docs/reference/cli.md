@@ -77,6 +77,8 @@ Finishes the build, or one shard of it with `--shard <i>` (numbered from 0). Vis
 
 A build that was sent no snapshots fails, with an error that says so, so an upload that found nothing never passes as "unchanged". Pass `--allow-empty` when a build is empty on purpose, such as a CI run that skipped the tests.
 
+The exception is a rerun of only the failed jobs. A CI build that was sent nothing, when an earlier CI build of the same suite (`--name`) already compared the commit on the same branch, gets that build's result, with or without `--allow-empty`. Its check shows that build's result and follows its review, and the build has a warning naming it.
+
 With `--wait`, it waits for the result (up to `--timeout` seconds, default 900), prints what changed and exits 0 when CI should pass, 1 when it should fail, or 3 when it timed out. A build that can't be compared because the organization is out of credits exits 4, with a line saying what fixes it. Under the project's default `review` mode, a build with changes passes.
 
 ## visualci build status

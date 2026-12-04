@@ -47,6 +47,12 @@ If some containers can be skipped (for example, tests split by changed files), a
 
 When a pipeline skips every job that sends a build's snapshots (a cached job whose inputs didn't change, or a docs-only push), the job that finalizes it still runs, and a build that was sent nothing fails. Finalize that build with `--allow-empty` instead: its snapshots are carried forward from the nearest ancestor, its check passes, and the check and the build's page read "No snapshots this run: baseline from #N". Only do this for jobs the pipeline really skipped: a job that ran and sent nothing should still fail.
 
+## Rerunning failed jobs
+
+"Rerun workflow from failed" starts a new workflow with a new `$CIRCLE_WORKFLOW_ID`, and only the failed jobs run in it. A suite whose jobs passed the first time gets a new build that is sent nothing. That build doesn't fail: VisualCI sees that an earlier build of the same suite (the same `--name`) already compared this commit on this branch, and gives the new build that build's result. Its check shows the earlier build's result, and a review of the earlier build reaches it too. The new build has a warning naming the earlier build. If the earlier build is still being compared, the new one waits for it. You don't need to change anything for reruns, and you don't need `--allow-empty` for them.
+
+A suite with no earlier build of the commit still fails when it's sent nothing.
+
 Snapshot names must be unique across the build's jobs and containers. Sending the same file under a name again is fine (a job that's run again does it), but two containers sending different content under one name is refused with a 409 that names the snapshot: give each test's snapshot a name of its own.
 
 ## Orb

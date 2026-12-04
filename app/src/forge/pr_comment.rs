@@ -219,7 +219,7 @@ pub async fn suites(project: &Project, org: &Organization, pr_number: i32) -> la
     let project_id = project.id;
     let all: Vec<Build> = db::query!(
         "SELECT * FROM builds WHERE project_id = {project_id} AND pr_number = {pr_number} AND mode = 'ci' \
-         ORDER BY id DESC"
+           AND covered_by_build_id IS NULL ORDER BY id DESC"
     )
     .select_as()
     .await?;

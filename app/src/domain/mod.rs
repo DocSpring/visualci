@@ -25,6 +25,7 @@ pub mod pages;
 pub mod processing;
 pub mod projects;
 pub mod renders;
+pub mod reruns;
 pub mod retention;
 pub mod reviews;
 pub mod snapshots;
