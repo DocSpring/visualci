@@ -26,11 +26,11 @@ jobs:
             screenshots --platform chromium-linux --threshold 0.1
 ```
 
-The action installs the CLI, creates the build, uploads and finalizes it. `upload` takes one `visualci upload` per line, as its arguments (paths, `--from`, `--prefix`, `--platform`, `--format`); leave it out to send the `uploads` in [visualci.yml](/docs/reference/config/). Without a token the step fails, so a misnamed secret can't pass quietly. The exception is a pull request from a fork or from Dependabot: GitHub gives those no secrets, so the action skips them with a notice; [send a fork's from a second workflow](#pull-requests-from-forks).
+The action installs the CLI, creates the build, uploads and finalizes it. `upload` takes one `visualci upload` per line, as its arguments (paths, `--from`, `--prefix`, `--platform`, `--format`); leave it out to send the `uploads` in [visualci.yml](/docs/reference/config/). Without a token the step fails, so a misnamed secret can't pass quietly. The token comes from `token`, or from `VISUALCI_TOKEN` in the workflow's or job's `env`. The exceptions are where GitHub passes no repository secrets: a fork's pull request and runs in a fork get none, and Dependabot's pull requests get only Dependabot secrets. The action skips those with a notice; [send a fork's from a second workflow](#pull-requests-from-forks), and add `VISUALCI_TOKEN` to the Dependabot secrets to review Dependabot's.
 
 | Input | What it does |
 | --- | --- |
-| `token` | The project token. Left out, the action reads `VISUALCI_TOKEN` from the environment. With neither, the step fails, except on a fork's or Dependabot's pull request, which is skipped with a notice. |
+| `token` | The project token, else `VISUALCI_TOKEN` from `env`. With neither, the step fails (see above for the runs it skips). |
 | `upload` | What to send, one `visualci upload` argument line per line. |
 | `name` | The build's name, one per suite, each with its own GitHub check. Default `default`. |
 | `wait` | Wait for the result, and fail the step when the project's CI mode says CI should fail. |

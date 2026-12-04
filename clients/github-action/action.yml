@@ -8,9 +8,9 @@ branding:
 inputs:
   token:
     description: >
-      A VisualCI project token (secrets.VISUALCI_TOKEN). Left out, the action reads the VISUALCI_TOKEN environment
-      variable. With neither, the step fails, except on a pull request from a fork or from Dependabot, which get no
-      secrets and are skipped with a notice; send theirs from a workflow_run workflow instead
+      A VisualCI project token (secrets.VISUALCI_TOKEN). Left out, the action reads VISUALCI_TOKEN from the workflow's
+      or job's env. With neither, the step fails, except where GitHub passes no repository secrets (a fork's pull
+      request, a run in a fork, Dependabot's pull requests), which are skipped with a notice; send theirs from a workflow_run workflow instead
       (visualci.com/docs/ci/github-actions/#pull-requests-from-forks).
     required: false
     default: ""
@@ -68,7 +68,7 @@ outputs:
     description: The build's id (empty when skipped).
     value: ${{ steps.build.outputs.id }}
   skipped:
-    description: true when VisualCI was skipped (a pull request from a fork or Dependabot, which gets no secrets).
+    description: true when VisualCI was skipped for lack of secrets (a fork's pull request, a run in a fork, or Dependabot's).
     value: ${{ steps.token.outputs.skipped }}
 
 runs:
@@ -82,13 +82,20 @@ runs:
         HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         REPO: ${{ github.repository }}
         ACTOR: ${{ github.actor }}
+        IS_FORK: ${{ github.event.repository.fork }}
       run: |
+        # Skipped only where GitHub passes no repository secrets: a fork's pull request (its head repository differs,
+        # or was deleted), a run in a fork itself, and Dependabot's own events (Dependabot secrets only). Everywhere
+        # else, pull_request_target and workflow_run included, a missing token is a mistake and fails.
         if [ -n "$TOKEN" ]; then
           echo "skipped=false" >> "$GITHUB_OUTPUT"
-        elif [ "$EVENT" = pull_request ] && [ -n "$HEAD_REPO" ] && [ "$HEAD_REPO" != "$REPO" ]; then
+        elif [ "$IS_FORK" = true ]; then
+          echo "::notice title=VisualCI skipped::No VisualCI token: this workflow runs in a fork, which has no VisualCI token. Its pull request is sent from the upstream repository."
+          echo "skipped=true" >> "$GITHUB_OUTPUT"
+        elif [ "$EVENT" = pull_request ] && [ "$HEAD_REPO" != "$REPO" ]; then
           echo "::notice title=VisualCI skipped::No VisualCI token: GitHub passes no secrets to a pull request from a fork. Send its snapshots from a workflow_run workflow: https://visualci.com/docs/ci/github-actions/#pull-requests-from-forks"
           echo "skipped=true" >> "$GITHUB_OUTPUT"
-        elif [ "$ACTOR" = "dependabot[bot]" ]; then
+        elif [ "$ACTOR" = "dependabot[bot]" ] && [ "$EVENT" != workflow_run ] && [ "$EVENT" != pull_request_target ]; then
           echo "::notice title=VisualCI skipped::No VisualCI token: Dependabot's runs get only Dependabot secrets. Add VISUALCI_TOKEN to the repository's Dependabot secrets to review its pull requests too."
           echo "skipped=true" >> "$GITHUB_OUTPUT"
         else
