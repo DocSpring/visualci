@@ -1,0 +1,18 @@
+---
+// A site that uses the component, built by test/build.test.ts: the manifest is the contract's fleetlayer fixture
+// (the test names the file in GALLERY_MANIFEST), served by a stub fetch.
+import { readFileSync } from "node:fs";
+import Gallery from "../../../../src/Gallery.astro";
+
+const manifest = readFileSync(process.env.GALLERY_MANIFEST!, "utf8");
+const fetch = async () => new Response(manifest);
+---
+
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Screenshots</title></head>
+  <body>
+    <Gallery manifest="https://app.visualci.com/g/acme/web.json" title={null} fetch={fetch}
+      screens={{ overview: { title: "Overview", caption: "What needs you, every machine with its sessions, and the newest events." }, access: { title: "Access", caption: "Requests waiting for your approval." }, "pages-edit-preview": { title: "The preview" }, "ios/sessions": { title: "Sessions", caption: "Every session on every machine." } }}
+      order={["overview", "access", "ios/sessions", "ios/approval"]} />
+  </body>
+</html>

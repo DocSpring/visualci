@@ -8,7 +8,7 @@
 #   scripts/ci/visual.sh upload     send tmp/visual (and $VISUAL_JSON_DIR) to VisualCI as one build, and finalize it
 #
 # Needs: target/debug/visualci-app and target/debug/visualci (cargo build), frontend/dist and clients/gallery/js/dist
-# (pnpm build in each), and
+# (pnpm build in frontend and clients/gallery), and
 # scripts/screenshots/node_modules with Playwright's Chromium. Settings: PORT (5151), DATABASE_URL (a database this
 # script drops and recreates), VISUALCI_S3_ENDPOINT and VISUALCI_S3_BUCKET (made if missing), VISUAL_JSON_DIR (the request tests' JSON
 # snapshots), VISUALCI_TOKEN.
