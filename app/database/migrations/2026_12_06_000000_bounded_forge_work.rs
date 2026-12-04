@@ -6,9 +6,9 @@
 //! - `deferred_webhooks`: verified deliveries for a claimed installation that arrived over its rate limit, kept to be
 //!   acted on at the allowed rate (`DrainDeferredWebhooks`) instead of refused, since GitHub never redelivers on its
 //!   own. Capped in bytes per installation and in total. `/status` says how long the oldest has waited.
-//! - `webhook_redeliveries`: deliveries GitHub logged as failed that the ten-minute check asked GitHub to redeliver,
-//!   by GUID, so each is redelivered once (a refused request is asked again, up to 3 times);
-//!   `webhook_redelivery_marks` the newest delivery it has read, so the next run reads back to there.
+//! - `webhook_redeliveries`: failed deliveries the ten-minute check found in GitHub's delivery log, drained across runs;
+//!   `webhook_redelivery_marks` how far it has read the log (and where to go on after a run that stopped at its cap).
+//! - `deferred_webhook_bytes`: the bytes kept for later per installation, for free installations and in total.
 //! - `webhook_deliveries_seen`: claimed installations' deliveries acted on, by GUID, so one GitHub sends twice is acted
 //!   on once.
 //! - `user_installations.repositories_listed`/`repositories_total`/`repositories_complete`: how many of an
@@ -50,20 +50,42 @@ CREATE TABLE deferred_webhooks (
 CREATE UNIQUE INDEX deferred_webhooks_delivery ON deferred_webhooks (delivery) WHERE delivery <> '';
 CREATE INDEX deferred_webhooks_installation ON deferred_webhooks (installation_id, id);
 
+-- Failed deliveries the redelivery check found in the App's delivery log, by GUID, drained across runs: `pending`
+-- (to ask GitHub for, from `next_at`), `redelivered` (asked; a newer attempt that fails makes it pending again),
+-- `succeeded` (an attempt got a 2xx), `given_up` (after `tries` asks, or older than GitHub keeps), or `skipped` (an
+-- unclaimed installation's).
 CREATE TABLE webhook_redeliveries (
     guid TEXT PRIMARY KEY,
-    delivery_id BIGINT NOT NULL,
-    -- How many times it was asked for, and the last error when GitHub refused (it's asked again, up to 3 times).
-    attempts INT NOT NULL DEFAULT 1,
+    installation_id TEXT,
+    -- The oldest and the newest attempt seen, and the attempt last asked to be redelivered.
+    first_attempt_id BIGINT NOT NULL,
+    last_attempt_id BIGINT NOT NULL,
+    requested_attempt_id BIGINT,
+    state TEXT NOT NULL DEFAULT 'pending',
+    tries INT NOT NULL DEFAULT 0,
+    next_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     error TEXT,
-    requested_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE INDEX webhook_redeliveries_pending ON webhook_redeliveries (next_at) WHERE state = 'pending';
 
--- The newest delivery ID the redelivery check has read: the next run reads back to it.
+-- How far the redelivery check has read GitHub's delivery log: everything at or below `delivery_id` is read. A run
+-- that stopped at its page cap keeps where to go on (`resume_cursor`) and the newest ID that scan started from
+-- (`resume_newest`), which becomes the mark once the scan reaches the old one.
 CREATE TABLE webhook_redelivery_marks (
     name TEXT PRIMARY KEY,
-    delivery_id BIGINT NOT NULL,
+    delivery_id BIGINT,
+    resume_cursor TEXT,
+    resume_newest BIGINT,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Bytes of deliveries kept for later, per installation (`installation:<id>`), for free installations (`free`) and in
+-- total (`total`), kept in step with `deferred_webhooks` so keeping one locks only its installation's row.
+CREATE TABLE deferred_webhook_bytes (
+    scope TEXT PRIMARY KEY,
+    bytes BIGINT NOT NULL DEFAULT 0
 );
 
 -- Claimed installations' deliveries acted on, by GUID, so one sent twice is acted on once. Kept three days.

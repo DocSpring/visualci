@@ -321,12 +321,12 @@ pub struct Limits {
     #[env("VISUALCI_GITHUB_WEBHOOKS_DEFERRED_TOTAL_MB", default = 500)]
     pub webhooks_deferred_total_mb: u64,
     /// OAuth client registrations (`/oauth/register`) an hour from one address (an IPv6 address's /64, since one host
-    /// gets a whole /64).
+    /// gets a whole /64), and three times that from an IPv6 /48.
     #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", default = 20)]
     pub oauth_registrations_per_address: u32,
     /// The most registered OAuth clients that have never connected. A registration past it first deletes the oldest of
-    /// them (older than ten minutes, with no sign-in under way), so new clients can always register; `oauth:prune`
-    /// deletes the rest after a week.
+    /// them registered over a day ago with no sign-in under way (a warning in the log), and is refused with a 429 while
+    /// none is that old; `oauth:prune` deletes the rest after a week.
     #[env("VISUALCI_OAUTH_UNUSED_CLIENTS", default = 5000)]
     pub oauth_unused_clients: i64,
 }

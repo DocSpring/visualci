@@ -14,7 +14,7 @@
 //!
 //! An unclaimed installation's deliveries over its limit are dropped instead (`webhooks::admit`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use laravel::db;
@@ -45,7 +45,12 @@ pub async fn has_deferred(installation: &str) -> laravel::Result<bool> {
 
 /// Keep a claimed installation's verified delivery to act on later. Returns the status to answer (202 kept, 503 past a
 /// cap, so GitHub logs it as failed and the redelivery check sends it again) and what happened, for the delivery's log
-/// on GitHub. The caps are checked and the delivery kept under one lock, so concurrent deliveries can't overshoot them.
+/// on GitHub.
+///
+/// The bytes kept are counted in `deferred_webhook_bytes`, in the same transaction: the installation's own row is
+/// locked while it's checked and added to, so its cap holds exactly; the `free` and `total` rows are read without a
+/// lock and added to in one statement each, so deliveries for different installations never wait on each other, and
+/// those two caps may be overshot by the deliveries being kept at that moment (at most 25 MB each).
 ///
 /// # Errors
 /// On a database or queue error.
@@ -68,26 +73,34 @@ pub async fn defer(
     let free_cap = megabytes(limits.webhooks_deferred_free_total_mb);
     let total_cap = megabytes(limits.webhooks_deferred_total_mb);
     let (id, delivery_id, kind_s) = (installation.to_string(), delivery.to_string(), kind.to_string());
+    let own = format!("installation:{installation}");
     let kept = db::transaction(async |_| {
-        db::query!("SELECT pg_advisory_xact_lock(hashtext('deferred_webhooks'))").statement().await?;
-        let row = db::query!(
-            "SELECT COALESCE((SELECT SUM(bytes) FROM deferred_webhooks WHERE installation_id = {id}), 0)::BIGINT AS mine, \
-               COALESCE((SELECT SUM(bytes) FROM deferred_webhooks WHERE NOT paid), 0)::BIGINT AS free, \
-               COALESCE((SELECT SUM(bytes) FROM deferred_webhooks), 0)::BIGINT AS all_kept"
+        db::query!("INSERT INTO deferred_webhook_bytes (scope) VALUES ({own}) ON CONFLICT (scope) DO NOTHING")
+            .insert()
+            .await?;
+        let mine: Option<i64> =
+            db::query!("SELECT bytes FROM deferred_webhook_bytes WHERE scope = {own} FOR UPDATE").scalar().await?;
+        let shared = db::query!(
+            "SELECT COALESCE((SELECT bytes FROM deferred_webhook_bytes WHERE scope = 'free'), 0)::BIGINT AS free, \
+               COALESCE((SELECT bytes FROM deferred_webhook_bytes WHERE scope = 'total'), 0)::BIGINT AS all_kept"
         )
         .select_one()
         .await?
         .ok_or_else(|| laravel::Error::msg("no sums"))?;
-        let (mine, free, all): (i64, i64, i64) = (row.try_get("mine")?, row.try_get("free")?, row.try_get("all_kept")?);
+        let (mine, free, all): (i64, i64, i64) =
+            (mine.unwrap_or(0), shared.try_get("free")?, shared.try_get("all_kept")?);
         if mine + bytes > own_cap || all + bytes > total_cap || (!paid && free + bytes > free_cap) {
             return Ok(Err((mine, free, all)));
         }
-        db::query!(
+        let inserted = db::query!(
             "INSERT INTO deferred_webhooks (installation_id, delivery, kind, payload, bytes, paid) \
              VALUES ({id}, {delivery_id}, {kind_s}, {payload}, {bytes}, {paid}) ON CONFLICT DO NOTHING"
         )
         .insert()
         .await?;
+        if inserted.rows_affected() > 0 {
+            add_bytes(&id, paid, bytes).await?;
+        }
         Ok(Ok(()))
     })
     .await?;
@@ -114,6 +127,37 @@ pub async fn defer(
     Ok((202, json!({ "deferred": "kept, and acted on shortly in the order it came" })))
 }
 
+/// Add (or, negative, take away) a kept delivery's bytes in the counters: its installation's, `free` for a free one,
+/// and `total`.
+async fn add_bytes(installation: &str, paid: bool, bytes: i64) -> laravel::Result<()> {
+    let own = format!("installation:{installation}");
+    for scope in [Some(own), (!paid).then(|| "free".to_string()), Some("total".to_string())].into_iter().flatten() {
+        db::query!(
+            "INSERT INTO deferred_webhook_bytes (scope, bytes) VALUES ({scope}, GREATEST({bytes}, 0)) \
+             ON CONFLICT (scope) DO UPDATE SET bytes = GREATEST(deferred_webhook_bytes.bytes + {bytes}, 0)"
+        )
+        .insert()
+        .await?;
+    }
+    Ok(())
+}
+
+/// Delete a kept delivery and take its bytes out of the counters, in one transaction.
+async fn forget(id: i64) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        let row = db::query!("DELETE FROM deferred_webhooks WHERE id = {id} RETURNING installation_id, paid, bytes")
+            .select_one()
+            .await?;
+        if let Some(r) = row {
+            let (installation, paid, bytes): (String, bool, i64) =
+                (r.try_get("installation_id")?, r.try_get("paid")?, r.try_get("bytes")?);
+            add_bytes(&installation, paid, -bytes).await?;
+        }
+        Ok(())
+    })
+    .await
+}
+
 /// How many kept deliveries one drain looks at a time, how often one is tried before it's dropped, how long one drain
 /// runs at most (well under its lock's ten minutes), and how long a delivery it's acting on is held for it.
 const DRAIN_BATCH: i64 = 100;
@@ -134,8 +178,8 @@ pub struct Drained {
 /// delivery is. An installation still over its limit, or with a delivery another run holds, is left out (in SQL, so its
 /// payloads aren't read) until the next run, so its deliveries stay in order. Each delivery is held for this run
 /// (`claimed_until`) while it's acted on, so two runs never act on the same one; a run stops after
-/// [`DRAIN_RUN_SECONDS`]. A delivery that fails is tried again on later runs, then dropped with an error after
-/// [`MAX_ATTEMPTS`].
+/// [`DRAIN_RUN_SECONDS`]. Each hold counts as an attempt (so one that kills the worker counts too); a delivery is
+/// dropped with an error after [`MAX_ATTEMPTS`].
 ///
 /// # Errors
 /// On a database error.
@@ -184,9 +228,11 @@ pub async fn drain(app: &GithubApp, limits: &Limits) -> laravel::Result<Drained>
                 drained.blocked += 1;
                 continue;
             }
-            // Held for this run; another run that got here first holds it, and its installation waits
+            // Held for this run, and counted as an attempt now, so one that kills the worker is still counted; another
+            // run that got here first holds it, and its installation waits
             let Some(held) = db::query!(
-                "UPDATE deferred_webhooks SET claimed_until = now() + {CLAIM_SECONDS} * interval '1 second' \
+                "UPDATE deferred_webhooks SET claimed_until = now() + {CLAIM_SECONDS} * interval '1 second', \
+                   attempts = attempts + 1 \
                  WHERE id = {id} AND (claimed_until IS NULL OR claimed_until < now()) \
                  RETURNING delivery, payload, attempts"
             )
@@ -199,38 +245,50 @@ pub async fn drain(app: &GithubApp, limits: &Limits) -> laravel::Result<Drained>
             };
             let (delivery, payload, attempts): (String, String, i32) =
                 (held.try_get("delivery")?, held.try_get("payload")?, held.try_get("attempts")?);
-            let outcome = if claim.claimed() && webhooks::seen(&delivery).await? {
-                Ok(json!({ "duplicate": "acted on already" }))
-            } else {
+            if attempts > MAX_ATTEMPTS {
+                forget(id).await?;
+                tracing::error!(
+                    forge = "github",
+                    kind,
+                    delivery,
+                    attempts,
+                    "kept webhook delivery dropped: tried too often"
+                );
+                drained.failed += 1;
+                continue;
+            }
+            // Claimed before it's acted on: a delivery acted on already (GitHub sent it twice) is let go
+            let first = !claim.claimed() || webhooks::claim_delivery(&delivery).await?;
+            let outcome = if first {
                 match serde_json::from_str::<Value>(&payload) {
                     Ok(event) => webhooks::process(app, &kind, &event, claim.claimed()).await,
                     Err(e) => Err(laravel::abort_with(400, e.to_string())),
                 }
+            } else {
+                Ok(json!({ "duplicate": "acted on already" }))
             };
             match outcome {
                 Ok(outcome) => {
-                    if claim.claimed() {
-                        webhooks::mark_seen(&delivery).await?;
-                    }
-                    db::query!("DELETE FROM deferred_webhooks WHERE id = {id}").delete().await?;
+                    forget(id).await?;
                     tracing::info!(forge = "github", kind, delivery, outcome = %outcome, "kept webhook delivery acted on");
                     drained.processed += 1;
                 }
-                Err(e) if attempts + 1 >= MAX_ATTEMPTS || e.status().is_client_error() => {
-                    db::query!("DELETE FROM deferred_webhooks WHERE id = {id}").delete().await?;
-                    tracing::error!(forge = "github", kind, delivery, error = %e, "kept webhook delivery dropped: it failed");
-                    drained.failed += 1;
-                }
                 Err(e) => {
-                    db::query!(
-                        "UPDATE deferred_webhooks SET attempts = attempts + 1, claimed_until = NULL WHERE id = {id}"
-                    )
-                    .update()
-                    .await?;
-                    tracing::warn!(forge = "github", kind, delivery, error = %e, "kept webhook delivery failed: trying again later");
+                    if claim.claimed() {
+                        webhooks::release_delivery(&delivery).await?;
+                    }
+                    if attempts >= MAX_ATTEMPTS || e.status().is_client_error() {
+                        forget(id).await?;
+                        tracing::error!(forge = "github", kind, delivery, error = %e, "kept webhook delivery dropped: it failed");
+                    } else {
+                        db::query!("UPDATE deferred_webhooks SET claimed_until = NULL WHERE id = {id}")
+                            .update()
+                            .await?;
+                        tracing::warn!(forge = "github", kind, delivery, error = %e, "kept webhook delivery failed: trying again later");
+                        // Its installation's later deliveries wait for it, in order
+                        blocked.push(installation);
+                    }
                     drained.failed += 1;
-                    // Its installation's later deliveries wait for it, in order
-                    blocked.push(installation);
                 }
             }
         }
@@ -263,95 +321,145 @@ impl DrainDeferredWebhooks {
     }
 }
 
-/// How far back the redelivery check looks at most, how many pages of the delivery log (100 each) it reads at most to
-/// get back to the last run's mark, how many deliveries it redelivers in one run, how many of them one installation
-/// gets, and how often a refused redelivery is asked for.
+/// How far back the redelivery check reads on its first run, how many pages of the delivery log (100 each) one run reads
+/// at most, how many deliveries it asks for in one run and for one installation, how often one is asked for before it's
+/// given up, and how long GitHub keeps a delivery to redeliver.
 pub const REDELIVERY_WINDOW_HOURS: i64 = 24;
 pub const REDELIVERY_PAGES: usize = 100;
 pub const REDELIVERIES_PER_RUN: usize = 50;
 pub const REDELIVERIES_PER_INSTALLATION: usize = 10;
-const REDELIVERY_TRIES: i32 = 3;
+pub const REDELIVERY_TRIES: i32 = 5;
+const REDELIVERY_KEPT_HOURS: i64 = 72;
 
 /// What a redelivery run did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Redelivered {
+    /// Entries of the delivery log read.
     pub read: usize,
     pub redelivered: usize,
-    /// Redeliveries GitHub refused (recorded, and asked for again next run up to 3 times).
+    /// Asks GitHub refused (tried again later, with a backoff).
     pub refused: usize,
-    /// Failed deliveries left alone: an unclaimed installation's, or one already redelivered.
+    /// Deliveries given up this run (asked for too often, or older than GitHub keeps).
+    pub given_up: usize,
+    /// Failed deliveries of unclaimed installations, left alone.
     pub skipped: usize,
-    /// Failed deliveries left for the next run: past this run's share.
-    pub left: usize,
-    /// The log wasn't read back to the last run's mark (or the window's start): more than its page cap.
+    /// Failed deliveries still waiting to be asked for after this run (past its share, or backing off).
+    pub waiting: usize,
+    /// The log wasn't read back to the last run's mark within the page cap: the next run goes on from where this one
+    /// stopped.
     pub partial: bool,
 }
 
-/// A redelivery run's heartbeat: a failure when it didn't read the whole log back to the last run's mark, since
-/// deliveries it didn't read may never be redelivered.
+/// A redelivery run's heartbeat: a failure when it stopped at its page cap before reading the log back to the last
+/// run's mark (the next run goes on from there, but the log is filling faster than it's read).
 ///
 /// # Errors
 /// That.
 pub fn health(r: &Redelivered) -> Result<(), String> {
     if r.partial {
         return Err(format!(
-            "the delivery log wasn't read back to the last run's mark within {REDELIVERY_PAGES} pages: failed deliveries \
-             past them aren't redelivered"
+            "the delivery log wasn't read back to the last run's mark within {REDELIVERY_PAGES} pages: the next run goes \
+             on from where this one stopped"
         ));
     }
     Ok(())
 }
 
-/// A failed delivery to redeliver.
-#[derive(Clone)]
-struct Failed {
-    guid: String,
-    /// The newest attempt's ID, which a redelivery names.
-    id: i64,
-    installation: String,
+/// Record a page of the delivery log: each failed attempt makes its delivery pending (or, after it was redelivered, a
+/// newer failed attempt makes it pending again, with a backoff), and an attempt that got a 2xx marks it succeeded.
+///
+/// The log is read newest first, so `succeeded` carries the GUIDs that got a 2xx on this scan's earlier pages: an older
+/// failed attempt of one of them isn't recorded. (One whose success was read on an earlier run may be recorded and
+/// redelivered; the webhook acts on a claimed installation's delivery once, by its GUID.)
+async fn record_page(items: &[Value], succeeded: &mut HashSet<String>) -> laravel::Result<()> {
+    let mut failed = Vec::new();
+    let mut ok = Vec::new();
+    for item in items {
+        if let (Some(guid), true) =
+            (item["guid"].as_str(), item["status_code"].as_i64().is_some_and(|c| (200..300).contains(&c)))
+        {
+            succeeded.insert(guid.to_string());
+        }
+    }
+    for item in items {
+        let (Some(guid), Some(id)) = (item["guid"].as_str(), item["id"].as_i64()) else { continue };
+        let installation = item["installation_id"].as_i64().map(|i| i.to_string());
+        let entry = json!({ "guid": guid, "id": id, "installation": installation });
+        if succeeded.contains(guid) {
+            ok.push(entry);
+        } else if installation.is_some() {
+            failed.push(entry);
+        }
+    }
+    let (failed, ok) = (Value::Array(failed).to_string(), Value::Array(ok).to_string());
+    db::query!(
+        "INSERT INTO webhook_redeliveries (guid, installation_id, first_attempt_id, last_attempt_id) \
+         SELECT DISTINCT ON (guid) guid, installation, id, id \
+           FROM jsonb_to_recordset({failed}::jsonb) AS x(guid text, id bigint, installation text) ORDER BY guid, id DESC \
+         ON CONFLICT (guid) DO UPDATE SET \
+           first_attempt_id = LEAST(webhook_redeliveries.first_attempt_id, EXCLUDED.first_attempt_id), \
+           last_attempt_id = GREATEST(webhook_redeliveries.last_attempt_id, EXCLUDED.last_attempt_id), \
+           state = CASE WHEN webhook_redeliveries.state = 'redelivered' \
+               AND EXCLUDED.last_attempt_id > COALESCE(webhook_redeliveries.requested_attempt_id, 0) \
+             THEN 'pending' ELSE webhook_redeliveries.state END, \
+           next_at = CASE WHEN webhook_redeliveries.state = 'redelivered' \
+               AND EXCLUDED.last_attempt_id > COALESCE(webhook_redeliveries.requested_attempt_id, 0) \
+             THEN now() + interval '10 minutes' * power(2, LEAST(webhook_redeliveries.tries, 8)) \
+             ELSE webhook_redeliveries.next_at END, \
+           updated_at = now()"
+    )
+    .insert()
+    .await?;
+    db::query!(
+        "UPDATE webhook_redeliveries r SET state = 'succeeded', updated_at = now() \
+         FROM jsonb_to_recordset({ok}::jsonb) AS x(guid text, id bigint, installation text) \
+         WHERE r.guid = x.guid AND r.state IN ('pending', 'redelivered')"
+    )
+    .update()
+    .await?;
+    Ok(())
 }
 
-/// Read the App's delivery log back to the last run's mark (the newest delivery ID it read, at most
-/// [`REDELIVERY_WINDOW_HOURS`] back and `max_pages` pages), and ask GitHub to redeliver each delivery that never got a
-/// 2xx in any attempt for a claimed installation: paid installations first, then oldest first, at most
-/// [`REDELIVERIES_PER_INSTALLATION`] for one installation and [`REDELIVERIES_PER_RUN`] in all, once per delivery
-/// (`webhook_redeliveries`). A redelivery GitHub refuses is recorded with its error and the run goes on; later runs ask
-/// for it again first, up to 3 times in all.
-///
-/// # Errors
-/// When GitHub's log can't be read, or on a database error.
-pub async fn redeliver_failed(app: &GithubApp, max_pages: usize) -> laravel::Result<Redelivered> {
+/// Read the App's delivery log, newest first, back to the last run's mark (on a first run, [`REDELIVERY_WINDOW_HOURS`]
+/// back), at most `max_pages` pages, recording every failed delivery ([`record_page`]). A run that stops at the cap
+/// keeps where to go on and goes on from there next time; the mark moves only once a scan has read everything back to
+/// the old one. Returns entries read and whether it stopped at the cap.
+async fn read_log(app: &GithubApp, max_pages: usize) -> laravel::Result<(usize, bool)> {
+    let state = db::query!(
+        "SELECT delivery_id, resume_cursor, resume_newest FROM webhook_redelivery_marks WHERE name = 'github'"
+    )
+    .select_one()
+    .await?;
+    let (mark, mut cursor, mut newest): (Option<i64>, Option<String>, Option<i64>) = match &state {
+        Some(r) => (r.try_get("delivery_id")?, r.try_get("resume_cursor")?, r.try_get("resume_newest")?),
+        None => (None, None, None),
+    };
     let since = laravel::now().timestamp().as_second() - REDELIVERY_WINDOW_HOURS * 3600;
-    let mark: Option<i64> =
-        db::query!("SELECT delivery_id FROM webhook_redelivery_marks WHERE name = 'github'").scalar().await?;
-    let mut done = Redelivered::default();
-    // GUID -> (succeeded in some attempt, newest attempt's ID, oldest attempt's ID, installation)
-    let mut seen: HashMap<String, (bool, i64, i64, Option<String>)> = HashMap::new();
-    let mut newest: Option<i64> = None;
-    let mut cursor: Option<String> = None;
+    let mut read = 0;
     let mut pages = 0;
     let mut reached = false;
-    'pages: while pages < max_pages {
+    let mut succeeded = HashSet::new();
+    while pages < max_pages {
         let (items, next) = github_app::hook_deliveries(app, cursor.as_deref()).await?;
         pages += 1;
+        let mut page = Vec::new();
         for item in items {
             let Some(id) = item["id"].as_i64() else { continue };
             let delivered = item["delivered_at"]
                 .as_str()
                 .and_then(|t| t.parse::<laravel::time::Timestamp>().ok())
                 .map_or(0, |t| t.as_second());
-            if mark.is_some_and(|m| id <= m) || delivered < since {
+            if mark.is_some_and(|m| id <= m) || (mark.is_none() && delivered < since) {
                 reached = true;
-                break 'pages;
+                break;
             }
             newest = Some(newest.map_or(id, |n| n.max(id)));
-            done.read += 1;
-            let Some(guid) = item["guid"].as_str() else { continue };
-            let ok = item["status_code"].as_i64().is_some_and(|c| (200..300).contains(&c));
-            let installation = item["installation_id"].as_i64().map(|i| i.to_string());
-            let entry = seen.entry(guid.to_string()).or_insert((false, id, id, installation));
-            entry.0 |= ok;
-            entry.2 = entry.2.min(id);
+            page.push(item);
+        }
+        read += page.len();
+        record_page(&page, &mut succeeded).await?;
+        if reached {
+            break;
         }
         match next {
             Some(c) => cursor = Some(c),
@@ -361,97 +469,165 @@ pub async fn redeliver_failed(app: &GithubApp, max_pages: usize) -> laravel::Res
             }
         }
     }
-    done.partial = !reached;
+    if reached {
+        let mark = newest.or(mark);
+        db::query!(
+            "INSERT INTO webhook_redelivery_marks (name, delivery_id) VALUES ('github', {mark}) \
+             ON CONFLICT (name) DO UPDATE SET delivery_id = EXCLUDED.delivery_id, resume_cursor = NULL, \
+               resume_newest = NULL, updated_at = now()"
+        )
+        .insert()
+        .await?;
+    } else {
+        db::query!(
+            "INSERT INTO webhook_redelivery_marks (name, delivery_id, resume_cursor, resume_newest) \
+             VALUES ('github', {mark}, {cursor}, {newest}) \
+             ON CONFLICT (name) DO UPDATE SET resume_cursor = EXCLUDED.resume_cursor, \
+               resume_newest = EXCLUDED.resume_newest, updated_at = now()"
+        )
+        .insert()
+        .await?;
+    }
+    Ok((read, !reached))
+}
 
-    // Failed deliveries by installation, oldest first, for claimed installations not already redelivered
+/// The redelivery check: read the delivery log ([`read_log`]), then ask GitHub to redeliver pending failed deliveries
+/// of claimed installations: paid installations first, then oldest first, at most [`REDELIVERIES_PER_INSTALLATION`]
+/// for one installation and [`REDELIVERIES_PER_RUN`] in all; the rest wait for later runs. A delivery whose
+/// redelivery fails again is asked for again with a backoff (10 minutes, doubling), and given up with an error after
+/// [`REDELIVERY_TRIES`] asks, or once GitHub no longer keeps it. An ask GitHub refuses is recorded with its error, and
+/// the run goes on.
+///
+/// # Errors
+/// When GitHub's log can't be read, or on a database error.
+pub async fn redeliver_failed(app: &GithubApp, max_pages: usize) -> laravel::Result<Redelivered> {
+    let mut done = Redelivered::default();
+    let (read, partial) = read_log(app, max_pages).await?;
+    (done.read, done.partial) = (read, partial);
+
+    let too_old = db::query!(
+        "UPDATE webhook_redeliveries SET state = 'given_up', error = COALESCE(error, 'older than GitHub keeps'), \
+           updated_at = now() \
+         WHERE state IN ('pending', 'redelivered') AND created_at < now() - {REDELIVERY_KEPT_HOURS} * interval '1 hour' \
+         RETURNING guid"
+    )
+    .select()
+    .await?;
+    for r in &too_old {
+        tracing::error!(
+            forge = "github",
+            guid = r.try_get::<String>("guid")?,
+            "a failed webhook delivery was given up: older than GitHub keeps"
+        );
+    }
+    done.given_up += too_old.len();
+
+    let rows = db::query!(
+        "SELECT guid, installation_id, last_attempt_id, tries FROM webhook_redeliveries \
+         WHERE state = 'pending' AND next_at <= now() ORDER BY first_attempt_id LIMIT 2000"
+    )
+    .select()
+    .await?;
     let mut claims: HashMap<String, Claim> = HashMap::new();
-    // Paid installations first (by claim, best first), each one's failed deliveries with their oldest attempt's ID
-    type ByInstallation = BTreeMap<(std::cmp::Reverse<Claim>, String), Vec<(i64, Failed)>>;
+    // Paid installations first (best claim first), each one's oldest first
+    type ByInstallation = BTreeMap<(std::cmp::Reverse<Claim>, String), Vec<(String, i64, i32)>>;
     let mut by_installation: ByInstallation = BTreeMap::new();
-    for (guid, (ok, id, oldest, installation)) in seen {
-        if ok {
-            continue;
-        }
-        let Some(installation) = installation else {
-            done.skipped += 1;
-            continue;
-        };
+    for r in &rows {
+        let (guid, installation, attempt, tries): (String, Option<String>, i64, i32) =
+            (r.try_get("guid")?, r.try_get("installation_id")?, r.try_get("last_attempt_id")?, r.try_get("tries")?);
+        let installation = installation.unwrap_or_default();
         let claim = match claims.get(&installation) {
             Some(c) => *c,
             None => {
-                let c = webhooks::claim(&installation).await?;
+                let c = if installation.is_empty() { Claim::Unclaimed } else { webhooks::claim(&installation).await? };
                 claims.insert(installation.clone(), c);
                 c
             }
         };
-        let g = guid.clone();
-        let asked: Option<i32> =
-            db::query!("SELECT attempts FROM webhook_redeliveries WHERE guid = {g}").scalar().await?;
-        // One already asked for is left to the retries below
-        if !claim.claimed() || asked.is_some() {
+        if !claim.claimed() {
+            db::query!("UPDATE webhook_redeliveries SET state = 'skipped', updated_at = now() WHERE guid = {guid}")
+                .update()
+                .await?;
             done.skipped += 1;
             continue;
         }
-        by_installation
-            .entry((std::cmp::Reverse(claim), installation.clone()))
-            .or_default()
-            .push((oldest, Failed { guid, id, installation }));
+        by_installation.entry((std::cmp::Reverse(claim), installation)).or_default().push((guid, attempt, tries));
     }
-    // Redeliveries GitHub refused on earlier runs first, up to 3 tries each
-    let mut chosen: Vec<Failed> = db::query!(
-        "SELECT guid, delivery_id FROM webhook_redeliveries WHERE error IS NOT NULL AND attempts < {REDELIVERY_TRIES} \
-         ORDER BY requested_at LIMIT {REDELIVERIES_PER_RUN}"
-    )
-    .select()
-    .await?
-    .iter()
-    .map(|r| Ok(Failed { guid: r.try_get("guid")?, id: r.try_get("delivery_id")?, installation: String::new() }))
-    .collect::<laravel::Result<_>>()?;
+    let mut chosen = Vec::new();
     for list in by_installation.values_mut() {
-        list.sort_by_key(|(oldest, _)| *oldest);
         let room = REDELIVERIES_PER_RUN.saturating_sub(chosen.len());
         let take = list.len().min(REDELIVERIES_PER_INSTALLATION).min(room);
-        done.left += list.len() - take;
-        chosen.extend(list.drain(..take).map(|(_, f)| f));
+        done.waiting += list.len() - take;
+        chosen.extend(list.drain(..take));
     }
-    for f in chosen {
-        let (guid, id) = (f.guid.clone(), f.id);
-        let error = match github_app::redeliver(app, id).await {
+    for (guid, attempt, tries) in chosen {
+        let tries = tries + 1;
+        match github_app::redeliver(app, attempt).await {
             Ok(()) => {
+                db::query!(
+                    "UPDATE webhook_redeliveries SET state = 'redelivered', tries = {tries}, \
+                       requested_attempt_id = {attempt}, error = NULL, updated_at = now() WHERE guid = {guid}"
+                )
+                .update()
+                .await?;
                 done.redelivered += 1;
                 tracing::info!(
                     forge = "github",
                     guid,
-                    delivery_id = id,
-                    installation = f.installation,
+                    delivery_id = attempt,
+                    tries,
                     "failed webhook delivery redelivered"
                 );
-                None
             }
             Err(e) => {
+                let error = e.to_string();
+                let state = if tries >= REDELIVERY_TRIES { "given_up" } else { "pending" };
+                db::query!(
+                    "UPDATE webhook_redeliveries SET state = {state}, tries = {tries}, error = {error}, \
+                       next_at = now() + interval '10 minutes' * power(2, LEAST({tries}, 8)), updated_at = now() \
+                     WHERE guid = {guid}"
+                )
+                .update()
+                .await?;
                 done.refused += 1;
-                tracing::warn!(forge = "github", guid, delivery_id = id, error = %e, "redelivering a failed webhook delivery was refused");
-                Some(e.to_string())
+                if state == "given_up" {
+                    done.given_up += 1;
+                    tracing::error!(
+                        forge = "github",
+                        guid,
+                        delivery_id = attempt,
+                        error,
+                        "a failed webhook delivery was given up"
+                    );
+                } else {
+                    tracing::warn!(
+                        forge = "github",
+                        guid,
+                        delivery_id = attempt,
+                        error,
+                        "redelivering a failed webhook delivery was refused"
+                    );
+                }
             }
-        };
-        db::query!(
-            "INSERT INTO webhook_redeliveries (guid, delivery_id, error) VALUES ({guid}, {id}, {error}) \
-             ON CONFLICT (guid) DO UPDATE SET delivery_id = EXCLUDED.delivery_id, error = EXCLUDED.error, \
-               attempts = webhook_redeliveries.attempts + 1, requested_at = now()"
-        )
-        .insert()
-        .await?;
+        }
     }
-    if let Some(newest) = newest {
-        db::query!(
-            "INSERT INTO webhook_redelivery_marks (name, delivery_id) VALUES ('github', {newest}) \
-             ON CONFLICT (name) DO UPDATE SET delivery_id = GREATEST(webhook_redelivery_marks.delivery_id, \
-               EXCLUDED.delivery_id), updated_at = now()"
-        )
-        .insert()
-        .await?;
+    // Redelivered and failed again, asked for too often
+    let exhausted = db::query!(
+        "UPDATE webhook_redeliveries SET state = 'given_up', \
+           error = COALESCE(error, 'redelivered and failed again too often'), updated_at = now() \
+         WHERE state = 'pending' AND tries >= {REDELIVERY_TRIES} RETURNING guid"
+    )
+    .select()
+    .await?;
+    for r in &exhausted {
+        tracing::error!(
+            forge = "github",
+            guid = r.try_get::<String>("guid")?,
+            "a failed webhook delivery was given up: redelivered and failed again too often"
+        );
     }
-    db::query!("DELETE FROM webhook_redeliveries WHERE requested_at < now() - interval '7 days'").delete().await?;
+    done.given_up += exhausted.len();
+    db::query!("DELETE FROM webhook_redeliveries WHERE updated_at < now() - interval '7 days'").delete().await?;
     db::query!("DELETE FROM webhook_deliveries_seen WHERE seen_at < now() - interval '3 days'").delete().await?;
     Ok(done)
 }
@@ -476,8 +652,9 @@ impl RedeliverFailedWebhooks {
                     read = r.read,
                     redelivered = r.redelivered,
                     refused = r.refused,
+                    given_up = r.given_up,
                     skipped = r.skipped,
-                    left = r.left,
+                    waiting = r.waiting,
                     partial = r.partial,
                     "webhook redelivery check"
                 );

@@ -159,26 +159,36 @@ pub async fn consent_scopes(auth: Auth<User>, oauth: Inject<OAuth>, request: Req
     if get && admin { admin_warning(response, &redirect_uri).await } else { response }
 }
 
-/// The address a registration counts against: an IPv4 address, or an IPv6 address's /64 (one host gets a whole /64,
-/// so counting each /128 would give it billions of counts).
+/// The addresses a registration counts against: an IPv4 address; or for IPv6, its /64 (one host gets a whole /64, so
+/// counting each /128 would give it billions of counts) and its /48 (a site's allocation), each with a limit.
 #[must_use]
-pub fn registration_address(ip: std::net::IpAddr) -> String {
+pub fn registration_addresses(ip: std::net::IpAddr) -> Vec<String> {
     match ip {
-        std::net::IpAddr::V4(v4) => v4.to_string(),
+        std::net::IpAddr::V4(v4) => vec![v4.to_string()],
         std::net::IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-            Some(v4) => v4.to_string(),
+            Some(v4) => vec![v4.to_string()],
             None => {
                 let s = v6.segments();
-                format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+                vec![
+                    format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3]),
+                    format!("{:x}:{:x}:{:x}::/48", s[0], s[1], s[2]),
+                ]
             }
         },
     }
 }
 
+/// How many registrations a /48 may make in an hour, as a multiple of a single address's limit.
+const SITE_MULTIPLE: u32 = 3;
+
+/// How old a never-connected client must be before a registration past the cap may delete it: a person may take a
+/// while between registering a client and signing in (signing up, installing the GitHub App).
+const UNUSED_CLIENT_MIN_AGE_SECONDS: i64 = 24 * 3600;
+
 /// Anonymous client registrations (RFC 7591, `POST /oauth/register`, with or without a trailing slash): at most
-/// `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS` an hour from one address ([`registration_address`]), and at most
+/// `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS` an hour from one address, three times that from an IPv6 /48 ([`registration_addresses`]), and at most
 /// `VISUALCI_OAUTH_UNUSED_CLIENTS` clients that have never connected: a registration past that first deletes the oldest
-/// of them (registered more than ten minutes ago, with no sign-in under way), so a flood can't stop new MCP clients
+/// of them (registered more than a day ago, with no sign-in under way), so a flood can't stop new MCP clients
 /// registering, and the table stays bounded (sc-9144). Past the per-address limit, or when nothing old enough can make
 /// room, a `429` with `Retry-After`.
 #[middleware]
@@ -208,25 +218,29 @@ pub async fn limit_registrations(
         .with_status(429)
         .with_header("retry-after", wait)
     };
-    let address = registration_address(request.ip());
-    let limit = Limit::per_hour(limits.oauth_registrations_per_address.max(1));
-    match laravel::rate_limit::attempt(&format!("oauth:register:{address}"), limit).await {
-        Ok(Ok(_)) => {}
-        Ok(Err(over)) => {
-            let wait = over
-                .headers()
-                .get(axum::http::header::RETRY_AFTER)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("60")
-                .to_string();
-            tracing::warn!(address, "OAuth client registration refused: over the per-address limit");
-            return too_many(wait);
-        }
-        Err(e) => {
-            tracing::error!(error = %e, "OAuth registration limit: the cache store didn't answer");
-            return Response::new(axum::Json(json!({ "error": "temporarily_unavailable" })))
-                .with_status(503)
-                .with_header("retry-after", "30");
+    let addresses = registration_addresses(request.ip());
+    let address = addresses.join(" ");
+    for (n, counted) in addresses.iter().enumerate() {
+        let per_hour =
+            limits.oauth_registrations_per_address.max(1).saturating_mul(if n == 0 { 1 } else { SITE_MULTIPLE });
+        match laravel::rate_limit::attempt(&format!("oauth:register:{counted}"), Limit::per_hour(per_hour)).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(over)) => {
+                let wait = over
+                    .headers()
+                    .get(axum::http::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("60")
+                    .to_string();
+                tracing::warn!(address, counted, "OAuth client registration refused: over the per-address limit");
+                return too_many(wait);
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "OAuth registration limit: the cache store didn't answer");
+                return Response::new(axum::Json(json!({ "error": "temporarily_unavailable" })))
+                    .with_status(503)
+                    .with_header("retry-after", "30");
+            }
         }
     }
     match make_room_for_a_client(limits.oauth_unused_clients.max(1)).await {
@@ -244,8 +258,8 @@ pub async fn limit_registrations(
     }
 }
 
-/// Keep the clients that have never connected under `cap`, deleting the oldest (registered over ten minutes ago, with
-/// no authorization code: no sign-in under way) to make room for one more. Returns whether there's room. Concurrent
+/// Keep the clients that have never connected under `cap`, deleting the oldest (registered over a day ago, with no
+/// authorization code: no sign-in under way) to make room for one more. Returns whether there's room. Concurrent
 /// registrations may overshoot the cap by how many arrive at once, which the next one corrects.
 async fn make_room_for_a_client(cap: i64) -> laravel::Result<bool> {
     let unused: Option<i64> =
@@ -255,7 +269,7 @@ async fn make_room_for_a_client(cap: i64) -> laravel::Result<bool> {
         return Ok(true);
     }
     // `created_at` is in microseconds
-    let before = (laravel::now().timestamp().as_second() - 600) * 1_000_000;
+    let before = (laravel::now().timestamp().as_second() - UNUSED_CLIENT_MIN_AGE_SECONDS) * 1_000_000;
     let deleted = laravel::db::query!(
         "DELETE FROM oauth_clients WHERE client_key IN (SELECT c.client_key FROM oauth_clients c \
            WHERE c.last_connected_at IS NULL AND c.created_at < {before} \
@@ -265,7 +279,7 @@ async fn make_room_for_a_client(cap: i64) -> laravel::Result<bool> {
     .delete()
     .await?;
     if deleted > 0 {
-        tracing::info!(deleted, "OAuth clients that never connected deleted to make room");
+        tracing::warn!(deleted, cap, "OAuth clients that never connected deleted to make room: the cap is reached");
     }
     Ok(i64::try_from(deleted).unwrap_or(0) >= excess)
 }

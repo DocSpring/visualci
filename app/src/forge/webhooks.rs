@@ -16,6 +16,7 @@ use hmac::{Hmac, Mac};
 use laravel::db;
 use laravel::prelude::*;
 use laravel::queue::{Queueable, job};
+use laravel::schedule::{self, Schedule};
 use serde_json::{Value, json};
 use sha2::Sha256;
 
@@ -298,16 +299,163 @@ async fn linked_any(repositories: &[Repository]) -> laravel::Result<Vec<Linked>>
 /// GitHub sends deliveries of up to 25 MB.
 pub const MAX_BODY: usize = 25 * 1024 * 1024;
 
-/// The most delivery bodies one process reads at once before checking their signatures, in megabytes: each request
-/// holds a share of it (its `Content-Length`, rounded up, or 25 MB without one) while its body is read and checked, so
-/// many large requests at once can't use up memory. A request that waits more than [`BODY_WAIT_SECONDS`] for a share
-/// gets a 503, which GitHub's delivery log shows as failed.
+/// The most delivery bytes one process holds before checking their signatures, in megabytes: a request takes a
+/// megabyte of it for each megabyte of body as it arrives, not for what it declares, so a request that sends slowly
+/// holds only what it has sent. Requests from outside GitHub's hook addresses ([`from_github`]) share a small budget of
+/// their own, so they can't use up GitHub's. A request that waits more than [`BODY_WAIT_SECONDS`] for room gets a 503.
 pub const IN_FLIGHT_BODY_MB: u32 = 100;
+pub const OUTSIDE_GITHUB_BODY_MB: u32 = 8;
 const BODY_WAIT_SECONDS: u64 = 5;
 
-fn body_budget() -> &'static tokio::sync::Semaphore {
-    static BUDGET: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
-    BUDGET.get_or_init(|| tokio::sync::Semaphore::new(IN_FLIGHT_BODY_MB as usize))
+/// Bodies must arrive at least this fast (bytes a second) once started, after a few seconds' grace: a request that
+/// dribbles its body is cut off with a 408 instead of holding its share for the 30-second request limit.
+pub const MIN_BODY_RATE: usize = 1024 * 1024;
+const BODY_GRACE_SECONDS: u64 = 5;
+
+fn body_budget(outside: bool) -> &'static tokio::sync::Semaphore {
+    static GITHUB: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    static OUTSIDE: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    if outside {
+        OUTSIDE.get_or_init(|| tokio::sync::Semaphore::new(OUTSIDE_GITHUB_BODY_MB as usize))
+    } else {
+        GITHUB.get_or_init(|| tokio::sync::Semaphore::new(IN_FLIGHT_BODY_MB as usize))
+    }
+}
+
+/// Why a body couldn't be read.
+enum BodyError {
+    TooLarge,
+    TooSlow,
+    Busy,
+}
+
+/// Read a delivery's body, taking a megabyte of the budget for each megabyte as it arrives, within a deadline from its
+/// declared size at [`MIN_BODY_RATE`]. The budget is given back when the returned permits are dropped.
+async fn read_body(
+    body: axum::body::Body,
+    declared: Option<usize>,
+    outside: bool,
+) -> Result<(Vec<u8>, Vec<tokio::sync::SemaphorePermit<'static>>), BodyError> {
+    use laravel::stream::StreamExt;
+    use std::time::{Duration, Instant};
+    const MB_BYTES: usize = 1024 * 1024;
+    let budget = body_budget(outside);
+    let size = declared.unwrap_or(MAX_BODY);
+    let deadline =
+        Instant::now() + Duration::from_secs(BODY_GRACE_SECONDS) + Duration::from_secs((size / MIN_BODY_RATE) as u64);
+    let mut buf: Vec<u8> = Vec::with_capacity(size.min(MB_BYTES));
+    let mut held: Vec<tokio::sync::SemaphorePermit<'static>> = Vec::new();
+    let mut stream = body.into_data_stream();
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let chunk = match tokio::time::timeout(left, stream.next()).await {
+            Err(_) => return Err(BodyError::TooSlow),
+            Ok(None) => break,
+            Ok(Some(Err(_))) => return Err(BodyError::TooLarge),
+            Ok(Some(Ok(chunk))) => chunk,
+        };
+        if buf.len() + chunk.len() > MAX_BODY {
+            return Err(BodyError::TooLarge);
+        }
+        buf.extend_from_slice(&chunk);
+        while held.len() < buf.len().div_ceil(MB_BYTES) {
+            let wait = Duration::from_secs(BODY_WAIT_SECONDS).min(deadline.saturating_duration_since(Instant::now()));
+            match tokio::time::timeout(wait, budget.acquire()).await {
+                Ok(Ok(permit)) => held.push(permit),
+                _ => return Err(BodyError::Busy),
+            }
+        }
+    }
+    Ok((buf, held))
+}
+
+/// [`read_body`] for tests: the body's length, or why it couldn't be read (`too large`, `too slow`, `busy`).
+///
+/// # Errors
+/// That.
+pub async fn read_delivery_body(
+    body: axum::body::Body,
+    declared: Option<usize>,
+    outside: bool,
+) -> Result<usize, &'static str> {
+    match read_body(body, declared, outside).await {
+        Ok((body, _)) => Ok(body.len()),
+        Err(BodyError::TooLarge) => Err("too large"),
+        Err(BodyError::TooSlow) => Err("too slow"),
+        Err(BodyError::Busy) => Err("busy"),
+    }
+}
+
+/// The cache key of GitHub's webhook source addresses (`hooks` in `GET /meta`), refreshed hourly
+/// ([`RefreshGithubHookAddresses`]).
+const HOOK_ADDRESSES: &str = "github:hook-addresses";
+
+/// Whether an address is one of GitHub's webhook sources. `true` while the list isn't known yet (a new server, a
+/// development one), so nothing is refused for want of it. The address is the request's as the trusted proxies resolve
+/// it (`VISUALCI_TRUSTED_PROXIES`: behind Cloudflare's tunnel and Envoy, the client Cloudflare names), which a client
+/// can't choose by sending headers.
+pub async fn from_github(ip: std::net::IpAddr) -> bool {
+    let Ok(Some(ranges)) = laravel::cache::get::<Vec<String>>(HOOK_ADDRESSES).await else { return true };
+    ranges.is_empty() || ranges.iter().any(|r| in_range(ip, r))
+}
+
+/// Whether `ip` is in a CIDR range (`192.30.252.0/22`, `2a0a:a440::/29`).
+#[must_use]
+pub fn in_range(ip: std::net::IpAddr, range: &str) -> bool {
+    use std::net::IpAddr;
+    let (base, bits) = range.split_once('/').unwrap_or((range, ""));
+    let Ok(base) = base.parse::<IpAddr>() else { return false };
+    match (ip.to_canonical(), base) {
+        (IpAddr::V4(a), IpAddr::V4(b)) => {
+            let bits: u32 = bits.parse().unwrap_or(32).min(32);
+            let mask = if bits == 0 { 0 } else { u32::MAX << (32 - bits) };
+            (u32::from(a) & mask) == (u32::from(b) & mask)
+        }
+        (IpAddr::V6(a), IpAddr::V6(b)) => {
+            let bits: u32 = bits.parse().unwrap_or(128).min(128);
+            let mask = if bits == 0 { 0 } else { u128::MAX << (128 - bits) };
+            (u128::from(a) & mask) == (u128::from(b) & mask)
+        }
+        _ => false,
+    }
+}
+
+/// Hourly: read GitHub's webhook source addresses (`GET /meta`, `hooks`) into the cache store for [`from_github`], with
+/// when they were read (`/status` reports `github_hook_addresses_seconds`, so a refresh that keeps failing alerts).
+#[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct RefreshGithubHookAddresses;
+
+#[job]
+impl RefreshGithubHookAddresses {
+    async fn handle(self) -> laravel::Result<()> {
+        use laravel::time::ToSpan;
+        let meta = super::calls::in_job("RefreshGithubHookAddresses", async {
+            laravel::http::client::get(format!("{}/meta", super::github_api()))
+                .header("accept", "application/vnd.github+json")
+                .header("user-agent", "visualci")
+                .await
+        })
+        .await?;
+        if !meta.successful() {
+            return Err(laravel::Error::msg(format!("GitHub /meta: HTTP {}", meta.status())));
+        }
+        let body: Value = meta.json()?;
+        let hooks: Vec<String> = body["hooks"]
+            .as_array()
+            .map(|l| l.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        if hooks.is_empty() {
+            return Err(laravel::Error::msg("GitHub /meta lists no hook addresses"));
+        }
+        laravel::cache::put(HOOK_ADDRESSES, hooks, 7.days()).await?;
+        laravel::cache::put("github:hook-addresses-at", laravel::now().timestamp().as_second(), 7.days()).await?;
+        Ok(())
+    }
+}
+
+#[schedule::tasks]
+fn hook_addresses(schedule: &mut Schedule) {
+    schedule.job(RefreshGithubHookAddresses).hourly().without_overlapping();
 }
 
 /// Whether a signature header has the shape GitHub sends (`sha256=` and 64 hex digits): anything else is refused
@@ -336,19 +484,21 @@ impl Claim {
     }
 }
 
-/// Who has claimed an installation: the best plan among the organization it's set up for and those whose projects
-/// link through it.
+/// Who has claimed an installation: paid when the organization it's set up for is on a paid plan; free when it's set up
+/// for one on the free plan, or only projects link through it. Only the organization it's set up for decides the plan,
+/// so linking a project of a paid organization through someone else's installation doesn't lift it.
 ///
 /// # Errors
 /// On a database error.
 pub async fn claim(installation: &str) -> laravel::Result<Claim> {
     let id = installation.to_string();
     let best: Option<i32> = db::query!(
-        "SELECT COALESCE(MAX(CASE WHEN o.plan IN ('team', 'staff') THEN 2 ELSE 1 END), 0)::INT FROM ( \
-           SELECT organization_id FROM github_installations \
-             WHERE installation_id = {id} AND organization_id IS NOT NULL \
-           UNION SELECT organization_id FROM projects WHERE forge = 'github' AND forge_installation = {id}) x \
-         JOIN organizations o ON o.id = x.organization_id"
+        "SELECT CASE \
+           WHEN EXISTS (SELECT 1 FROM github_installations g JOIN organizations o ON o.id = g.organization_id \
+             WHERE g.installation_id = {id} AND o.plan IN ('team', 'staff')) THEN 2 \
+           WHEN EXISTS (SELECT 1 FROM github_installations WHERE installation_id = {id} AND organization_id IS NOT NULL) \
+             OR EXISTS (SELECT 1 FROM projects WHERE forge = 'github' AND forge_installation = {id}) THEN 1 \
+           ELSE 0 END"
     )
     .scalar()
     .await?;
@@ -480,38 +630,39 @@ fn log_dropped(installation: Option<&str>, kind: &str, delivery: &str) {
     }
 }
 
-/// Whether a claimed installation's delivery (by `X-GitHub-Delivery`) was acted on already: GitHub may send one twice
-/// (a redelivery of one that ran past its 10-second wait).
+/// Claim a claimed installation's delivery (by `X-GitHub-Delivery`) for acting on: `false` when it was claimed already
+/// (GitHub sent it twice, such as a redelivery of one that ran past its 10-second wait), so it's acted on once. A
+/// delivery without a GUID is always acted on. Kept three days (the redelivery check prunes them).
 ///
 /// # Errors
 /// On a database error.
-pub async fn seen(delivery: &str) -> laravel::Result<bool> {
+pub async fn claim_delivery(delivery: &str) -> laravel::Result<bool> {
     if delivery.is_empty() {
-        return Ok(false);
+        return Ok(true);
     }
     let guid = delivery.to_string();
-    let found: Option<bool> =
-        db::query!("SELECT EXISTS (SELECT 1 FROM webhook_deliveries_seen WHERE delivery = {guid})").scalar().await?;
-    Ok(found.unwrap_or(false))
+    let inserted =
+        db::query!("INSERT INTO webhook_deliveries_seen (delivery) VALUES ({guid}) ON CONFLICT (delivery) DO NOTHING")
+            .insert()
+            .await?;
+    Ok(inserted.rows_affected() > 0)
 }
 
-/// Remember that a claimed installation's delivery was acted on ([`seen`]). Kept three days (the redelivery check).
+/// Let a claimed delivery go after acting on it failed, so GitHub's redelivery of it is acted on.
 ///
 /// # Errors
 /// On a database error.
-pub async fn mark_seen(delivery: &str) -> laravel::Result<()> {
+pub async fn release_delivery(delivery: &str) -> laravel::Result<()> {
     if delivery.is_empty() {
         return Ok(());
     }
     let guid = delivery.to_string();
-    db::query!("INSERT INTO webhook_deliveries_seen (delivery) VALUES ({guid}) ON CONFLICT (delivery) DO NOTHING")
-        .insert()
-        .await?;
+    db::query!("DELETE FROM webhook_deliveries_seen WHERE delivery = {guid}").delete().await?;
     Ok(())
 }
 
 /// `POST /webhooks/github`. The signature is checked before anything else: a missing or malformed one before the body
-/// is read (each body read holds a share of [`IN_FLIGHT_BODY_MB`]), a wrong one before the body is parsed, and neither
+/// is read (each body read holds a share of [`IN_FLIGHT_BODY_MB`] as it arrives), a wrong one before the body is parsed, and neither
 /// touches the database. Then:
 ///
 /// - a claimed installation's delivery already acted on is answered as a duplicate;
@@ -534,24 +685,24 @@ pub async fn github(
         return Err(laravel::abort_with(401, "bad signature"));
     }
     let (kind, delivery) = (header("x-github-event"), header("x-github-delivery"));
-    let declared = header("content-length").parse::<usize>().ok().filter(|n| *n <= MAX_BODY);
-    let share = u32::try_from(declared.map_or(25, |n| n.div_ceil(1024 * 1024)).clamp(1, 25)).unwrap_or(25);
-    let Ok(Ok(permit)) =
-        tokio::time::timeout(std::time::Duration::from_secs(BODY_WAIT_SECONDS), body_budget().acquire_many(share))
-            .await
-    else {
-        return Ok(laravel::http::Response::new("busy: try again shortly")
-            .with_status(503)
-            .with_header("retry-after", "5"));
+    let declared = header("content-length").parse::<usize>().ok();
+    if declared.is_some_and(|n| n > MAX_BODY) {
+        return Err(laravel::abort_with(413, "a delivery is at most 25 MB"));
+    }
+    let outside = !from_github(request.ip()).await;
+    let busy =
+        || Ok(laravel::http::Response::new("busy: try again shortly").with_status(503).with_header("retry-after", "5"));
+    let (body, permits) = match read_body(request.into_http().into_body(), declared, outside).await {
+        Ok(read) => read,
+        Err(BodyError::TooLarge) => return Err(laravel::abort_with(413, "a delivery is at most 25 MB")),
+        Err(BodyError::TooSlow) => return Err(laravel::abort_with(408, "the delivery's body arrived too slowly")),
+        Err(BodyError::Busy) => return busy(),
     };
-    let body = axum::body::to_bytes(request.into_http().into_body(), MAX_BODY)
-        .await
-        .map_err(|_| laravel::abort_with(413, "a delivery is at most 25 MB"))?;
     if !signed(&secret, &signature, &body) {
         return Err(laravel::abort_with(401, "bad signature"));
     }
     let event: Value = serde_json::from_slice(&body).map_err(|e| laravel::abort_with(400, e.to_string()))?;
-    drop(permit);
+    drop(permits);
     let installation = event["installation"]["id"].as_i64().map(|i| i.to_string());
     let claim = match &installation {
         Some(id) => claim(id).await?,
@@ -559,14 +710,11 @@ pub async fn github(
         None => Claim::Free,
     };
     let keep = |status: u16, outcome: Value| Ok(laravel::http::Response::new(Json(outcome)).with_status(status));
-    if let Some(id) = installation.as_deref().filter(|_| claim.claimed()) {
-        if seen(&delivery).await? {
-            return keep(200, json!({ "duplicate": "acted on already" }));
-        }
-        if super::deliveries::has_deferred(id).await? {
-            let (status, outcome) = super::deliveries::defer(&limits, claim, id, &delivery, &kind, &body).await?;
-            return keep(status, outcome);
-        }
+    if let Some(id) = installation.as_deref().filter(|_| claim.claimed())
+        && super::deliveries::has_deferred(id).await?
+    {
+        let (status, outcome) = super::deliveries::defer(&limits, claim, id, &delivery, &kind, &body).await?;
+        return keep(status, outcome);
     }
     if admit(&limits, &kind, installation.as_deref(), claim).await == Admission::Over {
         if let Some(id) = installation.as_deref().filter(|_| claim.claimed()) {
@@ -576,10 +724,19 @@ pub async fn github(
         log_dropped(installation.as_deref(), &kind, &delivery);
         return keep(202, json!({ "dropped": "over the limit" }));
     }
-    let outcome = process(&app, &kind, &event, claim.claimed()).await?;
-    if installation.is_some() && claim.claimed() {
-        mark_seen(&delivery).await?;
+    let dedupe = installation.is_some() && claim.claimed();
+    if dedupe && !claim_delivery(&delivery).await? {
+        return keep(200, json!({ "duplicate": "acted on already" }));
     }
+    let outcome = match process(&app, &kind, &event, claim.claimed()).await {
+        Ok(outcome) => outcome,
+        Err(e) => {
+            if dedupe {
+                release_delivery(&delivery).await?;
+            }
+            return Err(e);
+        }
+    };
     tracing::info!(forge = "github", kind, delivery, ?claim, outcome = %outcome, "webhook");
     Ok(laravel::http::Response::new(Json(outcome)))
 }

@@ -405,24 +405,28 @@ installations the person can reach that aren't set up yet (`POST /api/ui/install
 
 **A public App: bounded work for strangers (sc-9144, sc-9124).** Anyone can install the GitHub App, so its webhook
 must stay cheap when strangers' installations flood it. `/webhooks/github` refuses a missing or malformed
-`X-Hub-Signature-256` before reading the body and a wrong one before parsing it, so neither touches the database; each
-body read holds a share of 100 MB per process (its `Content-Length`, at most 25 MB). A delivery's installation is
-*unclaimed*, *free* (set up for, or linked to a project of, an organization on the free plan, which anyone can make) or
-*paid*. Deliveries are counted in the cache store (`VISUALCI_GITHUB_WEBHOOKS_*`): a paid installation against its own
+`X-Hub-Signature-256` before reading the body and a wrong one before parsing it, so neither touches the database; a
+body holds a megabyte of a 100 MB per-process budget for each megabyte as it arrives, must arrive at 1 MB/s after 5
+seconds' grace, and requests from outside GitHub's hook addresses (`GET /meta`, refreshed hourly; `/status` reports
+`github_hook_addresses_seconds`) share an 8 MB budget of their own. A delivery's installation is
+*unclaimed*, *free* (set up for an organization on the free plan, which anyone can make, or only linked to projects) or
+*paid* (set up for an organization on a paid plan: only that organization decides). Deliveries are counted in the cache store (`VISUALCI_GITHUB_WEBHOOKS_*`): a paid installation against its own
 count only (600 a minute), a free one against its own (120) and the shared total, an unclaimed one against its own (60),
 all unclaimed together (600) and the total; a delivery refused by a later count gets the earlier ones back, and one
 whose counts can't be read is never accepted outright. GitHub never redelivers on its own, so a claimed installation's
 delivery over its limit is never refused: it's kept in `deferred_webhooks` (its signature already checked), and while
 an installation has deliveries kept its new ones join them, so they're acted on in order by `DrainDeferredWebhooks`
 (queued when one is kept, and every minute), at the allowed rate, each held for the run acting on it so two runs never
-act on one twice. What's kept is capped per installation (50 MB paid, 5 MB free), for free installations together
-(50 MB) and in total (500 MB); past a cap the delivery is answered 503, which GitHub logs as failed. `/status` reports
-`oldest_deferred_webhook_seconds`. Every ten minutes the App's delivery log (`GET /app/hook/deliveries`) is read back to
-the last run's mark (at most 100 pages and a day) and failed deliveries of claimed installations are redelivered once
-each, paid installations first, oldest first, at most 10 per installation and 50 a run (a refused redelivery is asked
-for again, up to 3 times); its heartbeat (`VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_URL`) fails when a run couldn't read
-back to the mark. Claimed installations' deliveries are acted on once per `X-GitHub-Delivery` (`webhook_deliveries_seen`,
-three days). An unclaimed installation's delivery over its limit is dropped with a 202 and logged; its `installation`
+act on one twice (each hold counts as an attempt; 5 at most). What's kept is capped per installation (50 MB paid, 5 MB
+free), for free installations together (50 MB) and in total (500 MB), counted in `deferred_webhook_bytes` so keeping
+one locks only its installation's row; past a cap the delivery is answered 503, which GitHub logs as failed. `/status` reports
+`oldest_deferred_webhook_seconds`. Every ten minutes the App's delivery log (`GET /app/hook/deliveries`) is read back
+to the last run's mark (a run stopping at its 100-page cap goes on from its cursor next time; the mark moves only once a
+scan has reached the old one), and each failed delivery is recorded in `webhook_redeliveries`, which runs drain for
+claimed installations: paid first, oldest first, 10 per installation and 50 a run; one whose redelivery fails too is
+asked for again with a doubling backoff and given up with an error after 5 tries. Its heartbeat
+(`VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_URL`) fails while runs stop at the cap. Claimed installations' deliveries are acted on once per `X-GitHub-Delivery` (`webhook_deliveries_seen`,
+three days; claimed before it's acted on, let go when that fails). An unclaimed installation's delivery over its limit is dropped with a 202 and logged; its `installation`
 deliveries count only in the total, so a flood can't drop the one that lets someone set it up. Unclaimed installations'
 membership changes recheck nobody, an installation delivery looks up all its repositories in one query and asks GitHub
 whether the installation exists only when a project would change, so a stranger's deliveries queue no job, make no
@@ -441,9 +445,9 @@ searches a minute per person) and records what it finds in `user_repositories`. 
 500 an hour per person and 2,000 a day per organization (checked and recorded under per-person and per-organization
 locks; a refusal says when to try again), and `ImportRepositories` makes 20 projects a run, 15 s apart, while the
 person is still an admin. Anonymous OAuth client registrations are limited per address
-(per IPv4 address or IPv6 /64, an hour) and by a cap on clients that never connected, past which the oldest are
-deleted (`VISUALCI_OAUTH_UNUSED_CLIENTS`); sign-ins are limited to 60 a minute per address; and `/status` reuses its
-numbers for 10 seconds per process, and a failure for 2.
+(per IPv4 address or IPv6 /64, and three times that per IPv6 /48, an hour) and by a cap on clients that never
+connected, past which the oldest over a day old are deleted (`VISUALCI_OAUTH_UNUSED_CLIENTS`); sign-ins are limited to 60 a minute per address; and `/status` reuses its
+numbers for 10 seconds per process (never more than a minute old), and a failure for 2.
 
 **GitLab.** GitLab is parked in app/ (sign-in and the bot's token are read, the rest of this is the design to finish).
 GitLab has no app installations, so VisualCI acts through a bot user on gitlab.com (`@visualci`, its

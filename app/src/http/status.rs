@@ -20,14 +20,19 @@ const REUSE_SECONDS: u64 = 10;
 /// How long a failed query is remembered: a database that hangs or fails is asked at most this often per process,
 /// and requests meanwhile get the 503 at once.
 const FAILURE_SECONDS: u64 = 2;
+/// How long one request asking the database stops others asking too (they get the last answer meanwhile): past it,
+/// the request is taken to have died (a timeout, a client gone), and the next one asks.
+const ASKING_SECONDS: u64 = 15;
+/// The oldest answer ever given: past it a request asks the database itself, whoever else is asking.
+const OLDEST_SECONDS: u64 = 60;
 
-/// The last answer and when, the last failure's time, and whether a request is asking the database now. The lock is
-/// held only to read or write these, never across the query.
+/// The last answer and when, the last failure's time, and since when a request has been asking the database. The lock
+/// is held only to read or write these, never across the query.
 #[derive(Default)]
 struct Reused {
     answer: Option<(std::time::Instant, Value)>,
     failed: Option<std::time::Instant>,
-    asking: bool,
+    asking_since: Option<std::time::Instant>,
 }
 
 fn reused() -> std::sync::MutexGuard<'static, Reused> {
@@ -35,42 +40,74 @@ fn reused() -> std::sync::MutexGuard<'static, Reused> {
     LAST.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// [`numbers`], reused for [`REUSE_SECONDS`]: while one request asks the database, others get the last answer (or
-/// ask too, before there is one). A failure is reused for [`FAILURE_SECONDS`]. The live stream fields are this
-/// process's own and always fresh.
-async fn cached() -> laravel::Result<Value> {
-    use std::time::{Duration, Instant};
-    if matches!(laravel::config().app.env, laravel::config::app::Environment::Testing) {
-        return numbers().await.map(|Json(v)| v);
+/// Clears `asking_since` however the asking request ends, its future dropped (a timeout, a client gone) included.
+struct Asking;
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        reused().asking_since = None;
     }
-    let reuse = {
-        let mut r = reused();
-        match (&r.answer, r.failed) {
-            (Some((at, body)), _) if at.elapsed() < Duration::from_secs(REUSE_SECONDS) => Some(Ok(body.clone())),
-            (_, Some(at)) if at.elapsed() < Duration::from_secs(FAILURE_SECONDS) => {
-                Some(Err(laravel::Error::msg("the database didn't answer a moment ago")))
-            }
-            (Some((_, body)), _) if r.asking => Some(Ok(body.clone())),
-            _ => {
-                r.asking = true;
-                None
-            }
+}
+
+/// What a `/status` request does: reuse the last answer, give the last failure, or ask the database (then marked as
+/// asking since `now`).
+#[derive(Debug, PartialEq)]
+enum Decision {
+    Reuse(Value),
+    Failed,
+    Ask,
+}
+
+fn decide(r: &mut Reused, now: std::time::Instant) -> Decision {
+    use std::time::Duration;
+    let age = |at: std::time::Instant| now.saturating_duration_since(at);
+    let asking = r.asking_since.is_some_and(|at| age(at) < Duration::from_secs(ASKING_SECONDS));
+    match (&r.answer, r.failed) {
+        (Some((at, body)), _) if age(*at) < Duration::from_secs(REUSE_SECONDS) => Decision::Reuse(body.clone()),
+        (_, Some(at)) if age(at) < Duration::from_secs(FAILURE_SECONDS) => Decision::Failed,
+        (Some((at, body)), _) if asking && age(*at) < Duration::from_secs(OLDEST_SECONDS) => {
+            Decision::Reuse(body.clone())
         }
+        _ => {
+            r.asking_since = Some(now);
+            Decision::Ask
+        }
+    }
+}
+
+/// [`numbers`], reused for [`REUSE_SECONDS`]: while one request asks the database (for at most [`ASKING_SECONDS`]),
+/// others get the last answer, never one older than [`OLDEST_SECONDS`]. A failure is reused for [`FAILURE_SECONDS`].
+/// The live stream fields are this process's own and always fresh.
+async fn cached() -> laravel::Result<Value> {
+    use std::time::Instant;
+    if matches!(laravel::config().app.env, laravel::config::app::Environment::Testing) {
+        let mut body = numbers().await.map(|Json(v)| v)?;
+        body["github_hook_addresses_seconds"] = json!(hook_addresses_age().await);
+        return Ok(body);
+    }
+    let reuse = match decide(&mut reused(), Instant::now()) {
+        Decision::Reuse(body) => Some(Ok(body)),
+        Decision::Failed => Some(Err(laravel::Error::msg("the database didn't answer a moment ago"))),
+        Decision::Ask => None,
     };
     let mut body = match reuse {
         Some(answer) => answer?,
         None => {
+            let guard = Asking;
             let asked = numbers().await;
             let mut r = reused();
-            r.asking = false;
             match asked {
                 Ok(Json(body)) => {
                     r.answer = Some((Instant::now(), body.clone()));
                     r.failed = None;
+                    drop(r);
+                    drop(guard);
                     body
                 }
                 Err(e) => {
                     r.failed = Some(Instant::now());
+                    drop(r);
+                    drop(guard);
                     return Err(e);
                 }
             }
@@ -78,7 +115,16 @@ async fn cached() -> laravel::Result<Value> {
     };
     body["live_streams_open"] = json!(super::live::STREAMS.open());
     body["live_listener"] = json!(crate::live::listener_state());
+    body["github_hook_addresses_seconds"] = json!(hook_addresses_age().await);
     Ok(body)
+}
+
+/// How long ago GitHub's webhook addresses were read (`-1` when never): the hourly refresh keeps it under an hour.
+async fn hook_addresses_age() -> i64 {
+    match laravel::cache::get::<i64>("github:hook-addresses-at").await {
+        Ok(Some(at)) => laravel::now().timestamp().as_second() - at,
+        _ => -1,
+    }
 }
 
 pub async fn status() -> axum::response::Response {
@@ -175,4 +221,39 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         // acts on them at the allowed rate, so past ten minutes it has stopped or the installation is flooding.
         "oldest_deferred_webhook_seconds": get("oldest_deferred_webhook_seconds")?,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    fn ago(now: Instant, seconds: u64) -> Instant {
+        now.checked_sub(Duration::from_secs(seconds)).expect("the clock has run long enough")
+    }
+
+    /// A request asking the database whose future is dropped (a timeout, a client gone) doesn't leave others served a
+    /// stale answer for good: the guard clears it, an ask past its time no longer counts, and no answer older than a
+    /// minute is given.
+    #[test]
+    fn a_dropped_ask_leaves_no_stale_answer() {
+        let now = Instant::now() + Duration::from_secs(600);
+        let answer = Some((ago(now, 30), json!({ "ok": true })));
+        // Someone asking now: the 30-second-old answer meanwhile
+        let mut r = Reused { answer: answer.clone(), failed: None, asking_since: Some(ago(now, 1)) };
+        assert_eq!(decide(&mut r, now), Decision::Reuse(json!({ "ok": true })));
+        // Their ask died 20 seconds ago: this request asks
+        let mut r = Reused { answer: answer.clone(), failed: None, asking_since: Some(ago(now, 20)) };
+        assert_eq!(decide(&mut r, now), Decision::Ask);
+        // Someone asking, but the answer is over a minute old: ask anyway
+        let mut r = Reused { answer: Some((ago(now, 70), json!({}))), failed: None, asking_since: Some(ago(now, 1)) };
+        assert_eq!(decide(&mut r, now), Decision::Ask);
+        // The guard clears the flag however the asking future ends
+        reused().asking_since = Some(Instant::now());
+        {
+            let _asking = Asking;
+        }
+        assert!(reused().asking_since.is_none());
+    }
 }
