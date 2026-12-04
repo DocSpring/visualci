@@ -593,7 +593,7 @@ await journey('organization-settings', async ({ page, shot }) => {
     return (await r.json()).setup.shown === false
   }, slug)
   await page.goto(`${APP}/${slug}`)
-  await page.getByRole('heading', { name: 'Projects' }).waitFor()
+  await page.getByRole('heading', { name: 'Projects', exact: true }).waitFor()
   expect((await page.getByRole('heading', { name: /Set up VisualCI/ }).count()) === 0, 'the hidden setup steps still show')
   await page.goto(`${APP}/${slug}/settings`)
   await steps.check()
