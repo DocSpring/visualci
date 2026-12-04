@@ -240,6 +240,20 @@ async fn a_build_pays_for_the_image_diffs_it_makes_and_another_project_reusing_o
         second.contains("snapshot checked") && !second.contains("image diff"),
         "the same two images again: {second}"
     );
+    // The second project's changed page points at the diff row the first one made.
+    let (one, two) = (orgs[0], orgs[1]);
+    let diffs: Vec<Option<i64>> = db::query!(
+        "SELECT sp.diff_id FROM snapshot_pages sp JOIN snapshots s ON s.id = sp.snapshot_id \
+         JOIN builds b ON b.id = s.build_id JOIN projects p ON p.id = b.project_id \
+         WHERE sp.state = 'changed' AND sp.diff_id IS NOT NULL AND p.organization_id IN ({one}, {two}) ORDER BY p.organization_id"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|r| r.try_get("diff_id").unwrap())
+    .collect();
+    assert_eq!(diffs.len(), 2, "one diffed page each: {diffs:?}");
+    assert!(diffs[0].is_some() && diffs[0] == diffs[1], "one diff row, shared: {diffs:?}");
     Ok(())
 }
 
@@ -628,5 +642,65 @@ async fn a_build_pays_for_the_base_it_drew_again(app: Application) -> laravel::R
     app::domain::processing::charge(&build).await?;
     let charged = Build::find_or_fail(build_id).await?.charged;
     assert_eq!(charged["rendered_pages"], 3, "{charged}");
+    Ok(())
+}
+
+/// What the recording listeners below heard, by organization: "changed" for `BuildChanged`, "spent" for `CreditsSpent`.
+static HEARD: std::sync::Mutex<Vec<(i64, &'static str)>> = std::sync::Mutex::new(Vec::new());
+/// Organizations whose `BuildChanged` listeners fail, as a forge that's down makes the check's update fail.
+static CHECK_FAILS: std::sync::Mutex<Vec<i64>> = std::sync::Mutex::new(Vec::new());
+
+async fn organization_of_build(build_id: i64) -> laravel::Result<i64> {
+    Ok(db::query!(
+        "SELECT p.organization_id FROM builds b JOIN projects p ON p.id = b.project_id WHERE b.id = {build_id}"
+    )
+    .scalar()
+    .await?
+    .unwrap_or_default())
+}
+
+#[laravel::event::listener]
+async fn record_build_changed(event: laravel::event::Event<app::events::BuildChanged>) -> laravel::Result<()> {
+    let org = organization_of_build(event.build_id).await?;
+    HEARD.lock().unwrap().push((org, "changed"));
+    if CHECK_FAILS.lock().unwrap().contains(&org) {
+        return Err(laravel::Error::msg("the forge is down"));
+    }
+    Ok(())
+}
+
+#[laravel::event::listener]
+async fn record_credits_spent(event: laravel::event::Event<app::events::CreditsSpent>) -> laravel::Result<()> {
+    HEARD.lock().unwrap().push((event.organization_id, "spent"));
+    Ok(())
+}
+
+/// A finished build updates its own check and pages first, then billing hears it spent credits (an automatic pack and
+/// the low-credit emails call Stripe and mustn't hold up the check). Billing hears even when the check's update fails
+/// (#199).
+#[laravel::test]
+async fn billing_hears_a_finished_build_after_its_check_even_when_the_check_fails(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let org: i64 = db::query!(
+        "SELECT p.organization_id FROM project_tokens t JOIN projects p ON p.id = t.project_id ORDER BY t.id DESC LIMIT 1"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    let heard = || HEARD.lock().unwrap().iter().filter(|(o, _)| *o == org).map(|(_, e)| *e).collect::<Vec<_>>();
+
+    run(&app, &token, "c1", "c0", &[("home/desktop.png", [255, 0, 0])]).await;
+    let first = heard();
+    let spent = first.iter().position(|e| *e == "spent").expect("billing heard the build finish");
+    assert!(first[..spent].contains(&"changed"), "the check first: {first:?}");
+
+    CHECK_FAILS.lock().unwrap().push(org);
+    let id = send(&app, &token, "c2", "c1", &[("home/desktop.png", [0, 0, 255])]).await;
+    app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", format!("Bearer {token}")).await;
+    let second = heard()[first.len()..].to_vec();
+    assert!(second.contains(&"changed") && second.contains(&"spent"), "billing hears it anyway: {second:?}");
     Ok(())
 }
