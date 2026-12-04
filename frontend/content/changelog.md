@@ -17,6 +17,7 @@ What changed in VisualCI for the people and agents using it, newest first. Dates
 - When the `pull_request` run of a commit sends a build the `push` run already sent, it shows that build's result instead of comparing again.
 - A new project's public gallery starts off, and a build says when its `visualci.yml` names a gallery that's off. [Gallery](/docs/gallery/)
 - A PDF whose page count changed leads with its old and new page counts.
+- The repository picker takes up to 500 repositories at once, and says when an account's list was cut short so search can find the rest.
 
 ## 2026-12-04
 
@@ -26,15 +27,17 @@ What changed in VisualCI for the people and agents using it, newest first. Dates
 - **GitHub Action:** a missing token fails the step instead of passing quietly, and `VISUALCI_TOKEN` from the job's `env` works too.
 - Signing in with GitHub redirects at once: the repository listing moved to a background job (the sign-in callback went from 6.3 s to under 1 s).
 - **Onboarding through the GitHub App:** pick repositories to make them projects, then connect your coding agent, which adds VisualCI to CI from a prompt.
-- **CLI:** each distinct file is uploaded once, with retries, and PDF fingerprints ignore font subset timestamps, so an unchanged PDF stays unchanged.
+- **CLI 0.2.25:** each distinct file is uploaded once, with retries, and PDF fingerprints ignore font subset timestamps, so an unchanged PDF stays unchanged.
 - Rerunning a failed CI job passes: an empty build on a commit its suite already compared follows that build.
-- Live updates: the review pages and the CLI's `--wait` follow a build as it's processed.
-- **Ignore regions for images** in `visualci.yml`: leave a rectangle out of a screenshot's diff. [visualci.yml](/docs/reference/config/)
+- **Live updates (CLI 0.2.23):** the review pages and the CLI's `--wait` follow a build as it's processed.
+- A cancelled, failed or timed-out GitHub Actions run closes the builds it was sending.
+- A stored `visualci.yml` that no longer validates fails the build, instead of being dropped quietly.
+- **Ignore regions for images (CLI 0.2.22)** in `visualci.yml`: leave a rectangle out of a screenshot's diff. [visualci.yml](/docs/reference/config/)
 
 ## 2026-12-03
 
 - VisualCI's server moved to [Laravel Rust](/blog/laravel-rust-rewrite/).
-- **Storage rebuild,** with the move: page text is stored once by hash, page rows are written only for comparisons that found something, and an unchanged group points at the build that holds its baselines instead of copying them. Measured on production, page storage per build is about 37 times smaller (236 KB to 6 KB), and stored page text went from 59 MiB to 1.3 MB.
+- **Storage rebuild,** with the move: page text is stored once by hash, page rows are written only for comparisons that found something, and an unchanged group points at the build that holds its baselines instead of copying them. Measured on production, page rows take about 39 times less space per build (about 241 KiB to about 6.2 KiB), and stored page text went from about 59 MiB to 1.3 MiB.
 - **No pull request comment when nothing changed:** a pull request whose suites' newest builds are all unchanged gets no VisualCI comment.
 - **Download a build's images** as one `.tar.zst`, over the API or MCP (`download_build`).
 - A build finished empty on purpose says why, and which build its baseline came from (`--empty-reason`).
