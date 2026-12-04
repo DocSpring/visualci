@@ -103,6 +103,9 @@ jobs:
       - run: cargo test --locked -p visualci-app
         env:
           VISUALCI_EMAIL_SNAPSHOTS: ${{ github.workspace }}/tmp/email-snapshots
+          # The tests mostly wait on Postgres, not the CPU: more threads than the runner's 4 cores. Each running test
+          # takes its own numbered copy of the database (Laravel Rust's refresh_database), so this many copies at most.
+          RUST_TEST_THREADS: "12"
       - uses: actions/upload-artifact@v4
         with:
           name: email-snapshots
