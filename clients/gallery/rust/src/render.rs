@@ -186,15 +186,12 @@ pub fn render_model(model: &Model) -> String {
         out.push(format!(r#"<p class="vg-see-all"><a href="{}">{}</a></p>"#, escape(&see.href), escape(&see.text)));
     }
     if model.credit {
-        out.push(
-            r#"<p class="vg-credit">Screenshot Gallery Powered by <a href="https://visualci.com">VisualCI.com</a></p>"#
-                .into(),
-        );
+        out.push(r#"<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>"#.into());
     }
     out.push(format!(r#"<dialog class="vg-box" aria-labelledby="{id}-box-title">"#));
     let hb = h(below);
     out.push(format!(
-        r#"<div class="vg-box-bar"><{hb} class="vg-box-title" id="{id}-box-title"></{hb}><div class="vg-controls">{}{}<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button><button type="button" class="vg-icon" data-vg-step="1" aria-label="Next screen">›</button><button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button></div></div>"#,
+        r#"<div class="vg-box-bar"><{hb} class="vg-box-title" id="{id}-box-title"></{hb}><div class="vg-controls">{}{}<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button><button type="button" class="vg-icon" data-vg-step="1" aria-label="Next screen">›</button></div><button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button></div>"#,
         if model.theme_switch { theme_switch() } else { String::new() },
         if model.layout == "grid" { size_switch(&["desktop", "phone"], " vg-box-sizes") } else { String::new() },
     ));

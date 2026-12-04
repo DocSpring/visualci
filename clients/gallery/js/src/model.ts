@@ -56,7 +56,7 @@ export interface Options {
   groups?: Record<string, GroupOptions>;
   /** Group names in the order they show; the rest follow in the manifest's order. */
   groupOrder?: string[];
-  /** The "Powered by VisualCI" line. Default true. */
+  /** The "Screenshots by VisualCI" line. Default true. */
   credit?: boolean;
   /** "grid" (default): tabs per group, a grid of cards. "strip": every screen in one row that scrolls sideways, for
    * a homepage band. */
