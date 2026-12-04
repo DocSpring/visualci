@@ -19,7 +19,9 @@ const GITHUB = 'http://github.test:5198'
 const SITE = 'https://visualci.test'
 const APP = 'https://app.visualci.test'
 const MCP = 'https://mcp.visualci.test'
-const NO_MOTION = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }'
+// `html:root` outranks a single-class rule: the app's reduced-motion `.spinner { animation: … !important }` kept
+// spinners turning under `*` alone (4 Dec 2026, a spinner caught mid-turn on 03-picker-refreshing)
+const NO_MOTION = 'html:root *, html:root *::before, html:root *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }'
 
 await mkdir(out, { recursive: true })
 const browser = await chromium.launch({ args: STEADY_RASTER })
