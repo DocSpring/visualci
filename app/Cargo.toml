@@ -25,6 +25,10 @@ name = "app"
 path = "tests/all.rs"
 
 [[test]]
+name = "live"
+path = "tests/live.rs"
+
+[[test]]
 name = "live_limits"
 path = "tests/live_limits.rs"
 
