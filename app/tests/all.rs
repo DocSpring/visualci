@@ -58,6 +58,7 @@ mod project_deletion;
 mod renderer;
 mod reruns;
 mod retention;
+mod rollouts;
 mod scaffold;
 mod screenshots_seed;
 mod setup;
