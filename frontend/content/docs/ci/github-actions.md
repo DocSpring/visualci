@@ -21,7 +21,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0 # VisualCI finds the baseline through the commit's ancestors
       - run: npm test -- -u # write snapshots instead of failing; see the snapshot guides
-      - uses: DocSpring/visualci/clients/github-action@v{{cli_version}}
+      - uses: DocSpring/visualci/clients/github-action@v0
         if: always()
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
@@ -29,6 +29,8 @@ jobs:
             src --from auto
             screenshots --platform chromium-linux --threshold 0.1
 ```
+
+`@v0` follows each new release of the action and its CLI. To keep a new release from changing a build, pin a release tag such as `@v{{cli_version}}` in its place, as you would `VISUALCI_VERSION` in other CIs.
 
 Run it on `pull_request` and on pushes to your main branch only: with `push` on every branch too, each commit to a pull request runs twice and sends two builds.
 
@@ -42,7 +44,7 @@ The action installs the CLI, creates the build, uploads and finalizes it. `uploa
 | `wait` | Wait for the result, and fail the step when the project's CI mode says CI should fail. |
 | `allow-empty` | The build may have no snapshots on purpose. |
 | `finalize`, `finalize-only` | For several jobs sharing one build (below). |
-| `version` | The CLI release to install. |
+| `version` | The CLI release to install. Default: the release that tag of the action came with. |
 
 ### Several jobs, one build
 
@@ -56,7 +58,7 @@ Every job of a workflow run that uses the same `name` joins one build. Send from
         browser: [chromium, webkit]
     steps:
       # ... checkout and tests ...
-      - uses: DocSpring/visualci/clients/github-action@v{{cli_version}}
+      - uses: DocSpring/visualci/clients/github-action@v0
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
           finalize: false
@@ -68,7 +70,7 @@ Every job of a workflow run that uses the same `name` joins one build. Send from
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: DocSpring/visualci/clients/github-action@v{{cli_version}}
+      - uses: DocSpring/visualci/clients/github-action@v0
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
           finalize-only: true
@@ -112,7 +114,7 @@ jobs:
       - uses: actions/checkout@v4 # your default branch: the fork's commits are only fetched
         with:
           fetch-depth: 0
-      - uses: DocSpring/visualci/clients/github-action@v{{cli_version}}
+      - uses: DocSpring/visualci/clients/github-action@v0
         with:
           token: ${{ secrets.VISUALCI_TOKEN }}
           artifact: visualci

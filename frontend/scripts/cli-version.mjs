@@ -1,5 +1,5 @@
 // The CLI release the docs install: `{{cli_version}}` in a page's Markdown (VISUALCI_VERSION={{cli_version}},
-// DocSpring/visualci/clients/github-action@v{{cli_version}}) is filled in at build time with the newest published
+// the pinned github-action@v{{cli_version}} tag) is filled in at build time with the newest published
 // release, so the docs never pin an old one or a CLI nobody can download yet (a release goes out after CI on main
 // passes, .github/workflows/release.yml, later than the site deploys). The generated skills (scripts/skills.mjs) are
 // committed, so they say x.y.z and where to find the newest release instead.
