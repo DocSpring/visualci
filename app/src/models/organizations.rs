@@ -31,6 +31,10 @@ pub struct Organization {
     pub project_threshold: f64,
     #[default]
     pub project_comment_when_unchanged: bool,
+    /// Team's subscription billing day, as Stripe's `billing_cycle_anchor`: its monthly credits renew a whole number of
+    /// months after it ([`crate::domain::credits::period_at`]). `None` on Free and on a Team set by hand (calendar
+    /// months).
+    pub allowance_anchor: Option<Timestamp>,
 }
 
 /// Paths an organization's slug can't take.

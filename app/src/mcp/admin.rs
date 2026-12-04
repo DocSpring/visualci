@@ -581,10 +581,12 @@ impl VisualCiAdmin {
             )));
         }
         let (id, plan) = (org.id, a.plan.clone());
-        db::query!("UPDATE organizations SET plan = {plan}, updated_at = now() WHERE id = {id}")
-            .update()
-            .await
-            .map_err(internal)?;
+        db::query!(
+            "UPDATE organizations SET plan = {plan}, allowance_anchor = NULL, updated_at = now() WHERE id = {id}"
+        )
+        .update()
+        .await
+        .map_err(internal)?;
         Ok(structured(json!({ "org": a.org, "plan": a.plan, "was": org.plan })))
     }
 

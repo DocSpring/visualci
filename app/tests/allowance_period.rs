@@ -1,0 +1,165 @@
+//! Each subscription's own allowance period (sc-9388, Nathan, 4 Dec 2026): Team's monthly credits renew on the
+//! subscription's billing day, Free's on the 1st of the month (UTC). Moving from Free to Team mid-month starts Team's
+//! period then, with Team's allowance and nothing left over from Free; moving back to Free counts the calendar month's
+//! credits, whatever plan they were used on, so no month gets a second allowance.
+
+use app::domain::credits;
+use app::models::Organization;
+use hmac::{Hmac, Mac};
+use laravel::db;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use sha2::Sha256;
+
+const SECRET: &str = "whsec_test";
+
+fn stripe() -> Application {
+    app::testing::configure().with_env("VISUALCI_STRIPE_WEBHOOK_SECRET", SECRET).create()
+}
+
+fn at(time: &str) -> laravel::time::Timestamp {
+    time.parse().unwrap()
+}
+
+async fn post(app: &Application, event: serde_json::Value) -> TestResponse {
+    let body = event.to_string();
+    let now = laravel::now().timestamp().as_second();
+    let mut mac = Hmac::<Sha256>::new_from_slice(SECRET.as_bytes()).unwrap();
+    mac.update(format!("{now}.{body}").as_bytes());
+    let signature = format!("t={now},v1={}", hex::encode(mac.finalize().into_bytes()));
+    app.post("/webhooks/stripe")
+        .header("stripe-signature", signature)
+        .header("content-type", "application/json")
+        .body(body)
+        .await
+}
+
+async fn org() -> laravel::Result<i64> {
+    Ok(db::query!(
+        "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
+         VALUES (gen_random_uuid(), 'acme', 'Acme', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .expect("an id"))
+}
+
+/// Credits a build used at the clock's time.
+async fn used(org: i64, credits: i64) -> laravel::Result<()> {
+    let (amount, when) = (-credits, laravel::now().timestamp());
+    db::query!(
+        "INSERT INTO credit_transactions (organization_id, amount, balance_after, kind, created_at) \
+         VALUES ({org}, {amount}, 0, 'build', {when})"
+    )
+    .insert()
+    .await?;
+    Ok(())
+}
+
+async fn usage(org: i64) -> laravel::Result<serde_json::Value> {
+    credits::usage(&Organization::find_or_fail(org).await?).await
+}
+
+async fn subscribe(app: &Application, org: i64) {
+    let now = laravel::now().timestamp().as_second();
+    post(
+        app,
+        json!({ "type": "checkout.session.completed", "created": now, "data": { "object": {
+            "mode": "subscription", "subscription": "sub_1", "customer": "cus_1",
+            "metadata": { "organization_id": org.to_string() } } } }),
+    )
+    .await
+    .assert_ok();
+}
+
+#[laravel::test(app = stripe)]
+async fn moving_to_team_mid_month_starts_teams_period_then_with_teams_allowance(
+    app: Application,
+) -> laravel::Result<()> {
+    app.travel_to(at("2027-03-05T09:00:00Z"));
+    let org = org().await?;
+    used(org, 20_000).await?;
+
+    app.travel_to(at("2027-03-10T12:00:00Z"));
+    subscribe(&app, org).await;
+    let now = usage(org).await?;
+    assert_eq!(now["plan"]["id"], "team");
+    assert_eq!(now["credits_this_month"], 0, "Free's credits aren't Team's: {now}");
+    assert_eq!(now["renews_at"], "2027-04-10T12:00:00Z", "a month after the subscription started");
+    let org_row = Organization::find_or_fail(org).await?;
+    assert_eq!(credits::credits_left(&org_row).await?, 1_000_000, "Team's allowance, and nothing left over from Free");
+
+    // Stripe's own anchor, when an event carries it, is the one kept.
+    app.travel_to(at("2027-03-10T12:01:00Z"));
+    let anchor = at("2027-03-10T12:00:07Z").as_second();
+    let now_s = laravel::now().timestamp().as_second();
+    post(
+        &app,
+        json!({ "type": "customer.subscription.updated", "created": now_s, "data": { "object": {
+            "id": "sub_1", "customer": "cus_1", "status": "active", "billing_cycle_anchor": anchor,
+            "metadata": { "organization_id": org.to_string() } } } }),
+    )
+    .await
+    .assert_ok();
+    assert_eq!(usage(org).await?["renews_at"], "2027-04-10T12:00:07Z");
+
+    // Used in March's period, then a new period on 10 April.
+    app.travel_to(at("2027-04-01T00:00:00Z"));
+    used(org, 300_000).await?;
+    assert_eq!(usage(org).await?["credits_this_month"], 300_000, "the 1st isn't Team's renewal");
+    app.travel_to(at("2027-04-11T00:00:00Z"));
+    let april = usage(org).await?;
+    assert_eq!(april["credits_this_month"], 0, "{april}");
+    assert_eq!(april["renews_at"], "2027-05-10T12:00:07Z");
+    Ok(())
+}
+
+#[laravel::test(app = stripe)]
+async fn moving_back_to_free_counts_the_calendar_month_whatever_plan_it_was_used_on(
+    app: Application,
+) -> laravel::Result<()> {
+    app.travel_to(at("2027-03-10T12:00:00Z"));
+    let org = org().await?;
+    subscribe(&app, org).await;
+    app.travel_to(at("2027-04-05T00:00:00Z"));
+    used(org, 10_000).await?;
+    app.travel_to(at("2027-04-15T00:00:00Z"));
+    used(org, 30_000).await?;
+    assert_eq!(usage(org).await?["credits_this_month"], 30_000, "Team's period began on 10 April");
+
+    app.travel_to(at("2027-04-20T00:00:00Z"));
+    let now_s = laravel::now().timestamp().as_second();
+    post(
+        &app,
+        json!({ "type": "customer.subscription.deleted", "created": now_s, "data": { "object": {
+            "id": "sub_1", "customer": "cus_1", "metadata": { "organization_id": org.to_string() } } } }),
+    )
+    .await
+    .assert_ok();
+    let free = usage(org).await?;
+    assert_eq!(free["plan"]["id"], "free");
+    assert_eq!(free["credits_this_month"], 40_000, "all of April's credits count against Free's: {free}");
+    assert_eq!(free["out_of_credits"], true, "no second allowance this month");
+    assert_eq!(free["renews_at"], "2027-05-01T00:00:00Z");
+    Ok(())
+}
+
+#[test]
+fn teams_period_rolls_on_its_billing_day_and_a_31st_ends_months_early() {
+    let anchor = Some(at("2027-01-31T08:00:00Z"));
+    let period = |now: &str| {
+        let p = credits::period_at("team", anchor, at(now));
+        (p.start.to_string(), p.end.to_string())
+    };
+    assert_eq!(period("2027-02-10T00:00:00Z"), ("2027-01-31T08:00:00Z".into(), "2027-02-28T08:00:00Z".into()));
+    assert_eq!(period("2027-03-01T00:00:00Z"), ("2027-02-28T08:00:00Z".into(), "2027-03-31T08:00:00Z".into()));
+    assert_eq!(period("2027-03-31T08:00:00Z"), ("2027-03-31T08:00:00Z".into(), "2027-04-30T08:00:00Z".into()));
+    // Free, and Team without a subscription (staff set it by hand), keep calendar months.
+    for (plan, anchor) in [("free", anchor), ("team", None)] {
+        let p = credits::period_at(plan, anchor, at("2027-02-10T00:00:00Z"));
+        assert_eq!(
+            (p.start.to_string(), p.end.to_string()),
+            ("2027-02-01T00:00:00Z".into(), "2027-03-01T00:00:00Z".into())
+        );
+    }
+}

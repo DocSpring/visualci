@@ -17,6 +17,7 @@ mod golden;
 mod oauth_client;
 
 mod abuse;
+mod allowance_period;
 mod api_builds;
 mod app_shell;
 mod auth;

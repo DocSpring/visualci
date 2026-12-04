@@ -175,7 +175,11 @@ impl OrgSetPlan {
             return Err(refuse("plan must be free, team or staff"));
         }
         let id = organization(&self.org).await?.id;
-        db::query!("UPDATE organizations SET plan = {plan}, updated_at = now() WHERE id = {id}").update().await?;
+        db::query!(
+            "UPDATE organizations SET plan = {plan}, allowance_anchor = NULL, updated_at = now() WHERE id = {id}"
+        )
+        .update()
+        .await?;
         console.line(format!("{} is on the {} plan", self.org, self.plan));
         Ok(())
     }

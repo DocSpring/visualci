@@ -67,7 +67,8 @@ pub async fn handle(
                     record_payment_problem(org_id, TWO_SUBSCRIPTIONS).await?;
                 }
                 Which::Current => {
-                    let change = Change::Plan { plan: TEAM.id, customer: text(&object["customer"]), subscription };
+                    let change =
+                        Change::Plan { plan: TEAM.id, customer: text(&object["customer"]), subscription, anchor: None };
                     subscription_event(org_id, created, change).await?;
                 }
             }
@@ -96,6 +97,7 @@ pub async fn handle(
                     plan: TEAM.id,
                     customer: text(&object["customer"]),
                     subscription: text(&object["id"]),
+                    anchor: object["billing_cycle_anchor"].as_i64(),
                 },
                 // Stripe is still retrying the payment: Team stays, with a notice.
                 "past_due" => Change::Problem(PAYMENT_FAILED),
@@ -105,9 +107,12 @@ pub async fn handle(
                     plan: FREE.id,
                     customer: text(&object["customer"]),
                     subscription: text(&object["id"]),
+                    anchor: None,
                 },
                 // Over for good (`incomplete_expired`'s invoice can't be paid): Free, and a new Checkout can start Team.
-                "canceled" | "incomplete_expired" => Change::Plan { plan: FREE.id, customer: None, subscription: None },
+                "canceled" | "incomplete_expired" => {
+                    Change::Plan { plan: FREE.id, customer: None, subscription: None, anchor: None }
+                }
                 _ => Change::Nothing,
             };
             if !subscription_event(org_id, created, change).await? {
@@ -118,7 +123,7 @@ pub async fn handle(
             }
         }
         "customer.subscription.deleted" => {
-            let change = Change::Plan { plan: FREE.id, customer: None, subscription: None };
+            let change = Change::Plan { plan: FREE.id, customer: None, subscription: None, anchor: None };
             if !subscription_event(org_id, created, change).await? {
                 return Ok(Json(json!({ "ignored": "an older event" })));
             }
@@ -228,6 +233,9 @@ enum Change {
         plan: &'static str,
         customer: Option<String>,
         subscription: Option<String>,
+        /// The subscription's `billing_cycle_anchor` (Unix seconds), when the event carries it: Team's credits renew
+        /// on that day each month (sc-9388).
+        anchor: Option<i64>,
     },
     /// Show a billing problem and pause automatic reloads.
     Problem(&'static str),
@@ -258,13 +266,19 @@ async fn subscription_event(org_id: i64, created: i64, change: Change) -> larave
             .update()
             .await?;
         match &change {
-            Change::Plan { plan, customer, subscription } => {
+            Change::Plan { plan, customer, subscription, anchor } => {
                 let plan: &str = plan;
+                // Team's period (sc-9388): Stripe's billing anchor when the event has it; else the one already kept while
+                // Team continues, or this event's time when the organization moves to Team (a checkout's subscription
+                // starts then). Free keeps calendar months.
                 db::query!(
                     tx,
                     "UPDATE organizations SET plan = {plan}, \
                        stripe_customer_id = COALESCE({customer}, stripe_customer_id), \
-                       stripe_subscription_id = {subscription}, updated_at = now() WHERE id = {org_id}"
+                       stripe_subscription_id = {subscription}, \
+                       allowance_anchor = CASE WHEN {plan} = 'team' THEN COALESCE(to_timestamp({anchor}), \
+                         CASE WHEN plan = 'team' THEN allowance_anchor END, to_timestamp({created})) END, \
+                       updated_at = now() WHERE id = {org_id}"
                 )
                 .update()
                 .await?;
