@@ -39,7 +39,12 @@ jobs:
           s3-bucket: ${{ vars.KACHE_BUCKET }}
           s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
           s3-region: auto
-          s3-prefix: visualci
+          s3-prefix: rust
+          # One manifest per kind of build (kache's prefetch list and its shards), so clippy's doesn't overwrite the
+          # tests'. visual-capture and journeys build the same binaries and share one. The bucket (docspring-kache, near
+          # GitHub's runners) is shared by every DocSpring Rust project under one prefix: its entries are addressed by
+          # their inputs, so sharing them is safe; each project's manifest keys start with its name.
+          manifest-key: visualci-clippy
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: rustup show active-toolchain || rustup toolchain install
@@ -87,7 +92,8 @@ jobs:
           s3-bucket: ${{ vars.KACHE_BUCKET }}
           s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
           s3-region: auto
-          s3-prefix: visualci
+          s3-prefix: rust
+          manifest-key: visualci-app-test
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: rustup show active-toolchain || rustup toolchain install
@@ -142,7 +148,8 @@ jobs:
           s3-bucket: ${{ vars.KACHE_BUCKET }}
           s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
           s3-region: auto
-          s3-prefix: visualci
+          s3-prefix: rust
+          manifest-key: visualci-crates-test
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: cargo test --locked --workspace --exclude visualci-app
@@ -186,7 +193,8 @@ jobs:
           s3-bucket: ${{ vars.KACHE_BUCKET }}
           s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
           s3-region: auto
-          s3-prefix: visualci
+          s3-prefix: rust
+          manifest-key: visualci-dev-bins
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       # The CLI and the app the screenshots are taken against, each built on its own (so the CLI is the one users get).
@@ -311,7 +319,8 @@ jobs:
           s3-bucket: ${{ vars.KACHE_BUCKET }}
           s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
           s3-region: auto
-          s3-prefix: visualci
+          s3-prefix: rust
+          manifest-key: visualci-dev-bins
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: cargo build --locked -p visualci-cli
@@ -380,7 +389,8 @@ jobs:
           s3-bucket: ${{ vars.KACHE_BUCKET }}
           s3-endpoint: ${{ vars.KACHE_ENDPOINT }}
           s3-region: auto
-          s3-prefix: visualci
+          s3-prefix: rust
+          manifest-key: visualci-wasm
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       # The production site: with the Plausible snippets (analytics.ts) and, required, the WebAssembly.
