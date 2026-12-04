@@ -1,4 +1,4 @@
-// @visualci/gallery: a screenshots page from VisualCI's public gallery (https://visualci.com/docs/gallery/).
+// visualci-gallery: a screenshots page from VisualCI's public gallery (https://visualci.com/docs/gallery/).
 //
 //   mount(el, { manifest })  fetches the manifest, renders the gallery into an empty element and hydrates it.
 //   hydrate(el)              brings markup a server rendered (the Astro component, the Ruby gem, the Python package)

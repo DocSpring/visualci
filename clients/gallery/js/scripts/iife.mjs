@@ -20,7 +20,7 @@ const { outputText } = ts.transpileModule(bundled.outputFiles[0].text, {
 // One function around it all, so TypeScript's helpers stay out of the page's globals and its "use strict" stays out
 // of whatever a site concatenates it with; the library is set on window by name.
 const code =
-  "/*! @visualci/gallery | Apache-2.0 | https://visualci.com/docs/gallery/ */\n" +
+  "/*! visualci-gallery | Apache-2.0 | https://visualci.com/docs/gallery/ */\n" +
   `(function () {\n${outputText}\nwindow.VisualCIGallery = VisualCIGallery;\n})();\n`;
 parse(code, { ecmaVersion: 5 });
 writeFileSync("dist/gallery.iife.js", code);

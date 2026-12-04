@@ -1,4 +1,4 @@
-/* @visualci/gallery's default look. Each site keeps its own through the --vg-* variables: set them on .vg (or any
+/* visualci-gallery's default look. Each site keeps its own through the --vg-* variables: set them on .vg (or any
  * ancestor) to the site's colours, radii and type. The defaults follow the text colour and the page's color-scheme.
  *
  * Each card holds every variant of its screen; only the chosen theme and size show (hidden lazy images never load).

@@ -1,5 +1,5 @@
 {
-  "name": "@visualci/gallery",
+  "name": "visualci-gallery",
   "version": "0.1.0",
   "description": "A screenshots page from VisualCI's public gallery: render it into an empty element, or hydrate markup a server rendered.",
   "license": "Apache-2.0",

@@ -1,4 +1,4 @@
-# @visualci/gallery
+# visualci-gallery
 
 A screenshots page from a VisualCI [public gallery](https://visualci.com/docs/gallery/) manifest. No framework, no
 dependencies. The markup is the [gallery contract](../contract/SPEC.md), so a page a server rendered (the Astro
@@ -7,10 +7,10 @@ component, the Ruby gem, the Python package) hydrates the same way.
 ## In the browser
 
 ```html
-<link rel="stylesheet" href="@visualci/gallery/gallery.css">
+<link rel="stylesheet" href="visualci-gallery/gallery.css">
 <div id="screenshots"></div>
 <script type="module">
-  import { mount } from "@visualci/gallery";
+  import { mount } from "visualci-gallery";
   mount(document.getElementById("screenshots"), {
     manifest: "https://app.visualci.com/g/acme/web.json",
     screens: { overview: { title: "Overview", caption: "Everything at a glance." } },
@@ -25,7 +25,7 @@ file) sets `window.VisualCIGallery` with the same functions.
 ## At build time
 
 ```ts
-import { load, render } from "@visualci/gallery/render";
+import { load, render } from "visualci-gallery/render";
 
 const html = render(await load({ manifest: "https://app.visualci.com/g/acme/web.json", title: "Screenshots" }));
 ```
