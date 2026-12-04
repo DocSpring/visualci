@@ -36,6 +36,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   once, `fleetlayer watch ci --subject DocSpring/visualci@<branch> --kind github.workflow_run --for 1h`. If you must
   poll, `gh run view <id> --json status,conclusion` every few minutes with a timeout, never `gh run watch` with its
   default 3-second interval (it also fetches the jobs each time). `gh pr checks --watch --interval 60` is fine.
+- A change people using VisualCI can see (a feature, a fix they'd notice, a CLI release, a setting, a price) gets a
+  changelog entry in the same PR: a line under today's New Zealand date in `frontend/content/changelog.md`, newest day
+  first (`scripts/changelog.mjs` checks the order). Internal work (tests, CI, refactors, staff tools) doesn't.
 - No backwards compatibility before launch. There are no old setups to keep working: rename, change formats and
   drop old behaviour outright, with no redirects, aliases, fallbacks or shims for the old way (Nathan, 1 Dec 2026).
 - `skills/` is generated from the docs pages with `skill:` front matter. After editing such a page, run
