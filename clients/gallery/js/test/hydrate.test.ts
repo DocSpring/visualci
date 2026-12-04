@@ -162,9 +162,29 @@ describe("hydrate", () => {
     expect(q(".vg-box-view").hasAttribute("data-vg-fit")).toBe(false);
   });
 
-  it("stops the page behind an open full-size view from scrolling", () => {
+  it("marks the dialog too when the view fits, so its height needs no :has()", () => {
+    const g = page("fleetlayer");
+    g.open("overview");
+    expect(q(".vg-box").hasAttribute("data-vg-fit")).toBe(true);
+    g.open("access");
+    expect(q(".vg-box").hasAttribute("data-vg-fit")).toBe(false);
+  });
+
+  it("stops the page behind an open full-size view from scrolling, and gives it back on close", () => {
+    const html = document.documentElement;
+    html.style.overflow = "clip";
+    const g = page("fleetlayer");
+    g.open("overview");
+    expect(html.style.overflow).toBe("hidden");
+    g.open("access"); // stepping doesn't lock twice
+    g.close();
+    expect(html.style.overflow).toBe("clip");
+    expect(html.style.getPropertyValue("scrollbar-gutter")).toBe("");
+    g.open("overview");
+    g.destroy();
+    expect(html.style.overflow).toBe("clip");
+    html.style.overflow = "";
     const css = readFileSync(join(import.meta.dirname, "../src/gallery.css"), "utf8");
-    expect(css).toMatch(/html:has\(\.vg-box\[open\]\) \{\s*overflow: hidden;/);
     expect(css).toMatch(/\.vg-box-view \{[^}]*overscroll-behavior: contain;/);
   });
 

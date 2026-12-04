@@ -127,9 +127,10 @@ async function main() {
                 roomW: box.clientWidth - pad,
                 roomH: box.clientHeight - pad,
                 natural: Number(img.getAttribute('width')),
-                cap: parseFloat(getComputedStyle(img).maxWidth) || Infinity,
+                // The view caps a phone shot at 390 px wide (gallery.css).
+                cap: box.getAttribute('data-vg-size') === 'phone' ? 390 : Infinity,
                 scrolls: box.scrollHeight > box.clientHeight + 1,
-                pageScrolls: getComputedStyle(document.documentElement).overflow === 'hidden' ? false : true,
+                pageScrolls: getComputedStyle(document.documentElement).overflow !== 'hidden',
               }
             })
             const at = `${view.name} at ${width} px ${theme}`

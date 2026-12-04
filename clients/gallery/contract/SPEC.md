@@ -254,7 +254,7 @@ An image, for a variant and the themes it's shown in (`light`, `dark`, or `light
   (only the sizes the open screen has), previous and next (buttons and arrow keys) through the cards shown at that size, Escape or a click on the backdrop
   to close, and focus back on the card. A `data-src-2x` copy becomes the view's 2x source. One screen's worth fits the view whole with no
   scroll: a card with `data-vg-fit="contain"`, a phone image at most 2.4 times as tall as it is wide, or a desktop
-  image at most 0.8 times as tall as it is wide (the view gets `data-vg-fit`). A taller full-page capture scrolls
+  image at most 0.8 times as tall as it is wide (the view and the dialog get `data-vg-fit`). A taller full-page capture scrolls
   inside the view. While the view is open the page behind it doesn't scroll.
 - The strip's buttons scroll it by most of its width (instantly with reduced motion) and are disabled at its ends,
   checked again when its width changes.

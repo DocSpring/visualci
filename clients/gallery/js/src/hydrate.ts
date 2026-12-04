@@ -145,13 +145,16 @@ export function hydrate(el: HTMLElement): Gallery {
     const shown = shownIn(card);
     view.setAttribute("data-vg-size", size());
     // One screen's worth fits the view whole: a window (a group shown whole), a phone screen at most 2.4 times as
-    // tall as it is wide, or a desktop one shorter than it is wide. A taller full-page capture scrolls.
+    // tall as it is wide, or a desktop one at most 0.8 times. A taller full-page capture scrolls. The dialog carries
+    // the mark too, so its height is set without :has().
     const tall = Number(shown?.getAttribute("height")) / Number(shown?.getAttribute("width"));
     const whole =
       shown instanceof HTMLImageElement &&
       (card.getAttribute("data-vg-fit") === "contain" || tall <= (size() === "phone" ? 2.4 : 0.8));
-    if (whole) view.setAttribute("data-vg-fit", "");
-    else view.removeAttribute("data-vg-fit");
+    for (const el of [box, view]) {
+      if (whole) el.setAttribute("data-vg-fit", "");
+      else el.removeAttribute("data-vg-fit");
+    }
     // A new element each time: reusing one keeps the previous picture on screen until the new one loads.
     view.replaceChildren();
     if (shown instanceof HTMLImageElement) {
@@ -182,7 +185,27 @@ export function hydrate(el: HTMLElement): Gallery {
     if (sizes.length && sizes.indexOf(size() as Size) === -1) set("size", sizes[0]);
     opener = card.querySelector<HTMLElement>("[data-vg-open]");
     show(card);
-    if (!box.open) box.showModal();
+    if (!box.open) {
+      box.showModal();
+      lockPage();
+    }
+  }
+
+  // The page behind the open view doesn't scroll. A page that had a scrollbar keeps its gutter, so it doesn't shift
+  // sideways; a short page gets none.
+  let unlock: (() => void) | null = null;
+  function lockPage() {
+    if (unlock) return;
+    const html = document.documentElement;
+    const before = [html.style.overflow, html.style.getPropertyValue("scrollbar-gutter")];
+    if (html.scrollHeight > html.clientHeight) html.style.setProperty("scrollbar-gutter", "stable");
+    html.style.overflow = "hidden";
+    unlock = () => {
+      html.style.overflow = before[0];
+      if (before[1]) html.style.setProperty("scrollbar-gutter", before[1]);
+      else html.style.removeProperty("scrollbar-gutter");
+      unlock = null;
+    };
   }
 
   function step(by: number) {
@@ -244,6 +267,7 @@ export function hydrate(el: HTMLElement): Gallery {
     select(tabs[(next + tabs.length) % tabs.length], true);
   };
   const onClose = () => {
+    unlock?.();
     current = null;
     view.replaceChildren();
     if (opener?.isConnected) opener.focus();
@@ -292,6 +316,7 @@ export function hydrate(el: HTMLElement): Gallery {
     },
     close: () => box.close(),
     destroy: () => {
+      unlock?.();
       root.removeEventListener("click", onClick);
       root.removeEventListener("keydown", onKey);
       box.removeEventListener("close", onClose);
