@@ -85,6 +85,9 @@ pub async fn find_or_queue(
     if render.state == "failed" && render.attempts < MAX_ATTEMPTS {
         let source_blob = source_blob.to_string();
         update!(render { state: "queued", source_blob }).await?;
+        // The build that queues it again pays for its pages: the one whose attempt failed was charged without them.
+        let id = render.id;
+        db::query!("UPDATE renders SET made_by_build_id = {made_by} WHERE id = {id}").update().await?;
     }
     Ok(render)
 }

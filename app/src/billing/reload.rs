@@ -72,17 +72,19 @@ pub async fn auto_reload(key: &str, organization_id: i64) -> laravel::Result<Rel
     let Some(claimed) = claimed else { return Ok(Reload::InProgress) };
     // Read again under the claim: a reload that finished between the checks above and the claim already bought the
     // pack this one would.
+    // An error keeps the claim until it's stale: a pay call whose outcome is unknown may have charged the card, and
+    // its `invoice.paid` webhook credits the pack in the meantime, so a second build doesn't buy another.
     let org = Organization::find_or_fail(organization_id).await?;
-    let still_needed = credits::credits_left(&org).await? < CREDIT_PACK.reload_below
-        && credits::reloads_this_month(org.id).await? < i64::from(org.auto_reload_packs)
-        && org.reloads_paused_at.is_none();
-    let result = if still_needed {
-        charge_pack(key, &org, &format!("visualci-reload-{organization_id}-{claimed}")).await
+    let still_needed = plan_by_id(&org.plan).credit_packs
+        && org.reloads_paused_at.is_none()
+        && credits::credits_left(&org).await? < CREDIT_PACK.reload_below
+        && credits::reloads_this_month(org.id).await? < i64::from(org.auto_reload_packs);
+    let reload = if still_needed {
+        charge_pack(key, &org, &format!("visualci-reload-{organization_id}-{claimed}")).await?
     } else {
-        Ok(Reload::NotNeeded)
+        Reload::NotNeeded
     };
     db::query!("UPDATE organizations SET reload_started_at = NULL WHERE id = {organization_id}").update().await?;
-    let reload = result?;
     tracing::info!(organization_id, ?reload, "automatic reload");
     Ok(reload)
 }

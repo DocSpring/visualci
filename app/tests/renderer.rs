@@ -246,6 +246,39 @@ async fn pays_for_pages_once(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// A render that failed (its build ran out of credits and stopped) and that a later build queues again is paid for by
+/// the later build: the first was charged when it stopped, without the pages.
+#[laravel::test]
+async fn a_render_queued_again_by_another_build_is_paid_for_by_that_build(app: Application) -> laravel::Result<()> {
+    Box::pin(queued_again(app)).await
+}
+
+async fn queued_again(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    waiting_build_of(&app, &token, "c1", Some("retried")).await;
+    db::query!("UPDATE renders SET state = 'failed', error = 'its build ran out of credits'").update().await?;
+    db::query!("UPDATE builds SET state = 'failed' WHERE number = 1").update().await?;
+    waiting_build_of(&app, &token, "c2", Some("retried")).await;
+    let (render_id, claim) = claim(&app).await;
+    let pages = [png()];
+    let sha = visualci_core::sha256_hex(&pages[0]);
+    let urls = uploads(&app, render_id, &claim, &[&pages[0]]).await;
+    put(urls[&sha].as_str().unwrap(), pages[0].clone(), "image/png").await;
+    complete(&app, render_id, &claim, json!([page(&pages[0], "One")])).await.assert_ok();
+    let build = Build::query().filter(Build::number.eq(2)).first().await?.unwrap();
+    assert_eq!(build.state, "completed");
+    let id = build.id;
+    let references: Vec<String> = db::query!("SELECT reference FROM credit_transactions WHERE build_id = {id}")
+        .select()
+        .await?
+        .iter()
+        .map(|r| r.try_get::<Option<String>>("reference").unwrap().unwrap_or_default())
+        .collect();
+    assert!(references.join("; ").contains("1 page drawn"), "the build that queued it again pays: {references:?}");
+    Ok(())
+}
+
 /// A render whose claims all expired would stay `rendering` forever: the next claim fails it, and its build goes on.
 #[laravel::test]
 async fn a_render_out_of_attempts_fails_and_its_build_finishes(app: Application) -> laravel::Result<()> {

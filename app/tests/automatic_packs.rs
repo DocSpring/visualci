@@ -230,16 +230,20 @@ async fn an_automatic_pack_lets_a_build_that_ran_out_go_on(app: Application) -> 
 #[laravel::test(app = with_stripe_key)]
 async fn stripe_failing_never_fails_more_than_the_credits_do(app: Application) -> laravel::Result<()> {
     let org = team_out_of_credits("acme", 1).await?;
-    let _stripe = client::fake()
+    let stripe = client::fake()
         .with("api.stripe.com/*", client::response().status(500).json(json!({ "error": { "message": "down" } })));
     CreditsSpent { organization_id: org }.dispatch().await?;
+    let tried = stripe.sent().len();
+    assert!(tried > 0, "the reload tried Stripe");
     let build = processing_build(&app, org).await?;
     let build = app::domain::processing::stop_if_out_of_credits(build).await?;
     assert_eq!(build.state, "failed", "out of credits, as without automatic packs");
     assert_eq!(build.error_code.as_deref(), Some("out_of_credits"));
-    let claim: Option<bool> =
+    // The claim stays until it's stale (five minutes): a charge whose outcome is unknown isn't tried again meanwhile.
+    let released: Option<bool> =
         db::query!("SELECT reload_started_at IS NULL FROM organizations WHERE id = {org}").scalar().await?;
-    assert_eq!(claim, Some(true), "the reload's claim is released");
+    assert_eq!(released, Some(false), "the reload's claim is kept after an error");
+    assert_eq!(stripe.sent().len(), tried, "running out again doesn't call Stripe while the claim holds");
     Ok(())
 }
 

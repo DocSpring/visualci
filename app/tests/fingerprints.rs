@@ -612,8 +612,9 @@ async fn a_finished_render_wakes_only_the_processing_builds_that_wait_on_it(_app
     for blob in ["blob-invoice", "blob-other", "blob-receipt-2", "blob-home"] {
         app::domain::blobs::register(blob, 1, "application/pdf").await?;
     }
-    let render = app::domain::renders::find_or_queue(project.id, "fp-invoice", "pdfium/150/1", "blob-invoice").await?;
-    let other = app::domain::renders::find_or_queue(project.id, "fp-other", "pdfium/150/1", "blob-other").await?;
+    let render =
+        app::domain::renders::find_or_queue(project.id, "fp-invoice", "pdfium/150/1", "blob-invoice", None).await?;
+    let other = app::domain::renders::find_or_queue(project.id, "fp-other", "pdfium/150/1", "blob-other", None).await?;
     let mut number = 0;
     let mut build = async |state: &str| -> laravel::Result<Build> {
         number += 1;

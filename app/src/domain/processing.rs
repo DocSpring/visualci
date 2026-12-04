@@ -1009,7 +1009,8 @@ pub async fn stop_if_out_of_credits(mut build: Build) -> laravel::Result<Build> 
     Ok(build)
 }
 
-/// A build stopped: its queued renders that no other receiving or processing build waits on aren't drawn.
+/// A build stopped: its queued renders that no other receiving or processing build waits on aren't drawn, and the
+/// ones another build waits on are charged to that build.
 ///
 /// # Errors
 /// On a database error.
@@ -1020,6 +1021,15 @@ pub async fn drop_unneeded_renders(build_id: i64) -> laravel::Result<()> {
          WHERE state = 'queued' AND id IN (SELECT render_id FROM snapshots WHERE build_id = {id}) \
            AND NOT EXISTS (SELECT 1 FROM snapshots s JOIN builds b ON b.id = s.build_id \
              WHERE s.render_id = renders.id AND s.build_id <> {id} AND b.state IN ('receiving', 'processing'))"
+    )
+    .update()
+    .await?;
+    // A render another build still waits for stays queued, and that build pays for its pages: this one is charged now,
+    // without them.
+    db::query!(
+        "UPDATE renders SET made_by_build_id = (SELECT MIN(s.build_id) FROM snapshots s JOIN builds b ON b.id = s.build_id \
+           WHERE s.render_id = renders.id AND s.build_id <> {id} AND b.state IN ('receiving', 'processing')) \
+         WHERE state = 'queued' AND made_by_build_id = {id}"
     )
     .update()
     .await?;
