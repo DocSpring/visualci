@@ -36,7 +36,7 @@ page.
 ## Options
 
 `title` (default "Screenshots"; `null` for no heading), `headingLevel` (2), `id` ("vg", for two galleries on one
-page), `screens` (`{key: {title, caption}}`), `order` (screen keys), `groups` (`{name: {title}}`), `groupOrder`,
+page), `screens` (`{key: {title, caption}}`), `order` (screen keys), `groups` (`{name: {title, size, fit}}`: `size` for shots whose names give no width, `fit: "contain"` to show a group whole, such as an app's windows), `groupOrder`,
 `credit` (true), `layout` ("grid", or "strip": one row that scrolls sideways), `themeSwitch` (true; false follows
 `<html data-theme>`), `seeAll` (`{href, text}`). `load` and `mount` also take `manifest`, `timeout`, `attempts` and
 `fetch`. [SPEC.md](../contract/SPEC.md) has the details, including how screenshot names pair

@@ -12,6 +12,7 @@
       "name": "Web",
       "title": "The dashboard",
       "slug": "web",
+      "fit": "cover",
       "sizes": [
         "desktop",
         "phone"
@@ -154,6 +155,7 @@
       "name": "iPhone",
       "title": "The iPhone app",
       "slug": "iphone",
+      "fit": "cover",
       "sizes": [
         "phone"
       ],
@@ -210,6 +212,7 @@
       "name": "Mac approver",
       "title": "The Mac approver",
       "slug": "mac-approver",
+      "fit": "contain",
       "sizes": [
         "desktop"
       ],
@@ -234,6 +237,29 @@
               "url2x": null,
               "width": 920,
               "height": 752
+            }
+          ]
+        },
+        {
+          "key": "mac/proposal",
+          "title": "Proposal",
+          "caption": null,
+          "variants": [
+            {
+              "size": "desktop",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/mac/proposal-light.png",
+              "url2x": null,
+              "width": 920,
+              "height": 992
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/mac/proposal-dark.png",
+              "url2x": null,
+              "width": 920,
+              "height": 992
             }
           ]
         }

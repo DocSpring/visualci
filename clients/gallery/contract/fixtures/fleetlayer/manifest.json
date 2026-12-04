@@ -33,7 +33,9 @@
       "title": "The Mac approver",
       "items": [
         {"name": "mac/approval-dark", "platform": "macos-15", "url": "https://app.visualci.com/g/acme/web/mac/approval-dark.png", "width": 920, "height": 752, "sha256": "c1", "since": "2026-12-01T09:00:00+00:00"},
-        {"name": "mac/approval-light", "platform": "macos-15", "url": "https://app.visualci.com/g/acme/web/mac/approval-light.png", "width": 920, "height": 752, "sha256": "c2", "since": "2026-12-01T09:00:00+00:00"}
+        {"name": "mac/approval-light", "platform": "macos-15", "url": "https://app.visualci.com/g/acme/web/mac/approval-light.png", "width": 920, "height": 752, "sha256": "c2", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "mac/proposal-dark", "platform": "macos-15", "url": "https://app.visualci.com/g/acme/web/mac/proposal-dark.png", "width": 920, "height": 992, "sha256": "c3", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "mac/proposal-light", "platform": "macos-15", "url": "https://app.visualci.com/g/acme/web/mac/proposal-light.png", "width": 920, "height": 992, "sha256": "c4", "since": "2026-12-01T09:00:00+00:00"}
       ]
     },
     {"name": "AI Auth Hub", "title": "The AI auth hub", "items": []}

@@ -22,7 +22,7 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
    | `id` | `"vg"` | The prefix of every id in the markup. |
    | `screens` | `{}` | `{"<screen key>": {title?, caption?}}`. |
    | `order` | `[]` | Screen keys in the order they show. |
-   | `groups` | `{}` | `{"<group name>": {title?}}`, over the manifest's titles. |
+   | `groups` | `{}` | `{"<group name>": {title?, size?, fit?}}`: a title over the manifest's; `size` (`"desktop"` or `"phone"`), the size of the group's shots whose names give no width, over the image's shape; `fit`, `"cover"` (the default: the image fills its card, cropped at the bottom) or `"contain"` (shown whole and centred, for a Mac app's windows). |
    | `groupOrder` | `[]` | Group names in the order they show. |
    | `credit` | `true` | The "Powered by VisualCI" line. |
    | `layout` | `"grid"` | `"grid"` or `"strip"`. |
@@ -47,7 +47,8 @@ renderer must refuse with the `visualci` fixture's manifest.
   still run).
 - Options: `title` absent, null or a string; `headingLevel` an integer (then clamped to 1–4); `id` matching
   `^[A-Za-z][A-Za-z0-9_-]*$`; `screens` an object whose values are objects with only `title` and `caption`, each null
-  or a string; `groups` the same with only `title`; `order` and `groupOrder` arrays of strings; `credit` and
+  or a string; `groups` the same with only `title` (null or a string), `size` (null, `"desktop"` or `"phone"`) and
+  `fit` (null, `"cover"` or `"contain"`); `order` and `groupOrder` arrays of strings; `credit` and
   `themeSwitch` booleans; `layout` `"grid"` or `"strip"`; `seeAll` an object with a string `href` and a `text` that's
   absent, null or a string. `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
   U+0000 to U+0020 or U+007F, and not starting with a scheme (`^[A-Za-z][A-Za-z0-9+.-]*:`).
@@ -71,7 +72,7 @@ order below, a newline at the end). Renderers in other languages compare it as d
 
 ```
 {layout, themeSwitch, seeAll: {href, text} | null, title: string | null, label, headingLevel, id, credit,
- groups: [{name, title, slug, sizes: ["desktop"?, "phone"?], screens: [{key, title, caption | null,
+ groups: [{name, title, slug, fit, sizes: ["desktop"?, "phone"?], screens: [{key, title, caption | null,
    variants: [{size, theme, url, url2x | null, width, height}]}]}]}
 ```
 
@@ -90,8 +91,8 @@ ASCII digits only, and `.` means any character at all, line breaks included:
 3. Otherwise the key is the whole name without its extension, with no theme (it stands for both), no CSS width, not
    2x.
 
-Size: with a CSS width, under 768 is `phone`, else `desktop`. Without one, an image taller than it is wide
-(`height > width`) is `phone`, else `desktop`.
+Size: with a CSS width, under 768 is `phone`, else `desktop`. Without one, the group's `size` option when set, else
+an image taller than it is wide (`height > width`) is `phone`, else `desktop`.
 
 ### Pairing
 
@@ -125,6 +126,7 @@ For each manifest group, in order, for each item, in order:
 
 - A group with no screens is dropped. A manifest with no groups left is an error.
 - `title`: `options.groups[name].title`, else the manifest group's `title` when it isn't null, else its `name`.
+- `fit`: `options.groups[name].fit`, else `"cover"`.
 - `slug`: the name lower-cased (ASCII letters only: `A`–`Z` to `a`–`z`), each run of anything other than `a`–`z` and
   `0`–`9` replaced by `-`, leading and trailing `-` removed; `group` when nothing is left. A slug already taken by
   an earlier group (in manifest order) gets `-2`, `-3`, … appended to the base slug until it's free.
@@ -216,7 +218,7 @@ order), the images: one image for both themes (`light dark`) when the size's two
 `url2x`; else one image per variant, for its theme. `first` is the first variant of the first shown size.
 
 ```
-<li class="vg-card" data-vg-screen="{key}" data-vg-sizes="{shown joined with a space}"><a class="vg-thumb" href="{first.url}" data-vg-open aria-label="{title}: view full size">{IMAGES}</a><heading class="vg-card-title">{title}</heading>[<p class="vg-caption">{caption}</p> when wanted and not null]</li>
+<li class="vg-card" data-vg-screen="{key}" data-vg-sizes="{shown joined with a space}"[ data-vg-fit="contain" when the group's fit is contain]><a class="vg-thumb" href="{first.url}" data-vg-open aria-label="{title}: view full size">{IMAGES}</a><heading class="vg-card-title">{title}</heading>[<p class="vg-caption">{caption}</p> when wanted and not null]</li>
 ```
 
 An image, for a variant and the themes it's shown in (`light`, `dark`, or `light dark`):

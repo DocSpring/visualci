@@ -22,6 +22,8 @@
   --vg-phone-card-min: 9.5rem;
   --vg-desktop-ratio: 1440 / 900;
   --vg-phone-ratio: 390 / 844;
+  --vg-contain-padding: 7%;
+  --vg-contain-shadow: drop-shadow(0 0.5rem 1rem rgb(0 0 0 / 0.18));
   --vg-title-size: 2rem;
   --vg-group-title-size: 1.5rem;
   --vg-card-title-size: 1.125rem;
@@ -200,6 +202,14 @@
   height: 100%;
   object-fit: cover;
   object-position: top;
+}
+/* A group shown whole (a Mac app's windows): centred in its card with room around it. */
+.vg-card[data-vg-fit="contain"] .vg-img {
+  object-fit: contain;
+  object-position: center;
+  padding: var(--vg-contain-padding);
+  box-sizing: border-box;
+  filter: var(--vg-contain-shadow);
 }
 .vg-missing {
   place-items: center;

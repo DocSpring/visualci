@@ -1,7 +1,7 @@
 // The gallery's HTML from its model: the markup every renderer emits byte for byte (contract/SPEC.md, "The markup"),
 // and that hydrate() brings to life. Pure string building, so it runs at build time with no DOM.
 
-import type { Group, Model, Screen, Size, Theme, Variant } from "./model.js";
+import type { Fit, Group, Model, Screen, Size, Theme, Variant } from "./model.js";
 
 /** & < > " ' as entities: the only escaping the contract allows, so every language's output is the same. */
 export function escapeHtml(s: string): string {
@@ -44,7 +44,7 @@ function image(title: string, v: Variant, themes: Theme[]): string {
 
 /** One card: a link to its first image (which hydrate() turns into the full-size view), every variant at the given
  * sizes, its title and caption. */
-function card(sc: Screen, sizes: Size[], heading: string, caption: boolean): string {
+function card(sc: Screen, sizes: Size[], heading: string, caption: boolean, fit: Fit): string {
   const imgs: string[] = [];
   const shown: Size[] = [];
   let first: Variant | null = null;
@@ -59,7 +59,9 @@ function card(sc: Screen, sizes: Size[], heading: string, caption: boolean): str
     } else for (const v of at) imgs.push(image(sc.title, v, [v.theme]));
   }
   return (
-    `<li class="vg-card" data-vg-screen="${escapeHtml(sc.key)}" data-vg-sizes="${shown.join(" ")}">` +
+    `<li class="vg-card" data-vg-screen="${escapeHtml(sc.key)}" data-vg-sizes="${shown.join(" ")}"` +
+    (fit === "contain" ? ' data-vg-fit="contain"' : "") +
+    ">" +
     `<a class="vg-thumb" href="${escapeHtml(first!.url)}" data-vg-open aria-label="${escapeHtml(sc.title)}: view full size">` +
     imgs.join("") +
     "</a>" +
@@ -136,7 +138,7 @@ function grid(model: Model, id: string, gh: string, ch: string, out: string[]) {
         "</div>",
     );
     out.push('<ul class="vg-grid">');
-    for (const sc of g.screens) out.push(card(sc, g.sizes, ch, true));
+    for (const sc of g.screens) out.push(card(sc, g.sizes, ch, true, g.fit));
     out.push("</ul>");
     out.push("</div>");
   });
@@ -155,7 +157,7 @@ function strip(model: Model, id: string, ch: string, out: string[]) {
   );
   out.push('<ul class="vg-grid vg-track">');
   for (const g of model.groups) {
-    for (const sc of g.screens) if (sc.variants.some((v) => v.size === size)) out.push(card(sc, [size], ch, false));
+    for (const sc of g.screens) if (sc.variants.some((v) => v.size === size)) out.push(card(sc, [size], ch, false, g.fit));
   }
   out.push("</ul>");
   out.push(

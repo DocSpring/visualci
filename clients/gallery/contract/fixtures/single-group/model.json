@@ -12,6 +12,7 @@
       "name": "Web",
       "title": "Web",
       "slug": "web",
+      "fit": "cover",
       "sizes": [
         "desktop"
       ],

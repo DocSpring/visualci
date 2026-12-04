@@ -12,6 +12,7 @@
       "name": "iOS",
       "title": "iOS",
       "slug": "ios",
+      "fit": "cover",
       "sizes": [
         "phone"
       ],
@@ -45,6 +46,7 @@
       "name": "Web",
       "title": "On the web",
       "slug": "web",
+      "fit": "cover",
       "sizes": [
         "desktop"
       ],
@@ -78,6 +80,7 @@
       "name": "Android",
       "title": "Android phones",
       "slug": "android",
+      "fit": "cover",
       "sizes": [
         "phone"
       ],

@@ -6,5 +6,6 @@
     "pages-edit-preview": {"title": "The preview"},
     "ios/sessions": {"title": "Sessions", "caption": "Every session on every machine."}
   },
-  "order": ["overview", "access", "ios/sessions", "ios/approval"]
+  "order": ["overview", "access", "ios/sessions", "ios/approval"],
+  "groups": {"Mac approver": {"size": "desktop", "fit": "contain"}}
 }

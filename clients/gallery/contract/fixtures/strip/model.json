@@ -15,6 +15,7 @@
       "name": "Web",
       "title": "Web",
       "slug": "web",
+      "fit": "cover",
       "sizes": [
         "desktop",
         "phone"
@@ -187,6 +188,7 @@
       "name": "iOS",
       "title": "iOS",
       "slug": "ios",
+      "fit": "cover",
       "sizes": [
         "phone"
       ],

@@ -12,6 +12,7 @@
       "name": "Web",
       "title": "Web",
       "slug": "web",
+      "fit": "cover",
       "sizes": [
         "desktop"
       ],
@@ -45,6 +46,7 @@
       "name": "iOS",
       "title": "iOS",
       "slug": "ios",
+      "fit": "cover",
       "sizes": [
         "phone"
       ],
@@ -78,6 +80,7 @@
       "name": "Web",
       "title": "",
       "slug": "web-2",
+      "fit": "cover",
       "sizes": [
         "desktop"
       ],
@@ -111,6 +114,7 @@
       "name": "web-2",
       "title": "web-2",
       "slug": "web-2-2",
+      "fit": "cover",
       "sizes": [
         "desktop"
       ],

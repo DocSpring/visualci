@@ -12,6 +12,7 @@
       "name": "App",
       "title": "The web app",
       "slug": "app",
+      "fit": "cover",
       "sizes": [
         "desktop"
       ],
@@ -91,6 +92,7 @@
       "name": "Phone",
       "title": "The web app on a phone",
       "slug": "phone",
+      "fit": "cover",
       "sizes": [
         "phone"
       ],

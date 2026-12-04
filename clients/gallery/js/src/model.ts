@@ -30,7 +30,14 @@ export interface ScreenOptions {
 }
 export interface GroupOptions {
   title?: string;
+  /** The size of a shot whose name gives no width, over the image's shape (`desktop` for a Mac app's windows). */
+  size?: Size;
+  /** "cover" (default): the image fills its card, cropped at the bottom. "contain": shown whole and centred, for
+   * windows. */
+  fit?: Fit;
 }
+
+export type Fit = "cover" | "contain";
 
 /** What a site can set. Every field is optional and JSON-shaped, so the server renderers take the same options. */
 export interface Options {
@@ -44,7 +51,8 @@ export interface Options {
   screens?: Record<string, ScreenOptions>;
   /** Screen keys in the order they show; the rest follow by key. */
   order?: string[];
-  /** Titles by group name, over the manifest's. */
+  /** By group name: its title (over the manifest's), the size of shots whose names give no width, and how its images
+   * fit their cards. */
   groups?: Record<string, GroupOptions>;
   /** Group names in the order they show; the rest follow in the manifest's order. */
   groupOrder?: string[];
@@ -80,6 +88,7 @@ export interface Group {
   name: string;
   title: string;
   slug: string;
+  fit: Fit;
   sizes: Size[];
   screens: Screen[];
 }
@@ -120,13 +129,13 @@ export interface Shot {
 
 /** How a manifest name pairs: `<screen>-<theme>[-<width>][-2x]`, or `<screen>/<width>-<theme>[-2x]`. A name in
  * neither shape is a screen of its own, in both themes. Under 768 wide is a phone; with no width, a portrait image
- * is a phone and a landscape one a desktop. */
-export function parseShot(name: string, width: number, height: number): Shot {
+ * is a phone and a landscape one a desktop, unless `size` says. */
+export function parseShot(name: string, width: number, height: number, size?: Size): Shot {
   const parts = name.replace(EXTENSION, "").split("/");
   const last = parts.pop()!;
   const folder = parts.join("/");
   const sized = (w: string | undefined): Size =>
-    w !== undefined ? (Number(w) < 768 ? "phone" : "desktop") : height > width ? "phone" : "desktop";
+    w !== undefined ? (Number(w) < 768 ? "phone" : "desktop") : (size ?? (height > width ? "phone" : "desktop"));
 
   const css = (w: string | undefined) => (w !== undefined ? Number(w) : null);
 
@@ -239,7 +248,24 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
   const title = o.title === undefined ? DEFAULT_TITLE : opt<string>(o.title, isString, "title") ?? null;
   const id = opt<string>(o.id, (v) => isString(v) && ID.test(v), "id") ?? "vg";
   const screensOpt = opt<Record<string, ScreenOptions>>(o.screens, isTexts(["title", "caption"]), "screens") ?? {};
-  const groupsOpt = opt<Record<string, GroupOptions>>(o.groups, isTexts(["title"]), "groups") ?? {};
+  const groupsOpt =
+    opt<Record<string, GroupOptions>>(
+      o.groups,
+      (v) =>
+        isObject(v) &&
+        Object.values(v).every(
+          (entry) =>
+            isObject(entry) &&
+            Object.entries(entry).every(
+              ([k, x]) =>
+                x === null ||
+                (k === "title" && isString(x)) ||
+                (k === "size" && (SIZES as unknown[]).includes(x)) ||
+                (k === "fit" && (x === "cover" || x === "contain")),
+            ),
+        ),
+      "groups",
+    ) ?? {};
   const order = opt<string[]>(o.order, isStrings, "order");
   const groupOrder = opt<string[]>(o.groupOrder, isStrings, "groupOrder");
   const credit = opt<boolean>(o.credit, (v) => typeof v === "boolean", "credit") ?? true;
@@ -254,9 +280,10 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
 
   const groups: Group[] = [];
   for (const g of manifest.groups) {
+    const groupSet = Object.prototype.hasOwnProperty.call(groupsOpt, g.name) ? groupsOpt[g.name] : undefined;
     const screens = new Map<string, Map<string, Variant>>();
     for (const item of g.items) {
-      const shot = parseShot(item.name, item.width, item.height);
+      const shot = parseShot(item.name, item.width, item.height, groupSet?.size ?? undefined);
       const variants = screens.get(shot.key) ?? new Map<string, Variant>();
       screens.set(shot.key, variants);
       for (const theme of shot.theme ? [shot.theme] : THEMES) {
@@ -310,11 +337,11 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     let slug = slugify(g.name);
     for (let n = 2; slugs.has(slug); n++) slug = `${slugify(g.name)}-${n}`;
     slugs.add(slug);
-    const groupSet = Object.prototype.hasOwnProperty.call(groupsOpt, g.name) ? groupsOpt[g.name] : undefined;
     groups.push({
       name: g.name,
       title: groupSet?.title ?? g.title ?? g.name,
       slug,
+      fit: groupSet?.fit ?? "cover",
       sizes: SIZES.filter((sz) => list.some((sc) => sc.variants.some((v) => v.size === sz))),
       screens: list,
     });

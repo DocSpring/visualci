@@ -12,6 +12,7 @@
       "name": "Web & <Mobile>",
       "title": "\"Quotes\" & 'apostrophes' <b>",
       "slug": "web-mobile",
+      "fit": "cover",
       "sizes": [
         "desktop"
       ],
@@ -45,6 +46,7 @@
       "name": "Web  Mobile",
       "title": "Web  Mobile",
       "slug": "web-mobile-2",
+      "fit": "cover",
       "sizes": [
         "phone"
       ],
@@ -78,6 +80,7 @@
       "name": "!!!",
       "title": "!!!",
       "slug": "group",
+      "fit": "cover",
       "sizes": [
         "phone"
       ],
