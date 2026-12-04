@@ -6,7 +6,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"blocked\":null,\"branch\":\"main\",\"ci_mode\":\"review\",\"commit\":\"abc\",\"conclusion\":null,\"config\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"groups\":[{\"count\":2,\"prefix\":\"\",\"state\":\"pending\"},{\"count\":5,\"prefix\":\"api/\",\"state\":\"pending\"},{\"count\":35,\"prefix\":\"screenshots/home/\",\"state\":\"pending\"}],\"id\":\"<uuid:1>\",\"listed\":\"1 to 30 of 42\",\"mode\":\"ci\",\"name\":\"default\",\"next_offset\":30,\"number\":1,\"passed\":null,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"snapshots\":[{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:2>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"api/0\",\"pages\":null,\"platform\":\"\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:2>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:3>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"api/1\",\"pages\":null,\"platform\":\"\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:3>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:4>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"api/2\",\"pages\":null,\"platform\":\"\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:4>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:5>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"api/3\",\"pages\":null,\"platform\":\"\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:5>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:6>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"api/4\",\"pages\":null,\"platform\":\"\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:6>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:7>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/00\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:7>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:8>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/01\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:8>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:9>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/02\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:9>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:10>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/03\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:10>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:11>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/04\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:11>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:12>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/05\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:12>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:13>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/06\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:13>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:14>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/07\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:14>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:15>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/08\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:15>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:16>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/09\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:16>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:17>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/10\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:17>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:18>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/11\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:18>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:19>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/12\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:19>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:20>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/13\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:20>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:21>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/14\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:21>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:22>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/15\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:22>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:23>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/16\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:23>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:24>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/17\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:24>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:25>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/18\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:25>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:26>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/19\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:26>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:27>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/20\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:27>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:28>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/21\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:28>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:29>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/22\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:29>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:30>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/23\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:30>\"},{\"approved_elsewhere\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:31>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/24\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:31>\"}],\"state\":\"receiving\",\"stats\":{\"added\":0,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"summary\":null,\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1\",\"warnings\":[]}",
+        "text": "{\"blocked\":null,\"branch\":\"main\",\"ci_mode\":\"review\",\"commit\":\"abc\",\"conclusion\":null,\"config\":null,\"created_at\":\"<time:1>\",\"environment\":\"ci\",\"environment_info\":{},\"error\":null,\"groups\":[{\"count\":2,\"prefix\":\"\",\"state\":\"pending\"},{\"count\":5,\"prefix\":\"api/\",\"state\":\"pending\"},{\"count\":35,\"prefix\":\"screenshots/home/\",\"state\":\"pending\"}],\"id\":\"<uuid:1>\",\"listed\":\"1 to 30 of 42\",\"mode\":\"ci\",\"name\":\"default\",\"next_offset\":30,\"number\":1,\"passed\":null,\"pr_number\":null,\"project\":\"<org:1>/pdfs\",\"review_state\":\"none\",\"reviewable\":false,\"reviews\":[],\"snapshots\":[{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:2>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"api/0\",\"pages\":null,\"platform\":\"\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:2>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:3>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"api/1\",\"pages\":null,\"platform\":\"\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:3>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:4>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"api/2\",\"pages\":null,\"platform\":\"\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:4>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:5>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"api/3\",\"pages\":null,\"platform\":\"\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:5>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:6>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"api/4\",\"pages\":null,\"platform\":\"\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:6>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:7>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/00\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:7>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:8>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/01\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:8>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:9>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/02\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:9>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:10>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/03\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:10>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:11>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/04\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:11>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:12>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/05\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:12>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:13>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/06\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:13>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:14>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/07\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:14>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:15>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/08\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:15>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:16>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/09\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:16>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:17>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/10\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:17>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:18>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/11\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:18>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:19>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/12\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:19>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:20>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/13\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:20>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:21>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/14\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:21>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:22>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/15\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:22>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:23>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/16\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:23>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:24>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/17\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:24>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:25>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/18\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:25>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:26>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/19\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:26>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:27>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/20\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:27>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:28>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/21\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:28>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:29>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/22\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:29>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:30>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/23\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:30>\"},{\"approved_elsewhere\":null,\"base_pages\":null,\"change\":null,\"changed_pages\":null,\"environment\":\"\",\"error\":null,\"format\":\"text\",\"id\":\"<uuid:31>\",\"kind\":\"text\",\"matched_environment\":null,\"moved_lines\":0,\"name\":\"screenshots/home/24\",\"pages\":null,\"platform\":\"chrome\",\"review\":null,\"state\":\"pending\",\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1/snapshots/<uuid:31>\"}],\"state\":\"receiving\",\"stats\":{\"added\":0,\"changed\":0,\"config\":0,\"failed\":0,\"ignored\":0,\"pending\":0,\"removed\":0,\"total\":0,\"unchanged\":0},\"summary\":null,\"url\":\"https://app.visualci.test/<org:1>/pdfs/builds/1\",\"warnings\":[]}",
         "type": "text"
       }
     ],
@@ -54,6 +54,7 @@
       "snapshots": [
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -72,6 +73,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -90,6 +92,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -108,6 +111,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -126,6 +130,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -144,6 +149,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -162,6 +168,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -180,6 +187,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -198,6 +206,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -216,6 +225,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -234,6 +244,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -252,6 +263,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -270,6 +282,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -288,6 +301,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -306,6 +320,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -324,6 +339,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -342,6 +358,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -360,6 +377,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -378,6 +396,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -396,6 +415,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -414,6 +434,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -432,6 +453,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -450,6 +472,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -468,6 +491,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -486,6 +510,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -504,6 +529,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -522,6 +548,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -540,6 +567,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -558,6 +586,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
@@ -576,6 +605,7 @@
         },
         {
           "approved_elsewhere": null,
+          "base_pages": null,
           "change": null,
           "changed_pages": null,
           "environment": "",
