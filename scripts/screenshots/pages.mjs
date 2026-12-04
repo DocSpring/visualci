@@ -20,6 +20,9 @@ export function pages() {
   return [
     ['landing', '/', false, ALL],
     ['docs/index', '/docs/', false, ALL],
+    // The blog's list (newest first: the order Nathan checks) and a post, whose header the docs pages share.
+    ['blog/index', '/blog/', false, ALL],
+    ['blog/post', '/blog/weasyprint-case-study/', false, ALL],
     ['app/orgs', '/', true, ALL],
     ['app/org', '/acme', true, ALL],
     ['app/project/builds', '/acme/web', true, ALL],

@@ -18,6 +18,8 @@ export type DocsPageData = {
   nav: DocsNavSection[]
   /** The page's Markdown copy, when it isn't the docs' `/docs/<slug>.md`. */
   markdown?: string
+  /** A blog post's date and author (HTML from scripts/blog.mjs), on the row under the title beside the buttons. */
+  meta?: string
 }
 
 function Sidebar({ nav, slug }: { nav: DocsNavSection[]; slug: string }) {
@@ -108,15 +110,18 @@ export function DocsPage({ page }: { page: DocsPageData }) {
         )}
         <main className="docs-main">
           <article className="docs-content">
-            <div className="docs-head">
+            <header className="docs-head">
               <h1>{page.title}</h1>
-              <div className="docs-actions">
-                <a className="btn btn-sm" href={markdown}>
-                  <FileTextIcon size={15} aria-hidden /> View as Markdown
-                </a>
-                <CopyPage href={markdown} />
+              <div className="docs-head-row">
+                {page.meta && <p className="blog-meta" dangerouslySetInnerHTML={{ __html: page.meta }} />}
+                <div className="docs-actions">
+                  <a className="btn btn-sm" href={markdown}>
+                    <FileTextIcon size={15} aria-hidden /> View as Markdown
+                  </a>
+                  <CopyPage href={markdown} />
+                </div>
               </div>
-            </div>
+            </header>
             <div dangerouslySetInnerHTML={{ __html: page.html }} />
           </article>
         </main>
