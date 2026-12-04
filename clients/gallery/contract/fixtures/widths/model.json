@@ -1,0 +1,63 @@
+{
+  "layout": "grid",
+  "themeSwitch": true,
+  "seeAll": null,
+  "title": null,
+  "label": "Screenshots",
+  "headingLevel": 2,
+  "id": "vg",
+  "credit": true,
+  "groups": [
+    {
+      "name": "Web",
+      "title": "Web",
+      "slug": "web",
+      "fit": "cover",
+      "sizes": [
+        "desktop",
+        "phone"
+      ],
+      "screens": [
+        {
+          "key": "home",
+          "title": "Home",
+          "caption": null,
+          "variants": [
+            {
+              "size": "desktop",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/home-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/home-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "size": "phone",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/home-light-0000000000000000000390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844
+            },
+            {
+              "size": "phone",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/home-dark-0000000000000000000390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

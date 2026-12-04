@@ -206,7 +206,9 @@ function fail(message: string): never {
   throw new Error(message);
 }
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const isSize = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v > 0;
+/** A width or height: a whole number from 1 to MAX_SIZE, so the density maths stays exact in every language. */
+export const MAX_SIZE = 1_000_000;
+const isSize = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= MAX_SIZE;
 /** An option's value, with null meaning absent. */
 function opt<T>(value: T | null | undefined, check: (v: T) => boolean, what: string): T | undefined {
   if (value === null || value === undefined) return undefined;
@@ -232,7 +234,7 @@ function checkManifest(manifest: unknown): asserts manifest is Manifest {
       const where = `gallery manifest group ${g.name}, item ${j}`;
       if (!isObject(item) || typeof item.name !== "string" || item.name === "") fail(`${where} has no name`);
       if (typeof item.url !== "string" || !ABSOLUTE.test(item.url)) fail(`${where} (${item.name}): its url isn't an http(s) URL`);
-      if (!isSize(item.width) || !isSize(item.height)) fail(`${where} (${item.name}): its width and height aren't positive integers`);
+      if (!isSize(item.width) || !isSize(item.height)) fail(`${where} (${item.name}): its width and height aren't whole numbers from 1 to 1000000`);
     });
   });
 }

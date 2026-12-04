@@ -43,7 +43,8 @@ word for word, in every language. An invalid option's message names it in the co
 
 - The manifest is an object with a `groups` array. Each group is an object with a non-empty string `name`, a `title`
   that's absent, null or a string, and an `items` array (possibly empty). Each item is an object with a non-empty
-  string `name`, a `url`, and a `width` and `height` that are positive integers (JSON numbers with no fraction).
+  string `name`, a `url`, and a `width` and `height` that are whole numbers from 1 to 1000000 (JSON numbers with no
+  fraction; the limit keeps the density maths below exact in every language's numbers).
 - An item's `url` must be an absolute http or https URL: it starts with `http://` or `https://` (scheme in any case)
   and has no character from U+0000 to U+0020 or U+007F anywhere (browsers drop those, so `java\tscript:` would
   still run).
@@ -54,6 +55,8 @@ word for word, in every language. An invalid option's message names it in the co
   `themeSwitch` booleans; `layout` `"grid"` or `"strip"`; `seeAll` an object with a string `href` and a `text` that's
   absent, null or a string. `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
   U+0000 to U+0020 or U+007F, and not starting with a scheme (`^[A-Za-z][A-Za-z0-9+.-]*:`).
+- The manifest is checked first, then the options in this order, and the first problem is the error: `headingLevel`,
+  `title`, `id`, `screens`, `groups`, `order`, `groupOrder`, `credit`, `themeSwitch`, `layout`, `seeAll`.
 - Other fields, in the manifest or the options, are ignored.
 
 ## Reading the manifest
@@ -93,8 +96,9 @@ ASCII digits only, and `.` means any character at all, line breaks included:
 3. Otherwise the key is the whole name without its extension, with no theme (it stands for both), no CSS width, not
    2x.
 
-Size: with a CSS width, under 768 is `phone`, else `desktop`. Without one, the group's `size` option when set, else
-an image taller than it is wide (`height > width`) is `phone`, else `desktop`.
+Size: with a CSS width (the number's value: leading zeros don't count, so `0390` is 390), under 768 is `phone`, else
+`desktop`. Without one, the group's `size` option when set, else an image taller than it is wide (`height > width`)
+is `phone`, else `desktop`.
 
 ### Pairing
 
