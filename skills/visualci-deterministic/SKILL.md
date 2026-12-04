@@ -29,9 +29,10 @@ as a change somebody has to look at. Fix these in the tests, once, rather than a
 | Lazy-loaded images | Wait for every image to finish loading |
 | Viewport, scrollbars, pixel ratio | Fix the viewport size, hide scrollbars, use a device pixel ratio of 1 |
 | Text cursor, hover, focus | Hide the caret, and move the mouse away |
+| Anti-aliased edges and icons a shade off | Launch Chromium with software raster on one thread ([flags](#steady-rasterising)) |
 | Scroll position | Scroll once the page has stopped changing, never while it still lays out |
 
-What's left after this (anti-aliasing that differs slightly between runs) is what a
+What's left after this (anti-aliasing that still differs slightly between runs, as between two machines) is what a
 [threshold](https://visualci.com/docs/screenshots.md#thresholds) is for. A threshold can't fix a clock or an animation: those change far
 more pixels than anti-aliasing does.
 
@@ -127,6 +128,33 @@ Fix the viewport's width and height, and the device pixel ratio (1, unless you'r
 purpose: a screenshot from a Retina laptop is twice the size of one from CI). Hide scrollbars, which differ between
 operating systems and appear only when content overflows. Hide the text cursor, and move the mouse away from
 anything with a hover state.
+
+### Steady rasterising
+
+Chromium rasterises on the GPU, in tiles and on several threads, so the anti-aliased edges of rounded corners, borders
+and small SVG icons can come out a shade different from one run to the next on the same machine: a handful of pixels,
+one colour step off, with nothing else changed. Launch it with software rasterising on one thread, one colour profile
+and greyscale text, and those edges come out the same every run:
+
+```ts
+// playwright.config.ts
+use: {
+  launchOptions: {
+    args: [
+      '--disable-gpu',
+      '--force-color-profile=srgb',
+      '--disable-partial-raster',
+      '--disable-skia-runtime-opts',
+      '--disable-lcd-text',
+      '--font-render-hinting=none',
+      '--num-raster-threads=1',
+    ],
+  },
+},
+```
+
+The same flags work with `chromium.launch({ args })` and Puppeteer's `launch({ args })`. Switching them on changes
+every screenshot slightly once (greyscale text instead of subpixel text), so approve that build as the new baseline.
 
 ### Scroll position
 
