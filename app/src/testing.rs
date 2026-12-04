@@ -26,7 +26,22 @@ pub fn s3_endpoint() -> String {
     std::env::var("VISUALCI_APP_TEST_S3_ENDPOINT").unwrap_or_else(|_| CI_S3_ENDPOINT.to_string())
 }
 
+/// Warnings and errors the app logs (a request that failed with a 500 says why) go to the test's output, which shows when
+/// a test fails. Set once for the test process.
+fn log_to_test_output() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let _ = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::WARN)
+            .with_test_writer()
+            .with_target(false)
+            .with_ansi(false)
+            .try_init();
+    });
+}
+
 pub fn configure() -> ApplicationBuilder {
+    log_to_test_output();
     let url = database_url();
     crate::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
