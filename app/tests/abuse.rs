@@ -316,11 +316,16 @@ async fn a_claimed_installation_over_its_limit_has_its_deliveries_kept_and_acted
     let events = laravel::event::fake();
     let push = json!({ "ref": "refs/heads/main", "installation": { "id": 7 }, "repository": { "id": 42, "full_name": "acme/web" } });
     let mut statuses = std::collections::BTreeMap::<u16, u32>::new();
-    for _ in 0..(PER_INSTALLATION + 5) {
+    // The count refills while the deliveries go in (a slow machine sends fewer a second), so send until one is kept,
+    // then a few more
+    for _ in 0..(PER_INSTALLATION * 3) {
         *statuses.entry(deliver(&app, "push", &push).await.status().as_u16()).or_default() += 1;
+        if statuses.get(&202).copied().unwrap_or(0) >= 3 {
+            break;
+        }
     }
     assert!(statuses.get(&200).copied().unwrap_or(0) >= PER_INSTALLATION, "{statuses:?}");
-    assert!(statuses.get(&202).copied().unwrap_or(0) >= 1, "{statuses:?}");
+    assert!(statuses.get(&202).copied().unwrap_or(0) >= 3, "{statuses:?}");
     assert_eq!(statuses.get(&429), None, "never refused: GitHub wouldn't redeliver it");
     let run = json!({
         "action": "completed", "installation": { "id": 7 }, "repository": { "id": 42, "full_name": "acme/web" },
