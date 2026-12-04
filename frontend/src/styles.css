@@ -5889,3 +5889,18 @@ html.vci-signed-in .site-auth-out {
     flex: 1 1 0;
   }
 }
+
+.picker-notes {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.picker-notes p {
+  margin: 0;
+}
+
+.picker-notes .btn {
+  margin-left: var(--space-2);
+}

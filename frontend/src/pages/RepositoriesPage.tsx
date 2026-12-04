@@ -6,11 +6,12 @@ import type { PickerRepository, RepositoryImport, SetupStepKey } from '../api/ty
 import { QueryState } from '../components/QueryState'
 import { Button, Empty, Help } from '../components/ui'
 import { GithubSyncNotice } from '../components/GithubSyncNotice'
+import { PickerNotes } from '../components/PickerNotes'
 
 const route = getRouteApi('/_app/$org/repositories')
 
 /** The most repositories one pick makes into projects (the server's IMPORT_LIMIT). */
-const PICK_LIMIT = 50
+const PICK_LIMIT = 500
 
 /**
  * The repository picker: the repositories the person can reach through the organization's GitHub App installations
@@ -149,6 +150,8 @@ export function RepositoriesPage() {
           </button>
         </span>
       </div>
+
+      <PickerNotes picker={p} installation={search.installation} signIn={refresh} />
 
       {p.total === 0 && !p.query && p.sync === 'syncing' ? null : p.total === 0 ? (
         <Empty title={p.query ? `Nothing matches “${p.query}”` : 'No repositories yet'}>
