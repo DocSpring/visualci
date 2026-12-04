@@ -8,6 +8,13 @@
 //! A build follows only when it's a CI build that was sent no snapshots (`--allow-empty` or not), and an earlier CI build
 //! of the same project, suite (`name`), environment, commit and branch has been finalized and wasn't itself empty. While
 //! that build is still processing, the empty one waits, processing, and concludes when it does.
+//!
+//! A build that was sent exactly what such an earlier build was sent follows it too (case studies, 9b): a workflow run
+//! for both `push` and `pull_request` sends the same snapshots of the same commit twice, and comparing them again would
+//! only charge for the same result. Exactly: the same snapshots (name, platform, environment, kind, contents, settings
+//! and errors), the same visualci.yml, the same base branch and the same subset and shards, one build with a pull
+//! request and the other without, within the hour, with no settings change or other approval in between
+//! ([`twin`]). Anything else, and it's compared as usual.
 
 use laravel::db;
 use laravel::model::update;
@@ -15,12 +22,21 @@ use laravel::model::update;
 use super::builds::EMPTY_BUILD;
 use crate::models::Build;
 
-/// The warning on a build that follows an earlier one.
+/// The warning on a build that was sent no snapshots and follows an earlier one.
 #[must_use]
 pub fn covered_warning(number: i32) -> String {
     format!(
         "No snapshots were sent in this run; build #{number} already covers this commit (a rerun of failed jobs?), so \
          this build shows its result."
+    )
+}
+
+/// The warning on a build that was sent the same snapshots as an earlier one and follows it.
+#[must_use]
+pub fn twin_warning(number: i32) -> String {
+    format!(
+        "This run sent the same snapshots of this commit as build #{number} (a workflow that runs on both push and \
+         pull_request?), so this build shows its result instead of comparing them again."
     )
 }
 
@@ -68,6 +84,55 @@ pub async fn covering(build: &Build) -> laravel::Result<Option<Build>> {
     Ok(found.into_iter().next())
 }
 
+/// The earlier build this CI build is the other half of, when a workflow runs on both `push` and `pull_request`: the
+/// newest earlier CI build of the same project, suite, environment, commit, branch, visualci.yml, base branch, subset
+/// and shards that was finalized, wasn't empty and follows no build itself, whose sent snapshots are this build's,
+/// field for field. One of the two has a pull request and the other doesn't, so a re-run of the same workflow is
+/// compared afresh. And nothing that decides a comparison has moved since: it was made within the hour, the project's
+/// settings haven't changed since, and no other build of the suite has been approved since.
+///
+/// # Errors
+/// On a database error.
+pub async fn twin(build: &Build) -> laravel::Result<Option<Build>> {
+    if build.mode != "ci" {
+        return Ok(None);
+    }
+    let id = build.id;
+    let found: Vec<Build> = db::query!(
+        "SELECT b.* FROM builds me JOIN projects p ON p.id = me.project_id JOIN builds b \
+           ON b.project_id = me.project_id AND b.name = me.name AND b.environment = me.environment \
+          AND b.commit_sha = me.commit_sha AND b.branch = me.branch AND b.mode = 'ci' AND b.id < me.id \
+         WHERE me.id = {id} AND b.covered_by_build_id IS NULL AND b.state IN ('processing', 'completed') \
+           AND b.error IS DISTINCT FROM {EMPTY_BUILD} AND b.config IS NOT DISTINCT FROM me.config \
+           AND COALESCE(b.base_branch, p.default_branch) = COALESCE(me.base_branch, p.default_branch) \
+           AND b.subset = me.subset AND b.shard_total = me.shard_total \
+           AND (b.pr_number IS NULL) <> (me.pr_number IS NULL) AND b.created_at > me.created_at - interval '1 hour' \
+           AND p.updated_at <= b.created_at \
+           AND NOT EXISTS (SELECT 1 FROM baselines bl WHERE bl.project_id = me.project_id \
+             AND bl.build_name = me.name AND bl.created_at > b.created_at AND bl.build_id <> b.id) \
+           AND NOT EXISTS ( \
+             (SELECT name, platform, environment, kind, source_fingerprint, source_blob, threshold, \
+                ignore_anti_aliasing, meta, format, ignore_rules, error FROM snapshots \
+              WHERE build_id = b.id AND NOT carried_forward AND state <> 'removed' AND platform <> 'visualci' \
+              EXCEPT ALL \
+              SELECT name, platform, environment, kind, source_fingerprint, source_blob, threshold, \
+                ignore_anti_aliasing, meta, format, ignore_rules, error FROM snapshots \
+              WHERE build_id = me.id AND NOT carried_forward AND state <> 'removed' AND platform <> 'visualci') \
+             UNION ALL \
+             (SELECT name, platform, environment, kind, source_fingerprint, source_blob, threshold, \
+                ignore_anti_aliasing, meta, format, ignore_rules, error FROM snapshots \
+              WHERE build_id = me.id AND NOT carried_forward AND state <> 'removed' AND platform <> 'visualci' \
+              EXCEPT ALL \
+              SELECT name, platform, environment, kind, source_fingerprint, source_blob, threshold, \
+                ignore_anti_aliasing, meta, format, ignore_rules, error FROM snapshots \
+              WHERE build_id = b.id AND NOT carried_forward AND state <> 'removed' AND platform <> 'visualci')) \
+         ORDER BY b.id DESC LIMIT 1"
+    )
+    .select_as()
+    .await?;
+    Ok(found.into_iter().next())
+}
+
 /// Processing's first step for a CI build: when it was sent no snapshots and an earlier build covers its commit, it
 /// follows that build. `None`: it doesn't, so it's processed as usual. `Some(false)`: the earlier build is still
 /// processing, and this one waits for it. `Some(true)`: it concluded with the earlier build's result.
@@ -78,16 +143,17 @@ pub async fn follow(build: &Build) -> laravel::Result<Option<bool>> {
     if build.mode != "ci" {
         return Ok(None);
     }
+    let empty = sent(build.id).await? == 0;
     let earlier = match build.covered_by_build_id {
         Some(id) => Build::find(id).await?,
-        None if sent(build.id).await? == 0 => covering(build).await?,
-        None => None,
+        None if empty => covering(build).await?,
+        None => twin(build).await?,
     };
     let Some(earlier) = earlier else { return Ok(None) };
     if !matches!(earlier.state.as_str(), "completed" | "failed") {
         if build.covered_by_build_id.is_none() {
             let mut build = build.clone();
-            let warnings = with_warning(&build, earlier.number);
+            let warnings = with_warning(&build, earlier.number, empty);
             update!(build { covered_by_build_id: Some(earlier.id), warnings }).await?;
         }
         return Ok(Some(false));
@@ -96,9 +162,9 @@ pub async fn follow(build: &Build) -> laravel::Result<Option<bool>> {
     Ok(Some(true))
 }
 
-fn with_warning(build: &Build, number: i32) -> serde_json::Value {
+fn with_warning(build: &Build, number: i32, empty: bool) -> serde_json::Value {
     let mut warnings: Vec<String> = serde_json::from_value(build.warnings.clone()).unwrap_or_default();
-    let warning = covered_warning(number);
+    let warning = if empty { covered_warning(number) } else { twin_warning(number) };
     if !warnings.contains(&warning) {
         warnings.push(warning);
     }
@@ -128,7 +194,7 @@ pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
         });
         let superseded_by_build_id = earlier.superseded_by_build_id;
         let covered_by_build_id = Some(earlier.id);
-        let warnings = with_warning(&build, earlier.number);
+        let warnings = with_warning(&build, earlier.number, sent(build.id).await? == 0);
         let unchanged = build.state == "completed"
             && build.conclusion == conclusion
             && build.review_state == review_state
@@ -186,7 +252,7 @@ pub async fn update_followers(build_id: i64) -> laravel::Result<usize> {
 #[must_use]
 pub fn not_reviewable(number: i32) -> String {
     format!(
-        "This build was sent no snapshots: it shows the result of build #{number}, which covers the same commit. Review \
-         build #{number} instead."
+        "This build shows the result of build #{number}, which already compared the same commit (this run sent no \
+         snapshots, or the same ones). Review build #{number} instead."
     )
 }
