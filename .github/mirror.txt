@@ -10,3 +10,4 @@ node:24-trixie-slim              docker.io/library/node@sha256:83079001d4ca6bf27
 debian:trixie-slim               docker.io/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 aws-cli:2.17.0                   docker.io/amazon/aws-cli@sha256:643507c10ada7964ca6157b3d799f030b90577643da9955d319a77399ed80d73
 buildkit:buildx-stable-1         docker.io/moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+caddy:2.11.9                     docker.io/library/caddy@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
