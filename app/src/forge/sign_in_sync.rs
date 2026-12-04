@@ -95,29 +95,38 @@ pub async fn state(user_id: i64) -> laravel::Result<State> {
 /// `github_sync_error` when their token from signing in has expired.
 const SIGN_IN_AGAIN: &str = "sign_in_again";
 
+/// How long a listing may take before it gives up (and says it failed), well inside the job's own timeout, so a slow
+/// GitHub can't leave the person waiting for a run the worker killed.
+const LISTING_SECONDS: u64 = 45;
+
 /// On the `sign-in` queue, which workers take first and one worker takes alone (`queue:work --queue=sign-in`), so a
 /// backlog of builds never holds a sign-in up. Tried once: the person tries again from the page that waits for it.
-#[job(queue = "sign-in", tries = 1)]
+#[job(queue = "sign-in", tries = 1, timeout = 60.seconds())]
 impl SyncGithubAccess {
     async fn handle(self) -> laravel::Result<()> {
         let user_id = self.user_id;
         // The request this run answers: a sign-in after it asks again, and keeps waiting for its own run
         let requested: Option<String> =
             db::query!("SELECT github_sync_requested_at::text FROM users WHERE id = {user_id}").scalar().await?;
-        let result = super::calls::in_job("SyncGithubAccess", sync(user_id)).await;
-        let error = match &result {
-            Ok(()) => None,
-            Err(Expired) => Some(SIGN_IN_AGAIN.to_string()),
+        let listing = super::calls::in_job("SyncGithubAccess", sync(user_id, requested.clone()));
+        let result = match tokio::time::timeout(std::time::Duration::from_secs(LISTING_SECONDS), listing).await {
+            Ok(result) => result,
+            Err(_) => Err(Failed(laravel::Error::msg(format!("listing took over {LISTING_SECONDS} s")))),
+        };
+        let error = match result {
+            // Recorded with the listing itself, under its lock
+            Ok(()) => return Ok(()),
+            Err(Expired) => SIGN_IN_AGAIN.to_string(),
             Err(Failed(e)) => {
                 tracing::error!(user_id, error = %e, "couldn't list what a GitHub sign-in can reach");
-                Some(e.to_string())
+                e.to_string()
             }
         };
         db::query!(
             "UPDATE users SET github_synced_at = COALESCE({requested}::timestamptz, clock_timestamp()), \
                github_sync_error = {error} \
              WHERE id = {user_id} AND (github_synced_at IS NULL \
-               OR github_synced_at <= COALESCE({requested}::timestamptz, clock_timestamp()))"
+               OR github_synced_at < COALESCE({requested}::timestamptz, clock_timestamp()))"
         )
         .update()
         .await?;
@@ -139,18 +148,53 @@ impl From<laravel::Error> for SyncError {
 }
 
 /// List what the person can reach with the token from their sign-in, record it, and let their memberships follow.
-async fn sync(user_id: i64) -> Result<(), SyncError> {
+/// Two listings for one person can run at once (two sign-ins, or one and "Try again"): the writes happen under the
+/// person's lock, and only when no newer listing has finished, so an older one never overwrites a newer one.
+async fn sync(user_id: i64, requested: Option<String>) -> Result<(), SyncError> {
     let Some(token) = super::github::user_token(user_id).await else { return Err(Expired) };
-    let reach = super::github::reachable(&token).await?;
-    super::installations::remember(user_id, &reach.installations, &reach.reachable).await?;
-    super::installations::remember_listings(user_id, &reach.listings).await?;
-    crate::auth::sign_in::SignedIn {
-        user_id,
-        forge: ForgeKind::Github,
-        site: String::new(),
-        repositories: reach.repositories,
-    }
-    .dispatch()
+    let reach = match super::github::reachable(&token).await {
+        Ok(reach) => reach,
+        Err(e) if e.status().as_u16() == 401 => {
+            super::github::forget_user_token(user_id).await;
+            return Err(Expired);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let lock = format!("sign-in-sync:{user_id}");
+    let installations = reach.installations;
+    let reachable = reach.reachable;
+    let listings = reach.listings;
+    let latest = db::transaction(async |_| {
+        db::query!("SELECT pg_advisory_xact_lock(hashtext({lock}))").statement().await?;
+        let newer: Option<bool> = db::query!(
+            "SELECT COALESCE(github_synced_at > COALESCE({requested}::timestamptz, '-infinity'), false) \
+             FROM users WHERE id = {user_id}"
+        )
+        .scalar()
+        .await?;
+        if newer == Some(true) {
+            return Ok(false);
+        }
+        super::installations::remember(user_id, &installations, &reachable).await?;
+        super::installations::remember_listings(user_id, &listings).await?;
+        db::query!(
+            "UPDATE users SET github_synced_at = COALESCE({requested}::timestamptz, clock_timestamp()), \
+               github_sync_error = NULL WHERE id = {user_id}"
+        )
+        .update()
+        .await?;
+        Ok(true)
+    })
     .await?;
+    if latest {
+        crate::auth::sign_in::SignedIn {
+            user_id,
+            forge: ForgeKind::Github,
+            site: String::new(),
+            repositories: reach.repositories,
+        }
+        .dispatch()
+        .await?;
+    }
     Ok(())
 }

@@ -74,7 +74,8 @@ fn refused(status: u16, message: impl Into<String>) -> laravel::Error {
 }
 
 /// Record the installations a person's GitHub sign-in listed, and the repositories they can reach through each (for
-/// the repository picker): each installation, and that they can reach exactly these now.
+/// the repository picker): each installation, and that they can reach exactly these now. Inside the caller's
+/// transaction, which holds the person's lock (`sign_in_sync`).
 ///
 /// # Errors
 /// On a database error.
@@ -84,9 +85,9 @@ pub async fn remember(user_id: i64, found: &[Installation], reachable: &[Reachab
     let installations = Value::Array(
         found
             .iter()
-            .map(|i| {
-                json!({ "id": i.id, "account_id": i.account_id, "login": i.account_login, "kind": i.account_type })
-            })
+            .map(
+                |i| json!({ "id": i.id, "account_id": i.account_id, "login": i.account_login, "kind": i.account_type }),
+            )
             .collect(),
     )
     .to_string();
@@ -107,33 +108,32 @@ pub async fn remember(user_id: i64, found: &[Installation], reachable: &[Reachab
             .collect(),
     )
     .to_string();
-    db::transaction(async |_| {
-        db::query!(
-            "INSERT INTO github_installations (installation_id, account_id, account_login, account_type) \
+    db::query!(
+        "INSERT INTO github_installations (installation_id, account_id, account_login, account_type) \
              SELECT id, account_id, login, kind \
              FROM jsonb_to_recordset({installations}::jsonb) AS i(id text, account_id text, login text, kind text) \
              ON CONFLICT (installation_id) DO UPDATE SET account_id = EXCLUDED.account_id, \
                account_login = EXCLUDED.account_login, account_type = EXCLUDED.account_type, deleted_at = NULL, \
                updated_at = now()"
-        )
-        .statement()
-        .await?;
-        db::query!(
-            "DELETE FROM user_installations WHERE user_id = {user_id} AND installation_id NOT IN \
+    )
+    .statement()
+    .await?;
+    db::query!(
+        "DELETE FROM user_installations WHERE user_id = {user_id} AND installation_id NOT IN \
                (SELECT id FROM jsonb_to_recordset({installations}::jsonb) AS i(id text))"
-        )
-        .delete()
-        .await?;
-        db::query!(
-            "INSERT INTO user_installations (user_id, installation_id, seen_at) \
+    )
+    .delete()
+    .await?;
+    db::query!(
+        "INSERT INTO user_installations (user_id, installation_id, seen_at) \
              SELECT {user_id}, id, now() FROM jsonb_to_recordset({installations}::jsonb) AS i(id text) \
              ON CONFLICT (user_id, installation_id) DO UPDATE SET seen_at = now()"
-        )
-        .statement()
-        .await?;
-        db::query!("DELETE FROM user_repositories WHERE user_id = {user_id}").delete().await?;
-        db::query!(
-            "INSERT INTO user_repositories (user_id, installation_id, repository_id, full_name, permission, private, \
+    )
+    .statement()
+    .await?;
+    db::query!("DELETE FROM user_repositories WHERE user_id = {user_id}").delete().await?;
+    db::query!(
+        "INSERT INTO user_repositories (user_id, installation_id, repository_id, full_name, permission, private, \
                archived) \
              SELECT {user_id}, installation_id, repository_id, full_name, permission, private, archived \
              FROM jsonb_to_recordset({repositories}::jsonb) AS r(installation_id text, repository_id text, \
@@ -141,12 +141,10 @@ pub async fn remember(user_id: i64, found: &[Installation], reachable: &[Reachab
              ON CONFLICT (user_id, installation_id, repository_id) DO UPDATE SET full_name = EXCLUDED.full_name, \
                permission = EXCLUDED.permission, private = EXCLUDED.private, archived = EXCLUDED.archived, \
                seen_at = now()"
-        )
-        .statement()
-        .await?;
-        Ok(())
-    })
-    .await
+    )
+    .statement()
+    .await?;
+    Ok(())
 }
 
 /// Record how many of each installation's repositories a person's sign-in listed, of how many GitHub has (the picker

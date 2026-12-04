@@ -173,12 +173,7 @@ fn waiting_page() -> laravel::http::Response {
 }
 
 /// A one-message page that may load itself again after `refresh` seconds, and may link somewhere other than the app.
-fn page_with(
-    title: &str,
-    message: &str,
-    refresh: Option<u32>,
-    link: Option<(&str, &str)>,
-) -> laravel::http::Response {
+fn page_with(title: &str, message: &str, refresh: Option<u32>, link: Option<(&str, &str)>) -> laravel::http::Response {
     let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
     let refresh = refresh.map_or(String::new(), |s| format!("<meta http-equiv=\"refresh\" content=\"{s}\">"));
     let (href, label) = link.unwrap_or(("/", "Go to VisualCI"));

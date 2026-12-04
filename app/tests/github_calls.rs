@@ -5,8 +5,8 @@
 //! like a large organization (hundreds of repositories, paged).
 
 use app::forge::calls::{DEFAULT_BUDGET, SIGN_IN_BUDGET, SIGN_IN_SYNC_BUDGET};
-use app::forge::sign_in_sync::{self, State, SyncGithubAccess};
 use app::forge::github::{SIGN_IN_PAGES_PER_INSTALLATION, SIGN_IN_REPOSITORY_PAGES};
+use app::forge::sign_in_sync::{self, State, SyncGithubAccess};
 use hmac::{Hmac, Mac};
 use laravel::auth::social::{self, Provider};
 use laravel::db;
@@ -185,6 +185,9 @@ async fn the_listing_after_a_sign_in_reaching_thousands_of_repositories_stays_wi
     .iter()
     .map(|r| Ok((r.try_get("installation_id")?, r.try_get("n")?)))
     .collect::<laravel::Result<_>>()?;
+    let error: Option<String> =
+        db::query!("SELECT github_sync_error FROM users WHERE github_sync_error IS NOT NULL").scalar().await?;
+    assert_eq!(error, None, "the listing failed");
     let per = i64::from(SIGN_IN_PAGES_PER_INSTALLATION) * 100;
     // 3 pages for acme, 10 for huge, the 7 left for huger, none for late
     let left = (i64::from(SIGN_IN_REPOSITORY_PAGES) - 3 - i64::from(SIGN_IN_PAGES_PER_INSTALLATION)) * 100;
@@ -207,8 +210,7 @@ async fn a_failed_listing_says_so_and_keeps_the_last_one(app: Application) -> la
     let user = ada_id().await?;
     let before: Option<i64> = db::query!("SELECT COUNT(*) FROM user_repositories").scalar().await?;
     {
-        let _github = client::fake()
-            .with("api.github.com/user/installations*", client::response().status(502));
+        let _github = client::fake().with("api.github.com/user/installations*", client::response().status(502));
         app.get("/auth/github/callback").await.assert_redirect();
     }
     assert_eq!(sign_in_sync::state(user).await?, State::Failed);

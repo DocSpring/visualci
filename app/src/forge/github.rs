@@ -177,6 +177,10 @@ async fn pages(token: &str, path: &str, key: &str, max_pages: u32) -> laravel::R
             .query([("per_page", 100), ("page", page)])
             .await?;
         paged.read += 1;
+        if response.status() == 401 {
+            // The person's token: revoked, or expired before it was forgotten
+            return Err(laravel::abort_with(401, format!("GitHub {path}: HTTP 401, the token isn't valid")));
+        }
         if !response.successful() {
             return Err(laravel::Error::msg(format!("GitHub {path}: HTTP {}", response.status())));
         }

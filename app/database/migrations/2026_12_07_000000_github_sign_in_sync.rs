@@ -18,6 +18,7 @@ ALTER TABLE users
     ADD COLUMN github_sync_requested_at TIMESTAMPTZ,
     ADD COLUMN github_synced_at TIMESTAMPTZ,
     ADD COLUMN github_sync_error TEXT;
+-- The listings still coming, for /status
 CREATE INDEX users_github_sync_waiting ON users (github_sync_requested_at)
-    WHERE github_sync_requested_at IS NOT NULL;
+    WHERE github_synced_at IS NULL OR github_synced_at < github_sync_requested_at;
 ";
