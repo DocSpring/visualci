@@ -3,7 +3,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"email\":\"<uuid:1>@example.com\",\"identities\":[],\"kind\":\"user\",\"name\":\"owner\",\"organizations\":[{\"blocked\":null,\"name\":\"Org\",\"projects\":[\"<org:1>/pdfs\",\"<org:1>/shots\"],\"role\":\"admin\",\"setup\":{\"complete\":false,\"dismissed\":false,\"github\":[],\"install_url\":\"/github/install\",\"installations\":[],\"next\":\"install_github_app\",\"steps\":[{\"done\":false,\"key\":\"install_github_app\"},{\"done\":false,\"key\":\"add_to_ci\"},{\"done\":true,\"key\":\"connect_agent\"},{\"done\":false,\"key\":\"review_changes\"}]},\"slug\":\"<org:1>\"}],\"via\":{\"source\":\"personal_token\",\"token_name\":\"agent\"},\"waiting_for_review\":[]}",
+        "text": "{\"email\":\"<uuid:1>@example.com\",\"identities\":[],\"kind\":\"user\",\"name\":\"owner\",\"organizations\":[{\"blocked\":null,\"name\":\"Org\",\"projects\":[\"<org:1>/pdfs\",\"<org:1>/shots\"],\"role\":\"admin\",\"setup\":{\"complete\":false,\"dismissed\":false,\"github\":[],\"install_url\":\"/github/install\",\"installations\":[],\"next\":\"install_github_app\",\"steps\":[{\"done\":false,\"key\":\"install_github_app\"},{\"done\":true,\"key\":\"connect_agent\"},{\"done\":false,\"key\":\"add_to_ci\"},{\"done\":false,\"key\":\"review_changes\"}]},\"slug\":\"<org:1>\"}],\"via\":{\"source\":\"personal_token\",\"token_name\":\"agent\"},\"waiting_for_review\":[]}",
         "type": "text"
       }
     ],
@@ -35,12 +35,12 @@
                 "key": "install_github_app"
               },
               {
-                "done": false,
-                "key": "add_to_ci"
-              },
-              {
                 "done": true,
                 "key": "connect_agent"
+              },
+              {
+                "done": false,
+                "key": "add_to_ci"
               },
               {
                 "done": false,
