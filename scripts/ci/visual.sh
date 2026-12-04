@@ -108,6 +108,8 @@ EOF
   if curl -fsS "http://127.0.0.1:$port/visualci.schema.json" -o "$out/site/visualci.schema.json" 2>/dev/null; then :; else
     rm -f "$out/site/visualci.schema.json"
   fi
+  # The link-preview cards the prerender drew (scripts/og.mjs), so a broken card template shows up in review.
+  rm -rf "$out/og" && cp -r "$root/frontend/dist/og" "$out/og"
   # Component snapshots, written fresh: the baselines are on VisualCI.
   cd "$root/frontend"
   find src -name __snapshots__ -type d -prune -exec rm -rf {} +
@@ -121,6 +123,7 @@ upload() {
   export VISUALCI_BUILD_ID=$id
   "$cli" upload "$out/screenshots" --prefix screenshots/ --platform chrome-linux
   "$cli" upload "$out/site" --prefix site/
+  "$cli" upload "$out/og" --prefix og/
   # `upload` skips .md files in a directory, so the docs page goes up by name.
   "$cli" snapshot site/docs/quick-start "$out/site/docs/quick-start.md" --format text
   "$cli" upload "$root/frontend/src" --from vitest --prefix components/

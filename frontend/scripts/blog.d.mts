@@ -17,3 +17,5 @@ export function sortPosts(posts: Post[]): Post[]
 export function postMetaHtml(post: Post): string
 export function postJsonLd(post: Post): string
 export function atomFeed(posts: Post[], htmlBySlug: Map<string, string>): string
+export function postOgImage(post: Post): string
+export function postOgLine(post: Post): string

@@ -22,9 +22,19 @@ const readPage = async (slug) => {
 }
 console.log(`the docs install CLI ${cliVersion}`)
 import { buildHosts, hostsMeta } from './hosts.mjs'
-import { atomFeed, copyPostFiles, indexHtml, indexMarkdown, loadPosts, postImage, postJsonLd, postMarkdown, postMetaHtml, postPath } from './blog.mjs'
+import { atomFeed, blogDir, copyPostFiles, indexHtml, indexMarkdown, loadPosts, postJsonLd, postMarkdown, postMetaHtml, postOgLine, postPath } from './blog.mjs'
+import { ogPng } from './og.mjs'
 
 const dist = join(root, 'dist')
+
+/** Draw a page's link-preview card (scripts/og.mjs) to dist/og/<path>.png and return its URL, for og:image. */
+async function writeOg(path, card) {
+  const file = join(dist, 'og', `${path}.png`)
+  await mkdir(dirname(file), { recursive: true })
+  await writeFile(file, await ogPng(card))
+  return `${SITE}/og/${path}.png`
+}
+const SITE_OG = 'https://visualci.com/og.png'
 
 function fill(html, placeholder, value, file) {
   if (!html.includes(placeholder)) throw new Error(`${file} has no ${placeholder}`)
@@ -113,6 +123,7 @@ for (const page of pages) {
   html = fill(html, '<!--docs-og-description-->', escapeAttr(page.description), 'docs.html')
   html = fill(html, '<!--docs-url-->', `${SITE}${docsPath(page.slug)}`, 'docs.html')
   html = fill(html, '<!--docs-data-->', `<script id="docs-data" type="application/json">${json}</script>`, 'docs.html')
+  html = fill(html, SITE_OG, await writeOg(`docs/${page.slug}`, { section: 'Docs', title: page.title, line: page.description }), 'docs.html')
   const htmlFile = page.slug === 'index' ? join(dist, 'docs/index.html') : join(dist, 'docs', page.slug, 'index.html')
   await mkdir(dirname(htmlFile), { recursive: true })
   await writeFile(htmlFile, html)
@@ -138,9 +149,10 @@ const standalone = []
 for (const slug of await standaloneSlugs(join(root, 'content/pages'))) {
   standalone.push(parsePage(slug, await readFile(join(root, 'content/pages', `${slug}.md`), 'utf8')))
 }
-/** Write a page outside the docs: /<path>/index.html in the docs' design, and its Markdown copy. `ogImage` replaces
- * the site's link-preview image, and `head` is added to the page's <head> (the blog's feed link). */
-async function writeStandalone({ slug, title, description, html: body, copy, ogImage = null, head = '', meta }) {
+/** Write a page outside the docs: /<path>/index.html in the docs' design, its Markdown copy and its link-preview card
+ * (dist/og/<slug>.png: `og` sets the card's section word, the line under its title, by default the description, and
+ * its image). `head` is added to the page's <head> (the blog's feed link). */
+async function writeStandalone({ slug, title, description, html: body, copy, og = {}, head = '', meta }) {
   const markdown = standaloneMarkdown(slug)
   const path = standalonePath(slug)
   const data = { slug, title, description, html: body, nav: [], markdown, ...(meta ? { meta } : {}) }
@@ -154,7 +166,7 @@ async function writeStandalone({ slug, title, description, html: body, copy, ogI
   html = fill(html, '<!--docs-og-description-->', escapeAttr(description), 'docs.html')
   html = fill(html, '<!--docs-url-->', `${SITE}${path}`, 'docs.html')
   html = fill(html, '<!--docs-data-->', `<script id="docs-data" type="application/json">${json}</script>`, 'docs.html')
-  if (ogImage) html = fill(html, 'https://visualci.com/og.png', escapeAttr(ogImage), 'docs.html')
+  html = fill(html, SITE_OG, await writeOg(slug, { title, line: description, ...og }), 'docs.html')
   if (head) html = fill(html, '</head>', `${head}\n  </head>`, 'docs.html')
   await mkdir(join(dist, path), { recursive: true })
   await writeFile(join(dist, path, 'index.html'), html)
@@ -326,7 +338,7 @@ if (posts.length) {
       html: body,
       meta: postMetaHtml(post),
       copy: `${post.day}, ${post.author}\n\n${absoluteLinks(post.body)}`,
-      ogImage: postImage(post),
+      og: { section: 'Blog', line: postOgLine(post), image: post.image ? join(blogDir, post.slug, post.image) : null },
       head: `${feedLink}\n    ${postJsonLd(post)}`,
     })
   }
