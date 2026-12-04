@@ -243,6 +243,21 @@ async fn pays_for_pages_once(app: Application) -> laravel::Result<()> {
     }
     assert!(drawn[0].contains("2 pages drawn"), "the build that queued the render pays for its pages: {}", drawn[0]);
     assert!(!drawn[1].contains("drawn"), "the build sharing it doesn't pay again: {}", drawn[1]);
+    // It did share the render (its group reads the first build's row), and it was charged, with none of the pages.
+    let (one, two) = (
+        Build::query().filter(Build::number.eq(1)).first().await?.unwrap(),
+        Build::query().filter(Build::number.eq(2)).first().await?.unwrap(),
+    );
+    let render_of = |id: i64| async move {
+        db::query!("SELECT render_id FROM effective_snapshots WHERE build_id = {id} AND kind = 'document'")
+            .scalar::<i64>()
+            .await
+    };
+    assert_eq!(render_of(one.id).await?, Some(render_id));
+    assert_eq!(render_of(two.id).await?, Some(render_id), "one render, waited on by both");
+    assert_eq!(one.charged["rendered_pages"], 2, "{}", one.charged);
+    assert_eq!(two.charged["rendered_pages"], 0, "charged, without the shared pages: {}", two.charged);
+    assert!(!drawn[1].is_empty(), "the second build was charged at all");
     Ok(())
 }
 

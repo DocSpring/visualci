@@ -1,6 +1,6 @@
 //! Billing branches the #199 review found untested: a reload whose pay call is cut off and Stripe then says the invoice
 //! is still open (declined) or can't say (left alone, the claim kept); the unpaid subscription's notice; and Checkout
-//! refusing a second subscription while one is unpaid.
+//! refusing a second subscription while one is unpaid; and the re-check under the reload's claim.
 
 use app::events::CreditsRanOut;
 use app::models::User;
@@ -175,5 +175,60 @@ async fn checkout_refuses_a_second_subscription_while_one_is_unpaid(app: Applica
     refused.assert_status(400);
     assert!(refused.text().contains("unpaid invoice"), "{}", refused.text());
     assert!(stripe.sent().is_empty(), "no Checkout session");
+    Ok(())
+}
+
+/// What changes under the claim in [`race_the_claim`].
+enum Race {
+    PackBought,
+    MovedToFree,
+}
+
+/// Make the claim's own UPDATE change the organization, as if another reload (or a plan change) finished between the
+/// first checks and the claim.
+async fn race_the_claim(race: Race) -> laravel::Result<()> {
+    match race {
+        Race::PackBought => db::query!(
+            "CREATE OR REPLACE FUNCTION test_reload_race() RETURNS trigger AS $$ \
+             BEGIN NEW.credits_balance := 500000; RETURN NEW; END $$ LANGUAGE plpgsql"
+        ),
+        Race::MovedToFree => db::query!(
+            "CREATE OR REPLACE FUNCTION test_reload_race() RETURNS trigger AS $$ \
+             BEGIN NEW.plan := 'free'; RETURN NEW; END $$ LANGUAGE plpgsql"
+        ),
+    }
+    .statement()
+    .await?;
+    db::query!(
+        "CREATE TRIGGER test_reload_race BEFORE UPDATE OF reload_started_at ON organizations FOR EACH ROW \
+         WHEN (NEW.reload_started_at IS NOT NULL) EXECUTE FUNCTION test_reload_race()"
+    )
+    .statement()
+    .await?;
+    Ok(())
+}
+
+/// A pack another reload bought while this one was claiming: the re-check under the claim sees the credits, and
+/// buys nothing more.
+#[laravel::test(app = with_stripe_key)]
+async fn the_check_under_the_claim_sees_a_pack_another_reload_just_bought(_app: Application) -> laravel::Result<()> {
+    let org = team_out_of_credits("acme").await?;
+    race_the_claim(Race::PackBought).await?;
+    let fake = pay_cut_off(Some("paid"));
+    CreditsRanOut { organization_id: org }.dispatch().await?;
+    assert_eq!(posts_to(&fake, "invoices"), 0, "no second pack");
+    let (balance, paused, claimed, problem) = org_row(org).await?;
+    assert_eq!((balance, paused, claimed, problem), (500_000, false, false, None), "the claim is released");
+    Ok(())
+}
+
+/// A move to Free while this reload was claiming: Free has no packs, so the re-check buys none.
+#[laravel::test(app = with_stripe_key)]
+async fn the_check_under_the_claim_sees_a_move_to_free(_app: Application) -> laravel::Result<()> {
+    let org = team_out_of_credits("acme").await?;
+    race_the_claim(Race::MovedToFree).await?;
+    let fake = pay_cut_off(Some("paid"));
+    CreditsRanOut { organization_id: org }.dispatch().await?;
+    assert_eq!(posts_to(&fake, "invoices"), 0, "no pack on Free");
     Ok(())
 }
