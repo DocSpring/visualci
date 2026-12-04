@@ -37,11 +37,17 @@ ARG BUILD_SHA=dev
 ENV BUILD_SHA=${BUILD_SHA}
 RUN cargo build --release --locked -p visualci-app --bin visualci-app
 
+# The binary the runtime image takes. CI builds it with its compile cache, in this same rust image, and passes it in as
+# the named build context `bin` (docker build --build-context bin=<dir>), which replaces this stage: the Rust stages
+# above then don't run. A plain docker build compiles it here.
+FROM scratch AS bin
+COPY --from=build /src/target/release/visualci-app /visualci-app
+
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
  && useradd --uid 10001 --create-home visualci
 WORKDIR /app
-COPY --from=build /src/target/release/visualci-app /usr/local/bin/visualci-app
+COPY --from=bin /visualci-app /usr/local/bin/visualci-app
 COPY --from=frontend /src/frontend/dist ./public
 # Laravel's storage directory (framework files). The pods' root filesystem is read-only, so the deployment mounts an
 # emptyDir here; caches, sessions and the queue are in Postgres (CACHE_STORE, SESSION_DRIVER, QUEUE_CONNECTION).

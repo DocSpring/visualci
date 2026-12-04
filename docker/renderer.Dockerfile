@@ -10,6 +10,12 @@ WORKDIR /src
 COPY . .
 RUN cargo build --release --locked -p visualci-renderer
 
+# The binary the runtime image takes. CI builds it with its compile cache, in this same rust image, and passes it in as
+# the named build context `bin` (docker build --build-context bin=<dir>), which replaces this stage: the build stage
+# above then doesn't run. A plain docker build compiles it here.
+FROM scratch AS bin
+COPY --from=build /src/target/release/visualci-renderer /visualci-renderer
+
 FROM debian:trixie-slim
 ARG PDFBOX_VERSION=3.0.8
 ARG PDFBOX_SHA256=f6b3a80c39747ff0ef5d06708bc03882152403de58dbef4a1fbffbee568eceb1
@@ -62,7 +68,7 @@ RUN printf '%s\n' '#!/bin/sh' \
  && useradd --uid 10001 --create-home renderer \
  && chown -R renderer /opt/pdfbox
 
-COPY --from=build /src/target/release/visualci-renderer /usr/local/bin/visualci-renderer
+COPY --from=bin /visualci-renderer /usr/local/bin/visualci-renderer
 # Bump docker/renderer.version whenever anything above changes pixels: it's part of every render cache key.
 ARG RENDERER_VERSION
 RUN test -n "$RENDERER_VERSION"
