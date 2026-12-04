@@ -21,6 +21,8 @@ import type {
   ProjectSettings,
   Providers,
   InstallationSetUp,
+  RepositoryImport,
+  RepositoryPicker,
   Setup,
   Signup,
   SnapshotData,
@@ -465,6 +467,45 @@ export function useSetUpInstallation() {
   return useMutation({
     mutationFn: (installationId: string) => post<InstallationSetUp>(`/api/ui/installations/${installationId}/setup`, {}),
     onSuccess: (r) => qc.invalidateQueries({ queryKey: keys.org(r.organization) }),
+  })
+}
+
+/** A page of the repository picker: what the person can reach through the organization's installations. */
+export function useRepositoryPicker(org: string, search: { installation?: string; q?: string; page?: number }) {
+  const params = new URLSearchParams()
+  if (search.installation) params.set('installation', search.installation)
+  if (search.q) params.set('q', search.q)
+  if (search.page && search.page > 1) params.set('page', String(search.page))
+  const qs = params.toString()
+  return useQuery({
+    queryKey: ['repositories', org, search.installation ?? '', search.q ?? '', search.page ?? 1],
+    queryFn: () => get<RepositoryPicker>(`/api/ui/orgs/${org}/repositories${qs ? `?${qs}` : ''}`),
+    placeholderData: (previous) => previous,
+  })
+}
+
+/** Make the chosen repositories into projects, in the background: answers the pick's progress. */
+export function useImportRepositories(org: string) {
+  return useMutation({
+    mutationFn: (repositoryIds: string[]) => post<RepositoryImport>(`/api/ui/orgs/${org}/repositories`, { repository_ids: repositoryIds }),
+  })
+}
+
+/** A pick's progress, asked again every second and a half until it's finished. */
+export function useRepositoryImport(org: string, id: number | null) {
+  const qc = useQueryClient()
+  return useQuery({
+    queryKey: ['repository-import', org, id],
+    enabled: id != null,
+    queryFn: async () => {
+      const r = await get<RepositoryImport>(`/api/ui/orgs/${org}/repository-imports/${id}`)
+      if (r.finished) {
+        qc.invalidateQueries({ queryKey: keys.org(org) })
+        qc.invalidateQueries({ queryKey: ['repositories', org] })
+      }
+      return r
+    },
+    refetchInterval: (q) => (q.state.data?.finished ? false : 1500),
   })
 }
 

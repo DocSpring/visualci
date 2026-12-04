@@ -29,8 +29,24 @@ pub struct Organization {
 
 /// Paths an organization's slug can't take.
 pub const RESERVED_SLUGS: &[&str] = &[
-    "account", "api", "assets", "auth", "billing", "cli", "device", "docs", "g", "github", "mcp", "new", "settings",
-    "staff", "status", "visualci", "webhooks",
+    "account",
+    "api",
+    "assets",
+    "auth",
+    "billing",
+    "cli",
+    "device",
+    "docs",
+    "g",
+    "github",
+    "mcp",
+    "new",
+    "settings",
+    "repositories",
+    "staff",
+    "status",
+    "visualci",
+    "webhooks",
 ];
 
 /// Lowercase letters, digits and dashes, at most 60, and not a reserved path.

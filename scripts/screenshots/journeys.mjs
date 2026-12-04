@@ -303,6 +303,152 @@ await journey('mcp-client-connects-with-oauth', async ({ page, shot }) => {
   }
 })
 
+// The GitHub App's set-up (sc-9027), from the bugs of 3 Dec 2026: setting up an organization with hundreds of
+// repositories ran past the 30 s request limit while it made a project for each one.
+
+/** The stub's controls. */
+async function stub(page, path, data) {
+  const r = await page.request.post(`${GITHUB}${path}`, { data: data ?? {} })
+  expect(r.ok(), `the GitHub stub refused ${path}: ${r.status()}`)
+  return r.json()
+}
+
+/** Signs `who` in from the site (someone new gets their own organization). */
+async function signInAs(page, shot, who) {
+  await stub(page, '/_stub/person', who)
+  await signInFromSite(page, shot)
+}
+
+/** "Install on GitHub" from the app: the stub installs the App and sends the browser back to the Setup URL, which
+ *  sets it up and lands on the repository picker. Returns the picker's organization and installation. */
+async function install(page) {
+  const started = Date.now()
+  await page.goto(`${APP}/github/install`)
+  await page.waitForURL((url) => url.host === 'app.visualci.test' && /^\/[^/]+\/repositories$/.test(url.pathname), { timeout: 20000 })
+  await page.getByRole('heading', { name: 'Add repositories' }).waitFor()
+  const url = new URL(page.url())
+  const installation = url.searchParams.get('installation') ?? ''
+  expect(/^\d+$/.test(installation), `the picker's address names installation ${JSON.stringify(installation)}`)
+  return { org: url.pathname.split('/')[1], installation, seconds: (Date.now() - started) / 1000 }
+}
+
+const api = (page, path) => page.evaluate((p) => fetch(p, { headers: { accept: 'application/json' } }).then((r) => r.json()), path)
+const bigOwner = { id: 600001, login: 'journey-owner', name: 'Owen Journey', email: 'owner@journeys.test' }
+
+// 8. An organization with 300 repositories, installed on all of them: set up in seconds with no projects, on the
+//    picker, which pages and searches; picking two makes exactly two, with their progress, then the next step.
+await journey('setup-picks-from-300-repositories', async ({ page, shot }) => {
+  await signInAs(page, shot, bigOwner)
+  await stub(page, '/_stub/target', { account: { id: 880001, login: 'journey-big', type: 'Organization' }, selection: 'all', count: 300 })
+  const { org, seconds } = await install(page)
+  expect(org === 'journey-big', `set up for ${org}`)
+  expect(seconds < 10, `setting it up took ${seconds} s`)
+  const before = await api(page, `/api/ui/orgs/${org}`)
+  expect(before.projects.length === 0, `setting it up made ${before.projects.length} projects`)
+  await page.getByText('1–50 of 300').waitFor()
+  await shot('picker')
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await page.getByText('51–100 of 300').waitFor()
+  // Pick all on the page: the count holds through a search, and the box clears the page again
+  const pageBox = page.getByRole('checkbox', { name: 'Pick every repository on this page' })
+  await pageBox.check()
+  await page.getByText('50 picked').waitFor()
+  await shot('page-2')
+  await page.getByRole('searchbox', { name: 'Search repositories' }).fill('repo-29')
+  await page.getByText('1–10 of 10').waitFor()
+  expect(await page.getByText('50 picked').isVisible(), 'the picked count after searching')
+  await shot('search')
+  await page.getByRole('searchbox', { name: 'Search repositories' }).fill('')
+  await page.getByText('1–50 of 300').waitFor()
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await page.getByText('51–100 of 300').waitFor()
+  await pageBox.uncheck()
+  await page.getByText('Nothing picked yet').waitFor()
+  expect(await page.getByRole('button', { name: 'Add repositories' }).isDisabled(), 'the add button with nothing picked')
+  await page.getByRole('button', { name: 'Previous page' }).click()
+  await page.getByText('1–50 of 300').waitFor()
+  for (const name of ['journey-big/repo-001', 'journey-big/repo-002']) {
+    await page.getByRole('checkbox', { name }).check()
+  }
+  await page.getByText('2 picked').waitFor()
+  await shot('picked')
+  await page.getByRole('button', { name: 'Add 2 repositories' }).click()
+  await page.getByRole('heading', { name: 'Added 2 projects' }).waitFor({ timeout: 30000 })
+  await shot('added')
+  const after = await api(page, `/api/ui/orgs/${org}`)
+  expect(after.projects.length === 2, `picking two made ${after.projects.length} projects`)
+  await page.getByRole('button', { name: 'Next: add VisualCI to CI' }).click()
+  await page.waitForURL((url) => url.pathname === `/${org}`)
+  await shot('next-step')
+})
+
+// 9. Uninstalled and installed again (Nathan's case on 3 Dec 2026, a new installation ID): the same organization, its
+//    projects moved to the new installation, no new organization and no new projects.
+await journey('reinstall-keeps-the-organization-and-projects', async ({ page, shot }) => {
+  await signInAs(page, shot, bigOwner)
+  const old = (await (await page.request.get(`${GITHUB}/_stub/installations`)).json()).find((i) => i.account.login === 'journey-big' && !i.deleted)
+  expect(old, 'no installation on journey-big to remove')
+  await stub(page, '/_stub/uninstall', { id: old.id })
+  await stub(page, '/_stub/target', { reuse: old.id })
+  const { org, installation } = await install(page)
+  expect(org === 'journey-big', `installed again, it was set up for ${org}`)
+  expect(installation !== String(old.id), 'the same installation ID')
+  const slugs = (await api(page, '/api/ui/me')).organizations.map((o) => o.slug)
+  expect(!slugs.some((s) => s.startsWith('journey-big-')), `a second organization: ${slugs.join(', ')}`)
+  const projects = (await api(page, `/api/ui/orgs/${org}`)).projects
+  expect(projects.length === 2, `${projects.length} projects after installing again`)
+  await page.getByText('Already a project').first().waitFor()
+  await shot('picker-after-reinstall')
+})
+
+// 10. One person, two installations: their own account sets up their own organization, an organization's makes one
+//     named after it, and each has its own picker. Someone else can't claim the person's installation.
+await journey('personal-and-organization-installations', async ({ page, shot }) => {
+  await signInAs(page, shot, { id: 600002, login: 'journey-solo', name: 'Sol Journey', email: 'solo@journeys.test' })
+  const personal = await install(page)
+  const me = await api(page, '/api/ui/me')
+  expect(personal.org !== 'journey-team', `own account set up for ${personal.org}`)
+  await page.getByText('1–3 of 3').waitFor()
+  await shot('own-account-picker')
+  await stub(page, '/_stub/target', { account: { id: 880002, login: 'journey-team', type: 'Organization' }, selection: 'selected', count: 5 })
+  const team = await install(page)
+  expect(team.org === 'journey-team', `the organization's installation set up for ${team.org}`)
+  await page.getByText('1–5 of 5').waitFor()
+  await shot('organization-picker')
+  await page.goto(`${APP}/${personal.org}/repositories`)
+  await page.getByText('1–3 of 3').waitFor()
+  expect((await page.locator('body').innerText()).includes('journey-solo/repo-001'), `own picker: ${me.email}`)
+
+  // Someone else, signed in, can't set up journey-solo's installation
+  await stub(page, '/_stub/person', { id: 600003, login: 'journey-other', name: 'Otto Journey', email: 'other@journeys.test' })
+  await page.evaluate(() => fetch('/auth/logout', { method: 'POST', headers: { accept: 'application/json' } }))
+  await page.context().clearCookies()
+  await signInFromSite(page, shot)
+  await page.goto(`${APP}/github/setup?installation_id=${personal.installation}&refreshed=1`)
+  await page.getByText("That installation isn't yours").waitFor()
+  await shot('not-yours')
+})
+
+// 11. The App is public: an installation on an account with no VisualCI user stays unclaimed, and its deliveries
+//     answer 200 without errors (nothing queued to retry).
+await journey('strangers-installation-stays-unclaimed', async ({ page }) => {
+  const account = { id: 990001, login: 'journey-stranger', type: 'User' }
+  const repo = { id: 990101, full_name: 'journey-stranger/site' }
+  const deliveries = [
+    ['installation', { action: 'created', installation: { id: 99001, account }, repositories: [repo], sender: { id: 990001 } }],
+    ['push', { ref: 'refs/heads/old', deleted: true, repository: repo, installation: { id: 99001 } }],
+    ['workflow_run', { action: 'completed', repository: repo, installation: { id: 99001 },
+      workflow_run: { head_sha: 'abc', conclusion: 'failure', html_url: 'https://github.com/journey-stranger/site/actions/runs/1' } }],
+    ['installation_repositories', { action: 'added', installation: { id: 99001, account }, repositories_added: [repo], sender: { id: 990001 } }],
+  ]
+  for (const [kind, event] of deliveries) {
+    const r = await stub(page, '/_stub/webhook', { kind, event })
+    expect(r.status === 200, `${kind}: HTTP ${r.status} ${r.body}`)
+  }
+  const status = await (await page.request.get(`${APP.replace('app.', 'api.')}/status`)).json()
+  expect(status.forge_posts_failed === 0 && status.forge_posts_retrying === 0, `forge posts failing: ${JSON.stringify(status)}`)
+})
+
 // 7. With sign-ups closed (VISUALCI_WAITLIST=true, as production runs until launch), someone new signing in from the
 //    site lands on the waitlist page, never in the app.
 await journey('waitlist-keeps-new-people-out', async ({ page, shot }) => {

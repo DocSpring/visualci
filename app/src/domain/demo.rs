@@ -146,6 +146,7 @@ pub async fn screenshots_seed(store: &BlobStore, renderer_version: &str) -> lara
     .insert()
     .await?;
     let blog = seed_project(&side, "blog", "Blog").await?;
+    seed_repository_picker(ada.id, acme_id, side_id).await?;
 
     let seeder = Seeder { store, renderer_version };
     Box::pin(seeder.web_builds(&web, ada.id)).await?;
@@ -625,4 +626,111 @@ fn feed(items: usize) -> String {
     }
     text.push_str("</channel>\n</rss>\n");
     text
+}
+
+/// The repository picker's data: the GitHub App installed on Acme (set up for acme, 60 repositories Ada can reach, web
+/// already a project, some she can only write to, two archived) and on her own account (set up for side-project, with a
+/// pick of five repositories half made, for the progress page).
+async fn seed_repository_picker(ada: i64, acme: i64, side: i64) -> laravel::Result<()> {
+    for (installation, account_id, login, kind, org) in
+        [("1", "5005", "acme", "Organization", acme), ("2", "1001", "ada", "User", side)]
+    {
+        let result = serde_json::json!({ "installation_id": installation, "account_login": login, "organization": "",
+            "organization_created": false, "note": null })
+        .to_string();
+        db::query!(
+            "INSERT INTO github_installations (installation_id, account_id, account_login, account_type, \
+               organization_id, set_up_by, installed_by, setup_result) \
+             VALUES ({installation}, {account_id}, {login}, {kind}, {org}, {ada}, '1001', {result}::jsonb)"
+        )
+        .insert()
+        .await?;
+        db::query!("INSERT INTO user_installations (user_id, installation_id) VALUES ({ada}, {installation})")
+            .insert()
+            .await?;
+    }
+    db::query!(
+        "UPDATE github_installations SET setup_result = jsonb_set(setup_result, '{{organization}}', \
+           to_jsonb(CASE installation_id WHEN '1' THEN 'acme' ELSE 'side-project' END))"
+    )
+    .update()
+    .await?;
+    const NAMES: &[&str] = &[
+        "web",
+        "api",
+        "billing",
+        "checkout",
+        "design-system",
+        "docs",
+        "emails",
+        "invoices-pdf",
+        "mobile",
+        "marketing-site",
+        "pdf-templates",
+        "reports",
+        "search",
+        "admin",
+        "analytics",
+        "auth",
+        "cli",
+        "data-pipeline",
+        "edge",
+        "forms",
+    ];
+    let mut n = 0;
+    for round in ["", "-v2", "-legacy"] {
+        for name in NAMES {
+            n += 1;
+            let (full, id) = (format!("acme/{name}{round}"), (100 + n).to_string());
+            let permission = match n % 9 {
+                0 => "write",
+                4 => "read",
+                _ => "admin",
+            };
+            let archived = round == "-legacy" && n % 7 == 0;
+            let private = n % 3 != 0;
+            db::query!(
+                "INSERT INTO user_repositories (user_id, installation_id, repository_id, full_name, permission, private, \
+                   archived) VALUES ({ada}, '1', {id}, {full}, {permission}, {private}, {archived})"
+            )
+            .insert()
+            .await?;
+        }
+    }
+    db::query!("UPDATE projects SET repository_id = '101' WHERE organization_id = {acme} AND slug = 'web'")
+        .update()
+        .await?;
+    for (i, name) in ["blog", "notes", "dotfiles", "recipes", "talks"].iter().enumerate() {
+        let (full, id) = (format!("ada/{name}"), (900 + i).to_string());
+        db::query!(
+            "INSERT INTO user_repositories (user_id, installation_id, repository_id, full_name, permission, private) \
+             VALUES ({ada}, '2', {id}, {full}, 'admin', false)"
+        )
+        .insert()
+        .await?;
+    }
+    let requested = serde_json::json!([
+        { "installation_id": "2", "repository_id": "901", "full_name": "ada/notes" },
+        { "installation_id": "2", "repository_id": "902", "full_name": "ada/dotfiles" },
+        { "installation_id": "2", "repository_id": "903", "full_name": "ada/recipes" },
+        { "installation_id": "2", "repository_id": "904", "full_name": "ada/talks" },
+        { "installation_id": "2", "repository_id": "900", "full_name": "ada/blog" },
+    ])
+    .to_string();
+    let linked = serde_json::json!([
+        { "project": "notes", "repository": "ada/notes" },
+        { "project": "dotfiles", "repository": "ada/dotfiles" },
+    ])
+    .to_string();
+    let skipped = serde_json::json!([
+        { "repository": "ada/recipes", "reason": "it's archived on GitHub" },
+    ])
+    .to_string();
+    db::query!(
+        "INSERT INTO repository_imports (organization_id, user_id, requested, linked, skipped) \
+         VALUES ({side}, {ada}, {requested}::jsonb, {linked}::jsonb, {skipped}::jsonb)"
+    )
+    .insert()
+    .await?;
+    Ok(())
 }

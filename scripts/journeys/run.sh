@@ -95,6 +95,9 @@ VISUALCI_RENDERER_VERSION=$(cat "$root/docker/renderer.version")
 GITHUB_URL=http://github.test:$stub_port
 GITHUB_CLIENT_ID=journeys
 GITHUB_CLIENT_SECRET=journeys-secret
+VISUALCI_GITHUB_APP_ID=1
+VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64=$(openssl genrsa -traditional 2048 2>/dev/null | base64 -w0)
+VISUALCI_GITHUB_WEBHOOK_SECRET=journeys-webhook
 EOF
 set -a
 . "$run/env"
@@ -116,7 +119,9 @@ trap cleanup EXIT
 pids+=($!)
 (cd "$run" && exec "$app" queue:work >"$out/worker.log" 2>&1) &
 pids+=($!)
-node "$root/scripts/journeys/github-stub.mjs" "$stub_port" >"$out/github-stub.log" 2>&1 &
+# The stub sends the App's webhooks straight to the app, signed with its secret
+STUB_APP_URL="http://127.0.0.1:$port" STUB_WEBHOOK_SECRET=journeys-webhook \
+  node "$root/scripts/journeys/github-stub.mjs" "$stub_port" >"$out/github-stub.log" 2>&1 &
 pids+=($!)
 
 cat >"$run/Caddyfile" <<EOF

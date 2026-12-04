@@ -4,12 +4,16 @@
 //! - `GET /github/setup?installation_id=…&state=…` is the App's Setup URL: GitHub sends people there after they
 //!   install it, with that `state`. Someone signed out signs in first and comes back; an installation their account
 //!   can't reach yet sends them through GitHub's sign-in once more, which refreshes the list. With the session's
-//!   `state`, [`set_up`](installations::set_up) gives it an organization and projects, and they land on the
-//!   organization's page with the next step (adding VisualCI to CI) open. Without it (a link from another site), it
+//!   `state`, [`set_up`](installations::set_up) gives it an organization (no projects), and they land on the
+//!   repository picker, where they choose which repositories become projects. Without it (a link from another site), it
 //!   changes nothing: they land on their own organization's page, where the checklist offers the installation and a
 //!   click sets it up.
 //! - `POST /api/ui/installations/{id}/setup` is that click: it sets up an installation the checklist offers ("already
 //!   installed on X: set it up"), and answers what it did as JSON.
+//! - `GET /api/ui/orgs/{org}/repositories?q=…&page=…` is the picker (admins): the repositories the person can reach
+//!   through the organization's installations, from their last GitHub sign-in, with no GitHub call. `POST` with
+//!   `repository_ids` makes the chosen ones into projects through a queued job; `GET
+//!   /api/ui/orgs/{org}/repository-imports/{id}` is its progress.
 
 use laravel::auth::{Auth, Authenticated};
 use laravel::prelude::*;
@@ -24,6 +28,9 @@ pub fn routes(route: &mut Router) {
     route.get("/github/install", install);
     route.get("/github/setup", setup_page);
     route.post("/api/ui/installations/{id}/setup", setup);
+    route.get("/api/ui/orgs/{org}/repositories", picker);
+    route.post("/api/ui/orgs/{org}/repositories", import);
+    route.get("/api/ui/orgs/{org}/repository-imports/{id}", import_progress);
 }
 
 /// The session key holding the `state` sent to GitHub with an install.
@@ -38,10 +45,10 @@ pub struct SetupQuery {
     refreshed: Option<String>,
 }
 
-/// Where the organization's page opens after a set-up: the next step, adding VisualCI to CI.
+/// Where a set-up lands: the organization's repository picker.
 #[must_use]
 pub fn landing(outcome: &SetUp) -> String {
-    format!("/{}?setup=add_to_ci&installation={}", outcome.organization, outcome.installation_id)
+    format!("/{}/repositories?installation={}", outcome.organization, outcome.installation_id)
 }
 
 /// `GET /github/install`: off to GitHub to install the App, with a `state` that brings the set-up back to this
@@ -83,7 +90,12 @@ pub async fn setup_page(
     let Some(user) = auth.user().await? else {
         return Ok(laravel::http::Response::new(through_sign_in(&id, q.state.as_deref())));
     };
-    if !installations::reachable(user.id, &id).await? {
+    let known = installations::reachable(user.id, &id).await?;
+    // Reachable only through the `installation` webhook (they installed it): sign in once more for its repositories
+    if known && q.refreshed.is_none() && !installations::knows_repositories(user.id, &id).await? {
+        return Ok(laravel::http::Response::new(through_sign_in(&id, q.state.as_deref())));
+    }
+    if !known {
         if q.refreshed.is_none() {
             return Ok(laravel::http::Response::new(through_sign_in(&id, q.state.as_deref())));
         }
@@ -142,4 +154,71 @@ fn page(title: &str, message: &str) -> laravel::http::Response {
         m = esc(message)
     );
     laravel::http::Response::new(laravel::view::Html::raw(html))
+}
+
+/// The organization's ID, for an admin of it (404 for anyone else, so it doesn't say the organization exists).
+async fn admin_of(user: &User, org: &str) -> laravel::Result<i64> {
+    let user_id = user.id;
+    let row = laravel::db::query!(
+        "SELECT o.id, m.role FROM organizations o \
+         LEFT JOIN memberships m ON m.organization_id = o.id AND m.user_id = {user_id} WHERE o.slug = {org}"
+    )
+    .select_one()
+    .await?
+    .ok_or_else(|| laravel::abort(404))?;
+    match row.try_get::<Option<String>>("role")?.as_deref().and_then(crate::auth::Role::parse) {
+        Some(crate::auth::Role::Admin) => Ok(row.try_get("id")?),
+        Some(_) => Err(laravel::abort_with(403, "only the organization's admins add repositories")),
+        None => Err(laravel::abort(404)),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct PickerQuery {
+    /// Only this installation's repositories.
+    installation: Option<String>,
+    q: Option<String>,
+    page: Option<i64>,
+}
+
+/// `GET /api/ui/orgs/{org}/repositories` (admins): a page of the repository picker.
+pub async fn picker(
+    Authenticated(user): Authenticated<User>,
+    Params(org): Params<String>,
+    axum::extract::Query(q): axum::extract::Query<PickerQuery>,
+) -> laravel::Result<Json<serde_json::Value>> {
+    let org_id = admin_of(&user, &org).await?;
+    let query: String = q.q.unwrap_or_default().chars().take(100).collect();
+    Ok(Json(installations::picker(user.id, org_id, q.installation.as_deref(), &query, q.page.unwrap_or(1)).await?))
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct ImportInput {
+    repository_ids: Vec<String>,
+}
+
+/// `POST /api/ui/orgs/{org}/repositories` (admins): make the chosen repositories into projects, in the background.
+/// Answers the pick's progress.
+pub async fn import(
+    Authenticated(user): Authenticated<User>,
+    Params(org): Params<String>,
+    Valid(p): Valid<ImportInput>,
+) -> laravel::Result<Json<serde_json::Value>> {
+    let org_id = admin_of(&user, &org).await?;
+    let id = installations::import(&user, org_id, &p.repository_ids).await?;
+    Ok(Json(installations::import_state(org_id, id).await?))
+}
+
+/// `GET /api/ui/orgs/{org}/repository-imports/{id}` (admins): a pick's progress.
+pub async fn import_progress(
+    Authenticated(user): Authenticated<User>,
+    Params((org, id)): Params<(String, i64)>,
+) -> laravel::Result<Json<serde_json::Value>> {
+    let org_id = admin_of(&user, &org).await?;
+    let state = installations::import_state(org_id, id).await?;
+    if state.is_null() {
+        return Err(laravel::abort(404));
+    }
+    Ok(Json(state))
 }

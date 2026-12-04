@@ -277,9 +277,8 @@ pub async fn github(
     let (kind, delivery) = (header("x-github-event"), header("x-github-delivery"));
     let read = read_event(&kind, &event).map_err(|e| laravel::abort_with(400, e))?;
     let mut outcome = handle(&app, read).await?;
-    // Installations recorded, and repositories added to a set-up installation made into projects (after `handle`
-    // has attached the ones already linked)
-    let installations = super::installations::from_webhook(&app, &kind, &event).await?;
+    // Installations recorded (after `handle` has attached the projects already linked)
+    let installations = super::installations::from_webhook(&kind, &event).await?;
     if !installations.is_null()
         && let Some(map) = outcome.as_object_mut()
     {
