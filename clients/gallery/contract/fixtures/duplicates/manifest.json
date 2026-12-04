@@ -3,17 +3,22 @@
   "groups": [
     {"name": "Web", "items": [
       {"name": "a/b/home-light-1440", "platform": "", "url": "https://app.visualci.com/g/acme/web/a/b/home-light-1440.png", "width": 1440, "height": 900, "sha256": "k1", "since": "2026-12-01T09:00:00+00:00"},
+      {"name": "a/b/home-dark-1440", "platform": "", "url": "https://app.visualci.com/g/acme/web/a/b/home-dark-1440.png", "width": 1440, "height": 900, "sha256": "k1d", "since": "2026-12-01T09:00:00+00:00"},
       {"name": "c/1440-light-2x", "platform": "", "url": "https://app.visualci.com/g/acme/web/c/1440-light-2x.png", "width": 2880, "height": 1800, "sha256": "k2", "since": "2026-12-01T09:00:00+00:00"}
     ]},
     {"name": "iOS", "title": null, "items": [
-      {"name": "ios/home-dark", "platform": "", "url": "https://app.visualci.com/g/acme/web/ios/home-dark.png", "width": 1206, "height": 2622, "sha256": "k3", "since": "2026-12-01T09:00:00+00:00"}
+      {"name": "ios/home-dark", "platform": "", "url": "https://app.visualci.com/g/acme/web/ios/home-dark.png", "width": 1206, "height": 2622, "sha256": "k3", "since": "2026-12-01T09:00:00+00:00"},
+      {"name": "ios/home-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/ios/home-light.png", "width": 1206, "height": 2622, "sha256": "k3l", "since": "2026-12-01T09:00:00+00:00"}
     ]},
     {"name": "Web", "title": "", "items": [
-      {"name": "web2/x-light-1440", "platform": "", "url": "https://app.visualci.com/g/acme/web/web2/x-light-1440.png", "width": 1440, "height": 900, "sha256": "k4", "since": "2026-12-01T09:00:00+00:00"}
+      {"name": "web2/x-light-1440", "platform": "", "url": "https://app.visualci.com/g/acme/web/web2/x-light-1440.png", "width": 1440, "height": 900, "sha256": "k4", "since": "2026-12-01T09:00:00+00:00"},
+      {"name": "web2/x-dark-1440", "platform": "", "url": "https://app.visualci.com/g/acme/web/web2/x-dark-1440.png", "width": 1440, "height": 900, "sha256": "k4d", "since": "2026-12-01T09:00:00+00:00"}
     ]},
     {"name": "web-2", "items": [
       {"name": "y-light-1440", "platform": "", "url": "https://app.visualci.com/g/acme/web/y-light-1440.png", "width": 1440, "height": 900, "sha256": "k5", "since": "2026-12-01T09:00:00+00:00"},
-      {"name": "x/١٤٤٠-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/x/arabic.png", "width": 1440, "height": 900, "sha256": "k6", "since": "2026-12-01T09:00:00+00:00"}
+      {"name": "y-dark-1440", "platform": "", "url": "https://app.visualci.com/g/acme/web/y-dark-1440.png", "width": 1440, "height": 900, "sha256": "k5d", "since": "2026-12-01T09:00:00+00:00"},
+      {"name": "x/١٤٤٠-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/x/arabic.png", "width": 1440, "height": 900, "sha256": "k6", "since": "2026-12-01T09:00:00+00:00"},
+      {"name": "x/١٤٤٠-dark", "platform": "", "url": "https://app.visualci.com/g/acme/web/x/arabic-dark.png", "width": 1440, "height": 900, "sha256": "k6d", "since": "2026-12-01T09:00:00+00:00"}
     ]}
   ]
 }

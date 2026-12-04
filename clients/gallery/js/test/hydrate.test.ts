@@ -69,9 +69,9 @@ describe("hydrate", () => {
     click(q('#vg-panel-web [data-vg-set-size="phone"]'));
     expect(g.root.dataset.vgSize).toBe("phone");
     expect(q('[data-vg-screen="overview"] a').getAttribute("href")).toMatch(/overview-dark-390\.png$/);
-    // A screen with only a light shot shows it in dark too.
+    // A shot whose name gives no theme stands for both.
     click(q('#vg-panel-web [data-vg-set-size="desktop"]'));
-    expect(q('[data-vg-screen="status"] a').getAttribute("href")).toMatch(/status-light-1440\.png$/);
+    expect(q('[data-vg-screen="logo"] a').getAttribute("href")).toMatch(/logo\.png$/);
   });
 
   it("tabs show one panel, keep the chosen size where they have it, and move with the arrow keys", () => {

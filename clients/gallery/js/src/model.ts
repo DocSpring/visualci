@@ -284,6 +284,14 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
           .sort((a, b) => SIZES.indexOf(a.size) - SIZES.indexOf(b.size) || THEMES.indexOf(a.theme) - THEMES.indexOf(b.theme)),
       }))
       .filter((sc) => sc.variants.length > 0);
+    // A screen shows both themes at each of its sizes: one theme's image never stands in for the other's.
+    for (const sc of kept) {
+      for (const v of sc.variants) {
+        if (!sc.variants.some((o) => o.size === v.size && o.theme !== v.theme)) {
+          fail(`gallery screen ${sc.key} in group ${g.name} has a ${v.theme} ${v.size} screenshot but no ${v.theme === "light" ? "dark" : "light"} one`);
+        }
+      }
+    }
     if (kept.length === 0) continue;
     const prefix = commonFolder(kept.map((sc) => sc.key)).length;
     const rank = rankBy(order);

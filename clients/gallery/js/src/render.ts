@@ -32,9 +32,9 @@ function sizeSwitch(sizes: Size[], extra = ""): string {
   );
 }
 
-/** An image, shown for `themes`; its alt text names the themes it really is (`shows`). */
-function image(title: string, v: Variant, themes: Theme[], shows: Theme[]): string {
-  const alt = `${title}, ${SIZE_LABEL[v.size].toLowerCase()}, ${shows.join(" and ")}`;
+/** An image, shown for `themes`, which its alt text names. */
+function image(title: string, v: Variant, themes: Theme[]): string {
+  const alt = `${title}, ${SIZE_LABEL[v.size].toLowerCase()}, ${themes.join(" and ")}`;
   return (
     `<img class="vg-img" data-vg-size="${v.size}" data-vg-theme="${themes.join(" ")}" src="${escapeHtml(v.url)}"` +
     (v.url2x ? ` data-src-2x="${escapeHtml(v.url2x)}"` : "") +
@@ -53,11 +53,10 @@ function card(sc: Screen, sizes: Size[], heading: string, caption: boolean): str
     if (at.length === 0) continue;
     shown.push(size);
     first ??= at[0];
-    // A size with one theme, or the same image for both, shows one image in both.
-    if (at.length === 1) imgs.push(image(sc.title, at[0], ["light", "dark"], [at[0].theme]));
-    else if (at[0].url === at[1].url && at[0].url2x === at[1].url2x) {
-      imgs.push(image(sc.title, at[0], ["light", "dark"], ["light", "dark"]));
-    } else for (const v of at) imgs.push(image(sc.title, v, [v.theme], [v.theme]));
+    // Every size has both themes (the model refuses a screen without); the same image for both is shown once.
+    if (at[0].url === at[1].url && at[0].url2x === at[1].url2x) {
+      imgs.push(image(sc.title, at[0], ["light", "dark"]));
+    } else for (const v of at) imgs.push(image(sc.title, v, [v.theme]));
   }
   return (
     `<li class="vg-card" data-vg-screen="${escapeHtml(sc.key)}" data-vg-sizes="${shown.join(" ")}">` +

@@ -28,6 +28,14 @@
               "url2x": null,
               "width": 1440,
               "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/a/b/home-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
             }
           ]
         }
@@ -46,6 +54,14 @@
           "title": "Home",
           "caption": null,
           "variants": [
+            {
+              "size": "phone",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/ios/home-light.png",
+              "url2x": null,
+              "width": 1206,
+              "height": 2622
+            },
             {
               "size": "phone",
               "theme": "dark",
@@ -78,6 +94,14 @@
               "url2x": null,
               "width": 1440,
               "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/web2/x-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
             }
           ]
         }
@@ -103,6 +127,14 @@
               "url2x": null,
               "width": 1440,
               "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/x/arabic-dark.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
             }
           ]
         },
@@ -115,6 +147,14 @@
               "size": "desktop",
               "theme": "light",
               "url": "https://app.visualci.com/g/acme/web/y-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/y-dark-1440.png",
               "url2x": null,
               "width": 1440,
               "height": 900

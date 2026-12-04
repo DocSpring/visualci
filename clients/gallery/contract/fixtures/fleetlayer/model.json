@@ -137,6 +137,14 @@
               "url2x": null,
               "width": 1440,
               "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/status-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
             }
           ]
         }

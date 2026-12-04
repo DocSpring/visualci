@@ -14,6 +14,7 @@
         {"name": "pages-edit-preview-light-390", "platform": "chromium-linux", "url": "https://app.visualci.com/g/acme/web/pages-edit-preview-light-390.png", "width": 390, "height": 844, "sha256": "a7", "since": "2026-12-01T09:00:00+00:00"},
         {"name": "pages-edit-preview-dark-390", "platform": "chromium-linux", "url": "https://app.visualci.com/g/acme/web/pages-edit-preview-dark-390.png", "width": 390, "height": 844, "sha256": "a8", "since": "2026-12-01T09:00:00+00:00"},
         {"name": "status-light-1440", "platform": "chromium-linux", "url": "https://app.visualci.com/g/acme/web/status-light-1440.png", "width": 1440, "height": 900, "sha256": "a9", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "status-dark-1440", "platform": "chromium-linux", "url": "https://app.visualci.com/g/acme/web/status-dark-1440.png", "width": 1440, "height": 900, "sha256": "a9d", "since": "2026-12-01T09:00:00+00:00"},
         {"name": "logo.png", "platform": "chromium-linux", "url": "https://app.visualci.com/g/acme/web/logo.png", "width": 1200, "height": 630, "sha256": "aa", "since": "2026-12-01T09:00:00+00:00"}
       ]
     },

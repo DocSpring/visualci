@@ -74,6 +74,14 @@
               "url2x": null,
               "width": 1440,
               "height": 2000
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/app/build_detail/1440-dark.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 2000
             }
           ]
         }

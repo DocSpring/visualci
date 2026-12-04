@@ -105,6 +105,10 @@ For each manifest group, in order, for each item, in order:
   it was taken at a higher density: `width` is `W` and `height` is
   `floor((2 * height * W + width) / (2 * width))` in integers (half rounds up). Otherwise both are the image's.
 - A variant with no `url` (only a 2x copy) is dropped; a screen with no variants is dropped.
+- Every size a kept screen has must have both themes. A screen with a light shot at a size but no dark one (or the
+  reverse) is an error naming the screen, its group, the size and the missing theme
+  (`gallery screen status in group Web has a light desktop screenshot but no dark one`): one theme's image never
+  stands in for the other's. A shot whose name gives no theme counts as both.
 - Variants sort `desktop` before `phone`, then `light` before `dark`.
 
 ### Screens
@@ -208,18 +212,17 @@ Every screen of every group, in order, that has a variant at size `S`, in one ro
 ### A card
 
 `CARD(screen, sizes, heading, caption?)`: for each size in `sizes` at which the screen has variants (`shown`, in
-order), the images: one image for both themes (`light dark`) when the size has one variant, or two whose `url` and
-`url2x` are the same; else one image per variant, for its theme. `first` is the first variant of the first shown size.
+order), the images: one image for both themes (`light dark`) when the size's two variants have the same `url` and
+`url2x`; else one image per variant, for its theme. `first` is the first variant of the first shown size.
 
 ```
 <li class="vg-card" data-vg-screen="{key}" data-vg-sizes="{shown joined with a space}"><a class="vg-thumb" href="{first.url}" data-vg-open aria-label="{title}: view full size">{IMAGES}</a><heading class="vg-card-title">{title}</heading>[<p class="vg-caption">{caption}</p> when wanted and not null]</li>
 ```
 
-An image, for a variant, the themes it's shown in (`light`, `dark`, or `light dark`) and the themes it really is
-(its variant's theme; both, `light and dark`, only when two variants share it):
+An image, for a variant and the themes it's shown in (`light`, `dark`, or `light dark`):
 
 ```
-<img class="vg-img" data-vg-size="{size}" data-vg-theme="{shown in, joined with a space}" src="{url}"[ data-src-2x="{url2x}"] width="{width}" height="{height}" alt="{title}, {desktop|phone}, {really is, joined with " and "}" loading="lazy" decoding="async">
+<img class="vg-img" data-vg-size="{size}" data-vg-theme="{themes, joined with a space}" src="{url}"[ data-src-2x="{url2x}"] width="{width}" height="{height}" alt="{title}, {desktop|phone}, {themes, joined with " and "}" loading="lazy" decoding="async">
 ```
 
 ## Behaviour

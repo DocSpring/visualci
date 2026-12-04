@@ -32,6 +32,14 @@
               "url2x": null,
               "width": 1440,
               "height": 901
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/signing-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 901
             }
           ]
         },
@@ -90,6 +98,14 @@
               "size": "phone",
               "theme": "light",
               "url": "https://app.visualci.com/g/acme/web/screenshots/pdf-editor-light-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844
+            },
+            {
+              "size": "phone",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/pdf-editor-dark-390.png",
               "url2x": null,
               "width": 390,
               "height": 844
@@ -184,6 +200,14 @@
               "size": "phone",
               "theme": "light",
               "url": "https://app.visualci.com/g/acme/web/ios/home-light.png",
+              "url2x": null,
+              "width": 1206,
+              "height": 2622
+            },
+            {
+              "size": "phone",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/ios/home-dark.png",
               "url2x": null,
               "width": 1206,
               "height": 2622

@@ -61,6 +61,14 @@
               "url2x": null,
               "width": 390,
               "height": 844
+            },
+            {
+              "size": "phone",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/caf%C3%A9-dark-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844
             }
           ]
         }
@@ -79,6 +87,14 @@
           "title": "X",
           "caption": null,
           "variants": [
+            {
+              "size": "phone",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/x-light-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844
+            },
             {
               "size": "phone",
               "theme": "dark",

@@ -28,6 +28,14 @@
               "url2x": null,
               "width": 1179,
               "height": 2556
+            },
+            {
+              "size": "phone",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/ios/a-dark.png",
+              "url2x": null,
+              "width": 1179,
+              "height": 2556
             }
           ]
         }
@@ -53,6 +61,14 @@
               "url2x": null,
               "width": 1440,
               "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/a-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
             }
           ]
         }
@@ -75,6 +91,14 @@
               "size": "phone",
               "theme": "light",
               "url": "https://app.visualci.com/g/acme/web/android/a-light.png",
+              "url2x": null,
+              "width": 1080,
+              "height": 2400
+            },
+            {
+              "size": "phone",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/android/a-dark.png",
               "url2x": null,
               "width": 1080,
               "height": 2400

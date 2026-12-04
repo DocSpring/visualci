@@ -35,13 +35,13 @@ const item = (name: string, width = 1440, height = 900) => ({ name, url: `https:
 
 describe("buildModel", () => {
   it("sorts by code point, not UTF-16 unit", () => {
-    const m = buildModel({ groups: [{ name: "G", items: [item("\u{1F600}-light-1440"), item("～-light-1440")] }] });
+    const m = buildModel({ groups: [{ name: "G", items: [item("\u{1F600}"), item("～")] }] });
     expect(m.groups[0].screens.map((s) => s.key)).toEqual(["～", "\u{1F600}"]);
   });
 
   it("keeps the first image for a variant, so a second platform's is ignored", () => {
-    const first = item("a-light-1440");
-    const second = { ...item("a-light-1440"), url: "https://x/a-light-1440@webkit.png" };
+    const first = item("a");
+    const second = { ...item("a"), url: "https://x/a@webkit.png" };
     expect(buildModel({ groups: [{ name: "G", items: [first, second] }] }).groups[0].screens[0].variants[0].url).toBe(first.url);
   });
 
@@ -49,8 +49,13 @@ describe("buildModel", () => {
     expect(() => buildModel({ groups: [{ name: "G", items: [item("a/1440-light-2x")] }] })).toThrow(/no screenshots/);
   });
 
+  it("refuses a screen with one theme at a size, never showing it in the other", () => {
+    const groups = [{ name: "G", items: [item("a-light-1440"), item("a-dark-1440"), item("a-light-390", 390, 844)] }];
+    expect(() => buildModel({ groups })).toThrow("gallery screen a in group G has a light phone screenshot but no dark one");
+  });
+
   it("clamps the heading level", () => {
-    const groups = [{ name: "G", items: [item("a-light-1440")] }];
+    const groups = [{ name: "G", items: [item("a")] }];
     expect(buildModel({ groups }, { headingLevel: 9 }).headingLevel).toBe(4);
     expect(buildModel({ groups }, { headingLevel: 0 }).headingLevel).toBe(1);
     expect(() => buildModel({ groups }, { headingLevel: 2.7 })).toThrow(/headingLevel/);

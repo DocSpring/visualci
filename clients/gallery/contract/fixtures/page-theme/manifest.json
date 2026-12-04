@@ -11,7 +11,8 @@
         {"name": "screenshots/app/account/1440-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/account/1440-light.png", "width": 1440, "height": 900, "sha256": "d4", "since": "2026-12-01T09:00:00+00:00"},
         {"name": "screenshots/app/billing/free/1440-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/free/1440-light.png", "width": 1440, "height": 1100, "sha256": "d5", "since": "2026-12-01T09:00:00+00:00"},
         {"name": "screenshots/app/billing/free/1440-dark", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/free/1440-dark.png", "width": 1440, "height": 1100, "sha256": "d6", "since": "2026-12-01T09:00:00+00:00"},
-        {"name": "screenshots/app/build_detail/1440-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/build_detail/1440-light.png", "width": 1440, "height": 2000, "sha256": "d7", "since": "2026-12-01T09:00:00+00:00"}
+        {"name": "screenshots/app/build_detail/1440-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/build_detail/1440-light.png", "width": 1440, "height": 2000, "sha256": "d7", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "screenshots/app/build_detail/1440-dark", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/build_detail/1440-dark.png", "width": 1440, "height": 2000, "sha256": "d7d", "since": "2026-12-01T09:00:00+00:00"}
       ]
     },
     {
