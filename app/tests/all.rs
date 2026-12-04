@@ -54,6 +54,7 @@ mod organizations;
 mod orgs;
 mod processing;
 mod processing_lock;
+mod project_deletion;
 mod renderer;
 mod reruns;
 mod retention;
