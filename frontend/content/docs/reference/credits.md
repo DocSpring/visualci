@@ -35,8 +35,8 @@ credits, and the changed group's 14 snapshots cost 14 credits plus 10 for the im
 
 ## Plans
 
-- **Free:** 25,000 credits a month. When they're used up, builds stop being compared until the allowance renews on the 1st.
-- **Team:** $29 a month for 1,000,000 credits, then credit packs.
+- **Free:** 25,000 credits a month. When they're used up, builds stop being compared until the allowance renews at midnight UTC on the 1st.
+- **Team:** $29 a month for 1,000,000 credits, then credit packs. Team's credits renew at midnight UTC on the subscription's billing day each month (the day it started), not on the 1st. Moving from Free to Team mid-month starts Team's month then, with its full 1,000,000 credits. Moving back to Free counts every credit used that calendar month, on either plan, against Free's 25,000.
 
 ## Open source projects
 

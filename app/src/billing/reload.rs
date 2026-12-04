@@ -67,7 +67,7 @@ pub async fn auto_reload(key: &str, organization_id: i64) -> laravel::Result<Rel
     if credits::reloads_this_month(org.id).await? >= i64::from(org.auto_reload_packs) {
         // Once a month: the limit they chose is used up.
         let kind = Kind::AutoBuyPaused(Paused::LimitReached(org.auto_reload_packs));
-        let dedupe = format!("auto_buy_limit:{}:{}", org.id, month_key());
+        let dedupe = format!("auto_buy_limit:{}:{}", org.id, month_key(org.id).await?);
         if let Err(e) = notify::queue(&kind, To::Billing(org.id), None, &dedupe).await {
             tracing::warn!(org_id = org.id, error = %e, "automatic pack limit email");
         }
@@ -230,17 +230,24 @@ pub fn decline_reason(error: &str) -> String {
     if reason.is_empty() { "no reason given".to_string() } else { reason.to_lowercase() }
 }
 
-/// "2026-12": once-a-month emails are keyed by it.
-#[must_use]
-pub fn month_key() -> String {
-    credits::month_start().in_tz("UTC").map(|z| z.strftime("%Y-%m").to_string()).unwrap_or_default()
+/// The organization's allowance period, as once-a-period emails are keyed: "2026-12" for a calendar month (as keys were
+/// before periods followed billing days, so no email already sent this month goes again), "2026-12-10" for a period
+/// that starts on Team's billing day (sc-9388).
+///
+/// # Errors
+/// On a database error.
+pub async fn month_key(organization_id: i64) -> laravel::Result<String> {
+    let start = credits::period(organization_id).await?.start;
+    let Ok(start) = start.in_tz("UTC") else { return Ok(String::new()) };
+    let calendar = start.day() == 1 && start.hour() == 0 && start.minute() == 0 && start.second() == 0;
+    Ok(start.strftime(if calendar { "%Y-%m" } else { "%Y-%m-%d" }).to_string())
 }
 
-/// "1 January 2027": when this month's allowance renews.
-#[must_use]
-pub fn renews_on() -> String {
-    credits::renews_at()
-        .and_then(|t| t.in_tz("UTC").ok())
-        .map(|z| z.strftime("%-d %B %Y").to_string())
-        .unwrap_or_default()
+/// "10 January 2027": when the organization's allowance renews.
+///
+/// # Errors
+/// On a database error.
+pub async fn renews_on(organization_id: i64) -> laravel::Result<String> {
+    let end = credits::renews_at(organization_id).await?;
+    Ok(end.in_tz("UTC").map(|z| z.strftime("%-d %B %Y").to_string()).unwrap_or_default())
 }

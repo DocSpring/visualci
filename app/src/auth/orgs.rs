@@ -137,7 +137,7 @@ fn build_summary(b: &Build) -> Value {
 /// This month's credits per project, with how much came from the open source pool, for the Usage tab. A deleted
 /// project stays listed (`deleted`) while it has credits this month: what it used still counts.
 async fn usage_by_project(org_id: i64) -> laravel::Result<Vec<Value>> {
-    let since = crate::domain::credits::month_start();
+    let since = crate::domain::credits::period(org_id).await?.start;
     let rows = db::query!(
         "SELECT p.slug, p.name, (p.open_source AND p.public AND NOT p.open_source_withdrawn) AS open_source, \
            p.deleted_at IS NOT NULL AS deleted, \

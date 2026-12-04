@@ -55,10 +55,18 @@ pub async fn when_a_build_stops_for_credits(event: Event<BuildStoppedForCredits>
     let send = async {
         let org = Organization::find_or_fail(org_id).await?;
         let plan = plan_by_id(&org.plan);
-        let kind =
-            Kind::OutOfCredits { plan: plan.name.to_string(), renews: reload::renews_on(), packs: plan.credit_packs };
-        notify::queue(&kind, To::Billing(org_id), None, &format!("out_of_credits:{org_id}:{}", reload::month_key()))
-            .await
+        let kind = Kind::OutOfCredits {
+            plan: plan.name.to_string(),
+            renews: reload::renews_on(org_id).await?,
+            packs: plan.credit_packs,
+        };
+        notify::queue(
+            &kind,
+            To::Billing(org_id),
+            None,
+            &format!("out_of_credits:{org_id}:{}", reload::month_key(org_id).await?),
+        )
+        .await
     };
     if let Err(e) = send.await {
         tracing::warn!(org_id, error = %e, "out-of-credits email");
@@ -70,8 +78,8 @@ pub async fn when_a_build_stops_for_credits(event: Event<BuildStoppedForCredits>
 async fn credits_low(org_id: i64) -> laravel::Result<()> {
     let org = Organization::find_or_fail(org_id).await?;
     let plan = plan_by_id(&org.plan);
-    let renews = reload::renews_on();
-    let month = reload::month_key();
+    let renews = reload::renews_on(org.id).await?;
+    let month = reload::month_key(org.id).await?;
     if !plan.unlimited {
         let total = credit_overrides::allowance_of(org.id, &org.plan).await?;
         let used = credits::used_this_month(org.id).await?;

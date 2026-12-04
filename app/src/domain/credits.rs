@@ -104,20 +104,68 @@ pub fn now() -> laravel::time::Timestamp {
     std::env::var("VISUALCI_NOW").ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| laravel::now().timestamp())
 }
 
-/// The start of the current calendar month, UTC: when allowances renew.
-#[must_use]
-pub fn month_start() -> laravel::time::Timestamp {
-    use laravel::time::civil;
-    let now = now();
-    let Ok(today) = now.in_tz("UTC").map(|z| z.date()) else { return now };
-    civil::date(today.year(), today.month(), 1).at(0, 0, 0, 0).in_tz("UTC").map_or(now, |z| z.timestamp())
+/// An organization's allowance period: its monthly credits count from `start`, and renew at `end`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Period {
+    pub start: laravel::time::Timestamp,
+    pub end: laravel::time::Timestamp,
 }
 
-/// The start of next month: when this month's allowance renews.
+/// The allowance period around `now` (sc-9388): Team with a subscription renews at 00:00 UTC on its billing day, a whole
+/// number of months after `anchor`'s day, as Stripe bills (an anchor on the 31st renews on the last day of shorter
+/// months). Free, and Team set by hand without a subscription, renew on the 1st of each month, UTC. Periods start at
+/// midnight so a gallery's day of charges (one row per UTC day, `spend_gallery`) falls in one period: renewing at the
+/// anchor's time of day would leave the rest of that day's charges in a row dated before the period, never counted.
 #[must_use]
-pub fn renews_at() -> Option<laravel::time::Timestamp> {
+pub fn period_at(plan: &str, anchor: Option<laravel::time::Timestamp>, now: laravel::time::Timestamp) -> Period {
     use laravel::time::ToSpan;
-    month_start().in_tz("UTC").ok()?.checked_add(1.month()).ok().map(|z| z.timestamp())
+    let calendar = || {
+        use laravel::time::civil;
+        let Ok(today) = now.in_tz("UTC").map(|z| z.date()) else { return Period { start: now, end: now } };
+        let start = civil::date(today.year(), today.month(), 1).at(0, 0, 0, 0).in_tz("UTC");
+        let end = start.as_ref().ok().and_then(|z| z.checked_add(1.month()).ok());
+        match (start, end) {
+            (Ok(start), Some(end)) => Period { start: start.timestamp(), end: end.timestamp() },
+            _ => Period { start: now, end: now },
+        }
+    };
+    let Some(anchor) = anchor.filter(|_| plan == crate::billing::TEAM.id) else { return calendar() };
+    let (Ok(a), Ok(n)) = (anchor.in_tz("UTC").and_then(|z| z.start_of_day()), now.in_tz("UTC")) else {
+        return calendar();
+    };
+    // Every period starts from the anchor itself (not the previous period), so a 31st comes back after a short month.
+    let nth = |k: i64| a.checked_add(k.months()).ok().map(|z| z.timestamp());
+    let mut k = (i64::from(n.year()) - i64::from(a.year())) * 12 + i64::from(n.month()) - i64::from(a.month());
+    while nth(k).is_some_and(|start| start > now) {
+        k -= 1;
+    }
+    while nth(k + 1).is_some_and(|next| next <= now) {
+        k += 1;
+    }
+    match (nth(k), nth(k + 1)) {
+        (Some(start), Some(end)) => Period { start, end },
+        _ => calendar(),
+    }
+}
+
+/// An organization's allowance period now.
+///
+/// # Errors
+/// On a database error.
+pub async fn period(organization_id: i64) -> laravel::Result<Period> {
+    let row = db::query!("SELECT plan, allowance_anchor FROM organizations WHERE id = {organization_id}")
+        .select_one()
+        .await?
+        .ok_or_else(|| laravel::Error::msg(format!("no organization {organization_id}")))?;
+    Ok(period_at(&row.try_get::<String>("plan")?, row.try_get("allowance_anchor")?, now()))
+}
+
+/// When an organization's allowance renews: the end of its period.
+///
+/// # Errors
+/// On a database error.
+pub async fn renews_at(organization_id: i64) -> laravel::Result<laravel::time::Timestamp> {
+    Ok(period(organization_id).await?.end)
 }
 
 /// "1,000,000".
@@ -139,7 +187,7 @@ pub fn thousands(n: i64) -> String {
 /// # Errors
 /// On a database error.
 pub async fn used_this_month(organization_id: i64) -> laravel::Result<i64> {
-    let since = month_start();
+    let since = period(organization_id).await?.start;
     Ok(db::query!(
         "SELECT (COALESCE(-SUM(amount) - SUM(open_source_credits), 0))::BIGINT FROM credit_transactions \
          WHERE organization_id = {organization_id} AND kind IN ('build', 'render', 'gallery') AND created_at >= {since}"
@@ -154,7 +202,7 @@ pub async fn used_this_month(organization_id: i64) -> laravel::Result<i64> {
 /// # Errors
 /// On a database error.
 pub async fn pool_used_this_month(organization_id: i64) -> laravel::Result<i64> {
-    let since = month_start();
+    let since = period(organization_id).await?.start;
     Ok(db::query!(
         "SELECT (COALESCE(SUM(open_source_credits), 0))::BIGINT FROM credit_transactions \
          WHERE organization_id = {organization_id} AND created_at >= {since}"
@@ -224,7 +272,7 @@ pub async fn blocked(
     let allowance = credit_overrides::allowance_of(org.id, &org.plan).await?;
     let used = used_this_month(org.id).await?;
     let billing = format!("{}/{}/billing", app_url.trim_end_matches('/'), org.slug);
-    let renews_at = renews_at();
+    let renews_at = Some(renews_at(org.id).await?);
     let renews = renews_at
         .map_or_else(String::new, |t| t.in_tz("UTC").map(|z| z.strftime("%-d %B %Y").to_string()).unwrap_or_default());
     let fix = |action: &str, label: &str| serde_json::json!({ "action": action, "label": label, "url": billing });
@@ -277,10 +325,13 @@ pub async fn spend(
     db::transaction(async |_| {
         let (balance, from_pool) = take(organization_id, credits, spender).await?;
         let (amount, project_id) = (-credits, spender.map(|s| s.project_id));
+        // Stamped with the app's clock, which periods are counted by, not the database's.
+        let at = now();
         db::query!(
             "INSERT INTO credit_transactions (organization_id, amount, balance_after, kind, reference, project_id, \
-               open_source_credits, build_id) \
-             VALUES ({organization_id}, {amount}, {balance}, {kind}, {reference}, {project_id}, {from_pool}, {build_id})"
+               open_source_credits, build_id, created_at) \
+             VALUES ({organization_id}, {amount}, {balance}, {kind}, {reference}, {project_id}, {from_pool}, {build_id}, \
+               {at})"
         )
         .insert()
         .await?;
@@ -314,11 +365,11 @@ pub async fn spend_gallery(project: &crate::models::Project, credits: i64, daily
             return Ok(false);
         }
         let (balance, from_pool) = take(organization_id, credits, Some(spender)).await?;
-        let amount = -credits;
+        let (amount, at) = (-credits, now());
         db::query!(
             "INSERT INTO credit_transactions (organization_id, amount, balance_after, kind, project_id, \
-               open_source_credits, day) \
-             VALUES ({organization_id}, {amount}, {balance}, 'gallery', {project_id}, {from_pool}, {day}) \
+               open_source_credits, day, created_at) \
+             VALUES ({organization_id}, {amount}, {balance}, 'gallery', {project_id}, {from_pool}, {day}, {at}) \
              ON CONFLICT (organization_id, project_id, day) WHERE kind = 'gallery' DO UPDATE SET \
                amount = credit_transactions.amount + EXCLUDED.amount, balance_after = EXCLUDED.balance_after, \
                open_source_credits = credit_transactions.open_source_credits + EXCLUDED.open_source_credits, \
@@ -376,7 +427,7 @@ async fn take(organization_id: i64, credits: i64, spender: Option<Spender>) -> l
 /// # Errors
 /// On a database error.
 pub async fn reloads_this_month(organization_id: i64) -> laravel::Result<i64> {
-    let since = month_start();
+    let since = period(organization_id).await?.start;
     Ok(db::query!(
         "SELECT COUNT(*) FROM credit_transactions WHERE organization_id = {organization_id} AND kind = 'purchase' \
            AND reference LIKE 'auto-reload%' AND created_at >= {since}"
@@ -420,7 +471,7 @@ pub async fn usage(org: &crate::models::Organization) -> laravel::Result<serde_j
         "auto_reload_packs": org.auto_reload_packs,
         "reloads_this_month": reloads_this_month(org.id).await?,
         "rates": credit_rates(),
-        "renews_at": renews_at().map(|t| t.to_string()),
+        "renews_at": renews_at(org.id).await?.to_string(),
         "out_of_credits": !plan.unlimited && used >= allowance && org.credits_balance <= 0,
         "unlimited": plan.unlimited,
         "billing_problem": org.billing_problem,
