@@ -1,7 +1,7 @@
 ---
 title: "Case study: the PDFKit lint fix that took the colour out of every JPEG"
 description: A one-character lint fix in PDFKit's JPEG parser made it embed every colour JPEG as greyscale, and it went out in a release that day. All 367 of PDFKit's tests passed, including screenshot tests full of colour JPEGs, because the renderer those tests use draws the images in colour anyway. VisualCI's renderer didn't.
-date: 2026-12-04T22:00:00+13:00
+date: 2026-12-04T23:56:00+13:00
 author: Nathan Broadbent
 image: pdfkit-build4-test-images-diff.png
 ---

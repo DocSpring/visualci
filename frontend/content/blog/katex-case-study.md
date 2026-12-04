@@ -1,7 +1,7 @@
 ---
 title: "Case study: the KaTeX fix that updated six screenshots and still shipped a bug"
 description: A KaTeX commit that fixed fraction sizing updated its own screenshot baselines in three browsers, and it still made bold and sans-serif fractions lose their font for 15 releases. We replayed it with VisualCI and one page of everyday formulas, and the build showed it on the commit.
-date: 2026-12-04T22:00:00+13:00
+date: 2026-12-04T23:55:00+13:00
 author: Nathan Broadbent
 image: katex-build2-formulas-diff.png
 ---

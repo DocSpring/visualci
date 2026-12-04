@@ -1,7 +1,7 @@
 ---
 title: "Case study: the react-pdf bug that's still in the latest release"
 description: A performance commit in react-pdf's text engine turned parts of non-Latin documents into empty boxes, and it has been in every release for over three months. react-pdf already compares 210 screenshots in its tests. We replayed the commit with VisualCI and four realistic documents, and the build flagged the one document it breaks.
-date: 2026-12-04T22:00:00+13:00
+date: 2026-12-04T23:54:00+13:00
 author: Nathan Broadbent
 image: react-pdf-build2-invoice-arabic.png
 ---
