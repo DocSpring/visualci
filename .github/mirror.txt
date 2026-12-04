@@ -1,13 +1,16 @@
-# Images CI pulls, copied from Docker Hub to ghcr.io/docspring/mirror/<name> by .github/workflows/mirror.yml, so a
-# Docker Hub outage can't stop CI (4 Dec 2026: 502s from auth.docker.io failed a PR's journeys and images jobs).
-# crane copy keeps the digest, so CI pins ghcr.io/docspring/mirror/<name>@<digest> to the same bytes as the source.
-# To add or bump one: change its line here, merge, and once the workflow has run on main, use the new digest in CI.
-# <name:tag>                     <source>@<digest>
-postgres:17                      docker.io/library/postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
-rustfs:1.0.6                     docker.io/rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
-rust:1.99.1-trixie               docker.io/library/rust@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07
-node:24-trixie-slim              docker.io/library/node@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
-debian:trixie-slim               docker.io/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
-aws-cli:2.17.0                   docker.io/amazon/aws-cli@sha256:643507c10ada7964ca6157b3d799f030b90577643da9955d319a77399ed80d73
-buildkit:buildx-stable-1         docker.io/moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
-caddy:2.11.9                     docker.io/library/caddy@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+# Images CI pulls, copied from Docker Hub to ghcr.io/docspring/visualci/mirror/<name> by .github/workflows/mirror.yml,
+# so a Docker Hub outage can't stop CI (4 Dec 2026: 502s from auth.docker.io failed a PR's journeys and images jobs).
+# Each digest is the source's linux/amd64 image manifest (CI's runners), not its multi-platform index: crane copies
+# just that, about a tenth of the storage (1.3 GB for this list, against 12.3 GB with every platform), and CI pins
+# ghcr.io/docspring/visualci/mirror/<name>@<digest> to the same bytes as the source.
+# To add or bump one: change its line here (`crane digest --platform linux/amd64 <image>`), merge, and once the
+# workflow has run on main, use the new digest in CI. The same format in every repo: <org>/<repo>/mirror/<name>.
+# <name:tag>                     <source>@<linux/amd64 manifest digest>
+postgres:17                      docker.io/library/postgres@sha256:e711be2c7ff64c9eb8883fc87571621be6caa2f943d825a49e5d20ac5b0221d7
+rustfs:1.0.6                     docker.io/rustfs/rustfs@sha256:0dff1515b3c52b5ce8c5df2263420c7f93ae1c5d07cca79e19e57cff86b84c85
+rust:1.99.1-trixie               docker.io/library/rust@sha256:3ddd9771c00ed2c214d75ba497ad28691ebeaf2279476068dd191cf39b4be033
+node:24-trixie-slim              docker.io/library/node@sha256:efb444a6c8b45a1ebdd70974912147dc2be917714174f52334e236aa23c0e3a6
+debian:trixie-slim               docker.io/library/debian@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
+aws-cli:2.17.0                   docker.io/amazon/aws-cli@sha256:7b7edf789765c22d75e61ad6f307c06950e15357b79ea1749104641ce3a11fec
+buildkit:buildx-stable-1         docker.io/moby/buildkit@sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12
+caddy:2.11.9                     docker.io/library/caddy@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424

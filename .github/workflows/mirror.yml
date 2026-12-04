@@ -1,6 +1,7 @@
-# Copies the images in .github/mirror.txt from Docker Hub to ghcr.io/docspring/mirror/<name>, keeping their digests,
-# so CI pulls them from GitHub's own registry. Runs on main when the list changes, weekly to repair a deleted copy, and
-# by hand. Only main runs it; CI pins the copies by digest, so a tag overwritten from a branch changes nothing CI runs.
+# Copies the images in .github/mirror.txt from Docker Hub to ghcr.io/docspring/visualci/mirror/<name>, keeping their
+# digests, so CI pulls them from GitHub's own registry. Runs on main when the list changes, weekly to repair a deleted
+# copy, and by hand. Only main runs it; CI pins the copies by digest, so a tag overwritten from a branch changes nothing
+# CI runs. The packages are private: jobs log in with GITHUB_TOKEN (packages: read), forks' pull requests included.
 name: Mirror base images
 
 on:
@@ -49,7 +50,7 @@ jobs:
           while read -r name source; do
             case "$name" in ''|\#*) continue ;; esac
             want=${source##*@}
-            dest=ghcr.io/docspring/mirror/$name
+            dest=ghcr.io/docspring/visualci/mirror/$name
             if [ "$(crane digest "$dest" 2>/dev/null)" = "$want" ]; then echo "up to date: $dest"; continue; fi
             for attempt in 1 2 3 4 5; do
               crane copy "$source" "$dest" && break
@@ -59,3 +60,28 @@ jobs:
             if [ "$got" = "$want" ]; then echo "copied: $dest@$want"; else echo "::error::$dest is ${got:-missing}, want $want"; status=1; fi
           done < .github/mirror.txt
           exit $status
+      # Private packages are billed for storage: a copy no longer listed goes once it's a week old, so a branch still
+      # pinned to it has time to rebase. Only the workflow's own packages (this repo's mirror) are touched.
+      - name: Remove copies no longer listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cutoff=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          declare -A wanted
+          while read -r name source; do
+            case "$name" in ''|\#*) continue ;; esac
+            wanted[${name%%:*}]+=" ${source##*@}"
+          done < .github/mirror.txt
+          for image in "${!wanted[@]}"; do
+            package=visualci%2Fmirror%2F$image
+            gh api --paginate "orgs/DocSpring/packages/container/$package/versions" \
+              --jq ".[] | select(.updated_at < \"$cutoff\") | \"\(.id) \(.name)\"" |
+              while read -r id digest; do
+                case " ${wanted[$image]} " in *" $digest "*) continue ;; esac
+                if gh api -X DELETE "orgs/DocSpring/packages/container/$package/versions/$id" >/dev/null; then
+                  echo "removed visualci/mirror/$image@$digest"
+                else
+                  echo "::warning::could not remove visualci/mirror/$image@$digest (version $id)"
+                fi
+              done
+          done
