@@ -85,12 +85,21 @@ pub mod fixtures {
     /// # Errors
     /// When the store (`VISUALCI_APP_TEST_S3_ENDPOINT`, else RustFS on port 59000 as in CI) isn't reachable.
     pub async fn blob_store() -> laravel::Result<crate::storage::BlobStore> {
+        // Made once per test process, not by every test: the tests in one binary start together, and a bucket many of
+        // them created at once on a fresh RustFS went missing under their first uploads (NoSuchBucket; #217, run
+        // 47389263799).
+        static BUCKET: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
         let store = crate::storage::BlobStore::current().await?;
-        store.ensure_bucket().await.map_err(|e| {
-            laravel::Error::msg(format!(
-                "the blob store isn't reachable (VISUALCI_APP_TEST_S3_ENDPOINT, else RustFS on 127.0.0.1:59000 as in CI): {e}"
-            ))
-        })?;
+        BUCKET
+            .get_or_try_init(|| async {
+                store.ensure_bucket().await.map_err(|e| {
+                    laravel::Error::msg(format!(
+                        "the blob store isn't reachable (VISUALCI_APP_TEST_S3_ENDPOINT, else RustFS on 127.0.0.1:59000 as \
+                         in CI): {e}"
+                    ))
+                })
+            })
+            .await?;
         Ok(store)
     }
 
