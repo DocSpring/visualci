@@ -177,10 +177,17 @@ export type RepositoryPicker = {
   page: number
   per_page: number
   query: string
-  installations: { installation_id: string; account_login: string }[]
+  /** Each installation, with how many of its repositories the last sign-in listed (`total` null: it didn't count). */
+  installations: { installation_id: string; account_login: string; listed: number; total: number | null }[]
   running: RepositoryImport | null
   sync: GithubSync
+  /** How a search reached the repositories the sign-in didn't list: see `PickerSearch`. */
+  search: PickerSearch
 }
+
+/** `local`: every installation was listed in full, so no GitHub call; `github`: GitHub was searched too;
+ * `rate_limited`, `sign_in_again` (the sign-in's GitHub token expired) and `unavailable`: it wasn't. */
+export type PickerSearch = 'local' | 'github' | 'rate_limited' | 'sign_in_again' | 'unavailable'
 
 /** The "Set up VisualCI" checklist: each step ticks itself from what happened. */
 export type Setup = {

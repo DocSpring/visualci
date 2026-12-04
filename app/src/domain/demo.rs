@@ -629,9 +629,9 @@ fn feed(items: usize) -> String {
     text
 }
 
-/// The repository picker's data: the GitHub App installed on Acme (set up for acme, 60 repositories Ada can reach, web
-/// already a project, some she can only write to, two archived) and on her own account (set up for side-project, with a
-/// pick of five repositories half made, for the progress page).
+/// The repository picker's data: the GitHub App installed on Acme (set up for acme; 60 of its 1,260 repositories listed
+/// for Ada, web already a project, some she can only write to, two archived) and on her own account (set up for
+/// side-project, with a pick of five repositories half made, for the progress page).
 async fn seed_repository_picker(ada: i64, acme: i64, side: i64) -> laravel::Result<()> {
     for (installation, account_id, login, kind, org) in
         [("1", "5005", "acme", "Organization", acme), ("2", "1001", "ada", "User", side)]
@@ -650,6 +650,14 @@ async fn seed_repository_picker(ada: i64, acme: i64, side: i64) -> laravel::Resu
             .insert()
             .await?;
     }
+    // Acme's listing stopped short: 60 of its 1,260 repositories, so the picker says search finds the rest, and its
+    // search (Ada's seed has no GitHub token) offers signing in again.
+    db::query!(
+        "UPDATE user_installations SET repositories_listed = 60, repositories_total = 1260, \
+           repositories_complete = false WHERE user_id = {ada} AND installation_id = '1'"
+    )
+    .update()
+    .await?;
     db::query!(
         "UPDATE github_installations SET setup_result = jsonb_set(setup_result, '{{organization}}', \
            to_jsonb(CASE installation_id WHEN '1' THEN 'acme' ELSE 'side-project' END))"

@@ -5889,3 +5889,22 @@ html.vci-signed-in .site-auth-out {
     flex: 1 1 0;
   }
 }
+
+.picker-notes {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.picker-notes p {
+  margin: 0;
+}
+
+/* A note with a button: the button follows the text, or wraps under it flush left on a phone. */
+.picker-notes .picker-note-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
