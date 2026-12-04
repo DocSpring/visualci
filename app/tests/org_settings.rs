@@ -32,7 +32,7 @@ async fn admins_change_the_settings_and_new_projects_start_with_them(app: Applic
 
     patch(&eve, json!({ "name": "Evil" })).await.assert_status(404);
     patch(&bob, json!({ "name": "Bob's" })).await.assert_status(403);
-    patch(&ada, json!({ "name": "  " })).await.assert_status(422);
+    patch(&ada, json!({ "name": "x".repeat(101) })).await.assert_status(422);
     patch(&ada, json!({ "project_threshold": 1.5 })).await.assert_status(422);
     patch(&ada, json!({ "name": " Acme Ltd ", "project_threshold": 0.1, "project_comment_when_unchanged": true }))
         .await
