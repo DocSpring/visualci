@@ -184,7 +184,7 @@ pub async fn linked_elsewhere(repository: &Repository, organization_id: i64) -> 
     let (forge, url, repo_id) = (repository.forge.as_str(), repository.url.to_lowercase(), repository.id.clone());
     let rows = db::query!(
         "SELECT id, slug, organization_id FROM projects WHERE forge = {forge} AND organization_id <> {organization_id} \
-           AND ((repository_id IS NOT NULL AND repository_id = {repo_id}) \
+           AND deleted_at IS NULL AND ((repository_id IS NOT NULL AND repository_id = {repo_id}) \
              OR ((repository_id IS NULL OR {repo_id}::text IS NULL) AND lower(repository_url) = {url})) \
          ORDER BY id"
     )

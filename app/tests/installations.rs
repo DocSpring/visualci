@@ -886,3 +886,40 @@ async fn signing_out_forgets_the_kept_github_token(app: Application) -> laravel:
     assert_eq!(app::forge::github::user_token(ada.id).await, None);
     Ok(())
 }
+
+/// A deleted project's repository can be picked again, and adding it makes a fresh project with the freed slug.
+#[laravel::test(app = github)]
+async fn a_deleted_projects_repository_is_pickable_again_and_makes_a_fresh_project(
+    app: Application,
+) -> laravel::Result<()> {
+    let (ada, org) = ada().await?;
+    let listed = reach(&[("ada/web", "42", Permission::Maintain)]);
+    remember(ada.id, &[installation("7", "1001", "ada", "User")], &listed).await?;
+    let _github = granted("ada");
+    installations::set_up(&github_app(), &ada, "7").await?;
+    let path = format!("/api/ui/orgs/{}/repositories", org.slug);
+    ui(&app, &ada, "POST", &path, Some(json!({ "repository_ids": ["42"] }))).await.assert_ok();
+    let first: i64 =
+        db::query!("SELECT id FROM projects WHERE slug = 'web' AND deleted_at IS NULL").scalar().await?.unwrap();
+
+    app.delete(format!("/api/ui/orgs/{}/projects/web", org.slug))
+        .acting_as(&ada)
+        .header("sec-fetch-site", "same-origin")
+        .header("accept", "application/json")
+        .json(json!({ "confirm": "web" }))
+        .await
+        .assert_ok();
+    let page = ui(&app, &ada, "GET", &path, None).await.json().clone();
+    assert_eq!(page["repositories"][0]["project"], serde_json::Value::Null, "{page}");
+    assert_eq!(page["repositories"][0]["can_add"], true, "{page}");
+
+    let pick = ui(&app, &ada, "POST", &path, Some(json!({ "repository_ids": ["42"] }))).await;
+    pick.assert_ok();
+    let id = pick.json()["id"].as_i64().expect("the pick's id");
+    let progress = ui(&app, &ada, "GET", &format!("/api/ui/orgs/{}/repository-imports/{id}", org.slug), None).await;
+    progress.assert_ok().assert_json_path("linked.0.project", "web");
+    let fresh: i64 =
+        db::query!("SELECT id FROM projects WHERE slug = 'web' AND deleted_at IS NULL").scalar().await?.unwrap();
+    assert_ne!(fresh, first, "a fresh project, with the deleted one's slug");
+    Ok(())
+}

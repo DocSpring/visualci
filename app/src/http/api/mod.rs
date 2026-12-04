@@ -166,7 +166,7 @@ impl<S: Send + Sync> FromRequestParts<S> for ApiProject {
         })?;
         let project = match &principal {
             Principal::Project { project_id, .. } => {
-                Project::find(*project_id).await?.ok_or_else(ApiError::not_found)?
+                Project::find_live(*project_id).await?.ok_or_else(ApiError::not_found)?
             }
             Principal::User { .. } => {
                 let named = parts.headers.get(PROJECT_HEADER).and_then(|v| v.to_str().ok()).ok_or_else(|| {
@@ -198,5 +198,5 @@ pub async fn project_by_slugs(org: &str, slug: &str) -> laravel::Result<Option<P
     let Some(organization) = Organization::query().filter(Organization::slug.eq(org)).first().await? else {
         return Ok(None);
     };
-    Project::query().filter(Project::organization_id.eq(organization.id) & Project::slug.eq(slug)).first().await
+    Project::live().filter(Project::organization_id.eq(organization.id) & Project::slug.eq(slug)).first().await
 }

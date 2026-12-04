@@ -141,7 +141,7 @@ pub async fn build_for_cli(
     let Some(build) = Build::query().filter(Build::pid.eq(pid)).first().await? else {
         return Ok(api(ApiError::not_found()));
     };
-    let Some(project) = Project::find(build.project_id).await? else { return Ok(api(ApiError::not_found())) };
+    let Some(project) = Project::find_live(build.project_id).await? else { return Ok(api(ApiError::not_found())) };
     if !cli_may_read(&principal, &project).await? {
         return Ok(api(ApiError::not_found()));
     }

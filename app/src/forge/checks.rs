@@ -31,9 +31,19 @@ pub fn review_hint(org: &str, project: &str, number: i32) -> String {
 }
 
 /// The check's status, conclusion and title for a build. `superseded_by` is the number of the build whose review
-/// covered this one's changes.
+/// covered this one's changes. A deleted project's check is completed as neutral, "Project deleted", whatever it was
+/// (a strict project's failure too): nobody can review it any more, and a pull request that requires the check could
+/// never merge otherwise. Only the checks `domain::project_deletion` posts again change.
 #[must_use]
 pub fn check_state(build: &Build, project: &Project, superseded_by: Option<i32>) -> (String, Option<String>, String) {
+    let state = live_check_state(build, project, superseded_by);
+    if project.deleted_at.is_some() {
+        return ("completed".to_string(), Some("neutral".to_string()), "Project deleted".to_string());
+    }
+    state
+}
+
+fn live_check_state(build: &Build, project: &Project, superseded_by: Option<i32>) -> (String, Option<String>, String) {
     let stats = stats(build);
     let changes = stats.changes();
     let done = |c: &str, t: String| ("completed".to_string(), Some(c.to_string()), t);
@@ -126,6 +136,9 @@ async fn own_check(build: &Build, project: &Project, org: &Organization) -> lara
     }
     for warning in build_settings::warnings_of(build) {
         summary.push_str(&format!("\n\n**Warning:** {warning}"));
+    }
+    if project.deleted_at.is_some() {
+        summary = format!("The project was deleted on VisualCI, so nobody can review this build.\n\n{summary}");
     }
     if status == "in_progress" && build.state == "completed" {
         summary = format!("{summary}\n\n{}", review_hint(&org.slug, &project.slug, build.number));

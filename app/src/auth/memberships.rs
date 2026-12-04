@@ -48,7 +48,7 @@ async fn linked_projects(forge: ForgeKind) -> laravel::Result<Vec<LinkedProject>
     let rows = db::query!(
         "SELECT organization_id, repository_url, repository_id FROM projects \
          WHERE forge = {forge_name} AND repository_url IS NOT NULL AND repository_id IS NOT NULL \
-           AND forge_installation IS NOT NULL"
+           AND forge_installation IS NOT NULL AND deleted_at IS NULL"
     )
     .select()
     .await?;

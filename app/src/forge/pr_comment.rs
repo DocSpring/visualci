@@ -6,7 +6,8 @@
 //!
 //! A pull request whose suites are all unchanged gets no comment (the passing check says so, and a comment would
 //! only fill inboxes), unless the project's `comment_when_unchanged` is on. A comment already there is still
-//! updated: GitHub doesn't email about edits. `BuildChanged` queues [`PostPrComment`], debounced per build.
+//! updated: GitHub doesn't email about edits. `BuildChanged` queues [`PostPrComment`], debounced per build. Deleting
+//! the project queues it once per comment, which then says the project was deleted ([`render_deleted`]).
 
 use std::collections::HashSet;
 
@@ -158,6 +159,18 @@ pub fn render(suites: &[Suite], request: &str) -> String {
     }
     out.push("<sub>Updated as builds change. Agents can review with VisualCI's MCP tools.</sub>".to_string());
     out.join("\n")
+}
+
+/// The comment once its project is deleted: it replaces the builds and their images (which the purge deletes).
+#[must_use]
+pub fn render_deleted(project: &str, request: &str) -> String {
+    [
+        MARKER.to_string(),
+        "### VisualCI".to_string(),
+        String::new(),
+        format!("**{project}** was deleted on VisualCI, so this {request}'s builds won't be reviewed there."),
+    ]
+    .join("\n")
 }
 
 /// Whether to post or update the pull request's comment: always when there's something to look at, or a comment to
@@ -343,7 +356,6 @@ async fn post(project_id: i64, pr_number: i32, build_id: i64) -> laravel::Result
     let Some((target, repository)) = report::target(&project).await? else { return Ok(()) };
     let org = Organization::find_or_fail(project.organization_id).await?;
     let request = if repository.forge == ForgeKind::Gitlab { "MR" } else { "PR" };
-    let suites = suites(&project, &org, pr_number).await?;
     let existing = db::query!(
         "SELECT forge_comment_id, body_sha256 FROM pr_comments WHERE project_id = {project_id} AND pr_number = {pr_number}"
     )
@@ -353,12 +365,21 @@ async fn post(project_id: i64, pr_number: i32, build_id: i64) -> laravel::Result
         Some(r) => Some((r.try_get("forge_comment_id")?, r.try_get("body_sha256")?)),
         None => None,
     };
-    // Nothing changed: the check says so, and a comment would only fill people's inboxes. One already there (an
-    // earlier build had changes) is still updated, to show the pull request is clean now
-    if !posts(existing.is_some(), project.comment_when_unchanged, &suites) {
-        return Ok(());
-    }
-    let body = render(&suites, request);
+    // A deleted project's comment says so, and a pull request without one gets none
+    let body = if project.deleted_at.is_some() {
+        if existing.is_none() {
+            return Ok(());
+        }
+        render_deleted(&format!("{}/{}", org.slug, project.slug), request)
+    } else {
+        let suites = suites(&project, &org, pr_number).await?;
+        // Nothing changed: the check says so, and a comment would only fill people's inboxes. One already there (an
+        // earlier build had changes) is still updated, to show the pull request is clean now
+        if !posts(existing.is_some(), project.comment_when_unchanged, &suites) {
+            return Ok(());
+        }
+        render(&suites, request)
+    };
     let hash = body_hash(&body);
     if existing.as_ref().and_then(|e| e.1.as_deref()) == Some(hash.as_str()) {
         return Ok(());

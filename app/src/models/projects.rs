@@ -54,6 +54,24 @@ pub struct Project {
     /// The gallery URLs last purged as published (`jobs::purge_gallery`).
     #[default]
     pub gallery_urls: serde_json::Value,
+    /// When an admin deleted it (`domain::project_deletion`): hidden everywhere at once, purged 7 days later.
+    pub deleted_at: Option<Timestamp>,
+    pub deleted_by: Option<i64>,
+}
+
+impl Project {
+    /// Projects nobody has deleted: every lookup for people, tokens, uploads and webhooks starts here.
+    pub fn live() -> laravel::db::Builder<Self> {
+        Self::query().filter(Self::deleted_at.is_null())
+    }
+
+    /// A project nobody has deleted, by id.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn find_live(id: i64) -> laravel::Result<Option<Self>> {
+        Self::live().filter(Self::id.eq(id)).first().await
+    }
 }
 
 impl crate::auth::InProject for Project {

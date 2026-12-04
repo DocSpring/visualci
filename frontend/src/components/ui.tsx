@@ -149,7 +149,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'approve'
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'destructive' | 'approve'
   size?: 'sm' | 'md'
   loading?: boolean
 }

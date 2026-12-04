@@ -260,10 +260,10 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
                 </tr>
               </thead>
               <tbody>
-                {o.usage_by_project.map((p) => (
-                  <tr key={p.project}>
+                {o.usage_by_project.map((p, i) => (
+                  <tr key={`${p.project}-${i}`}>
                     <td>
-                      {p.name} {p.open_source && <Pill tone="accent">open source</Pill>}
+                      {p.name} {p.open_source && <Pill tone="accent">open source</Pill>} {p.deleted && <Pill>deleted</Pill>}
                     </td>
                     <td className="num mono">{n(p.credits)}</td>
                     <td className="num mono hide-sm">{n(p.open_source_credits)}</td>

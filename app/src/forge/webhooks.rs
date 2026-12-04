@@ -238,13 +238,14 @@ async fn linked(repository: &Repository) -> laravel::Result<Vec<Linked>> {
     if id.is_some() {
         db::query!(
             "UPDATE projects SET repository_id = {id}, updated_at = now() \
-             WHERE forge = 'github' AND repository_id IS NULL AND lower(repository_url) = {url}"
+             WHERE forge = 'github' AND repository_id IS NULL AND lower(repository_url) = {url} AND deleted_at IS NULL"
         )
         .update()
         .await?;
     }
     let rows = db::query!(
-        "SELECT id, organization_id, forge_installation FROM projects WHERE forge = 'github' AND ( \
+        "SELECT id, organization_id, forge_installation FROM projects \
+         WHERE forge = 'github' AND deleted_at IS NULL AND ( \
            ({id}::text IS NOT NULL AND repository_id = {id}) \
            OR (({id}::text IS NULL OR repository_id IS NULL) AND lower(repository_url) = {url}))"
     )
@@ -272,13 +273,15 @@ async fn linked_any(repositories: &[Repository]) -> laravel::Result<Vec<Linked>>
     db::query!(
         "WITH r AS (SELECT * FROM jsonb_to_recordset({list}::jsonb) AS x(id text, url text) WHERE id IS NOT NULL) \
          UPDATE projects p SET repository_id = r.id, updated_at = now() FROM r \
-         WHERE p.forge = 'github' AND p.repository_id IS NULL AND lower(p.repository_url) = r.url"
+         WHERE p.forge = 'github' AND p.repository_id IS NULL AND lower(p.repository_url) = r.url \
+           AND p.deleted_at IS NULL"
     )
     .update()
     .await?;
     let rows = db::query!(
         "WITH r AS (SELECT * FROM jsonb_to_recordset({list}::jsonb) AS x(id text, url text)) \
          SELECT DISTINCT p.id, p.organization_id, p.forge_installation FROM projects p JOIN r ON p.forge = 'github' \
+           AND p.deleted_at IS NULL \
            AND ((r.id IS NOT NULL AND p.repository_id = r.id) \
              OR ((r.id IS NULL OR p.repository_id IS NULL) AND lower(p.repository_url) = r.url)) \
          ORDER BY p.id"
@@ -511,7 +514,8 @@ pub async fn claim(installation: &str) -> laravel::Result<Claim> {
            WHEN EXISTS (SELECT 1 FROM github_installations g JOIN organizations o ON o.id = g.organization_id \
              WHERE g.installation_id = {id} AND o.plan IN ('team', 'staff')) THEN 2 \
            WHEN EXISTS (SELECT 1 FROM github_installations WHERE installation_id = {id} AND organization_id IS NOT NULL) \
-             OR EXISTS (SELECT 1 FROM projects WHERE forge = 'github' AND forge_installation = {id}) THEN 1 \
+             OR EXISTS (SELECT 1 FROM projects \
+               WHERE forge = 'github' AND forge_installation = {id} AND deleted_at IS NULL) THEN 1 \
            ELSE 0 END"
     )
     .scalar()
@@ -533,7 +537,8 @@ pub async fn paid_project_linked(installation: &str) -> laravel::Result<bool> {
     let id = installation.to_string();
     let found: Option<bool> = db::query!(
         "SELECT EXISTS (SELECT 1 FROM projects p JOIN organizations o ON o.id = p.organization_id \
-           WHERE p.forge = 'github' AND p.forge_installation = {id} AND o.plan IN ('team', 'staff'))"
+           WHERE p.forge = 'github' AND p.forge_installation = {id} AND p.deleted_at IS NULL \
+             AND o.plan IN ('team', 'staff'))"
     )
     .scalar()
     .await?;
@@ -957,7 +962,8 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
         }
         ForgeEvent::AccessAll { installation } => {
             let orgs: Vec<i64> = db::query!(
-                "SELECT DISTINCT organization_id FROM projects WHERE forge = 'github' AND forge_installation = {installation}"
+                "SELECT DISTINCT organization_id FROM projects \
+                 WHERE forge = 'github' AND forge_installation = {installation} AND deleted_at IS NULL"
             )
             .select()
             .await?
@@ -1067,7 +1073,7 @@ pub struct Reach {
 pub async fn reach(app: &GithubApp) -> laravel::Result<Reach> {
     let rows = db::query!(
         "SELECT DISTINCT repository_id, forge_installation FROM projects \
-         WHERE forge = 'github' AND repository_id IS NOT NULL AND forge_installation IS NOT NULL"
+         WHERE forge = 'github' AND repository_id IS NOT NULL AND forge_installation IS NOT NULL AND deleted_at IS NULL"
     )
     .select()
     .await?;

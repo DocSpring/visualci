@@ -358,3 +358,81 @@ async fn refused_checks_show_on_the_status(app: Application) -> laravel::Result<
     assert_eq!(status["forge_posts_retrying"], 0, "{status}");
     Ok(())
 }
+
+/// Deleting a project posts the newest check of each open pull request again as neutral, "Project deleted", even a
+/// strict project's failure (a pull request that requires the check could never merge otherwise), and edits its
+/// comment to say the project was deleted. An older commit's completed check stays as it was.
+#[laravel::test(app = github_app)]
+async fn deleting_a_project_clears_its_pull_requests_check_and_edits_its_comment(
+    _app: Application,
+) -> laravel::Result<()> {
+    let older = linked_build(counts(1, 2)).await?;
+    let first = github();
+    BuildChanged { build_id: older.id }.dispatch().await?;
+    drop(first);
+    let project_id = older.project_id;
+    db::query!("UPDATE projects SET ci_mode = 'strict' WHERE id = {project_id}").update().await?;
+    let newest = create!(Build {
+        pid: laravel::str::uuid7(),
+        project_id: project_id,
+        number: 2,
+        commit_sha: "def456",
+        branch: "feature",
+        pr_number: Some(5),
+        mode: "ci",
+        state: "completed",
+        review_state: "pending",
+        stats: counts(1, 2),
+        base_build_id: None,
+    })
+    .await?;
+    let newest_id = newest.id;
+    db::query!("UPDATE builds SET forge_check_id = '901' WHERE id = {newest_id}").update().await?;
+    let project = app::models::Project::find_or_fail(project_id).await?;
+    assert_eq!(check_state(&newest, &project, None).1.as_deref(), Some("failure"), "strict: a failure while live");
+
+    let github = client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repos/acme/web/check-runs/*", json!({ "id": 901 }))
+        .with("api.github.com/repos/acme/web/issues/comments/700", json!({ "id": 700 }))
+        .with("api.github.com/repos/acme/web/issues/5/comments*", json!([]));
+    let admin =
+        create!(User { pid: laravel::str::uuid7(), name: "Admin", email: "admin@example.com", staff: false }).await?;
+    app::domain::project_deletion::delete(&project, &admin).await?;
+
+    let sent = github.sent();
+    let checks: Vec<_> = sent.iter().filter(|r| r.url().contains("/check-runs")).collect();
+    assert_eq!(
+        checks.len(),
+        1,
+        "only the pull request's newest check: {:?}",
+        checks.iter().map(|r| r.url()).collect::<Vec<_>>()
+    );
+    assert!(checks[0].url().ends_with("/check-runs/901"), "{}", checks[0].url());
+    let check: serde_json::Value = checks[0].json().unwrap();
+    assert_eq!((check["status"].as_str(), check["conclusion"].as_str()), (Some("completed"), Some("neutral")));
+    assert_eq!(check["output"]["title"], "Project deleted");
+
+    let comment = sent
+        .iter()
+        .find(|r| r.method() == "PATCH" && r.url().ends_with("/issues/comments/700"))
+        .expect("the comment edited");
+    let body: serde_json::Value = comment.json().unwrap();
+    let body = body["body"].as_str().unwrap();
+    assert!(body.contains("**acme/web** was deleted on VisualCI"), "{body}");
+    assert!(!body.contains("waiting for review"), "{body}");
+    assert!(!sent.iter().any(|r| r.method() == "POST" && r.url().contains("/comments")), "no new comment");
+    Ok(())
+}
+
+/// A deleted project's pull request without a comment gets none.
+#[laravel::test(app = github_app)]
+async fn a_deleted_projects_pull_request_without_a_comment_gets_none(_app: Application) -> laravel::Result<()> {
+    let build = linked_build(counts(1, 2)).await?;
+    let project_id = build.project_id;
+    db::query!("UPDATE projects SET deleted_at = now() WHERE id = {project_id}").update().await?;
+    let github = github();
+    app::forge::pr_comment::PostPrComment { build_id: build.id }.dispatch().await?;
+    assert!(!github.sent().iter().any(|r| r.url().contains("/comments")), "no comment");
+    Ok(())
+}

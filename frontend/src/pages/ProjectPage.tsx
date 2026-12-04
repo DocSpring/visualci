@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { GitBranchIcon, GitPullRequestIcon, TrashIcon } from '@phosphor-icons/react'
-import { useAddGitlabWebhook, useCreateToken, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
+import { useQueryClient } from '@tanstack/react-query'
+import { keys, useAddGitlabWebhook, useCreateToken, useDeleteProject, useDeleteToken, useProject, useUpdateProject } from '../api/hooks'
 import type { BuildSummary, CiMode, ProjectData, ProjectSettings, PublicGallery, ScopedIgnoreRule } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
 import { BuildResult, Button, CodeBlock, CopyButton, Empty, Field, Help, Pill, StatCounts } from '../components/ui'
+import { toast } from '../components/Toast'
 import { fullDate, shortSha, timeAgo } from '../lib/format'
 import { apiUrl } from '../lib/hosts'
 
@@ -78,6 +80,7 @@ export function ProjectPage() {
           gitlabWebhook={q.data.gitlab_webhook ?? null}
         />
       )}
+      {member && tab === 'settings' && q.data.role === 'admin' && <DangerZone org={org} project={project} name={p.name} />}
       {member && tab === 'tokens' && <Tokens org={org} project={project} data={q.data} canEdit={q.data.role === 'admin'} />}
     </div>
   )
@@ -780,6 +783,78 @@ function Settings({
         )}
       </div>
     </form>
+  )
+}
+
+/** Deleting the project (admins): typed confirmation in a dialog, then the organization's page. */
+function DangerZone({ org, project, name }: { org: string; project: string; name: string }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [typed, setTyped] = useState('')
+  const remove = useDeleteProject(org, project)
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const matches = typed.trim() === name.trim()
+
+  const close = () => {
+    dialog.current?.close()
+    setTyped('')
+    remove.reset()
+  }
+
+  return (
+    <section className="danger-zone danger-zone-project" aria-labelledby="danger-zone-title">
+      <h2 id="danger-zone-title">Danger zone</h2>
+      <div className="danger-row">
+        <div>
+          <strong>Delete project</strong>{' '}
+          <Help>Its builds, tokens and gallery go at once, and its data is purged after 7 days.</Help>
+        </div>
+        <Button variant="danger" onClick={() => dialog.current?.showModal()}>
+          <TrashIcon size={14} /> Delete project
+        </Button>
+      </div>
+      <dialog ref={dialog} className="confirm-dialog" aria-labelledby="delete-project-title" onClose={close}>
+        <form
+          method="dialog"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!matches) return
+            remove.mutate(typed, {
+              onSuccess: () => {
+                dialog.current?.close()
+                toast(`Deleted ${name}`)
+                void navigate({ to: '/$org', params: { org } }).then(() => qc.removeQueries({ queryKey: keys.project(org, project) }))
+              },
+            })
+          }}
+        >
+          <h2 id="delete-project-title">Delete {name}?</h2>
+          <p className="confirm-note">
+            Builds and snapshots are deleted for good after 7 days. If branch protection requires the VisualCI check,
+            remove it there.
+          </p>
+          <Field label={`Type ${name} to confirm`} htmlFor="delete-project-confirm">
+            <input
+              id="delete-project-confirm"
+              className="input"
+              autoComplete="off"
+              spellCheck={false}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+            />
+          </Field>
+          {remove.isError && <p className="field-error">{errorMessage(remove.error)}</p>}
+          <div className="form-actions">
+            <Button variant="ghost" onClick={close}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="destructive" disabled={!matches} loading={remove.isPending}>
+              Delete project
+            </Button>
+          </div>
+        </form>
+      </dialog>
+    </section>
   )
 }
 

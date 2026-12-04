@@ -23,6 +23,7 @@ pub mod lenient;
 pub mod matching;
 pub mod pages;
 pub mod processing;
+pub mod project_deletion;
 pub mod projects;
 pub mod renders;
 pub mod reruns;

@@ -624,6 +624,7 @@ pub async fn picker(
     let rows = db::query!(
         "SELECT ur.installation_id, ur.repository_id, ur.full_name, ur.permission, ur.private, ur.archived, \
            (SELECT p.slug FROM projects p WHERE p.organization_id = {organization_id} AND p.forge = 'github' \
+              AND p.deleted_at IS NULL \
               AND (p.repository_id = ur.repository_id OR lower(p.repository_url) LIKE '%/' || lower(ur.full_name)) \
             ORDER BY p.id LIMIT 1) AS project \
          FROM user_repositories ur JOIN github_installations g ON g.installation_id = ur.installation_id \
@@ -724,7 +725,7 @@ pub async fn import(user: &User, organization_id: i64, repository_ids: &[String]
     let rows = db::query!(
         "SELECT DISTINCT ON (ur.repository_id) ur.repository_id, ur.installation_id, ur.full_name, ur.permission, \
            ur.archived, EXISTS (SELECT 1 FROM projects p WHERE p.organization_id = {organization_id} \
-             AND p.forge = 'github' AND (p.repository_id = ur.repository_id \
+             AND p.forge = 'github' AND p.deleted_at IS NULL AND (p.repository_id = ur.repository_id \
                OR lower(p.repository_url) LIKE '%/' || lower(ur.full_name))) AS linked \
          FROM user_repositories ur JOIN github_installations g ON g.installation_id = ur.installation_id \
          WHERE ur.user_id = {user_id} AND ur.repository_id IN (SELECT jsonb_array_elements_text({ids}::jsonb)) \
@@ -1036,7 +1037,8 @@ async fn add_one(organization_id: i64, by: &User, repository: &Repository) -> la
 async fn linked_here(repository: &Repository, organization_id: i64) -> laravel::Result<Option<String>> {
     let (url, repo_id) = (repository.url.to_lowercase(), repository.id.clone());
     db::query!(
-        "SELECT slug FROM projects WHERE forge = 'github' AND organization_id = {organization_id} \
+        "SELECT slug FROM projects \
+         WHERE forge = 'github' AND organization_id = {organization_id} AND deleted_at IS NULL \
            AND ((repository_id IS NOT NULL AND repository_id = {repo_id}) OR lower(repository_url) = {url}) \
          ORDER BY id LIMIT 1"
     )

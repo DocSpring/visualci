@@ -44,8 +44,9 @@ async function journey(name, steps) {
   const page = await context.newPage()
   let n = 0
   // `syncing`: the shot is of the GitHub listing still loading. Every other shot waits for it to finish first: it runs in
-  // a queued job after each sign-in, and a shot that catches it loading depends on timing (4 Dec 2026, build 517)
-  const shot = async (step, { syncing = false } = {}) => {
+  // a queued job after each sign-in, and a shot that catches it loading depends on timing (4 Dec 2026, build 517).
+  // `{ fullPage: false }` for a modal: a full-page shot puts the fixed overlay and sticky header halfway down.
+  const shot = async (step, { syncing = false, fullPage = true } = {}) => {
     await page.waitForLoadState('networkidle').catch(() => {})
     if (!syncing) await page.locator('.github-sync[aria-live]').first().waitFor({ state: 'detached', timeout: 30000 })
     await page.addStyleTag({ content: NO_MOTION }).catch(() => {})
@@ -54,7 +55,7 @@ async function journey(name, steps) {
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).catch(() => {})
     n++
     await mkdir(`${out}/${name}`, { recursive: true })
-    await page.screenshot({ path: `${out}/${name}/${String(n).padStart(2, '0')}-${step}.png`, fullPage: true })
+    await page.screenshot({ path: `${out}/${name}/${String(n).padStart(2, '0')}-${step}.png`, fullPage })
   }
   try {
     await steps({ page, context, shot })
@@ -633,6 +634,60 @@ await journey('organization-settings', async ({ page, shot }) => {
   await shot('member')
   await page.emulateMedia({ colorScheme: 'dark' })
   await shot('member-dark')
+})
+
+// 13. An admin deletes a project from its Settings tab, typing its name: the organization's page says so, the
+//     project's address is a 404, and the picker offers its repository again. The danger zone and the dialog, light
+//     and dark.
+await journey('delete-a-project', async ({ page, shot }) => {
+  await signInAs(page, shot, bigOwner)
+  const org = 'journey-big'
+  const projects = (await api(page, `/api/ui/orgs/${org}`)).projects
+  const victim = projects.find((p) => p.slug === 'repo-002')
+  expect(victim, `no repo-002 project to delete: ${projects.map((p) => p.slug).join(', ')}`)
+  await page.goto(`${APP}/${org}/${victim.slug}?tab=settings`)
+  const zone = page.locator('.danger-zone')
+  await zone.getByRole('heading', { name: 'Danger zone' }).waitFor()
+  await zone.scrollIntoViewIfNeeded()
+  await shot('danger-zone')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('danger-zone-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await zone.getByRole('button', { name: 'Delete project' }).first().click()
+  const dialog = page.getByRole('dialog', { name: `Delete ${victim.name}?` })
+  await dialog.waitFor()
+  const confirm = dialog.getByRole('button', { name: 'Delete project' })
+  expect(await confirm.isDisabled(), 'the dialog deletes before the name is typed')
+  await dialog.getByLabel(`Type ${victim.name} to confirm`).fill(victim.name)
+  expect(!(await confirm.isDisabled()), 'the name is typed, but the dialog still refuses')
+  await shot('dialog', { fullPage: false })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('dialog-dark', { fullPage: false })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await confirm.click()
+  await page.waitForURL((url) => url.pathname === `/${org}`, { timeout: 15000 })
+  await page.getByRole('status').getByText(`Deleted ${victim.name}`).waitFor()
+  await shot('deleted')
+  const after = (await api(page, `/api/ui/orgs/${org}`)).projects
+  expect(!after.some((p) => p.slug === victim.slug), `the organization still lists ${victim.slug}`)
+
+  // Its address is gone
+  const gone = await page.evaluate(
+    (p) => fetch(p, { headers: { accept: 'application/json' } }).then((r) => r.status),
+    `/api/ui/orgs/${org}/projects/${victim.slug}`,
+  )
+  expect(gone === 404, `the deleted project answers ${gone}`)
+  await page.goto(`${APP}/${org}/${victim.slug}`)
+  await page.waitForLoadState('networkidle')
+  await shot('project-404')
+
+  // Its repository can be picked again
+  await page.goto(`${APP}/${org}/repositories`)
+  await page.getByRole('searchbox', { name: 'Search repositories' }).fill('repo-002')
+  await page.getByText('1–1 of 1').waitFor()
+  const box = page.getByRole('checkbox', { name: `${org}/repo-002` })
+  expect(await box.isEnabled(), 'the deleted project’s repository is still marked as a project')
+  await shot('pickable-again')
 })
 
 // 7. With sign-ups closed (VISUALCI_WAITLIST=true, as production runs until launch), someone new signing in from the

@@ -1,6 +1,7 @@
 //! The schedule (`laravel schedule:run` every minute, in production a CronJob): the builds sweep every five minutes;
-//! retention, the groups check, the demo reset and the credit override reminders daily. Each run pushes its result to
-//! a heartbeat, so a task that failed or stopped running alerts.
+//! retention, the groups check, the demo reset, the credit override reminders and the deleted projects' purge daily.
+//! Each run pushes its result to a heartbeat, so a task that failed or stopped running alerts; the purge is watched
+//! through `/status` instead (`oldest_deleted_project_unpurged_seconds`).
 
 use laravel::schedule::{self, Schedule};
 
@@ -18,6 +19,19 @@ fn schedule(schedule: &mut Schedule) {
     schedule.command("groups:check").daily_at("04:00").without_overlapping().on_one_runner();
     schedule.command("demo:reset").name("demo-reset").daily_at("05:00").without_overlapping().on_one_runner();
     schedule.command("credits:override-reminders").daily_at("06:00").without_overlapping().on_one_runner();
+    schedule.call(purge_projects).name("projects-purge").daily_at("02:00").without_overlapping().on_one_runner();
+}
+
+/// [`crate::domain::project_deletion::sweep`]: deleted projects past their 7 days whose queued purge was lost.
+/// `/status` reports `oldest_deleted_project_unpurged_seconds`, which stays under 8 days while this or the jobs run.
+async fn purge_projects() -> laravel::Result<()> {
+    let store = crate::storage::BlobStore::current().await?;
+    let outcome = crate::domain::project_deletion::sweep(Some(&store)).await;
+    match &outcome {
+        Ok(n) => tracing::info!(purged = n, "deleted projects swept"),
+        Err(e) => tracing::error!(error = %e, "sweeping deleted projects failed"),
+    }
+    outcome.map(|_| ())
 }
 
 /// [`crate::domain::processing::sweep`], with its heartbeat (`VISUALCI_BUILDS_EXPIRE_HEARTBEAT_URL` and `_TOKEN`).

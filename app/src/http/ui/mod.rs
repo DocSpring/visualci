@@ -133,7 +133,7 @@ async fn member_org(user: &User, slug: &str) -> Result<(Organization, Role)> {
 }
 
 async fn project_in(org: &Organization, slug: &str) -> Result<Project> {
-    Project::query()
+    Project::live()
         .filter(Project::organization_id.eq(org.id) & Project::slug.eq(slug))
         .first()
         .await?

@@ -300,7 +300,7 @@ pub async fn project_by_slugs(org: &str, project: &str) -> laravel::Result<Optio
     let Some(organization) = Organization::query().filter(Organization::slug.eq(org)).first().await? else {
         return Ok(None);
     };
-    let found = Project::query()
+    let found = Project::live()
         .filter(Project::organization_id.eq(organization.id) & Project::slug.eq(project))
         .first()
         .await?

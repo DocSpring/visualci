@@ -212,6 +212,18 @@ export function useUpdateProject(org: string, project: string) {
   })
 }
 
+/** Delete the project (admins), with its name typed to confirm. The caller leaves its page, then drops it from the cache. */
+export function useDeleteProject(org: string, project: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (confirm: string) => del<{ deleted: string }>(projectPath(org, project), { confirm }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.org(org) })
+      qc.invalidateQueries({ queryKey: keys.me })
+    },
+  })
+}
+
 /** Have VisualCI's GitLab bot add the project's webhook (it must be a Maintainer). */
 export function useAddGitlabWebhook(org: string, project: string) {
   const qc = useQueryClient()
