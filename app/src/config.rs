@@ -47,6 +47,8 @@ pub struct Config {
     #[settings(nested)]
     pub live: Live,
     #[settings(nested)]
+    pub limits: Limits,
+    #[settings(nested)]
     pub heartbeats: Heartbeats,
 }
 
@@ -275,6 +277,92 @@ pub struct Live {
     pub stream_seconds: u64,
 }
 
+/// Limits on the work anyone on the internet can start: the GitHub App is public, so anyone can install it and send
+/// its webhook deliveries, and MCP clients register themselves with the OAuth server. Each count is shared by every
+/// web process (the cache store). A count fills at once and empties evenly: 60 a minute allows a burst of 60, then one
+/// a second.
+#[derive(Clone, Settings)]
+#[settings(title = "Abuse limits")]
+pub struct Limits {
+    /// GitHub App deliveries a minute acted on at once for one installation set up for an organization on a paid plan
+    /// (or linked to a project of one). Past it a delivery is kept and acted on later at this rate (GitHub never
+    /// redelivers on its own). A paid installation's deliveries count against nothing shared.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_PER_INSTALLATION", default = 600)]
+    pub webhooks_per_installation: u32,
+    /// The same for an installation set up for an organization on the free plan, which anyone can make. Its deliveries
+    /// also count against `VISUALCI_GITHUB_WEBHOOKS_TOTAL`.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_PER_FREE_INSTALLATION", default = 120)]
+    pub webhooks_per_free_installation: u32,
+    /// GitHub App deliveries a minute for one installation nobody has set up. Past it a delivery is dropped (a 202, and
+    /// a warning in the log): nothing of a customer's depends on it. Its `installation` deliveries (installed,
+    /// suspended, removed), which setting it up needs, count only in `VISUALCI_GITHUB_WEBHOOKS_TOTAL`.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_PER_UNCLAIMED_INSTALLATION", default = 60)]
+    pub webhooks_per_unclaimed_installation: u32,
+    /// GitHub App deliveries a minute for all the installations nobody has set up, together, so many strangers'
+    /// installations can't crowd out customers' deliveries. Dropped as above past it.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_UNCLAIMED_TOTAL", default = 600)]
+    pub webhooks_unclaimed_total: u32,
+    /// GitHub App deliveries a minute for unclaimed and free installations together (paid installations' don't count).
+    /// A free installation's delivery past it is kept for later; an unclaimed one's dropped.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_TOTAL", default = 6000)]
+    pub webhooks_total: u32,
+    /// The most megabytes of deliveries kept for later for one paid installation. Past a cap, a delivery is answered 503
+    /// (GitHub logs it as failed, and the redelivery check sends it again later) with an error in the log.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_DEFERRED_PER_INSTALLATION_MB", default = 50)]
+    pub webhooks_deferred_per_installation_mb: u64,
+    /// The most megabytes kept for later for one free installation.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_DEFERRED_PER_FREE_INSTALLATION_MB", default = 5)]
+    pub webhooks_deferred_per_free_installation_mb: u64,
+    /// The most megabytes kept for later for every free installation together, so free installations, which anyone can
+    /// make, can't fill the store paid ones need.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_DEFERRED_FREE_TOTAL_MB", default = 50)]
+    pub webhooks_deferred_free_total_mb: u64,
+    /// The most megabytes kept for later for every installation together.
+    #[env("VISUALCI_GITHUB_WEBHOOKS_DEFERRED_TOTAL_MB", default = 500)]
+    pub webhooks_deferred_total_mb: u64,
+    /// OAuth client registrations (`/oauth/register`) a day from one address (an IPv6 address's /64, since one host
+    /// gets a whole /64) for one redirect URI host. Hosted platforms (such as claude.ai's connectors) register their
+    /// users' clients from shared addresses with their own callback host, so each gets a count of its own.
+    #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_REDIRECT_HOST", default = 50)]
+    pub oauth_registrations_per_redirect_host: u32,
+    /// OAuth client registrations a day from one address (or IPv6 /64) across every redirect host that isn't a known
+    /// platform's, and three times that from an IPv6 /48.
+    #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", default = 60)]
+    pub oauth_registrations_per_address: u32,
+    /// How many different redirect hosts (other than known platforms') one address registers clients for in a day.
+    #[env("VISUALCI_OAUTH_REDIRECT_HOSTS_PER_ADDRESS", default = 3)]
+    pub oauth_redirect_hosts_per_address: u32,
+    /// Known platforms' callback hosts (a host or any subdomain of it): their users' MCP clients register from the
+    /// platform's shared addresses, so each gets `VISUALCI_OAUTH_REGISTRATIONS_PER_PLATFORM_HOST` a day per address,
+    /// outside the per-address limit.
+    #[env("VISUALCI_OAUTH_PLATFORM_REDIRECT_HOSTS", default = "claude.ai,claude.com,chatgpt.com")]
+    pub oauth_platform_redirect_hosts: Vec<String>,
+    /// OAuth client registrations a day for one known platform's callback host from one address in the platform's
+    /// published egress ranges.
+    #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_PLATFORM_HOST", default = 2000)]
+    pub oauth_registrations_per_platform_host: u32,
+    /// Replaces known platforms' egress ranges: `host=cidr,cidr;host=cidr`. Unset, claude.ai and claude.com use
+    /// Anthropic's published outbound ranges and chatgpt.com OpenAI's published list, read daily.
+    #[env("VISUALCI_OAUTH_PLATFORM_ADDRESSES", default = "")]
+    pub oauth_platform_addresses: String,
+    /// OAuth client registrations a day for one known platform's callback host from every address outside its egress
+    /// ranges together: a shared pool, so naming a platform's host from elsewhere can use up only this.
+    #[env("VISUALCI_OAUTH_PLATFORM_UNVERIFIED_PER_DAY", default = 2000)]
+    pub oauth_platform_unverified_per_day: u32,
+    /// Of that pool, how many one address may use in a day.
+    #[env("VISUALCI_OAUTH_PLATFORM_UNVERIFIED_PER_ADDRESS", default = 500)]
+    pub oauth_platform_unverified_per_address: u32,
+    /// The most registered OAuth clients that have never connected. A registration past it first deletes the oldest of
+    /// them registered over a day ago with no sign-in under way (a warning in the log), and is refused with a 429 while
+    /// none is that old; `oauth:prune` deletes the rest after a week.
+    #[env("VISUALCI_OAUTH_UNUSED_CLIENTS", default = 100_000)]
+    pub oauth_unused_clients: i64,
+    /// Past this many clients that have never connected, the oldest are deleted whatever their age, so young
+    /// registrations can't keep new ones out.
+    #[env("VISUALCI_OAUTH_UNUSED_CLIENTS_CEILING", default = 150_000)]
+    pub oauth_unused_clients_ceiling: i64,
+}
+
 /// Each scheduled job pushes its result to a [Gatus](https://gatus.io) external endpoint, so a run that failed, or no
 /// run at all, alerts. Each pair is the endpoint's URL and its token; a job without a URL pushes nothing.
 #[derive(Clone, Settings)]
@@ -340,6 +428,18 @@ pub struct Heartbeats {
     /// The credit override reminder's token.
     #[env("VISUALCI_CREDIT_OVERRIDES_HEARTBEAT_TOKEN", secret)]
     pub credit_overrides_token: Option<String>,
+    /// The check for GitHub App deliveries that failed (every ten minutes), which asks GitHub to redeliver them.
+    #[env("VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_URL")]
+    pub webhook_redelivery_url: Option<String>,
+    /// The redelivery check's token.
+    #[env("VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_TOKEN", secret)]
+    pub webhook_redelivery_token: Option<String>,
+    /// Reading known platforms' published egress ranges (hourly; healthy while the copy kept is under two days old).
+    #[env("VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_URL")]
+    pub platform_addresses_url: Option<String>,
+    /// The platform ranges check's token.
+    #[env("VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_TOKEN", secret)]
+    pub platform_addresses_token: Option<String>,
 }
 
 /// The variables Laravel Rust reads itself. VisualCI keeps the framework's names for them.
@@ -490,6 +590,7 @@ pub fn install(config: &mut laravel::config::Config, env: &laravel::config::Env)
         .set(settings.cloudflare.clone())
         .set(settings.gallery.clone())
         .set(settings.live.clone())
+        .set(settings.limits.clone())
         .set(settings.heartbeats.clone())
         .set(settings);
 }

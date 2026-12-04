@@ -15,6 +15,7 @@ pub mod me;
 pub mod memberships;
 pub mod oauth;
 pub mod orgs;
+pub mod platforms;
 pub mod setup;
 pub mod sign_in;
 pub mod staff;
@@ -309,9 +310,12 @@ pub fn routes(route: &mut laravel::prelude::Router) {
     oauth::routes(route);
     device::routes(route);
     staff::routes(route);
-    route.get("/auth/{forge}", sign_in::start);
+    // Anyone can start a sign-in, and each callback exchanges its code with the forge: 60 a minute per address keeps a
+    // flood from becoming a flood of calls to GitHub on VisualCI's OAuth client (sc-9144)
+    let sign_ins = || laravel::http::middleware::Throttle::per_minute(60).bucket("sign-in");
+    route.get("/auth/{forge}", sign_in::start).middleware(sign_ins());
     route.post("/auth/{forge}/link", sign_in::link);
-    route.get("/auth/{forge}/callback", sign_in::callback);
+    route.get("/auth/{forge}/callback", sign_in::callback).middleware(sign_ins());
     route.get("/auth/session", sign_in::session);
     route.get("/auth/providers", sign_in::providers);
     route.post("/auth/logout", sign_in::logout);

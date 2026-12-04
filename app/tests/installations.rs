@@ -51,7 +51,7 @@ async fn deliver(app: &Application, kind: &str, event: serde_json::Value) -> lar
     let signature = format!("sha256={}", hex::encode(mac.finalize().into_bytes()));
     app.post("/webhooks/github")
         .header("x-github-event", kind)
-        .header("x-github-delivery", "d-1")
+        .header("x-github-delivery", laravel::str::uuid7().to_string())
         .header("x-hub-signature-256", signature)
         .header("content-type", "application/json")
         .body(body)
@@ -476,7 +476,7 @@ async fn three_hundred_repositories_set_up_in_a_few_calls_and_two_picked_make_tw
     assert_eq!(found["total"], 9, "repo-290 to repo-298: {found}");
     assert_eq!(github.sent().len(), calls, "the picker made GitHub calls");
 
-    let too_many: Vec<String> = (1..=51).map(|n| (1000 + n).to_string()).collect();
+    let too_many: Vec<String> = (1..=501).map(|n| (1000 + n).to_string()).collect();
     ui(&app, &ada, "POST", path, Some(json!({ "repository_ids": too_many }))).await.assert_status(422);
     let pick = ui(&app, &ada, "POST", path, Some(json!({ "repository_ids": ["42", "44"] }))).await;
     pick.assert_ok().assert_json_path("total", 2);
@@ -624,5 +624,265 @@ async fn two_installations_each_get_their_own_picker(app: Application) -> larave
     assert_eq!(acme["total"], 300);
     let none = ui(&app, &ada, "GET", "/api/ui/orgs/acme/repositories?installation=9", None).await.json().clone();
     assert_eq!(none["total"], 0, "her own installation's repositories aren't Acme's");
+    Ok(())
+}
+
+/// GitHub for linking any of Acme's 300 repositories (`three_hundred`): the App installed (7), Ada an admin of each.
+fn acme_three_hundred() -> client::HttpFake {
+    let by_id: std::collections::HashMap<String, String> = three_hundred()
+        .into_iter()
+        .map(|r| (r.repository.id.clone().expect("an ID"), r.repository.path.clone()))
+        .collect();
+    let by_name: std::collections::HashMap<String, String> =
+        by_id.iter().map(|(k, v)| (v.clone(), k.clone())).collect();
+    client::fake().with("api.github.com/*", move |r: &client::Request| -> client::FakeResponse {
+        let path = r.url().split_once("api.github.com").map_or("", |(_, p)| p).split('?').next().unwrap_or("");
+        if path.ends_with("/access_tokens") {
+            return client::response().json(json!({ "token": "t" }));
+        }
+        if path == "/user/1001" {
+            return client::response().json(json!({ "id": 1001, "login": "ada" }));
+        }
+        if path.ends_with("/collaborators/ada/permission") {
+            return client::response().json(json!({ "role_name": "admin" }));
+        }
+        if path.ends_with("/collaborators/ada") {
+            return client::response().status(204);
+        }
+        if path.ends_with("/installation") {
+            return client::response().json(json!({ "id": 7 }));
+        }
+        if let Some(id) = path.strip_prefix("/repositories/") {
+            return match by_id.get(id) {
+                Some(name) => client::response().json(json!({ "full_name": name })),
+                None => client::response().status(404).json(json!({})),
+            };
+        }
+        if let Some(name) = path.strip_prefix("/repos/") {
+            return match by_name.get(name) {
+                Some(id) => client::response()
+                    .json(json!({ "id": id.parse::<i64>().unwrap(), "private": true, "license": null })),
+                None => client::response().status(404).json(json!({})),
+            };
+        }
+        client::response().status(404).json(json!({}))
+    })
+}
+
+/// A large organization picks all 300 repositories at once: accepted, and the queued job makes them projects
+/// `IMPORT_BATCH` at a time, each run queueing the next.
+#[laravel::test(app = github)]
+async fn three_hundred_picked_at_once_are_made_in_batches(app: Application) -> laravel::Result<()> {
+    use installations::{IMPORT_BATCH, ImportRepositories, import_batch};
+    let (ada, _) = ada().await?;
+    remember(ada.id, &[installation("7", "5005", "acme", "Organization")], &three_hundred()).await?;
+    {
+        let _github = acme_all("7");
+        installations::set_up(&github_app(), &ada, "7").await?;
+    }
+    let jobs = laravel::queue::fake();
+    let ids: Vec<String> = three_hundred().iter().map(|r| r.repository.id.clone().expect("an ID")).collect();
+    let pick = ui(&app, &ada, "POST", "/api/ui/orgs/acme/repositories", Some(json!({ "repository_ids": ids }))).await;
+    pick.assert_ok().assert_json_path("total", 300);
+    jobs.assert_pushed_times::<ImportRepositories>(1);
+    let id = pick.json()["id"].as_i64().unwrap();
+
+    let _github = acme_three_hundred();
+    let mut runs = 0;
+    loop {
+        runs += 1;
+        let more = import_batch(id).await?;
+        let state = installations::import_state(
+            Organization::query().filter(Organization::slug.eq("acme")).first().await?.expect("acme").id,
+            id,
+        )
+        .await?;
+        let done = state["linked"].as_array().map_or(0, Vec::len) + state["skipped"].as_array().map_or(0, Vec::len);
+        assert_eq!(done, (runs * IMPORT_BATCH).min(300), "run {runs}: {state}");
+        if !more {
+            assert_eq!(state["finished"], true);
+            assert_eq!(state["linked"].as_array().map(Vec::len), Some(300), "{}", state["skipped"]);
+            break;
+        }
+        assert!(runs < 100, "it ends");
+    }
+    assert_eq!(runs, 300 / IMPORT_BATCH);
+    Ok(())
+}
+
+/// The pick limits say when to try again: 500 repositories an hour for one person, 2,000 a day for an organization.
+#[laravel::test(app = github)]
+async fn past_the_pick_limits_the_refusal_says_when_to_try_again(app: Application) -> laravel::Result<()> {
+    let (ada, _) = ada().await?;
+    remember(ada.id, &[installation("7", "5005", "acme", "Organization")], &three_hundred()).await?;
+    {
+        let _github = acme_all("7");
+        installations::set_up(&github_app(), &ada, "7").await?;
+    }
+    let org = Organization::query().filter(Organization::slug.eq("acme")).first().await?.expect("acme");
+    let (org_id, ada_id) = (org.id, ada.id);
+    // Earlier picks: 450 of Ada's in the last hour (the oldest 40 minutes ago), and 1,700 of the organization's today
+    let many = |n: usize| serde_json::Value::Array(vec![json!({ "repository_id": "0" }); n]).to_string();
+    for (n, ago, user) in
+        [(200, "40 minutes", Some(ada_id)), (250, "10 minutes", Some(ada_id)), (1250, "5 hours", None)]
+    {
+        let requested = many(n);
+        db::query!(
+            "INSERT INTO repository_imports (organization_id, user_id, requested, finished_at, created_at) \
+             VALUES ({org_id}, {user}, {requested}::jsonb, now(), now() - {ago}::interval)"
+        )
+        .insert()
+        .await?;
+    }
+    let _jobs = laravel::queue::fake();
+    let ids: Vec<String> = three_hundred().iter().take(60).map(|r| r.repository.id.clone().expect("an ID")).collect();
+    let r = ui(&app, &ada, "POST", "/api/ui/orgs/acme/repositories", Some(json!({ "repository_ids": ids }))).await;
+    r.assert_status(429);
+    let text = r.text();
+    let free: Option<String> =
+        db::query!("SELECT to_char((now() - interval '40 minutes' + interval '1 hour') AT TIME ZONE 'UTC', 'HH24:MI')")
+            .scalar()
+            .await?;
+    assert!(text.contains("You've added 450 repositories in the last hour"), "{text}");
+    assert!(text.contains(&format!("try again at {} UTC", free.unwrap())), "{text}");
+
+    // Within Ada's hour, but past the organization's day
+    let few: Vec<String> = three_hundred().iter().take(40).map(|r| r.repository.id.clone().expect("an ID")).collect();
+    db::query!("UPDATE repository_imports SET user_id = NULL WHERE created_at < now() - interval '30 minutes'")
+        .update()
+        .await?;
+    let older = many(300);
+    db::query!(
+        "INSERT INTO repository_imports (organization_id, user_id, requested, created_at) \
+         VALUES ({org_id}, NULL, {older}::jsonb, now() - interval '2 hours')"
+    )
+    .insert()
+    .await?;
+    let r = ui(&app, &ada, "POST", "/api/ui/orgs/acme/repositories", Some(json!({ "repository_ids": few }))).await;
+    r.assert_status(429);
+    let text = r.text();
+    assert!(text.contains("This organization has added 2000 repositories in the last day"), "{text}");
+    // When the oldest of today's picks leaves the day: tomorrow, unless it's just after midnight, so with its date
+    let expected: Option<String> = db::query!(
+        "SELECT to_char(t, 'HH24:MI') || ' UTC' || CASE WHEN t::date <> (now() AT TIME ZONE 'UTC')::date \
+           THEN to_char(t, ' \"on\" FMDD Mon') ELSE '' END \
+         FROM (SELECT (now() - interval '5 hours' + interval '1 day') AT TIME ZONE 'UTC' AS t) x"
+    )
+    .scalar()
+    .await?;
+    let expected = expected.unwrap();
+    assert!(text.contains(&format!("try again at {expected}.")), "{text} / {expected}");
+    Ok(())
+}
+
+/// For an installation the sign-in listed only part of (a large organization), the picker's search asks GitHub once
+/// and finds a repository past the cap; for one listed completely, search stays in the database. Searches of GitHub
+/// are limited per person.
+#[laravel::test(app = github)]
+async fn a_search_finds_a_repository_past_the_cap_on_github(app: Application) -> laravel::Result<()> {
+    use app::forge::Listing;
+    use installations::{SEARCHES_PER_MINUTE, remember_listings};
+    let (ada, _) = ada().await?;
+    remember(ada.id, &[installation("7", "5005", "acme", "Organization")], &three_hundred()).await?;
+    {
+        let _github = acme_all("7");
+        installations::set_up(&github_app(), &ada, "7").await?;
+    }
+    let listing = |total: i32| Listing { installation_id: "7".into(), listed: 300, total: Some(total) };
+    let token = laravel::auth::social::Token {
+        access: "user-token".into(),
+        refresh: None,
+        expires_at: None,
+        scopes: Vec::new(),
+    };
+    app::forge::github::remember_user_token(ada.id, &token).await;
+    let github = client::fake().with(
+        "api.github.com/search/repositories*",
+        json!({ "total_count": 1, "items": [{ "id": 777_001, "full_name": "acme/far-away", "private": true,
+                 "archived": false, "owner": { "login": "acme" },
+                 "permissions": { "admin": true, "maintain": true, "push": true, "triage": true, "pull": true } }] }),
+    );
+    let path = "/api/ui/orgs/acme/repositories";
+
+    // Listed completely: searching stays in the database
+    remember_listings(ada.id, &[listing(300)]).await?;
+    let r = ui(&app, &ada, "GET", &format!("{path}?q=far-away"), None).await;
+    r.assert_ok().assert_json_path("total", 0).assert_json_path("search", "local");
+    assert_eq!(github.sent().len(), 0);
+
+    // 300 of 1,500 listed: the search asks GitHub once, as Ada, and finds it
+    remember_listings(ada.id, &[listing(1500)]).await?;
+    let r = ui(&app, &ada, "GET", &format!("{path}?q=far-away"), None).await;
+    r.assert_ok().assert_json_path("search", "github").assert_json_path("total", 1);
+    assert_eq!(r.json()["repositories"][0]["full_name"], "acme/far-away");
+    assert_eq!(r.json()["repositories"][0]["can_add"], true);
+    assert_eq!(r.json()["installations"][0]["listed"], 300);
+    assert_eq!(r.json()["installations"][0]["total"], 1500);
+    assert_eq!(github.sent().len(), 1);
+    let sent = &github.sent()[0];
+    assert!(sent.has_header("authorization", "Bearer user-token"), "as Ada");
+    let q = sent.url().to_string();
+    assert!(q.contains("org%3Aacme") || q.contains("org:acme"), "{q}");
+    // Browsing without a search makes no call
+    ui(&app, &ada, "GET", path, None).await.assert_ok().assert_json_path("search", "local");
+    assert_eq!(github.sent().len(), 1);
+
+    // At most SEARCHES_PER_MINUTE GitHub searches a minute for one person
+    for _ in 1..SEARCHES_PER_MINUTE {
+        ui(&app, &ada, "GET", &format!("{path}?q=far"), None).await.assert_ok().assert_json_path("search", "github");
+    }
+    let r = ui(&app, &ada, "GET", &format!("{path}?q=far"), None).await;
+    r.assert_ok().assert_json_path("search", "rate_limited").assert_json_path("total", 1);
+    assert_eq!(github.sent().len(), SEARCHES_PER_MINUTE as usize);
+    Ok(())
+}
+
+/// Two picks at once can't each fit under a limit their sum passes: the limit is checked and the pick recorded under the
+/// person's and the organization's locks.
+#[laravel::test(app = github)]
+async fn picks_made_at_once_share_the_limit(app: Application) -> laravel::Result<()> {
+    let (ada, _) = ada().await?;
+    remember(ada.id, &[installation("7", "5005", "acme", "Organization")], &three_hundred()).await?;
+    {
+        let _github = acme_all("7");
+        installations::set_up(&github_app(), &ada, "7").await?;
+    }
+    let _jobs = laravel::queue::fake();
+    let ids: Vec<String> = three_hundred().iter().map(|r| r.repository.id.clone().expect("an ID")).collect();
+    let path = "/api/ui/orgs/acme/repositories";
+    let (a, b) = tokio::join!(
+        ui(&app, &ada, "POST", path, Some(json!({ "repository_ids": ids[..280].to_vec() }))),
+        ui(&app, &ada, "POST", path, Some(json!({ "repository_ids": ids[..260].to_vec() }))),
+    );
+    let statuses = [a.status().as_u16(), b.status().as_u16()];
+    assert_eq!(statuses.iter().filter(|s| **s == 200).count(), 1, "{statuses:?}: 280 + 260 is past 500 an hour");
+    assert_eq!(statuses.iter().filter(|s| **s == 429).count(), 1, "{statuses:?}");
+    let recorded: Option<i64> =
+        db::query!("SELECT COALESCE(SUM(jsonb_array_length(requested)), 0)::BIGINT FROM repository_imports")
+            .scalar()
+            .await?;
+    assert!(recorded.unwrap_or(0) <= installations::PICKS_PER_PERSON_PER_HOUR, "{recorded:?}");
+    Ok(())
+}
+
+/// Signing out forgets the GitHub token kept from the sign-in for the picker's search.
+#[laravel::test(app = github)]
+async fn signing_out_forgets_the_kept_github_token(app: Application) -> laravel::Result<()> {
+    let (ada, _) = ada().await?;
+    let token = laravel::auth::social::Token {
+        access: "user-token".into(),
+        refresh: None,
+        expires_at: None,
+        scopes: Vec::new(),
+    };
+    app::forge::github::remember_user_token(ada.id, &token).await;
+    assert_eq!(app::forge::github::user_token(ada.id).await.as_deref(), Some("user-token"));
+    app.post("/auth/logout")
+        .acting_as(&ada)
+        .header("sec-fetch-site", "same-origin")
+        .header("accept", "application/json")
+        .await
+        .assert_ok();
+    assert_eq!(app::forge::github::user_token(ada.id).await, None);
     Ok(())
 }

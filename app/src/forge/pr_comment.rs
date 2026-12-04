@@ -309,7 +309,7 @@ impl PostPrComment {
         let posted =
             laravel::cache::lock(&format!("forge.pr_comment:{project_id}:{pr_number}"), HOLD_SECONDS.seconds())?
                 .block(10.seconds())
-                .get(|| post(project_id, pr_number, build_id))
+                .get(|| super::calls::in_job("forge.pr_comment", post(project_id, pr_number, build_id)))
                 .await;
         match posted {
             // Another post to this pull request is still going: try again once it's done

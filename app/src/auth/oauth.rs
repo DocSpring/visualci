@@ -24,6 +24,7 @@ use laravel::auth::{Auth, Authenticated};
 use laravel::container::Inject;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::prelude::*;
+use laravel::rate_limit::Limit;
 use oauth_provider_laravel::{OAuth, OAuthConfig, OAuthServiceProvider, OAuthTokens};
 use serde_json::{Value, json};
 
@@ -156,6 +157,336 @@ pub async fn consent_scopes(auth: Auth<User>, oauth: Inject<OAuth>, request: Req
     }
     let response = next.run(Request::from_http(axum::http::Request::from_parts(parts, body))).await;
     if get && admin { admin_warning(response, &redirect_uri).await } else { response }
+}
+
+/// The addresses a registration counts against: an IPv4 address; or for IPv6, its /64 (one host gets a whole /64, so
+/// counting each /128 would give it billions of counts) and its /48 (a site's allocation), each with a limit.
+#[must_use]
+pub fn registration_addresses(ip: std::net::IpAddr) -> Vec<String> {
+    match ip {
+        std::net::IpAddr::V4(v4) => vec![v4.to_string()],
+        std::net::IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => vec![v4.to_string()],
+            None => {
+                let s = v6.segments();
+                vec![
+                    format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3]),
+                    format!("{:x}:{:x}:{:x}::/48", s[0], s[1], s[2]),
+                ]
+            }
+        },
+    }
+}
+
+/// The host of a registration's first redirect URI (lowercased), or `-` when it has none a URL parser can read.
+#[must_use]
+pub fn redirect_host(body: &[u8]) -> String {
+    redirect_hosts(body).into_iter().next().unwrap_or_else(|| "-".to_string())
+}
+
+/// The most different redirect hosts one registration may name.
+pub const MAX_REDIRECT_HOSTS: usize = 5;
+
+/// The distinct hosts (lowercased) of every redirect URI in a registration's body, in order; `["-"]` when none can be
+/// read. A registration counts against each, and gets a platform's allowance only when every one is that platform's.
+#[must_use]
+pub fn redirect_hosts(body: &[u8]) -> Vec<String> {
+    let mut hosts: Vec<String> = Vec::new();
+    if let Ok(v) = serde_json::from_slice::<Value>(body) {
+        for uri in v["redirect_uris"].as_array().into_iter().flatten() {
+            let host = uri
+                .as_str()
+                .and_then(|u| url::Url::parse(u).ok())
+                .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+                .unwrap_or_else(|| "-".to_string());
+            if !hosts.contains(&host) {
+                hosts.push(host);
+            }
+        }
+    }
+    if hosts.is_empty() {
+        hosts.push("-".to_string());
+    }
+    hosts
+}
+
+/// The pool every unverified address shares for one platform's callback host.
+#[must_use]
+pub fn unverified_pool_key(platform: &str) -> String {
+    format!("oauth:register:unverified:{platform}")
+}
+
+/// Registrations refused in the last hour (every limit), from five-minute counts in the cache store; `/status`
+/// reports it.
+pub async fn refused_last_hour() -> i64 {
+    let now = laravel::now().timestamp().as_second() / 300;
+    let keys: Vec<String> = (0..12).map(|n| format!("oauth:refused:{}", now - n)).collect();
+    laravel::cache::many::<i64>(keys).await.map_or(0, |v| v.into_iter().flatten().sum())
+}
+
+/// How much of each platform's unverified pool has been used today (`/status`).
+pub async fn platform_unverified_used(limits: &crate::config::Limits) -> serde_json::Map<String, Value> {
+    let mut used = serde_json::Map::new();
+    let pool = limits.oauth_platform_unverified_per_day.max(1);
+    for p in &limits.oauth_platform_redirect_hosts {
+        let p = p.trim().to_ascii_lowercase();
+        if p.is_empty() {
+            continue;
+        }
+        match laravel::rate_limit::check(&unverified_pool_key(&p), Limit::per_day(pool)).await {
+            Ok(Ok(quota)) => {
+                used.insert(p, json!(quota.limit().saturating_sub(quota.remaining())));
+            }
+            // Used up
+            Ok(Err(over)) => {
+                used.insert(p, json!(over.limit()));
+            }
+            Err(_) => {}
+        }
+    }
+    used
+}
+
+/// A refused registration: counted (`/status` `oauth_registrations_refused_last_hour`), and a warning naming the limit
+/// and host at most once a minute per process.
+async fn refused(address: &str, limit: &'static str, hosts: &str) {
+    use laravel::time::ToSpan;
+    let bucket = laravel::now().timestamp().as_second() / 300;
+    if let Err(e) = laravel::cache::increment_or_add(&format!("oauth:refused:{bucket}"), 1, 2.hours()).await {
+        tracing::warn!(error = %e, "couldn't count a refused OAuth registration");
+    }
+    warn_refused(address, limit, hosts);
+}
+
+/// Whether `address` may register a client for these redirect hosts today: ones it has registered for already, or new
+/// ones while it stays within `most` different hosts today (remembered in the cache store for a day from the first).
+/// Concurrent registrations may slip one host past the limit.
+async fn another_host_allowed(address: &str, wanted: &[String], most: u32) -> bool {
+    use laravel::time::ToSpan;
+    let key = format!("oauth:register-hosts:{address}");
+    let mut hosts: Vec<String> = laravel::cache::get(&key).await.ok().flatten().unwrap_or_default();
+    let new: Vec<&String> = wanted.iter().filter(|h| !hosts.contains(h)).collect();
+    if new.is_empty() {
+        return true;
+    }
+    if hosts.len() + new.len() > most as usize {
+        return false;
+    }
+    hosts.extend(new.into_iter().cloned());
+    if let Err(e) = laravel::cache::put(&key, hosts, 1.days()).await {
+        tracing::warn!(error = %e, "couldn't remember an address's redirect hosts");
+    }
+    true
+}
+
+/// How many registrations a /48 may make in a day, as a multiple of a single address's overall limit.
+const SITE_MULTIPLE: u32 = 3;
+
+/// How old a never-connected client must be before a registration past the cap may delete it: a person may take a
+/// while between registering a client and signing in (signing up, installing the GitHub App).
+const UNUSED_CLIENT_MIN_AGE_SECONDS: i64 = 24 * 3600;
+
+/// Anonymous client registrations (RFC 7591, `POST /oauth/register`, with or without a trailing slash): at most
+/// `VISUALCI_OAUTH_REGISTRATIONS_PER_REDIRECT_HOST` a day from one address (or IPv6 /64) for one redirect URI host, `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS` across them (three times that from an IPv6 /48) and `VISUALCI_OAUTH_REDIRECT_HOSTS_PER_ADDRESS` different hosts; a registration whose every redirect host is a known platform's (`VISUALCI_OAUTH_PLATFORM_REDIRECT_HOSTS`, whose users register from its shared addresses) gets `VISUALCI_OAUTH_REGISTRATIONS_PER_PLATFORM_HOST` a day per address from the platform's egress ranges (`auth::platforms`), and from anywhere else a share of a pool for all such addresses (`VISUALCI_OAUTH_PLATFORM_UNVERIFIED_*`), outside those ([`registration_addresses`]), and at most
+/// `VISUALCI_OAUTH_UNUSED_CLIENTS` clients that have never connected: a registration past that first deletes the oldest
+/// of them (registered more than a day ago, with no sign-in under way), so a flood can't stop new MCP clients
+/// registering, and the table stays bounded (sc-9144). Past the per-address limit, or when nothing old enough can make
+/// room, a `429` with `Retry-After`.
+#[middleware]
+pub async fn limit_registrations(
+    oauth: Inject<OAuth>,
+    limits: laravel::config::Section<crate::config::Limits>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if request.method() != laravel::http::Method::POST {
+        return next.run(request).await;
+    }
+    let endpoint = oauth
+        .config()
+        .registration_endpoint
+        .as_deref()
+        .map(|e| url::Url::parse(e).map_or_else(|_| e.to_string(), |u| u.path().to_string()));
+    let path = crate::http::hosts::normalized(request.path());
+    if !endpoint.is_some_and(|e| path.trim_end_matches('/') == e.to_ascii_lowercase().trim_end_matches('/')) {
+        return next.run(request).await;
+    }
+    let too_many = |wait: String| {
+        Response::new(axum::Json(json!({
+            "error": "too_many_requests",
+            "error_description": "Too many client registrations: try again later, or reuse the client you registered.",
+        })))
+        .with_status(429)
+        .with_header("retry-after", wait)
+    };
+    let addresses = registration_addresses(request.ip());
+    let address = addresses.join(" ");
+    // The redirect URI's host, from the registration's body (read once, then handed on)
+    let (parts, body) = request.into_http().into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, 64 * 1024).await else {
+        return Response::new(axum::Json(
+            json!({ "error": "invalid_client_metadata", "error_description": "too large" }),
+        ))
+        .with_status(413);
+    };
+    let hosts = redirect_hosts(&bytes);
+    let request = Request::from_http(axum::http::Request::from_parts(parts, axum::body::Body::from(bytes)));
+    if hosts.len() > MAX_REDIRECT_HOSTS {
+        return Response::new(axum::Json(json!({
+            "error": "invalid_redirect_uri",
+            "error_description": format!("at most {MAX_REDIRECT_HOSTS} redirect hosts"),
+        })))
+        .with_status(400);
+    }
+    let first = &addresses[0];
+    let per_address = limits.oauth_registrations_per_address.max(1);
+    let platform = crate::auth::platforms::platform_of_all(&limits, &hosts);
+    let label = hosts.join(",");
+    let (counts, limit_name) = match platform {
+        // Every redirect host is one platform's, from its published egress ranges: its own large count per address
+        Some(p) if crate::auth::platforms::verified(&limits, &p, request.ip()).await => (
+            vec![(
+                format!("oauth:register:{first}:{p}"),
+                Limit::per_day(limits.oauth_registrations_per_platform_host.max(1)),
+            )],
+            "platform (verified address)",
+        ),
+        // A platform's host from elsewhere: a share of one pool for every such address together
+        Some(p) => (
+            vec![
+                (
+                    format!("oauth:register:unverified:{first}:{p}"),
+                    Limit::per_day(limits.oauth_platform_unverified_per_address.max(1)),
+                ),
+                (unverified_pool_key(&p), Limit::per_day(limits.oauth_platform_unverified_per_day.max(1))),
+            ],
+            "platform (unverified address)",
+        ),
+        None => {
+            if !another_host_allowed(first, &hosts, limits.oauth_redirect_hosts_per_address.max(1)).await {
+                refused(&address, "distinct redirect hosts per address", &label).await;
+                return too_many("3600".into());
+            }
+            let mut counts: Vec<(String, Limit)> = hosts
+                .iter()
+                .map(|h| {
+                    (
+                        format!("oauth:register:{first}:{h}"),
+                        Limit::per_day(limits.oauth_registrations_per_redirect_host.max(1)),
+                    )
+                })
+                .collect();
+            counts.push((format!("oauth:register:{first}"), Limit::per_day(per_address)));
+            for site in addresses.iter().skip(1) {
+                counts.push((
+                    format!("oauth:register:{site}"),
+                    Limit::per_day(per_address.saturating_mul(SITE_MULTIPLE)),
+                ));
+            }
+            (counts, "per address and redirect host")
+        }
+    };
+    let mut taken = Vec::new();
+    for (key, limit) in counts {
+        match laravel_cache::rate_limit::Bucket::new(&key, limit).attempt().await {
+            Ok(Ok((_, bucket))) => taken.push(bucket),
+            Ok(Err(over)) => {
+                for bucket in &taken {
+                    let _ = bucket.give_back().await;
+                }
+                let wait = over
+                    .headers()
+                    .get(axum::http::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("60")
+                    .to_string();
+                refused(&address, limit_name, &label).await;
+                return too_many(wait);
+            }
+            Err(e) => {
+                for bucket in &taken {
+                    let _ = bucket.give_back().await;
+                }
+                tracing::error!(error = %e, "OAuth registration limit: the cache store didn't answer");
+                return Response::new(axum::Json(json!({ "error": "temporarily_unavailable" })))
+                    .with_status(503)
+                    .with_header("retry-after", "30");
+            }
+        }
+    }
+    match make_room_for_a_client(limits.oauth_unused_clients.max(1), limits.oauth_unused_clients_ceiling.max(1)).await {
+        Ok(true) => next.run(request).await,
+        Ok(false) => {
+            refused(&address, "clients that never connected", &label).await;
+            too_many("600".into())
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "OAuth registration: couldn't count the clients that never connected");
+            Response::new(axum::Json(json!({ "error": "temporarily_unavailable" })))
+                .with_status(503)
+                .with_header("retry-after", "30")
+        }
+    }
+}
+
+/// Warn that registrations are being refused, at most once a minute per process (a flood doesn't flood the log), with
+/// how many were refused since the last warning.
+fn warn_refused(address: &str, why: &'static str, hosts: &str) {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+    static LAST: OnceLock<Mutex<(Option<Instant>, u64)>> = OnceLock::new();
+    let mut last = LAST.get_or_init(|| Mutex::new((None, 0))).lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    last.1 += 1;
+    if last.0.is_none_or(|at| at.elapsed() >= Duration::from_secs(60)) {
+        let refused = std::mem::take(&mut last.1);
+        last.0 = Some(Instant::now());
+        tracing::warn!(address, limit = why, hosts, refused, "OAuth client registrations refused (429)");
+    }
+}
+
+/// Keep the clients that have never connected under `cap`: past `ceiling`, the oldest are deleted whatever their age
+/// (a flood of young registrations can't fill the table); between the two, the oldest registered over a day ago, with
+/// no authorization code (no sign-in under way), make room for one more. Returns whether there's room. Concurrent
+/// registrations may overshoot by how many arrive at once, which the next one corrects.
+async fn make_room_for_a_client(cap: i64, ceiling: i64) -> laravel::Result<bool> {
+    let unused: Option<i64> =
+        laravel::db::query!("SELECT COUNT(*) FROM oauth_clients WHERE last_connected_at IS NULL").scalar().await?;
+    let mut unused = unused.unwrap_or(0);
+    let over_ceiling = unused - ceiling.max(cap) + 1;
+    if over_ceiling > 0 {
+        let deleted = laravel::db::query!(
+            "DELETE FROM oauth_clients WHERE client_key IN (SELECT c.client_key FROM oauth_clients c \
+               WHERE c.last_connected_at IS NULL \
+                 AND NOT EXISTS (SELECT 1 FROM oauth_codes k WHERE k.client_key = c.client_key) \
+               ORDER BY c.created_at LIMIT {over_ceiling})"
+        )
+        .delete()
+        .await?;
+        tracing::warn!(
+            deleted,
+            ceiling,
+            "OAuth clients that never connected deleted, whatever their age: past the ceiling"
+        );
+        unused -= i64::try_from(deleted).unwrap_or(0);
+    }
+    let excess = unused - cap + 1;
+    if excess <= 0 {
+        return Ok(true);
+    }
+    // `created_at` is in microseconds
+    let before = (laravel::now().timestamp().as_second() - UNUSED_CLIENT_MIN_AGE_SECONDS) * 1_000_000;
+    let deleted = laravel::db::query!(
+        "DELETE FROM oauth_clients WHERE client_key IN (SELECT c.client_key FROM oauth_clients c \
+           WHERE c.last_connected_at IS NULL AND c.created_at < {before} \
+             AND NOT EXISTS (SELECT 1 FROM oauth_codes k WHERE k.client_key = c.client_key) \
+           ORDER BY c.created_at LIMIT {excess})"
+    )
+    .delete()
+    .await?;
+    if deleted > 0 {
+        tracing::warn!(deleted, cap, "OAuth clients that never connected deleted to make room: the cap is reached");
+    }
+    Ok(i64::try_from(deleted).unwrap_or(0) >= excess)
 }
 
 /// The admin consent page's warning, under its heading: what admin access lets the app do, and the host the person is

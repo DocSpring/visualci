@@ -41,6 +41,8 @@ pub struct Synced {
 /// # Errors
 /// When GitHub can't answer for some repository (other than a low rate limit), or on a database error.
 pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
+    // Everyone is rechecked below: whoever a webhook queued before now needn't wait for their own run
+    let started: Option<String> = db::query!("SELECT now()::text").scalar().await?;
     let unseen = match backfill_ids(app).await {
         Ok(unseen) => unseen,
         Err(e) if github_app::rate_limited(&e) => return Ok(Synced { deferred: true, ..Synced::default() }),
@@ -58,6 +60,7 @@ pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
         .map(|r| r.try_get("user_id"))
         .collect::<Result<_, _>>()?;
     let changed = webhooks::apply_reach(&reach, &people).await?;
+    db::query!("DELETE FROM access_rechecks WHERE queued_at <= {started}::timestamptz").delete().await?;
     let unlinked = recheck_links(&reach, &unseen).await?;
     // Each linked repository's visibility and licence, once a day per project, in an hour of its own
     let open_source = match super::open_source::recheck_due(app).await {
@@ -211,7 +214,7 @@ impl SyncForges {
             crate::heartbeat::push(crate::heartbeat::Heartbeat::ForgeSync, health).await;
             return Ok(());
         }
-        let result = sync_github(&app).await;
+        let result = super::calls::in_job("SyncForges", sync_github(&app)).await;
         let health = match &result {
             Err(e) => Err(e.to_string()),
             Ok(s) => {

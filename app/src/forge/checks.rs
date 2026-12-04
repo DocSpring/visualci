@@ -146,7 +146,7 @@ impl ReportCheck {
         // transaction and holds no database connection or lock while it waits for GitHub.
         let posted = laravel::cache::lock(&format!("forge.check:{build_id}"), HOLD_SECONDS.seconds())?
             .block(10.seconds())
-            .get(|| post(build_id))
+            .get(|| super::calls::in_job("forge.check", post(build_id)))
             .await;
         match posted {
             // Another post of this build is still going: try again once it's done

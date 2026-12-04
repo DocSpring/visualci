@@ -397,11 +397,71 @@ calls at most, so it answers at once even for an organization with hundreds of r
 project per repository inside the request ran past the 30 s limit on DocSpring's 255). It lands on the repository
 picker (`/{org}/repositories`), which reads `user_repositories`: every repository each person can reach through each
 installation, with their permission, as of their last GitHub sign-in (which lists them anyway), so it pages and
-searches with no GitHub call. The repositories they pick (Maintain or Admin, not archived, at most 50 at a time) become
+searches with no GitHub call. The repositories they pick (Maintain or Admin, not archived, at most 500 at a time) become
 a `repository_imports` row and a queued job (`ImportRepositories`) links them one by one through the usual link checks,
 saving progress after each; the picker shows it, and `/status` reports `stalled_repository_import_seconds`. Nothing
 becomes a project on its own: repositories added to an installation later wait in the picker too. The checklist (`install_github_app`, `connect_agent`, `add_to_ci`, `review_changes`: the coding agent comes before CI because it adds VisualCI to CI, from a prompt the step pre-fills for the project) offers
 installations the person can reach that aren't set up yet (`POST /api/ui/installations/{id}/setup`).
+
+**A public App: bounded work for strangers (sc-9144, sc-9124).** Anyone can install the GitHub App, so its webhook
+must stay cheap when strangers' installations flood it. `/webhooks/github` refuses a missing or malformed
+`X-Hub-Signature-256` before reading the body and a wrong one before parsing it, so neither touches the database; a
+body holds a megabyte of a 100 MB per-process budget for each megabyte as it arrives, must arrive at 1 MB/s after 5
+seconds' grace, and requests from outside GitHub's hook addresses (`GET /meta`, read within five minutes of starting and hourly after; `/status` reports
+`github_hook_addresses_seconds`) share an 8 MB budget of their own. A delivery's installation is
+*unclaimed*, *free* (set up for an organization on the free plan, which anyone can make, or only linked to projects) or
+*paid* (set up for an organization on a paid plan: only that organization decides). Deliveries are counted in the cache store (`VISUALCI_GITHUB_WEBHOOKS_*`): a paid installation against its own
+count only (600 a minute), a free one against its own (120) and the shared total, an unclaimed one against its own (60),
+all unclaimed together (600) and the total; a delivery refused by a later count gets the earlier ones back, and one
+whose counts can't be read is never accepted outright. GitHub never redelivers on its own, so a claimed installation's
+delivery over its limit is never refused: it's kept in `deferred_webhooks` (its signature already checked), and while
+an installation has deliveries kept its new ones join them, so they're acted on in order by `DrainDeferredWebhooks`
+(queued when one is kept, and every minute), at the allowed rate, each held for the run acting on it so two runs never
+act on one twice (each hold counts as an attempt; 5 at most). What's kept is capped per installation (50 MB paid, 5 MB
+free), for free installations together (50 MB) and in total (500 MB), counted in `deferred_webhook_bytes` so keeping
+one locks only its installation's row; past a cap a paid installation's delivery is answered 503, which GitHub logs as
+failed and the redelivery check sends again, and a free one's 507, which it doesn't. `/status` reports
+`oldest_deferred_webhook_seconds`. Every ten minutes the App's delivery log (`GET /app/hook/deliveries`) is read back
+to the last run's mark (a run stopping at its 100-page cap goes on from its cursor next time; the mark moves only once a
+scan has reached the old one), and each failed delivery is recorded in `webhook_redeliveries`, which runs drain for
+claimed installations: paid first, oldest first, 10 per installation and 50 a run. A free installation keeps at most
+100 failed deliveries waiting (the rest are given up at once, with an error in the log), and its 507s (its own store
+at its cap) aren't redelivered at all; an installation set up for a free organization but with a paid organization's
+projects linked through it keeps its free limits, but answers 503 past its cap (redelivered), has its failures asked
+for first and isn't held to the 100; one whose redelivery fails too is
+asked for again with a doubling backoff and given up with an error after 5 tries. Its heartbeat
+(`VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_URL`) fails while runs stop at the cap. Claimed installations' deliveries are acted on once per `X-GitHub-Delivery` (`webhook_deliveries_seen`,
+three days; claimed `processing` with a random owner token before it's acted on, `done` after, let go by its owner when that
+fails, and taken over when a claim is still processing two minutes on (the drain acts on one for at most 90 s); another delivery of one being acted on gets a 409). An unclaimed installation's delivery over its limit is dropped with a 202 and logged; its `installation`
+deliveries count only in the total, so a flood can't drop the one that lets someone set it up. Unclaimed installations'
+membership changes recheck nobody, an installation delivery looks up all its repositories in one query and asks GitHub
+whether the installation exists only when a project would change, so a stranger's deliveries queue no job, make no
+GitHub call and write nothing but their installation's row. Membership changes queue people in `access_rechecks` for
+one debounced `RecheckAccess` run (30 s after the last delivery, at most 2 minutes after the first); `/status` reports
+`oldest_access_recheck_seconds`, and the hourly sync clears the queue too. Installation tokens are cached (encrypted)
+until five minutes before GitHub's expiry and forgotten on a 401.
+
+Every request's GitHub calls are counted (`forge::calls`): a fixed budget per route (5, more for a sign-in, which reads
+at most 20 pages of repositories and 10 per installation, and for linking a repository), logged per request, and under
+`APP_ENV=testing` a request over budget answers 500, so a handler that loops over a GitHub list fails CI; queued jobs
+count their own and stop at page caps. The picker answers each installation's `listed` and `total`; for an installation
+the sign-in didn't list completely, its search asks GitHub once as the person (`search/repositories` scoped to the
+account, with the GitHub token kept encrypted from their sign-in, which reaches only what both they and the App can; 30
+searches a minute per person) and records what it finds in `user_repositories`. Repository picks go up to 500 at once,
+500 an hour per person and 2,000 a day per organization (checked and recorded under per-person and per-organization
+locks; a refusal says when to try again), and `ImportRepositories` makes 20 projects a run, 15 s apart, while the
+person is still an admin. Anonymous OAuth client registrations are limited per address
+and redirect URI host (50 a day per IPv4 address or IPv6 /64 for one host, 60 across hosts and 3 different hosts per
+address, three times the 60 per IPv6 /48); a registration whose every redirect host is one known platform's (`VISUALCI_OAUTH_PLATFORM_REDIRECT_HOSTS`:
+claude.ai, claude.com, chatgpt.com), whose users register from the platform's shared addresses, gets 2,000 a day per
+address from the platform's published egress ranges (Anthropic's a dated constant from its docs that a test makes us
+re-verify every 90 days; OpenAI's machine-readable list read daily (entries broader than an IPv4 /16 or IPv6 /32 skipped; none left counts as a failed read), with the last good copy kept and a heartbeat), and
+from any other address a share (500 a day) of one pool per platform for all such addresses (2,000 a day), outside the
+per-address limits. `/status` reports `oauth_registrations_refused_last_hour`, each platform's unverified pool used
+today and the age of OpenAI's list and by a cap on clients that never connected
+(100,000), past which the oldest over a day old are deleted, and a ceiling (150,000) past which the oldest go whatever
+their age (`VISUALCI_OAUTH_UNUSED_CLIENTS*`); sign-ins are limited to 60 a minute per address; and `/status` reuses its
+numbers for 10 seconds per process (never more than a minute old), and a failure for 2.
 
 **GitLab.** GitLab is parked in app/ (sign-in and the bot's token are read, the rest of this is the design to finish).
 GitLab has no app installations, so VisualCI acts through a bot user on gitlab.com (`@visualci`, its

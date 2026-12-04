@@ -29,7 +29,18 @@ use crate::models::{slug_from, valid_slug};
 pub const PAGE_SIZE: i64 = 50;
 
 /// The most repositories one pick makes into projects.
-pub const IMPORT_LIMIT: usize = 50;
+pub const IMPORT_LIMIT: usize = 500;
+
+/// The most repositories one person picks in an hour, and one organization in a day (sc-9144): each repository a pick
+/// makes into a project takes about ten GitHub calls, some as the App itself, whose rate limit every customer shares.
+/// Past either, the pick is refused with the time to try again.
+pub const PICKS_PER_PERSON_PER_HOUR: i64 = 500;
+pub const PICKS_PER_ORGANIZATION_PER_DAY: i64 = 2000;
+
+/// How many repositories one run of [`ImportRepositories`] makes into projects; the next run starts
+/// [`IMPORT_PAUSE_SECONDS`] later, so a large pick goes through the queue at a steady rate instead of holding a worker.
+pub const IMPORT_BATCH: usize = 20;
+pub const IMPORT_PAUSE_SECONDS: i64 = 15;
 
 /// A project made or found for a repository.
 #[derive(Clone, Debug, Serialize, serde::Deserialize, PartialEq, Eq)]
@@ -108,6 +119,91 @@ pub async fn remember(user_id: i64, found: &[Installation], reachable: &[Reachab
         Ok(())
     })
     .await
+}
+
+/// Record how many of each installation's repositories a person's sign-in listed, of how many GitHub has (the picker
+/// shows both, and searches GitHub for an installation it didn't list completely).
+///
+/// # Errors
+/// On a database error.
+pub async fn remember_listings(user_id: i64, listings: &[super::Listing]) -> laravel::Result<()> {
+    for l in listings {
+        let (id, listed, total) = (l.installation_id.clone(), l.listed, l.total);
+        let complete = total.is_some_and(|t| listed >= t);
+        db::query!(
+            "UPDATE user_installations SET repositories_listed = {listed}, repositories_total = {total}, \
+               repositories_complete = {complete} WHERE user_id = {user_id} AND installation_id = {id}"
+        )
+        .update()
+        .await?;
+    }
+    Ok(())
+}
+
+/// Searches of GitHub one person's picker makes in a minute.
+pub const SEARCHES_PER_MINUTE: u32 = 30;
+
+/// For a picker search over installations whose repositories the person's sign-in didn't list completely: search
+/// GitHub for them as the person (one call, [`super::github::search_repositories`]), and record what it finds in
+/// `user_repositories`, so the picker lists them like the rest. Returns how the search went: `local` (every
+/// installation in scope was listed completely: no GitHub call), `github`, `rate_limited` (past
+/// [`SEARCHES_PER_MINUTE`]), `sign_in_again` (their GitHub token from signing in has expired) or `unavailable`.
+async fn search_github(
+    user_id: i64,
+    organization_id: i64,
+    installation: Option<&str>,
+    q: &str,
+) -> laravel::Result<&'static str> {
+    let only = installation.map(str::to_string);
+    let capped = db::query!(
+        "SELECT g.installation_id, g.account_login, g.account_type FROM user_installations ui \
+         JOIN github_installations g ON g.installation_id = ui.installation_id \
+         WHERE ui.user_id = {user_id} AND g.organization_id = {organization_id} AND g.deleted_at IS NULL \
+           AND g.suspended_at IS NULL AND ({only}::text IS NULL OR g.installation_id = {only}) \
+           AND NOT ui.repositories_complete \
+         ORDER BY g.installation_id LIMIT 5"
+    )
+    .select()
+    .await?;
+    if capped.is_empty() || q.chars().count() < 2 {
+        return Ok("local");
+    }
+    let mut accounts = Vec::new();
+    let mut by_login = std::collections::HashMap::new();
+    for r in &capped {
+        let login: String = r.try_get("account_login")?;
+        accounts.push((login.clone(), r.try_get::<String>("account_type")? == "Organization"));
+        by_login.insert(login.to_lowercase(), r.try_get::<String>("installation_id")?);
+    }
+    let limit = laravel::rate_limit::Limit::per_minute(SEARCHES_PER_MINUTE);
+    if laravel::rate_limit::attempt(&format!("picker-search:{user_id}"), limit).await?.is_err() {
+        return Ok("rate_limited");
+    }
+    let Some(token) = super::github::user_token(user_id).await else { return Ok("sign_in_again") };
+    let found = match super::github::search_repositories(&token, q, &accounts).await {
+        Ok(found) => found,
+        Err(e) => {
+            tracing::warn!(user_id, error = %e, "the picker's GitHub search failed");
+            return Ok("unavailable");
+        }
+    };
+    for f in found {
+        let Some(installation_id) = by_login.get(&f.owner.to_lowercase()).cloned() else { continue };
+        let Some(repository_id) = f.repository.id.clone() else { continue };
+        let (name, permission, private, archived) =
+            (f.repository.path.clone(), f.permission.as_str(), f.private, f.archived);
+        db::query!(
+            "INSERT INTO user_repositories (user_id, installation_id, repository_id, full_name, permission, private, \
+               archived) \
+             VALUES ({user_id}, {installation_id}, {repository_id}, {name}, {permission}, {private}, {archived}) \
+             ON CONFLICT (user_id, installation_id, repository_id) DO UPDATE SET full_name = EXCLUDED.full_name, \
+               permission = EXCLUDED.permission, private = EXCLUDED.private, archived = EXCLUDED.archived, \
+               seen_at = now()"
+        )
+        .insert()
+        .await?;
+    }
+    Ok("github")
 }
 
 /// An installation GitHub says exists: recorded, or brought up to date (its account may have been renamed), and no
@@ -475,9 +571,11 @@ async fn create_for_account(user: &User, login: &str, name: &str) -> laravel::Re
 
 /// A page of the repository picker: the repositories `user_id` can reach through the organization's installations
 /// (as of their last GitHub sign-in), matching `query`, with their permission and the organization's project already
-/// linked to each (only `installation`'s, when given). Read from the database, with no GitHub call, so it pages hundreds at once. `can_add` is a
-/// repository they maintain or administer, not archived and not linked yet. Also the organization's installations
-/// they reach, and its newest pick still being made (for its progress).
+/// linked to each (only `installation`'s, when given). Read from the database, so it pages hundreds at once; a search
+/// over an installation the sign-in didn't list completely first asks GitHub once ([`search_github`], answered as
+/// `search`). `can_add` is a repository they maintain or administer, not archived and not linked yet. Also the
+/// organization's installations they reach, each with how many of its repositories were `listed` of its `total`, and
+/// its newest pick still being made (for its progress).
 ///
 /// # Errors
 /// On a database error.
@@ -489,6 +587,11 @@ pub async fn picker(
     page: i64,
 ) -> laravel::Result<Value> {
     let q = query.trim().to_lowercase();
+    let search = if q.is_empty() || page > 1 {
+        "local"
+    } else {
+        search_github(user_id, organization_id, installation, query.trim()).await?
+    };
     let only = installation.map(str::to_string);
     let page = page.max(1);
     let (limit, offset) = (PAGE_SIZE, (page - 1) * PAGE_SIZE);
@@ -533,7 +636,8 @@ pub async fn picker(
         })
         .collect::<laravel::Result<Vec<_>>>()?;
     let installations = db::query!(
-        "SELECT g.installation_id, g.account_login FROM github_installations g \
+        "SELECT g.installation_id, g.account_login, ui.repositories_listed, ui.repositories_total \
+         FROM github_installations g \
          JOIN user_installations ui ON ui.installation_id = g.installation_id AND ui.user_id = {user_id} \
          WHERE g.organization_id = {organization_id} AND g.deleted_at IS NULL ORDER BY lower(g.account_login)"
     )
@@ -544,6 +648,8 @@ pub async fn picker(
         Ok(json!({
             "installation_id": r.try_get::<String>("installation_id")?,
             "account_login": r.try_get::<String>("account_login")?,
+            "listed": r.try_get::<i32>("repositories_listed")?,
+            "total": r.try_get::<Option<i32>>("repositories_total")?,
         }))
     })
     .collect::<laravel::Result<Vec<_>>>()?;
@@ -565,16 +671,18 @@ pub async fn picker(
         "query": query,
         "installations": installations,
         "running": running,
+        "search": search,
     }))
 }
 
 /// Make the chosen repositories (GitHub's IDs) into projects of the organization: checked against what the person
-/// can reach through its installations and maintain, then made by a queued job ([`ImportRepositories`]), a few
-/// GitHub calls each. Repositories already linked are left out. Returns the pick's ID, for its progress
-/// ([`import_state`]).
+/// can reach through its installations and maintain (in one query), then made by a queued job
+/// ([`ImportRepositories`]) [`IMPORT_BATCH`] at a time. Repositories already linked are left out. Returns the pick's ID,
+/// for its progress ([`import_state`]).
 ///
 /// # Errors
-/// 422 for none, more than [`IMPORT_LIMIT`], or one they can't add; database and queue errors.
+/// 422 for none, more than [`IMPORT_LIMIT`], or one they can't add; 429 past [`PICKS_PER_PERSON_PER_HOUR`] or
+/// [`PICKS_PER_ORGANIZATION_PER_DAY`], saying when to try again; database and queue errors.
 pub async fn import(user: &User, organization_id: i64, repository_ids: &[String]) -> laravel::Result<i64> {
     if repository_ids.is_empty() {
         return Err(refused(422, "pick at least one repository"));
@@ -583,21 +691,32 @@ pub async fn import(user: &User, organization_id: i64, repository_ids: &[String]
         return Err(refused(422, format!("pick at most {IMPORT_LIMIT} repositories at a time")));
     }
     let user_id = user.id;
+    let ids = Value::Array(repository_ids.iter().map(|i| Value::String(i.clone())).collect()).to_string();
+    let rows = db::query!(
+        "SELECT DISTINCT ON (ur.repository_id) ur.repository_id, ur.installation_id, ur.full_name, ur.permission, \
+           ur.archived, EXISTS (SELECT 1 FROM projects p WHERE p.organization_id = {organization_id} \
+             AND p.forge = 'github' AND (p.repository_id = ur.repository_id \
+               OR lower(p.repository_url) LIKE '%/' || lower(ur.full_name))) AS linked \
+         FROM user_repositories ur JOIN github_installations g ON g.installation_id = ur.installation_id \
+         WHERE ur.user_id = {user_id} AND ur.repository_id IN (SELECT jsonb_array_elements_text({ids}::jsonb)) \
+           AND g.organization_id = {organization_id} AND g.deleted_at IS NULL AND g.suspended_at IS NULL \
+         ORDER BY ur.repository_id, ur.installation_id"
+    )
+    .select()
+    .await?;
+    let mut found = std::collections::HashMap::new();
+    for r in &rows {
+        found.insert(r.try_get::<String>("repository_id")?, r);
+    }
     let mut requested = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for repository_id in repository_ids {
-        let rid = repository_id.clone();
-        let row = db::query!(
-            "SELECT ur.installation_id, ur.full_name, ur.permission, ur.archived, \
-               EXISTS (SELECT 1 FROM projects p WHERE p.organization_id = {organization_id} AND p.forge = 'github' \
-                 AND (p.repository_id = ur.repository_id OR lower(p.repository_url) LIKE '%/' || lower(ur.full_name))) \
-                 AS linked \
-             FROM user_repositories ur JOIN github_installations g ON g.installation_id = ur.installation_id \
-             WHERE ur.user_id = {user_id} AND ur.repository_id = {rid} AND g.organization_id = {organization_id} \
-               AND g.deleted_at IS NULL AND g.suspended_at IS NULL LIMIT 1"
-        )
-        .select_one()
-        .await?
-        .ok_or_else(|| refused(422, format!("repository {repository_id} isn't one you can add here")))?;
+        if !seen.insert(repository_id.clone()) {
+            continue;
+        }
+        let row = found
+            .get(repository_id)
+            .ok_or_else(|| refused(422, format!("repository {repository_id} isn't one you can add here")))?;
         let name: String = row.try_get("full_name")?;
         if row.try_get::<bool>("linked")? {
             continue;
@@ -620,16 +739,109 @@ pub async fn import(user: &User, organization_id: i64, repository_ids: &[String]
     if requested.is_empty() {
         return Err(refused(422, "those repositories are already projects here"));
     }
+    let wanted = requested.len();
     let requested = Value::Array(requested).to_string();
-    let id: Option<i64> = db::query!(
-        "INSERT INTO repository_imports (organization_id, user_id, requested) \
-         VALUES ({organization_id}, {user_id}, {requested}::jsonb) RETURNING id"
-    )
-    .scalar()
+    // The limits checked and the pick recorded under the organization's and the person's locks, so picks made at once
+    // can't each fit under a limit the sum passes
+    let id = db::transaction(async |_| {
+        let (org_lock, user_lock) =
+            (format!("repository-imports:org:{organization_id}"), format!("repository-imports:user:{user_id}"));
+        db::query!("SELECT pg_advisory_xact_lock(hashtext({org_lock}))").statement().await?;
+        db::query!("SELECT pg_advisory_xact_lock(hashtext({user_lock}))").statement().await?;
+        within_pick_limits(user_id, organization_id, wanted).await?;
+        let id: Option<i64> = db::query!(
+            "INSERT INTO repository_imports (organization_id, user_id, requested) \
+             VALUES ({organization_id}, {user_id}, {requested}::jsonb) RETURNING id"
+        )
+        .scalar()
+        .await?;
+        id.ok_or_else(|| laravel::Error::msg("no import row"))
+    })
     .await?;
-    let id = id.ok_or_else(|| laravel::Error::msg("no import row"))?;
     ImportRepositories { import_id: id }.dispatch().await?;
     Ok(id)
+}
+
+/// Picks (repositories, and the time each pick leaves the window) within a window, oldest first.
+async fn picks_in_window(user_id: Option<i64>, organization_id: Option<i64>) -> laravel::Result<Vec<(i64, String)>> {
+    let rows = match (user_id, organization_id) {
+        (Some(user_id), _) => {
+            db::query!(
+                "SELECT jsonb_array_length(requested)::BIGINT AS n, \
+                   to_char((created_at + interval '1 hour') AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC' || \
+                     CASE WHEN ((created_at + interval '1 hour') AT TIME ZONE 'UTC')::date \
+                       <> (now() AT TIME ZONE 'UTC')::date \
+                     THEN to_char((created_at + interval '1 hour') AT TIME ZONE 'UTC', ' \"on\" FMDD Mon') ELSE '' END \
+                     AS free_at \
+                 FROM repository_imports WHERE user_id = {user_id} AND created_at > now() - interval '1 hour' \
+                 ORDER BY created_at"
+            )
+            .select()
+            .await?
+        }
+        (None, Some(organization_id)) => {
+            db::query!(
+                "SELECT jsonb_array_length(requested)::BIGINT AS n, \
+                   to_char((created_at + interval '1 day') AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC' || \
+                     CASE WHEN ((created_at + interval '1 day') AT TIME ZONE 'UTC')::date \
+                       <> (now() AT TIME ZONE 'UTC')::date \
+                     THEN to_char((created_at + interval '1 day') AT TIME ZONE 'UTC', ' \"on\" FMDD Mon') ELSE '' END \
+                     AS free_at \
+                 FROM repository_imports WHERE organization_id = {organization_id} \
+                   AND created_at > now() - interval '1 day' ORDER BY created_at"
+            )
+            .select()
+            .await?
+        }
+        (None, None) => Vec::new(),
+    };
+    rows.iter().map(|r| Ok((r.try_get::<i64>("n")?, r.try_get::<String>("free_at")?))).collect()
+}
+
+/// When a pick of `wanted` fits under `limit`, given the picks in the window: `None` now, else the time enough of them
+/// have left it (`14:20 UTC`, with the day when it isn't today: `09:05 UTC on 5 Dec`).
+#[must_use]
+pub fn fits_at(picks: &[(i64, String)], wanted: i64, limit: i64) -> Option<String> {
+    let used: i64 = picks.iter().map(|(n, _)| n).sum();
+    let mut over = used + wanted - limit;
+    if over <= 0 {
+        return None;
+    }
+    for (n, free_at) in picks {
+        over -= n;
+        if over <= 0 {
+            return Some(free_at.clone());
+        }
+    }
+    picks.last().map(|(_, at)| at.clone())
+}
+
+/// Refuse a pick of `wanted` repositories past either limit, saying when to try again.
+async fn within_pick_limits(user_id: i64, organization_id: i64, wanted: usize) -> laravel::Result<()> {
+    let wanted = i64::try_from(wanted).unwrap_or(i64::MAX);
+    let mine = picks_in_window(Some(user_id), None).await?;
+    if let Some(at) = fits_at(&mine, wanted, PICKS_PER_PERSON_PER_HOUR) {
+        let used: i64 = mine.iter().map(|(n, _)| n).sum();
+        return Err(refused(
+            429,
+            format!(
+                "You've added {used} repositories in the last hour, and the most is {PICKS_PER_PERSON_PER_HOUR} an hour: \
+                 try again at {at}."
+            ),
+        ));
+    }
+    let theirs = picks_in_window(None, Some(organization_id)).await?;
+    if let Some(at) = fits_at(&theirs, wanted, PICKS_PER_ORGANIZATION_PER_DAY) {
+        let used: i64 = theirs.iter().map(|(n, _)| n).sum();
+        return Err(refused(
+            429,
+            format!(
+                "This organization has added {used} repositories in the last day, and the most is \
+                 {PICKS_PER_ORGANIZATION_PER_DAY} a day: try again at {at}."
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// A pick's progress: how many repositories it asked for, the projects made and the repositories not made (with
@@ -666,50 +878,82 @@ pub struct ImportRepositories {
 #[job]
 impl ImportRepositories {
     async fn handle(self) -> laravel::Result<()> {
-        let id = self.import_id;
-        let Some(row) = db::query!(
-            "SELECT organization_id, user_id, requested::text AS requested, finished_at IS NOT NULL AS finished \
-             FROM repository_imports WHERE id = {id}"
-        )
-        .select_one()
-        .await?
-        else {
-            return Ok(());
-        };
-        if row.try_get::<bool>("finished")? {
-            return Ok(());
+        use laravel::time::ToSpan;
+        let more = super::calls::in_job("ImportRepositories", import_batch(self.import_id)).await?;
+        if more {
+            ImportRepositories { import_id: self.import_id }.dispatch().delay(IMPORT_PAUSE_SECONDS.seconds()).await?;
         }
-        let organization_id: i64 = row.try_get("organization_id")?;
-        let requested: Vec<Value> = serde_json::from_str(&row.try_get::<String>("requested")?)
-            .map_err(|e| laravel::Error::msg(e.to_string()))?;
-        let user = match row.try_get::<Option<i64>>("user_id")? {
-            Some(u) => User::find(u).await?,
-            None => None,
-        };
-        let Some(user) = user else {
-            return finish(id, Some("the person who picked these repositories is gone")).await;
-        };
-        let (mut linked, mut skipped) = (Vec::<Linked>::new(), Vec::<Skipped>::new());
-        for r in &requested {
-            let Some(name) = r["full_name"].as_str() else { continue };
-            let Some(repository) =
-                Repository::parse(name).map(|repo| repo.with_id(r["repository_id"].as_str().map(str::to_string)))
-            else {
-                continue;
-            };
-            match add_one(organization_id, &user, &repository).await {
-                Ok(Ok(l)) => linked.push(l),
-                Ok(Err(s)) => skipped.push(s),
-                Err(e) => {
-                    save_progress(id, &linked, &skipped).await?;
-                    tracing::warn!(import = id, error = %e, "repository import stopped");
-                    return finish(id, Some(&format!("{name}: {e}"))).await;
-                }
-            }
-            save_progress(id, &linked, &skipped).await?;
-        }
-        finish(id, None).await
+        Ok(())
     }
+}
+
+/// Make the next [`IMPORT_BATCH`] of a pick's repositories into projects, saving progress after each. Returns whether
+/// any are left for the next run.
+///
+/// # Errors
+/// On a database error.
+pub async fn import_batch(id: i64) -> laravel::Result<bool> {
+    let Some(row) = db::query!(
+        "SELECT organization_id, user_id, requested::text AS requested, linked::text AS linked, \
+           skipped::text AS skipped, finished_at IS NOT NULL AS finished \
+         FROM repository_imports WHERE id = {id}"
+    )
+    .select_one()
+    .await?
+    else {
+        return Ok(false);
+    };
+    if row.try_get::<bool>("finished")? {
+        return Ok(false);
+    }
+    fn parse<T: serde::de::DeserializeOwned>(t: &str) -> laravel::Result<T> {
+        serde_json::from_str(t).map_err(|e| laravel::Error::msg(e.to_string()))
+    }
+    let organization_id: i64 = row.try_get("organization_id")?;
+    let requested: Vec<Value> = parse(&row.try_get::<String>("requested")?)?;
+    let mut linked: Vec<Linked> = parse(&row.try_get::<String>("linked")?)?;
+    let mut skipped: Vec<Skipped> = parse(&row.try_get::<String>("skipped")?)?;
+    let user = match row.try_get::<Option<i64>>("user_id")? {
+        Some(u) => User::find(u).await?,
+        None => None,
+    };
+    let Some(user) = user else {
+        finish(id, Some("the person who picked these repositories is gone")).await?;
+        return Ok(false);
+    };
+    // Each batch only while they're still an admin of the organization
+    if role_in(organization_id, user.id).await? != Some(Role::Admin) {
+        finish(id, Some("the person who picked these repositories isn't an admin of this organization any more"))
+            .await?;
+        return Ok(false);
+    }
+    let start = linked.len() + skipped.len();
+    for r in requested.iter().skip(start).take(IMPORT_BATCH) {
+        let name = r["full_name"].as_str().unwrap_or_default().to_string();
+        let Some(repository) =
+            Repository::parse(&name).map(|repo| repo.with_id(r["repository_id"].as_str().map(str::to_string)))
+        else {
+            skipped.push(Skipped { repository: name, reason: "not a repository name".into() });
+            save_progress(id, &linked, &skipped).await?;
+            continue;
+        };
+        match add_one(organization_id, &user, &repository).await {
+            Ok(Ok(l)) => linked.push(l),
+            Ok(Err(s)) => skipped.push(s),
+            Err(e) => {
+                save_progress(id, &linked, &skipped).await?;
+                tracing::warn!(import = id, error = %e, "repository import stopped");
+                finish(id, Some(&format!("{name}: {e}"))).await?;
+                return Ok(false);
+            }
+        }
+        save_progress(id, &linked, &skipped).await?;
+    }
+    if linked.len() + skipped.len() < requested.len() {
+        return Ok(true);
+    }
+    finish(id, None).await?;
+    Ok(false)
 }
 
 async fn save_progress(id: i64, linked: &[Linked], skipped: &[Skipped]) -> laravel::Result<()> {

@@ -148,6 +148,32 @@ The server-sent event streams the build and project pages and the CLI's `--wait`
 | `VISUALCI_LIVE_MAX_STREAMS_PER_BUILD` | integer | `100` | The most streams following one build in one web process. |
 | `VISUALCI_LIVE_STREAM_SECONDS` | integer | `1800` | How long one stream lasts, in seconds. It then ends, and the browser or the CLI connects again, so access is checked again. |
 
+## Abuse limits
+
+Limits on the work anyone on the internet can start: the GitHub App is public, so anyone can install it and send its webhook deliveries, and MCP clients register themselves with the OAuth server. Each count is shared by every web process (the cache store). A count fills at once and empties evenly: 60 a minute allows a burst of 60, then one a second.
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `VISUALCI_GITHUB_WEBHOOKS_PER_INSTALLATION` | integer | `600` | GitHub App deliveries a minute acted on at once for one installation set up for an organization on a paid plan (or linked to a project of one). Past it a delivery is kept and acted on later at this rate (GitHub never redelivers on its own). A paid installation's deliveries count against nothing shared. |
+| `VISUALCI_GITHUB_WEBHOOKS_PER_FREE_INSTALLATION` | integer | `120` | The same for an installation set up for an organization on the free plan, which anyone can make. Its deliveries also count against `VISUALCI_GITHUB_WEBHOOKS_TOTAL`. |
+| `VISUALCI_GITHUB_WEBHOOKS_PER_UNCLAIMED_INSTALLATION` | integer | `60` | GitHub App deliveries a minute for one installation nobody has set up. Past it a delivery is dropped (a 202, and a warning in the log): nothing of a customer's depends on it. Its `installation` deliveries (installed, suspended, removed), which setting it up needs, count only in `VISUALCI_GITHUB_WEBHOOKS_TOTAL`. |
+| `VISUALCI_GITHUB_WEBHOOKS_UNCLAIMED_TOTAL` | integer | `600` | GitHub App deliveries a minute for all the installations nobody has set up, together, so many strangers' installations can't crowd out customers' deliveries. Dropped as above past it. |
+| `VISUALCI_GITHUB_WEBHOOKS_TOTAL` | integer | `6000` | GitHub App deliveries a minute for unclaimed and free installations together (paid installations' don't count). A free installation's delivery past it is kept for later; an unclaimed one's dropped. |
+| `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_PER_INSTALLATION_MB` | integer | `50` | The most megabytes of deliveries kept for later for one paid installation. Past a cap, a delivery is answered 503 (GitHub logs it as failed, and the redelivery check sends it again later) with an error in the log. |
+| `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_PER_FREE_INSTALLATION_MB` | integer | `5` | The most megabytes kept for later for one free installation. |
+| `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_FREE_TOTAL_MB` | integer | `50` | The most megabytes kept for later for every free installation together, so free installations, which anyone can make, can't fill the store paid ones need. |
+| `VISUALCI_GITHUB_WEBHOOKS_DEFERRED_TOTAL_MB` | integer | `500` | The most megabytes kept for later for every installation together. |
+| `VISUALCI_OAUTH_REGISTRATIONS_PER_REDIRECT_HOST` | integer | `50` | OAuth client registrations (`/oauth/register`) a day from one address (an IPv6 address's /64, since one host gets a whole /64) for one redirect URI host. Hosted platforms (such as claude.ai's connectors) register their users' clients from shared addresses with their own callback host, so each gets a count of its own. |
+| `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS` | integer | `60` | OAuth client registrations a day from one address (or IPv6 /64) across every redirect host that isn't a known platform's, and three times that from an IPv6 /48. |
+| `VISUALCI_OAUTH_REDIRECT_HOSTS_PER_ADDRESS` | integer | `3` | How many different redirect hosts (other than known platforms') one address registers clients for in a day. |
+| `VISUALCI_OAUTH_PLATFORM_REDIRECT_HOSTS` | comma-separated list | `claude.ai,claude.com,chatgpt.com` | Known platforms' callback hosts (a host or any subdomain of it): their users' MCP clients register from the platform's shared addresses, so each gets `VISUALCI_OAUTH_REGISTRATIONS_PER_PLATFORM_HOST` a day per address, outside the per-address limit. |
+| `VISUALCI_OAUTH_REGISTRATIONS_PER_PLATFORM_HOST` | integer | `2000` | OAuth client registrations a day for one known platform's callback host from one address in the platform's published egress ranges. |
+| `VISUALCI_OAUTH_PLATFORM_ADDRESSES` | string | (empty) | Replaces known platforms' egress ranges: `host=cidr,cidr;host=cidr`. Unset, claude.ai and claude.com use Anthropic's published outbound ranges and chatgpt.com OpenAI's published list, read daily. |
+| `VISUALCI_OAUTH_PLATFORM_UNVERIFIED_PER_DAY` | integer | `2000` | OAuth client registrations a day for one known platform's callback host from every address outside its egress ranges together: a shared pool, so naming a platform's host from elsewhere can use up only this. |
+| `VISUALCI_OAUTH_PLATFORM_UNVERIFIED_PER_ADDRESS` | integer | `500` | Of that pool, how many one address may use in a day. |
+| `VISUALCI_OAUTH_UNUSED_CLIENTS` | integer | `100000` | The most registered OAuth clients that have never connected. A registration past it first deletes the oldest of them registered over a day ago with no sign-in under way (a warning in the log), and is refused with a 429 while none is that old; `oauth:prune` deletes the rest after a week. |
+| `VISUALCI_OAUTH_UNUSED_CLIENTS_CEILING` | integer | `150000` | Past this many clients that have never connected, the oldest are deleted whatever their age, so young registrations can't keep new ones out. |
+
 ## Heartbeats
 
 Each scheduled job pushes its result to a [Gatus](https://gatus.io) external endpoint, so a run that failed, or no run at all, alerts. Each pair is the endpoint's URL and its token; a job without a URL pushes nothing.
@@ -174,6 +200,10 @@ Each scheduled job pushes its result to a [Gatus](https://gatus.io) external end
 | `VISUALCI_GROUPS_CHECK_HEARTBEAT_TOKEN` | string |  | Secret. The groups check's token. |
 | `VISUALCI_CREDIT_OVERRIDES_HEARTBEAT_URL` | string |  | The daily reminder to organizations whose credit override ends within a week. |
 | `VISUALCI_CREDIT_OVERRIDES_HEARTBEAT_TOKEN` | string |  | Secret. The credit override reminder's token. |
+| `VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_URL` | string |  | The check for GitHub App deliveries that failed (every ten minutes), which asks GitHub to redeliver them. |
+| `VISUALCI_WEBHOOK_REDELIVERY_HEARTBEAT_TOKEN` | string |  | Secret. The redelivery check's token. |
+| `VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_URL` | string |  | Reading known platforms' published egress ranges (hourly; healthy while the copy kept is under two days old). |
+| `VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_TOKEN` | string |  | Secret. The platform ranges check's token. |
 
 ## Laravel Rust
 

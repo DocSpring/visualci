@@ -5000,6 +5000,7 @@ dependencies = [
  "include_dir",
  "jsonwebtoken",
  "laravel-rust",
+ "laravel-rust-cache",
  "oauth-provider",
  "oauth-provider-laravel",
  "regex",

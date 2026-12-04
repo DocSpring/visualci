@@ -2,7 +2,9 @@
 //! side). These are the forge-neutral types: kinds, permissions, repository URLs, and what a sign-in learns. Each
 //! forge's API calls are in its own module.
 
+pub mod calls;
 pub mod checks;
+pub mod deliveries;
 pub mod events;
 pub mod github;
 pub mod github_app;
@@ -307,6 +309,17 @@ pub struct SignIn {
     pub installations: Vec<Installation>,
     /// Each repository they can reach through each of those installations, for the repository picker.
     pub reachable: Vec<Reachable>,
+    /// How many of each installation's repositories the sign-in listed, of how many GitHub has.
+    pub listings: Vec<Listing>,
+}
+
+/// How many of an installation's repositories a sign-in listed (`reachable`), of how many GitHub has: `total` is
+/// `None` when it read none (past its page cap). Past the cap, the picker's search goes to GitHub.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listing {
+    pub installation_id: String,
+    pub listed: i32,
+    pub total: Option<i32>,
 }
 
 /// A repository someone can reach through an installation of the GitHub App, and their permission on it.

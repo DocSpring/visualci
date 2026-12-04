@@ -51,7 +51,7 @@ async fn deliver(app: &Application, kind: &str, event: serde_json::Value) -> Tes
     let signature = format!("sha256={}", hex::encode(mac.finalize().into_bytes()));
     app.post("/webhooks/github")
         .header("x-github-event", kind)
-        .header("x-github-delivery", "d-1")
+        .header("x-github-delivery", laravel::str::uuid7().to_string())
         .header("x-hub-signature-256", signature)
         .header("content-type", "application/json")
         .body(body)
