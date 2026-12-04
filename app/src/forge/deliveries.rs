@@ -106,6 +106,8 @@ pub async fn defer(
     })
     .await?;
     if let Err((mine, free, all)) = kept {
+        // A free installation through which a paid organization's projects are linked is redelivered like a paid one
+        let redeliver = paid || webhooks::paid_project_linked(installation).await?;
         tracing::error!(
             forge = "github",
             installation,
@@ -120,7 +122,7 @@ pub async fn defer(
         );
         // A paid installation's: 503, which the redelivery check sends again. A free one's: 507, which it doesn't, so
         // a free installation filling its own share on purpose can't fill the redelivery queue too
-        return Ok(if paid {
+        return Ok(if redeliver {
             (
                 503,
                 json!({ "refused": "over the limit, and the deliveries kept for later are at their cap: GitHub will redeliver it" }),
@@ -173,6 +175,9 @@ async fn forget(id: i64) -> laravel::Result<()> {
 const DRAIN_BATCH: i64 = 100;
 const MAX_ATTEMPTS: i32 = 5;
 pub const DRAIN_RUN_SECONDS: u64 = 240;
+/// The most one kept delivery is acted on for, under `webhooks::CLAIM_TAKEOVER_SECONDS`: past it, it's a failure that
+/// lets its claim go.
+pub const PROCESS_SECONDS: u64 = 90;
 const CLAIM_SECONDS: i64 = 300;
 
 /// What a drain did.
@@ -272,7 +277,7 @@ pub async fn drain(app: &GithubApp, limits: &Limits) -> laravel::Result<Drained>
             let delivery_claim = if claim.claimed() {
                 webhooks::claim_delivery(&delivery).await?
             } else {
-                webhooks::DeliveryClaim::Claimed
+                webhooks::DeliveryClaim::Claimed(String::new())
             };
             if delivery_claim == webhooks::DeliveryClaim::InProgress {
                 db::query!(
@@ -284,9 +289,22 @@ pub async fn drain(app: &GithubApp, limits: &Limits) -> laravel::Result<Drained>
                 drained.blocked += 1;
                 continue;
             }
-            let outcome = if delivery_claim == webhooks::DeliveryClaim::Claimed {
+            let owner = match &delivery_claim {
+                webhooks::DeliveryClaim::Claimed(owner) => Some(owner.clone()),
+                _ => None,
+            };
+            let outcome = if owner.is_some() {
                 match serde_json::from_str::<Value>(&payload) {
-                    Ok(event) => webhooks::process(app, &kind, &event, claim.claimed()).await,
+                    // Under the claim's takeover time, so a live copy can't take it over while it's still running
+                    Ok(event) => match tokio::time::timeout(
+                        Duration::from_secs(PROCESS_SECONDS),
+                        webhooks::process(app, &kind, &event, claim.claimed()),
+                    )
+                    .await
+                    {
+                        Ok(outcome) => outcome,
+                        Err(_) => Err(laravel::Error::msg(format!("acting on it took over {PROCESS_SECONDS} seconds"))),
+                    },
                     Err(e) => Err(laravel::abort_with(400, e.to_string())),
                 }
             } else {
@@ -294,16 +312,16 @@ pub async fn drain(app: &GithubApp, limits: &Limits) -> laravel::Result<Drained>
             };
             match outcome {
                 Ok(outcome) => {
-                    if claim.claimed() && delivery_claim == webhooks::DeliveryClaim::Claimed {
-                        webhooks::finish_delivery(&delivery).await?;
+                    if let (true, Some(owner)) = (claim.claimed(), &owner) {
+                        webhooks::finish_delivery(&delivery, owner).await?;
                     }
                     forget(id).await?;
                     tracing::info!(forge = "github", kind, delivery, outcome = %outcome, "kept webhook delivery acted on");
                     drained.processed += 1;
                 }
                 Err(e) => {
-                    if claim.claimed() {
-                        webhooks::release_delivery(&delivery).await?;
+                    if let (true, Some(owner)) = (claim.claimed(), &owner) {
+                        webhooks::release_delivery(&delivery, owner).await?;
                     }
                     if attempts >= MAX_ATTEMPTS || e.status().is_client_error() {
                         forget(id).await?;
@@ -397,7 +415,8 @@ pub fn health(r: &Redelivered) -> Result<(), String> {
 /// Record a page of the delivery log: each failed attempt makes its delivery pending (or, after it was redelivered, a
 /// newer failed attempt makes it pending again, with a backoff), and an attempt that got a 2xx marks it succeeded.
 ///
-/// Only claimed installations' deliveries are recorded (paid ones marked, to be asked for first), and not a free
+/// Only claimed installations' deliveries are recorded (paid ones, and those a paid organization's projects are linked
+/// through, marked `paid`: asked for first, and not held to a free installation's queue cap), and not a free
 /// installation's 507 (its own store at its cap, `defer`).
 ///
 /// The log is read newest first, so `succeeded` carries the GUIDs that got a 2xx on this scan's earlier pages: an older
@@ -406,7 +425,7 @@ pub fn health(r: &Redelivered) -> Result<(), String> {
 async fn record_page(
     items: &[Value],
     succeeded: &mut HashSet<String>,
-    claims: &mut HashMap<String, Claim>,
+    claims: &mut HashMap<String, (Claim, bool)>,
 ) -> laravel::Result<()> {
     let mut failed = Vec::new();
     let mut ok = Vec::new();
@@ -429,16 +448,19 @@ async fn record_page(
         if item["status_code"].as_i64() == Some(507) {
             continue;
         }
-        let claim = match claims.get(&installation) {
+        let (claim, first) = match claims.get(&installation) {
             Some(c) => *c,
             None => {
                 let c = webhooks::claim(&installation).await?;
-                claims.insert(installation.clone(), c);
-                c
+                // Asked for first, and not held to a free installation's queue cap: a paid installation's, or one a
+                // paid organization's projects are linked through
+                let first = c == Claim::Paid || webhooks::paid_project_linked(&installation).await?;
+                claims.insert(installation.clone(), (c, first));
+                (c, first)
             }
         };
         if claim.claimed() {
-            failed.push(json!({ "guid": guid, "id": id, "installation": installation, "paid": claim == Claim::Paid }));
+            failed.push(json!({ "guid": guid, "id": id, "installation": installation, "paid": first }));
         }
     }
     let (failed, ok) = (Value::Array(failed).to_string(), Value::Array(ok).to_string());

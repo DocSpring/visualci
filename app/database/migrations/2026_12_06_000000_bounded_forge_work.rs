@@ -96,6 +96,9 @@ CREATE TABLE deferred_webhook_bytes (
 CREATE TABLE webhook_deliveries_seen (
     delivery TEXT PRIMARY KEY,
     state TEXT NOT NULL DEFAULT 'processing',
+    -- A random token naming the claim: only its holder finishes or lets it go, so a late release can't undo a
+    -- takeover's claim.
+    owner TEXT NOT NULL DEFAULT '',
     started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

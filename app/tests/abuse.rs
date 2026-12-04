@@ -1076,13 +1076,40 @@ async fn a_rejected_resume_cursor_starts_again_from_the_top(_app: Application) -
     Ok(())
 }
 
-/// Registrations: 5 a day from one address by default (an MCP client registers once).
-#[laravel::test]
-async fn oauth_registrations_are_five_a_day_from_one_address(app: Application) -> laravel::Result<()> {
-    for n in 1..=5 {
-        assert!(register(&app, "/oauth/register").await.status().is_success(), "registration {n}");
+fn register_for(app: &Application, redirect: &str) -> laravel::testing::TestRequest {
+    app.post("/oauth/register").json(json!({
+        "client_name": "Connector", "redirect_uris": [redirect],
+        "token_endpoint_auth_method": "none", "grant_types": ["authorization_code"], "response_types": ["code"],
+    }))
+}
+
+fn per_redirect_host() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("VISUALCI_OAUTH_REGISTRATIONS_PER_REDIRECT_HOST", "30"),
+            ("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", "40"),
+        ])
+        .create()
+}
+
+/// A hosted platform registers its users' clients from shared addresses, each with its own callback host: one address
+/// gets a count per redirect host, so claude.ai's 30 registrations go through while another host from the same
+/// address is counted apart, and the address's overall count still holds.
+#[laravel::test(app = per_redirect_host)]
+async fn registrations_are_counted_per_address_and_redirect_host(app: Application) -> laravel::Result<()> {
+    for n in 1..=30 {
+        let r = register_for(&app, "https://claude.ai/api/mcp/auth_callback").await;
+        assert!(r.status().is_success(), "claude.ai registration {n}: {}", r.status());
     }
-    register(&app, "/oauth/register").await.assert_status(429);
+    register_for(&app, "https://claude.ai/api/mcp/auth_callback").await.assert_status(429);
+    // Another host from the same address: its own count, until the address's overall 40
+    for n in 1..=10 {
+        let r = register_for(&app, "http://127.0.0.1:3000/callback").await;
+        assert!(r.status().is_success(), "other host registration {n}: {}", r.status());
+    }
+    register_for(&app, "http://localhost:4000/callback").await.assert_status(429);
+    assert_eq!(app::auth::oauth::redirect_host(br#"{"redirect_uris":["https://Claude.AI/cb"]}"#), "claude.ai");
+    assert_eq!(app::auth::oauth::redirect_host(b"not json"), "-");
     Ok(())
 }
 
@@ -1131,4 +1158,95 @@ fn addresses_are_matched_against_cidr_ranges() {
     assert!(in_range("2a0a:a440::1".parse().unwrap(), "2a0a:a440::/29"));
     assert!(!in_range("2a0a:a440::1".parse().unwrap(), "192.30.252.0/22"));
     assert!(in_range("::ffff:192.30.252.10".parse().unwrap(), "192.30.252.0/22"));
+}
+
+/// A claim taken over by another delivery isn't undone by the first one's late release: only the claim's owner may
+/// let it go or finish it.
+#[laravel::test(app = limited)]
+async fn a_late_release_does_not_undo_a_takeover(_app: Application) -> laravel::Result<()> {
+    use app::forge::webhooks::{DeliveryClaim, claim_delivery, finish_delivery, release_delivery};
+    db::query!(
+        "INSERT INTO webhook_deliveries_seen (delivery, owner, started_at) \
+         VALUES ('taken', 'first-owner', now() - interval '3 minutes')"
+    )
+    .insert()
+    .await?;
+    let DeliveryClaim::Claimed(second) = claim_delivery("taken").await? else { panic!("taken over") };
+    assert_ne!(second, "first-owner");
+    // The first one, back late, lets go and finishes: neither touches the takeover's claim
+    release_delivery("taken", "first-owner").await?;
+    finish_delivery("taken", "first-owner").await?;
+    let row =
+        db::query!("SELECT state, owner FROM webhook_deliveries_seen WHERE delivery = 'taken'").select_one().await?;
+    let row = row.expect("still claimed");
+    assert_eq!(row.try_get::<String>("state")?, "processing");
+    assert_eq!(row.try_get::<String>("owner")?, second);
+    assert_eq!(claim_delivery("taken").await?, DeliveryClaim::InProgress);
+    finish_delivery("taken", &second).await?;
+    assert_eq!(claim_delivery("taken").await?, DeliveryClaim::Done);
+    Ok(())
+}
+
+fn free_tight_store() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("VISUALCI_GITHUB_WEBHOOK_SECRET", SECRET.to_string()),
+            ("VISUALCI_GITHUB_APP_ID", "1".to_string()),
+            ("VISUALCI_GITHUB_APP_PRIVATE_KEY_BASE64", app_key().to_string()),
+            ("VISUALCI_GITHUB_WEBHOOKS_PER_FREE_INSTALLATION", "1".to_string()),
+            ("VISUALCI_GITHUB_WEBHOOKS_DEFERRED_PER_FREE_INSTALLATION_MB", "1".to_string()),
+        ])
+        .create()
+}
+
+/// An installation set up for a free organization keeps its free limits, but when a paid organization has a project
+/// linked through it, its deliveries past the store's cap answer 503 (redelivered), not 507, and its failures are asked
+/// for first, without the free queue cap.
+#[laravel::test(app = free_tight_store)]
+async fn a_free_installation_with_a_paid_project_linked_is_still_redelivered(app: Application) -> laravel::Result<()> {
+    let project = claimed_installation().await?;
+    let free = app::testing::fixtures::organization("freeorg").await?;
+    let free_id = free.id;
+    db::query!(
+        "INSERT INTO github_installations (installation_id, account_id, account_login, account_type, organization_id) \
+         VALUES ('9', '6006', 'freeorg', 'Organization', {free_id})"
+    )
+    .insert()
+    .await?;
+    // acme (paid) links its project through installation 9, set up for the free organization
+    db::query!("UPDATE projects SET forge_installation = '9' WHERE id = {project}").update().await?;
+    assert_eq!(app::forge::webhooks::claim("9").await?, app::forge::webhooks::Claim::Free);
+    let _events = laravel::event::fake();
+    let pad = "x".repeat(300 * 1024);
+    let mut statuses = std::collections::BTreeSet::new();
+    for _ in 0..8 {
+        let push = json!({ "ref": "refs/heads/main", "installation": { "id": 9 }, "pad": pad,
+                           "repository": { "id": 42, "full_name": "acme/web" } });
+        statuses.insert(deliver(&app, "push", &push).await.status().as_u16());
+    }
+    assert!(statuses.contains(&503), "{statuses:?}");
+    assert!(!statuses.contains(&507), "{statuses:?}");
+
+    // Its failed deliveries are marked to be asked for first, without the free queue cap
+    let log: Vec<serde_json::Value> = (1..=120)
+        .rev()
+        .map(|n| {
+            json!({ "id": n, "guid": format!("p-{n}"), "delivered_at": minutes_ago(1), "status_code": 503,
+                         "installation_id": 9 })
+        })
+        .collect();
+    let _github = client::fake()
+        .with("api.github.com/app/hook/deliveries/*/attempts", 202)
+        .with("api.github.com/app/hook/deliveries*", client::response().json(serde_json::Value::Array(log)));
+    app::forge::deliveries::redeliver_failed(&github_app(), 10).await?;
+    let row = db::query!(
+        "SELECT COUNT(*) FILTER (WHERE paid) AS first, COUNT(*) FILTER (WHERE state = 'given_up') AS given_up \
+         FROM webhook_redeliveries WHERE installation_id = '9'"
+    )
+    .select_one()
+    .await?
+    .expect("counts");
+    assert_eq!(row.try_get::<i64>("first")?, 120);
+    assert_eq!(row.try_get::<i64>("given_up")?, 0);
+    Ok(())
 }

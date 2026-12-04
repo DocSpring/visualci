@@ -523,6 +523,23 @@ pub async fn claim(installation: &str) -> laravel::Result<Claim> {
     })
 }
 
+/// Whether a paid organization has a project linked through an installation. Its limits stay those of the organization
+/// it's set up for ([`claim`]), but a paying customer's deliveries through it are never left unredelivered: past its
+/// store's cap it answers 503 (redelivered), not 507, and its failures aren't held to a free installation's queue cap.
+///
+/// # Errors
+/// On a database error.
+pub async fn paid_project_linked(installation: &str) -> laravel::Result<bool> {
+    let id = installation.to_string();
+    let found: Option<bool> = db::query!(
+        "SELECT EXISTS (SELECT 1 FROM projects p JOIN organizations o ON o.id = p.organization_id \
+           WHERE p.forge = 'github' AND p.forge_installation = {id} AND o.plan IN ('team', 'staff'))"
+    )
+    .scalar()
+    .await?;
+    Ok(found.unwrap_or(false))
+}
+
 /// Whether anyone has claimed an installation ([`claim`]).
 ///
 /// # Errors
@@ -645,10 +662,11 @@ fn log_dropped(installation: Option<&str>, kind: &str, delivery: &str) {
 }
 
 /// Whether a delivery may be acted on now ([`claim_delivery`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeliveryClaim {
-    /// Claimed for acting on (new, or taking over one abandoned mid-way).
-    Claimed,
+    /// Claimed for acting on (new, or taking over one abandoned mid-way), with the claim's owner token, which
+    /// [`finish_delivery`] and [`release_delivery`] need.
+    Claimed(String),
     /// Acted on already: a duplicate.
     Done,
     /// Being acted on right now by another request or worker.
@@ -656,63 +674,73 @@ pub enum DeliveryClaim {
 }
 
 /// How long a claim stays `processing` before another delivery of the same GUID may take it over: past the 30-second
-/// request limit, so a claim older than this was abandoned (a request cut off, a panic, a worker gone).
+/// request limit and the drain's own limit on acting on one ([`super::deliveries::PROCESS_SECONDS`]), so a claim older
+/// than this was abandoned (a request cut off, a panic, a worker gone).
 pub const CLAIM_TAKEOVER_SECONDS: i64 = 120;
 
 /// Claim a claimed installation's delivery (by `X-GitHub-Delivery`) for acting on, so one GitHub sends twice (such as
 /// a redelivery of one that ran past its 10-second wait) is acted on once. Only a delivery acted on to the end
-/// ([`finish_delivery`]) counts as a duplicate; one still `processing` after [`CLAIM_TAKEOVER_SECONDS`] is taken over.
-/// A delivery without a GUID is always claimed. Kept three days (the redelivery check prunes them).
+/// ([`finish_delivery`]) counts as a duplicate; one still `processing` after [`CLAIM_TAKEOVER_SECONDS`] is taken over,
+/// with a new owner token. A delivery without a GUID is always claimed. Kept three days (the redelivery check prunes
+/// them).
 ///
 /// # Errors
 /// On a database error.
 pub async fn claim_delivery(delivery: &str) -> laravel::Result<DeliveryClaim> {
+    let owner = laravel::str::random(32);
     if delivery.is_empty() {
-        return Ok(DeliveryClaim::Claimed);
+        return Ok(DeliveryClaim::Claimed(owner));
     }
     let guid = delivery.to_string();
     let claimed = db::query!(
-        "INSERT INTO webhook_deliveries_seen (delivery) VALUES ({guid}) \
-         ON CONFLICT (delivery) DO UPDATE SET started_at = now(), seen_at = now() \
+        "INSERT INTO webhook_deliveries_seen (delivery, owner) VALUES ({guid}, {owner}) \
+         ON CONFLICT (delivery) DO UPDATE SET owner = EXCLUDED.owner, started_at = now(), seen_at = now() \
          WHERE webhook_deliveries_seen.state = 'processing' \
            AND webhook_deliveries_seen.started_at < now() - {CLAIM_TAKEOVER_SECONDS} * interval '1 second'"
     )
     .insert()
     .await?;
     if claimed.rows_affected() > 0 {
-        return Ok(DeliveryClaim::Claimed);
+        return Ok(DeliveryClaim::Claimed(owner));
     }
     let state: Option<String> =
         db::query!("SELECT state FROM webhook_deliveries_seen WHERE delivery = {guid}").scalar().await?;
     Ok(if state.as_deref() == Some("done") { DeliveryClaim::Done } else { DeliveryClaim::InProgress })
 }
 
-/// Mark a claimed delivery acted on to the end: from now on it's a duplicate.
+/// Mark a delivery acted on to the end, if `owner`'s claim still holds it: from now on it's a duplicate.
 ///
 /// # Errors
 /// On a database error.
-pub async fn finish_delivery(delivery: &str) -> laravel::Result<()> {
+pub async fn finish_delivery(delivery: &str, owner: &str) -> laravel::Result<()> {
     if delivery.is_empty() {
         return Ok(());
     }
-    let guid = delivery.to_string();
-    db::query!("UPDATE webhook_deliveries_seen SET state = 'done', seen_at = now() WHERE delivery = {guid}")
-        .update()
-        .await?;
+    let (guid, owner) = (delivery.to_string(), owner.to_string());
+    db::query!(
+        "UPDATE webhook_deliveries_seen SET state = 'done', seen_at = now() WHERE delivery = {guid} AND owner = {owner}"
+    )
+    .update()
+    .await?;
     Ok(())
 }
 
-/// Let a claimed delivery go after acting on it failed, so GitHub's redelivery of it is acted on. (One abandoned
-/// without this is taken over after [`CLAIM_TAKEOVER_SECONDS`].)
+/// Let `owner`'s claim on a delivery go after acting on it failed, so GitHub's redelivery of it is acted on. A claim
+/// taken over meanwhile (another owner) is left alone. (One abandoned without this is taken over after
+/// [`CLAIM_TAKEOVER_SECONDS`].)
 ///
 /// # Errors
 /// On a database error.
-pub async fn release_delivery(delivery: &str) -> laravel::Result<()> {
+pub async fn release_delivery(delivery: &str, owner: &str) -> laravel::Result<()> {
     if delivery.is_empty() {
         return Ok(());
     }
-    let guid = delivery.to_string();
-    db::query!("DELETE FROM webhook_deliveries_seen WHERE delivery = {guid} AND state = 'processing'").delete().await?;
+    let (guid, owner) = (delivery.to_string(), owner.to_string());
+    db::query!(
+        "DELETE FROM webhook_deliveries_seen WHERE delivery = {guid} AND owner = {owner} AND state = 'processing'"
+    )
+    .delete()
+    .await?;
     Ok(())
 }
 
@@ -780,9 +808,10 @@ pub async fn github(
         return keep(202, json!({ "dropped": "over the limit" }));
     }
     let dedupe = installation.is_some() && claim.claimed();
+    let mut owner = None;
     if dedupe {
         match claim_delivery(&delivery).await? {
-            DeliveryClaim::Claimed => {}
+            DeliveryClaim::Claimed(token) => owner = Some(token),
             DeliveryClaim::Done => return keep(200, json!({ "duplicate": "acted on already" })),
             // Not a 2xx: if the other one never finishes, GitHub's log shows this attempt failed, and the redelivery
             // check sends it again once the claim can be taken over
@@ -794,14 +823,14 @@ pub async fn github(
     let outcome = match process(&app, &kind, &event, claim.claimed()).await {
         Ok(outcome) => outcome,
         Err(e) => {
-            if dedupe {
-                release_delivery(&delivery).await?;
+            if let Some(owner) = &owner {
+                release_delivery(&delivery, owner).await?;
             }
             return Err(e);
         }
     };
-    if dedupe {
-        finish_delivery(&delivery).await?;
+    if let Some(owner) = &owner {
+        finish_delivery(&delivery, owner).await?;
     }
     tracing::info!(forge = "github", kind, delivery, ?claim, outcome = %outcome, "webhook");
     Ok(laravel::http::Response::new(Json(outcome)))

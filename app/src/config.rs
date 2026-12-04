@@ -321,8 +321,13 @@ pub struct Limits {
     #[env("VISUALCI_GITHUB_WEBHOOKS_DEFERRED_TOTAL_MB", default = 500)]
     pub webhooks_deferred_total_mb: u64,
     /// OAuth client registrations (`/oauth/register`) a day from one address (an IPv6 address's /64, since one host
-    /// gets a whole /64), and three times that from an IPv6 /48. An MCP client registers once.
-    #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", default = 5)]
+    /// gets a whole /64) for one redirect URI host. Hosted platforms (such as claude.ai's connectors) register their
+    /// users' clients from shared addresses with their own callback host, so each gets a count of its own.
+    #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_REDIRECT_HOST", default = 50)]
+    pub oauth_registrations_per_redirect_host: u32,
+    /// OAuth client registrations a day from one address (or IPv6 /64) across every redirect host, and three times that
+    /// from an IPv6 /48.
+    #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", default = 500)]
     pub oauth_registrations_per_address: u32,
     /// The most registered OAuth clients that have never connected. A registration past it first deletes the oldest of
     /// them registered over a day ago with no sign-in under way (a warning in the log), and is refused with a 429 while

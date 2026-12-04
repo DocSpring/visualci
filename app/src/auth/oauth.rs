@@ -178,7 +178,19 @@ pub fn registration_addresses(ip: std::net::IpAddr) -> Vec<String> {
     }
 }
 
-/// How many registrations a /48 may make in a day, as a multiple of a single address's limit.
+/// The host of a registration's first redirect URI (lowercased), or `-` when it has none a URL parser can read: hosted
+/// platforms register many clients from shared addresses, each with the platform's own callback host, so the per-day
+/// count is per address and redirect host.
+#[must_use]
+pub fn redirect_host(body: &[u8]) -> String {
+    serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|v| v["redirect_uris"][0].as_str().and_then(|u| url::Url::parse(u).ok()))
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        .unwrap_or_else(|| "-".to_string())
+}
+
+/// How many registrations a /48 may make in a day, as a multiple of a single address's overall limit.
 const SITE_MULTIPLE: u32 = 3;
 
 /// How old a never-connected client must be before a registration past the cap may delete it: a person may take a
@@ -186,7 +198,7 @@ const SITE_MULTIPLE: u32 = 3;
 const UNUSED_CLIENT_MIN_AGE_SECONDS: i64 = 24 * 3600;
 
 /// Anonymous client registrations (RFC 7591, `POST /oauth/register`, with or without a trailing slash): at most
-/// `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS` a day from one address (an MCP client registers once), three times that from an IPv6 /48 ([`registration_addresses`]), and at most
+/// `VISUALCI_OAUTH_REGISTRATIONS_PER_REDIRECT_HOST` a day from one address (or IPv6 /64) for one redirect URI host, so a hosted platform's users sharing its addresses get its own count; `VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS` a day from one address across all hosts, and three times that from an IPv6 /48 ([`registration_addresses`]), and at most
 /// `VISUALCI_OAUTH_UNUSED_CLIENTS` clients that have never connected: a registration past that first deletes the oldest
 /// of them (registered more than a day ago, with no sign-in under way), so a flood can't stop new MCP clients
 /// registering, and the table stays bounded (sc-9144). Past the per-address limit, or when nothing old enough can make
@@ -220,22 +232,47 @@ pub async fn limit_registrations(
     };
     let addresses = registration_addresses(request.ip());
     let address = addresses.join(" ");
-    for (n, counted) in addresses.iter().enumerate() {
-        let per_day =
-            limits.oauth_registrations_per_address.max(1).saturating_mul(if n == 0 { 1 } else { SITE_MULTIPLE });
-        match laravel::rate_limit::attempt(&format!("oauth:register:{counted}"), Limit::per_day(per_day)).await {
-            Ok(Ok(_)) => {}
+    // The redirect URI's host, from the registration's body (read once, then handed on)
+    let (parts, body) = request.into_http().into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, 64 * 1024).await else {
+        return Response::new(axum::Json(
+            json!({ "error": "invalid_client_metadata", "error_description": "too large" }),
+        ))
+        .with_status(413);
+    };
+    let host = redirect_host(&bytes);
+    let request = Request::from_http(axum::http::Request::from_parts(parts, axum::body::Body::from(bytes)));
+    let first = &addresses[0];
+    let per_host = limits.oauth_registrations_per_redirect_host.max(1);
+    let per_address = limits.oauth_registrations_per_address.max(1);
+    let mut counts = vec![
+        (format!("oauth:register:{first}:{host}"), Limit::per_day(per_host)),
+        (format!("oauth:register:{first}"), Limit::per_day(per_address)),
+    ];
+    for site in addresses.iter().skip(1) {
+        counts.push((format!("oauth:register:{site}"), Limit::per_day(per_address.saturating_mul(SITE_MULTIPLE))));
+    }
+    let mut taken = Vec::new();
+    for (key, limit) in counts {
+        match laravel_cache::rate_limit::Bucket::new(&key, limit).attempt().await {
+            Ok(Ok((_, bucket))) => taken.push(bucket),
             Ok(Err(over)) => {
+                for bucket in &taken {
+                    let _ = bucket.give_back().await;
+                }
                 let wait = over
                     .headers()
                     .get(axum::http::header::RETRY_AFTER)
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("60")
                     .to_string();
-                warn_refused(&address, "over the per-address limit");
+                warn_refused(&address, "over a per-address limit");
                 return too_many(wait);
             }
             Err(e) => {
+                for bucket in &taken {
+                    let _ = bucket.give_back().await;
+                }
                 tracing::error!(error = %e, "OAuth registration limit: the cache store didn't answer");
                 return Response::new(axum::Json(json!({ "error": "temporarily_unavailable" })))
                     .with_status(503)
