@@ -1,0 +1,10 @@
+#!/bin/sh
+# Copies the JS library's ES5 build and stylesheet (clients/gallery/js, built with `pnpm build`) into the package's
+# static folder, before `python -m build`.
+set -eu
+here=$(cd "$(dirname "$0")/.." && pwd)
+dist="$here/../js/dist"
+test -f "$dist/gallery.iife.js" || { echo "build clients/gallery/js first (pnpm build)" >&2; exit 1; }
+mkdir -p "$here/src/visualci_gallery/static/visualci_gallery"
+cp "$dist/gallery.iife.js" "$here/src/visualci_gallery/static/visualci_gallery/visualci_gallery.js"
+cp "$dist/gallery.css" "$here/src/visualci_gallery/static/visualci_gallery/visualci_gallery.css"

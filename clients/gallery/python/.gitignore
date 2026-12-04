@@ -1,0 +1,4 @@
+src/visualci_gallery/static/
+dist/
+__pycache__/
+*.egg-info/

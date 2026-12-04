@@ -10,6 +10,8 @@ variables.
 - [`astro/`](astro/README.md): `visualci-astro-gallery`, rendered when the site builds and hydrated by the library.
 - [`ruby/`](ruby/README.md): the `visualci-gallery` gem, with a Rails helper and the library's files for the asset
   pipeline.
+- [`python/`](python/README.md): the `visualci-gallery` package, standard library only, with the library's files for
+  Django's static files.
 
-A pnpm workspace: `pnpm install && pnpm build && pnpm test` here. Coming: the Python package and the Rust crate, each
-emitting the contract's markup for the JS library to hydrate.
+A pnpm workspace: `pnpm install && pnpm build && pnpm test` here. Coming: the Rust crate, emitting the contract's
+markup for the JS library to hydrate.
