@@ -1,0 +1,46 @@
+# Publish the gallery's npm packages (clients/gallery): visualci-gallery (the browser library) and
+# visualci-astro-gallery (the Astro component), with npm provenance. Runs for a gallery-js-v* tag, which must match
+# both packages' versions, or by hand. pnpm turns the component's workspace:^ dependency into ^<version>.
+#
+# The token is temporary (Nathan's Tasks sc-9327). The first publish of both packages uses the NPM_TOKEN repository
+# secret, a short-lived granular token also kept in 1Password (visualci-npm-publish-token). After that, both packages
+# switch to npm trusted publishing (OIDC from this workflow, as RubyGems and PyPI do), NPM_TOKEN is deleted, and the
+# token is revoked on npm. Without the secret, npm publishes through OIDC.
+name: Release gallery npm packages
+
+on:
+  push:
+    tags: ["gallery-js-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: clients/gallery
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: clients/gallery/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - name: The tag matches both packages' versions
+        if: startsWith(github.ref, 'refs/tags/gallery-js-v')
+        run: |
+          for p in js astro; do
+            version=$(node -p "require('./$p/package.json').version")
+            test "gallery-js-v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, $p $version"; exit 1; }
+          done
+      - run: pnpm install --frozen-lockfile && pnpm build && pnpm test
+      - run: pnpm -r publish --access public --provenance --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

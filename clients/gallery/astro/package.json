@@ -32,7 +32,7 @@
     "astro": ">=5"
   },
   "dependencies": {
-    "visualci-gallery": "workspace:*"
+    "visualci-gallery": "workspace:^"
   },
   "devDependencies": {
     "astro": "^7.4.14",

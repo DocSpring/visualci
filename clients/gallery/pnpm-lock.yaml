@@ -11,7 +11,7 @@ importers:
   astro:
     dependencies:
       visualci-gallery:
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../js
     devDependencies:
       astro:
