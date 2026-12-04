@@ -62,7 +62,7 @@ The release replay found two more intended changes: v67.0 rebalanced the two-col
 
 ## Try it on your documents
 
-If your project renders PDFs, it's one CI step: render your documents to a folder and upload it. See [PDFs](/docs/pdfs/) and [GitHub Actions](/docs/ci/github-actions/). The 17 DocSpring designs used here are free to use under the MIT licence: get them from [DocSpring/docspring-html-designs](https://github.com/DocSpring/docspring-html-designs), or in our fork at [visualci/docspring-designs](https://github.com/visualci-com/WeasyPrint/tree/replay/148bc04/visualci/docspring-designs).
+If your project renders PDFs, it's one CI step: render your documents to a folder and upload it. See [PDFs](/docs/pdfs/) and [GitHub Actions](/docs/ci/github-actions/). The 17 DocSpring designs used here are free to use under the MIT licence: get them from [DocSpring/docspring-html-designs](https://github.com/DocSpring/docspring-html-designs), or in our fork at [visualci/docspring-designs](https://github.com/visualci-com/WeasyPrint/tree/visualci-setup/visualci/docspring-designs).
 
 <!-- Sources: fork https://github.com/visualci-com/WeasyPrint (PR #1, branches replay/f3d5cba-base and replay/f3d5cba;
      PR #2 for 148bc04); VisualCI builds #3 (baseline) and #6, #8 (baseline) and #9; release dates from
