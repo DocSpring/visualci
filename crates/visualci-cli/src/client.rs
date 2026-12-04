@@ -162,21 +162,54 @@ impl Client {
     fn post(&self, path: &str, body: &serde_json::Value) -> Result<serde_json::Value> {
         timed(
             || format!("POST {path}"),
-            || {
-                let response = self.authed(self.http.post(format!("{}{path}", self.api_url))).json(body).send()?;
-                read(response, path)
-            },
+            || self.send_api(path, || self.authed(self.http.post(format!("{}{path}", self.api_url))).json(body)),
         )
     }
 
     fn get(&self, path: &str) -> Result<serde_json::Value> {
         timed(
             || format!("GET {path}"),
-            || {
-                let response = self.authed(self.http.get(format!("{}{path}", self.api_url))).send()?;
-                read(response, path)
-            },
+            || self.send_api(path, || self.authed(self.http.get(format!("{}{path}", self.api_url)))),
         )
+    }
+
+    /// Send one API request, trying again while the server can't be reached: a 429, a gateway's 502, 503 or 504 (a
+    /// deploy restarting the server answers "no healthy upstream", 4 Dec 2026: an upload stopped after six batches
+    /// and the build never finished), or a connection that failed or timed out. Up to ten tries over about a minute,
+    /// longer than a deploy takes, waiting as `Retry-After` asks when it does. Every API call is safe to repeat:
+    /// builds are created with a nonce, snapshots are upserted by name, and finalizing twice answers the build.
+    fn send_api(
+        &self,
+        path: &str,
+        request: impl Fn() -> reqwest::blocking::RequestBuilder,
+    ) -> Result<serde_json::Value> {
+        const TRIES: u32 = 10;
+        let mut attempt = 1;
+        loop {
+            let wait = match request().send() {
+                Ok(response) if gateway_retryable(response.status()) && attempt < TRIES => {
+                    let wait = jitter(retry_after(&response).unwrap_or_else(|| backoff(attempt)));
+                    eprintln!(
+                        "visualci: {path}: {} (try {attempt} of {TRIES}), trying again in {:.1} s",
+                        response.status(),
+                        wait.as_secs_f64()
+                    );
+                    wait
+                }
+                Ok(response) => return read(response, path),
+                Err(e) if (e.is_timeout() || e.is_connect()) && attempt < TRIES => {
+                    let wait = jitter(backoff(attempt));
+                    eprintln!(
+                        "visualci: {path}: {e} (try {attempt} of {TRIES}), trying again in {:.1} s",
+                        wait.as_secs_f64()
+                    );
+                    wait
+                }
+                Err(e) => return Err(e.into()),
+            };
+            std::thread::sleep(wait);
+            attempt += 1;
+        }
     }
 
     /// The MCP server: `$VISUALCI_MCP_URL`, else the API's URL with its `api.` host renamed `mcp.` (production), else
@@ -787,6 +820,7 @@ pub fn git_context() -> serde_json::Value {
     let branch =
         ci.branch.or_else(|| git(&["rev-parse", "--abbrev-ref", "HEAD"])).unwrap_or_else(|| "unknown".to_string());
     let pr_number = ci.pr_number;
+    let base_branch = ci.base_branch;
     let environment = crate::ci::environment(&env, ci.provider, std::env::consts::OS);
     let environment_info = if environment == "ci" {
         json!({
@@ -808,7 +842,7 @@ pub fn git_context() -> serde_json::Value {
         .map(|out| out.lines().map(str::to_string).collect())
         .unwrap_or_default();
     json!({
-        "commit": commit, "branch": branch, "pr_number": pr_number, "parent_commits": parents,
+        "commit": commit, "branch": branch, "pr_number": pr_number, "base_branch": base_branch, "parent_commits": parents,
         "environment": environment, "environment_info": environment_info,
     })
 }
@@ -911,6 +945,12 @@ fn retryable(status: reqwest::StatusCode) -> bool {
     status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
 }
 
+/// An API answer worth trying again: too many requests, or a gateway that couldn't reach the server (the request
+/// never ran). A 500 is the server's own error: trying again won't help.
+fn gateway_retryable(status: reqwest::StatusCode) -> bool {
+    matches!(status.as_u16(), 429 | 502 | 503 | 504)
+}
+
 /// How long `Retry-After` (in seconds) asks to wait, at most 30 s.
 fn retry_after(response: &reqwest::blocking::Response) -> Option<Duration> {
     let seconds: u64 = response.headers().get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim().parse().ok()?;
@@ -966,6 +1006,64 @@ mod tests {
             }
         });
         (url, seen)
+    }
+
+    /// An API server for one test: answers each request with the next status in `statuses`, then 200 with `{}`.
+    fn flaky_api(statuses: Vec<u16>) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let status = statuses.get(n).copied().unwrap_or(200);
+                let body = if status == 200 { "{}" } else { "no healthy upstream" };
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nretry-after: 0\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        (url, seen)
+    }
+
+    #[test]
+    fn api_calls_try_again_while_a_deploy_has_no_healthy_upstream() {
+        let (url, seen) = flaky_api(vec![503, 502, 504, 429]);
+        let answer = api_client(&url).post("/api/v1/builds/b1/snapshots", &json!({"snapshots": []})).unwrap();
+        assert_eq!(answer, json!({}));
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 5);
+    }
+
+    #[test]
+    fn api_calls_give_up_after_ten_tries_and_never_retry_a_server_error() {
+        let (url, seen) = flaky_api(vec![503; 20]);
+        let error = api_client(&url).get("/api/v1/builds/b1").unwrap_err();
+        assert!(error.to_string().contains("503"), "{error}");
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 10);
+
+        let (url, seen) = flaky_api(vec![500, 500]);
+        assert!(api_client(&url).get("/api/v1/builds/b1").is_err());
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     fn client() -> Client {

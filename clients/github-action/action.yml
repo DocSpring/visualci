@@ -41,9 +41,11 @@ inputs:
     required: false
     default: "false"
   version:
-    description: The visualci CLI release to install. Pin it, so a new release never changes a build.
+    description: >
+      The visualci CLI release to install. Default: the release this tag of the action came with, so @v0 installs the
+      newest. Pin it to keep a release from changing a build.
     required: false
-    default: "0.2.8"
+    default: "0.2.26"
   cli:
     description: A visualci binary to use instead of installing a release (VisualCI's own CI tests its latest CLI).
     required: false
@@ -118,14 +120,19 @@ runs:
         HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
         HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
         SAME_REPO_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+        SAME_REPO_BASE: ${{ github.event.workflow_run.pull_requests[0].base.ref }}
         EVENT: ${{ github.event.workflow_run.event }}
       run: |
         branch="$HEAD_BRANCH"
         pr="$SAME_REPO_PR"
+        base="$SAME_REPO_BASE"
         if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
           branch="$HEAD_OWNER:$HEAD_BRANCH"
-          pr=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f "head=$HEAD_OWNER:$HEAD_BRANCH" \
-            --jq "map(select(.head.sha == \"$HEAD_SHA\")) | .[0].number // empty")
+          found=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f "head=$HEAD_OWNER:$HEAD_BRANCH" \
+            --jq "map(select(.head.sha == \"$HEAD_SHA\")) | .[0] // empty | \"\\(.number) \\(.base.ref)\"")
+          pr="${found%% *}"
+          base="${found#* }"
+          [ -n "$found" ] || base=""
         fi
         if [ "$EVENT" = pull_request ] && [ -z "$pr" ]; then
           echo "::warning title=VisualCI::No open pull request has commit $HEAD_SHA any more (it was pushed to or closed); sending the build without one."
@@ -134,6 +141,7 @@ runs:
           echo "VISUALCI_COMMIT=$HEAD_SHA"
           echo "VISUALCI_BRANCH=$branch"
           echo "VISUALCI_PR=${pr:-false}"
+          [ -z "$pr" ] || [ -z "$base" ] || echo "VISUALCI_BASE_BRANCH=$base"
         } >> "$GITHUB_ENV"
         if git rev-parse --git-dir >/dev/null 2>&1; then
           ref="$HEAD_SHA"

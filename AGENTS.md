@@ -42,7 +42,8 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   `node scripts/skills.mjs` in `frontend` and commit `skills/`; CI fails when they differ. Bump the version in
   `.claude-plugin/plugin.json` and `marketplace.json` when a skill changes.
 - A change to the CLI (crates/visualci-cli or crates/visualci-core) bumps the workspace version in Cargo.toml and
-  Cargo.lock's visualci-* entries. CI's `cli-version` job fails without the bump; once CI passes on main, the release
+  Cargo.lock's visualci-* entries, and the version defaults in clients/github-action/action.yml and
+  clients/circleci-orb/orb.yml. CI's `cli-version` job fails without them; once CI passes on main, the release
   workflow publishes it. The docs never name a CLI version: they write `{{cli_version}}`
   (`VISUALCI_VERSION={{cli_version}}`, `github-action@v{{cli_version}}`), which the site build fills in with the newest
   published release (`frontend/scripts/cli-version.mjs`), so they never pin an old CLI or one nobody can download yet.
