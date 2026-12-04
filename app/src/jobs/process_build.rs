@@ -31,6 +31,8 @@ impl ProcessBuild {
     }
 
     async fn handle(self) -> laravel::Result<()> {
+        // A deploy's SIGTERM stops the run between snapshots and queues the build again (`domain::shutdown`).
+        crate::domain::shutdown::watch();
         let store = BlobStore::current().await?;
         let version = crate::http::api::builds::renderer_version();
         // Boxed: a sync queue (tests) runs this inside the request that dispatched it.

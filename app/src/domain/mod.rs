@@ -29,5 +29,6 @@ pub mod renders;
 pub mod reruns;
 pub mod retention;
 pub mod reviews;
+pub mod shutdown;
 pub mod snapshots;
 pub mod summary;

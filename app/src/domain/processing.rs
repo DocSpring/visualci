@@ -231,6 +231,11 @@ pub async fn run(build_id: i64, store: &BlobStore, renderer_version: &str) -> la
         Err(e) if e.is::<laravel::cache::LockTimeout>() => {
             tracing::info!(build_id = id, "another run is processing the build; it runs it again when it's done");
         }
+        Err(e) if e.is::<super::shutdown::Stopped>() => {
+            // The build's lock is released (`exclusive` has returned), so the next worker takes it straight away.
+            tracing::info!(build_id = id, "stopped for a shutdown; queued the build again");
+            Box::pin(crate::jobs::process_build::ProcessBuild { build_id: id }.dispatch().into_future()).await?;
+        }
         Err(e) => {
             tracing::error!(build_id = id, error = %e, "processing a build failed");
             let error = Some(e.to_string());
@@ -584,6 +589,11 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
         }
         // Out of credits part-way through a large build: stop between batches rather than compare the rest
         // (sc-9146). Document builds already stop between render waits, in `run`.
+        // A deploy is replacing this worker: stop here, and `run` queues the build again for another worker, which
+        // processes it from the start (comparing a snapshot again replaces its pages).
+        if super::shutdown::stopping() {
+            return Err(super::shutdown::Stopped.into());
+        }
         compared += 1;
         if compared.is_multiple_of(CREDIT_CHECK_EVERY) && Box::pin(stop_part_way(&build)).await? {
             return Ok(true);
