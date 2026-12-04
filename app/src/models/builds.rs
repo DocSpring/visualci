@@ -16,6 +16,9 @@ pub struct Build {
     pub commit_sha: String,
     pub branch: String,
     pub pr_number: Option<i32>,
+    /// The branch the pull request merges into, as CI named it (`None` without a pull request, or when CI didn't say):
+    /// the build compares with what it approved (`baselines::base_branch`).
+    pub base_branch: Option<String>,
     #[default]
     /// Ancestor commits, nearest first, at most 200: JSON until laravel/rust-framework#527 (PostgreSQL arrays).
     pub parent_commits: Json<Vec<String>>,

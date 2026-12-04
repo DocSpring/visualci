@@ -1,6 +1,7 @@
-//! Changes a pull request build only inherited from its base branch. When the default branch's newest build (the one a
-//! PR build is compared on top of) is still waiting for review, its changes aren't baselines yet, so every PR build
-//! made after it shows them again: a reviewer can't tell the PR's own changes from main's backlog (2 Dec 2026, PR 3:
+//! Changes a pull request build only inherited from its base branch. When the base branch's newest build on the PR's
+//! history (the default branch's, unless the PR names another base) is still waiting for review, its changes aren't
+//! baselines yet, and the PR build compares with the approved build underneath it, so every PR build made after it
+//! shows them again: a reviewer can't tell the PR's own changes from main's backlog (2 Dec 2026, PR 3:
 //! 98 changes, none of them the PR's). A PR build's change that's exactly the base build's unreviewed change (the same
 //! snapshot, the same new content) is marked inherited, and the build says "N changes are already on main and
 //! unreviewed (build #X)". Approval and the check still go by approved baselines: this only says where a change came
@@ -35,18 +36,20 @@ impl Inherited {
     }
 }
 
-/// The build's changes that are its base build's unreviewed changes, when its base is an unreviewed build of the
-/// default branch and this build isn't on that branch. `None` when there are none.
+/// The build's changes that are an unreviewed base-branch build's unreviewed changes: the nearest build on its history
+/// is one of the base branch's (`baselines::base_branch`), still waiting for review and newer than the build it was
+/// compared with, and this build isn't on that branch. `None` when there are none.
 ///
 /// # Errors
 /// On a database error.
 pub async fn of_build(build: &Build, project: &Project) -> laravel::Result<Option<Inherited>> {
-    if build.branch == project.default_branch {
+    let base_branch = super::baselines::base_branch(build, project);
+    if build.branch == base_branch {
         return Ok(None);
     }
-    let Some(base_id) = build.base_build_id else { return Ok(None) };
-    let Some(base) = Build::find(base_id).await? else { return Ok(None) };
-    if base.branch != project.default_branch || base.review_state != "pending" {
+    let Some(base) = super::baselines::nearest(build).await? else { return Ok(None) };
+    let newer = build.base_build_id.is_none_or(|compared_with| base.id > compared_with);
+    if base.branch != base_branch || base.review_state != "pending" || !newer || base.id > build.id {
         return Ok(None);
     }
     // The base build's changes that nobody has approved, by snapshot.

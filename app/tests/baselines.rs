@@ -2,7 +2,7 @@
 //! request branch's first build waits for review, and a branch's approvals reach the default branch only when its pull
 //! request merges (`baselines::record_merge`, at the merge commit). A build never takes another branch's approvals.
 
-use app::domain::{baselines, reviews};
+use app::domain::{baselines, inherited, reviews};
 use app::models::{Build, Project};
 use app::testing::fixtures;
 use laravel::db;
@@ -18,6 +18,7 @@ fn png(rgb: [u8; 3]) -> Vec<u8> {
 
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
 
 struct World {
     project: Project,
@@ -51,7 +52,20 @@ impl World {
         files: &[(&str, [u8; 3])],
     ) -> Build {
         // Boxed: the test's own future would otherwise outgrow a test thread's stack.
-        Box::pin(self.build_inner(app, commit, branch, parents, files)).await
+        Box::pin(self.build_inner(app, commit, branch, None, parents, files)).await
+    }
+
+    /// [`World::build`] for a pull request into `base`.
+    async fn build_into(
+        &self,
+        app: &Application,
+        commit: &str,
+        branch: &str,
+        base: &str,
+        parents: &[&str],
+        files: &[(&str, [u8; 3])],
+    ) -> Build {
+        Box::pin(self.build_inner(app, commit, branch, Some(base), parents, files)).await
     }
 
     async fn build_inner(
@@ -59,17 +73,25 @@ impl World {
         app: &Application,
         commit: &str,
         branch: &str,
+        base: Option<&str>,
         parents: &[&str],
         files: &[(&str, [u8; 3])],
     ) -> Build {
         let auth = format!("Bearer {}", self.token);
-        let created = app
-            .post("/api/v1/builds")
-            .header("authorization", &auth)
-            .json(json!({ "commit": commit, "branch": branch, "parent_commits": parents }))
-            .await;
+        let mut body = json!({ "commit": commit, "branch": branch, "parent_commits": parents });
+        if let Some(base) = base {
+            body["base_branch"] = json!(base);
+            body["pr_number"] = json!(1);
+        }
+        let created = app.post("/api/v1/builds").header("authorization", &auth).json(body).await;
         created.assert_ok();
         let id = created.json()["id"].as_str().unwrap().to_string();
+        if files.is_empty() {
+            let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await;
+            assert_eq!(done.json()["state"], "completed", "{}", done.text());
+            let pid: laravel::str::Uuid = id.parse().unwrap();
+            return Build::query().filter(Build::pid.eq(pid)).first().await.unwrap().unwrap();
+        }
         let mut list = Vec::new();
         let mut bodies = Vec::new();
         for (name, rgb) in files {
@@ -199,5 +221,139 @@ async fn a_squash_merged_pull_requests_approvals_reach_the_default_branch_at_the
     assert_eq!(moved, 1);
     let after = w.build(&app, "m3", "main", &["s1", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
     assert_eq!(after.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&after).await?);
+    Ok(())
+}
+
+/// sc-9247: a pull request into a release branch compares with what the release branch approved, not the default
+/// branch's baseline, even with no ancestry in common that VisualCI can see (a shallow checkout sends none).
+#[laravel::test]
+async fn a_pull_request_into_a_release_branch_compares_with_the_release_branchs_approved_build(
+    app: Application,
+) -> laravel::Result<()> {
+    let w = world().await?;
+    let m1 = w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    assert_eq!(m1.review_state, "auto_approved");
+    // release-1 moved on from main: its home page is green, approved there.
+    let r1 = w.build(&app, "r1", "release-1", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    let r1 = w.approve(r1).await;
+    assert_eq!(r1.review_state, "approved");
+    // main moves on too, differently.
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", BLUE), ("web/about", RED)]).await;
+    w.approve(m2).await;
+
+    // The pull request into release-1 changes only the about page.
+    let pr = w.build_into(&app, "f1", "fix", "release-1", &[], &[("web/home", GREEN), ("web/about", GREEN)]).await;
+    assert_eq!(pr.base_build_id, Some(r1.id), "compared with release-1's approved build, not main's");
+    assert_eq!(
+        states(&pr).await?,
+        vec![("web/about".into(), "changed".into()), ("web/home".into(), "unchanged".into())],
+        "only the pull request's own change"
+    );
+    Ok(())
+}
+
+/// sc-9247 (the daisyUI case study): with nothing approved on the default branch, a re-run of a pull request's commit
+/// compared with the pull request's own earlier, unapproved build, which hid what the pull request changes behind the
+/// versions that build happened to be compared with. A base is only ever an approved build.
+#[laravel::test]
+async fn a_rerun_never_compares_with_its_own_unapproved_build(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let m1 = w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    assert_eq!(m1.review_state, "auto_approved");
+    let first = w.build(&app, "p1", "feature", &[], &[("web/home", GREEN), ("web/about", RED)]).await;
+    assert_eq!((first.review_state.as_str(), first.base_build_id), ("pending", Some(m1.id)));
+
+    // The project's default branch becomes one with no builds, and the job runs again on the same commit.
+    let project_id = w.project.id;
+    db::query!("UPDATE projects SET default_branch = 'master' WHERE id = {project_id}").update().await?;
+    let again = w.build(&app, "p1", "feature", &[], &[("web/home", GREEN), ("web/about", RED)]).await;
+    assert_ne!(again.base_build_id, Some(first.id), "never its own pending build");
+    assert_eq!(again.base_build_id, None, "nothing approved to compare with");
+    assert_eq!(
+        states(&again).await?,
+        vec![("web/about".into(), "added".into()), ("web/home".into(), "added".into())],
+        "everything still waits for review: added, not compared with what the pending build was compared with"
+    );
+    assert_eq!(again.review_state, "pending");
+    Ok(())
+}
+
+/// A pending build on the pull request's own branch is never the base: the next build on the branch compares with the
+/// approved build underneath, and still shows the change nobody approved.
+#[laravel::test]
+async fn a_pending_build_on_the_branch_is_never_the_base(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let m1 = w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let f1 =
+        w.build_into(&app, "f1", "feature", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    assert_eq!(f1.review_state, "pending");
+    let f2 = w
+        .build_into(&app, "f2", "feature", "main", &["f1", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)])
+        .await;
+    assert_eq!(f2.base_build_id, Some(m1.id), "the approved build, not the branch's pending one");
+    assert_eq!(
+        states(&f2).await?,
+        vec![("web/about".into(), "unchanged".into()), ("web/home".into(), "changed".into())]
+    );
+
+    // Approving part of a pending build still counts for the branch's next build: the approval is a baseline row.
+    let (name, f2_id) = ("web/home", f2.id);
+    let home: i64 =
+        db::query!("SELECT id FROM snapshots WHERE build_id = {f2_id} AND name = {name}").scalar().await?.unwrap();
+    let all = app::domain::snapshots::of_build(f2.id).await?;
+    let approved: Vec<&app::models::Snapshot> = all.iter().filter(|s| s.id == home).collect();
+    baselines::record(&f2, &approved, None, None, "review").await?;
+    let f3 = w
+        .build_into(
+            &app,
+            "f3",
+            "feature",
+            "main",
+            &["f2", "f1", "m1", "m0"],
+            &[("web/home", GREEN), ("web/about", RED)],
+        )
+        .await;
+    assert_eq!(f3.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&f3).await?);
+    Ok(())
+}
+
+/// A pull request built on top of the default branch's unreviewed build compares with the approved build underneath,
+/// and still says which of its changes are that build's own unreviewed ones.
+#[laravel::test]
+async fn a_pull_request_on_an_unreviewed_main_build_marks_the_inherited_changes(
+    app: Application,
+) -> laravel::Result<()> {
+    let w = world().await?;
+    let m1 = w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    assert_eq!(m2.review_state, "pending");
+    let pr = w
+        .build_into(&app, "f1", "feature", "main", &["m2", "m1", "m0"], &[("web/home", GREEN), ("web/about", BLUE)])
+        .await;
+    assert_eq!(pr.base_build_id, Some(m1.id));
+    assert_eq!(states(&pr).await?, vec![("web/about".into(), "changed".into()), ("web/home".into(), "changed".into())]);
+    let found = inherited::of_build(&pr, &w.project).await?.expect("main's unreviewed change is marked");
+    assert_eq!((found.build, found.snapshot_ids.len()), (m2.number, 1));
+    Ok(())
+}
+
+/// A rerun of only the failed jobs leaves an empty build that follows the earlier build of its commit (sc-9044) and
+/// shows its review state, approved included. It holds no snapshots, so it's never what a later build compares with:
+/// that's the build it follows.
+#[laravel::test]
+async fn a_build_that_follows_another_is_never_the_base(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let f1 =
+        w.build_into(&app, "f1", "feature", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    let f1 = w.approve(f1).await;
+    let follower = w.build_into(&app, "f1", "feature", "main", &["m1", "m0"], &[]).await;
+    assert_eq!((follower.covered_by_build_id, follower.review_state.as_str()), (Some(f1.id), "approved"));
+
+    let f2 = w
+        .build_into(&app, "f2", "feature", "main", &["f1", "m1", "m0"], &[("web/home", GREEN), ("web/about", RED)])
+        .await;
+    assert_eq!(f2.base_build_id, Some(f1.id), "the build it follows, not the empty follower");
+    assert_eq!(f2.conclusion.as_deref(), Some("unchanged"), "{:?}", states(&f2).await?);
     Ok(())
 }

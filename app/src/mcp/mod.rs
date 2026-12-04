@@ -1839,7 +1839,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Start a build, as CI does: then `upload_snapshots` and `finalize_build`. VisualCI compares it with the baseline from the branch's ancestors (or the default branch).",
+        description = "Start a build, as CI does: then `upload_snapshots` and `finalize_build`. VisualCI compares it with the approved baseline from the branch's ancestors, else the pull request's base branch (`base_branch`), else the default branch.",
         annotations(title = "Create build", read_only_hint = false, destructive_hint = false, open_world_hint = false)
     )]
     async fn create_build(
@@ -1853,6 +1853,7 @@ impl VisualCi {
             commit: args.commit,
             branch: args.branch,
             pr_number: args.pr_number,
+            base_branch: args.base_branch,
             parent_commits: args.parent_commits,
             mode: args.mode.unwrap_or_else(|| "ci".into()),
             name: args.name.unwrap_or_else(|| "default".into()),

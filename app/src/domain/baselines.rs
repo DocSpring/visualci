@@ -2,17 +2,21 @@
 //!
 //! A build compares each snapshot with its own baseline, worked out in two layers:
 //!
-//! 1. **The anchor**: the nearest ancestor commit's completed CI build of the same suite (else the default branch's
-//!    latest approved one). Every build holds every snapshot (its own rows and the groups it reads from earlier builds,
-//!    `effective_snapshots`), so the anchor knows each one's approved state at that commit: an approved change is its
-//!    new version, an unapproved change is the version it was compared with, an unchanged snapshot is itself.
+//! 1. **The anchor**: the nearest ancestor commit's approved CI build of the same suite, else the newest approved one
+//!    on the build's base branch (a pull request's target, [`base_branch`]), else on the default branch. Only an
+//!    approved build (or one approved on its own: the default branch's first, or one with no changes) is ever an
+//!    anchor: a pending build, the pull request's own earlier run included, never is, since what it was compared with
+//!    came from its own anchor and would hide the pull request's changes (sc-9247). Every build holds every snapshot
+//!    (its own rows and the groups it reads from earlier builds, `effective_snapshots`), so the anchor knows each
+//!    one's approved state at that commit.
 //! 2. **Approvals since**: every approved change is a row in `baselines` (the snapshot, or its removal) with the
 //!    build, commit, branch, environment and mode it came from. Rows newer than the anchor are laid on top: CI
 //!    approvals on the build's ancestry, and any approval on the build's own branch. A local approval counts on its
 //!    own branch only, never through ancestry.
 //! 3. **Merges**: a pull request's approvals reach its base branch only when it merges ([`record_merge`] copies them
 //!    to the merge commit), and count through that commit's place in a build's history. Nothing is taken from an
-//!    unrelated branch, and only the default branch's first build is approved without review.
+//!    unrelated branch, and only the default branch's first build is approved without review. A pull request's base
+//!    branch counts as the default branch does for it: its CI approvals are the pull request's starting point.
 //!
 //! Documents and text are the same everywhere and keep one shared set (environment `""`). Screenshots keep a set per
 //! environment: CI's comes from the anchor and CI approvals; a laptop's from its own approvals on the branch (or CI
@@ -42,32 +46,72 @@ pub fn ancestry(build: &Build) -> Vec<String> {
     commits
 }
 
-/// The anchor build: the nearest ancestor commit's completed CI build of this suite, else the default branch's latest
-/// approved CI build.
-///
-/// # Errors
-/// On a database error.
-pub async fn anchor(build: &Build, project: &Project) -> laravel::Result<Option<Build>> {
+/// The branch a build's changes are measured against: its pull request's base branch when CI named one, else the
+/// project's default branch.
+#[must_use]
+pub fn base_branch<'a>(build: &'a Build, project: &'a Project) -> &'a str {
+    build.base_branch.as_deref().filter(|b| !b.is_empty() && *b != build.branch).unwrap_or(&project.default_branch)
+}
+
+/// The branches whose CI approvals a build starts from besides its own: its base branch and the default branch.
+fn starting_branches<'a>(build: &'a Build, project: &'a Project) -> Vec<&'a str> {
+    let mut out = vec![base_branch(build, project)];
+    if out[0] != project.default_branch {
+        out.push(&project.default_branch);
+    }
+    out
+}
+
+/// The nearest ancestor commit's completed CI build of this suite, whatever its review: approved builds only when
+/// `approved_only`. Never the build itself, nor an empty build that follows another (`domain::reruns`: it holds no
+/// snapshots, and the build it follows is on the same commit).
+async fn nearest_on_ancestry(build: &Build, approved_only: bool) -> laravel::Result<Option<Build>> {
     let commits = ancestry(build);
     let (project_id, name, id) = (build.project_id, build.name.as_str(), build.id);
     let candidates: Vec<Build> = db::query!(
         "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND mode = 'ci' \
-           AND state = 'completed' AND id <> {id} AND commit_sha IN ({...commits}) ORDER BY id DESC"
+           AND state = 'completed' AND id <> {id} AND commit_sha IN ({...commits}) AND covered_by_build_id IS NULL \
+           AND (NOT {approved_only} OR review_state IN ('approved', 'auto_approved')) ORDER BY id DESC"
     )
     .select_as()
     .await?;
-    if let Some(best) = commits.iter().find_map(|c| candidates.iter().find(|b| &b.commit_sha == c)) {
-        return Ok(Some(best.clone()));
+    Ok(commits.iter().find_map(|c| candidates.iter().find(|b| &b.commit_sha == c)).cloned())
+}
+
+/// The anchor build: the nearest ancestor commit's approved CI build of this suite, else the newest approved CI build
+/// on the build's base branch ([`base_branch`]), else on the default branch. Never a pending, rejected or failed
+/// build: what one of those was compared with isn't anything anyone approved for this build. Never an empty build
+/// that follows another either: it shows that build's review state but holds no snapshots.
+///
+/// # Errors
+/// On a database error.
+pub async fn anchor(build: &Build, project: &Project) -> laravel::Result<Option<Build>> {
+    if let Some(best) = nearest_on_ancestry(build, true).await? {
+        return Ok(Some(best));
     }
-    let default_branch = project.default_branch.as_str();
-    let fallback: Option<Build> = db::query!(
-        "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND mode = 'ci' \
-           AND state = 'completed' AND id <> {id} AND branch = {default_branch} \
-           AND review_state IN ('approved', 'auto_approved') AND id < {id} ORDER BY id DESC LIMIT 1"
-    )
-    .select_one_as()
-    .await?;
-    Ok(fallback)
+    let (project_id, name, id) = (build.project_id, build.name.as_str(), build.id);
+    for branch in starting_branches(build, project) {
+        let newest: Option<Build> = db::query!(
+            "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND mode = 'ci' \
+               AND state = 'completed' AND branch = {branch} AND covered_by_build_id IS NULL \
+               AND review_state IN ('approved', 'auto_approved') AND id < {id} ORDER BY id DESC LIMIT 1"
+        )
+        .select_one_as()
+        .await?;
+        if newest.is_some() {
+            return Ok(newest);
+        }
+    }
+    Ok(None)
+}
+
+/// The nearest ancestor commit's completed CI build whatever its review (for [`super::inherited`]: a pull request
+/// built on top of an unreviewed base-branch build).
+///
+/// # Errors
+/// On a database error.
+pub async fn nearest(build: &Build) -> laravel::Result<Option<Build>> {
+    nearest_on_ancestry(build, false).await
 }
 
 /// What a build says about one snapshot's approved state.
@@ -130,10 +174,11 @@ async fn effective(
     for_build: &Build,
     project: &Project,
 ) -> laravel::Result<HashMap<(String, String), Snapshot>> {
-    // Only builds on the resolving build's history count: its ancestors, its branch, the default branch.
+    // Only builds on the resolving build's history count: its ancestors, its branch, its base and default branches.
     let ancestors: HashSet<String> = ancestry(for_build).into_iter().collect();
+    let starting = starting_branches(for_build, project);
     let counts = |b: &Build| {
-        ancestors.contains(&b.commit_sha) || b.branch == for_build.branch || b.branch == project.default_branch
+        ancestors.contains(&b.commit_sha) || b.branch == for_build.branch || starting.contains(&b.branch.as_str())
     };
     let mut out = HashMap::new();
     let mut pending: Option<HashSet<(String, String)>> = None;
@@ -199,17 +244,17 @@ pub async fn resolve(
     // Approvals newer than the anchor: CI ones on the ancestry, and any on this branch. A merged pull request's
     // approvals count only through their merge commit's place in this build's history. For local environments also
     // older ones, since the anchor (a CI build) doesn't carry their screenshots. Local approvals apply only to their
-    // own branch; on the default branch only CI approvals count for other branches.
+    // own branch; on the base and default branches only CI approvals count for other branches.
     let history = ancestry(build);
-    let (project_id, build_name, id, branch, default_branch) =
-        (build.project_id, build.name.as_str(), build.id, build.branch.as_str(), project.default_branch.as_str());
+    let starting: Vec<String> = starting_branches(build, project).into_iter().map(str::to_string).collect();
+    let (project_id, build_name, id, branch) = (build.project_id, build.name.as_str(), build.id, build.branch.as_str());
     let rows: Vec<Baseline> = db::query!(
         "SELECT * FROM baselines WHERE project_id = {project_id} AND build_name = {build_name} AND build_id <> {id} \
            AND ( \
              (build_id > {after} AND approval <> 'merged' \
                AND ((mode = 'ci' AND commit_sha IN ({...history})) OR branch = {branch})) \
              OR (approval = 'merged' AND commit_sha IN ({...history})) \
-             OR (environment NOT IN ('', 'ci') AND (branch = {branch} OR (branch = {default_branch} AND mode = 'ci'))) \
+             OR (environment NOT IN ('', 'ci') AND (branch = {branch} OR (branch IN ({...starting}) AND mode = 'ci'))) \
            ) ORDER BY id"
     )
     .select_as()

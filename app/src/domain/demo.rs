@@ -393,6 +393,7 @@ impl Seeder<'_> {
             commit: commit.to_string(),
             branch: branch.to_string(),
             pr_number,
+            base_branch: None,
             parent_commits: parents.iter().map(ToString::to_string).collect(),
             mode: "ci".to_string(),
             name: "default".to_string(),
