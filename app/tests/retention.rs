@@ -394,20 +394,42 @@ async fn the_blob_check_finds_a_snapshots_file_missing_from_the_store(app: Appli
     assert!(missing.contains(&lost) && !missing.contains(&kept), "{missing:?}");
     app.command("blobs:check").await.assert_failed().assert_error_output_contains(&lost);
 
-    // A source never uploaded, as a document's is when its render already existed: its pages are the render's images,
-    // not the file.
+    // A source whose row says it was never uploaded. Its pages here are another file's images, as a document's are its
+    // render's.
     let snapshot = Snapshot::query().filter(Snapshot::source_blob.eq(lost.clone())).first().await?.unwrap();
     let (id, build_id) = (snapshot.id, snapshot.build_id);
     db::query!("UPDATE blobs SET uploaded_at = NULL WHERE sha256 = {lost}").update().await?;
-    db::query!("UPDATE snapshot_pages SET head_image = NULL WHERE snapshot_id = {id}").update().await?;
-    // Without an excuse, it's missing: the build needed it.
-    assert!(retention::missing_blobs(&store).await?.contains(&lost), "needed and never sent");
+    db::query!("UPDATE snapshot_pages SET head_image = {kept} WHERE snapshot_id = {id}").update().await?;
+    let reported = || async { retention::missing_blobs(&store).await.map(|m| m.contains(&lost)) };
+    assert!(reported().await?, "the build needed it");
+
     // A snapshot that failed in the client was never asked for its file.
     db::query!("UPDATE snapshots SET error = 'the client couldn''t read it' WHERE id = {id}").update().await?;
-    assert!(!retention::missing_blobs(&store).await?.contains(&lost), "a failed snapshot");
-    // Nor is a file a build that failed before it finalized never got.
+    assert!(!reported().await?, "a failed snapshot");
     db::query!("UPDATE snapshots SET error = NULL WHERE id = {id}").update().await?;
-    db::query!("UPDATE builds SET state = 'failed' WHERE id = {build_id}").update().await?;
-    assert!(!retention::missing_blobs(&store).await?.contains(&lost), "a build that never finalized");
+
+    // A document whose render was drawn from another file with the same fingerprint: never asked for its own. A
+    // render drawn from this very file needed it.
+    for (from, excused) in [(&kept, true), (&lost, false)] {
+        let render: i64 = db::query!(
+            "INSERT INTO renders (source_fingerprint, renderer, source_blob, state) \
+             VALUES ('fp', 'pdfium', {from}, 'done') RETURNING id"
+        )
+        .scalar()
+        .await?
+        .unwrap();
+        db::query!("UPDATE snapshots SET render_id = {render} WHERE id = {id}").update().await?;
+        assert_eq!(!reported().await?, excused, "a render drawn from {from}");
+    }
+    db::query!("UPDATE snapshots SET render_id = NULL WHERE id = {id}").update().await?;
+
+    // A build still receiving may not have sent it yet.
+    db::query!("UPDATE builds SET state = 'receiving' WHERE id = {build_id}").update().await?;
+    assert!(!reported().await?, "a build still receiving");
+    // A build that failed after it finalized needed it; one that failed before (nothing arrived) never got it.
+    db::query!("UPDATE builds SET state = 'failed', finalized_at = now() WHERE id = {build_id}").update().await?;
+    assert!(reported().await?, "failed after finalizing");
+    db::query!("UPDATE builds SET finalized_at = NULL WHERE id = {build_id}").update().await?;
+    assert!(!reported().await?, "failed before finalizing");
     Ok(())
 }
