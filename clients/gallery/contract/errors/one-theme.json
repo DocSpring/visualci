@@ -1,0 +1,5 @@
+{"groups": [{"name": "Web", "items": [
+  {"name": "home-light-1440", "url": "https://app.visualci.com/g/acme/web/home-light-1440.png", "width": 1440, "height": 900},
+  {"name": "home-dark-1440", "url": "https://app.visualci.com/g/acme/web/home-dark-1440.png", "width": 1440, "height": 900},
+  {"name": "status-light-1440", "url": "https://app.visualci.com/g/acme/web/status-light-1440.png", "width": 1440, "height": 900}
+]}]}

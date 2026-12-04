@@ -1,0 +1,17 @@
+{
+  "project": "acme/web",
+  "groups": [
+    {"name": "Web", "title": "In the browser", "items": [
+      {"name": "a-light-1440", "platform": "", "url": "https://app.visualci.com/g/acme/web/a-light-1440.png", "width": 1440, "height": 900, "sha256": "h1", "since": "2026-12-01T09:00:00+00:00"},
+      {"name": "a-dark-1440", "platform": "", "url": "https://app.visualci.com/g/acme/web/a-dark-1440.png", "width": 1440, "height": 900, "sha256": "h1d", "since": "2026-12-01T09:00:00+00:00"}
+    ]},
+    {"name": "iOS", "items": [
+      {"name": "ios/a-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/ios/a-light.png", "width": 1179, "height": 2556, "sha256": "h2", "since": "2026-12-01T09:00:00+00:00"},
+      {"name": "ios/a-dark", "platform": "", "url": "https://app.visualci.com/g/acme/web/ios/a-dark.png", "width": 1179, "height": 2556, "sha256": "h2d", "since": "2026-12-01T09:00:00+00:00"}
+    ]},
+    {"name": "Android", "items": [
+      {"name": "android/a-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/android/a-light.png", "width": 1080, "height": 2400, "sha256": "h3", "since": "2026-12-01T09:00:00+00:00"},
+      {"name": "android/a-dark", "platform": "", "url": "https://app.visualci.com/g/acme/web/android/a-dark.png", "width": 1080, "height": 2400, "sha256": "h3d", "since": "2026-12-01T09:00:00+00:00"}
+    ]}
+  ]
+}

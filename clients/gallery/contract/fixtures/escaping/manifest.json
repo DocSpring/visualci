@@ -1,0 +1,27 @@
+{
+  "project": "acme/web",
+  "groups": [
+    {
+      "name": "Web & <Mobile>",
+      "title": "\"Quotes\" & 'apostrophes' <b>",
+      "items": [
+        {"name": "q&a-light-1440", "platform": "", "url": "https://app.visualci.com/g/acme/web/q&a-light-1440.png?x=\"1\"", "width": 1440, "height": 900, "sha256": "g1", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "q&a-dark-1440", "platform": "", "url": "https://app.visualci.com/g/acme/web/q&a-dark-1440.png", "width": 1440, "height": 900, "sha256": "g2", "since": "2026-12-01T09:00:00+00:00"}
+      ]
+    },
+    {
+      "name": "Web  Mobile",
+      "items": [
+        {"name": "café-light-390", "platform": "", "url": "https://app.visualci.com/g/acme/web/caf%C3%A9-light-390.png", "width": 390, "height": 844, "sha256": "g3", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "café-dark-390", "platform": "", "url": "https://app.visualci.com/g/acme/web/caf%C3%A9-dark-390.png", "width": 390, "height": 844, "sha256": "g3d", "since": "2026-12-01T09:00:00+00:00"}
+      ]
+    },
+    {
+      "name": "!!!",
+      "items": [
+        {"name": "x-dark-390", "platform": "", "url": "https://app.visualci.com/g/acme/web/x-dark-390.png", "width": 390, "height": 844, "sha256": "g4", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "x-light-390", "platform": "", "url": "https://app.visualci.com/g/acme/web/x-light-390.png", "width": 390, "height": 844, "sha256": "g4l", "since": "2026-12-01T09:00:00+00:00"}
+      ]
+    }
+  ]
+}

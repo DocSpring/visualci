@@ -1,0 +1,28 @@
+{
+  "project": "acme/web",
+  "groups": [
+    {
+      "name": "App",
+      "title": "The web app",
+      "items": [
+        {"name": "screenshots/app/account/1440-dark-2x", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/account/1440-dark-2x.png", "width": 2880, "height": 1800, "sha256": "d1", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "screenshots/app/account/1440-dark", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/account/1440-dark.png", "width": 1440, "height": 900, "sha256": "d2", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "screenshots/app/account/1440-light-2x", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/account/1440-light-2x.png", "width": 2880, "height": 1800, "sha256": "d3", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "screenshots/app/account/1440-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/account/1440-light.png", "width": 1440, "height": 900, "sha256": "d4", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "screenshots/app/billing/free/1440-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/free/1440-light.png", "width": 1440, "height": 1100, "sha256": "d5", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "screenshots/app/billing/free/1440-dark", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/free/1440-dark.png", "width": 1440, "height": 1100, "sha256": "d6", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "screenshots/app/build_detail/1440-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/build_detail/1440-light.png", "width": 1440, "height": 2000, "sha256": "d7", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "screenshots/app/build_detail/1440-dark", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/build_detail/1440-dark.png", "width": 1440, "height": 2000, "sha256": "d7d", "since": "2026-12-01T09:00:00+00:00"}
+      ]
+    },
+    {
+      "name": "Phone",
+      "title": "The web app on a phone",
+      "items": [
+        {"name": "screenshots/app/account/390-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/account/390-light.png", "width": 390, "height": 1200, "sha256": "e1", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "screenshots/app/account/390-dark", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/account/390-dark.png", "width": 390, "height": 1200, "sha256": "e2", "since": "2026-12-01T09:00:00+00:00"},
+        {"name": "screenshots/app/account/390-dark-2x", "platform": "", "url": "https://app.visualci.com/g/acme/web/screenshots/app/account/390-dark-2x.png", "width": 780, "height": 2400, "sha256": "e3", "since": "2026-12-01T09:00:00+00:00"}
+      ]
+    }
+  ]
+}

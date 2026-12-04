@@ -1,0 +1,222 @@
+{
+  "layout": "strip",
+  "themeSwitch": false,
+  "seeAll": {
+    "href": "/screenshots/",
+    "text": "See all screenshots"
+  },
+  "title": null,
+  "label": "Screenshots",
+  "headingLevel": 2,
+  "id": "vg",
+  "credit": false,
+  "groups": [
+    {
+      "name": "Web",
+      "title": "Web",
+      "slug": "web",
+      "fit": "cover",
+      "sizes": [
+        "desktop",
+        "phone"
+      ],
+      "screens": [
+        {
+          "key": "screenshots/signing",
+          "title": "Signing",
+          "caption": "Not shown in a strip",
+          "variants": [
+            {
+              "size": "desktop",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/signing-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 901
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/signing-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 901
+            }
+          ]
+        },
+        {
+          "key": "screenshots/data-requests",
+          "title": "Data requests",
+          "caption": null,
+          "variants": [
+            {
+              "size": "desktop",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/data-requests-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/data-requests-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            }
+          ]
+        },
+        {
+          "key": "screenshots/html-editor",
+          "title": "Html editor",
+          "caption": null,
+          "variants": [
+            {
+              "size": "desktop",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/html-editor-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/html-editor-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            }
+          ]
+        },
+        {
+          "key": "screenshots/pdf-editor",
+          "title": "Pdf editor",
+          "caption": null,
+          "variants": [
+            {
+              "size": "phone",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/pdf-editor-light-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844
+            },
+            {
+              "size": "phone",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/pdf-editor-dark-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844
+            }
+          ]
+        },
+        {
+          "key": "screenshots/settings",
+          "title": "Settings",
+          "caption": null,
+          "variants": [
+            {
+              "size": "desktop",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/settings-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/settings-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            }
+          ]
+        },
+        {
+          "key": "screenshots/submissions",
+          "title": "Submissions",
+          "caption": null,
+          "variants": [
+            {
+              "size": "desktop",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/submissions-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/submissions-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            }
+          ]
+        },
+        {
+          "key": "screenshots/templates",
+          "title": "Templates",
+          "caption": null,
+          "variants": [
+            {
+              "size": "desktop",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/templates-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/screenshots/templates-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "iOS",
+      "title": "iOS",
+      "slug": "ios",
+      "fit": "cover",
+      "sizes": [
+        "phone"
+      ],
+      "screens": [
+        {
+          "key": "ios/home",
+          "title": "Home",
+          "caption": null,
+          "variants": [
+            {
+              "size": "phone",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/ios/home-light.png",
+              "url2x": null,
+              "width": 1206,
+              "height": 2622
+            },
+            {
+              "size": "phone",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/ios/home-dark.png",
+              "url2x": null,
+              "width": 1206,
+              "height": 2622
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

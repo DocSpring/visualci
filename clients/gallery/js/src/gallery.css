@@ -1,0 +1,369 @@
+/* visualci-gallery's default look. Each site keeps its own through the --vg-* variables: set them on .vg (or any
+ * ancestor) to the site's colours, radii and type. The defaults follow the text colour and the page's color-scheme.
+ *
+ * Each card holds every variant of its screen; only the chosen theme and size show (hidden lazy images never load).
+ * Before the script runs, the theme follows the reader's setting. */
+.vg {
+  --vg-ink: currentColor;
+  --vg-ink-2: currentColor;
+  --vg-muted: color-mix(in srgb, currentColor 65%, transparent);
+  --vg-paper: Canvas;
+  --vg-paper-2: color-mix(in srgb, currentColor 5%, Canvas);
+  --vg-rule: color-mix(in srgb, currentColor 16%, transparent);
+  --vg-accent: LinkText;
+  --vg-radius-sm: 4px;
+  --vg-radius-md: 8px;
+  --vg-radius-lg: 12px;
+  --vg-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.08);
+  --vg-backdrop: rgb(0 0 0 / 0.6);
+  --vg-rule-width: 1px;
+  --vg-gap: 1.5rem;
+  --vg-card-min: 22rem;
+  --vg-phone-card-min: 9.5rem;
+  --vg-desktop-ratio: 1440 / 900;
+  --vg-phone-ratio: 390 / 844;
+  --vg-contain-padding: 7%;
+  --vg-contain-shadow: drop-shadow(0 0.5rem 1rem rgb(0 0 0 / 0.18));
+  --vg-title-size: 2rem;
+  --vg-group-title-size: 1.5rem;
+  --vg-card-title-size: 1.125rem;
+  --vg-small: 0.875rem;
+  --vg-duration: 150ms;
+  --vg-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  display: block;
+  min-width: 0;
+}
+.vg *,
+.vg *::before,
+.vg *::after {
+  box-sizing: border-box;
+}
+.vg :where(h1, h2, h3, h4, h5, h6, p, ul) {
+  margin: 0;
+}
+/* Long names break rather than push the page sideways. */
+.vg :where(.vg-title, .vg-group-title, .vg-card-title, .vg-caption, .vg-box-title, [role="tab"]) {
+  overflow-wrap: anywhere;
+}
+
+.vg-title {
+  font-size: var(--vg-title-size);
+  font-weight: 650;
+  margin-bottom: calc(var(--vg-gap) * 1.33);
+}
+
+.vg-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: var(--vg-rule-width) solid var(--vg-rule);
+  margin-bottom: calc(var(--vg-gap) * 1.33);
+}
+.vg-tabs [role="tab"] {
+  font: inherit;
+  font-weight: 600;
+  color: var(--vg-muted);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 0.5rem 1rem;
+  margin-bottom: calc(-1 * var(--vg-rule-width));
+  cursor: pointer;
+}
+.vg-tabs [role="tab"]:hover {
+  color: var(--vg-ink);
+}
+.vg-tabs [role="tab"][aria-selected="true"] {
+  color: var(--vg-ink);
+  border-bottom-color: var(--vg-accent);
+}
+
+.vg-bar,
+.vg-box-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+.vg-bar {
+  margin-bottom: calc(var(--vg-gap) * 1.33);
+}
+.vg-group-title {
+  font-size: var(--vg-group-title-size);
+  font-weight: 600;
+}
+.vg-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.vg-seg {
+  display: inline-flex;
+  padding: 2px;
+  border: var(--vg-rule-width) solid var(--vg-rule);
+  border-radius: 999px;
+  background: var(--vg-paper-2);
+}
+.vg-seg[hidden],
+.vg-seg button[hidden] {
+  display: none;
+}
+.vg-seg button,
+.vg-icon {
+  font: inherit;
+  font-size: var(--vg-small);
+  font-weight: 500;
+  color: var(--vg-ink-2);
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.25rem 1rem;
+  cursor: pointer;
+  min-height: 2.25rem;
+}
+.vg-seg button[aria-pressed="true"] {
+  background: var(--vg-paper);
+  color: var(--vg-ink);
+  box-shadow: 0 0 0 var(--vg-rule-width) var(--vg-rule);
+}
+.vg-icon {
+  font-size: 1.25rem;
+  line-height: 1;
+  min-width: 2.25rem;
+  padding: 0;
+  border: var(--vg-rule-width) solid var(--vg-rule);
+}
+.vg-seg button:focus-visible,
+.vg-icon:focus-visible,
+.vg-thumb:focus-visible,
+.vg-tabs [role="tab"]:focus-visible,
+.vg-credit a:focus-visible,
+.vg-see-all a:focus-visible {
+  outline: 2px solid var(--vg-accent);
+  outline-offset: 2px;
+}
+
+.vg-grid {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: calc(var(--vg-gap) * 1.33) var(--vg-gap);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--vg-card-min)), 1fr));
+}
+.vg[data-vg-size="phone"] .vg-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--vg-phone-card-min)), 1fr));
+  gap: var(--vg-gap) calc(var(--vg-gap) * 0.67);
+}
+.vg-card {
+  min-width: 0;
+}
+.vg-thumb {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  width: 100%;
+  padding: 0;
+  border: var(--vg-rule-width) solid var(--vg-rule);
+  border-radius: var(--vg-radius-md);
+  background: var(--vg-paper-2);
+  overflow: hidden;
+  cursor: zoom-in;
+  aspect-ratio: var(--vg-desktop-ratio);
+  box-shadow: var(--vg-shadow);
+  transition: transform var(--vg-duration) var(--vg-ease);
+}
+.vg[data-vg-size="phone"] .vg-thumb {
+  aspect-ratio: var(--vg-phone-ratio);
+}
+.vg-thumb:hover {
+  transform: translateY(-2px);
+}
+.vg-card-title {
+  margin-top: 0.75rem;
+  font-size: var(--vg-card-title-size);
+  font-weight: 600;
+  color: var(--vg-ink);
+}
+.vg-caption {
+  margin-top: 0.25rem;
+  font-size: var(--vg-small);
+  color: var(--vg-muted);
+}
+.vg[data-vg-size="phone"] .vg-caption {
+  display: none;
+}
+
+/* Which variant shows. */
+.vg-img {
+  display: none;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+/* A group shown whole (a Mac app's windows): centred in its card with room around it. */
+.vg-card[data-vg-fit="contain"] .vg-img {
+  object-fit: contain;
+  object-position: center;
+  padding: var(--vg-contain-padding);
+  box-sizing: border-box;
+  filter: var(--vg-contain-shadow);
+}
+.vg-missing {
+  place-items: center;
+  padding: 1rem;
+  font-size: var(--vg-small);
+  color: var(--vg-muted);
+  text-align: center;
+}
+/* A screen with no shot at this size isn't shown at it. */
+.vg[data-vg-size="desktop"] .vg-card:not([data-vg-sizes~="desktop"]),
+.vg[data-vg-size="phone"] .vg-card:not([data-vg-sizes~="phone"]) {
+  display: none;
+}
+.vg[data-vg-size="desktop"] .vg-img[data-vg-size="desktop"],
+.vg[data-vg-size="phone"] .vg-img[data-vg-size="phone"] {
+  display: block;
+}
+.vg[data-vg-size="desktop"] .vg-missing[data-vg-size="desktop"],
+.vg[data-vg-size="phone"] .vg-missing[data-vg-size="phone"] {
+  display: grid;
+}
+.vg[data-vg-theme="light"] .vg-img:not([data-vg-theme~="light"]),
+.vg[data-vg-theme="dark"] .vg-img:not([data-vg-theme~="dark"]) {
+  display: none;
+}
+@media not all and (prefers-color-scheme: dark) {
+  .vg:not([data-vg-theme]) .vg-img:not([data-vg-theme~="light"]) {
+    display: none;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .vg:not([data-vg-theme]) .vg-img:not([data-vg-theme~="dark"]) {
+    display: none;
+  }
+}
+
+/* The strip: one row that scrolls sideways, snapping to each card, with a button at each end. */
+.vg-strip {
+  position: relative;
+  min-width: 0;
+}
+.vg-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--vg-strip-card, min(22.5rem, 80%));
+  grid-template-columns: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 0.25rem;
+  padding: 0.25rem 0.25rem 0.75rem;
+  scrollbar-width: thin;
+}
+.vg[data-vg-size="phone"] .vg-track {
+  grid-auto-columns: var(--vg-strip-phone-card, min(11rem, 45%));
+  grid-template-columns: none;
+}
+.vg-track .vg-card {
+  scroll-snap-align: start;
+}
+.vg-strip .vg-icon {
+  position: absolute;
+  top: calc(50% - 1.5rem);
+  z-index: 1;
+  background: var(--vg-paper);
+  box-shadow: var(--vg-shadow);
+}
+.vg-strip-prev {
+  left: 0.25rem;
+}
+.vg-strip-next {
+  right: 0.25rem;
+}
+.vg-strip .vg-icon:disabled {
+  visibility: hidden;
+}
+.vg-see-all {
+  margin-top: 1rem;
+  text-align: center;
+}
+.vg-see-all a {
+  color: var(--vg-accent);
+  font-weight: 500;
+}
+
+.vg-credit {
+  margin-top: calc(var(--vg-gap) * 2);
+  font-size: var(--vg-small);
+  color: var(--vg-muted);
+  text-align: center;
+}
+.vg-credit a {
+  color: inherit;
+}
+
+.vg-error {
+  margin: 2rem 0;
+  color: var(--vg-muted);
+  text-align: center;
+}
+
+/* The full-size view: the screen's whole image, scrolled inside the dialog. */
+.vg-box {
+  width: min(100vw - 2rem, 92rem);
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: var(--vg-rule-width) solid var(--vg-rule);
+  border-radius: var(--vg-radius-lg);
+  background: var(--vg-paper);
+  color: var(--vg-ink-2);
+  box-shadow: var(--vg-shadow);
+}
+.vg-box[open] {
+  display: flex;
+  flex-direction: column;
+}
+.vg-box::backdrop {
+  background: var(--vg-backdrop);
+}
+.vg-box-bar {
+  padding: 0.75rem 1rem;
+  border-bottom: var(--vg-rule-width) solid var(--vg-rule);
+}
+.vg-box-title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--vg-ink);
+}
+.vg-box-view {
+  overflow: auto;
+  padding: 1rem;
+  background: var(--vg-paper-2);
+  min-height: 0;
+  flex: 1;
+}
+.vg-box-view img {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--vg-radius-sm);
+  border: var(--vg-rule-width) solid var(--vg-rule);
+}
+.vg-box-view[data-vg-size="phone"] img {
+  max-width: min(100%, 390px);
+}
+.vg-box-view .vg-missing {
+  display: grid;
+  min-height: 12rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vg-thumb {
+    transition: none;
+  }
+}

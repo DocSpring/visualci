@@ -1,0 +1,114 @@
+{
+  "layout": "grid",
+  "themeSwitch": true,
+  "seeAll": null,
+  "title": "Screenshots",
+  "label": "Screenshots",
+  "headingLevel": 2,
+  "id": "vg",
+  "credit": true,
+  "groups": [
+    {
+      "name": "iOS",
+      "title": "iOS",
+      "slug": "ios",
+      "fit": "cover",
+      "sizes": [
+        "phone"
+      ],
+      "screens": [
+        {
+          "key": "ios/a",
+          "title": "A",
+          "caption": null,
+          "variants": [
+            {
+              "size": "phone",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/ios/a-light.png",
+              "url2x": null,
+              "width": 1179,
+              "height": 2556
+            },
+            {
+              "size": "phone",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/ios/a-dark.png",
+              "url2x": null,
+              "width": 1179,
+              "height": 2556
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Web",
+      "title": "On the web",
+      "slug": "web",
+      "fit": "cover",
+      "sizes": [
+        "desktop"
+      ],
+      "screens": [
+        {
+          "key": "a",
+          "title": "A",
+          "caption": null,
+          "variants": [
+            {
+              "size": "desktop",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/a-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/a-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Android",
+      "title": "Android phones",
+      "slug": "android",
+      "fit": "cover",
+      "sizes": [
+        "phone"
+      ],
+      "screens": [
+        {
+          "key": "android/a",
+          "title": "A",
+          "caption": null,
+          "variants": [
+            {
+              "size": "phone",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/android/a-light.png",
+              "url2x": null,
+              "width": 1080,
+              "height": 2400
+            },
+            {
+              "size": "phone",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/android/a-dark.png",
+              "url2x": null,
+              "width": 1080,
+              "height": 2400
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

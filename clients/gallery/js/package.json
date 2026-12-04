@@ -1,0 +1,47 @@
+{
+  "name": "visualci-gallery",
+  "version": "0.1.0",
+  "description": "A screenshots page from VisualCI's public gallery: render it into an empty element, or hydrate markup a server rendered.",
+  "license": "Apache-2.0",
+  "homepage": "https://visualci.com/docs/gallery/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DocSpring/visualci.git",
+    "directory": "clients/gallery/js"
+  },
+  "type": "module",
+  "packageManager": "pnpm@10.12.4",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./render": {
+      "types": "./dist/render-entry.d.ts",
+      "default": "./dist/render-entry.js"
+    },
+    "./gallery.css": "./dist/gallery.css",
+    "./iife": "./dist/gallery.iife.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/gallery.css dist/ && node scripts/iife.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^24.19.4",
+    "acorn": "^8.19.0",
+    "esbuild": "^0.28.2",
+    "jsdom": "^27.4.0",
+    "typescript": "^5",
+    "vitest": "^4.1.12"
+  }
+}

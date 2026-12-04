@@ -7,7 +7,8 @@
 #   scripts/ci/visual.sh capture    seed, serve, take screenshots and component snapshots into tmp/visual
 #   scripts/ci/visual.sh upload     send tmp/visual (and $VISUAL_JSON_DIR) to VisualCI as one build, and finalize it
 #
-# Needs: target/debug/visualci-app and target/debug/visualci (cargo build), frontend/dist (pnpm build), and
+# Needs: target/debug/visualci-app and target/debug/visualci (cargo build), frontend/dist and clients/gallery/js/dist
+# (pnpm build in each), and
 # scripts/screenshots/node_modules with Playwright's Chromium. Settings: PORT (5151), DATABASE_URL (a database this
 # script drops and recreates), VISUALCI_S3_ENDPOINT and VISUALCI_S3_BUCKET (made if missing), VISUAL_JSON_DIR (the request tests' JSON
 # snapshots), VISUALCI_TOKEN.
@@ -101,6 +102,8 @@ EOF
   curl -fsS "http://127.0.0.1:$port/up" >/dev/null || { tail -50 "$out/server.log"; exit 1; }
   (cd "$root/scripts/screenshots" && node capture.mjs --base-url "http://127.0.0.1:$port" --out "$out/screenshots")
   (cd "$root/scripts/screenshots" && node checks.mjs --base-url "http://127.0.0.1:$port")
+  # The gallery library's own (clients/gallery, built by the CI job): no server needed.
+  (cd "$root/scripts/screenshots" && node gallery.mjs --out "$out/screenshots")
   # Files the site serves to agents.
   mkdir -p "$out/site/docs"
   curl -fsS "http://127.0.0.1:$port/llms.txt" -o "$out/site/llms.txt"

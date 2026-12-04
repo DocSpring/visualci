@@ -1,0 +1,159 @@
+{
+  "project": "acme/web",
+  "groups": [
+    {
+      "name": "Web",
+      "items": [
+        {
+          "name": "screenshots/templates-light-1440",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/templates-light-1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "i1",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "screenshots/templates-dark-1440",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/templates-dark-1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "i2",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "screenshots/signing-light-1440",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/signing-light-1440.png",
+          "width": 2880,
+          "height": 1801,
+          "sha256": "i3",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "screenshots/signing-dark-1440",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/signing-dark-1440.png",
+          "width": 2880,
+          "height": 1801,
+          "sha256": "i3d",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "screenshots/pdf-editor-light-390",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/pdf-editor-light-390.png",
+          "width": 780,
+          "height": 1688,
+          "sha256": "i4",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "screenshots/pdf-editor-dark-390",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/pdf-editor-dark-390.png",
+          "width": 780,
+          "height": 1688,
+          "sha256": "i4d",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "screenshots/html-editor-light-1440",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/html-editor-light-1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "j0l",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "screenshots/html-editor-dark-1440",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/html-editor-dark-1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "j0d",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "screenshots/submissions-light-1440",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/submissions-light-1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "j1l",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "screenshots/submissions-dark-1440",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/submissions-dark-1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "j1d",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "screenshots/data-requests-light-1440",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/data-requests-light-1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "j2l",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "screenshots/data-requests-dark-1440",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/data-requests-dark-1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "j2d",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "screenshots/settings-light-1440",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/settings-light-1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "j3l",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "screenshots/settings-dark-1440",
+          "platform": "chromium-linux",
+          "url": "https://app.visualci.com/g/acme/web/screenshots/settings-dark-1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "j3d",
+          "since": "2026-12-01T09:00:00+00:00"
+        }
+      ]
+    },
+    {
+      "name": "iOS",
+      "items": [
+        {
+          "name": "ios/home-light",
+          "platform": "ios-18",
+          "url": "https://app.visualci.com/g/acme/web/ios/home-light.png",
+          "width": 1206,
+          "height": 2622,
+          "sha256": "i5",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "ios/home-dark",
+          "platform": "ios-18",
+          "url": "https://app.visualci.com/g/acme/web/ios/home-dark.png",
+          "width": 1206,
+          "height": 2622,
+          "sha256": "i5d",
+          "since": "2026-12-01T09:00:00+00:00"
+        }
+      ]
+    }
+  ]
+}
