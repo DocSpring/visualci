@@ -191,9 +191,10 @@ const SNIPPETS: Record<Provider, { code: string; label: string; secret: string; 
 }
 
 /** What to paste into the coding agent connected in the step before: it sets VisualCI up in the repository over MCP. */
-export function setupPrompt(project: string, api: string): string {
+export function setupPrompt(project: string, api: string, mcp: string): string {
   return [
     `Set up VisualCI for the project ${project} in this repository, using VisualCI's MCP tools.`,
+    `If the VisualCI MCP tools aren't available, ask me to connect them: claude mcp add --transport http visualci ${mcp}`,
     '',
     '1. Read the setup guide with get_skill (name "visualci"), then the skill for this repository\'s CI provider.',
     '2. Find the screenshots, PDFs and snapshot files the tests already produce. If there are none, propose a few screenshots of the main screens and ask me before adding tests.',
@@ -226,7 +227,7 @@ function AddToCi({ org, projects }: { org: string; projects: Org['projects'] }) 
         <ManualCi key={project} org={org} project={project} />
       ) : (
         <>
-          <CodeBlock code={setupPrompt(`${org}/${project}`, apiUrl())} label="Paste this into your coding agent" wrap />
+          <CodeBlock code={setupPrompt(`${org}/${project}`, apiUrl(), mcpUrl())} label="Paste this into your coding agent" wrap />
           <button type="button" className="link-btn setup-manual-link" onClick={() => setManual(true)}>
             I’ll set it up myself
           </button>

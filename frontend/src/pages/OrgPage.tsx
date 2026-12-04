@@ -27,7 +27,6 @@ export function OrgPage() {
   const o = q.data
   const canCreate = o.role === 'admin'
   const showSetup = !o.setup.complete && !o.setup.dismissed
-  const appInstalled = o.setup.steps.some((s) => s.key === 'install_github_app' && s.done)
 
   return (
     <div className="page">
@@ -58,9 +57,8 @@ export function OrgPage() {
         />
       )}
 
-      {/* "How did you hear about VisualCI?" waits until the GitHub App step is done (or setup steps aren't shown),
-          below the checklist, so a new person's first step is installing the App */}
-      {me.data?.heard_about_pending && me.data.heard_about_options && (!showSetup || appInstalled) && (
+      {/* "How did you hear about VisualCI?" waits until setup is finished or hidden, so it never competes with a step */}
+      {me.data?.heard_about_pending && me.data.heard_about_options && !showSetup && (
         <HeardAboutCard options={me.data.heard_about_options} />
       )}
 
