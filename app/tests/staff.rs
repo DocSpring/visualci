@@ -1,4 +1,5 @@
-//! Staff pages: the latest sign-ups, every email rendered, failed emails retried or dismissed; a 404 for anyone else.
+//! Staff pages: the latest sign-ups and the waitlist, every email rendered, failed emails retried or dismissed; a 404
+//! for anyone else.
 
 use app::models::User;
 use laravel::db;
@@ -79,5 +80,33 @@ async fn requests_reach_staffs_feedback_list(app: Application) -> laravel::Resul
         .await
         .assert_ok()
         .assert_json_path("feedback", json!([]));
+    Ok(())
+}
+
+/// The staff page's waitlist: how many are on it, how many have signed up since, and the latest entries.
+#[laravel::test]
+async fn staff_see_the_waitlist(app: Application) -> laravel::Result<()> {
+    let grace =
+        create!(User { pid: laravel::str::uuid7(), name: "Grace", email: "grace@example.com", staff: true }).await?;
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    db::query!(
+        "INSERT INTO waitlist (forge, forge_user_id, login, name, email, source, created_at, updated_at) VALUES \
+           ('github', '4001', 'ada-gh', 'Ada', 'ADA@example.com', 'web', now() - interval '2 days', now()), \
+           ('github', '4002', 'kim-gh', 'Kim', 'kim@example.com', 'mcp: Cursor', now() - interval '1 day', now())"
+    )
+    .insert()
+    .await?;
+    app.get("/api/ui/staff/signups").acting_as(&ada).await.assert_status(404);
+    app.get("/api/ui/staff/signups")
+        .acting_as(&grace)
+        .await
+        .assert_ok()
+        .assert_json_path("waitlist.total", 2)
+        .assert_json_path("waitlist.signed_up_since", 1)
+        .assert_json_path("waitlist.entries.0.login", "kim-gh")
+        .assert_json_path("waitlist.entries.0.source", "mcp: Cursor")
+        .assert_json_path("waitlist.entries.0.signed_up", false)
+        .assert_json_path("waitlist.entries.1.login", "ada-gh")
+        .assert_json_path("waitlist.entries.1.signed_up", true);
     Ok(())
 }

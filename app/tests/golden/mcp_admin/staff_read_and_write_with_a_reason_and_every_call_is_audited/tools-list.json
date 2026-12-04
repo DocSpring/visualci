@@ -9,6 +9,7 @@
   "list_builds",
   "list_emails",
   "list_feedback",
+  "list_waitlist",
   "mark_feedback_handled",
   "recent_failures",
   "rerun_build",

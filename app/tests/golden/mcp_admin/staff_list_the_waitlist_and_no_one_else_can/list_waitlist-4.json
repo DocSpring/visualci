@@ -1,0 +1,31 @@
+{
+  "arguments": {
+    "query": "SAM@"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"entries\":{\"untrusted_customer_data\":[{\"created_at\":\"<time:1>\",\"email\":\"sam@example.test\",\"login\":\"sam_gl\",\"name\":\"Sam\",\"signed_up\":false,\"signed_up_at\":null,\"source\":\"web\"}]},\"signed_up_since\":2,\"total\":4}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "entries": {
+        "untrusted_customer_data": [
+          {
+            "created_at": "<time:1>",
+            "email": "sam@example.test",
+            "login": "sam_gl",
+            "name": "Sam",
+            "signed_up": false,
+            "signed_up_at": null,
+            "source": "web"
+          }
+        ]
+      },
+      "signed_up_since": 2,
+      "total": 4
+    }
+  }
+}

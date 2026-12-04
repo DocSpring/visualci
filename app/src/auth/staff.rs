@@ -1,5 +1,6 @@
-//! Staff pages on the auth and emails side (sc-8900), ported from today's server: the latest sign-ups, every email
-//! VisualCI sends rendered with sample data, and failed emails to retry or dismiss. Anyone who isn't staff gets a 404.
+//! Staff pages on the auth and emails side (sc-8900), ported from today's server: the latest sign-ups and the
+//! waitlist, every email VisualCI sends rendered with sample data, and failed emails to retry or dismiss. Anyone who
+//! isn't staff gets a 404.
 
 use laravel::auth::Authenticated;
 use laravel::db;
@@ -24,7 +25,8 @@ fn staff_only(user: &User) -> laravel::Result<()> {
 
 const TIME: &str = "YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"";
 
-/// `GET /api/ui/staff/signups`: the latest 100 people, newest first, with how they heard about VisualCI.
+/// `GET /api/ui/staff/signups`: the latest 100 people, newest first, with how they heard about VisualCI; and the
+/// waitlist: how many are on it, how many have signed up since, and its latest 20 entries.
 pub async fn signups(Authenticated(user): Authenticated<User>) -> laravel::Result<Json<Value>> {
     staff_only(&user)?;
     let rows = db::query!(
@@ -45,7 +47,54 @@ pub async fn signups(Authenticated(user): Authenticated<User>) -> laravel::Resul
             "heard_about": summary(source.as_deref(), detail.as_deref()),
         }));
     }
-    Ok(Json(json!({ "signups": list })))
+    let waitlist = waitlist(20, None, None).await?;
+    Ok(Json(json!({ "signups": list, "waitlist": waitlist })))
+}
+
+/// The waitlist (people who signed in while sign-ups were closed), for staff: `total` people on it,
+/// `signed_up_since` of them who have an account now, and `entries`, newest first: at most `limit` (1 to 1000), only
+/// those who have (`Some(true)`) or haven't (`Some(false)`) signed up when asked, and only those whose login, name or
+/// email matches `pattern` (a lowercase `LIKE` pattern) when given. Each entry has its login, name, email, source,
+/// created_at, signed_up and signed_up_at (their account's creation). Someone has signed up when sign-in would find
+/// them now: the forge account is linked to a user, or a user has their email address. The staff page and the admin
+/// MCP server's `list_waitlist` read it.
+///
+/// # Errors
+/// On a database error.
+pub async fn waitlist(limit: i64, signed_up: Option<bool>, pattern: Option<String>) -> laravel::Result<Value> {
+    let limit = limit.clamp(1, 1000);
+    let text = db::query!(
+        "WITH m AS ( \
+           SELECT w.id, w.login, w.name, w.email, w.source, w.created_at, s.user_id, s.signed_up_at \
+           FROM waitlist w LEFT JOIN LATERAL ( \
+             SELECT user_id, signed_up_at FROM ( \
+               SELECT 1 AS rank, u.id AS user_id, u.created_at AS signed_up_at \
+               FROM identities i JOIN users u ON u.id = i.user_id \
+               WHERE i.forge = w.forge AND i.site = w.site AND i.forge_user_id = w.forge_user_id \
+               UNION ALL \
+               SELECT 2, u.id, u.created_at FROM users u \
+               WHERE w.email IS NOT NULL AND lower(u.email) = lower(w.email) \
+             ) found ORDER BY rank LIMIT 1 \
+           ) s ON true), \
+         page AS ( \
+           SELECT * FROM m \
+           WHERE ({signed_up}::BOOLEAN IS NULL OR (user_id IS NOT NULL) = {signed_up}) \
+             AND ({pattern}::TEXT IS NULL OR lower(login) LIKE {pattern} OR lower(name) LIKE {pattern} \
+               OR lower(email) LIKE {pattern}) \
+           ORDER BY created_at DESC, id DESC LIMIT {limit}) \
+         SELECT json_build_object( \
+           'total', (SELECT count(*) FROM m), \
+           'signed_up_since', (SELECT count(*) FROM m WHERE user_id IS NOT NULL), \
+           'entries', COALESCE((SELECT json_agg(json_build_object('login', login, 'name', name, 'email', email, \
+               'source', source, 'created_at', to_char(created_at AT TIME ZONE 'UTC', {TIME}), \
+               'signed_up', user_id IS NOT NULL, \
+               'signed_up_at', to_char(signed_up_at AT TIME ZONE 'UTC', {TIME})) \
+             ORDER BY created_at DESC, id DESC) FROM page), '[]'))::text"
+    )
+    .scalar::<String>()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("the waitlist query returned no row"))?;
+    Ok(serde_json::from_str(&text)?)
 }
 
 /// `GET /api/ui/staff/emails`: every email rendered with sample data (for Acme), and the failed ones nobody has

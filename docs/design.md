@@ -663,7 +663,9 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   `/mcp`. The endpoint takes only an OAuth token for its own resource with the `admin` scope, for someone who is
   still staff (a 403 once they aren't). Personal and project tokens don't open it: they get a 401 saying so.
 - Tools: feedback (`list_feedback`, `get_feedback`), users and organizations with billing (`find_user`, `find_org`,
-  `get_org`), recent failures (`recent_failures`), emails (`list_emails`), and the regular build and snapshot tools
+  `get_org`), recent failures (`recent_failures`), emails (`list_emails`), the sign-up waitlist (`list_waitlist`:
+  newest first, whether each person has signed up since, filtered by `signed_up` and `query`; the `/staff` page shows
+  its counts and latest 20), and the regular build and snapshot tools
   for any organization (`get_project`, `list_builds`, `get_build`, `get_snapshot`, `snapshot_history`, where staff
   act as an admin of every organization). Writes are few and need a `reason`: `set_plan`, `mark_feedback_handled`,
   `rerun_build` (a build stuck processing), `resolve_email` (retry or dismiss a failed one),
