@@ -17,7 +17,8 @@ import { STEADY_RASTER } from './raster.mjs'
 const GALLERY = 'https://app.visualci.com/g/docspring/visualci'
 const GALLERY_PATH = new URL(GALLERY).pathname
 
-const NO_MOTION = `*, *::before, *::after {
+// `html:root` outranks a single-class rule such as the app's reduced-motion `.spinner { animation: … !important }`
+const NO_MOTION = `html:root *, html:root *::before, html:root *::after {
   animation: none !important; transition: none !important; caret-color: transparent !important;
   scroll-behavior: auto !important;
 }`
