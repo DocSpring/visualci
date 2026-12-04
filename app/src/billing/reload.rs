@@ -230,13 +230,17 @@ pub fn decline_reason(error: &str) -> String {
     if reason.is_empty() { "no reason given".to_string() } else { reason.to_lowercase() }
 }
 
-/// "2026-12-10": the start of the organization's allowance period (sc-9388), which once-a-period emails are keyed by.
+/// The organization's allowance period, as once-a-period emails are keyed: "2026-12" for a calendar month (as keys were
+/// before periods followed billing days, so no email already sent this month goes again), "2026-12-10" for a period
+/// that starts on Team's billing day (sc-9388).
 ///
 /// # Errors
 /// On a database error.
 pub async fn month_key(organization_id: i64) -> laravel::Result<String> {
     let start = credits::period(organization_id).await?.start;
-    Ok(start.in_tz("UTC").map(|z| z.strftime("%Y-%m-%d").to_string()).unwrap_or_default())
+    let Ok(start) = start.in_tz("UTC") else { return Ok(String::new()) };
+    let calendar = start.day() == 1 && start.hour() == 0 && start.minute() == 0 && start.second() == 0;
+    Ok(start.strftime(if calendar { "%Y-%m" } else { "%Y-%m-%d" }).to_string())
 }
 
 /// "10 January 2027": when the organization's allowance renews.

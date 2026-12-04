@@ -163,3 +163,66 @@ fn teams_period_rolls_on_its_billing_day_and_a_31st_ends_months_early() {
         );
     }
 }
+
+async fn subscription(app: &Application, org: i64, created: &str, status: &str, anchor: Option<&str>) {
+    let mut object = json!({ "id": "sub_1", "customer": "cus_1", "status": status,
+        "metadata": { "organization_id": org.to_string() } });
+    if let Some(anchor) = anchor {
+        object["billing_cycle_anchor"] = json!(at(anchor).as_second());
+    }
+    post(
+        app,
+        json!({ "type": "customer.subscription.updated", "created": at(created).as_second(), "data": { "object": object } }),
+    )
+    .await
+    .assert_ok();
+}
+
+#[laravel::test(app = stripe)]
+async fn an_unpaid_subscription_paid_again_comes_back_to_its_own_period(app: Application) -> laravel::Result<()> {
+    app.travel_to(at("2027-03-10T12:00:00Z"));
+    let org = org().await?;
+    subscribe(&app, org).await;
+    app.travel_to(at("2027-03-20T00:00:00Z"));
+    used(org, 100_000).await?;
+
+    // The card's retries are over: Free, on the calendar month, and the 100,000 Team used count against it.
+    app.travel_to(at("2027-03-25T00:00:00Z"));
+    subscription(&app, org, "2027-03-25T00:00:00Z", "unpaid", None).await;
+    let unpaid = usage(org).await?;
+    assert_eq!(
+        (unpaid["plan"]["id"].as_str(), unpaid["out_of_credits"].as_bool()),
+        (Some("free"), Some(true)),
+        "{unpaid}"
+    );
+
+    // Paid: Team again, on the subscription's own billing day, with what it used this period.
+    subscription(&app, org, "2027-03-25T00:00:01Z", "active", Some("2027-03-10T12:00:00Z")).await;
+    let paid = usage(org).await?;
+    assert_eq!(paid["credits_this_month"], 100_000, "{paid}");
+    assert_eq!(paid["renews_at"], "2027-04-10T12:00:00Z");
+
+    // A late, older event changes nothing.
+    subscription(&app, org, "2027-03-24T00:00:00Z", "canceled", None).await;
+    let still = usage(org).await?;
+    assert_eq!(
+        (still["plan"]["id"].as_str(), still["renews_at"].as_str()),
+        (Some("team"), Some("2027-04-10T12:00:00Z"))
+    );
+    Ok(())
+}
+
+#[laravel::test(app = stripe)]
+async fn a_build_after_upgrading_draws_on_teams_period_not_the_calendar_month(app: Application) -> laravel::Result<()> {
+    app.travel_to(at("2027-03-05T09:00:00Z"));
+    let org = org().await?;
+    used(org, 20_000).await?;
+    app.travel_to(at("2027-03-10T12:00:00Z"));
+    subscribe(&app, org).await;
+    // All of Team's allowance: nothing comes from pack credits, which Free's 20,000 would have taken on calendar months.
+    credits::spend(org, 1_000_000, "build", None, None, None).await?;
+    assert_eq!(Organization::find_or_fail(org).await?.credits_balance, 0, "drawn from Team's 1,000,000");
+    let u = usage(org).await?;
+    assert_eq!(u["out_of_credits"], true, "and that's all of it: {u}");
+    Ok(())
+}

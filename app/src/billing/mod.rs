@@ -30,7 +30,8 @@ pub struct Plan {
     pub name: &'static str,
     /// US cents per month.
     pub price_cents: i64,
-    /// Credits included each calendar month (UTC).
+    /// Credits included each allowance period: a month from Team's billing day, or the calendar month (UTC) on Free
+    /// (`domain::credits::period_at`).
     pub included_credits: i64,
     /// Whether the organization can buy credit packs for builds past the allowance. Without them, builds stop until
     /// the month renews.

@@ -321,10 +321,13 @@ pub async fn spend(
     db::transaction(async |_| {
         let (balance, from_pool) = take(organization_id, credits, spender).await?;
         let (amount, project_id) = (-credits, spender.map(|s| s.project_id));
+        // Stamped with the app's clock, which periods are counted by, not the database's.
+        let at = now();
         db::query!(
             "INSERT INTO credit_transactions (organization_id, amount, balance_after, kind, reference, project_id, \
-               open_source_credits, build_id) \
-             VALUES ({organization_id}, {amount}, {balance}, {kind}, {reference}, {project_id}, {from_pool}, {build_id})"
+               open_source_credits, build_id, created_at) \
+             VALUES ({organization_id}, {amount}, {balance}, {kind}, {reference}, {project_id}, {from_pool}, {build_id}, \
+               {at})"
         )
         .insert()
         .await?;
