@@ -57,7 +57,7 @@ psql "${DATABASE_URL%/*}/postgres" -qc "CREATE DATABASE $db"
 
 # The bucket, through the AWS CLI or its image
 s3cmd=(aws)
-command -v aws >/dev/null || s3cmd=(docker run --rm --network host -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION amazon/aws-cli)
+command -v aws >/dev/null || s3cmd=(docker run --rm --network host -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION amazon/aws-cli:2.17.0)
 AWS_ACCESS_KEY_ID=visualci AWS_SECRET_ACCESS_KEY=visualci-dev-secret AWS_DEFAULT_REGION=auto \
   "${s3cmd[@]}" --endpoint-url "$s3" s3 mb "s3://$bucket" >/dev/null 2>&1 || true
 
@@ -142,7 +142,7 @@ app.visualci.test, api.visualci.test, mcp.visualci.test {
 EOF
 docker rm -f visualci-journeys-caddy >/dev/null 2>&1 || true
 docker run -d --name visualci-journeys-caddy --network host \
-  -v "$run/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$site:/site:ro" caddy:2 >/dev/null
+  -v "$run/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$site:/site:ro" "${CADDY_IMAGE:-caddy:2.11.9}" >/dev/null
 
 for _ in $(seq 1 60); do
   curl -fsSk https://app.visualci.test/up >/dev/null 2>&1 && curl -fsSk https://visualci.test/ >/dev/null 2>&1 && break
