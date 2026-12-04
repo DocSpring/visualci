@@ -447,3 +447,219 @@ async fn groups_can_name_images_by_their_files_hash(app: Application) -> laravel
     refused.assert_status(400);
     Ok(())
 }
+
+// Incident, 4 Dec 2026: a new project's first build (3,634 images sent by hash) downloaded and decoded its files one at
+// a time on the async runtime's thread, and held the only worker for minutes.
+
+/// A 64x64 PNG of colour `i`, so each of many images is its own file with its own fingerprint.
+fn numbered_png(i: usize) -> Vec<u8> {
+    let rgb = [u8::try_from(i % 256).unwrap(), u8::try_from(i / 256).unwrap(), 77];
+    let image = image::RgbaImage::from_fn(64, 64, |x, y| {
+        if (x + y) % 9 == 0 { image::Rgba([0, 0, 0, 255]) } else { image::Rgba([rgb[0], rgb[1], rgb[2], 255]) }
+    });
+    let mut bytes = Vec::new();
+    image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).expect("a PNG encodes");
+    bytes
+}
+
+#[laravel::test]
+async fn three_hundred_new_images_are_fingerprinted_while_requests_still_answer(
+    app: Application,
+) -> laravel::Result<()> {
+    use futures_util::stream::{self, StreamExt};
+    let started = std::time::Instant::now();
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let files: Vec<Vec<u8>> = (0..300).map(numbered_png).collect();
+    let id = create(&app, &token, "c1", "c0").await;
+    let params: Vec<Value> =
+        files.iter().enumerate().map(|(i, b)| image_by_sha(&format!("shot-{i:03}"), b).0).collect();
+    let registered = app
+        .post(format!("/api/v1/builds/{id}/snapshots"))
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "snapshots": params }))
+        .await;
+    registered.assert_ok();
+    let answer = registered.json().clone();
+    let uploads: Vec<(String, Vec<u8>)> = answer["snapshots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(&files)
+        .map(|(a, b)| (a["upload_url"].as_str().expect("a new file").to_string(), b.clone()))
+        .collect();
+    stream::iter(uploads)
+        .for_each_concurrent(16, |(url, bytes)| async move { put(&url, bytes, "image/png").await })
+        .await;
+
+    // Processing runs inline (the sync queue) in this task; a request made alongside it still answers quickly, as
+    // nothing heavy runs on the runtime's thread.
+    let finished = AtomicBool::new(false);
+    let processing = async {
+        let done = finalize(&app, &token, &id).await;
+        finished.store(true, Ordering::SeqCst);
+        done
+    };
+    let probing = async {
+        let mut slowest = std::time::Duration::ZERO;
+        let mut probes = 0;
+        while !finished.load(Ordering::SeqCst) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            let asked = std::time::Instant::now();
+            app.get("/up").await.assert_ok();
+            slowest = slowest.max(asked.elapsed());
+            probes += 1;
+        }
+        (slowest, probes)
+    };
+    let (done, (slowest, probes)) = tokio::join!(processing, probing);
+    assert_eq!(done["state"], "completed", "{done}");
+    assert!(probes > 0, "no request was made while the build processed");
+    assert!(slowest < std::time::Duration::from_secs(1), "a request took {slowest:?} while the build processed");
+
+    let shas: Vec<String> = files.iter().map(|b| visualci_core::sha256_hex(b)).collect();
+    let blobs = Blob::query().filter(Blob::sha256.is_in(shas.clone())).get().await?;
+    assert_eq!(blobs.len(), 300);
+    for blob in &blobs {
+        let bytes = &files[shas.iter().position(|s| *s == blob.sha256).unwrap()];
+        assert_eq!(blob.pixel_fingerprint, Some(pixel_fingerprint(bytes)), "{}", blob.sha256);
+        assert_eq!((blob.width, blob.height), (Some(64), Some(64)), "{}", blob.sha256);
+    }
+    let added: Option<i64> =
+        db::query!("SELECT COUNT(*) FROM snapshots s JOIN builds b ON b.id = s.build_id WHERE b.pid::text = {id} AND s.state = 'added' AND s.source_fingerprint <> ''")
+            .scalar()
+            .await?;
+    assert_eq!(added, Some(300));
+    assert!(started.elapsed() < std::time::Duration::from_secs(30), "took {:?}", started.elapsed());
+    Ok(())
+}
+
+#[tokio::test]
+async fn fingerprinting_downloads_no_more_files_at_once_than_its_concurrency() {
+    let in_flight = AtomicUsize::new(0);
+    let most = AtomicUsize::new(0);
+    let shas: Vec<String> = (0..40).map(|i| format!("{i:064x}")).collect();
+    let started = std::time::Instant::now();
+    let infos = app::domain::blobs::fingerprint_files(shas.clone(), 8, |sha| {
+        let (in_flight, most) = (&in_flight, &most);
+        async move {
+            let now = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+            most.fetch_max(now, Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            in_flight.fetch_sub(1, Ordering::SeqCst);
+            let i = usize::from_str_radix(&sha, 16).unwrap();
+            Ok(numbered_png(i))
+        }
+    })
+    .await;
+    assert_eq!(most.load(Ordering::SeqCst), 8, "downloads at once");
+    // 40 slow downloads, 8 at a time: five rounds, not forty.
+    assert!(started.elapsed() < std::time::Duration::from_secs(2), "took {:?}", started.elapsed());
+    assert_eq!(infos.len(), 40);
+    for (i, sha) in shas.iter().enumerate() {
+        let (fp, w, h) = infos[sha].clone().expect("an image");
+        assert_eq!((fp, w, h), (pixel_fingerprint(&numbered_png(i)), 64, 64));
+    }
+}
+
+#[tokio::test]
+async fn fingerprinting_decodes_off_the_runtime_thread() {
+    // A large image takes a while to decode and fingerprint; this runtime has one thread, so a ticker on it stalls for
+    // that long if the decoding runs there.
+    let big = {
+        let image =
+            image::RgbaImage::from_fn(3000, 3000, |x, y| image::Rgba([(x % 256) as u8, (y % 256) as u8, 9, 255]));
+        let mut bytes = Vec::new();
+        image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).expect("a PNG encodes");
+        bytes
+    };
+    let one = std::time::Instant::now();
+    pixel_fingerprint(&big);
+    let decoding = one.elapsed();
+    assert!(decoding > std::time::Duration::from_millis(40), "decoding took only {decoding:?}: use a larger image");
+
+    let finished = AtomicBool::new(false);
+    let shas: Vec<String> = (0..4).map(|i| format!("{i:064x}")).collect();
+    let fingerprinting = async {
+        let infos = app::domain::blobs::fingerprint_files(shas, 1, |_| {
+            let bytes = big.clone();
+            async move { Ok(bytes) }
+        })
+        .await;
+        finished.store(true, Ordering::SeqCst);
+        infos
+    };
+    let ticking = async {
+        let mut longest = std::time::Duration::ZERO;
+        let mut last = std::time::Instant::now();
+        while !finished.load(Ordering::SeqCst) {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            longest = longest.max(last.elapsed());
+            last = std::time::Instant::now();
+        }
+        longest
+    };
+    let (infos, longest) = tokio::join!(fingerprinting, ticking);
+    assert!(infos.values().all(Result::is_ok));
+    assert!(longest < decoding / 2, "the runtime stalled for {longest:?}; one decode takes {decoding:?}");
+}
+
+#[laravel::test]
+async fn a_finished_render_wakes_only_the_processing_builds_that_wait_on_it(_app: Application) -> laravel::Result<()> {
+    use app::jobs::process_build::ProcessBuild;
+    use laravel::model::create;
+    let project = fixtures::project(&fixtures::organization("wake").await?, "docs").await?;
+    for blob in ["blob-invoice", "blob-other", "blob-receipt-2", "blob-home"] {
+        app::domain::blobs::register(blob, 1, "application/pdf").await?;
+    }
+    let render = app::domain::renders::find_or_queue(project.id, "fp-invoice", "pdfium/150/1", "blob-invoice").await?;
+    let other = app::domain::renders::find_or_queue(project.id, "fp-other", "pdfium/150/1", "blob-other").await?;
+    let mut number = 0;
+    let mut build = async |state: &str| -> laravel::Result<Build> {
+        number += 1;
+        create!(Build {
+            pid: laravel::str::uuid7(),
+            project_id: project.id,
+            number: number,
+            commit_sha: format!("c{number}"),
+            branch: "main",
+            state: state,
+        })
+        .await
+    };
+    let snapshot = async |build: &Build, name: &str, kind: &str, blob: &str, render_id: Option<i64>| {
+        create!(Snapshot {
+            pid: laravel::str::uuid7(),
+            build_id: build.id,
+            group_key: "g",
+            name: name,
+            kind: kind,
+            source_fingerprint: format!("fp-{blob}"),
+            source_blob: Some(blob.to_string()),
+            render_id: render_id,
+            state: "pending",
+        })
+        .await
+    };
+    // Drawn by the render
+    let uses = build("processing").await?;
+    snapshot(&uses, "invoice.pdf", "document", "blob-invoice", Some(render.id)).await?;
+    // Waiting for its base's PDF (the render's file, in an earlier build) to be drawn with its own settings
+    let earlier = build("completed").await?;
+    snapshot(&earlier, "receipt.pdf", "document", "blob-invoice", Some(other.id)).await?;
+    let redraws = build("processing").await?;
+    snapshot(&redraws, "receipt.pdf", "document", "blob-receipt-2", Some(other.id)).await?;
+    // Neither: another document, an image, and a finished build that used the render
+    let unrelated = build("processing").await?;
+    snapshot(&unrelated, "other.pdf", "document", "blob-other", Some(other.id)).await?;
+    snapshot(&unrelated, "home.png", "image", "blob-home", None).await?;
+    let done = build("completed").await?;
+    snapshot(&done, "invoice.pdf", "document", "blob-invoice", Some(render.id)).await?;
+
+    let jobs = laravel::queue::fake();
+    app::domain::renders::wake_waiting(&render).await?;
+    let mut woken: Vec<i64> = jobs.pushed::<ProcessBuild>().iter().map(|j| j.job().build_id).collect();
+    woken.sort_unstable();
+    assert_eq!(woken, vec![uses.id, redraws.id]);
+    Ok(())
+}

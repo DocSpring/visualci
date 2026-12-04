@@ -4993,6 +4993,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "envschema",
+ "futures-util",
  "globset",
  "hex",
  "hmac 0.12.1",

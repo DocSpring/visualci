@@ -205,6 +205,14 @@ Each scheduled job pushes its result to a [Gatus](https://gatus.io) external end
 | `VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_URL` | string |  | Reading known platforms' published egress ranges (hourly; healthy while the copy kept is under two days old). |
 | `VISUALCI_PLATFORM_ADDRESSES_HEARTBEAT_TOKEN` | string |  | Secret. The platform ranges check's token. |
 
+## Build processing
+
+Processing builds (the worker).
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `VISUALCI_FINGERPRINT_CONCURRENCY` | integer | `8` | How many new image files one build's processing downloads and fingerprints at once. Each is decoded on a thread of its own, off the threads that serve requests and keep locks alive. |
+
 ## Laravel Rust
 
 The framework reads these itself, under its own names.
