@@ -63,6 +63,13 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
 - A test never skips quietly. When a service it needs (the blob store, Postgres, a forge stub) is missing, it fails
   with a message naming the service: a test that returns early passes in CI. (3 Dec 2026: the server tests that need
   blobs returned early in CI's `test` job, which runs no S3, and passed without checking anything.)
+- Migrations run before the rollout, so for a few seconds the previous release serves against the new schema. A
+  migration must work with the code before it: add the new column and copy the data in one change, stop reading the
+  old one in the same change, and drop or rename it in a later change. A required column gets a default. CI's
+  `cli-version` job runs scripts/ci/migration_safety.py, which fails a new migration that drops, renames or retypes
+  anything main's code still names. This is deploy safety, not backwards compatibility: the old column still goes, one
+  release later. (4 Dec 2026, a dropped organizations column failed every request for ~20 s, a new user's first build
+  among them.)
 - Every background process (workers, renderers, scheduled jobs) ships with a health check or heartbeat that checks
   the work is done, not just that the process is up, in the same change.
 - Production reads its secrets from 1Password through the cluster's ExternalSecrets (talira-ai/infra,

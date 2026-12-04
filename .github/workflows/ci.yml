@@ -120,6 +120,17 @@ jobs:
         with:
           fetch-depth: 0
       - run: scripts/ci/cli_version.sh
+      # Migrations run before the rollout, so the release still serving must work with the new schema: a new migration
+      # mustn't drop, rename or retype what main's code reads (4 Dec 2026: a dropped column failed requests for ~20 s).
+      - run: python3 -m unittest scripts/ci/test_migration_safety.py
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            echo "No earlier commit to compare with."
+          else
+            python3 scripts/ci/migration_safety.py "$BASE"
+          fi
 
   # The CircleCI orb's scripts (clients/circleci-orb), rendered and linted: validating it with CircleCI needs a token.
   orb:
