@@ -381,8 +381,27 @@ await journey('setup-picks-from-300-repositories', async ({ page, shot }) => {
   }
   await page.getByText('2 picked').waitFor()
   await shot('picked')
+  // From the click until the importer replaces the picker, the pick stays exactly as it was (it flashed "Nothing
+  // picked yet" with its boxes cleared while the importer loaded)
+  await page.evaluate(() => {
+    const seen = (window.__pickChanges = [])
+    const check = () => {
+      const bar = document.querySelector('.picker-bar')
+      if (!bar) return
+      const text = bar.textContent ?? ''
+      if (!text.includes('2 picked')) seen.push(`bar: ${text}`)
+      for (const row of document.querySelectorAll('.picker-row label')) {
+        const name = row.querySelector('.picker-name')?.textContent ?? ''
+        const box = row.querySelector('input[type=checkbox]')
+        if (['journey-big/repo-001', 'journey-big/repo-002'].includes(name) && box && !box.checked) seen.push(`${name} unchecked`)
+      }
+    }
+    new MutationObserver(check).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true })
+  })
   await page.getByRole('button', { name: 'Add 2 repositories' }).click()
   await page.getByRole('heading', { name: 'Added 2 projects' }).waitFor({ timeout: 30000 })
+  const changes = await page.evaluate(() => window.__pickChanges)
+  expect(changes.length === 0, `the pick changed before the importer showed: ${[...new Set(changes)].join('; ')}`)
   // The finished state, settled: the bar full, the next step offered, and the refetches that follow it done
   await page.getByRole('button', { name: 'Next: connect your coding agent' }).waitFor()
   await page.waitForFunction(() => {

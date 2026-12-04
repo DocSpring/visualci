@@ -42,7 +42,16 @@ export function RepositoriesPage() {
   const o = orgQ.data
   const p = picker.data
   const shown = progress.data ?? (importId == null ? running : null)
-  if (shown) return <Progress org={org} orgName={o.name} next={o.setup.next} state={shown} onMore={() => setImportId(null)} />
+  // The pick stays as it was until the importer replaces the picker, and is cleared only on coming back for more
+  if (shown) {
+    const more = () => {
+      setPicked(new Map())
+      setImportId(null)
+    }
+    return <Progress org={org} orgName={o.name} next={o.setup.next} state={shown} onMore={more} />
+  }
+  const adding = start.isPending || (importId != null && !progress.error)
+  const addError = start.error ?? (importId != null ? progress.error : null)
 
   const pages = Math.max(1, Math.ceil(p.total / p.per_page))
   const from = p.total === 0 ? 0 : (p.page - 1) * p.per_page + 1
@@ -202,25 +211,18 @@ export function RepositoriesPage() {
           {picked.size === 0 ? 'Nothing picked yet' : `${picked.size} picked`}
           {picked.size >= PICK_LIMIT && <span className="muted"> (at most {PICK_LIMIT} at a time)</span>}
         </span>
-        {start.error && (
+        {addError && (
           <span className="field-error" role="alert">
-            {start.error.message}
+            {addError.message}
           </span>
         )}
         <Button
           variant="primary"
           disabled={picked.size === 0}
-          loading={start.isPending}
-          onClick={() =>
-            start.mutate([...picked.keys()], {
-              onSuccess: (r) => {
-                setPicked(new Map())
-                setImportId(r.id)
-              },
-            })
-          }
+          loading={adding}
+          onClick={() => start.mutate([...picked.keys()], { onSuccess: (r) => setImportId(r.id) })}
         >
-          {picked.size === 1 ? 'Add 1 repository' : picked.size === 0 ? 'Add repositories' : `Add ${picked.size} repositories`}
+          {adding ? 'Adding…' : picked.size === 1 ? 'Add 1 repository' : picked.size === 0 ? 'Add repositories' : `Add ${picked.size} repositories`}
         </Button>
       </div>
     </div>
