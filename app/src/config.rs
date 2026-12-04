@@ -325,10 +325,21 @@ pub struct Limits {
     /// users' clients from shared addresses with their own callback host, so each gets a count of its own.
     #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_REDIRECT_HOST", default = 50)]
     pub oauth_registrations_per_redirect_host: u32,
-    /// OAuth client registrations a day from one address (or IPv6 /64) across every redirect host, and three times that
-    /// from an IPv6 /48.
-    #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", default = 500)]
+    /// OAuth client registrations a day from one address (or IPv6 /64) across every redirect host that isn't a known
+    /// platform's, and three times that from an IPv6 /48.
+    #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", default = 60)]
     pub oauth_registrations_per_address: u32,
+    /// How many different redirect hosts (other than known platforms') one address registers clients for in a day.
+    #[env("VISUALCI_OAUTH_REDIRECT_HOSTS_PER_ADDRESS", default = 3)]
+    pub oauth_redirect_hosts_per_address: u32,
+    /// Known platforms' callback hosts (a host or any subdomain of it): their users' MCP clients register from the
+    /// platform's shared addresses, so each gets `VISUALCI_OAUTH_REGISTRATIONS_PER_PLATFORM_HOST` a day per address,
+    /// outside the per-address limit.
+    #[env("VISUALCI_OAUTH_PLATFORM_REDIRECT_HOSTS", default = "claude.ai,claude.com,chatgpt.com")]
+    pub oauth_platform_redirect_hosts: Vec<String>,
+    /// OAuth client registrations a day from one address for one known platform's callback host.
+    #[env("VISUALCI_OAUTH_REGISTRATIONS_PER_PLATFORM_HOST", default = 2000)]
+    pub oauth_registrations_per_platform_host: u32,
     /// The most registered OAuth clients that have never connected. A registration past it first deletes the oldest of
     /// them registered over a day ago with no sign-in under way (a warning in the log), and is refused with a 429 while
     /// none is that old; `oauth:prune` deletes the rest after a week.

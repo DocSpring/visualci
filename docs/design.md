@@ -451,8 +451,10 @@ searches a minute per person) and records what it finds in `user_repositories`. 
 500 an hour per person and 2,000 a day per organization (checked and recorded under per-person and per-organization
 locks; a refusal says when to try again), and `ImportRepositories` makes 20 projects a run, 15 s apart, while the
 person is still an admin. Anonymous OAuth client registrations are limited per address
-and redirect URI host (50 a day per IPv4 address or IPv6 /64 for one host, so a hosted platform's users sharing its
-addresses get a count of their own), 500 a day per address across hosts, and three times that per IPv6 /48 and by a cap on clients that never connected
+and redirect URI host (50 a day per IPv4 address or IPv6 /64 for one host, 60 across hosts and 3 different hosts per
+address, three times the 60 per IPv6 /48); known platforms' callback hosts (`VISUALCI_OAUTH_PLATFORM_REDIRECT_HOSTS`:
+claude.ai, claude.com, chatgpt.com), whose users register from the platform's shared addresses, get 2,000 a day per
+address outside those limits and by a cap on clients that never connected
 (100,000), past which the oldest over a day old are deleted, and a ceiling (150,000) past which the oldest go whatever
 their age (`VISUALCI_OAUTH_UNUSED_CLIENTS*`); sign-ins are limited to 60 a minute per address; and `/status` reuses its
 numbers for 10 seconds per process (never more than a minute old), and a failure for 2.

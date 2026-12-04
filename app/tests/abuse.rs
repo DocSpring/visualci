@@ -1083,33 +1083,44 @@ fn register_for(app: &Application, redirect: &str) -> laravel::testing::TestRequ
     }))
 }
 
-fn per_redirect_host() -> Application {
-    app::testing::configure()
-        .with_envs([
-            ("VISUALCI_OAUTH_REGISTRATIONS_PER_REDIRECT_HOST", "30"),
-            ("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", "40"),
-        ])
-        .create()
-}
-
-/// A hosted platform registers its users' clients from shared addresses, each with its own callback host: one address
-/// gets a count per redirect host, so claude.ai's 30 registrations go through while another host from the same
-/// address is counted apart, and the address's overall count still holds.
-#[laravel::test(app = per_redirect_host)]
+/// A known platform's callback host (claude.ai, whose users' connectors register from its shared addresses) gets far
+/// more than the per-address limit from one address; made-up callback hosts from one address stop at the per-address
+/// limit, and at the number of different hosts.
+#[laravel::test]
 async fn registrations_are_counted_per_address_and_redirect_host(app: Application) -> laravel::Result<()> {
-    for n in 1..=30 {
+    for n in 1..=80 {
         let r = register_for(&app, "https://claude.ai/api/mcp/auth_callback").await;
         assert!(r.status().is_success(), "claude.ai registration {n}: {}", r.status());
     }
-    register_for(&app, "https://claude.ai/api/mcp/auth_callback").await.assert_status(429);
-    // Another host from the same address: its own count, until the address's overall 40
-    for n in 1..=10 {
-        let r = register_for(&app, "http://127.0.0.1:3000/callback").await;
-        assert!(r.status().is_success(), "other host registration {n}: {}", r.status());
+    // Made-up hosts: 50 for one, then the address's 60 in all
+    for n in 1..=50 {
+        let r = register_for(&app, "https://made-up-1.example/cb").await;
+        assert!(r.status().is_success(), "made-up host registration {n}: {}", r.status());
     }
-    register_for(&app, "http://localhost:4000/callback").await.assert_status(429);
+    register_for(&app, "https://made-up-1.example/cb").await.assert_status(429);
+    for n in 1..=10 {
+        let r = register_for(&app, "https://made-up-2.example/cb").await;
+        assert!(r.status().is_success(), "second host registration {n}: {}", r.status());
+    }
+    register_for(&app, "https://made-up-2.example/cb").await.assert_status(429);
     assert_eq!(app::auth::oauth::redirect_host(br#"{"redirect_uris":["https://Claude.AI/cb"]}"#), "claude.ai");
     assert_eq!(app::auth::oauth::redirect_host(b"not json"), "-");
+    Ok(())
+}
+
+fn many_per_address() -> Application {
+    app::testing::configure().with_envs([("VISUALCI_OAUTH_REGISTRATIONS_PER_ADDRESS", "1000")]).create()
+}
+
+/// One address registers clients for at most 3 different (non-platform) redirect hosts a day.
+#[laravel::test(app = many_per_address)]
+async fn an_address_registers_for_at_most_three_redirect_hosts(app: Application) -> laravel::Result<()> {
+    for host in ["a.example", "b.example", "c.example"] {
+        assert!(register_for(&app, &format!("https://{host}/cb")).await.status().is_success(), "{host}");
+    }
+    register_for(&app, "https://d.example/cb").await.assert_status(429);
+    assert!(register_for(&app, "https://a.example/cb").await.status().is_success(), "a host it already uses");
+    assert!(register_for(&app, "https://claude.ai/cb").await.status().is_success(), "a platform's host isn't counted");
     Ok(())
 }
 
