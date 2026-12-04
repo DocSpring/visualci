@@ -2,6 +2,7 @@ import React from 'react'
 import { createRoot, hydrateRoot } from 'react-dom/client'
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
+import 'visualci-gallery/gallery.css'
 import './styles.css'
 import { DocsApp, makeDocsClient } from './DocsApp'
 import type { DocsPageData } from './pages/DocsPage'
@@ -18,9 +19,9 @@ hydrateRoot(
   </React.StrictMode>,
 )
 
-// /screenshots/: tabs and a lightbox over the prerendered gallery.
+// /screenshots/: the shared gallery library brings the prerendered gallery to life (switches, tabs, the full-size view).
 const gallery = document.getElementById('screenshot-gallery')
-if (gallery) void import('./tools/screenshots').then(({ enhanceScreenshots }) => enhanceScreenshots(gallery))
+if (gallery) void import('visualci-gallery').then(({ hydrate }) => hydrate(gallery))
 
 // A page with a tool in it (/tools/compare-pdfs/): its code loads only there.
 const tool = document.getElementById('compare-pdfs')
