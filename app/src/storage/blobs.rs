@@ -26,6 +26,16 @@ pub const MAX_BLOB_BYTES: u64 = 64 * 1024 * 1024;
 /// longest a presigned URL can last.
 const EMBED_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 
+/// What a read of a stored object found.
+enum Checked {
+    /// Nothing at the key.
+    Missing,
+    /// Bytes that hash to the expected SHA-256, and their size.
+    Matches(u64),
+    /// Bytes that don't hash to it, or more than [`MAX_BLOB_BYTES`].
+    Wrong,
+}
+
 #[derive(Clone)]
 pub struct BlobStore {
     bucket: Bucket,
@@ -123,17 +133,23 @@ impl BlobStore {
     }
 
     /// The stored object's size when it's there, no larger than [`MAX_BLOB_BYTES`], and its bytes hash to `sha256`,
-    /// read in chunks so a large PDF is never held whole; else `None`. An object that doesn't match is deleted, so the
-    /// hash can be uploaded again. (Not the size a client declared: whoever registers a hash first declares it.)
+    /// read in chunks so a large PDF is never held whole; else `None`. An object that's there with the wrong bytes (or
+    /// too many) is deleted, so the hash can be uploaded again. One the store can't find is left alone: blobs are shared
+    /// by every project, and another build's upload may be landing, or the store may answer 404 for a moment, so a read
+    /// that finds nothing never deletes anything (sc-9380). (Not the size a client declared: whoever registers a hash
+    /// first declares it.)
     ///
     /// # Errors
     /// When the store can't be reached.
     pub async fn verify(&self, sha256: &str) -> Result<Option<u64>> {
-        let found = self.verify_object(&key(sha256)?, sha256).await?;
-        if found.is_none() {
-            self.delete(sha256).await?;
+        match self.check_object(&key(sha256)?, sha256).await? {
+            Checked::Matches(size) => Ok(Some(size)),
+            Checked::Missing => Ok(None),
+            Checked::Wrong => {
+                self.delete(sha256).await?;
+                Ok(None)
+            }
         }
-        Ok(found)
     }
 
     /// The size of the object at `key` when it's there, no larger than [`MAX_BLOB_BYTES`], and its bytes hash to
@@ -142,11 +158,18 @@ impl BlobStore {
     /// # Errors
     /// When the store can't be reached.
     pub async fn verify_object(&self, key: &str, sha256: &str) -> Result<Option<u64>> {
+        Ok(match self.check_object(key, sha256).await? {
+            Checked::Matches(size) => Some(size),
+            Checked::Missing | Checked::Wrong => None,
+        })
+    }
+
+    async fn check_object(&self, key: &str, sha256: &str) -> Result<Checked> {
         use sha2::Digest;
         let url = self.bucket.get_object(Some(&self.credentials), key).sign(URL_TTL);
         let mut response = self.http.get(url).send().await.map_err(|e| error(e.to_string()))?;
         if response.status().as_u16() == 404 {
-            return Ok(None);
+            return Ok(Checked::Missing);
         }
         if !response.status().is_success() {
             return Err(error(format!("{key}: HTTP {}", response.status())));
@@ -160,7 +183,7 @@ impl BlobStore {
             too_big = read > limit;
             hasher.update(&chunk);
         }
-        Ok((!too_big && hex::encode(hasher.finalize()) == sha256).then_some(read))
+        Ok(if !too_big && hex::encode(hasher.finalize()) == sha256 { Checked::Matches(read) } else { Checked::Wrong })
     }
 
     /// A URL a client can PUT an object other than a blob to (a renderer's proof that it holds a PNG), for minutes. The

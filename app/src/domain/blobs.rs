@@ -93,7 +93,8 @@ pub async fn existing(shas: &[String]) -> laravel::Result<std::collections::Hash
 }
 
 /// Check the store for blobs not yet confirmed, and mark the ones that arrived with bytes matching their hash (one
-/// that doesn't match is deleted, to be uploaded again). Returns the hashes still missing. The rows are read in one
+/// stored with bytes that don't match is deleted, to be uploaded again; one the store can't find is left alone).
+/// Returns the hashes still missing. The rows are read in one
 /// query, so a build whose files are all stored already costs no request to the store and no query per file.
 ///
 /// # Errors

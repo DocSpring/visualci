@@ -420,3 +420,31 @@ pub async fn empty_groups() -> laravel::Result<Vec<(i64, String)>> {
         .filter_map(|r| Some((r.try_get::<i64>("build_id").ok()?, r.try_get::<String>("key").ok()?)))
         .collect())
 }
+
+/// Every blob a snapshot needs that isn't in the store: its source file, its pages' head and base images, and their
+/// diff overlays. Each should be none. Retention clears a reference before it deletes the object, so one missing means
+/// a blob was deleted while still in use (sc-9380) or never arrived. Reads the store once per distinct blob, a few at
+/// a time.
+///
+/// # Errors
+/// On a database error, or when the store can't be reached.
+pub async fn missing_blobs(store: &BlobStore) -> laravel::Result<Vec<String>> {
+    use futures_util::{StreamExt, TryStreamExt};
+    let rows = db::query!(
+        "SELECT source_blob AS sha256 FROM snapshots WHERE source_blob IS NOT NULL \
+         UNION SELECT head_image FROM snapshot_pages WHERE head_image IS NOT NULL \
+         UNION SELECT base_image FROM snapshot_pages WHERE base_image IS NOT NULL \
+         UNION SELECT d.overlay_blob FROM snapshot_pages p JOIN diffs d ON d.id = p.diff_id \
+           WHERE d.overlay_blob IS NOT NULL \
+         ORDER BY 1"
+    )
+    .select()
+    .await?;
+    let shas: Vec<String> = rows.iter().map(|r| r.try_get::<String>("sha256")).collect::<Result<_, _>>()?;
+    let checked: Vec<(String, bool)> = futures_util::stream::iter(shas)
+        .map(|sha| async move { store.exists(&sha).await.map(|found| (sha, found)) })
+        .buffered(16)
+        .try_collect()
+        .await?;
+    Ok(checked.into_iter().filter(|(_, found)| !found).map(|(sha, _)| sha).collect())
+}
