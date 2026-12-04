@@ -52,6 +52,8 @@ Each page is fingerprinted too, so pages are matched by content instead of by po
 
 `visualci compare-runs <dir1> <dir2>` checks that your PDFs' fingerprints are stable: run your tests twice, then compare the two output directories. It exits 1 when a fingerprint differs, which usually means the PDF draws something that changes on every run, such as the current time.
 
+Embedded fonts count too, apart from the time a font subsetter stamps into each font it saves (the `head` table's modification time and the checksums that follow from it), which the fingerprint leaves out. When `compare-runs` reports PDFs that draw the same but whose embedded fonts still differ, the generator is writing something else that changes into its fonts: set `SOURCE_DATE_EPOCH` (for example `SOURCE_DATE_EPOCH=0`) when you generate them. WeasyPrint, fpdf2 and other tools that subset fonts with fontTools honour it, and so do many other generators for their creation dates.
+
 ## What a change looks like
 
 For each changed page, `get_snapshot` (and the web app) shows:
