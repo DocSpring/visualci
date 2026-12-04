@@ -25,7 +25,7 @@ async fn the_checklist_follows_what_happened(app: Application) -> laravel::Resul
     let state = app::auth::setup::state(org, Some(ada.pid)).await?;
     assert_eq!(state["next"], "install_github_app");
     let keys: Vec<&str> = state["steps"].as_array().unwrap().iter().map(|s| s["key"].as_str().unwrap()).collect();
-    assert_eq!(keys, ["install_github_app", "add_to_ci", "connect_agent", "review_changes"]);
+    assert_eq!(keys, ["install_github_app", "connect_agent", "add_to_ci", "review_changes"]);
     // A used personal token ticks it for her; nobody's (a project token's view) never does
     db::query!(
         "INSERT INTO user_tokens (user_id, name, token_hash, token_prefix, last_used_at, created_at, updated_at) \
@@ -33,8 +33,8 @@ async fn the_checklist_follows_what_happened(app: Application) -> laravel::Resul
     )
     .insert()
     .await?;
-    assert_eq!(app::auth::setup::state(org, Some(ada.pid)).await?["steps"][2]["done"], true);
-    assert_eq!(app::auth::setup::state(org, None).await?["steps"][2]["done"], false);
+    assert_eq!(app::auth::setup::state(org, Some(ada.pid)).await?["steps"][1]["done"], true);
+    assert_eq!(app::auth::setup::state(org, None).await?["steps"][1]["done"], false);
     db::query!(
         "INSERT INTO projects (pid, organization_id, slug, name, forge_installation, created_at, updated_at) \
          VALUES (gen_random_uuid(), {org}, 'web', 'Web', '7', now(), now())"
@@ -43,7 +43,8 @@ async fn the_checklist_follows_what_happened(app: Application) -> laravel::Resul
     .await?;
     let state = app::auth::setup::state(org, Some(ada.pid)).await?;
     assert_eq!(state["steps"][0]["done"], true, "a project on the App's installation");
-    assert_eq!(state["steps"][1]["done"], false);
+    assert_eq!(state["steps"][2]["done"], false, "no CI build yet");
+    assert_eq!(state["next"], "add_to_ci");
     assert_eq!(state["complete"], false);
 
     let close = |dismissed: bool| {

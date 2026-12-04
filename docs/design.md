@@ -400,7 +400,7 @@ installation, with their permission, as of their last GitHub sign-in (which list
 searches with no GitHub call. The repositories they pick (Maintain or Admin, not archived, at most 50 at a time) become
 a `repository_imports` row and a queued job (`ImportRepositories`) links them one by one through the usual link checks,
 saving progress after each; the picker shows it, and `/status` reports `stalled_repository_import_seconds`. Nothing
-becomes a project on its own: repositories added to an installation later wait in the picker too. The checklist (`install_github_app`, `add_to_ci`, `connect_agent`, `review_changes`) offers
+becomes a project on its own: repositories added to an installation later wait in the picker too. The checklist (`install_github_app`, `connect_agent`, `add_to_ci`, `review_changes`: the coding agent comes before CI because it adds VisualCI to CI, from a prompt the step pre-fills for the project) offers
 installations the person can reach that aren't set up yet (`POST /api/ui/installations/{id}/setup`).
 
 **GitLab.** GitLab is parked in app/ (sign-in and the bot's token are read, the rest of this is the design to finish).

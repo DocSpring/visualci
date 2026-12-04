@@ -6,7 +6,6 @@ import type { InstallationSetUp, Org, SetupStepKey } from '../api/types'
 import { apiUrl, mcpUrl } from '../lib/hosts'
 import { Button, CodeBlock, CopyButton, Help } from './ui'
 import { RequestBox } from './RequestBox'
-import { AgentPrompt } from './AgentPrompt'
 import githubActions from '../../content/docs/ci/github-actions.md?raw'
 import circleci from '../../content/docs/ci/circleci.md?raw'
 import gitlab from '../../content/docs/ci/gitlab.md?raw'
@@ -14,8 +13,8 @@ import buildkite from '../../content/docs/ci/buildkite.md?raw'
 
 const TITLES: Record<SetupStepKey, string> = {
   install_github_app: 'Install the GitHub App',
-  add_to_ci: 'Add VisualCI to CI',
   connect_agent: 'Connect your coding agent',
+  add_to_ci: 'Add VisualCI to CI',
   review_changes: 'Review your first changes',
 }
 
@@ -166,7 +165,6 @@ function ConnectAgent() {
       <Tabs label="Coding agent" tabs={AGENTS} value={agent} onChange={setAgent} />
       <CodeBlock code={h.code} label={h.label} />
       {h.note && <p className="muted">{h.note}</p>}
-      <AgentPrompt label="Then ask it:" />
     </>
   )
 }
@@ -192,32 +190,68 @@ const SNIPPETS: Record<Provider, { code: string; label: string; secret: string; 
   },
 }
 
+/** What to paste into the coding agent connected in the step before: it sets VisualCI up in the repository over MCP. */
+export function setupPrompt(project: string, api: string): string {
+  return [
+    `Set up VisualCI for the project ${project} in this repository, using VisualCI's MCP tools.`,
+    '',
+    '1. Read the setup guide with get_skill (name "visualci"), then the skill for this repository\'s CI provider.',
+    '2. Find the screenshots, PDFs and snapshot files the tests already produce. If there are none, propose a few screenshots of the main screens and ask me before adding tests.',
+    `3. Create a CI token with create_project_token for ${project}, and save it as the CI secret VISUALCI_TOKEN (on GitHub Actions: gh secret set VISUALCI_TOKEN). Never commit it.`,
+    `4. Add visualci.yml, and a VisualCI step in CI after the tests that produce those files.${
+      api === 'https://api.visualci.com' ? '' : ` Set VISUALCI_API_URL=${api} in CI too.`
+    }`,
+    '5. Open a pull request. When its VisualCI build is in, review it with get_build and get_snapshot, and tell me what you found.',
+  ].join('\n')
+}
+
 function AddToCi({ org, projects }: { org: string; projects: Org['projects'] }) {
   const [project, setProject] = useState(projects[0]?.slug ?? '')
-  const [provider, setProvider] = useState<Provider>('GitHub Actions')
-  const [token, setToken] = useState<string | null>(null)
-  const create = useCreateToken(org, project)
-  const s = SNIPPETS[provider]
-  const api = apiUrl()
+  const [manual, setManual] = useState(false)
   if (!project) return <p className="muted">Install the GitHub App first: it makes a project for each repository.</p>
   return (
     <>
-      <div className="setup-row">
-        {projects.length > 1 && (
-          <select className="input setup-project" aria-label="Project" value={project} onChange={(e) => { setProject(e.target.value); setToken(null) }}>
+      {projects.length > 1 && (
+        <div className="setup-row">
+          <select className="input setup-project" aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)}>
             {projects.map((p) => (
               <option key={p.slug} value={p.slug}>
                 {p.name}
               </option>
             ))}
           </select>
-        )}
-        {!token && (
+        </div>
+      )}
+      {manual ? (
+        <ManualCi key={project} org={org} project={project} />
+      ) : (
+        <>
+          <CodeBlock code={setupPrompt(`${org}/${project}`, apiUrl())} label="Paste this into your coding agent" wrap />
+          <button type="button" className="link-btn setup-manual-link" onClick={() => setManual(true)}>
+            I’ll set it up myself
+          </button>
+        </>
+      )}
+    </>
+  )
+}
+
+/** The manual way: a token to save as a CI secret, and the CI provider's snippet. */
+function ManualCi({ org, project }: { org: string; project: string }) {
+  const [provider, setProvider] = useState<Provider>('GitHub Actions')
+  const [token, setToken] = useState<string | null>(null)
+  const create = useCreateToken(org, project)
+  const s = SNIPPETS[provider]
+  const api = apiUrl()
+  return (
+    <>
+      {!token && (
+        <div className="setup-row">
           <Button size="sm" variant="primary" loading={create.isPending} onClick={() => create.mutate('CI', { onSuccess: ({ token }) => setToken(token) })}>
             Create a token
           </Button>
-        )}
-      </div>
+        </div>
+      )}
       {token && (
         <div className="token-once" role="status">
           <div className="token-once-head">
@@ -269,7 +303,7 @@ export function SetupChecklist({
   org: string
   data: Org
   onCreateProject?: () => void
-  /** The step to open (the Setup URL lands on `add_to_ci`); else the next one. */
+  /** The step to open; else the next one. */
   focus?: SetupStepKey
   /** The installation just set up, to say what it did. */
   installation?: string
@@ -279,8 +313,8 @@ export function SetupChecklist({
   const [open, setOpen] = useState<SetupStepKey | null>(focus ?? setup.next)
   const just = installation ? setup.github.find((g) => g.installation_id === installation)?.result : undefined
   const body: Record<SetupStepKey, ReactNode> = {
-    connect_agent: <ConnectAgent />,
     install_github_app: <InstallGithubApp org={org} data={data} onCreateProject={onCreateProject} />,
+    connect_agent: <ConnectAgent />,
     add_to_ci: <AddToCi org={org} projects={data.projects} />,
     review_changes: <ReviewChanges org={org} projects={data.projects} />,
   }
@@ -298,7 +332,7 @@ export function SetupChecklist({
       </div>
       {just && (
         <p className="setup-landed" role="status">
-          VisualCI is set up for <strong>{just.account_login}</strong>. Next, add it to CI.
+          VisualCI is set up for <strong>{just.account_login}</strong>.
         </p>
       )}
       <ol className="setup-steps">

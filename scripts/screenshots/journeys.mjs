@@ -392,9 +392,20 @@ await journey('setup-picks-from-300-repositories', async ({ page, shot }) => {
   await shot('added')
   const after = await api(page, `/api/ui/orgs/${org}`)
   expect(after.projects.length === 2, `picking two made ${after.projects.length} projects`)
-  await page.getByRole('button', { name: 'Next: add VisualCI to CI' }).click()
+  // Next comes the coding agent, which then adds VisualCI to CI from a prompt filled in for the project
+  await page.getByRole('button', { name: 'Next: connect your coding agent' }).click()
   await page.waitForURL((url) => url.pathname === `/${org}`)
+  await page.getByRole('radiogroup', { name: 'Coding agent' }).waitFor()
   await shot('next-step')
+  await page.getByRole('button', { name: 'Add VisualCI to CI' }).click()
+  const prompt = page.locator('figure.code', { hasText: 'Paste this into your coding agent' })
+  const text = await prompt.locator('pre').innerText()
+  const project = `${org}/${after.projects[0].slug}`
+  expect(text.includes(`Set up VisualCI for the project ${project}`) && text.includes('create_project_token'), `the prompt: ${text}`)
+  await shot('add-to-ci')
+  await page.getByRole('button', { name: 'I’ll set it up myself' }).click()
+  await page.getByRole('button', { name: 'Create a token' }).waitFor()
+  await shot('add-to-ci-myself')
 })
 
 // 9. Uninstalled and installed again (Nathan's case on 3 Dec 2026, a new installation ID): the same organization, its

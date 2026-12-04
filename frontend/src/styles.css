@@ -996,6 +996,12 @@ select.input {
   line-height: 1.7;
 }
 
+/* Prose to copy (an agent prompt): wrapped, not scrolled */
+.code-wrap pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- App shell ---------- */
 .app {
   min-height: 100dvh;
@@ -4447,6 +4453,11 @@ svg.regions-dim {
 
 .setup-offer + .setup-offer {
   border-top: 1px solid var(--color-rule);
+}
+
+.setup-manual-link {
+  justify-self: start;
+  font-size: var(--text-sm);
 }
 
 .setup-prompt {

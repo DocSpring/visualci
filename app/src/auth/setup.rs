@@ -13,8 +13,9 @@ pub fn routes(route: &mut Router) {
     route.post("/api/ui/orgs/{org}/setup", update);
 }
 
-/// The steps, in order. Installing the GitHub App makes the projects (sc-9027), so it comes first.
-pub const STEPS: &[&str] = &["install_github_app", "add_to_ci", "connect_agent", "review_changes"];
+/// The steps, in order. Installing the GitHub App makes the projects (sc-9027), so it comes first; then the coding agent,
+/// which adds VisualCI to CI over MCP.
+pub const STEPS: &[&str] = &["install_github_app", "connect_agent", "add_to_ci", "review_changes"];
 
 /// The checklist for an organization as `user_pid` sees it (a connected agent is per person: an MCP connection, or a
 /// personal token that has been used; with no person, such as a project token, it isn't done): each step and whether
