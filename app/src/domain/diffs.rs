@@ -72,6 +72,7 @@ pub async fn find_or_compute(
     head_image: &str,
     options: DiffOptions,
     mask: &ImageMask,
+    made_by: Option<i64>,
 ) -> laravel::Result<Diff> {
     let key = options_key(&options, mask);
     let stale = match find(base_image, head_image, &key).await? {
@@ -115,9 +116,9 @@ pub async fn find_or_compute(
     let json = serde_json::to_value(&outcome).unwrap_or_default();
     db::query!(
         "INSERT INTO diffs (base_image, head_image, options_key, changed_pixels, changed_fraction, size_changed, \
-           fingerprint, result, overlay_blob) \
+           fingerprint, result, overlay_blob, made_by_build_id) \
          VALUES ({base_image}, {head_image}, {key}, {changed_pixels}, {fraction}, {size_changed}, {fingerprint}, \
-           {json}, {overlay_blob}) \
+           {json}, {overlay_blob}, {made_by}) \
          ON CONFLICT (base_image, head_image, options_key) DO NOTHING"
     )
     .insert()

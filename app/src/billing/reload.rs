@@ -70,7 +70,17 @@ pub async fn auto_reload(key: &str, organization_id: i64) -> laravel::Result<Rel
     .scalar()
     .await?;
     let Some(claimed) = claimed else { return Ok(Reload::InProgress) };
-    let result = charge_pack(key, &org, &format!("visualci-reload-{organization_id}-{claimed}")).await;
+    // Read again under the claim: a reload that finished between the checks above and the claim already bought the
+    // pack this one would.
+    let org = Organization::find_or_fail(organization_id).await?;
+    let still_needed = credits::credits_left(&org).await? < CREDIT_PACK.reload_below
+        && credits::reloads_this_month(org.id).await? < i64::from(org.auto_reload_packs)
+        && org.reloads_paused_at.is_none();
+    let result = if still_needed {
+        charge_pack(key, &org, &format!("visualci-reload-{organization_id}-{claimed}")).await
+    } else {
+        Ok(Reload::NotNeeded)
+    };
     db::query!("UPDATE organizations SET reload_started_at = NULL WHERE id = {organization_id}").update().await?;
     let reload = result?;
     tracing::info!(organization_id, ?reload, "automatic reload");
@@ -147,6 +157,19 @@ async fn charge_pack(key: &str, org: &Organization, idempotency: &str) -> larave
         Some(&format!("{idempotency}-pay")),
     )
     .await;
+    // A pay call cut off in transit may have charged the card: ask Stripe before calling it declined.
+    let paid = match paid {
+        Err(e) if !e.to_string().contains("HTTP 402") => {
+            match stripe::get(key, &format!("invoices/{invoice_id}"), &[]).await {
+                Ok(invoice) if invoice["status"] == "paid" => Ok(invoice),
+                Ok(invoice) if invoice["status"] == "open" => Err(e),
+                // Neither paid nor clearly declined (or Stripe can't be reached): leave the invoice and the packs
+                // alone; its `invoice.paid` webhook credits the pack if it went through.
+                _ => return Err(e),
+            }
+        }
+        other => other,
+    };
     match paid {
         Ok(invoice) if invoice["status"] == "paid" => {
             credit_reload(org, &invoice_id, invoice["hosted_invoice_url"].as_str()).await

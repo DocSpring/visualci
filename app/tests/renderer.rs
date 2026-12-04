@@ -75,6 +75,12 @@ async fn every_renderer_route_needs_its_token_whatever_the_host(app: Application
 
 /// A build on main with one PDF, waiting for its render. Returns the build's id.
 async fn waiting_build(app: &Application, token: &str, commit: &str) -> String {
+    waiting_build_of(app, token, commit, None).await
+}
+
+/// A build waiting on its PDF's render; `pdf` names the PDF's text (two builds sending the same one share its render),
+/// else it's the build's own.
+async fn waiting_build_of(app: &Application, token: &str, commit: &str, pdf: Option<&str>) -> String {
     let auth = format!("Bearer {token}");
     let build = app
         .post("/api/v1/builds")
@@ -84,7 +90,7 @@ async fn waiting_build(app: &Application, token: &str, commit: &str) -> String {
         .json()
         .clone();
     let id = build["id"].as_str().unwrap().to_string();
-    let pdf = format!("%PDF-1.4 renderer test {id}").into_bytes();
+    let pdf = format!("%PDF-1.4 renderer test {}", pdf.unwrap_or(&id)).into_bytes();
     let sha = visualci_core::sha256_hex(&pdf);
     let registered = app
         .post(format!("/api/v1/builds/{id}/snapshots"))
@@ -96,7 +102,10 @@ async fn waiting_build(app: &Application, token: &str, commit: &str) -> String {
         .await
         .json()
         .clone();
-    put(registered["snapshots"][0]["upload_url"].as_str().unwrap(), pdf, "application/pdf").await;
+    // A PDF another build already sent needs no upload.
+    if let Some(url) = registered["snapshots"][0]["upload_url"].as_str() {
+        put(url, pdf, "application/pdf").await;
+    }
     let waiting = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await.json().clone();
     assert_eq!(waiting["state"], "processing", "waiting for its render");
     id
@@ -195,6 +204,45 @@ async fn claimed_drawn_completed(app: Application) -> laravel::Result<()> {
     assert_eq!(build.state, "completed");
     let snapshot = Snapshot::query().filter(Snapshot::build_id.eq(build.id)).first().await?.unwrap();
     assert_eq!(snapshot.state, "added");
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_build_that_queued_a_render_pays_for_its_pages_once_even_when_another_build_shares_it(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(pays_for_pages_once(app)).await
+}
+
+async fn pays_for_pages_once(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    // Two builds of one project send the same PDF before it's drawn: one render, waited on by both.
+    waiting_build_of(&app, &token, "c1", Some("shared")).await;
+    waiting_build_of(&app, &token, "c2", Some("shared")).await;
+    let (render_id, claim) = claim(&app).await;
+    let pages = [png(), png_of([200, 20, 30, 255])];
+    let shas: Vec<String> = pages.iter().map(|p| visualci_core::sha256_hex(p)).collect();
+    let urls = uploads(&app, render_id, &claim, &[&pages[0], &pages[1]]).await;
+    for (sha, bytes) in shas.iter().zip(pages.iter()) {
+        put(urls[sha].as_str().unwrap(), bytes.clone(), "image/png").await;
+    }
+    complete(&app, render_id, &claim, json!([page(&pages[0], "One"), page(&pages[1], "Two")])).await.assert_ok();
+    let mut drawn = Vec::new();
+    for number in [1, 2] {
+        let build = Build::query().filter(Build::number.eq(number)).first().await?.unwrap();
+        assert_eq!(build.state, "completed", "build {number}");
+        let id = build.id;
+        let references: Vec<String> = db::query!("SELECT reference FROM credit_transactions WHERE build_id = {id}")
+            .select()
+            .await?
+            .iter()
+            .map(|r| r.try_get::<Option<String>>("reference").unwrap().unwrap_or_default())
+            .collect();
+        drawn.push(references.join("; "));
+    }
+    assert!(drawn[0].contains("2 pages drawn"), "the build that queued the render pays for its pages: {}", drawn[0]);
+    assert!(!drawn[1].contains("drawn"), "the build sharing it doesn't pay again: {}", drawn[1]);
     Ok(())
 }
 

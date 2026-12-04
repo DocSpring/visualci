@@ -17,5 +17,8 @@ const SCHEMA: &str = r"
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE organizations ALTER COLUMN auto_reload_packs SET DEFAULT 0;
 UPDATE organizations SET auto_reload_packs = 0 WHERE auto_reload_packs <> 0;
+INSERT INTO credit_transactions (organization_id, amount, balance_after, kind, reference)
+    SELECT id, -credits_balance, 0, 'adjustment', 'Overrun on Free forgiven (sc-9146)'
+    FROM organizations WHERE plan = 'free' AND credits_balance < 0;
 UPDATE organizations SET credits_balance = 0 WHERE plan = 'free' AND credits_balance < 0;
 ";

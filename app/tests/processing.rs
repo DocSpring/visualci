@@ -203,6 +203,46 @@ async fn an_organization_out_of_credits_gets_a_failed_build_that_says_why(app: A
     Ok(())
 }
 
+/// What a build was charged for: its charges' references, in order.
+async fn charged_for(token_org: i64, number: i32) -> laravel::Result<Vec<String>> {
+    let rows = db::query!(
+        "SELECT t.reference FROM credit_transactions t JOIN builds b ON b.id = t.build_id \
+         JOIN projects p ON p.id = b.project_id WHERE p.organization_id = {token_org} AND b.number = {number} ORDER BY t.id"
+    )
+    .select()
+    .await?;
+    Ok(rows.iter().map(|r| r.try_get::<Option<String>>("reference").unwrap().unwrap_or_default()).collect())
+}
+
+#[laravel::test]
+async fn a_build_pays_for_the_image_diffs_it_makes_and_another_project_reusing_one_does_not(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let mut orgs = Vec::new();
+    for _ in 0..2 {
+        let token = project_token().await?;
+        run(&app, &token, "c1", "c0", &[("home/desktop.png", [255, 0, 0])]).await;
+        run(&app, &token, "c2", "c1", &[("home/desktop.png", [0, 0, 255])]).await;
+        let org: i64 = db::query!(
+            "SELECT p.organization_id FROM project_tokens t JOIN projects p ON p.id = t.project_id \
+             ORDER BY t.id DESC LIMIT 1"
+        )
+        .scalar()
+        .await?
+        .unwrap();
+        orgs.push(org);
+    }
+    let first = charged_for(orgs[0], 2).await?.join("; ");
+    assert!(first.contains("1 image diff"), "the build that made the diff pays for it: {first}");
+    let second = charged_for(orgs[1], 2).await?.join("; ");
+    assert!(
+        second.contains("snapshot checked") && !second.contains("image diff"),
+        "the same two images again: {second}"
+    );
+    Ok(())
+}
+
 fn refs(v: &[(String, [u8; 3])]) -> Vec<(&str, [u8; 3])> {
     v.iter().map(|(n, c)| (n.as_str(), *c)).collect()
 }
@@ -232,12 +272,7 @@ async fn a_build_that_runs_out_part_way_stops_between_batches_and_free_owes_noth
         .insert()
         .await?;
     let head = shots(200);
-    // A build is charged for the diffs made after it was created, and the test's one transaction stamps every row's
-    // created_at with its start: the build is made a minute earlier by the app's clock so its diffs count.
-    use laravel::time::ToSpan;
-    app.travel((-1).minute());
     let done = run(&app, &token, "c2", "c1", &refs(&head)).await;
-    app.travel_back();
     assert_eq!(done["state"], "failed", "{done}");
     assert!(done["error"].as_str().unwrap_or_default().contains("has used this month's"), "{done}");
     let two = build_number(2).await?;
@@ -246,7 +281,8 @@ async fn a_build_that_runs_out_part_way_stops_between_batches_and_free_owes_noth
         .scalar()
         .await?
         .unwrap_or(0);
-    assert!(changed > 0 && changed < 205, "it compared {changed} of 205 before stopping");
+    let checked_at = i64::try_from(app::domain::processing::CREDIT_CHECK_EVERY).unwrap() - 1;
+    assert_eq!(changed, checked_at, "it stops at the first credit check, having compared {changed} of 205");
     let balance: i64 =
         db::query!("SELECT credits_balance FROM organizations WHERE id = {org}").scalar().await?.unwrap_or(0);
     assert_eq!(balance, 0, "Free owes nothing for the overrun");

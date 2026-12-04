@@ -87,18 +87,22 @@ pub async fn handle(
                 },
                 // Stripe is still retrying the payment: Team stays, with a notice.
                 "past_due" => Change::Problem(PAYMENT_FAILED),
-                // Retries are over (or the first payment never went through): Free until it's paid. The subscription
-                // stays on the organization, so paying the open invoice brings Team back ("active" again).
-                "unpaid" | "incomplete_expired" => Change::Plan {
+                // Retries are over: Free until it's paid. The subscription stays on the organization, so paying the open
+                // invoice (Manage billing, which the plan page offers) brings Team back ("active" again).
+                "unpaid" => Change::Plan {
                     plan: FREE.id,
                     customer: text(&object["customer"]),
                     subscription: text(&object["id"]),
                 },
-                "canceled" => Change::Plan { plan: FREE.id, customer: None, subscription: None },
+                // Over for good (`incomplete_expired`'s invoice can't be paid): Free, and a new Checkout can start Team.
+                "canceled" | "incomplete_expired" => Change::Plan { plan: FREE.id, customer: None, subscription: None },
                 _ => Change::Nothing,
             };
             if !subscription_event(org_id, created, change).await? {
                 return Ok(Json(json!({ "ignored": "an older event" })));
+            }
+            if object["status"] == "unpaid" {
+                record_payment_problem(org_id, UNPAID).await?;
             }
         }
         "customer.subscription.deleted" => {
@@ -148,6 +152,8 @@ async fn org_for(object: &Value) -> laravel::Result<Option<i64>> {
 
 const TWO_SUBSCRIPTIONS: &str = "This organization has two Team subscriptions. Cancel one in Manage billing.";
 const PAYMENT_FAILED: &str = "The Team subscription's last payment failed. Update the card in Manage billing.";
+const UNPAID: &str = "The Team subscription's payment failed and Stripe has stopped trying, so this organization is on \
+                      Free. Pay the open invoice in Manage billing to go back to Team.";
 
 /// What a subscription event does.
 enum Change {

@@ -290,7 +290,8 @@ async fn page_state(
         let other = (env != snapshot.environment).then_some(env);
         return Ok(("variant", None, other));
     }
-    let diff = super::diffs::find_or_compute(store, &base.image, &head.image, options, mask).await?;
+    let diff =
+        super::diffs::find_or_compute(store, &base.image, &head.image, options, mask, Some(snapshot.build_id)).await?;
     if !super::diffs::is_change(&diff) {
         return Ok((super::diffs::unchanged_state(&diff), Some(diff.id), None));
     }

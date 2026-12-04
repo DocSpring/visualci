@@ -59,6 +59,32 @@ fn stripe(pays: bool) -> client::HttpFake {
     })
 }
 
+/// A build of a new project in `org`, created over the API and moved on to processing (as finalizing does).
+async fn processing_build(app: &Application, org: i64) -> laravel::Result<app::models::Build> {
+    let organization = app::models::Organization::find_or_fail(org).await?;
+    let project = fixtures::project(&organization, "web").await?;
+    let token = format!("vci_{}", laravel::str::uuid7().simple());
+    let (hash, project_id) = (app::models::token_hash(&token), project.id);
+    db::query!(
+        "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+         VALUES ({project_id}, 'CI', {hash}, 'vci_ab', now(), now())"
+    )
+    .insert()
+    .await?;
+    let created = app
+        .post("/api/v1/builds")
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "commit": "c1", "branch": "main", "parent_commits": [] }))
+        .await;
+    created.assert_ok();
+    db::query!("UPDATE builds SET state = 'processing' WHERE project_id = {project_id}").update().await?;
+    Ok(app::models::Build::query()
+        .filter(app::models::Build::project_id.eq(project_id))
+        .first()
+        .await?
+        .expect("the build"))
+}
+
 fn posts_to(fake: &client::HttpFake, path: &str) -> usize {
     fake.sent().iter().filter(|r| r.method() == "POST" && r.url().ends_with(&format!("/v1/{path}"))).count()
 }
@@ -187,5 +213,61 @@ async fn free_never_owes_credits(_app: Application) -> laravel::Result<()> {
     db::query!("UPDATE organizations SET plan = 'team' WHERE id = {id}").update().await?;
     app::domain::credits::add_purchased_credits(id, 500_000, "packs: cs_new").await?;
     assert_eq!(balance(id).await?, 500_000);
+    Ok(())
+}
+
+#[laravel::test(app = with_stripe_key)]
+async fn an_automatic_pack_lets_a_build_that_ran_out_go_on(app: Application) -> laravel::Result<()> {
+    let org = team_out_of_credits("acme", 1).await?;
+    let _stripe = stripe(true);
+    let build = processing_build(&app, org).await?;
+    let build = app::domain::processing::stop_if_out_of_credits(build).await?;
+    assert_eq!(build.state, "processing", "the pack was bought before the build was stopped");
+    assert_eq!(balance(org).await?, 500_000);
+    Ok(())
+}
+
+#[laravel::test(app = with_stripe_key)]
+async fn stripe_failing_never_fails_more_than_the_credits_do(app: Application) -> laravel::Result<()> {
+    let org = team_out_of_credits("acme", 1).await?;
+    let _stripe = client::fake()
+        .with("api.stripe.com/*", client::response().status(500).json(json!({ "error": { "message": "down" } })));
+    CreditsSpent { organization_id: org }.dispatch().await?;
+    let build = processing_build(&app, org).await?;
+    let build = app::domain::processing::stop_if_out_of_credits(build).await?;
+    assert_eq!(build.state, "failed", "out of credits, as without automatic packs");
+    assert_eq!(build.error_code.as_deref(), Some("out_of_credits"));
+    let claim: Option<bool> =
+        db::query!("SELECT reload_started_at IS NULL FROM organizations WHERE id = {org}").scalar().await?;
+    assert_eq!(claim, Some(true), "the reload's claim is released");
+    Ok(())
+}
+
+#[laravel::test(app = with_stripe_key)]
+async fn a_pay_call_cut_off_after_the_charge_credits_the_pack(_app: Application) -> laravel::Result<()> {
+    let org = team_out_of_credits("acme", 1).await?;
+    let fake = client::fake().with("api.stripe.com/*", move |r: &client::Request| -> client::FakeResponse {
+        let path = r.url().split_once("/v1/").map_or("", |(_, p)| p).split('?').next().unwrap_or("").to_string();
+        match path.as_str() {
+            "prices" | "billing_portal/configurations" if r.method() == "GET" => {
+                client::response().json(json!({ "data": [] }))
+            }
+            "subscriptions/sub_1" => {
+                client::response().json(json!({ "id": "sub_1", "default_payment_method": "pm_1" }))
+            }
+            "invoices" => client::response().json(json!({ "id": "in_1", "status": "draft" })),
+            "invoices/in_1/finalize" => client::response().json(json!({ "id": "in_1", "status": "open" })),
+            // Stripe charged the card, but the answer never arrived.
+            "invoices/in_1/pay" => client::response().status(504).json(json!({ "error": { "message": "timeout" } })),
+            "invoices/in_1" => client::response().json(json!({ "id": "in_1", "status": "paid" })),
+            _ => client::response().json(json!({ "id": format!("x_{}", path.replace('/', "_")) })),
+        }
+    });
+    CreditsRanOut { organization_id: org }.dispatch().await?;
+    assert_eq!(balance(org).await?, 500_000, "the pack it paid for");
+    assert_eq!(posts_to(&fake, "invoices/in_1/void"), 0, "a paid invoice isn't voided");
+    let paused: Option<bool> =
+        db::query!("SELECT reloads_paused_at IS NOT NULL FROM organizations WHERE id = {org}").scalar().await?;
+    assert_eq!(paused, Some(false), "a timeout isn't a declined card");
     Ok(())
 }

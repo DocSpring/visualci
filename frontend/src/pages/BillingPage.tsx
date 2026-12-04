@@ -188,7 +188,18 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
                             Manage
                           </Button>
                         )}
-                        {!current && p.id !== 'free' && (
+                        {!current && p.id !== 'free' && o.subscribed && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={!canPay}
+                            loading={portal.isPending}
+                            onClick={() => portal.mutate()}
+                          >
+                            Pay the open invoice
+                          </Button>
+                        )}
+                        {!current && p.id !== 'free' && !o.subscribed && (
                           <Button
                             variant="primary"
                             size="sm"

@@ -288,10 +288,12 @@ async fn fail_for_config(mut build: Build, invalid: &ConfigInvalid) -> laravel::
 
 /// The build concluded (or stopped): billing hears what was spent, and its checks, comment and pages follow.
 async fn finished(build_id: i64, project_id: i64) -> laravel::Result<()> {
+    // The build's check and live pages first: billing's listeners (an automatic pack, the low-credit emails) call
+    // Stripe and the outbox, and mustn't hold them up.
+    crate::events::BuildChanged { build_id }.dispatch().await?;
     if let Some(project) = Project::find(project_id).await? {
         crate::events::CreditsSpent { organization_id: project.organization_id }.dispatch().await?;
     }
-    crate::events::BuildChanged { build_id }.dispatch().await?;
     Ok(())
 }
 
@@ -322,7 +324,14 @@ async fn redraw_base(
     if base_key.as_deref() == Some(head_key.as_str()) {
         return Ok(Redraw::Ready(Box::new(base.clone())));
     }
-    let render = super::renders::find_or_queue(settings.project.id, &base.source_fingerprint, &head_key, &blob).await?;
+    let render = super::renders::find_or_queue(
+        settings.project.id,
+        &base.source_fingerprint,
+        &head_key,
+        &blob,
+        Some(head.build_id),
+    )
+    .await?;
     Ok(match render.state.as_str() {
         "done" => {
             let mut redrawn = base.clone();
@@ -441,7 +450,7 @@ async fn queue_render(project_id: i64, renderer: &str, snapshot: &mut Snapshot) 
         update!(snapshot { source_fingerprint }).await?;
     }
     let key = if snapshot.source_fingerprint.is_empty() { blob.clone() } else { snapshot.source_fingerprint.clone() };
-    super::renders::find_or_queue(project_id, &key, renderer, &blob).await
+    super::renders::find_or_queue(project_id, &key, renderer, &blob, Some(snapshot.build_id)).await
 }
 
 /// Once a document's render is done: a PDF sent without a fingerprint takes the one the renderer reported for its
@@ -910,15 +919,15 @@ async fn charge_locked(build: &Build) -> laravel::Result<()> {
     let project = Project::find_or_fail(build.project_id).await?;
     let mut fresh = Build::find_or_fail(build.id).await?;
     let charged: Usage = serde_json::from_value(fresh.charged.clone()).unwrap_or_default();
-    let (id, since) = (build.id, build.created_at);
+    let id = build.id;
     let row = db::query!(
         "SELECT \
            (SELECT COUNT(*) FROM snapshots WHERE build_id = {id} AND NOT carried_forward AND state <> 'removed')::BIGINT AS checks, \
            (SELECT COUNT(*) FROM snapshots WHERE build_id = {id} AND NOT carried_forward AND kind = 'text' AND state = 'changed')::BIGINT AS text_diffs, \
            (SELECT COALESCE(SUM(jsonb_array_length(r.pages)), 0) FROM renders r \
-             WHERE r.id IN (SELECT render_id FROM snapshots WHERE build_id = {id}) AND r.created_at >= {since})::BIGINT AS pages, \
+             WHERE r.id IN (SELECT render_id FROM snapshots WHERE build_id = {id}) AND r.made_by_build_id = {id})::BIGINT AS pages, \
            (SELECT COUNT(DISTINCT d.id) FROM diffs d JOIN snapshot_pages p ON p.diff_id = d.id \
-             JOIN snapshots s ON s.id = p.snapshot_id WHERE s.build_id = {id} AND d.created_at >= {since})::BIGINT AS image_diffs"
+             JOIN snapshots s ON s.id = p.snapshot_id WHERE s.build_id = {id} AND d.made_by_build_id = {id})::BIGINT AS image_diffs"
     )
     .select_one()
     .await?;

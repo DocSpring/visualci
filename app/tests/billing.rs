@@ -229,6 +229,14 @@ async fn a_subscription_that_stops_paying_moves_to_free_and_paying_brings_team_b
     // Retries over: Free, with the subscription kept so paying the invoice brings Team back.
     post(&app, event(300, "unpaid")).await.assert_ok();
     assert_eq!(plan().await?.as_deref(), Some("free"));
+    let subscription = || async {
+        db::query!("SELECT stripe_subscription_id FROM organizations WHERE id = {org}").scalar::<Option<String>>().await
+    };
+    assert_eq!(
+        subscription().await?.flatten().as_deref(),
+        Some("sub_1"),
+        "kept, so paying its invoice brings Team back"
+    );
     post(&app, event(400, "active")).await.assert_ok();
     assert_eq!(plan().await?.as_deref(), Some("team"));
     for (created, status) in [(500, "canceled"), (600, "incomplete_expired")] {
@@ -236,6 +244,7 @@ async fn a_subscription_that_stops_paying_moves_to_free_and_paying_brings_team_b
         assert_eq!(plan().await?.as_deref(), Some("team"));
         post(&app, event(created, status)).await.assert_ok();
         assert_eq!(plan().await?.as_deref(), Some("free"), "{status}");
+        assert_eq!(subscription().await?.flatten(), None, "{status}: a new Checkout can start Team");
     }
     Ok(())
 }
