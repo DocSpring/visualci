@@ -41,10 +41,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   customer's document or data.
 - Build Rust in CI or on a build machine (docspring-dev), not on small agent VMs. The server is app/ (Laravel Rust,
   `visualci-app` in the root workspace, with the CLI and its crates in crates/, whose tests need no database).
-  `scripts/on-dev test` runs the crates' tests; app/'s (`cargo test -p visualci-app`) need docspring-dev's Postgres:
-  a `scripts/on-dev run` naming `DATABASE_URL` (such as `VISUALCI_APP_TEST_DATABASE_URL=...`) leases
-  docspring-dev itself, never the pool's rented box, which has no Postgres. Point them at a
-  database of your own, `visualci_app_test_<story>`.
+  `scripts/on-dev test` runs the crates' tests. app/'s (`cargo test -p visualci-app`) need Postgres and a blob store:
+  run them with `scripts/on-dev run` naming `VISUALCI_APP_TEST_DATABASE_URL=postgres://...@127.0.0.1:55433/visualci_app_test_<story>`.
+  On docspring-dev that's its own Postgres (a database of your own per story). On a pool box the run starts its own
+  Postgres and RustFS in Docker, points the command at them, and removes them when it ends.
 - VisualCI dev ports on docspring-dev: the app 5250 (`SERVER_PORT=5250`, which the Vite proxy defaults to), Vite 5173,
   previews 5180–5199. 5150 is
   Talira's dev server: never use it (on 1 Dec 2026 a VisualCI dev server took it, and Talira's localhost and MCP

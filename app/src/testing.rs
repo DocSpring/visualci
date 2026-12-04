@@ -8,6 +8,7 @@ use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 
 const CI_DATABASE: &str = "postgres://visualci:visualci@127.0.0.1:55433/visualci_app_test";
+const CI_S3_ENDPOINT: &str = "http://127.0.0.1:59000";
 
 pub fn create() -> Application {
     configure().create()
@@ -17,6 +18,12 @@ pub fn create() -> Application {
 #[must_use]
 pub fn database_url() -> String {
     std::env::var("VISUALCI_APP_TEST_DATABASE_URL").unwrap_or_else(|_| CI_DATABASE.to_string())
+}
+
+/// The test blob store: `VISUALCI_APP_TEST_S3_ENDPOINT`, else CI's (RustFS on port 59000).
+#[must_use]
+pub fn s3_endpoint() -> String {
+    std::env::var("VISUALCI_APP_TEST_S3_ENDPOINT").unwrap_or_else(|_| CI_S3_ENDPOINT.to_string())
 }
 
 pub fn configure() -> ApplicationBuilder {
@@ -38,8 +45,6 @@ pub fn configure() -> ApplicationBuilder {
             ("SESSION_DRIVER", "database"),
             ("WORKFLOW_STORE", "memory"),
             ("DB_CONNECTION", "pgsql"),
-            // The test blob store: RustFS in CI, MinIO on a development machine, both on port 59000.
-            ("VISUALCI_S3_ENDPOINT", "http://127.0.0.1:59000"),
             ("VISUALCI_S3_BUCKET", "visualci-test"),
             ("VISUALCI_S3_ACCESS_KEY_ID", "visualci"),
             ("VISUALCI_S3_SECRET_ACCESS_KEY", "visualci-dev-secret"),
@@ -49,6 +54,7 @@ pub fn configure() -> ApplicationBuilder {
             ("VISUALCI_METRICS_TOKEN", "metrics-test-token"),
         ])
         .with_env("DATABASE_URL", url)
+        .with_env("VISUALCI_S3_ENDPOINT", s3_endpoint())
         .refresh_database()
 }
 
@@ -73,12 +79,12 @@ pub mod fixtures {
     /// The blob store, with its bucket made. Fails, naming the store, when it isn't running: a test never skips.
     ///
     /// # Errors
-    /// When the store (`VISUALCI_S3_ENDPOINT`, RustFS or MinIO on port 59000 in development and CI) isn't reachable.
+    /// When the store (`VISUALCI_APP_TEST_S3_ENDPOINT`, else RustFS on port 59000 as in CI) isn't reachable.
     pub async fn blob_store() -> laravel::Result<crate::storage::BlobStore> {
         let store = crate::storage::BlobStore::current().await?;
         store.ensure_bucket().await.map_err(|e| {
             laravel::Error::msg(format!(
-                "the blob store isn't reachable (VISUALCI_S3_ENDPOINT, RustFS or MinIO on 127.0.0.1:59000 in CI): {e}"
+                "the blob store isn't reachable (VISUALCI_APP_TEST_S3_ENDPOINT, else RustFS on 127.0.0.1:59000 as in CI): {e}"
             ))
         })?;
         Ok(store)

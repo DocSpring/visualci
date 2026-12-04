@@ -216,5 +216,6 @@ Never set these in production.
 | --- | --- | --- | --- |
 | `VISUALCI_NOW` | string |  | Stands in for the clock in credit allowances (RFC 3339), for screenshots of seeded data. |
 | `VISUALCI_APP_TEST_DATABASE_URL` | string |  | The tests' Postgres (each test borrows a copy of it). Default: CI's, `postgres://visualci:visualci@127.0.0.1:55433/visualci_app_test`. |
+| `VISUALCI_APP_TEST_S3_ENDPOINT` | string |  | The tests' blob store (RustFS or MinIO). Default: CI's, `http://127.0.0.1:59000`. |
 | `VISUALCI_EMAIL_SNAPSHOTS` | string |  | A folder the email tests write each email's HTML to, for review. |
 | `VISUALCI_GOLDEN_UPDATE` | string |  | `1` makes the tests write their golden files (this page among them) instead of comparing. |
