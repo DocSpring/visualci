@@ -10,6 +10,8 @@ metadata:
 
 # Semaphore
 
+Replace x.y.z below with the newest release of the VisualCI CLI: https://github.com/DocSpring/visualci/releases/latest
+
 Create a secret named `visualci` with the environment variable `VISUALCI_TOKEN` (a project token). The CLI reads the commit from `SEMAPHORE_GIT_PR_SHA` or `SEMAPHORE_GIT_SHA`, the branch from `SEMAPHORE_GIT_PR_BRANCH` or `SEMAPHORE_GIT_BRANCH`, and the pull request from `SEMAPHORE_GIT_PR_NUMBER`.
 
 ```yaml
@@ -28,7 +30,7 @@ blocks:
         - name: Test
           commands:
             - checkout
-            - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.23 VISUALCI_INSTALL_DIR="$HOME/bin" sh
+            - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=x.y.z VISUALCI_INSTALL_DIR="$HOME/bin" sh
             - export PATH="$HOME/bin:$PATH"
             - export VISUALCI_BUILD_ID=$(visualci build create)
             - npm test -- -u # write snapshots instead of failing; see the snapshot guides

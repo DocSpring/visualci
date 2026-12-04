@@ -11,7 +11,16 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Marked } from 'marked'
-import { SITE, absoluteLinks, pageSlugs, parsePage, readPage, root } from './docs-source.mjs'
+import { fillCliVersion, latestCliVersion } from './cli-version.mjs'
+import { SITE, absoluteLinks, pageSlugs, parsePage, readPage as readSource, root } from './docs-source.mjs'
+
+// Every page with the CLI release filled in (scripts/cli-version.mjs).
+const cliVersion = await latestCliVersion()
+const readPage = async (slug) => {
+  const page = await readSource(slug)
+  return { ...page, body: fillCliVersion(page.body, cliVersion) }
+}
+console.log(`the docs install CLI ${cliVersion}`)
 import { buildHosts, hostsMeta } from './hosts.mjs'
 import { atomFeed, copyPostFiles, indexHtml, indexMarkdown, loadPosts, postImage, postJsonLd, postMarkdown, postMetaHtml, postPath } from './blog.mjs'
 

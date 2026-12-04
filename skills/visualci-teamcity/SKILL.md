@@ -10,6 +10,8 @@ metadata:
 
 # TeamCity
 
+Replace x.y.z below with the newest release of the VisualCI CLI: https://github.com/DocSpring/visualci/releases/latest
+
 The CLI doesn't read TeamCity's parameters by itself: pass them as environment variables. Add a password parameter `env.VISUALCI_TOKEN` with a project token, and these to the build configuration:
 
 | Parameter | Value |
@@ -21,7 +23,7 @@ The CLI doesn't read TeamCity's parameters by itself: pass them as environment v
 Then a command-line step:
 
 ```sh
-curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.23 VISUALCI_INSTALL_DIR="$PWD/bin" sh
+curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=x.y.z VISUALCI_INSTALL_DIR="$PWD/bin" sh
 export PATH="$PWD/bin:$PATH"
 export VISUALCI_BUILD_ID=$(visualci build create)
 npm test -- -u   # write snapshots instead of failing; see the snapshot guides

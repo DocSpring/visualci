@@ -10,6 +10,8 @@ metadata:
 
 # Jenkins
 
+Replace x.y.z below with the newest release of the VisualCI CLI: https://github.com/DocSpring/visualci/releases/latest
+
 Store a project token as a **Secret text** credential, say `visualci-token`. The CLI reads the commit from `GIT_COMMIT`, the branch from `CHANGE_BRANCH`, `BRANCH_NAME` or `GIT_BRANCH`, and the pull request from `CHANGE_ID`.
 
 ```groovy
@@ -21,7 +23,7 @@ pipeline {
   stages {
     stage('Test') {
       steps {
-        sh 'curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.23 VISUALCI_INSTALL_DIR="$WORKSPACE/bin" sh'
+        sh 'curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=x.y.z VISUALCI_INSTALL_DIR="$WORKSPACE/bin" sh'
         sh '''
           export PATH="$WORKSPACE/bin:$PATH"
           export VISUALCI_BUILD_ID=$(visualci build create)

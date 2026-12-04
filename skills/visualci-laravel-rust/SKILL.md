@@ -10,6 +10,8 @@ metadata:
 
 # Laravel Rust
 
+Replace x.y.z below with the newest release of the VisualCI CLI: https://github.com/DocSpring/visualci/releases/latest
+
 [snapshot-testing-laravel](https://github.com/DocSpring/snapshot-testing-laravel-rs) is snapshot testing for [Laravel Rust](https://laravel.com/rust) apps: browser screenshots, plus HTML, JSON and text snapshots of your responses. On its own it keeps baselines as files in your repository. With `VISUALCI_TOKEN` set, it sends every snapshot to VisualCI instead, through the `visualci` CLI, and changes wait for review there.
 
 ```rust
@@ -54,7 +56,7 @@ For snapshots without a browser, `default-features = false` leaves the browser o
 Then the CLI, and a project token (see [Quick start](https://visualci.com/docs/quick-start.md)):
 
 ```sh
-curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.23 sh
+curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=x.y.z sh
 export VISUALCI_TOKEN=vci_...
 ```
 
@@ -81,7 +83,7 @@ On GitHub Actions:
     node-version: 22
 - run: npx -y playwright@1.65.2 install --with-deps --only-shell chromium
 - run: |
-    curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.23 VISUALCI_INSTALL_DIR="$HOME/bin" sh
+    curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=x.y.z VISUALCI_INSTALL_DIR="$HOME/bin" sh
     echo "$HOME/bin" >> "$GITHUB_PATH"
 - run: visualci test -- cargo test --locked
   env:

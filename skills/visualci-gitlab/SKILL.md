@@ -10,6 +10,8 @@ metadata:
 
 # GitLab CI
 
+Replace x.y.z below with the newest release of the VisualCI CLI: https://github.com/DocSpring/visualci/releases/latest
+
 The CLI reads the commit from `CI_COMMIT_SHA`, the branch from `CI_COMMIT_REF_NAME` and the merge request from `CI_MERGE_REQUEST_IID`. In a merged results pipeline it reports the source branch's commit and name (`CI_MERGE_REQUEST_SOURCE_BRANCH_SHA` and `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`), not the merge commit.
 
 ```yaml
@@ -18,7 +20,7 @@ visual:
   variables:
     GIT_DEPTH: 0 # VisualCI finds the baseline through the commit's ancestors
   script:
-    - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.23 VISUALCI_INSTALL_DIR=/usr/local/bin sh
+    - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=x.y.z VISUALCI_INSTALL_DIR=/usr/local/bin sh
     - export VISUALCI_BUILD_ID=$(visualci build create)
     - npm test -- -u
     - visualci upload --from auto src tests
