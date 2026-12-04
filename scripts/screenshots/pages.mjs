@@ -4,12 +4,18 @@
 // NOW is after the seeded data in app/src/domain/demo.rs (screenshots_seed), and EMAIL is its SCREENSHOTS_EMAIL.
 export const NOW = '2026-11-20T15:00:00Z'
 export const EMAIL = 'ada@example.com'
+/** Grace, a member of Acme through GitHub (not an admin): the read-only views. */
+export const MEMBER_EMAIL = 'grace@example.com'
+
+/** Who a page is taken as: `true` is Ada (EMAIL), an email address someone else from the seed. */
+export const signInEmail = (signedIn) => (signedIn === true ? EMAIL : signedIn)
 
 // Every page at both widths and both themes. The docs share one layout, so only the docs home (with the sidebar) is
 // taken, to catch a CSS regression across the docs: every page of them was CI minutes for nothing (Nathan, 2 Dec 2026).
 const ALL = ['1440-light', '1440-dark', '390-light', '390-dark']
 
-/** The pages: [name, path or async (api) => path, signed in?, variants]. */
+/** The pages: [name, path or async (api) => path, signed in? (true for Ada, or another seeded person's email),
+ * variants]. */
 export function pages() {
   const snapshot = (project, number, name) => async (api) => {
     const data = await api(`/api/ui/orgs/acme/projects/${project}/builds/${number}`)
@@ -45,6 +51,9 @@ export function pages() {
     ['app/repositories/progress', '/side-project/repositories', true, ALL],
     // A personal organization's checklist: Ada's own installation, and Acme's listed under "Your other GitHub installations"
     ['app/org/personal', '/side-project', true, ['1440-light', '390-light']],
+    // The organization's settings, for its admin and (read-only) for a member whose access follows GitHub
+    ['app/org/settings', '/acme/settings', true, ALL],
+    ['app/org/settings/member', '/acme/settings', MEMBER_EMAIL, ['1440-light', '1440-dark', '390-light']],
     ['app/billing/team', '/acme/billing', true, ALL],
     ['app/billing/free', '/side-project/billing', true, ALL],
     ['app/account', '/account', true, ALL],

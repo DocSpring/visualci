@@ -409,7 +409,10 @@ retry when it failed or took over 90 s (`POST /api/ui/github/sync`, or a new sig
 a `repository_imports` row and a queued job (`ImportRepositories`) links them one by one through the usual link checks,
 saving progress after each; the picker shows it, and `/status` reports `stalled_repository_import_seconds`. Nothing
 becomes a project on its own: repositories added to an installation later wait in the picker too. The checklist (`install_github_app`, `connect_agent`, `add_to_ci`, `review_changes`: the coding agent comes before CI because it adds VisualCI to CI, from a prompt the step pre-fills for the project) offers
-installations the person can reach that aren't set up yet (`POST /api/ui/installations/{id}/setup`).
+installations the person can reach that aren't set up yet (`POST /api/ui/installations/{id}/setup`). It shows until
+it's complete (a build approved); an admin can hide it or show it again at any time, complete or not, from the
+organization's page or its settings (`organizations.setup_shown`: `NULL` until an admin chooses, then `true` or
+`false`), and a complete one shows every step ticked.
 
 **A public App: bounded work for strangers (sc-9144, sc-9124).** Anyone can install the GitHub App, so its webhook
 must stay cheap when strangers' installations flood it. `/webhooks/github` refuses a missing or malformed
@@ -529,6 +532,16 @@ records its **source**:
 - `created`: they made the organization.
 
 Forge-derived rows never overwrite the other sources: someone invited or added by staff keeps that role.
+
+**Organization settings** (`/<org>/settings`): every member reads them, admins change them. The display name (the
+slug never changes); the setup checklist shown or hidden; members (invite, change a role, remove: never the last
+admin, never a forge-derived membership); the GitHub App's installations with a link to manage each on GitHub; the
+settings a new project starts with (`organizations.project_threshold` and `project_comment_when_unchanged`, copied
+when the project is made; existing projects keep their own); the billing email (admins); and leaving
+(`POST /api/ui/orgs/{org}/leave`), refused for the person's own organization, for a forge-derived membership (it would
+come back at the next sign-in) and for the last admin. Deleting an organization stays with staff
+(the `org:delete` console command, which refuses one with projects or billing history). Project slugs can't take the
+organization's own pages (`billing`, `repositories`, `settings`).
 
 **Keeping in step.** A sign-in recomputes the person's forge memberships from what the forge says they can reach
 (GitHub: the user's App installations and their repositories' permissions). The forge's webhooks recompute the

@@ -11,7 +11,7 @@
 // - No captured page is wider than a 390 px phone: nothing laid out past the right edge (the page clips sideways, so
 //   that would be cut off), except inside a box that scrolls on its own (a code block). Waits like capture.mjs does.
 import { chromium } from 'playwright'
-import { EMAIL, pages } from './pages.mjs'
+import { EMAIL, pages, signInEmail } from './pages.mjs'
 import { checkLightbox } from './lightbox.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 
@@ -73,7 +73,7 @@ try {
       if (contexts[signedIn]) return contexts[signedIn]
       const ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 390, height: 844 } })
       if (signedIn) {
-        const res = await ctx.request.post('/auth/dev-login', { data: { email: EMAIL } })
+        const res = await ctx.request.post('/auth/dev-login', { data: { email: signInEmail(signedIn) } })
         if (!res.ok()) throw new Error(`dev-login: HTTP ${res.status()}`)
       }
       contexts[signedIn] = ctx

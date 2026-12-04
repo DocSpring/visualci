@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router'
-import { PlusIcon } from '@phosphor-icons/react'
+import { GearSixIcon, PlusIcon } from '@phosphor-icons/react'
 import { useCreateProject, useMe, useOrg, useUpdateSetup } from '../api/hooks'
 import { CreateForm } from '../components/CreateForm'
 import { HeardAboutCard } from '../components/HeardAboutCard'
@@ -26,7 +26,8 @@ export function OrgPage() {
   if (!q.data) return <QueryState error={q.error} isPending={q.isPending} />
   const o = q.data
   const canCreate = o.role === 'admin'
-  const showSetup = !o.setup.complete && !o.setup.dismissed
+  // Shown until it's complete, unless an admin chose otherwise (here, or under Settings)
+  const showSetup = o.setup.shown
 
   return (
     <div className="page">
@@ -66,8 +67,8 @@ export function OrgPage() {
         <div className="section-head">
           <h2>Projects</h2>
           <div className="section-actions">
-            {!o.setup.complete && o.setup.dismissed && (
-              <Button size="sm" variant="ghost" loading={reopen.isPending} onClick={() => reopen.mutate(false)}>
+            {canCreate && !showSetup && (
+              <Button size="sm" variant="ghost" loading={reopen.isPending} onClick={() => reopen.mutate(true)}>
                 Show setup steps
               </Button>
             )}
@@ -81,6 +82,9 @@ export function OrgPage() {
                 <PlusIcon size={14} weight="bold" /> New project
               </Button>
             )}
+            <Link to="/$org/settings" params={{ org }} className="btn btn-sm btn-ghost">
+              <GearSixIcon size={14} weight="bold" /> Settings
+            </Link>
           </div>
         </div>
 

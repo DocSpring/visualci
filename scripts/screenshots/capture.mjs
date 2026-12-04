@@ -10,7 +10,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright'
 
-import { EMAIL, NOW, pages } from './pages.mjs'
+import { NOW, pages, signInEmail } from './pages.mjs'
 import { STEADY_RASTER } from './raster.mjs'
 
 /** VisualCI's production gallery, as frontend/src/components/GalleryImage.tsx names it. */
@@ -154,7 +154,7 @@ async function main() {
       globalThis.Date = FixedDate
     }, NOW)
     if (signedIn) {
-      const res = await ctx.request.post('/auth/dev-login', { data: { email: EMAIL } })
+      const res = await ctx.request.post('/auth/dev-login', { data: { email: signInEmail(signedIn) } })
       if (!res.ok()) throw new Error(`dev-login: HTTP ${res.status()}`)
     }
     contexts.set(key, ctx)

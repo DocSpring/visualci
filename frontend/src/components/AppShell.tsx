@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router'
-import { ChatTextIcon, CreditCardIcon, GithubLogoIcon, KeyIcon, MonitorIcon, MoonIcon, PaperPlaneTiltIcon, SignOutIcon, SunIcon, UsersIcon } from '@phosphor-icons/react'
+import { ChatTextIcon, CreditCardIcon, GearSixIcon, GithubLogoIcon, KeyIcon, MonitorIcon, MoonIcon, PaperPlaneTiltIcon, SignOutIcon, SunIcon, UsersIcon } from '@phosphor-icons/react'
 import { useInvitationAnswer, useLogout, useMe, useProject, useSnapshot } from '../api/hooks'
 import { errorMessage } from '../api/client'
 import { useTheme, type ThemePref } from '../lib/theme'
@@ -42,6 +42,19 @@ function billingOrg(me: NonNullable<ReturnType<typeof useMe>['data']>, current: 
   return admin(current) ?? admin(last) ?? me.organizations.find((o) => o.role === 'admin')?.slug
 }
 
+/** The organization whose settings the menu's Settings link opens: the one on screen, else the last one visited, else
+ * the first. Every member sees them; only admins change them. */
+function settingsOrg(me: NonNullable<ReturnType<typeof useMe>['data']>, current: string | undefined): string | undefined {
+  const mine = (slug: string | null | undefined) => (slug ? me.organizations.find((o) => o.slug === slug)?.slug : undefined)
+  let last: string | null = null
+  try {
+    last = window.localStorage.getItem('vci-last-org')
+  } catch {
+    // Storage blocked: fall through.
+  }
+  return mine(current) ?? mine(last) ?? me.organizations[0]?.slug
+}
+
 export function UserMenu() {
   const me = useMe().data
   const logout = useLogout()
@@ -57,6 +70,7 @@ export function UserMenu() {
   const menu = useRef<HTMLDetailsElement>(null)
   if (!me) return null
   const billing = billingOrg(me, current)
+  const settings = settingsOrg(me, current)
   // Any item closes the menu, including a link to the page already open (which doesn't navigate).
   const close = (e: MouseEvent) => {
     if ((e.target as Element).closest('.menu-item')) menu.current?.removeAttribute('open')
@@ -92,6 +106,11 @@ export function UserMenu() {
         {billing && (
           <Link to="/$org/billing" params={{ org: billing }} className="menu-item">
             <CreditCardIcon size={15} aria-hidden /> Billing
+          </Link>
+        )}
+        {settings && (
+          <Link to="/$org/settings" params={{ org: settings }} className="menu-item">
+            <GearSixIcon size={15} aria-hidden /> Settings
           </Link>
         )}
         <Link to="/account/ask" className="menu-item">
@@ -253,13 +272,16 @@ function DemoBanner() {
   )
 }
 
+/** An organization's own pages, which no project's slug can take. */
+const ORG_PAGES = new Set(['billing', 'repositories', 'settings'])
+
 /** Top-level paths that are pages of their own, not organizations. */
 const NOT_ORGS = new Set(['account', 'staff', 'device', 'oauth', 'g'])
 
 /** The project a path is in (`/acme/web/builds/3` → acme/web), for letting signed-out visitors see public projects. */
 export function projectOfPath(path: string): { org: string; project: string } | null {
   const [org, project] = path.split('/').filter(Boolean)
-  if (!org || !project || NOT_ORGS.has(org) || project === 'billing') return null
+  if (!org || !project || NOT_ORGS.has(org) || ORG_PAGES.has(project)) return null
   return { org, project }
 }
 

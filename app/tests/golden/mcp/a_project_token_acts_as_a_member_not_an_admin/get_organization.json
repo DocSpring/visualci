@@ -25,12 +25,12 @@
       "role": "project",
       "setup": {
         "complete": false,
-        "dismissed": false,
         "github": [],
         "github_sync": "done",
         "install_url": "/github/install",
         "installations": [],
         "next": "install_github_app",
+        "shown": true,
         "steps": [
           {
             "done": false,

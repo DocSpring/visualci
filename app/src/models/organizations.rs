@@ -22,9 +22,15 @@ pub struct Organization {
     pub reload_started_at: Option<Timestamp>,
     pub billing_problem: Option<String>,
     pub reloads_paused_at: Option<Timestamp>,
-    pub setup_dismissed_at: Option<Timestamp>,
     pub billing_email: Option<String>,
     pub stripe_event_at: Option<Timestamp>,
+    /// An admin's choice to show or hide the setup checklist; `None` shows it until it's complete.
+    pub setup_shown: Option<bool>,
+    /// The diff threshold and the unchanged-PR comment a new project starts with.
+    #[default]
+    pub project_threshold: f64,
+    #[default]
+    pub project_comment_when_unchanged: bool,
 }
 
 /// Paths an organization's slug can't take.

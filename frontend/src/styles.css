@@ -1670,6 +1670,69 @@ tr.row-clickable button,
   color: var(--color-ink);
 }
 
+/* An organization's settings: one section after another, each under a rule. */
+.org-settings {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.org-settings > section + section {
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-rule);
+}
+
+.settings-fields {
+  display: grid;
+  gap: var(--space-5);
+  max-width: 560px;
+  min-width: 0;
+}
+
+/* A fieldset that only groups (and disables) its fields. */
+.settings-plain {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.settings-value {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-sunken);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.danger-zone {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.danger-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-4);
+  border: 1px solid var(--color-removed-line);
+  border-radius: var(--radius);
+}
+
+.danger-row strong {
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
 textarea.input {
   height: auto;
   min-height: 84px;

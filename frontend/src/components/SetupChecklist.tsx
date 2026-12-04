@@ -90,6 +90,13 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
           your code.
         </Help>
       </div>
+      {setup.github.length > 0 && (
+        <p className="muted">
+          <Link to="/$org/settings" params={{ org }} hash="github">
+            Manage installations
+          </Link>
+        </p>
+      )}
       {elsewhere.length > 0 && (
         // Installations set up in other organizations: for reference, below this step's action
         <div className="setup-elsewhere">
@@ -331,9 +338,11 @@ export function SetupChecklist({
         <h2 id="setup-title">
           Set up VisualCI <span className="muted setup-count">{doneCount} of {setup.steps.length}</span>
         </h2>
-        <Button size="sm" variant="ghost" loading={update.isPending} onClick={() => update.mutate(true)}>
-          Hide
-        </Button>
+        {data.role === 'admin' && (
+          <Button size="sm" variant="ghost" loading={update.isPending} onClick={() => update.mutate(false)}>
+            Hide
+          </Button>
+        )}
       </div>
       {just && (
         <p className="setup-landed" role="status">

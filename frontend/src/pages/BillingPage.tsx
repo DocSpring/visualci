@@ -538,7 +538,7 @@ function Invoices({ org }: { org: string }) {
 }
 
 /** Where billing emails go: an address of its own, or (empty) the organization's admins. */
-function BillingEmail({ org, current }: { org: string; current: string | null }) {
+export function BillingEmail({ org, current }: { org: string; current: string | null }) {
   const save = useBillingEmail(org)
   const [value, setValue] = useState(current ?? '')
   return (
