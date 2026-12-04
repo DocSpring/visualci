@@ -2,4 +2,6 @@
 
 /** Set by vite.config.ts: whether the blog has a published post, so the footer links /blog/ only then. */
 declare const __VISUALCI_BLOG__: boolean
+/** Set by vite.config.ts: the CLI release the docs' snippets install (scripts/cli-version.mjs). */
+declare const __VISUALCI_CLI_VERSION__: string
 declare const __VISUALCI_HOSTS__: { site: string; app: string; api: string; mcp: string }

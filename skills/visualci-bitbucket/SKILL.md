@@ -10,6 +10,8 @@ metadata:
 
 # Bitbucket Pipelines
 
+Replace x.y.z below with the newest release of the VisualCI CLI: https://github.com/DocSpring/visualci/releases/latest
+
 Add `VISUALCI_TOKEN` (a project token) as a secured repository variable. The CLI reads the commit from `BITBUCKET_COMMIT`, the branch from `BITBUCKET_BRANCH` and the pull request from `BITBUCKET_PR_ID`.
 
 ```yaml
@@ -19,7 +21,7 @@ pipelines:
         name: Test
         image: node:24
         script:
-          - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.23 VISUALCI_INSTALL_DIR=/usr/local/bin sh
+          - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=x.y.z VISUALCI_INSTALL_DIR=/usr/local/bin sh
           - export VISUALCI_BUILD_ID=$(visualci build create)
           - npm test -- -u # write snapshots instead of failing; see the snapshot guides
           - visualci upload --from auto src tests

@@ -126,46 +126,18 @@ const landing = await readFile(join(out, 'index.html'), 'utf8')
 // To the app the site was built for (scripts/hosts.mjs: visualci.com's, unless VISUALCI_*_URL name others)
 const appHost = buildHosts(process.env).app
 if (!landing.includes(`${appHost}/auth/github`)) problems.push(`the landing page's sign-in doesn't go to ${appHost}`)
-// The CLI version the docs pin (VISUALCI_VERSION=x.y.z) must be a published release, so install.sh never 404s: a
-// release goes out after CI on main passes (.github/workflows/release.yml), later than this site deploys. Pin the newest
-// release once it's out; the pin can't be newer than the workspace version (Cargo.toml).
-const cargo = await readFile(join(root, '../Cargo.toml'), 'utf8')
-const cliVersion = cargo.match(/^version = "(.*)"/m)[1]
-const newer = (a, b) => {
-  const [x, y] = [a, b].map((v) => v.split('.').map(Number))
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
-  return false
-}
+// The CLI release the docs pin is filled in at build time (scripts/cli-version.mjs): every page says the same one,
+// and no `{{cli_version}}` is left in a page or its Markdown copy (the app fills in its copies when it shows them).
 const pins = new Set()
-for (const page of [...files].filter((f) => f.endsWith('.md'))) {
-  const text = await readFile(join(out, page), 'utf8')
-  for (const m of text.matchAll(/VISUALCI_VERSION=v?([0-9][0-9.]*[0-9])/g)) pins.add(`${page} ${m[1]}`)
+for (const f of [...files].filter((f) => /\.(md|html|txt)$/.test(f))) {
+  const text = await readFile(join(out, f), 'utf8')
+  if (text.includes('{{cli_version}}')) problems.push(`${f} still says {{cli_version}}`)
+  if (!f.endsWith('.md')) continue
+  for (const m of text.matchAll(/VISUALCI_VERSION=v?([0-9][0-9.]*[0-9])/g)) pins.add(m[1])
   // VisualCI's GitHub Action, pinned to a release tag of this repository.
-  for (const m of text.matchAll(/DocSpring\/visualci\/clients\/github-action@v([0-9][0-9.]*[0-9])/g)) pins.add(`${page} ${m[1]}`)
+  for (const m of text.matchAll(/DocSpring\/visualci\/clients\/github-action@v([0-9][0-9.]*[0-9])/g)) pins.add(m[1])
 }
-const released = new Map()
-for (const pin of pins) {
-  const [page, version] = pin.split(' ')
-  if (newer(version, cliVersion)) problems.push(`${page} pins VISUALCI_VERSION=${version}, newer than the CLI (${cliVersion})`)
-  if (!released.has(version)) {
-    const headers = process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}
-    const response = await fetch(`https://api.github.com/repos/DocSpring/visualci/releases/tags/v${version}`, { headers })
-    released.set(version, response.status === 200 ? true : response.status === 404 ? false : null)
-    if (released.get(version) === null) console.warn(`couldn't check release v${version}: HTTP ${response.status}`)
-  }
-  if (released.get(version) === false) problems.push(`${page} pins VISUALCI_VERSION=${version}, which isn't released`)
-}
-// One version everywhere: the app's add-to-CI step shows these snippets, so a page left behind shows an old release.
-const versions = new Set([...pins].map((p) => p.split(' ')[1]))
-if (versions.size > 1) problems.push(`the docs pin more than one CLI release (${[...versions].join(', ')}): pin the newest everywhere`)
-{
-  const headers = process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}
-  const response = await fetch('https://api.github.com/repos/DocSpring/visualci/releases/latest', { headers })
-  const latest = response.status === 200 ? (await response.json()).tag_name?.replace(/^v/, '') : null
-  for (const version of versions) {
-    if (latest && newer(latest, version)) console.warn(`the docs pin ${version}; ${latest} is out: move the pins to it`)
-  }
-}
+if (pins.size > 1) problems.push(`the docs pin more than one CLI release (${[...pins].join(', ')}): use {{cli_version}}`)
 // Production builds (VISUALCI_ANALYTICS=1, analytics.ts) carry the marketing site's Plausible script on every page but
 // the plain 404, and never the app's.
 if (process.env.VISUALCI_ANALYTICS === '1') {

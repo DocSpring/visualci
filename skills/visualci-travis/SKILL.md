@@ -10,6 +10,8 @@ metadata:
 
 # Travis CI
 
+Replace x.y.z below with the newest release of the VisualCI CLI: https://github.com/DocSpring/visualci/releases/latest
+
 Add `VISUALCI_TOKEN` (a project token) as a repository environment variable, hidden from the build log. The CLI reads the commit from `TRAVIS_PULL_REQUEST_SHA` or `TRAVIS_COMMIT`, the branch from `TRAVIS_PULL_REQUEST_BRANCH` or `TRAVIS_BRANCH`, and the pull request from `TRAVIS_PULL_REQUEST`.
 
 ```yaml
@@ -19,7 +21,7 @@ git:
   depth: false
 install:
   - npm ci
-  - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=0.2.23 VISUALCI_INSTALL_DIR="$HOME/bin" sh
+  - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=x.y.z VISUALCI_INSTALL_DIR="$HOME/bin" sh
 script:
   - export PATH="$HOME/bin:$PATH"
   - export VISUALCI_BUILD_ID=$(visualci build create)

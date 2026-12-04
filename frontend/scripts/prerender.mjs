@@ -11,7 +11,16 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Marked } from 'marked'
-import { SITE, absoluteLinks, pageSlugs, parsePage, readPage, root } from './docs-source.mjs'
+import { fillCliVersion, latestCliVersion } from './cli-version.mjs'
+import { SITE, absoluteLinks, pageSlugs, parsePage, readPage as readSource, root } from './docs-source.mjs'
+
+// Every page with the CLI release filled in (scripts/cli-version.mjs).
+const cliVersion = await latestCliVersion()
+const readPage = async (slug) => {
+  const page = await readSource(slug)
+  return { ...page, body: fillCliVersion(page.body, cliVersion) }
+}
+console.log(`the docs install CLI ${cliVersion}`)
 import { buildHosts, hostsMeta } from './hosts.mjs'
 import { atomFeed, copyPostFiles, indexHtml, indexMarkdown, loadPosts, postImage, postJsonLd, postMarkdown, postMetaHtml, postPath } from './blog.mjs'
 
@@ -409,6 +418,21 @@ console.log(`wrote dist/llms.txt and dist/llms-full.txt (${full.length} characte
     count++
   }
   console.log(`wrote the hosts into ${count} site pages`)
+}
+
+// public/'s Markdown and text files for agents (ci.md and the rest) are copied as they are: fill in the CLI release there too.
+async function publicTextFiles(dir, base = dir) {
+  const out = []
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) out.push(...(await publicTextFiles(path, base)))
+    else if (/\.(md|txt)$/.test(entry.name)) out.push(path.slice(base.length + 1))
+  }
+  return out
+}
+for (const file of await publicTextFiles(join(root, 'public'))) {
+  const text = await readFile(join(dist, file), 'utf8')
+  if (text.search(/\{\{cli_version\}\}/) >= 0) await writeFile(join(dist, file), fillCliVersion(text, cliVersion))
 }
 
 await rm(join(root, 'dist-ssr'), { recursive: true, force: true })

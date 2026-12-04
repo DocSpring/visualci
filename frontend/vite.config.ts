@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { analytics } from './analytics'
+import { latestCliVersion } from './scripts/cli-version.mjs'
 import { hasBlog } from './scripts/has-blog.mjs'
 import { buildHosts } from './scripts/hosts.mjs'
 
@@ -10,7 +11,7 @@ import { buildHosts } from './scripts/hosts.mjs'
 //
 // `loadEnv` is Vite's own reader; the empty prefix takes shell variables too.
 // It is used here for the dev server and the analytics switch only: nothing is exposed to the client.
-export default defineConfig(({ mode, isSsrBuild }) => {
+export default defineConfig(async ({ mode, isSsrBuild }) => {
   const env = loadEnv(mode, '..', '')
   const backend = `http://127.0.0.1:${env.SERVER_PORT || '5250'}`
 
@@ -20,6 +21,8 @@ export default defineConfig(({ mode, isSsrBuild }) => {
       __VISUALCI_BLOG__: JSON.stringify(hasBlog(env.VISUALCI_BLOG_DRAFTS === '1')),
       // The hosts the server-rendered site links to (scripts/hosts.mjs); the browser reads the meta tags instead
       __VISUALCI_HOSTS__: JSON.stringify(buildHosts(env)),
+      // The CLI release the docs' snippets install (scripts/cli-version.mjs), for the add-to-CI step's copies of them
+      __VISUALCI_CLI_VERSION__: JSON.stringify(await latestCliVersion()),
     },
     // Three pages: the app (index.html), the landing page (landing.html) and the docs template (docs.html), which
     // scripts/prerender.mjs fills with server-rendered HTML. The SSR build (`vite build --ssr`) has one entry for each

@@ -127,8 +127,11 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
 }
 
 /** The first code block of a docs page: the CI snippets live in the docs, once. */
+// The docs' snippets say {{cli_version}}, filled in at build time with the newest CLI release (x.y.z in tests).
+const CLI_VERSION = typeof __VISUALCI_CLI_VERSION__ === 'undefined' ? 'x.y.z' : __VISUALCI_CLI_VERSION__
+
 function firstBlock(markdown: string): string {
-  return markdown.match(/```\w*\n([\s\S]*?)```/)?.[1].trimEnd() ?? ''
+  return (markdown.match(/```\w*\n([\s\S]*?)```/)?.[1].trimEnd() ?? '').replace(/\{\{cli_version\}\}/g, CLI_VERSION)
 }
 
 function Tabs<T extends string>({ label, tabs, value, onChange }: { label: string; tabs: readonly T[]; value: T; onChange: (t: T) => void }) {

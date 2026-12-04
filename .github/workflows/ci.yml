@@ -214,6 +214,8 @@ jobs:
         working-directory: frontend
       - run: pnpm install --frozen-lockfile && pnpm build
         working-directory: frontend
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # the docs' CLI release (scripts/cli-version.mjs)
       - uses: ./.github/actions/playwright
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
@@ -437,6 +439,8 @@ jobs:
       # The production site: with the Plausible snippets (analytics.ts) and, required, the WebAssembly.
       - run: pnpm install --frozen-lockfile && VISUALCI_ANALYTICS=1 VISUALCI_REQUIRE_WASM=1 pnpm build
         working-directory: frontend
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # the docs' CLI release (scripts/cli-version.mjs)
       # visualci.com's static site: assembled from the build and checked (every docs page has its Markdown copy, and
       # llms.txt links each one), then deployed by the site job.
       - run: VISUALCI_ANALYTICS=1 node scripts/site.mjs
@@ -539,7 +543,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: version
-        run: echo "renderer=$(cat docker/renderer.version)" >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "renderer=$(cat docker/renderer.version)" >>"$GITHUB_OUTPUT"
+          # The CLI release the app's add-to-CI snippets install (frontend/scripts/cli-version.mjs): a build arg, so a
+          # new release rebuilds the cached frontend layer
+          echo "cli=$(gh api repos/DocSpring/visualci/releases/latest --jq .tag_name)" >>"$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           name: release-bins
@@ -564,6 +574,7 @@ jobs:
             BUILD_SHA=${{ github.sha }}
             RENDERER_VERSION=${{ steps.version.outputs.renderer }}
             VISUALCI_ANALYTICS=1
+            VISUALCI_CLI_VERSION=${{ steps.version.outputs.cli }}
           tags: ghcr.io/docspring/visualci-app:${{ github.sha }}
           cache-from: ${{ env.S3_CACHE }},name=visualci-app
           cache-to: ${{ env.PUSH == 'true' && format('{0},name=visualci-app,mode=max,ignore-error=true', env.S3_CACHE) || '' }}
