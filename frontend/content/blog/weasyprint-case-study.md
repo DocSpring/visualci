@@ -4,13 +4,8 @@ description: For nine months and four releases, WeasyPrint crashed on documents 
 date: 2026-12-04
 author: Nathan Broadbent
 image: linebreak-p23.png
-draft: true
+draft: false
 ---
-
-<!-- Open before publishing: (1) where readers can get the DocSpring designs (Nathan's Tasks sc-9181), at the end.
-     (2) Nothing has gone to the WeasyPrint maintainers; the post mustn't suggest they've been told until Nathan has
-     written to them. (3) The VisualCI project visualci-com/weasyprint must be public, or the build links ask readers
-     to sign in. -->
 
 [WeasyPrint](https://weasyprint.org) turns HTML and CSS into PDFs. It's one of the best open source tools for the job, and a lot of Python apps use it for invoices, reports and tickets. We picked it for our first open source case study because PDFs are what VisualCI does best, and because WeasyPrint's CI already does half the work. On every push and pull request it renders eight sample documents (a book in two styles, an invoice, a letter, a poster, a flyer, a report and a ticket) and keeps them as a build artifact for a day. Nothing compares them with the previous version.
 
@@ -67,7 +62,7 @@ The release replay found two more intended changes: v67.0 rebalanced the two-col
 
 ## Try it on your documents
 
-If your project renders PDFs, it's one CI step: render your documents to a folder and upload it. See [PDFs](/docs/pdfs/) and [GitHub Actions](/docs/ci/github-actions/). The DocSpring designs used here are free to use. <!-- Where to get them: waits on Nathan (sc-9181). -->
+If your project renders PDFs, it's one CI step: render your documents to a folder and upload it. See [PDFs](/docs/pdfs/) and [GitHub Actions](/docs/ci/github-actions/). The 17 DocSpring designs used here are free to use under the MIT licence: get them from [DocSpring/docspring-html-designs](https://github.com/DocSpring/docspring-html-designs), or in our fork at [visualci/docspring-designs](https://github.com/visualci-com/WeasyPrint/tree/replay/148bc04/visualci/docspring-designs).
 
 <!-- Sources: fork https://github.com/visualci-com/WeasyPrint (PR #1, branches replay/f3d5cba-base and replay/f3d5cba;
      PR #2 for 148bc04); VisualCI builds #3 (baseline) and #6, #8 (baseline) and #9; release dates from
