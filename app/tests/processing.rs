@@ -645,23 +645,34 @@ async fn a_build_pays_for_the_base_it_drew_again(app: Application) -> laravel::R
     Ok(())
 }
 
-/// What the recording listeners below heard, by organization: "changed" for `BuildChanged`, "spent" for `CreditsSpent`.
-static HEARD: std::sync::Mutex<Vec<(i64, &'static str)>> = std::sync::Mutex::new(Vec::new());
-/// Organizations whose `BuildChanged` listeners fail, as a forge that's down makes the check's update fail.
-static CHECK_FAILS: std::sync::Mutex<Vec<i64>> = std::sync::Mutex::new(Vec::new());
+// The listeners below are registered for the whole test binary, and every test has its own database copy, so ids repeat
+// across tests running at once: they go by the organization's `pid` (a UUID), never its id. Keyed by id, another test's
+// organization 1 failed its own `BuildChanged` and answered 500 (CI, 4 Dec).
 
-async fn organization_of_build(build_id: i64) -> laravel::Result<i64> {
-    Ok(db::query!(
-        "SELECT p.organization_id FROM builds b JOIN projects p ON p.id = b.project_id WHERE b.id = {build_id}"
-    )
-    .scalar()
-    .await?
-    .unwrap_or_default())
+/// What the recording listeners heard, by organization `pid`: "changed" for `BuildChanged`, "spent" for `CreditsSpent`.
+static HEARD: std::sync::Mutex<Vec<(laravel::str::Uuid, &'static str)>> = std::sync::Mutex::new(Vec::new());
+/// Organizations (by `pid`) whose `BuildChanged` listeners fail, as a forge that's down makes the check's update fail.
+static CHECK_FAILS: std::sync::Mutex<Vec<laravel::str::Uuid>> = std::sync::Mutex::new(Vec::new());
+
+async fn organization_pid(build_id: Option<i64>, organization_id: Option<i64>) -> laravel::Result<laravel::str::Uuid> {
+    let pid = match (build_id, organization_id) {
+        (Some(build_id), _) => {
+            db::query!(
+                "SELECT o.pid FROM builds b JOIN projects p ON p.id = b.project_id \
+             JOIN organizations o ON o.id = p.organization_id WHERE b.id = {build_id}"
+            )
+            .scalar()
+            .await?
+        }
+        (None, Some(id)) => db::query!("SELECT pid FROM organizations WHERE id = {id}").scalar().await?,
+        (None, None) => None,
+    };
+    Ok(pid.unwrap_or_default())
 }
 
 #[laravel::event::listener]
 async fn record_build_changed(event: laravel::event::Event<app::events::BuildChanged>) -> laravel::Result<()> {
-    let org = organization_of_build(event.build_id).await?;
+    let org = organization_pid(Some(event.build_id), None).await?;
     HEARD.lock().unwrap().push((org, "changed"));
     if CHECK_FAILS.lock().unwrap().contains(&org) {
         return Err(laravel::Error::msg("the forge is down"));
@@ -671,7 +682,8 @@ async fn record_build_changed(event: laravel::event::Event<app::events::BuildCha
 
 #[laravel::event::listener]
 async fn record_credits_spent(event: laravel::event::Event<app::events::CreditsSpent>) -> laravel::Result<()> {
-    HEARD.lock().unwrap().push((event.organization_id, "spent"));
+    let org = organization_pid(None, Some(event.organization_id)).await?;
+    HEARD.lock().unwrap().push((org, "spent"));
     Ok(())
 }
 
@@ -684,8 +696,9 @@ async fn billing_hears_a_finished_build_after_its_check_even_when_the_check_fail
 ) -> laravel::Result<()> {
     fixtures::blob_store().await?;
     let token = project_token().await?;
-    let org: i64 = db::query!(
-        "SELECT p.organization_id FROM project_tokens t JOIN projects p ON p.id = t.project_id ORDER BY t.id DESC LIMIT 1"
+    let org: laravel::str::Uuid = db::query!(
+        "SELECT o.pid FROM project_tokens t JOIN projects p ON p.id = t.project_id \
+         JOIN organizations o ON o.id = p.organization_id ORDER BY t.id DESC LIMIT 1"
     )
     .scalar()
     .await?
