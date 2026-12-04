@@ -117,6 +117,9 @@ jobs:
       - run: cargo test --locked -p visualci-app
         env:
           VISUALCI_EMAIL_SNAPSHOTS: ${{ github.workspace }}/tmp/email-snapshots
+      # The blob store's own account of a failed run (a bucket that went missing, a restart): RustFS logs to stdout.
+      - if: failure()
+        run: docker logs s3 2>&1 | tail -n 300
       - uses: actions/upload-artifact@v4
         with:
           name: email-snapshots
