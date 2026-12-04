@@ -2,8 +2,8 @@
 //! admin token gets in, the regular `/mcp` never shows admin tools, writes need a reason, and every call is audited.
 //! Each tool's answer is checked against tests/golden/mcp_admin.
 
-mod golden;
-mod oauth_client;
+use crate::golden;
+use crate::oauth_client;
 
 use std::collections::HashMap;
 use std::sync::Mutex;

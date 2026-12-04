@@ -1,6 +1,6 @@
 //! The CI API's builds: today's answers (tests/golden/api) for the same requests.
 
-mod golden;
+use crate::golden;
 
 use app::testing::fixtures;
 use laravel::db;

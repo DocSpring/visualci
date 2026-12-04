@@ -1,7 +1,7 @@
 //! The public MCP server's tools: today's answers (tests/golden/mcp) for the same calls. `whoami`'s `via` and
 //! `list_builds`' compact lines are deliberate changes from today's answers.
 
-mod golden;
+use crate::golden;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
