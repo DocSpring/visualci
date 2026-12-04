@@ -63,7 +63,7 @@ pub struct BuildResponse {
 impl BuildResponse {
     #[must_use]
     pub fn new(build: &Build, project: &Project, organization: &Organization) -> Self {
-        let settings = BuildSettings::new(project, build);
+        let settings = BuildSettings::shown(project, build);
         Self {
             id: build.pid,
             number: build.number,
@@ -76,7 +76,7 @@ impl BuildResponse {
             stats: domain::stats(build),
             error: build.error.clone(),
             url: format!("{}/{}/{}/builds/{}", app_url(), organization.slug, project.slug, build.number),
-            warnings: serde_json::from_value(build.warnings.clone()).unwrap_or_default(),
+            warnings: crate::domain::build_settings::warnings_of(build),
             reviewable: domain::reviewable(build),
             blocked: None,
         }
@@ -208,7 +208,7 @@ pub async fn add_snapshots(
                     build.number, build.state
                 )));
             }
-            let settings = BuildSettings::new(&project, &build);
+            let settings = BuildSettings::new(&project, &build).map_err(|e| ApiError::bad_request(e.to_string()))?;
             let version = renderer_version();
             // Every snapshot is checked before any is written.
             for p in &params.snapshots {

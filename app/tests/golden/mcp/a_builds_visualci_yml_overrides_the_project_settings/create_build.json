@@ -15,7 +15,7 @@
   "result": {
     "content": [
       {
-        "text": "visualci.yml: missing field `snapshots`",
+        "text": "visualci.yml: ignore[0]: missing field `snapshots`",
         "type": "text"
       }
     ],

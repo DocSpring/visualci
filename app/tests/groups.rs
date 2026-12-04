@@ -23,7 +23,7 @@ async fn a_group_is_read_only_from_a_build_of_its_own_project(_app: Application)
         "name": "suite/home", "kind": "text", "fingerprint": "c".repeat(64), "sha256": "d".repeat(64), "size": 2,
         "content_type": "text/plain",
     }))?;
-    let settings = BuildSettings::new(&mine, &holder);
+    let settings = BuildSettings::new(&mine, &holder).expect("the stored config validates");
     let row = snapshots::register(&holder, &settings, "1", &snapshot).await?.expect("registered").snapshot;
     let id = row.id;
     db::query!("UPDATE snapshots SET state = 'unchanged' WHERE id = {id}").update().await?;

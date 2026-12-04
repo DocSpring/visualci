@@ -8,7 +8,7 @@
 use laravel::queue::{Attempt, Queueable, job};
 
 use super::report::{self, Check, RateLimited};
-use crate::domain::build_settings::BuildSettings;
+use crate::domain::build_settings::{self, BuildSettings};
 use crate::domain::builds::stats;
 use crate::models::{Build, Organization, Project};
 
@@ -57,7 +57,7 @@ pub fn check_state(build: &Build, project: &Project, superseded_by: Option<i32>)
         // Its pull request was closed without merging, or its branch deleted
         ("completed", _, "closed") => done("neutral", "Closed without review".to_string()),
         ("completed", _, _) if build.mode == "local" => done("neutral", format!("{changes} changes (local run)")),
-        ("completed", _, _) if BuildSettings::new(project, build).ci_mode() == "strict" => {
+        ("completed", _, _) if BuildSettings::shown(project, build).ci_mode() == "strict" => {
             done("failure", format!("{changes} changes to review"))
         }
         ("completed", _, _) => ("in_progress".to_string(), None, format!("{changes} changes waiting for review")),
@@ -95,6 +95,15 @@ pub async fn check_for(build: &Build, project: &Project, org: &Organization) -> 
     // What changed, from the comparison
     if let Some(line) = crate::domain::summary::summary_line(build).await? {
         summary = format!("{line}\n\n{summary}");
+    }
+    // Why it failed as a whole, in full (the title has its first clause), and what to point out about its settings
+    if build.state == "failed"
+        && let Some(error) = &build.error
+    {
+        summary.push_str(&format!("\n\n**Error:** {error}"));
+    }
+    for warning in build_settings::warnings_of(build) {
+        summary.push_str(&format!("\n\n**Warning:** {warning}"));
     }
     if status == "in_progress" && build.state == "completed" {
         summary = format!("{summary}\n\n{}", review_hint(&org.slug, &project.slug, build.number));

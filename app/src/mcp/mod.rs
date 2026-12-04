@@ -1213,8 +1213,8 @@ impl VisualCi {
         out["config"] = json!(build.config);
         // What changed, computed from the comparison ("invoice: page 1 changed (2 regions); 3 added").
         out["summary"] = json!(domain::summary::summary_line(&build).await.map_err(internal)?);
-        out["warnings"] = build.warnings.clone();
-        out["ci_mode"] = json!(BuildSettings::new(&project, &build).ci_mode());
+        out["warnings"] = json!(domain::build_settings::warnings_of(&build));
+        out["ci_mode"] = json!(BuildSettings::shown(&project, &build).ci_mode());
         if paged {
             out["groups"] = json!(
                 groups
@@ -1326,7 +1326,8 @@ impl VisualCi {
         }
         let snapshot = need!(Self::find_snapshot(&build, key, &args.platform));
         let store = BlobStore::current().await.map_err(internal)?;
-        let settings = BuildSettings::new(&project, &build);
+        // A view of a compared build: a file that no longer validates is in the build's warnings.
+        let settings = BuildSettings::shown(&project, &build);
         let earlier = match args.against.as_deref().map(str::trim) {
             None | Some("" | "baseline") => None,
             Some(other) => {
@@ -1936,7 +1937,10 @@ impl VisualCi {
                 return Ok(tool_error(e));
             }
         }
-        let settings = BuildSettings::new(&project, &build);
+        let settings = match BuildSettings::new(&project, &build) {
+            Ok(s) => s,
+            Err(e) => return Ok(tool_error(e.to_string())),
+        };
         let version = renderer_version();
         let store = BlobStore::current().await.map_err(internal)?;
         let mut out = Vec::new();

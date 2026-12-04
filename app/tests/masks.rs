@@ -178,8 +178,8 @@ async fn masked_areas(app: Application) -> laravel::Result<()> {
         Some(json!({ "ignore": [{ "snapshots": "web/**", "rects": [{ "x": 0, "y": 0, "width": 8, "height": 4 }] }] }));
     let project = app::models::Project::find_or_fail(project_id).await?;
     let (with, without) = (
-        app::domain::build_settings::BuildSettings::new(&project, &plain),
-        app::domain::build_settings::BuildSettings::new(&project, &without),
+        app::domain::build_settings::BuildSettings::new(&project, &plain).expect("the stored config validates"),
+        app::domain::build_settings::BuildSettings::new(&project, &without).expect("the stored config validates"),
     );
     assert!(with.hides_more_than(&without));
     assert!(!without.hides_more_than(&with));

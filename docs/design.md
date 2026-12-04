@@ -57,7 +57,7 @@ self-hostable version.
 | Variant | An extra accepted image for a name (a flaky render). Matching any variant counts as a match |
 | Diff | `(base image key, head image key, diff settings) → score, changed-pixel count, mask, bounding boxes, fingerprint`. Cached, so the same pair is never diffed twice |
 | Ignore rule | A diff fingerprint accepted as noise for one snapshot name (Argos's model), with an optional "after N occurrences". For text snapshots, a project's JSON paths and regular expressions whose matches are ignored; for images, masked areas (`region`, `rects`) left out of the diff |
-| Config | `visualci.yml` in the repository, validated by the CLI and the server and stored on the build (`builds.config`). Each build uses its own commit's file; fields it sets (ignore rules, thresholds by glob, PDF engine and DPI, CI mode) override the project's settings for that build (`domain::build_settings`) |
+| Config | `visualci.yml` in the repository, validated by the CLI and the server and stored on the build (`builds.config`). Each build uses its own commit's file; fields it sets (ignore rules, thresholds by glob, PDF engine and DPI, CI mode) override the project's settings for that build (`domain::build_settings`). A stored file that no longer validates (a later, stricter version, or a parsing bug) is never treated as absent: processing fails the build with `error_code` `config_invalid` and an error naming the field, early comparisons and uploads refuse with the same message, and views of a build compared before its file stopped validating add it to the build's warnings |
 | Review | Approve or reject a build, or individual snapshots. Approval moves the baseline |
 
 ## The pipeline

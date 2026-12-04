@@ -31,6 +31,8 @@ hmac = "0.12"
 jsonwebtoken = "9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Names the field at fault when a visualci.yml doesn't parse (build_settings::parse_config)
+serde_path_to_error = "0.1"
 sha2 = "0.10"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
