@@ -10,7 +10,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# packages: read lets jobs pull the base images CI runs from ghcr.io/docspring/mirror (private; .github/mirror.txt).
+# packages: read lets jobs pull the base images CI runs from ghcr.io/docspring/visualci/mirror (private; .github/mirror.txt).
 permissions:
   contents: read
   packages: read
@@ -66,7 +66,7 @@ jobs:
     timeout-minutes: 40
     services:
       postgres:
-        image: ghcr.io/docspring/mirror/postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+        image: ghcr.io/docspring/visualci/mirror/postgres:17@sha256:e711be2c7ff64c9eb8883fc87571621be6caa2f943d825a49e5d20ac5b0221d7
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
@@ -87,7 +87,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       # S3 storage for the blob tests: RustFS, as the visual-capture job uses.
       - run: |
-          image=ghcr.io/docspring/mirror/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+          image=ghcr.io/docspring/visualci/mirror/rustfs:1.0.6@sha256:0dff1515b3c52b5ce8c5df2263420c7f93ae1c5d07cca79e19e57cff86b84c85
           scripts/ci/pull.sh "$image"
           docker run -d --name s3 -p 59000:9000 \
             -e RUSTFS_ACCESS_KEY=visualci -e RUSTFS_SECRET_KEY=visualci-dev-secret "$image"
@@ -194,7 +194,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: ghcr.io/docspring/mirror/postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+        image: ghcr.io/docspring/visualci/mirror/postgres:17@sha256:e711be2c7ff64c9eb8883fc87571621be6caa2f943d825a49e5d20ac5b0221d7
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
@@ -219,7 +219,7 @@ jobs:
       # S3 storage for the seeded blobs: RustFS (Apache-2.0), since MinIO's images are no longer public. A step rather
       # than a service, so the job doesn't wait on a health check the image doesn't define.
       - run: |
-          image=ghcr.io/docspring/mirror/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+          image=ghcr.io/docspring/visualci/mirror/rustfs:1.0.6@sha256:0dff1515b3c52b5ce8c5df2263420c7f93ae1c5d07cca79e19e57cff86b84c85
           scripts/ci/pull.sh "$image"
           docker run -d --name s3 -p 59000:9000 \
             -e RUSTFS_ACCESS_KEY=visualci -e RUSTFS_SECRET_KEY=visualci-dev-secret "$image"
@@ -337,7 +337,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: ghcr.io/docspring/mirror/postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+        image: ghcr.io/docspring/visualci/mirror/postgres:17@sha256:e711be2c7ff64c9eb8883fc87571621be6caa2f943d825a49e5d20ac5b0221d7
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
@@ -365,7 +365,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - run: |
-          image=ghcr.io/docspring/mirror/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+          image=ghcr.io/docspring/visualci/mirror/rustfs:1.0.6@sha256:0dff1515b3c52b5ce8c5df2263420c7f93ae1c5d07cca79e19e57cff86b84c85
           scripts/ci/pull.sh "$image"
           docker run -d --name s3 -p 59000:9000 \
             -e RUSTFS_ACCESS_KEY=visualci -e RUSTFS_SECRET_KEY=visualci-dev-secret "$image"
@@ -403,7 +403,7 @@ jobs:
           scripts/ci/pull.sh "$CADDY_IMAGE"
           scripts/journeys/run.sh
         env:
-          CADDY_IMAGE: ghcr.io/docspring/mirror/caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+          CADDY_IMAGE: ghcr.io/docspring/visualci/mirror/caddy:2.11.9@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424
           DATABASE_URL: postgres://loco:loco@127.0.0.1:55433/visualci_journeys
       # The screenshots go up even when a journey failed: its last one shows where it stopped.
       - if: ${{ !cancelled() }}
@@ -581,7 +581,7 @@ jobs:
     environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}
     # The renderer's inputs hash (in `images`) greps this image line: keep it on one line.
     container:
-      image: ghcr.io/docspring/mirror/rust:1.99.1-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07
+      image: ghcr.io/docspring/visualci/mirror/rust:1.99.1-trixie@sha256:3ddd9771c00ed2c214d75ba497ad28691ebeaf2279476068dd191cf39b4be033
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -645,7 +645,7 @@ jobs:
           name: release-bins
           path: tmp/bin
       - run: chmod +x tmp/bin/*
-      # Logged in on pull requests too: BuildKit and the Dockerfiles' base images come from ghcr.io/docspring/mirror.
+      # Logged in on pull requests too: BuildKit and the Dockerfiles' base images come from ghcr.io/docspring/visualci/mirror.
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -653,7 +653,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/setup-buildx-action@v3
         with:
-          driver-opts: image=ghcr.io/docspring/mirror/buildkit:buildx-stable-1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+          driver-opts: image=ghcr.io/docspring/visualci/mirror/buildkit:buildx-stable-1@sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12
       # The app (app/), which serves the API, the web app, MCP and the site's pages on its hosts
       - id: app
         uses: docker/build-push-action@v6
@@ -663,9 +663,9 @@ jobs:
           # The Dockerfiles' FROM images, from the mirror (the same digests as Docker Hub's; local builds use Docker Hub)
           build-contexts: |
             bin=tmp/bin
-            rust:1.99.1-trixie=docker-image://ghcr.io/docspring/mirror/rust:1.99.1-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07
-            node:24-trixie-slim=docker-image://ghcr.io/docspring/mirror/node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
-            debian:trixie-slim=docker-image://ghcr.io/docspring/mirror/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+            rust:1.99.1-trixie=docker-image://ghcr.io/docspring/visualci/mirror/rust:1.99.1-trixie@sha256:3ddd9771c00ed2c214d75ba497ad28691ebeaf2279476068dd191cf39b4be033
+            node:24-trixie-slim=docker-image://ghcr.io/docspring/visualci/mirror/node:24-trixie-slim@sha256:efb444a6c8b45a1ebdd70974912147dc2be917714174f52334e236aa23c0e3a6
+            debian:trixie-slim=docker-image://ghcr.io/docspring/visualci/mirror/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
           push: ${{ env.PUSH == 'true' }}
           build-args: |
             BUILD_SHA=${{ github.sha }}
@@ -691,7 +691,7 @@ jobs:
           deps=$(echo "$tree" | grep -v ' (/')
           # shellcheck disable=SC2086
           # The image release-bins compiles it in (its `container:`) is an input too.
-          hash=$( { git ls-files -s docker/renderer.Dockerfile docker/renderer.version rust-toolchain.toml $paths; grep -v '^version = ' Cargo.toml; echo "$deps"; grep -m1 '^ *image: ghcr.io/docspring/mirror/rust:' .github/workflows/ci.yml; } | sha256sum | cut -c1-24)
+          hash=$( { git ls-files -s docker/renderer.Dockerfile docker/renderer.version rust-toolchain.toml $paths; grep -v '^version = ' Cargo.toml; echo "$deps"; grep -m1 '^ *image: ghcr.io/docspring/visualci/mirror/rust:' .github/workflows/ci.yml; } | sha256sum | cut -c1-24)
           echo "tag=ghcr.io/docspring/visualci-renderer:inputs-$hash" >>"$GITHUB_OUTPUT"
           if digest=$(docker buildx imagetools inspect "ghcr.io/docspring/visualci-renderer:inputs-$hash" --format '{{json .Manifest}}' 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])'); then
             echo "existing=$digest" >>"$GITHUB_OUTPUT"
@@ -705,9 +705,9 @@ jobs:
           file: docker/renderer.Dockerfile
           build-contexts: |
             bin=tmp/bin
-            rust:1.99.1-trixie=docker-image://ghcr.io/docspring/mirror/rust:1.99.1-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07
-            node:24-trixie-slim=docker-image://ghcr.io/docspring/mirror/node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
-            debian:trixie-slim=docker-image://ghcr.io/docspring/mirror/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+            rust:1.99.1-trixie=docker-image://ghcr.io/docspring/visualci/mirror/rust:1.99.1-trixie@sha256:3ddd9771c00ed2c214d75ba497ad28691ebeaf2279476068dd191cf39b4be033
+            node:24-trixie-slim=docker-image://ghcr.io/docspring/visualci/mirror/node:24-trixie-slim@sha256:efb444a6c8b45a1ebdd70974912147dc2be917714174f52334e236aa23c0e3a6
+            debian:trixie-slim=docker-image://ghcr.io/docspring/visualci/mirror/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
           push: ${{ env.PUSH == 'true' }}
           build-args: RENDERER_VERSION=${{ steps.version.outputs.renderer }}
           tags: |
