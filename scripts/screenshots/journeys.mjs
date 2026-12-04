@@ -90,6 +90,18 @@ await journey('sign-in-from-the-site', async ({ page, shot }) => {
   await shot('dashboard')
   const me = await page.evaluate(() => fetch('/api/ui/me', { headers: { accept: 'application/json' } }).then((r) => r.status))
   expect(me === 200, `signed in, /api/ui/me answers ${me}`)
+  // The logo: on an organization's page back to the app's home, on the app's home on to the site
+  const slug = await page.evaluate(() =>
+    fetch('/api/ui/me', { headers: { accept: 'application/json' } }).then((r) => r.json()).then((m) => m.organizations[0].slug),
+  )
+  await page.goto(`${APP}/${slug}`)
+  await page.locator('h1').first().waitFor()
+  const inApp = await page.locator('header .logo').getAttribute('href')
+  expect(inApp === '/', `the logo on /${slug} links to ${inApp}`)
+  await page.goto(`${APP}/?all=1`)
+  await page.locator('h1').first().waitFor()
+  const onHome = await page.locator('header .logo').getAttribute('href')
+  expect(onHome === `${SITE}/`, `the logo on the app's home links to ${onHome}`)
 })
 
 // 2. Signed in, the site's "Open app" stays in the app (the cookie-name bounce: the app's / sent everyone back to
