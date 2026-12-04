@@ -60,8 +60,10 @@ jobs:
             if [ "$got" = "$want" ]; then echo "copied: $dest@$want"; else echo "::error::$dest is ${got:-missing}, want $want"; status=1; fi
           done < .github/mirror.txt
           exit $status
-      # Private packages are billed for storage: a copy no longer listed goes once it's a week old, so a branch still
-      # pinned to it has time to rebase. Only the workflow's own packages (this repo's mirror) are touched.
+      # Private packages are billed for storage: a copy that's neither listed nor pinned anywhere in this checkout's
+      # workflows or scripts goes once it's a week old (pinned ones stay, so a bump never breaks main's CI before it
+      # switches; the week gives branches time to rebase). Only images still listed are looked at: when a line goes,
+      # delete its package by hand. Only the workflow's own packages (this repo's mirror) are touched.
       - name: Remove copies no longer listed
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,10 +74,19 @@ jobs:
             case "$name" in ''|\#*) continue ;; esac
             wanted[${name%%:*}]+=" ${source##*@}"
           done < .github/mirror.txt
+          while IFS=@ read -r image digest; do
+            wanted[${image%%:*}]+=" $digest"
+          done < <(grep -rhoE 'visualci/mirror/[a-z0-9._-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}' .github scripts docker |
+            sed 's|^visualci/mirror/||' | sort -u)
           for image in "${!wanted[@]}"; do
             package=visualci%2Fmirror%2F$image
-            gh api --paginate "orgs/DocSpring/packages/container/$package/versions" \
-              --jq ".[] | select(.updated_at < \"$cutoff\") | \"\(.id) \(.name)\"" |
+            if ! versions=$(gh api --paginate "orgs/DocSpring/packages/container/$package/versions" \
+              --jq ".[] | select(.updated_at < \"$cutoff\") | \"\(.id) \(.name)\""); then
+              echo "::warning::could not list visualci/mirror/$image's versions, so none were removed"
+              continue
+            fi
+            [ -n "$versions" ] || continue
+            printf '%s\n' "$versions" |
               while read -r id digest; do
                 case " ${wanted[$image]} " in *" $digest "*) continue ;; esac
                 if gh api -X DELETE "orgs/DocSpring/packages/container/$package/versions/$id" >/dev/null; then
