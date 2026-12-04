@@ -291,7 +291,9 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   `pr_comments`), edited in place whenever one of its builds changes and only when its text would: each suite's newest
   build with counts, review state, up to four changed snapshots, what was removed, and a link. Each changed page
   shows what changed at a glance (sc-8784, `forge::comment_images`): its diff overlay with each group of changes boxed
-  in the region colour, and a before and after close-up of its largest region, with the full images linked. They're
+  in the region colour, and a before and after close-up of its largest region (enlarged up to 4×, never reduced: a
+  region too big shows where it begins), with the full images linked. One region over half the page is content that
+  moved: only the band where it starts is boxed, and the row says "Content below here moved". They're
   rendered on the blocking pool when the comment is posted, stored as blobs and remembered by diff for 6 days; links
   are week-long signed URLs, since the forge shows them long after VisualCI could refresh them. `get_snapshot` gives the
   same week-long `embed_url`s, so an agent can put images in its own comment. Without permission to comment (403) it
