@@ -1220,7 +1220,8 @@ fn pdfs_in(dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
 fn compare_runs(first: &Path, second: &Path) -> Result<bool> {
     let a = pdfs_in(first)?;
     let b = pdfs_in(second)?;
-    let (mut same_bytes, mut same_drawn, mut differ, mut unparsed) = (0, 0, Vec::new(), Vec::new());
+    let (mut same_bytes, mut same_drawn, mut differ, mut fonts_only, mut unparsed) =
+        (0, 0, Vec::new(), Vec::new(), Vec::new());
     for (name, path_a) in &a {
         let Some(path_b) = b.get(name) else {
             println!("only in {}: {name}", first.display());
@@ -1235,6 +1236,8 @@ fn compare_runs(first: &Path, second: &Path) -> Result<bool> {
             same_bytes += 1;
         } else if fa.document == fb.document {
             same_drawn += 1;
+        } else if fonts_differ_only(path_a, path_b) {
+            fonts_only.push(name.clone());
         } else {
             let pages: Vec<String> = fa
                 .pages
@@ -1255,9 +1258,20 @@ fn compare_runs(first: &Path, second: &Path) -> Result<bool> {
     for name in b.keys().filter(|n| !a.contains_key(*n)) {
         println!("only in {}: {name}", second.display());
     }
-    println!("PDFs in both runs: {}", same_bytes + same_drawn + differ.len());
+    println!("PDFs in both runs: {}", same_bytes + same_drawn + fonts_only.len() + differ.len());
     println!("  identical bytes:                   {same_bytes}");
     println!("  different bytes, same fingerprint: {same_drawn}");
+    if !fonts_only.is_empty() {
+        println!("  same drawing, embedded fonts differ: {}", fonts_only.len());
+        for name in &fonts_only {
+            println!("    {name}");
+        }
+        println!(
+            "    These draw the same, but their embedded font programs differ: usually a time the font subsetter \
+             stamps into each font. Set SOURCE_DATE_EPOCH (for example SOURCE_DATE_EPOCH=0) when generating them so \
+             the fonts are the same every run; otherwise each run uploads and renders them again."
+        );
+    }
     println!("  different fingerprint:             {}", differ.len());
     for line in &differ {
         println!("    {line}");
@@ -1268,7 +1282,13 @@ fn compare_runs(first: &Path, second: &Path) -> Result<bool> {
             println!("    {line}");
         }
     }
-    Ok(differ.is_empty())
+    Ok(differ.is_empty() && fonts_only.is_empty())
+}
+
+/// Whether two PDFs with different fingerprints draw the same and differ only in their embedded font programs.
+fn fonts_differ_only(a: &Path, b: &Path) -> bool {
+    let without = |p: &Path| std::fs::read(p).ok().and_then(|bytes| pdf::fingerprint_without_font_programs(&bytes));
+    matches!((without(a), without(b)), (Some(x), Some(y)) if x == y)
 }
 
 #[cfg(test)]
