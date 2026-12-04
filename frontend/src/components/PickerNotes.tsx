@@ -33,8 +33,8 @@ function searchNote(search: PickerSearch, signIn: string) {
       )
     case 'sign_in_again':
       return (
-        <p className="muted" role="status">
-          Searching GitHub needs a fresh sign-in.{' '}
+        <p className="muted picker-note-action" role="status">
+          <span>Searching GitHub needs a fresh sign-in.</span>
           <a className="btn btn-sm" href={signIn}>
             Sign in with GitHub again to search
           </a>

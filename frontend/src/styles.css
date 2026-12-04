@@ -5901,6 +5901,10 @@ html.vci-signed-in .site-auth-out {
   margin: 0;
 }
 
-.picker-notes .btn {
-  margin-left: var(--space-2);
+/* A note with a button: the button follows the text, or wraps under it flush left on a phone. */
+.picker-notes .picker-note-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
