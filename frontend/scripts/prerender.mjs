@@ -202,13 +202,15 @@ function screenTitle(key) {
 }
 
 /** The web app's desktop and phone shots come in two manifest groups (App at 1440, Phone at 390); the page shows each
- * screen once, with both sizes, so they're read as one group. */
+ * screen once, with both sizes, so they're read as one group. Other groups (the site's own pages, published for its
+ * figures) aren't shown here. */
+const GALLERY_GROUPS = ['App', 'Phone']
 let galleryManifest = null
 const galleryFetch = async (url, init) => {
   const res = await fetch(url, init)
   if (!res.ok) return res
   const manifest = await res.json()
-  galleryManifest = { ...manifest, groups: [{ name: 'App', title: 'The web app', items: manifest.groups.flatMap((g) => g.items) }] }
+  galleryManifest = { ...manifest, groups: [{ name: 'App', title: 'The web app', items: manifest.groups.filter((g) => GALLERY_GROUPS.includes(g.name)).flatMap((g) => g.items) }] }
   return new Response(JSON.stringify(galleryManifest))
 }
 // load() retries, then fails the build naming the URL; the screens it finds give the titles and the order.
