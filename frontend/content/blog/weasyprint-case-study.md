@@ -65,14 +65,6 @@ VisualCI's build for it, [build #9](https://app.visualci.com/visualci-com/weasyp
 
 The release replay found two more intended changes: v67.0 rebalanced the two-column text in the report sample ("Respect top margins and avoid overlapping footnotes for columns"), and v69.0 drew the book's SVG title logo differently ("Apply presentational hints to svg tags").
 
-## What we're fixing in VisualCI
-
-Every case study is also a field test of VisualCI, and this one found three things to fix:
-
-- PDF fingerprints changed on every run for WeasyPrint's output, because fontTools stamps the current time into every embedded font subset. The pixels were identical, so the builds were right, but every run uploaded and rendered every PDF again. Setting `SOURCE_DATE_EPOCH` fixes it today, and the fingerprint will ignore those timestamps.
-- Uploading several identical files (the 14 error snapshots, before we put each document's name in its file) failed on a storage rate limit. The CLI will upload each distinct file once, and retry.
-- Adding a second GitHub organization had two rough edges in onboarding.
-
 ## Try it on your documents
 
 If your project renders PDFs, it's one CI step: render your documents to a folder and upload it. See [PDFs](/docs/pdfs/) and [GitHub Actions](/docs/ci/github-actions/). The DocSpring designs used here are free to use. <!-- Where to get them: waits on Nathan (sc-9181). -->
