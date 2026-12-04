@@ -301,7 +301,8 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   diff numbers remain and the images show as deleted. A diff whose overlay was deleted is computed again if the same
   pair comes back.
 
-- Deleting a project (`domain::project_deletion`, admins, at the bottom of its Settings tab with its name typed):
+- Deleting a project (`domain::project_deletion`, admins, at the bottom of its Settings tab with its name typed, or
+  with the MCP tool `delete_project` and its full `org/project` name as `confirm`; never a project token):
   `projects.deleted_at` hides it at once. Every lookup for a person, a token or a webhook reads live projects only
   (`Project::live`, or `deleted_at IS NULL` in the SQL): its pages, API and MCP answers are 404s, it's in no list, its
   project tokens don't authenticate (so uploads and new builds are refused), webhooks, the forge sync and the

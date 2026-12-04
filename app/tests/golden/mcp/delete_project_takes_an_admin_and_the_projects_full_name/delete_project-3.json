@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "confirm": "pdfs",
+    "project": "<org:1>/pdfs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "to delete it, `confirm` must be the project's full name: <org:1>/pdfs",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

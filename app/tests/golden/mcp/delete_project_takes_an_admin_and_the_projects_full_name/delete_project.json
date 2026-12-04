@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "confirm": "<org:1>/pdfs",
+    "project": "<org:1>/pdfs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "a project token can't delete a project: an admin of the organization deletes it with their own token, or in the project's Settings tab",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

@@ -1,4 +1,4 @@
-//! Deleting a project (an organization's admins, in the web app), restoring it (staff, the admin MCP server's
+//! Deleting a project (an organization's admins, in the web app or with the MCP tool `delete_project`), restoring it (staff, the admin MCP server's
 //! `restore_project`) and purging it.
 //!
 //! - [`delete`] sets `deleted_at`: from then on the project is in no list, its pages, API and MCP answers are 404s,

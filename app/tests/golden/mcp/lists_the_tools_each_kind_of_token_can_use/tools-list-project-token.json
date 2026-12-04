@@ -310,6 +310,36 @@
     {
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Delete project"
+      },
+      "description": "Delete a project (organization admins, with their own token; never a project token). `confirm` must repeat the project's full name, `org/project`. It's hidden at once: its pages, API and MCP answers are gone, its project tokens stop working and CI uploads to it are refused; the check on each open pull request's latest commit completes as neutral (\"Project deleted\") and its pull request comments say it was deleted. Its name and repository are free straight away. Everything in it is purged after 7 days; until then, VisualCI support can restore it.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "description": "The project's full name, `org/project`, typed again to confirm.",
+            "type": "string"
+          },
+          "project": {
+            "description": "`org/project`: the project to delete.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "confirm"
+        ],
+        "type": "object"
+      },
+      "name": "delete_project"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Delete project token"

@@ -1,0 +1,21 @@
+{
+  "arguments": {
+    "confirm": "<org:1>/pdfs",
+    "project": "<org:1>/pdfs"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"deleted\":\"<org:1>/pdfs\",\"hidden\":true,\"message\":\"<org:1>/pdfs is deleted and hidden everywhere now. Its builds, snapshots and images are purged after 7 days; until then, contact VisualCI support to restore it.\",\"purge_after_days\":7}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "deleted": "<org:1>/pdfs",
+      "hidden": true,
+      "message": "<org:1>/pdfs is deleted and hidden everywhere now. Its builds, snapshots and images are purged after 7 days; until then, contact VisualCI support to restore it.",
+      "purge_after_days": 7
+    }
+  }
+}

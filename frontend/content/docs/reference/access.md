@@ -43,3 +43,5 @@ You can link more than one GitHub account to your VisualCI account on the **Acco
 ## Deleting a project
 
 An admin deletes a project at the bottom of its **Settings** tab, typing its name to confirm. It disappears at once: its pages and API answers are gone, its project tokens stop working, CI uploads to it are refused, and the VisualCI check on each open pull request's latest commit completes as neutral ("Project deleted"), even one that was failing, so those pull requests can merge. Its pull request comments are edited to say it was deleted. If branch protection requires the VisualCI check, remove it there, or new pull requests will wait for a check that never comes. Its name and repository are free straight away, so picking the repository again makes a fresh project. Its builds, snapshots and images are deleted for good 7 days later; until then, VisualCI support can restore it. Credits it used this month still count.
+
+An agent can delete a project with the MCP tool `delete_project`, using an admin's own token (a project token can't), with the project's full name (`org/project`) as `confirm`.

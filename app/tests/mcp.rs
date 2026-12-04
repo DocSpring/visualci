@@ -1290,3 +1290,52 @@ async fn mcp_links(app: Application) -> laravel::Result<()> {
     assert_eq!(r["settings"]["forge_app_installed"], true);
     Ok(())
 }
+
+/// `delete_project`: an admin with their own token deletes a project, typing its full `org/project` name; a project
+/// token and a member are refused, and so is a wrong name. Afterwards the project answers like one that isn't there.
+#[laravel::test]
+async fn delete_project_takes_an_admin_and_the_projects_full_name(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "delete_project_takes_an_admin_and_the_projects_full_name";
+    let f = fixture().await?;
+    let pdfs = format!("{}/pdfs", f.org);
+    let project_id = f.project_id;
+
+    let (err, r) =
+        call(&app, TEST, &f.project_token, "delete_project", json!({ "project": pdfs, "confirm": pdfs })).await;
+    assert!(err, "a project token never deletes: {r}");
+
+    let email = format!("{}@example.com", laravel::str::uuid7());
+    let member = create!(User { pid: laravel::str::uuid7(), name: "member", email: email, staff: false }).await?;
+    let org = Organization::find_or_fail(f.organization_id).await?;
+    app::testing::fixtures::member(&org, &member, "member").await?;
+    let member_token = token("user_tokens", member.id, "agent", "vcu").await?;
+    let (err, r) = call(&app, TEST, &member_token, "delete_project", json!({ "project": pdfs, "confirm": pdfs })).await;
+    assert!(err, "a member never deletes: {r}");
+
+    let (err, r) =
+        call(&app, TEST, &f.user_token, "delete_project", json!({ "project": pdfs, "confirm": "pdfs" })).await;
+    assert!(err, "the bare slug isn't the full name: {r}");
+
+    let live: Option<i64> =
+        db::query!("SELECT id FROM projects WHERE id = {project_id} AND deleted_at IS NULL").scalar().await?;
+    assert!(live.is_some(), "refused calls leave the project alone");
+
+    let (err, r) = call(&app, TEST, &f.user_token, "delete_project", json!({ "project": pdfs, "confirm": pdfs })).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["deleted"], pdfs);
+    assert_eq!(r["purge_after_days"], 7);
+    let deleted_by: Option<i64> =
+        db::query!("SELECT deleted_by FROM projects WHERE id = {project_id}").scalar().await?;
+    assert!(deleted_by.is_some(), "soft-deleted by the admin, as the web app does");
+
+    let (err, r) = call(&app, TEST, &f.user_token, "get_project", json!({ "project": pdfs })).await;
+    assert!(err, "gone at once: {r}");
+    // Its project token stops authenticating at all.
+    app.post("/mcp")
+        .header("authorization", format!("Bearer {}", f.project_token))
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+        .header("accept", "application/json, text/event-stream")
+        .await
+        .assert_status(401);
+    Ok(())
+}
