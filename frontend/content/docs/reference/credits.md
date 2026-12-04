@@ -63,8 +63,10 @@ the organization's admins get an email a week before. After that date it's back 
 On Team, a pack is 500,000 credits for $15, paid up front. Pack credits don't expire. Builds use the month's allowance first, then pack credits.
 
 - **Buy packs** on the organization's billing page, 1 to 20 at a time.
-- **Automatic reloads** buy a pack with the default card (the billing page's Payment methods tab) when fewer than 100,000 credits are left. Each organization sets how many packs reloads may buy in a month: 4 by default, 0 to 50.
+- **Automatic reloads** are off until an admin turns them on. Then they buy a pack with the default card (the billing page's Payment methods tab) when fewer than 100,000 credits are left, up to the number of packs a month the admin chose (1 to 50). A declined card pauses them until the card is updated and the limit saved again.
 
-An organization that has used its allowance and has no pack credits gets a failed build that says so, instead of a comparison. A build that runs out part-way (a large build's PDF pages) stops there the same way: what it already did is charged, and the rest isn't done.
+An organization that has used its allowance and has no pack credits gets a failed build that says so, instead of a comparison, and its billing contact gets an email once a month with a link to buy a pack (or, on Free, to upgrade). A build that runs out part-way stops there the same way, between batches of snapshots or PDF pages: what it already did is charged, and the rest isn't done. On Free, what a build used past the allowance is never owed. On Team, the next pack pays for it.
+
+The billing contact also gets an email when 80% and 95% of the month's credits are used, once each a month (Account > Notifications turns these off).
 
 `get_organization` over MCP shows the plan, the credits used this month, pack credits and what each thing costs. Choosing a plan and paying stay with a person, in the web app.

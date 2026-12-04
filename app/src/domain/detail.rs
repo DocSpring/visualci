@@ -162,7 +162,7 @@ pub async fn review_detail_against(
                 let (bp, hp) = (&old[b], &new[h]);
                 match (&bp.head_image, &hp.head_image) {
                     (Some(bi), Some(hi)) => {
-                        let diff = super::diffs::find_or_compute(store, bi, hi, options, mask).await?;
+                        let diff = super::diffs::find_or_compute(store, bi, hi, options, mask, None).await?;
                         let state = if super::diffs::is_change(&diff) {
                             "changed"
                         } else {

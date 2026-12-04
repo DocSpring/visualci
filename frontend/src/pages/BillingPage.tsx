@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
 import {
   useAddPaymentMethod,
@@ -188,7 +188,18 @@ export function BillingPage({ tab }: { tab: BillingTab }) {
                             Manage
                           </Button>
                         )}
-                        {!current && p.id !== 'free' && (
+                        {!current && p.id !== 'free' && o.subscribed && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={!canPay}
+                            loading={portal.isPending}
+                            onClick={() => portal.mutate()}
+                          >
+                            Pay the open invoice
+                          </Button>
+                        )}
+                        {!current && p.id !== 'free' && !o.subscribed && (
                           <Button
                             variant="primary"
                             size="sm"
@@ -323,6 +334,18 @@ function CreditPacks({ org, plans, canPay }: { org: Org; plans: PlansData; canPa
   const valid = Number.isInteger(parsed) && parsed >= 0 && parsed <= plans.max_auto_reload_packs
   const onTeam = u.plan.credit_packs
   const enabled = onTeam && plans.stripe_enabled && canPay
+  // The out-of-credits email's "Buy a credit pack" (?buy=pack): straight on to Stripe's checkout, once, for someone
+  // who can pay. Anyone else sees the page as it is.
+  const started = useRef(false)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (started.current || params.get('buy') !== 'pack' || !enabled) return
+    started.current = true
+    params.delete('buy')
+    const rest = params.toString()
+    window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`)
+    buy.mutate(1)
+  }, [enabled, buy])
 
   return (
     <section>

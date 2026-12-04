@@ -53,7 +53,8 @@ pub async fn with_text(mut pages: Vec<RenderPage>) -> laravel::Result<Vec<Render
     Ok(pages)
 }
 
-/// The render for this source, queued when it doesn't exist yet (or failed before, under [`MAX_ATTEMPTS`]).
+/// The render for this source, queued when it doesn't exist yet (or failed before, under [`MAX_ATTEMPTS`]). A new one
+/// records `made_by`, the build that pays for its pages (`None` for work no build pays for, such as the demo's).
 ///
 /// # Errors
 /// On a database error.
@@ -62,10 +63,11 @@ pub async fn find_or_queue(
     fingerprint: &str,
     renderer: &str,
     source_blob: &str,
+    made_by: Option<i64>,
 ) -> laravel::Result<Render> {
     db::query!(
-        "INSERT INTO renders (project_id, source_fingerprint, renderer, source_blob) \
-         VALUES ({project_id}, {fingerprint}, {renderer}, {source_blob}) \
+        "INSERT INTO renders (project_id, source_fingerprint, renderer, source_blob, made_by_build_id) \
+         VALUES ({project_id}, {fingerprint}, {renderer}, {source_blob}, {made_by}) \
          ON CONFLICT (project_id, source_fingerprint, renderer) DO UPDATE SET used_at = now() \
          WHERE renders.used_at IS NULL OR renders.used_at < now() - interval '1 hour'"
     )
@@ -83,6 +85,9 @@ pub async fn find_or_queue(
     if render.state == "failed" && render.attempts < MAX_ATTEMPTS {
         let source_blob = source_blob.to_string();
         update!(render { state: "queued", source_blob }).await?;
+        // The build that queues it again pays for its pages: the one whose attempt failed was charged without them.
+        let id = render.id;
+        db::query!("UPDATE renders SET made_by_build_id = {made_by} WHERE id = {id}").update().await?;
     }
     Ok(render)
 }

@@ -108,8 +108,14 @@ pub async fn checkout(
         return Err(laravel::abort_with(400, "the only plan to subscribe to is team"));
     }
     let org = billing_org(&user, &org).await?;
-    if org.plan == TEAM.id || org.subscription.is_some() {
+    if org.plan == TEAM.id {
         return Err(laravel::abort_with(400, "this organization already has a Team subscription"));
+    }
+    if org.subscription.is_some() {
+        return Err(laravel::abort_with(
+            400,
+            "this organization's Team subscription has an unpaid invoice: pay it in Manage billing to go back to Team",
+        ));
     }
     if org.plan == STAFF.id {
         return Err(laravel::abort_with(400, "this organization is on the Staff plan, which has no limits"));

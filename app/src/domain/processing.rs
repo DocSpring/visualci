@@ -243,6 +243,27 @@ pub async fn run(build_id: i64, store: &BlobStore, renderer_version: &str) -> la
     Ok(())
 }
 
+/// How many snapshots a run compares between credit checks: a build that runs out part-way overruns by at most this
+/// many comparisons (and the builds of the organization running at the same moment).
+pub const CREDIT_CHECK_EVERY: usize = 200;
+
+/// Charge what the build has used so far and, when its organization is now out of credits, stop it as `run` does
+/// (billing's listeners get their chance to reload first). `true` when it stopped. Outside any transaction.
+async fn stop_part_way(build: &Build) -> laravel::Result<bool> {
+    charge(build).await?;
+    let project = Project::find_or_fail(build.project_id).await?;
+    let org = Organization::find_or_fail(project.organization_id).await?;
+    if !credits::out_of_credits_for(&org, Spender::of(&project)).await? {
+        return Ok(false);
+    }
+    let build = stop_if_out_of_credits(Build::find_or_fail(build.id).await?).await?;
+    if build.state != "failed" {
+        return Ok(false);
+    }
+    drop_unneeded_renders(build.id).await?;
+    Ok(true)
+}
+
 /// Fail a processing build whose stored `visualci.yml` no longer validates, rather than compare it with settings it
 /// wasn't sent: its `error` names the field and the problem (shown by get_build, its page and its check's title), and
 /// its queued renders that nothing else waits on are dropped.
@@ -267,10 +288,12 @@ async fn fail_for_config(mut build: Build, invalid: &ConfigInvalid) -> laravel::
 
 /// The build concluded (or stopped): billing hears what was spent, and its checks, comment and pages follow.
 async fn finished(build_id: i64, project_id: i64) -> laravel::Result<()> {
+    // The build's check and live pages first: billing's listeners (an automatic pack, the low-credit emails) call
+    // Stripe and the outbox, and mustn't hold them up.
+    crate::events::BuildChanged { build_id }.dispatch().await?;
     if let Some(project) = Project::find(project_id).await? {
         crate::events::CreditsSpent { organization_id: project.organization_id }.dispatch().await?;
     }
-    crate::events::BuildChanged { build_id }.dispatch().await?;
     Ok(())
 }
 
@@ -301,7 +324,14 @@ async fn redraw_base(
     if base_key.as_deref() == Some(head_key.as_str()) {
         return Ok(Redraw::Ready(Box::new(base.clone())));
     }
-    let render = super::renders::find_or_queue(settings.project.id, &base.source_fingerprint, &head_key, &blob).await?;
+    let render = super::renders::find_or_queue(
+        settings.project.id,
+        &base.source_fingerprint,
+        &head_key,
+        &blob,
+        Some(head.build_id),
+    )
+    .await?;
     Ok(match render.state.as_str() {
         "done" => {
             let mut redrawn = base.clone();
@@ -420,7 +450,7 @@ async fn queue_render(project_id: i64, renderer: &str, snapshot: &mut Snapshot) 
         update!(snapshot { source_fingerprint }).await?;
     }
     let key = if snapshot.source_fingerprint.is_empty() { blob.clone() } else { snapshot.source_fingerprint.clone() };
-    super::renders::find_or_queue(project_id, &key, renderer, &blob).await
+    super::renders::find_or_queue(project_id, &key, renderer, &blob, Some(snapshot.build_id)).await
 }
 
 /// Once a document's render is done: a PDF sent without a fingerprint takes the one the renderer reported for its
@@ -546,10 +576,17 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
 
     let compare_started = std::time::Instant::now();
     let mut seen = HashSet::new();
+    let mut compared = 0usize;
     for mut snapshot in snapshots {
         seen.insert((snapshot.name.clone(), snapshot.platform.clone()));
         if snapshot.state == "failed" {
             continue;
+        }
+        // Out of credits part-way through a large build: stop between batches rather than compare the rest
+        // (sc-9146). Document builds already stop between render waits, in `run`.
+        compared += 1;
+        if compared.is_multiple_of(CREDIT_CHECK_EVERY) && Box::pin(stop_part_way(&build)).await? {
+            return Ok(true);
         }
         let key = (snapshot.name.clone(), snapshot.platform.clone());
         match Box::pin(compare(&mut snapshot, store, &settings, base_snapshots.get(&key))).await {
@@ -882,15 +919,15 @@ async fn charge_locked(build: &Build) -> laravel::Result<()> {
     let project = Project::find_or_fail(build.project_id).await?;
     let mut fresh = Build::find_or_fail(build.id).await?;
     let charged: Usage = serde_json::from_value(fresh.charged.clone()).unwrap_or_default();
-    let (id, since) = (build.id, build.created_at);
+    let id = build.id;
     let row = db::query!(
         "SELECT \
            (SELECT COUNT(*) FROM snapshots WHERE build_id = {id} AND NOT carried_forward AND state <> 'removed')::BIGINT AS checks, \
            (SELECT COUNT(*) FROM snapshots WHERE build_id = {id} AND NOT carried_forward AND kind = 'text' AND state = 'changed')::BIGINT AS text_diffs, \
            (SELECT COALESCE(SUM(jsonb_array_length(r.pages)), 0) FROM renders r \
-             WHERE r.id IN (SELECT render_id FROM snapshots WHERE build_id = {id}) AND r.created_at >= {since})::BIGINT AS pages, \
+             WHERE r.id IN (SELECT render_id FROM snapshots WHERE build_id = {id}) AND r.made_by_build_id = {id})::BIGINT AS pages, \
            (SELECT COUNT(DISTINCT d.id) FROM diffs d JOIN snapshot_pages p ON p.diff_id = d.id \
-             JOIN snapshots s ON s.id = p.snapshot_id WHERE s.build_id = {id} AND d.created_at >= {since})::BIGINT AS image_diffs"
+             JOIN snapshots s ON s.id = p.snapshot_id WHERE s.build_id = {id} AND d.made_by_build_id = {id})::BIGINT AS image_diffs"
     )
     .select_one()
     .await?;
@@ -972,7 +1009,8 @@ pub async fn stop_if_out_of_credits(mut build: Build) -> laravel::Result<Build> 
     Ok(build)
 }
 
-/// A build stopped: its queued renders that no other receiving or processing build waits on aren't drawn.
+/// A build stopped: its queued renders that no other receiving or processing build waits on aren't drawn, and the
+/// ones another build waits on are charged to that build.
 ///
 /// # Errors
 /// On a database error.
@@ -983,6 +1021,15 @@ pub async fn drop_unneeded_renders(build_id: i64) -> laravel::Result<()> {
          WHERE state = 'queued' AND id IN (SELECT render_id FROM snapshots WHERE build_id = {id}) \
            AND NOT EXISTS (SELECT 1 FROM snapshots s JOIN builds b ON b.id = s.build_id \
              WHERE s.render_id = renders.id AND s.build_id <> {id} AND b.state IN ('receiving', 'processing'))"
+    )
+    .update()
+    .await?;
+    // A render another build still waits for stays queued, and that build pays for its pages: this one is charged now,
+    // without them.
+    db::query!(
+        "UPDATE renders SET made_by_build_id = (SELECT MIN(s.build_id) FROM snapshots s JOIN builds b ON b.id = s.build_id \
+           WHERE s.render_id = renders.id AND s.build_id <> {id} AND b.state IN ('receiving', 'processing')) \
+         WHERE state = 'queued' AND made_by_build_id = {id}"
     )
     .update()
     .await?;

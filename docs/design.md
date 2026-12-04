@@ -695,6 +695,17 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   it's newer than the last one applied (`organizations.stripe_event_at`) and about its own subscription; a second
   Team subscription (two checkout tabs) becomes a billing problem, not the plan. A purchase's credits are added once
   per reference (a unique index), even when a reload and its `invoice.paid` race.
+- Running low and out (`app/src/billing/listeners.rs`, `reload.rs`; sc-9146). Billing listens to the domain's credit
+  events: after a build spends (`CreditsSpent`), the 80% and 95% emails (once each a month) and an automatic pack if
+  the credits left are under the line; before a build is stopped (`CreditsRanOut`), an automatic pack; after
+  (`BuildStoppedForCredits`), the out-of-credits email (once a month, with a link that starts a pack's Checkout).
+  Automatic packs are off until an admin turns them on and picks a monthly limit: nothing is charged without that
+  choice. A reload is claimed on the organization's row (`reload_started_at`), so two builds buy one pack. A build
+  that runs out part-way stops between batches of snapshots (`processing::CREDIT_CHECK_EVERY`) or render waits,
+  having charged what it did. On Free, what a build uses past the allowance is forgiven (never a negative balance
+  taken out of a later pack); on Team the next pack pays it. A subscription Stripe gives up on (`unpaid`,
+  `incomplete_expired`, `canceled`) moves the organization to Free; `unpaid` keeps the subscription, so paying the
+  invoice brings Team back.
 - Credit overrides (`app/src/domain/credit_overrides.rs`): staff raise an organization's monthly credits until a date,
   such as a big open source project that needs more than the 1,000,000 open source pool. The override replaces the
   plan's monthly allowance (never lowering it) and nothing else: the open source pool still comes first and pack
