@@ -195,7 +195,11 @@ async fn numbers() -> laravel::Result<Json<Value>> {
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(queued_at)) FROM access_rechecks), 0)::BIGINT \
              AS oldest_access_recheck_seconds, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(received_at)) FROM deferred_webhooks), 0)::BIGINT \
-             AS oldest_deferred_webhook_seconds"
+             AS oldest_deferred_webhook_seconds, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(github_sync_requested_at)) FROM users \
+             WHERE (github_synced_at IS NULL OR github_synced_at < github_sync_requested_at) \
+               AND github_sync_requested_at > now() - interval '15 minutes'), 0)::BIGINT \
+             AS oldest_sign_in_sync_seconds"
     )
     .select_one()
     .await?
@@ -240,6 +244,11 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         // The longest a GitHub delivery kept over its installation's rate limit has waited: the drain (every minute)
         // acts on them at the allowed rate, so past ten minutes it has stopped or the installation is flooding.
         "oldest_deferred_webhook_seconds": get("oldest_deferred_webhook_seconds")?,
+        // The longest a GitHub sign-in's listing of its repositories has waited (`sign_in_sync`), among those asked for in
+        // the last 15 minutes: the `sign-in` queue's worker takes it within a second or two and it gives up after 45 s,
+        // so past two minutes that worker has stopped and people signing in wait for repositories that never come. (A
+        // listing whose run was killed counts for 15 minutes, then not, so one lost job doesn't alert for good.)
+        "oldest_sign_in_sync_seconds": get("oldest_sign_in_sync_seconds")?,
     })))
 }
 

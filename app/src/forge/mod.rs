@@ -15,6 +15,7 @@ pub mod open_source;
 pub mod outbound;
 pub mod pr_comment;
 pub mod report;
+pub mod sign_in_sync;
 pub mod sync;
 pub mod webhooks;
 
@@ -299,18 +300,13 @@ impl Identity {
     }
 }
 
-/// What a sign-in learns: who it is and what they can reach.
+/// What a GitLab sign-in learns: who it is and what they can reach. (A GitHub sign-in lists what it can reach after
+/// the callback: `sign_in_sync`.)
 #[derive(Debug, Clone)]
 pub struct SignIn {
     pub identity: Identity,
-    /// Every repository the forge app can see that this person has a permission on.
+    /// Every project this person has a permission on.
     pub repositories: Vec<(Repository, Permission)>,
-    /// The GitHub App's installations this person can reach (none on GitLab).
-    pub installations: Vec<Installation>,
-    /// Each repository they can reach through each of those installations, for the repository picker.
-    pub reachable: Vec<Reachable>,
-    /// How many of each installation's repositories the sign-in listed, of how many GitHub has.
-    pub listings: Vec<Listing>,
 }
 
 /// How many of an installation's repositories a sign-in listed (`reachable`), of how many GitHub has: `total` is

@@ -32,29 +32,36 @@ tokio::task_local! {
 /// The most GitHub calls a request may make unless [`BUDGETS`] names it.
 pub const DEFAULT_BUDGET: u32 = 5;
 
-/// A sign-in: the person's verified addresses, one page of their installations ([`super::github::SIGN_IN_INSTALLATIONS`])
-/// and at most [`super::github::SIGN_IN_REPOSITORY_PAGES`] pages of repositories across them.
-pub const SIGN_IN_BUDGET: u32 = 2 + super::github::SIGN_IN_REPOSITORY_PAGES;
+/// A sign-in's callback: the person's verified addresses, only when no account has their GitHub account yet. With the
+/// code exchange and `/user`, which the framework's client makes uncounted, that's three at most. What they can reach
+/// is listed by a queued job after it (`sign_in_sync`; 4 Dec 2026: listing it in the callback took 6.3 s).
+pub const SIGN_IN_BUDGET: u32 = 1;
+
+/// The listing after a sign-in (`sign_in_sync`): one page of installations
+/// ([`super::github::SIGN_IN_INSTALLATIONS`]) and at most [`super::github::SIGN_IN_REPOSITORY_PAGES`] pages of
+/// repositories.
+pub const SIGN_IN_SYNC_BUDGET: u32 = 1 + super::github::SIGN_IN_REPOSITORY_PAGES;
 
 /// Linking a repository checks it live (`link::link_repository`): the installation that reaches it, the person's
 /// permission (a token, their login, collaborator and permission), its ID, then its visibility and licence
 /// (`open_source::refresh`: a token, its path by ID, the repository).
 pub const LINK_BUDGET: u32 = 10;
 
-/// Requests allowed more than [`DEFAULT_BUDGET`]: method, path (`*` is one segment), the most calls, and why. Each is
-/// still a fixed number, whatever the size of the organization.
+/// Requests allowed more (or fewer) than [`DEFAULT_BUDGET`]: method, path (`*` is one segment), the most calls, and
+/// why. Each is still a fixed number, whatever the size of the organization.
 pub const BUDGETS: &[(&str, &str, u32, &str)] = &[
     (
         "GET",
         "/auth/github/callback",
         SIGN_IN_BUDGET,
-        "a sign-in lists the person's installations and repositories, a page at a time, up to fixed caps",
+        "a sign-in reads the person's verified addresses when no account has their GitHub account yet; the rest is a \
+         queued job",
     ),
     ("PATCH", "/api/ui/orgs/*/projects/*", LINK_BUDGET, "updating a project may link its repository, checked live"),
     ("POST", "/mcp", LINK_BUDGET, "the update_project tool may link a repository, checked live"),
 ];
 
-/// The most GitHub calls `method path` may make, and why when it's more than [`DEFAULT_BUDGET`].
+/// The most GitHub calls `method path` may make, and why when [`BUDGETS`] names it.
 #[must_use]
 pub fn budget(method: &str, path: &str) -> (u32, Option<&'static str>) {
     BUDGETS

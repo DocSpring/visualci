@@ -30,6 +30,8 @@ const secret = process.env.STUB_WEBHOOK_SECRET ?? 'journeys-webhook'
 let person = { id: 424242, login: 'journey-ada', name: 'Ada Journey', email: 'ada@journeys.test', avatar_url: null }
 const people = new Map([[person.id, person]])
 const requests = []
+const timed = []
+let listing = { slow_ms: 0, fail: false }
 /** id -> { id, account, selection, repos: [{ id, full_name, private, archived }], members: [login], deleted } */
 const installations = new Map()
 let target = null
@@ -87,7 +89,13 @@ async function deliver(kind, event) {
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`)
   const path = url.pathname.replace(/^\/api\/v3/, '')
-  if (!url.pathname.startsWith('/_stub/')) requests.push(`${req.method} ${url.pathname}`)
+  if (!url.pathname.startsWith('/_stub/')) {
+    requests.push(`${req.method} ${url.pathname}`)
+    // When each call came in and was answered, for the journeys that time a sign-in
+    const call = { call: `${req.method} ${path}`, started: Date.now(), finished: null }
+    timed.push(call)
+    res.on('finish', () => (call.finished = Date.now()))
+  }
   let body = ''
   for await (const chunk of req) body += chunk
   const input = () => (body ? JSON.parse(body) : {})
@@ -102,7 +110,14 @@ createServer(async (req, res) => {
   if (url.pathname === '/_stub/requests') return json(res, 200, requests)
   if (url.pathname === '/_stub/requests/clear') {
     requests.length = 0
+    timed.length = 0
     return json(res, 200, {})
+  }
+  if (url.pathname === '/_stub/timed') return json(res, 200, timed)
+  // How listing the person's installations goes: `slow_ms` before answering, or `fail` with a 502
+  if (url.pathname === '/_stub/listing' && req.method === 'POST') {
+    listing = { slow_ms: 0, fail: false, ...input() }
+    return json(res, 200, listing)
   }
   if (url.pathname === '/_stub/target' && req.method === 'POST') {
     target = input()
@@ -168,6 +183,8 @@ createServer(async (req, res) => {
   if (path === '/user') return json(res, 200, person)
   if (path === '/user/emails') return json(res, 200, [{ email: person.email, primary: true, verified: true }])
   if (path === '/user/installations') {
+    if (listing.slow_ms) await new Promise((r) => setTimeout(r, listing.slow_ms))
+    if (listing.fail) return json(res, 502, { message: 'Bad Gateway' })
     const mine = live().filter((i) => i.members.includes(person.login))
     return json(res, 200, { total_count: mine.length, installations: page(mine, url).map((i) => ({ id: i.id, account: i.account })) })
   }

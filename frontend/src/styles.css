@@ -898,6 +898,18 @@ select.input {
   color: var(--color-ink);
 }
 
+/* The picker and the checklist while the listing after a GitHub sign-in runs, or after it failed */
+.github-sync {
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.github-sync[aria-live] {
+  justify-content: flex-start;
+}
+
+
 .project-notice {
   justify-content: space-between;
   align-items: center;

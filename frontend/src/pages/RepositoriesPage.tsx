@@ -5,6 +5,7 @@ import { useImportRepositories, useOrg, useRepositoryImport, useRepositoryPicker
 import type { PickerRepository, RepositoryImport, SetupStepKey } from '../api/types'
 import { QueryState } from '../components/QueryState'
 import { Button, Empty, Help } from '../components/ui'
+import { GithubSyncNotice } from '../components/GithubSyncNotice'
 
 const route = getRouteApi('/_app/$org/repositories')
 
@@ -104,6 +105,8 @@ export function RepositoriesPage() {
         </div>
       )}
 
+      <GithubSyncNotice sync={p.sync} signIn={refresh} what="repositories" />
+
       <div className="picker-tools">
         <label className="picker-search">
           <MagnifyingGlassIcon size={16} aria-hidden />
@@ -138,7 +141,7 @@ export function RepositoriesPage() {
         </span>
       </div>
 
-      {p.total === 0 ? (
+      {p.total === 0 && !p.query && p.sync === 'syncing' ? null : p.total === 0 ? (
         <Empty title={p.query ? `Nothing matches “${p.query}”` : 'No repositories yet'}>
           {!p.query && (
             <p className="muted">
@@ -315,3 +318,4 @@ function Progress({ org, orgName, next, state, onMore }: { org: string; orgName:
     </div>
   )
 }
+

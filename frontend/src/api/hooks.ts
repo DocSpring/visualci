@@ -22,6 +22,7 @@ import type {
   Providers,
   InstallationSetUp,
   RepositoryImport,
+  GithubSync,
   RepositoryPicker,
   Setup,
   Signup,
@@ -78,7 +79,12 @@ export function useProviders(enabled = true) {
 }
 
 export function useOrg(org: string) {
-  return useQuery({ queryKey: keys.org(org), queryFn: () => get<Org>(orgPath(org)) })
+  return useQuery({
+    queryKey: keys.org(org),
+    queryFn: () => get<Org>(orgPath(org)),
+    // The checklist's offers wait for the listing after a GitHub sign-in: asked again every second until it's in
+    refetchInterval: (q) => (q.state.data?.setup?.github_sync === 'syncing' ? SYNC_POLL : false),
+  })
 }
 
 const live = (state: string | undefined) => state === 'receiving' || state === 'processing'
@@ -481,6 +487,24 @@ export function useRepositoryPicker(org: string, search: { installation?: string
     queryKey: ['repositories', org, search.installation ?? '', search.q ?? '', search.page ?? 1],
     queryFn: () => get<RepositoryPicker>(`/api/ui/orgs/${org}/repositories${qs ? `?${qs}` : ''}`),
     placeholderData: (previous) => previous,
+    // Asked again every second while the listing after their GitHub sign-in runs
+    refetchInterval: (q) => (q.state.data?.sync === 'syncing' ? SYNC_POLL : false),
+  })
+}
+
+/** How often the picker and the checklist ask again while a GitHub sign-in's listing runs. */
+const SYNC_POLL = 1000
+
+/** List what their GitHub sign-in reaches again, after a listing failed. Fails with code `sign_in_again` when the
+ * token from their sign-in has expired. */
+export function useRetryGithubSync() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => post<{ sync: GithubSync }>('/api/ui/github/sync'),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['repositories'] })
+      qc.invalidateQueries({ queryKey: ['org'] })
+    },
   })
 }
 

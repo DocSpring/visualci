@@ -6,6 +6,7 @@ import type { InstallationSetUp, Org, SetupStepKey } from '../api/types'
 import { apiUrl, mcpUrl } from '../lib/hosts'
 import { Button, CodeBlock, CopyButton, Help } from './ui'
 import { RequestBox } from './RequestBox'
+import { GithubSyncNotice } from './GithubSyncNotice'
 import githubActions from '../../content/docs/ci/github-actions.md?raw'
 import circleci from '../../content/docs/ci/circleci.md?raw'
 import gitlab from '../../content/docs/ci/gitlab.md?raw'
@@ -54,6 +55,9 @@ function InstallGithubApp({ org, data, onCreateProject }: { org: string; data: O
       {results.map((r) => (
         <SetUpResult key={r.installation_id} org={org} result={r} />
       ))}
+      {(setup.github_sync !== 'syncing' || offers.length === 0) && (
+        <GithubSyncNotice sync={setup.github_sync} signIn={`/auth/github?return_to=${encodeURIComponent(`/${org}`)}`} what="installations" />
+      )}
       {offers.length > 0 && (
         <ul className="setup-offers">
           {offers.map((o) => (
