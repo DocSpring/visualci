@@ -210,7 +210,7 @@ const isSize = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v
 /** An option's value, with null meaning absent. */
 function opt<T>(value: T | null | undefined, check: (v: T) => boolean, what: string): T | undefined {
   if (value === null || value === undefined) return undefined;
-  if (!check(value)) fail(`gallery option ${what} is invalid: ${JSON.stringify(value)}`);
+  if (!check(value)) fail(`gallery option ${what} is invalid`);
   return value;
 }
 const isString = (v: unknown) => typeof v === "string";
@@ -258,10 +258,9 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
             isObject(entry) &&
             Object.entries(entry).every(
               ([k, x]) =>
-                x === null ||
-                (k === "title" && isString(x)) ||
-                (k === "size" && (SIZES as unknown[]).includes(x)) ||
-                (k === "fit" && (x === "cover" || x === "contain")),
+                (k === "title" && (x === null || isString(x))) ||
+                (k === "size" && (x === null || (SIZES as unknown[]).includes(x))) ||
+                (k === "fit" && (x === null || x === "cover" || x === "contain")),
             ),
         ),
       "groups",

@@ -1,0 +1,4 @@
+{"groups": [{"name": "Web", "items": [
+  {"name": "a-dark-390", "url": "https://app.visualci.com/g/acme/web/a-dark-390.png", "width": 390, "height": 844},
+  {"name": "a-light-1440", "url": "https://app.visualci.com/g/acme/web/a-light-1440.png", "width": 1440, "height": 900}
+]}]}

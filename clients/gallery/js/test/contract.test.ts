@@ -31,21 +31,31 @@ describe("golden fixtures", () => {
   }
 });
 
+/** A refusal's message, exactly: every renderer words it the same (`<name>.message` beside `<name>.json`). */
+function refuses(dir: string, name: string, run: () => unknown) {
+  let message = "";
+  try {
+    run();
+  } catch (e) {
+    message = (e as Error).message;
+  }
+  expect(message, "it must be refused").not.toBe("");
+  const file = join(dir, name.replace(/\.json$/, ".message"));
+  if (update) writeFileSync(file, message + "\n");
+  expect(message + "\n").toBe(readFileSync(file, "utf8"));
+}
+
 describe("options every renderer refuses (with the visualci fixture's manifest)", () => {
   const dir = join(contract, "option-errors");
   const manifest = read(join(fixtures, "visualci", "manifest.json")) as Manifest;
-  for (const name of readdirSync(dir).sort()) {
-    it(name, () => {
-      expect(() => buildModel(manifest, read(join(dir, name)) as Options)).toThrow(/gallery option/);
-    });
+  for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
+    it(name, () => refuses(dir, name, () => buildModel(manifest, read(join(dir, name)) as Options)));
   }
 });
 
 describe("manifests that can't be shown", () => {
-  const errors = join(contract, "errors");
-  for (const name of readdirSync(errors).sort()) {
-    it(name, () => {
-      expect(() => buildModel(read(join(errors, name)) as Manifest, {})).toThrow();
-    });
+  const dir = join(contract, "errors");
+  for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
+    it(name, () => refuses(dir, name, () => buildModel(read(join(dir, name)) as Manifest, {})));
   }
 });

@@ -37,7 +37,9 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
 
 A renderer refuses (fails with an error naming the problem) a manifest or options that break these rules, before
 building anything. `errors/*.json` are manifests every renderer must refuse; `option-errors/*.json` are options every
-renderer must refuse with the `visualci` fixture's manifest.
+renderer must refuse with the `visualci` fixture's manifest. Each has a `.message` beside it: the error's message,
+word for word, in every language. An invalid option's message names it in the contract's spelling
+(`gallery option headingLevel is invalid`).
 
 - The manifest is an object with a `groups` array. Each group is an object with a non-empty string `name`, a `title`
   that's absent, null or a string, and an `items` array (possibly empty). Each item is an object with a non-empty
@@ -62,7 +64,7 @@ renderer must refuse with the `visualci` fixture's manifest.
   (Nathan, 4 Dec 2026: "if visualci is down it should fail any static site build").
 - Retries (the JS library tries 3 times, 20 s each, by default) are the renderer's choice. A manifest that was read
   but has nothing to show fails at once.
-- `errors/*.json` are manifests every renderer must refuse.
+- `errors/*.json` are manifests every renderer must refuse, with the message in `errors/*.message`.
 
 ## The model
 
@@ -106,7 +108,9 @@ For each manifest group, in order, for each item, in order:
   it was taken at a higher density: `width` is `W` and `height` is
   `floor((2 * height * W + width) / (2 * width))` in integers (half rounds up). Otherwise both are the image's.
 - A variant with no `url` (only a 2x copy) is dropped; a screen with no variants is dropped.
-- Every size a kept screen has must have both themes. A screen with a light shot at a size but no dark one (or the
+- Every size a kept screen has must have both themes, checked once the variants are sorted (below): screens in the
+  order their key first appears in the group, each screen's variants desktop before phone, then light before dark, so
+  the first broken pair is the same in every language. A screen with a light shot at a size but no dark one (or the
   reverse) is an error naming the screen, its group, the size and the missing theme
   (`gallery screen status in group Web has a light desktop screenshot but no dark one`): one theme's image never
   stands in for the other's. A shot whose name gives no theme counts as both.
