@@ -74,7 +74,7 @@ When a request's snapshots need many new files (the CLI does this past 200), sen
 
 A bundle is a tar archive compressed with zstd (`.tar.zst`). It holds one regular file per declared file, named by its SHA-256 alone, with no folders. The rules:
 
-- At most 1,000 files and 4 GiB unpacked, each file at most 64 MiB, and each one the file of a snapshot registered in this build.
+- At most 1,000 files and 1 GiB unpacked, each file at most 64 MiB, and each one the file of a snapshot registered in this build.
 - `compressed_size` can't be more than the files could take: their sizes, plus 1,536 bytes a file, plus 64 KiB.
 - VisualCI checks the whole bundle before it stores anything. Every file must be one it declared, of its declared size, with bytes matching its SHA-256, and every declared file must be there. Links, folders, devices and paths outside are refused.
 - A bundle that breaks any rule stores nothing, and the build fails with the reason.

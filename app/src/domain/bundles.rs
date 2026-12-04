@@ -29,8 +29,11 @@ use crate::storage::blobs::{MAX_BLOB_BYTES, valid_sha256};
 
 /// The most files one bundle may hold: one registration request's worth.
 pub const MAX_FILES: usize = 1000;
-/// The most one bundle may unpack to.
-pub const MAX_UNPACKED_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// The most one bundle may unpack to: the job copies the compressed bundle (about this size, as screenshots and PDFs
+/// barely compress) to the worker's local disk, and holds up to three of its files in memory at once (one read, one
+/// waiting, one being stored), so this and [`MAX_BLOB_BYTES`] are sized to a worker's disk and memory. The CLI sends
+/// at most this much in one bundle.
+pub const MAX_UNPACKED_BYTES: u64 = 1024 * 1024 * 1024;
 /// The most bundles a build may have open (declared, uploaded or unpacking) at once.
 pub const MAX_OPEN_PER_BUILD: i64 = 20;
 /// An uploaded bundle no job has taken after this long is dispatched again (a lost dispatch).
@@ -299,7 +302,8 @@ async fn check_and_store(bundle: &BundleUpload, store: &BlobStore) -> Result<Vec
             kinds.insert(blob.sha256, (blob.content_type, have));
         }
     }
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<(String, Vec<u8>)>(4);
+    // One file waiting at a time: files are up to MAX_BLOB_BYTES each, and a worker has little memory.
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<(String, Vec<u8>)>(1);
     let path = temp.path().to_path_buf();
     let reader = tokio::task::spawn_blocking(move || -> Result<(), String> {
         let input = std::io::BufReader::new(std::fs::File::open(&path).map_err(|e| e.to_string())?);

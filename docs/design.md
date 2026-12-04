@@ -103,7 +103,7 @@ sends them as one tar.zst whose entries are named by their SHA-256: `POST /build
 hash and size and the compressed size, the answer's URL is signed for exactly that size for 15 minutes, and
 `POST /builds/:id/bundles/:bundle/complete` (once: pending → uploaded, a conditional update) queues
 `bundles.unpack`. A bundle is untrusted, so `domain::bundles` limits what can be declared (only this build's
-registered hashes, 1,000 files, 4 GiB, a compressed size the files could fit in) and the job copies the object to a
+registered hashes, 1,000 files, 1 GiB, a compressed size the files could fit in) and the job copies the object to a
 local file and reads it twice with `visualci_core::bundle::for_each_file`, which takes regular files only (no links,
 devices, folders, or GNU and pax extension headers), and refuses past the entry count, a file's size or the declared
 total from each header before reading its bytes, so a zstd bomb stops at the limit. The first pass checks every entry
