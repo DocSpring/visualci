@@ -124,6 +124,10 @@ pub async fn review(
     if build.state != "completed" {
         return Ok(Err("only completed builds can be reviewed".into()));
     }
+    if let Some(id) = build.covered_by_build_id {
+        let number = Build::find(id).await?.map(|b| b.number).unwrap_or_default();
+        return Ok(Err(super::reruns::not_reviewable(number)));
+    }
     let verdict = match action {
         "approve" => "approved",
         "reject" => "rejected",

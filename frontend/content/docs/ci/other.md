@@ -52,6 +52,8 @@ Parallel jobs can share one build:
 
 Add `--subset` when some jobs may not run. Snapshots that weren't sent are then carried forward instead of counted as removed.
 
+A rerun of only the failed jobs, under a new nonce, can leave a suite whose jobs passed with a new build that is sent nothing. When an earlier build of the same suite already compared the commit on the same branch, the empty build gets that build's result (and follows its review) rather than failing. Its warning names the earlier build.
+
 ## Several suites in one project
 
 Use one VisualCI project per repository, and give each test suite a build name: `visualci build create --name pdf`, `--name browser`, `--name jest`. Each name keeps its own builds and baselines, and gets its own GitHub check, named `VisualCI: pdf` and so on (`VisualCI` for builds without a name). Branch protection can require each check by name.

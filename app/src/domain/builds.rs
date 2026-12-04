@@ -227,6 +227,7 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
             group_depth: None,
             manifest_same_as_build_id: None,
             empty_reason: None,
+            covered_by_build_id: None,
         })
         .await?;
         Ok((build, true))
@@ -484,7 +485,7 @@ pub async fn reopen_branch(project_id: i64, branch: &str) -> laravel::Result<usi
            warnings = COALESCE((SELECT jsonb_agg(w) FROM jsonb_array_elements(warnings) w \
              WHERE w NOT IN (to_jsonb({pull_request}::TEXT), to_jsonb({deleted}::TEXT))), '[]'::jsonb) \
          WHERE id = (SELECT id FROM builds WHERE project_id = {project_id} AND branch = {branch} \
-           AND review_state = 'closed' ORDER BY id DESC LIMIT 1) \
+           AND review_state = 'closed' AND covered_by_build_id IS NULL ORDER BY id DESC LIMIT 1) \
          RETURNING id"
     )
     .scalar()

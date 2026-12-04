@@ -26,6 +26,13 @@ pub async fn tell_the_live_streams(event: Event<crate::events::BuildChanged>) ->
     Ok(())
 }
 
+/// A build changed: the empty builds that follow it (reruns of only the failed jobs, `domain::reruns`) take its result.
+#[listener]
+pub async fn update_the_builds_that_follow_it(event: Event<crate::events::BuildChanged>) -> laravel::Result<()> {
+    crate::domain::reruns::update_followers(event.build_id).await?;
+    Ok(())
+}
+
 /// A default-branch CI build changed: Cloudflare's copies of the gallery URLs it touches are purged in the background,
 /// when purges are configured.
 #[listener]

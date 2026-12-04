@@ -58,4 +58,7 @@ pub struct Build {
     pub group_depth: Option<i32>,
     pub manifest_same_as_build_id: Option<i64>,
     pub empty_reason: Option<String>,
+    /// The earlier build of the same suite and commit whose result this one shows: it was finalized with no
+    /// snapshots (a rerun of only the failed jobs), see `domain::reruns`.
+    pub covered_by_build_id: Option<i64>,
 }

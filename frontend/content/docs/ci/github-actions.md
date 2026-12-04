@@ -242,6 +242,10 @@ visualci build finalize --shard "$SHARD_INDEX" # 0 to 3
 
 See [Other CI providers](/docs/ci/other/#parallel-jobs).
 
+### Re-running failed jobs
+
+"Re-run failed jobs" starts a new attempt (`$GITHUB_RUN_ATTEMPT`), and only the failed jobs run in it. A suite whose jobs passed the first time gets a new build that is sent nothing. That build doesn't fail: VisualCI sees that an earlier build of the same suite (the same `--name`) already compared this commit on this branch, and gives the new build that build's result. Its check shows the earlier build's result, and a review of the earlier build reaches it too. The new build has a warning naming the earlier build. If the earlier build is still being compared, the new one waits for it. Re-runs need no changes to the workflow.
+
 ### Forks and missing secrets
 
 Pull requests from forks don't get the repository's secrets, so `VISUALCI_TOKEN` is empty there. Decide at the job level, not in a step: a step's `if` can't read the `env` that same step sets, so `if: env.VISUALCI_TOKEN != ''` on a step that sets it never sees the token. Either set `env` on the job and test it in each VisualCI step, or skip the steps for forks:

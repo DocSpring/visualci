@@ -451,6 +451,11 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     let id = build.id;
     // The "visualci.yml" item is worked out again below.
     db::query!("DELETE FROM snapshots WHERE build_id = {id} AND platform = 'visualci'").delete().await?;
+    // A CI build sent nothing, on a commit an earlier build of its suite compared (a rerun of only the failed jobs):
+    // it shows that build's result rather than failing as empty.
+    if let Some(done) = Box::pin(super::reruns::follow(&build)).await? {
+        return Ok(done);
+    }
     let mut snapshots: Vec<Snapshot> = Snapshot::query()
         .filter(Snapshot::build_id.eq(id))
         .order_by(Snapshot::name.asc())

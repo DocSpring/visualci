@@ -65,11 +65,33 @@ pub fn check_state(build: &Build, project: &Project, superseded_by: Option<i32>)
     }
 }
 
-/// The whole check for a CI build: its state, the counts, who reviewed it, what changed, and how to review it.
+/// The whole check for a CI build: its state, the counts, who reviewed it, what changed, and how to review it. A build
+/// that follows an earlier one (it was sent no snapshots in a rerun of only the failed jobs: `domain::reruns`) shows
+/// that build's check, so the suite's newest check on the commit is that build's result, not "No snapshots were sent".
 ///
 /// # Errors
 /// On a database error.
 pub async fn check_for(build: &Build, project: &Project, org: &Organization) -> laravel::Result<Check> {
+    let earlier = match build.covered_by_build_id {
+        Some(id) => Build::find(id).await?,
+        None => None,
+    };
+    let shown = earlier.as_ref().unwrap_or(build);
+    let mut check = Box::pin(own_check(shown, project, org)).await?;
+    if let Some(earlier) = &earlier {
+        check.title = format!("{} (build #{})", check.title, earlier.number).chars().take(120).collect();
+        check.summary = format!(
+            "No snapshots were sent in build #{} (a rerun of failed jobs?). Build #{} already covers this commit, so \
+             this check shows its result.\n\n{}",
+            build.number, earlier.number, check.summary
+        );
+    }
+    check.name = check_name(&build.name);
+    check.head_sha.clone_from(&build.commit_sha);
+    Ok(check)
+}
+
+async fn own_check(build: &Build, project: &Project, org: &Organization) -> laravel::Result<Check> {
     let superseded_by = match build.superseded_by_build_id {
         Some(id) => Build::find(id).await?.map(|b| b.number),
         None => None,
