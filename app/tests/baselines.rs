@@ -16,6 +16,30 @@ fn png(rgb: [u8; 3]) -> Vec<u8> {
     out.into_inner()
 }
 
+/// PUT the bytes to a presigned upload URL as the CLI does: a 429 or a 5xx from the store is tried again (each retry
+/// printed), anything else that isn't a success fails the test with the store's answer.
+async fn upload(url: &str, bytes: Vec<u8>) {
+    const TRIES: u64 = 4;
+    for attempt in 1..=TRIES {
+        let r = reqwest::Client::new()
+            .put(url)
+            .header("content-type", "image/png")
+            .body(bytes.clone())
+            .send()
+            .await
+            .unwrap();
+        let status = r.status();
+        if status.is_success() {
+            return;
+        }
+        let body = r.text().await.unwrap_or_default();
+        let retryable = status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error();
+        assert!(retryable && attempt < TRIES, "PUT {url} (try {attempt}): HTTP {status}: {body}");
+        eprintln!("PUT {url} (try {attempt}): HTTP {status}: {body}; trying again");
+        tokio::time::sleep(std::time::Duration::from_millis(200 * attempt)).await;
+    }
+}
+
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
@@ -127,14 +151,7 @@ impl World {
         registered.assert_ok();
         for (s, bytes) in registered.json()["snapshots"].as_array().unwrap().iter().zip(bodies) {
             if let Some(url) = s["upload_url"].as_str() {
-                let r = reqwest::Client::new()
-                    .put(url)
-                    .header("content-type", "image/png")
-                    .body(bytes)
-                    .send()
-                    .await
-                    .unwrap();
-                assert!(r.status().is_success());
+                upload(url, bytes).await;
             }
         }
         let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await;
