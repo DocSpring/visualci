@@ -7,7 +7,7 @@ Everyone in an organization has one of three roles:
 
 | Role | Can |
 | --- | --- |
-| Admin | Everything a member can, plus project settings, new projects, project tokens, billing and members. |
+| Admin | Everything a member can, plus project settings, new and deleted projects, project tokens, billing and members. |
 | Member | Send builds, review and approve changes, and comment. |
 | Read | See builds and snapshots. Changes nothing. |
 
@@ -39,3 +39,7 @@ An organization can send 50 invitations a day, and one address can get 3 a day. 
 ## Several GitHub accounts
 
 You can link more than one GitHub account to your VisualCI account on the **Account** page. Each one's repositories count. Signing in with a new GitHub account whose verified email address you already use signs you in to your existing account.
+
+## Deleting a project
+
+An admin deletes a project at the bottom of its **Settings** tab, typing its name to confirm. It disappears at once: its pages and API answers are gone, its project tokens stop working, CI uploads to it are refused, and the VisualCI check on each open pull request's latest commit completes as neutral ("Project deleted"), even one that was failing, so those pull requests can merge. Its pull request comments are edited to say it was deleted. If branch protection requires the VisualCI check, remove it there, or new pull requests will wait for a check that never comes. Its name and repository are free straight away, so picking the repository again makes a fresh project. Its builds, snapshots and images are deleted for good 7 days later; until then, VisualCI support can restore it. Credits it used this month still count.

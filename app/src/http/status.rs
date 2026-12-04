@@ -199,7 +199,9 @@ async fn numbers() -> laravel::Result<Json<Value>> {
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(github_sync_requested_at)) FROM users \
              WHERE (github_synced_at IS NULL OR github_synced_at < github_sync_requested_at) \
                AND github_sync_requested_at > now() - interval '15 minutes'), 0)::BIGINT \
-             AS oldest_sign_in_sync_seconds"
+             AS oldest_sign_in_sync_seconds, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(deleted_at)) FROM projects \
+             WHERE deleted_at IS NOT NULL), 0)::BIGINT AS oldest_deleted_project_unpurged_seconds"
     )
     .select_one()
     .await?
@@ -249,6 +251,9 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         // so past two minutes that worker has stopped and people signing in wait for repositories that never come. (A
         // listing whose run was killed counts for 15 minutes, then not, so one lost job doesn't alert for good.)
         "oldest_sign_in_sync_seconds": get("oldest_sign_in_sync_seconds")?,
+        // How long ago the oldest project still not purged was deleted: purged at 7 days by its queued job, or by the
+        // daily sweep behind it, so past 8 days (691,200) both have stopped and its data outlives the promise.
+        "oldest_deleted_project_unpurged_seconds": get("oldest_deleted_project_unpurged_seconds")?,
     })))
 }
 

@@ -251,7 +251,7 @@ pub async fn recheck_due(app: &GithubApp) -> laravel::Result<usize> {
     let hour = laravel::now().timestamp().as_second().div_euclid(3600).rem_euclid(HOURS);
     let (day, share) = (HOURS + 1, HOURS);
     let due: Vec<i64> = db::query!(
-        "SELECT id FROM projects WHERE (forge = 'github' OR forge IS NULL) \
+        "SELECT id FROM projects WHERE (forge = 'github' OR forge IS NULL) AND deleted_at IS NULL \
            AND (repository_url IS NOT NULL OR open_source OR repository_public) \
            AND (repository_checked_at IS NULL \
              OR repository_checked_at < now() - make_interval(hours => {day}::int) \

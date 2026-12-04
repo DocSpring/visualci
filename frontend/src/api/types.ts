@@ -65,7 +65,15 @@ export type Usage = {
 }
 
 /** This month's credits for one project, and how many came from the open source pool. */
-export type ProjectUsage = { project: string; name: string; open_source: boolean; credits: number; open_source_credits: number }
+export type ProjectUsage = {
+  project: string
+  name: string
+  open_source: boolean
+  /** Deleted this month: what it used still counts. */
+  deleted: boolean
+  credits: number
+  open_source_credits: number
+}
 
 export type OrgSummary = { slug: string; name: string; role: Role; usage: Usage }
 

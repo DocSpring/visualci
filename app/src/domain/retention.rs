@@ -350,7 +350,7 @@ pub async fn prune(store: Option<&BlobStore>, days: i32, dry_run: bool) -> larav
     Ok(report)
 }
 
-enum Deleted {
+pub(crate) enum Deleted {
     Yes,
     /// Registered again since it was marked, or a registration holds its row: it stays.
     KeptForNow,
@@ -361,7 +361,7 @@ enum Deleted {
 /// Delete a marked blob's object and then its row, holding the row's lock throughout, and only while it's still
 /// marked. A registration of the same hash waits for the lock and then inserts a fresh row (to be uploaded again), or,
 /// when it came first, has cleared the mark and this leaves it alone.
-async fn delete_marked(store: Option<&BlobStore>, sha256: &str) -> laravel::Result<Deleted> {
+pub(crate) async fn delete_marked(store: Option<&BlobStore>, sha256: &str) -> laravel::Result<Deleted> {
     db::transaction(async |_| {
         let locked: Option<String> =
             db::query!("SELECT sha256 FROM blobs WHERE sha256 = {sha256} AND deleting FOR UPDATE SKIP LOCKED")
@@ -376,6 +376,7 @@ async fn delete_marked(store: Option<&BlobStore>, sha256: &str) -> laravel::Resu
             "SELECT 1::BIGINT WHERE EXISTS (SELECT 1 FROM snapshots WHERE source_blob = {sha256}) \
                OR EXISTS (SELECT 1 FROM renders WHERE source_blob = {sha256}) \
                OR EXISTS (SELECT 1 FROM diffs WHERE overlay_blob = {sha256}) \
+               OR EXISTS (SELECT 1 FROM variants WHERE image = {sha256}) \
                OR EXISTS (SELECT 1 FROM renders r, jsonb_array_elements(r.pages) pg \
                  WHERE r.used_at >= now() - interval '24 hours' AND pg->>'image' = {sha256})"
         )

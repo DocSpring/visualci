@@ -63,6 +63,8 @@
   --color-accent-ink: oklch(98.5% 0.01 264);
   --color-button: oklch(51% 0.2 264);
   --color-button-hover: oklch(45% 0.2 264);
+  --color-button-danger: oklch(51% 0.18 25);
+  --color-button-danger-hover: oklch(45% 0.18 25);
   --color-accent-soft: oklch(94.5% 0.03 264);
   --color-accent-text: oklch(46% 0.2 264);
   --color-focus: oklch(56% 0.21 264);
@@ -125,6 +127,8 @@
     --color-accent-ink: oklch(98.5% 0.01 264);
     --color-button: oklch(55% 0.19 264);
     --color-button-hover: oklch(50% 0.19 264);
+    --color-button-danger: oklch(53% 0.18 25);
+    --color-button-danger-hover: oklch(48% 0.18 25);
     --color-accent-soft: oklch(28% 0.07 264);
     --color-accent-text: oklch(76% 0.13 264);
     --color-focus: oklch(70% 0.17 264);
@@ -171,6 +175,8 @@
   --color-accent-ink: oklch(98.5% 0.01 264);
   --color-button: oklch(55% 0.19 264);
   --color-button-hover: oklch(50% 0.19 264);
+  --color-button-danger: oklch(53% 0.18 25);
+  --color-button-danger-hover: oklch(48% 0.18 25);
   --color-accent-soft: oklch(28% 0.07 264);
   --color-accent-text: oklch(76% 0.13 264);
   --color-focus: oklch(70% 0.17 264);
@@ -403,6 +409,18 @@ pre,
 .btn-danger[aria-pressed='true'] {
   background: var(--color-removed-soft);
   border-color: var(--color-removed-line);
+}
+
+/* A destructive action's confirmation: filled red, white text, in both themes. */
+.btn-destructive {
+  background: var(--color-button-danger);
+  border-color: var(--color-button-danger);
+  color: var(--color-accent-ink);
+}
+
+.btn-destructive:hover:not(:disabled) {
+  background: var(--color-button-danger-hover);
+  border-color: var(--color-button-danger-hover);
 }
 
 .btn-approve {
@@ -1732,6 +1750,19 @@ tr.row-clickable button,
   gap: var(--space-3);
 }
 
+/* A project's danger zone: the last thing on its Settings tab, admins only. */
+.danger-zone-project {
+  max-width: 760px;
+  margin-top: var(--space-10);
+}
+
+.danger-zone > h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
 .danger-row {
   display: flex;
   justify-content: space-between;
@@ -1756,6 +1787,81 @@ tr.row-clickable button,
 .danger-row strong {
   color: var(--color-ink);
   font-weight: 500;
+}
+
+.confirm-dialog {
+  width: min(440px, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-6);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-ink-2);
+  box-shadow: var(--shadow-pop);
+}
+
+.confirm-dialog::backdrop {
+  background: var(--color-scrim);
+}
+
+.confirm-dialog form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.confirm-dialog h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog .confirm-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.confirm-dialog .form-actions {
+  justify-content: flex-end;
+}
+
+.toast-region {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-6);
+  z-index: 60;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--space-4));
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+  animation: toast-in var(--dur) var(--ease-out);
+}
+
+.toast > svg {
+  color: var(--color-added);
+  flex: none;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
 textarea.input {

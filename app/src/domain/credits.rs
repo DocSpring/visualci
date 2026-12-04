@@ -387,7 +387,7 @@ pub async fn reloads_this_month(organization_id: i64) -> laravel::Result<i64> {
 pub async fn open_source_projects(organization_id: i64) -> laravel::Result<i64> {
     Ok(db::query!(
         "SELECT COUNT(*) FROM projects WHERE organization_id = {organization_id} AND open_source AND public \
-           AND NOT open_source_withdrawn"
+           AND NOT open_source_withdrawn AND deleted_at IS NULL"
     )
     .scalar()
     .await?

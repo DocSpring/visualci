@@ -81,7 +81,7 @@ async fn backfill_ids(app: &GithubApp) -> laravel::Result<Vec<i64>> {
     let rows = db::query!(
         "SELECT id, repository_url, forge_installation FROM projects \
          WHERE forge = 'github' AND repository_id IS NULL AND repository_url IS NOT NULL \
-           AND forge_installation IS NOT NULL"
+           AND forge_installation IS NOT NULL AND deleted_at IS NULL"
     )
     .select()
     .await?;
@@ -109,7 +109,8 @@ async fn recheck_links(reach: &Reach, unseen: &[i64]) -> laravel::Result<usize> 
     let rows = db::query!(
         "SELECT p.id, p.repository_id, i.forge_user_id FROM projects p \
          LEFT JOIN identities i ON i.user_id = p.linked_by AND i.forge = 'github' AND i.site = '' \
-         WHERE p.forge = 'github' AND p.forge_installation IS NOT NULL AND p.linked_by IS NOT NULL"
+         WHERE p.forge = 'github' AND p.forge_installation IS NOT NULL AND p.linked_by IS NOT NULL \
+           AND p.deleted_at IS NULL"
     )
     .select()
     .await?;
@@ -151,7 +152,7 @@ pub async fn close_deleted_branches(app: &GithubApp, limit: i64) -> laravel::Res
          FROM builds b JOIN projects p ON p.id = b.project_id \
          LEFT JOIN branch_checks c ON c.project_id = b.project_id AND c.branch = b.branch \
          WHERE b.review_state = 'pending' AND b.mode = 'ci' AND b.branch <> '' AND position(':' in b.branch) = 0 \
-           AND p.forge = 'github' AND p.forge_installation IS NOT NULL \
+           AND p.forge = 'github' AND p.forge_installation IS NOT NULL AND p.deleted_at IS NULL \
            AND (c.checked_at IS NULL OR c.checked_at < now() - interval '1 day') \
          ORDER BY b.project_id, b.branch LIMIT {limit}"
     )

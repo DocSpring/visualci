@@ -211,7 +211,7 @@ pub async fn create(organization_id: i64, slug: &str, name: &str) -> laravel::Re
         return Ok(Err(Refused::InvalidSlug(INVALID_SLUG)));
     }
     let taken =
-        Project::query().filter(Project::organization_id.eq(organization_id) & Project::slug.eq(slug)).exists().await?;
+        Project::live().filter(Project::organization_id.eq(organization_id) & Project::slug.eq(slug)).exists().await?;
     if taken {
         return Ok(Err(Refused::Taken));
     }
@@ -266,7 +266,7 @@ pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Re
         if !valid_slug(slug) {
             return Ok(Err("slug must be lowercase letters, digits and dashes, at most 60 characters".into()));
         }
-        let taken = Project::query()
+        let taken = Project::live()
             .filter(Project::organization_id.eq(project.organization_id) & Project::slug.eq(slug.as_str()))
             .exists()
             .await?;

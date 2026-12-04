@@ -9,6 +9,7 @@ import { Logo } from './Logo'
 import { appUrl } from '../lib/hosts'
 import { isDemoPath } from '../lib/demo'
 import { SignIn } from './SignIn'
+import { Toaster } from './Toast'
 
 const nextTheme: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' }
 
@@ -200,6 +201,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {isDemoPath(window.location.pathname) && <DemoBanner />}
       <InvitationsBanner />
       <main className="app-main">{children}</main>
+      <Toaster />
     </div>
   )
 }

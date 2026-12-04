@@ -26,7 +26,7 @@ use axum::http::request::Parts;
 use laravel::auth::Auth;
 use laravel::db;
 
-use crate::models::{ProjectToken, User, UserToken, token_hash};
+use crate::models::{Project, ProjectToken, User, UserToken, token_hash};
 
 /// What someone may do in a project's organization, lowest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
@@ -185,7 +185,7 @@ impl Principal {
                 let user_id = user.id;
                 db::query!(
                     "SELECT p.id FROM projects p JOIN memberships m ON m.organization_id = p.organization_id \
-                     WHERE m.user_id = {user_id} ORDER BY p.id"
+                     WHERE m.user_id = {user_id} AND p.deleted_at IS NULL ORDER BY p.id"
                 )
                 .select_as::<i64>()
                 .await
@@ -203,6 +203,10 @@ impl Principal {
         // doesn't write on every request
         if token.starts_with("vci_") {
             let Some(t) = ProjectToken::first_where(ProjectToken::token_hash.eq(&hash)).await? else { return Ok(None) };
+            // A deleted project's tokens stop working at once (its rows stay until the purge, for a restore).
+            if Project::find_live(t.project_id).await?.is_none() {
+                return Ok(None);
+            }
             let id = t.id;
             db::query!(
                 "UPDATE project_tokens SET last_used_at = now() WHERE id = {id} \

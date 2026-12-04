@@ -19,6 +19,7 @@ pub fn routes(route: &mut Router) {
     route.post("/api/ui/orgs/{org}/projects", create_project);
     route.get("/api/ui/orgs/{org}/projects/{project}", show_project);
     route.patch("/api/ui/orgs/{org}/projects/{project}", update_project);
+    route.delete("/api/ui/orgs/{org}/projects/{project}", delete_project);
 }
 
 /// A build in a project's list, as a member or anyone else reading a public project sees it.
@@ -167,6 +168,35 @@ pub async fn update_project(
             }
             let project = projects::change_settings(project, p).await?.map_err(UiError::bad_request)?;
             Ok(serde_json::to_value(Settings::from(&project)).unwrap_or_default())
+        }
+        .await,
+    )
+}
+
+#[derive(Deserialize)]
+pub struct DeleteProject {
+    /// The project's name, typed to confirm.
+    confirm: String,
+}
+
+/// `DELETE /api/ui/orgs/{org}/projects/{project}` (admins; a member gets a 403, anyone else a 404): delete it, with
+/// its name typed to confirm. It's hidden everywhere at once and purged 7 days later
+/// (`domain::project_deletion`).
+pub async fn delete_project(
+    auth: Auth<User>,
+    Params((org, project)): Params<(String, String)>,
+    Body(p): Body<DeleteProject>,
+) -> Response {
+    respond(
+        async {
+            let user = required(&auth).await?;
+            let (_, project, role) = member_project(&user, &org, &project).await?;
+            need(role, Role::Admin, "delete a project")?;
+            if p.confirm.trim() != project.name.trim() {
+                return Err(UiError::bad_request("type the project's name to delete it"));
+            }
+            crate::domain::project_deletion::delete(&project, &user).await?;
+            Ok(json!({ "deleted": project.slug }))
         }
         .await,
     )

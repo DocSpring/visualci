@@ -134,15 +134,18 @@ fn build_summary(b: &Build) -> Value {
     })
 }
 
-/// This month's credits per project, with how much came from the open source pool, for the Usage tab.
+/// This month's credits per project, with how much came from the open source pool, for the Usage tab. A deleted
+/// project stays listed (`deleted`) while it has credits this month: what it used still counts.
 async fn usage_by_project(org_id: i64) -> laravel::Result<Vec<Value>> {
     let since = crate::domain::credits::month_start();
     let rows = db::query!(
         "SELECT p.slug, p.name, (p.open_source AND p.public AND NOT p.open_source_withdrawn) AS open_source, \
+           p.deleted_at IS NOT NULL AS deleted, \
            COALESCE(-SUM(t.amount), 0)::bigint AS credits, COALESCE(SUM(t.open_source_credits), 0)::bigint AS pool \
          FROM projects p LEFT JOIN credit_transactions t ON t.project_id = p.id AND t.created_at >= {since} \
            AND t.kind IN ('build', 'render', 'gallery') \
-         WHERE p.organization_id = {org_id} GROUP BY p.id ORDER BY credits DESC, p.slug"
+         WHERE p.organization_id = {org_id} GROUP BY p.id \
+         HAVING p.deleted_at IS NULL OR COUNT(t.id) > 0 ORDER BY credits DESC, p.slug, p.id"
     )
     .select()
     .await?;
@@ -150,7 +153,8 @@ async fn usage_by_project(org_id: i64) -> laravel::Result<Vec<Value>> {
         .map(|r| {
             Ok(json!({
                 "project": r.try_get::<String>("slug")?, "name": r.try_get::<String>("name")?,
-                "open_source": r.try_get::<bool>("open_source")?, "credits": r.try_get::<i64>("credits")?,
+                "open_source": r.try_get::<bool>("open_source")?, "deleted": r.try_get::<bool>("deleted")?,
+                "credits": r.try_get::<i64>("credits")?,
                 "open_source_credits": r.try_get::<i64>("pool")?,
             }))
         })
@@ -168,13 +172,14 @@ pub async fn show(
     let (org_id, _, role) = super::invitations::org_role(&user, &org).await?;
     let org = Organization::find_or_fail(org_id).await?;
     let admin = role == Role::Admin;
-    let projects: Vec<(i64, String, String)> =
-        db::query!("SELECT id, slug, name FROM projects WHERE organization_id = {org_id} ORDER BY slug")
-            .select()
-            .await?
-            .iter()
-            .map(|r| Ok((r.try_get("id")?, r.try_get("slug")?, r.try_get("name")?)))
-            .collect::<laravel::Result<_>>()?;
+    let projects: Vec<(i64, String, String)> = db::query!(
+        "SELECT id, slug, name FROM projects WHERE organization_id = {org_id} AND deleted_at IS NULL ORDER BY slug"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|r| Ok((r.try_get("id")?, r.try_get("slug")?, r.try_get("name")?)))
+    .collect::<laravel::Result<_>>()?;
     let mut list = Vec::new();
     for (id, slug, name) in projects {
         let last = crate::domain::builds::recent(id, None, false, 1).await?;

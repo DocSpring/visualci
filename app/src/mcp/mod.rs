@@ -348,7 +348,7 @@ impl VisualCi {
 
     /// An organization's projects, by slug.
     async fn projects_of(organization_id: i64) -> Result<Vec<Project>, ErrorData> {
-        Project::query()
+        Project::live()
             .filter(Project::organization_id.eq(organization_id))
             .order_by(Project::slug.asc())
             .get()

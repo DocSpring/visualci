@@ -301,6 +301,30 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
   diff numbers remain and the images show as deleted. A diff whose overlay was deleted is computed again if the same
   pair comes back.
 
+- Deleting a project (`domain::project_deletion`, admins, at the bottom of its Settings tab with its name typed):
+  `projects.deleted_at` hides it at once. Every lookup for a person, a token or a webhook reads live projects only
+  (`Project::live`, or `deleted_at IS NULL` in the SQL): its pages, API and MCP answers are 404s, it's in no list, its
+  project tokens don't authenticate (so uploads and new builds are refused), webhooks, the forge sync and the
+  membership sync ignore it, and the picker offers its repository again. The slug is unique among live projects only
+  (a partial index), so a new project, or the repository picked again, takes it at once. Its checks that would stay in
+  progress, and the newest check of each suite on each open pull request (a strict project's failure too: a pull
+  request requiring the check could never merge otherwise), are posted again as neutral, "Project deleted"
+  (`forge.check`, one job per build); completed checks on older commits stay. Its pull request comments are edited to
+  say it was deleted (`forge.pr_comment`, queued, so a refusal never undoes the deletion), and its gallery's cached
+  URLs are purged. The purge runs 7 days later: the `projects.purge` job, dispatched with that delay, and the daily
+  `projects-purge` sweep behind it (which logs a project whose purge fails and carries on with the rest). It
+  deletes the builds (in batches, after unhooking build groups that name them as their source), then the row
+  (cascading to baselines, variants, tokens, threads), the renders and diffs no other project uses and nobody made or
+  used in the last 24 hours, its downloads' archives, and the blobs nothing names any more (rows and objects, marked
+  and deleted under the row's lock as retention does). It isn't one transaction: every step can run again, so a crash
+  part-way leaves less to do for the next run, and retention deletes any blobs left orphaned. Each statement deleting
+  the project's rows checks it's still past its window, so a purge that finds it restored stops. `/status` reports
+  `oldest_deleted_project_unpurged_seconds`, which alerts past 8 days. Until the purge, staff restore it with the
+  admin MCP server's `restore_project`, refused once the 7 days are over, while a live project has its slug, or when
+  another organization has linked its repository; a link through a GitHub installation removed or suspended
+  meanwhile is cleared. Credits it used stay counted: `credit_transactions` keep the organization and lose only the
+  project.
+
 ### Comment threads
 
 Threads pinned to pixels (`domain::comments`, sc-8565): a thread is on one snapshot (name and platform) of a project's
@@ -635,8 +659,9 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   for any organization (`get_project`, `list_builds`, `get_build`, `get_snapshot`, `snapshot_history`, where staff
   act as an admin of every organization). Writes are few and need a `reason`: `set_plan`, `mark_feedback_handled`,
   `rerun_build` (a build stuck processing), `resolve_email` (retry or dismiss a failed one),
-  `set_open_source_withdrawn` and `set_credit_override` (an organization's credit override, Billing). Nothing deletes data or moves money (deleting an organization is left to a person, with
-  `org:delete`).
+  `set_open_source_withdrawn`, `set_credit_override` (an organization's credit override, Billing) and
+  `restore_project` (a deleted project, before its purge). Nothing deletes data or moves money (deleting an
+  organization is left to a person, with `org:delete`).
 - Every call is written to `admin_audit` (user, OAuth app, agent, tool, arguments, reason, outcome). Customer-written
   content comes back under `untrusted_customer_data`, or after a note saying it's untrusted.
 - In Executor it's its own app, `visualci-admin`, connected once by Nathan and given only to ops agents.
