@@ -1259,7 +1259,7 @@ impl VisualCi {
         out["config"] = json!(build.config);
         // What changed, computed from the comparison ("invoice: page 1 changed (2 regions); 3 added").
         out["summary"] = json!(domain::summary::summary_line(&build).await.map_err(internal)?);
-        out["warnings"] = json!(domain::build_settings::warnings_of(&build));
+        out["warnings"] = json!(domain::build_settings::warnings_of(&project, &build));
         out["ci_mode"] = json!(BuildSettings::shown(&project, &build).ci_mode());
         if paged {
             out["groups"] = json!(

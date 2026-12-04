@@ -273,3 +273,30 @@ async fn cap_and_dropouts(app: Application) -> laravel::Result<()> {
     assert_eq!(app.get("/status").await.json()["gallery_purges_failed"], 1);
     Ok(())
 }
+
+/// Every way to make a project goes through one create path, which starts its gallery off: a visualci.yml that names a
+/// gallery publishes nothing until someone turns the gallery on, and the build's warnings say why (case studies, 7).
+#[laravel::test]
+async fn a_new_project_publishes_nothing_until_its_gallery_is_turned_on(app: Application) -> laravel::Result<()> {
+    let mut w = world().await?;
+    let project = app::domain::projects::create(w.org.id, "fresh", "Fresh").await?.expect("a valid, free slug");
+    assert!(!project.gallery_enabled, "a new project's gallery starts off");
+    let (old, new) = (w.project.id, project.id);
+    db::query!("UPDATE project_tokens SET project_id = {new} WHERE project_id = {old}").update().await?;
+    w.project = project;
+
+    let b = w.build(&app, "A", "main", &[], &[("web/home", RED)]).await;
+    let base = format!("/g/{}/fresh", w.org.slug);
+    app.get(format!("{base}.json")).await.assert_status(404);
+    app.get(format!("{base}/web/home.png")).await.assert_status(404);
+    let project = Project::find_or_fail(new).await?;
+    let warnings = app::domain::build_settings::warnings_of(&project, &b);
+    assert_eq!(warnings, vec![app::domain::build_settings::GALLERY_OFF.to_string()]);
+
+    // Turned on, it publishes, and the warning goes.
+    let change = serde_json::from_value(json!({ "gallery_enabled": true })).expect("a settings change");
+    let project = app::domain::projects::change_settings(project, change).await?.expect("a valid change");
+    app.get(format!("{base}/web/home.png")).await.assert_ok();
+    assert!(app::domain::build_settings::warnings_of(&project, &b).is_empty());
+    Ok(())
+}

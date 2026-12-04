@@ -202,7 +202,8 @@ pub fn is_unique_violation(e: &laravel::Error) -> bool {
     text.contains("23505") || text.contains("duplicate key value violates unique constraint")
 }
 
-/// Make a project in an organization, with the organization's settings for new projects.
+/// Make a project in an organization, with the organization's settings for new projects and its gallery off. Every
+/// way to make one (the web app, MCP, a GitHub App import) comes through here, so they share one set of defaults.
 ///
 /// # Errors
 /// `Ok(Err(_))` for a slug that isn't valid or is taken; `Err` on a database error.
@@ -216,7 +217,8 @@ pub async fn create(organization_id: i64, slug: &str, name: &str) -> laravel::Re
         return Ok(Err(Refused::Taken));
     }
     let name = name.trim();
-    // It starts with the organization's defaults for new projects
+    // It starts with the organization's defaults for new projects, and with its gallery off: nothing is public until
+    // someone turns the gallery on, whatever visualci.yml's `gallery` asks for (the build's warnings say so).
     let org = crate::models::Organization::find_or_fail(organization_id).await?;
     match laravel::model::create!(Project {
         pid: laravel::str::uuid7(),
@@ -225,6 +227,7 @@ pub async fn create(organization_id: i64, slug: &str, name: &str) -> laravel::Re
         name: name,
         threshold: org.project_threshold,
         comment_when_unchanged: org.project_comment_when_unchanged,
+        gallery_enabled: false,
     })
     .await
     {

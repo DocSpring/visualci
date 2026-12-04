@@ -54,7 +54,7 @@ The build's page shows the file it was sent, and `get_build` returns it as `conf
 | `ci_mode` | `review`, `wait` or `strict`. The file can only make the project's mode stricter (in that order); a looser value is ignored, with a warning on the build. See [GitLab CI](/docs/ci/gitlab/#reviewing-without-a-github-check). |
 | `group_depth` | Large suites: how many leading path segments of a snapshot's name make its group, for runs checked by group (500 or more snapshots). By default, all but the last two. See [Large suites](/docs/reference/credits/#large-suites). |
 | `uploads` | What a bare `visualci upload` sends: a list of `path` (relative to the file), with optional `from` (`jest`, `vitest`, `insta`, `syrupy`, `rspec` or `auto`), `prefix` and `format`. |
-| `gallery` | Screenshots to publish at public URLs, in groups: `groups` is a list of `name`, an optional `title`, and `include` (snapshot globs). Nothing is public unless a group includes it. See [Public gallery](/docs/gallery/). |
+| `gallery` | Screenshots to publish at public URLs, in groups: `groups` is a list of `name`, an optional `title`, and `include` (snapshot globs). Nothing is public unless a group includes it and the project's gallery is on (a new project's starts off). See [Public gallery](/docs/gallery/). |
 
 Unknown fields are errors, so a misspelt field doesn't pass unnoticed.
 

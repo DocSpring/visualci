@@ -134,7 +134,7 @@ async fn own_check(build: &Build, project: &Project, org: &Organization) -> lara
     {
         summary.push_str(&format!("\n\n**Error:** {error}"));
     }
-    for warning in build_settings::warnings_of(build) {
+    for warning in build_settings::warnings_of(project, build) {
         summary.push_str(&format!("\n\n**Warning:** {warning}"));
     }
     if project.deleted_at.is_some() {
