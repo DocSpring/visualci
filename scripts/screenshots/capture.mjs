@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path'
 import { chromium } from 'playwright'
 
 import { EMAIL, NOW, pages } from './pages.mjs'
+import { STEADY_RASTER } from './raster.mjs'
 
 /** VisualCI's production gallery, as frontend/src/components/GalleryImage.tsx names it. */
 const GALLERY = 'https://app.visualci.com/g/docspring/visualci'
@@ -100,19 +101,9 @@ async function unstick(page) {
 
 async function main() {
   const opts = args()
-  // Software rasterising on one thread, one colour profile and greyscale text: with the GPU and partial raster, small SVG
-  // icons came out a few pixels different from run to run.
   const browser = await chromium.launch({
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
-    args: [
-      '--disable-gpu',
-      '--force-color-profile=srgb',
-      '--disable-partial-raster',
-      '--disable-skia-runtime-opts',
-      '--disable-lcd-text',
-      '--font-render-hinting=none',
-      '--num-raster-threads=1',
-    ],
+    args: STEADY_RASTER,
   })
   const contexts = new Map()
   const missing = new Set()

@@ -13,6 +13,7 @@
 import { chromium } from 'playwright'
 import { EMAIL, pages } from './pages.mjs'
 import { checkLightbox } from './lightbox.mjs'
+import { STEADY_RASTER } from './raster.mjs'
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(name)
@@ -20,7 +21,7 @@ const arg = (name, fallback) => {
 }
 const BASE = arg('--base-url', 'http://127.0.0.1:5151')
 
-const browser = await chromium.launch()
+const browser = await chromium.launch({ args: STEADY_RASTER })
 try {
   await checkLightbox(browser, BASE)
 

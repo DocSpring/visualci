@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { chromium, request } from 'playwright'
+import { STEADY_RASTER } from './raster.mjs'
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -21,7 +22,7 @@ const MCP = 'https://mcp.visualci.test'
 const NO_MOTION = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }'
 
 await mkdir(out, { recursive: true })
-const browser = await chromium.launch()
+const browser = await chromium.launch({ args: STEADY_RASTER })
 const failures = []
 
 /** One journey in a fresh browser (no cookies), its steps' screenshots named `<journey>/<nn>-<step>`. */

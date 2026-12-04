@@ -9,6 +9,7 @@
 // image hasn't loaded yet, the way a slow connection does.
 import { chromium } from 'playwright'
 import { pathToFileURL } from 'node:url'
+import { STEADY_RASTER } from './raster.mjs'
 
 // A 1×1 PNG: the check reads which URL each image shows, not its pixels.
 const PNG = Buffer.from(
@@ -95,7 +96,7 @@ export async function checkLightbox(browser, base) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const i = process.argv.indexOf('--base-url')
   const base = i > 0 ? process.argv[i + 1] : 'http://127.0.0.1:5151'
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({ args: STEADY_RASTER })
   try {
     await checkLightbox(browser, base)
   } catch (e) {
