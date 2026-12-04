@@ -203,6 +203,56 @@ async fn an_organization_out_of_credits_gets_a_failed_build_that_says_why(app: A
     Ok(())
 }
 
+fn refs(v: &[(String, [u8; 3])]) -> Vec<(&str, [u8; 3])> {
+    v.iter().map(|(n, c)| (n.as_str(), *c)).collect()
+}
+
+#[laravel::test]
+async fn a_build_that_runs_out_part_way_stops_between_batches_and_free_owes_nothing(
+    app: Application,
+) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let org: i64 = db::query!("SELECT organization_id FROM projects LIMIT 1").scalar().await?.unwrap();
+    let shots = |blue: u8| -> Vec<(String, [u8; 3])> {
+        (0..205u32)
+            .map(|i| (format!("page-{i:03}/desktop.png"), [(i % 250) as u8, (i / 250 * 40) as u8, blue]))
+            .collect()
+    };
+    let base = shots(0);
+    run(&app, &token, "c1", "c0", &refs(&base)).await;
+    // Enough for the next build's checks and about 50 image diffs, not for 205.
+    let used: i64 =
+        db::query!("SELECT COALESCE(-SUM(amount), 0)::BIGINT FROM credit_transactions WHERE organization_id = {org}")
+            .scalar()
+            .await?
+            .unwrap_or(0);
+    let spend = -(25_000 - used - (205 + 10 + 50 * 10));
+    db::query!("INSERT INTO credit_transactions (organization_id, amount, balance_after, kind) VALUES ({org}, {spend}, 0, 'build')")
+        .insert()
+        .await?;
+    let head = shots(200);
+    // A build is charged for the diffs made after it was created, and the test's one transaction stamps every row's
+    // created_at with its start: the build is made a minute earlier by the app's clock so its diffs count.
+    use laravel::time::ToSpan;
+    app.travel((-1).minute());
+    let done = run(&app, &token, "c2", "c1", &refs(&head)).await;
+    app.travel_back();
+    assert_eq!(done["state"], "failed", "{done}");
+    assert!(done["error"].as_str().unwrap_or_default().contains("has used this month's"), "{done}");
+    let two = build_number(2).await?;
+    let id = two.id;
+    let changed: i64 = db::query!("SELECT COUNT(*) FROM snapshots WHERE build_id = {id} AND state = 'changed'")
+        .scalar()
+        .await?
+        .unwrap_or(0);
+    assert!(changed > 0 && changed < 205, "it compared {changed} of 205 before stopping");
+    let balance: i64 =
+        db::query!("SELECT credits_balance FROM organizations WHERE id = {org}").scalar().await?.unwrap_or(0);
+    assert_eq!(balance, 0, "Free owes nothing for the overrun");
+    Ok(())
+}
+
 #[laravel::test]
 async fn a_build_whose_manifest_matches_writes_no_snapshots_and_is_charged_one_group_check(
     app: Application,

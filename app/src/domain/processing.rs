@@ -243,6 +243,27 @@ pub async fn run(build_id: i64, store: &BlobStore, renderer_version: &str) -> la
     Ok(())
 }
 
+/// How many snapshots a run compares between credit checks: a build that runs out part-way overruns by at most this
+/// many comparisons (and the builds of the organization running at the same moment).
+pub const CREDIT_CHECK_EVERY: usize = 200;
+
+/// Charge what the build has used so far and, when its organization is now out of credits, stop it as `run` does
+/// (billing's listeners get their chance to reload first). `true` when it stopped. Outside any transaction.
+async fn stop_part_way(build: &Build) -> laravel::Result<bool> {
+    charge(build).await?;
+    let project = Project::find_or_fail(build.project_id).await?;
+    let org = Organization::find_or_fail(project.organization_id).await?;
+    if !credits::out_of_credits_for(&org, Spender::of(&project)).await? {
+        return Ok(false);
+    }
+    let build = stop_if_out_of_credits(Build::find_or_fail(build.id).await?).await?;
+    if build.state != "failed" {
+        return Ok(false);
+    }
+    drop_unneeded_renders(build.id).await?;
+    Ok(true)
+}
+
 /// Fail a processing build whose stored `visualci.yml` no longer validates, rather than compare it with settings it
 /// wasn't sent: its `error` names the field and the problem (shown by get_build, its page and its check's title), and
 /// its queued renders that nothing else waits on are dropped.
@@ -546,10 +567,17 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
 
     let compare_started = std::time::Instant::now();
     let mut seen = HashSet::new();
+    let mut compared = 0usize;
     for mut snapshot in snapshots {
         seen.insert((snapshot.name.clone(), snapshot.platform.clone()));
         if snapshot.state == "failed" {
             continue;
+        }
+        // Out of credits part-way through a large build: stop between batches rather than compare the rest
+        // (sc-9146). Document builds already stop between render waits, in `run`.
+        compared += 1;
+        if compared.is_multiple_of(CREDIT_CHECK_EVERY) && Box::pin(stop_part_way(&build)).await? {
+            return Ok(true);
         }
         let key = (snapshot.name.clone(), snapshot.platform.clone());
         match Box::pin(compare(&mut snapshot, store, &settings, base_snapshots.get(&key))).await {

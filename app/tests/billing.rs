@@ -209,3 +209,33 @@ async fn a_paid_invoice_keeps_the_two_subscriptions_notice(app: Application) -> 
     assert_eq!(problem, None);
     Ok(())
 }
+
+#[laravel::test(app = stripe)]
+async fn a_subscription_that_stops_paying_moves_to_free_and_paying_brings_team_back(
+    app: Application,
+) -> laravel::Result<()> {
+    let org = org().await?;
+    let meta = json!({ "organization_id": org.to_string() });
+    let event = |created: i64, status: &str| {
+        json!({ "type": "customer.subscription.updated", "created": created, "data": { "object": {
+            "id": "sub_1", "customer": "cus_1", "status": status, "metadata": meta } } })
+    };
+    let plan = || async { db::query!("SELECT plan FROM organizations WHERE id = {org}").scalar::<String>().await };
+    post(&app, event(100, "active")).await.assert_ok();
+    assert_eq!(plan().await?.as_deref(), Some("team"));
+    // Stripe still retrying: Team stays, with a notice.
+    post(&app, event(200, "past_due")).await.assert_ok();
+    assert_eq!(plan().await?.as_deref(), Some("team"));
+    // Retries over: Free, with the subscription kept so paying the invoice brings Team back.
+    post(&app, event(300, "unpaid")).await.assert_ok();
+    assert_eq!(plan().await?.as_deref(), Some("free"));
+    post(&app, event(400, "active")).await.assert_ok();
+    assert_eq!(plan().await?.as_deref(), Some("team"));
+    for (created, status) in [(500, "canceled"), (600, "incomplete_expired")] {
+        post(&app, event(created - 50, "active")).await.assert_ok();
+        assert_eq!(plan().await?.as_deref(), Some("team"));
+        post(&app, event(created, status)).await.assert_ok();
+        assert_eq!(plan().await?.as_deref(), Some("free"), "{status}");
+    }
+    Ok(())
+}

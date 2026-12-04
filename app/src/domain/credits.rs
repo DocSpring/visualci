@@ -335,10 +335,12 @@ pub async fn spend_gallery(project: &crate::models::Project, credits: i64, daily
 /// source project), then this month's allowance, then pack credits. Returns the pack balance after and how many came
 /// from the pool.
 async fn take(organization_id: i64, credits: i64, spender: Option<Spender>) -> laravel::Result<(i64, i64)> {
-    let plan: String = db::query!("SELECT plan FROM organizations WHERE id = {organization_id} FOR UPDATE")
-        .scalar()
+    let row = db::query!("SELECT plan, credits_balance FROM organizations WHERE id = {organization_id} FOR UPDATE")
+        .select_one()
         .await?
         .ok_or_else(|| laravel::Error::msg(format!("no organization {organization_id}")))?;
+    let plan: String = row.try_get("plan")?;
+    let balance_before: i64 = row.try_get("credits_balance")?;
     let allowance = credit_overrides::allowance_of(organization_id, &plan).await?;
     let plan = plan_by_id(&plan);
     let from_pool = match spender {
@@ -353,7 +355,11 @@ async fn take(organization_id: i64, credits: i64, spender: Option<Spender>) -> l
         0
     } else {
         let allowance_left = (allowance - used_this_month(organization_id).await?).max(0);
-        (for_plan - allowance_left).clamp(0, for_plan.max(0))
+        let over = (for_plan - allowance_left).clamp(0, for_plan.max(0));
+        // A plan without packs (Free) never owes credits (sc-9146, Nathan, 4 Dec 2026): what a build uses past the
+        // allowance comes out of pack credits left from an earlier plan, and the rest is forgiven, never carried into
+        // the first pack bought after upgrading. On Team the next pack pays it.
+        if plan.credit_packs { over } else { over.min(balance_before.max(0)) }
     };
     let balance: i64 = db::query!(
         "UPDATE organizations SET credits_balance = credits_balance - {from_packs}, updated_at = now() \

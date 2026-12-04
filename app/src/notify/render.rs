@@ -274,12 +274,22 @@ pub fn render(kind: &Kind, about: &About<'_>) -> Rendered {
                      fail with an \"out of credits\" error instead of being compared, until the credits renew on {renews}."
                 ),
                 if *packs {
-                    "Buy a credit pack, or turn on automatic packs, on the billing page.".to_string()
+                    format!(
+                        "A pack of {} credits costs {} and doesn't expire. Automatic packs, on the billing page, buy \
+                         one when credits run low, up to a monthly limit you choose.",
+                        n(CREDIT_PACK.credits),
+                        money(CREDIT_PACK.price_cents)
+                    )
                 } else {
                     "Team includes 1,000,000 credits a month. Upgrade on the billing page.".to_string()
                 },
             ],
-            ("Open billing".into(), billing),
+            // One click from the email to Stripe's checkout for a pack (the billing page starts it for an admin).
+            if *packs {
+                ("Buy a credit pack".into(), format!("{billing}?buy=pack"))
+            } else {
+                ("Upgrade to Team".into(), billing)
+            },
         ),
         Kind::PackBought { packs_this_month, limit, invoice_url } => (
             format!("VisualCI bought a credit pack for {org}"),

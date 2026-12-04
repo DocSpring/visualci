@@ -85,7 +85,16 @@ pub async fn handle(
                     customer: text(&object["customer"]),
                     subscription: text(&object["id"]),
                 },
-                "past_due" | "unpaid" => Change::Problem(PAYMENT_FAILED),
+                // Stripe is still retrying the payment: Team stays, with a notice.
+                "past_due" => Change::Problem(PAYMENT_FAILED),
+                // Retries are over (or the first payment never went through): Free until it's paid. The subscription
+                // stays on the organization, so paying the open invoice brings Team back ("active" again).
+                "unpaid" | "incomplete_expired" => Change::Plan {
+                    plan: FREE.id,
+                    customer: text(&object["customer"]),
+                    subscription: text(&object["id"]),
+                },
+                "canceled" => Change::Plan { plan: FREE.id, customer: None, subscription: None },
                 _ => Change::Nothing,
             };
             if !subscription_event(org_id, created, change).await? {
