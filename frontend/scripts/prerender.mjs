@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url'
 import { Marked } from 'marked'
 import { SITE, absoluteLinks, pageSlugs, parsePage, readPage, root } from './docs-source.mjs'
 import { buildHosts, hostsMeta } from './hosts.mjs'
-import { atomFeed, copyPostFiles, indexHtml, indexMarkdown, loadPosts, postImage, postMarkdown, postMetaHtml, postPath } from './blog.mjs'
+import { atomFeed, copyPostFiles, indexHtml, indexMarkdown, loadPosts, postImage, postJsonLd, postMarkdown, postMetaHtml, postPath } from './blog.mjs'
 
 const dist = join(root, 'dist')
 
@@ -131,10 +131,10 @@ for (const slug of await standaloneSlugs(join(root, 'content/pages'))) {
 }
 /** Write a page outside the docs: /<path>/index.html in the docs' design, and its Markdown copy. `ogImage` replaces
  * the site's link-preview image, and `head` is added to the page's <head> (the blog's feed link). */
-async function writeStandalone({ slug, title, description, html: body, copy, ogImage = null, head = '' }) {
+async function writeStandalone({ slug, title, description, html: body, copy, ogImage = null, head = '', meta }) {
   const markdown = standaloneMarkdown(slug)
   const path = standalonePath(slug)
-  const data = { slug, title, description, html: body, nav: [], markdown }
+  const data = { slug, title, description, html: body, nav: [], markdown, ...(meta ? { meta } : {}) }
   const json = JSON.stringify(data).replace(/</g, '\\u003c')
   let html = template
   html = fill(html, '<!--docs-->', renderDoc(data), 'docs.html')
@@ -314,10 +314,11 @@ if (posts.length) {
       slug: `blog/${post.slug}`,
       title: post.title,
       description: post.description,
-      html: postMetaHtml(post) + body,
-      copy: `${post.date}, ${post.author}\n\n${absoluteLinks(post.body)}`,
+      html: body,
+      meta: postMetaHtml(post),
+      copy: `${post.day}, ${post.author}\n\n${absoluteLinks(post.body)}`,
       ogImage: postImage(post),
-      head: feedLink,
+      head: `${feedLink}\n    ${postJsonLd(post)}`,
     })
   }
   await writeStandalone({
@@ -372,7 +373,7 @@ ${
 
 Notes from the people building VisualCI, newest first. Markdown copies (all of them: ${SITE}/blog/index.md; Atom feed: ${SITE}/blog/feed.xml):
 
-${posts.map((p) => `- [${p.title}](${SITE}${postMarkdown(p)}) (${p.date}): ${p.description}`).join('\n')}
+${posts.map((p) => `- [${p.title}](${SITE}${postMarkdown(p)}) (${p.day}): ${p.description}`).join('\n')}
 
 `
     : ''

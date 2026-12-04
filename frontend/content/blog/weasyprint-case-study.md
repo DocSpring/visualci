@@ -1,7 +1,7 @@
 ---
 title: "Case study: a WeasyPrint crash that shipped in four releases"
 description: For nine months and four releases, WeasyPrint crashed on documents with positioned content in a running header or footer. We replayed the commit that caused it with VisualCI and 17 realistic business documents, and the build flagged it on that commit. WeasyPrint's own sample documents never showed it.
-date: 2026-12-04
+date: 2026-12-04T18:18:16+13:00
 author: Nathan Broadbent
 image: linebreak-p23.png
 draft: false

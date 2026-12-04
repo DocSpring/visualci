@@ -1,7 +1,7 @@
 ---
 title: How we rewrote VisualCI in Laravel Rust
 description: VisualCI's server moved from Loco to Laravel Rust two days after Laravel Rust's first beta. How the port went, what fought us (Postgres arrays, composite keys, MCP and the request context), what the reviews and a screenshot run caught, and the fixes we sent upstream.
-date: 2026-12-03
+date: 2026-12-03T21:51:22+13:00
 author: Nathan Broadbent
 draft: false
 ---

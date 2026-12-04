@@ -1,7 +1,7 @@
 ---
 title: A Laravel Rust starter kit for a production SaaS
 description: VisualCI is open source, and its server is a Laravel Rust app that runs in production. Clone it, delete the visual testing, and you start with sign-in, organizations, invitations, credit billing on Stripe, transactional email, an MCP server with OAuth, background jobs with heartbeats, and the tests and CI around them.
-date: 2026-12-04
+date: 2026-12-04T03:49:04+13:00
 author: Nathan Broadbent
 draft: false
 ---
