@@ -24,8 +24,12 @@ export default { extends: DefaultTheme, enhanceApp };
 
 Every attribute but `manifest` is a gallery option, passed through as it is (`heading-level` or `headingLevel`).
 `enhanceApp` registers `<Gallery>` and keeps `<html data-theme>` in step with VitePress's dark mode. The component
-(`visualci-gallery-vitepress/Gallery`) brings the stylesheet. A manifest that can't be read, or has nothing to show,
-fails the build.
+(`visualci-gallery-vitepress/Gallery`) brings the stylesheet. A manifest that can't be read fails the build,
+and so does a page whose gallery has nothing to show.
+
+The theme registers `<Screenshot>` too (`visualci-gallery-vitepress/Screenshot`), for one screenshot in the reader's
+light or dark mode: `<Screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link />`. See
+[One screenshot](https://visualci.com/docs/gallery/screenshot/).
 
 ## Development
 

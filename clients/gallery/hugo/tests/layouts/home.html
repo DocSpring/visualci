@@ -83,5 +83,26 @@
   {{- $got := partial "visualci-gallery/check-names.html" .options -}}
   {{- if ne $got .want }}{{ $fails = $fails | append (printf "names %v: want %q, got %q" .options .want $got) }}{{ end -}}
 {{- end -}}
+{{- /* One screenshot: every case's options give exactly its .html and .md, and every error's options are refused with
+its message (contract/screenshots). */ -}}
+{{- $shots := transform.Unmarshal (resources.Get "contract/screenshots/manifest.json") -}}
+{{- range $res := resources.Match "contract/screenshots/cases/*.json" -}}
+  {{- $count = add $count 1 -}}
+  {{- $r := partial "visualci-gallery/screenshot.html" (dict "manifest" $shots "options" (transform.Unmarshal .)) -}}
+  {{- with $r.error }}{{ $fails = $fails | append (printf "%s: refused: %s" $res.Name .) }}{{ else -}}
+    {{- range $ext, $p := dict "html" "visualci-gallery/screenshot-html.html" "md" "visualci-gallery/screenshot-markdown.html" -}}
+      {{- $want := (resources.Get (replace $res.Name ".json" (printf ".%s" $ext))).Content -}}
+      {{- $got := partial $p $r.shown -}}
+      {{- if ne $got $want }}{{ $fails = $fails | append (printf "%s (%s) differs\n%s" $res.Name $ext (partial "first-difference.html" (dict "want" $want "got" $got))) }}{{ end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- range resources.Match "contract/screenshots/errors/*.json" -}}
+  {{- $count = add $count 1 -}}
+  {{- $options := cond (eq (trim .Content " \n") "null") nil (transform.Unmarshal .) -}}
+  {{- $r := partial "visualci-gallery/screenshot.html" (dict "manifest" $shots "options" $options) -}}
+  {{- $want := strings.TrimSuffix "\n" (resources.Get (replace .Name ".json" ".message")).Content -}}
+  {{- if ne $r.error $want }}{{ $fails = $fails | append (printf "%s: want %q, got %q" .Name $want (string $r.error)) }}{{ end -}}
+{{- end -}}
 {{- range $fails }}{{ errorf "%s" . }}{{ end -}}
 {{- printf "%d checked, %d failed\n" $count (len $fails) -}}

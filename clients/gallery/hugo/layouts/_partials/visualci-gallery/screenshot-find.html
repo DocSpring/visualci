@@ -1,0 +1,8 @@
+{{- /* The screen's variant with exactly the values in .choice for every dimension in .order, or nil. */ -}}
+{{- $found := index dict "none" -}}
+{{- range $v := .variants -}}
+  {{- $match := true -}}
+  {{- range $k := $.order }}{{ if ne (index $v.values $k) (index $.choice $k) }}{{ $match = false }}{{ end }}{{ end -}}
+  {{- if $match }}{{ $found = $v }}{{ break }}{{ end -}}
+{{- end -}}
+{{- return $found -}}

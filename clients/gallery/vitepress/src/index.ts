@@ -1,11 +1,11 @@
 // visualci-gallery-vitepress: the Vite plugin. It reads each manifest in `manifests` when the site builds (or the dev
 // server starts) and serves them to the Gallery component as the module virtual:visualci-gallery. A manifest that
-// can't be read, or has nothing to show, fails the build.
+// can't be read fails the build, as does a gallery or a screenshot it can't show.
 //
 //   // .vitepress/config.ts
 //   vite: { plugins: [visualciGallery({ manifests: ["https://app.visualci.com/g/acme/web.json"] })] }
 import type { Plugin } from "vite";
-import { load, type Manifest } from "visualci-gallery/render";
+import { loadManifest, type Manifest } from "visualci-gallery/render";
 
 export interface PluginOptions {
   /** The manifests the site's galleries show: `https://app.visualci.com/g/<org>/<project>.json`. */
@@ -22,26 +22,10 @@ const PACKAGE = "visualci-gallery-vitepress";
 const ID = "virtual:visualci-gallery";
 const RESOLVED = `\0${ID}`;
 
-/** Reads one manifest with load()'s retries and checks (it throws when the manifest can't be read or shows nothing),
- * keeping the parsed JSON for the component to render with each gallery's own options. */
-async function read(url: string, options: PluginOptions): Promise<Manifest> {
-  const get = options.fetch ?? fetch;
-  let manifest: Manifest | undefined;
-  await load({
-    manifest: url,
-    timeout: options.timeout,
-    attempts: options.attempts,
-    fetch: async (input, init) => {
-      const res = await get(input, init);
-      if (res.ok)
-        manifest = (await res
-          .clone()
-          .json()
-          .catch(() => undefined)) as Manifest | undefined;
-      return res;
-    },
-  });
-  return manifest!;
+/** Reads one manifest with loadManifest()'s retries (it throws when the manifest can't be read), keeping the parsed
+ * JSON for the components to render with each one's own options: a gallery or a screenshot checks what it shows. */
+function read(url: string, options: PluginOptions): Promise<Manifest> {
+  return loadManifest({ manifest: url, timeout: options.timeout, attempts: options.attempts, fetch: options.fetch });
 }
 
 export function visualciGallery(options: PluginOptions): Plugin {

@@ -1,6 +1,6 @@
 {
   "name": "visualci-astro-gallery",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "An Astro component for a screenshots page from VisualCI's public gallery: rendered at build time, hydrated by visualci-gallery.",
   "keywords": [
     "astro-component",
@@ -23,7 +23,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./Gallery.astro": "./src/Gallery.astro"
+    "./Gallery.astro": "./src/Gallery.astro",
+    "./Screenshot.astro": "./src/Screenshot.astro"
   },
   "scripts": {
     "test": "vitest run"

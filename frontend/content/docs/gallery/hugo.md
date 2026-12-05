@@ -8,7 +8,7 @@ The `visualci-gallery` Hugo module puts a [public gallery](/docs/gallery/) in a 
 It needs Hugo 0.146 or later, and Go for Hugo Modules. Add the module to your site (`hugo mod init` first if your site isn't a Hugo module yet):
 
 ```sh
-hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.4.0
+hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.4.1
 ```
 
 A gallery needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/hugo/examples/site), which VisualCI's tests build with `hugo` and check in a browser.
@@ -92,6 +92,10 @@ The `visualci-gallery.html` partial takes the page, `manifest` and the options i
 
 `manifest` can also be a manifest you've already read, from your site's data files for one.
 
+## One screenshot
+
+The `visualci-screenshot` shortcode shows one screen from the same manifest, in the reader's light or dark mode, with no script or stylesheet. See [One screenshot](/docs/gallery/screenshot/) for its options and the partial.
+
 ## Theming
 
 Set the `--vg-*` variables to your site's tokens, and the gallery's colours follow its light and dark mode. Declare `color-scheme` for each mode too: the gallery's other colours follow it. From the example site's `static/site.css`:
@@ -138,5 +142,5 @@ Hugo keeps what it downloads in its cache, so the module reads each manifest und
 `hugo mod get` writes the version to your site's `go.mod`, so an update is a change you make:
 
 ```sh
-hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.4.0
+hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.4.1
 ```

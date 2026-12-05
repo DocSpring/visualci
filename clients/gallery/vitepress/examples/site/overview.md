@@ -1,0 +1,5 @@
+# Overview
+
+One screenshot, in the reader's light or dark mode, linked to the full-size original.
+
+<Screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link />

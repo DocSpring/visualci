@@ -21,7 +21,9 @@ import Gallery from "visualci-astro-gallery";
 
 The props are `visualci-gallery`'s options (`title`, `headingLevel`, `id`, `screens`, `order`, `groups`,
 `groupOrder`, `credit`, `layout`, `themeSwitch`, `seeAll`, `preload`, `deepLinks`, `text`) and `load()`'s (`manifest`, `timeout`, `attempts`,
-`fetch`). Give the gallery your site's look with the `--vg-*` CSS variables, set on `.vg` or any element around it.
+`fetch`). `<Screenshot manifest="…" screen="overview" link />` (`import { Screenshot } from "visualci-astro-gallery"`)
+shows one screenshot in the reader's light or dark mode ([One screenshot](https://visualci.com/docs/gallery/screenshot/)).
+Give the gallery your site's look with the `--vg-*` CSS variables, set on `.vg` or any element around it.
 They win over the component's defaults in any stylesheet order:
 
 ```css

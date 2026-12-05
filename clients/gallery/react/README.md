@@ -19,6 +19,9 @@ Import the stylesheet once, in the root layout: `import "visualci-gallery/galler
 options and `load()`'s (`manifest`, `timeout`, `attempts`, `fetch`), passed through as they are. A manifest that can't
 be read, or has nothing to show, throws, so a prerendered page fails the build.
 
+`<Screenshot manifest="…" screen="overview" link />`, also a server component, shows one screenshot in the reader's
+light or dark mode, with no script or stylesheet ([One screenshot](https://visualci.com/docs/gallery/screenshot/)).
+
 With HTML rendered elsewhere (`render(await load(options))` from `visualci-gallery/render` in `getStaticProps`, a
 loader or a build script), use `GalleryMarkup` from `visualci-gallery-react/client`: it hydrates the HTML once it's on
 the page and lets the gallery go on unmount.

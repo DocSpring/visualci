@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// enhanceApp registers <Gallery>, and <html data-theme> follows VitePress's `dark` class from then on.
+// enhanceApp registers <Gallery> and <Screenshot>, and <html data-theme> follows VitePress's `dark` class from then on.
 import { describe, expect, it, vi } from "vitest";
 import { enhanceApp } from "../src/theme.js";
 import Gallery from "../src/Gallery.js";
+import Screenshot from "../src/Screenshot.js";
 
 describe("visualci-gallery-vitepress/theme", () => {
   it("registers the component and mirrors the dark class to data-theme", async () => {
@@ -11,6 +12,7 @@ describe("visualci-gallery-vitepress/theme", () => {
     const component = vi.fn();
     enhanceApp({ app: { component } as never });
     expect(component).toHaveBeenCalledWith("Gallery", Gallery);
+    expect(component).toHaveBeenCalledWith("Screenshot", Screenshot);
     expect(html.dataset.theme).toBe("dark");
     html.classList.remove("dark");
     await vi.waitFor(() => expect(html.dataset.theme).toBe("light"));

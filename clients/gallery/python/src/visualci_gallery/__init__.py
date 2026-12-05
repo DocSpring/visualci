@@ -21,6 +21,7 @@ from typing import Any
 
 from ._model import TEXT_DEFAULTS, GalleryError, build_model, humanize, parse_shot, slugify
 from ._render import escape, render_model
+from ._screenshot import screenshot, screenshot_markdown
 
 __all__ = [
     "TEXT_DEFAULTS",
@@ -32,6 +33,8 @@ __all__ = [
     "parse_shot",
     "render",
     "render_model",
+    "screenshot",
+    "screenshot_markdown",
     "slugify",
     "static_dir",
 ]

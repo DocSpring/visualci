@@ -26,7 +26,7 @@ pub const SEE_ALL_TEXT: &str = "See all screenshots";
 
 // Whole-string matches (\A…\z), ASCII digits only and "any character" including line breaks, so every language's
 // regex engine agrees (contract/SPEC.md, "A shot's name").
-static EXTENSION: LazyLock<Regex> =
+pub(crate) static EXTENSION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])\z").unwrap());
 static KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[a-z0-9]+(-[a-z0-9]+)*\z").unwrap());
 static ABSOLUTE: LazyLock<Regex> =
@@ -497,7 +497,7 @@ fn preload_model(v: Option<&Value>) -> Option<Preload> {
 }
 
 /// The manifest's shape (contract/SPEC.md, "Validation"): anything else is refused.
-fn check_manifest(manifest: &Value) -> Result<(), Error> {
+pub(crate) fn check_manifest(manifest: &Value) -> Result<(), Error> {
     let Some(groups) = manifest.get("groups").filter(|_| manifest.is_object()).and_then(Value::as_array) else {
         return fail("not a gallery manifest: it has no groups");
     };
@@ -541,7 +541,7 @@ fn check_manifest(manifest: &Value) -> Result<(), Error> {
 /// ones. Build them with [`Options::default`] and the setters, or [`Options::from_json`].
 #[derive(Debug, Clone, Default)]
 pub struct Options {
-    raw: Map<String, Value>,
+    pub(crate) raw: Map<String, Value>,
 }
 
 impl Options {
@@ -552,7 +552,7 @@ impl Options {
             _ => fail("gallery options must be an object"),
         }
     }
-    fn set(mut self, key: &str, value: Value) -> Self {
+    pub(crate) fn set(mut self, key: &str, value: Value) -> Self {
         self.raw.insert(key.to_string(), value);
         self
     }
@@ -660,7 +660,7 @@ impl Options {
     }
 
     /// An option's value, with null meaning absent; `check` false is an error.
-    fn get(&self, key: &str, check: impl Fn(&Value) -> bool) -> Result<Option<&Value>, Error> {
+    pub(crate) fn get(&self, key: &str, check: impl Fn(&Value) -> bool) -> Result<Option<&Value>, Error> {
         match self.raw.get(key) {
             None | Some(Value::Null) => Ok(None),
             Some(v) if check(v) => Ok(Some(v)),
@@ -705,7 +705,7 @@ fn text_or_null(v: Option<&Value>) -> bool {
 }
 
 /// The `dimensions` option's shape (contract/SPEC.md, "Validation").
-fn check_dimensions(list: &Value) -> bool {
+pub(crate) fn check_dimensions(list: &Value) -> bool {
     let Some(list) = list.as_array() else { return false };
     let mut keys: HashSet<&str> = HashSet::new();
     let mut value_keys: HashSet<String> = HashSet::new();
@@ -779,7 +779,7 @@ fn check_dimensions(list: &Value) -> bool {
 }
 
 /// The built-in dimensions with the option's changes, then the option's own (already checked).
-fn resolve_dimensions(list: Option<&Value>) -> Vec<Dimension> {
+pub(crate) fn resolve_dimensions(list: Option<&Value>) -> Vec<Dimension> {
     let given: &[Value] = list.and_then(Value::as_array).map_or(&[], Vec::as_slice);
     let resolve = |d: &Value, base: Option<&Dimension>| -> Dimension {
         let key = d["key"].as_str().unwrap().to_string();

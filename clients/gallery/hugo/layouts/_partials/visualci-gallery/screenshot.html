@@ -1,0 +1,126 @@
+{{- /* One screenshot (contract/SPEC.md, "A single screenshot"): {shown} or {error}, the first problem's message. .manifest
+(parsed), .options (a map in the contract's spelling: screen, group, theme, size, alt, link, thumb, loading, dimensions,
+groups). A port of the JS library's screenshot.ts. shown is {light, dark (or nil), href, link, alt, loading}, light and
+dark each {src, src2x (or nil), width, height}. */ -}}
+{{- $m := .manifest -}}
+{{- $o := .options -}}
+{{- $kind := "visualci-gallery/kind.html" -}}
+{{- $err := partial "visualci-gallery/check-manifest.html" $m -}}
+{{- if and (not $err) (ne (partial $kind $o) "map") }}{{ $err = "screenshot options must be an object" }}{{ end -}}
+{{- $dims := slice -}}
+{{- if not $err -}}
+  {{- $dv := index $o "dimensions" -}}
+  {{- if and (ne $dv nil) (not (partial "visualci-gallery/check-dimensions.html" $dv)) -}}
+    {{- $err = "gallery option dimensions is invalid" -}}
+  {{- else -}}
+    {{- $dims = partial "visualci-gallery/resolve-dimensions.html" $dv -}}
+  {{- end -}}
+{{- end -}}
+{{- $screen := "" -}}
+{{- if not $err -}}
+  {{- $screen = index $o "screen" -}}
+  {{- if or (ne (partial $kind $screen) "string") (eq $screen "") }}{{ $err = "screenshot option screen is required" }}{{ end -}}
+{{- end -}}
+{{- if not $err -}}
+  {{- $keys := dict -}}
+  {{- range $dims }}{{ $ks := slice }}{{ range .values }}{{ $ks = $ks | append .key }}{{ end }}{{ $keys = merge $keys (dict .key $ks) }}{{ end -}}
+  {{- range $name := slice "group" "theme" "size" "alt" "link" "thumb" "loading" -}}
+    {{- $v := index $o $name -}}
+    {{- if eq $v nil }}{{ continue }}{{ end -}}
+    {{- $k := partial $kind $v -}}
+    {{- $ok := false -}}
+    {{- if in (slice "group" "alt") $name }}{{ $ok = eq $k "string" -}}
+    {{- else if in (slice "theme" "size") $name }}{{ $ok = and (eq $k "string") (in (index $keys $name) $v) -}}
+    {{- else if in (slice "link" "thumb") $name }}{{ $ok = eq $k "bool" -}}
+    {{- else }}{{ $ok = and (eq $k "string") (in (slice "lazy" "eager") $v) }}{{ end -}}
+    {{- if not $ok }}{{ $err = printf "screenshot option %s is invalid" $name }}{{ break }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- $group := dict -}}
+{{- $items := slice -}}
+{{- if not $err -}}
+  {{- $want := index $o "group" -}}
+  {{- $found := false -}}
+  {{- range $g := $m.groups -}}
+    {{- if and (ne $want nil) (ne $g.name $want) }}{{ continue }}{{ end -}}
+    {{- $mine := slice -}}
+    {{- range $g.items -}}
+      {{- if eq (partial "visualci-gallery/parse-shot.html" (dict "name" .name "dims" $dims)).key $screen }}{{ $mine = $mine | append . }}{{ end -}}
+    {{- end -}}
+    {{- if ne $want nil -}}
+      {{- $found = true -}}
+      {{- if not $mine }}{{ $err = printf "gallery group %s has no screen %s" $g.name $screen }}{{ end -}}
+      {{- $group = $g -}}{{- $items = $mine -}}
+      {{- break -}}
+    {{- end -}}
+    {{- if $mine }}{{ $found = true }}{{ $group = $g }}{{ $items = $mine }}{{ break }}{{ end -}}
+  {{- end -}}
+  {{- if not $found -}}
+    {{- if ne $want nil }}{{ $err = printf "the gallery manifest has no group %s" $want }}{{ else }}{{ $err = printf "the gallery manifest has no screen %s" $screen }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- $out := dict -}}
+{{- if not $err -}}
+  {{- /* When every item is a 2x shot, a 1x copy of each follows them: the 2x shots at half their size. */ -}}
+  {{- $all2x := true -}}
+  {{- range $items }}{{ if not (partial "visualci-gallery/parse-shot.html" (dict "name" .name "dims" $dims)).x2 }}{{ $all2x = false }}{{ end }}{{ end -}}
+  {{- if $all2x -}}
+    {{- $halves := slice -}}
+    {{- range $items -}}
+      {{- $w := int .width -}}
+      {{- $h := int .height -}}
+      {{- $hw := div (add $w 1) 2 -}}
+      {{- $hh := div (add (mul 2 $h $hw) $w) (mul 2 $w) -}}
+      {{- $name := replaceRE `-2x\z` "" (replaceRE `\.([pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])\z` "" .name) -}}
+      {{- $halves = $halves | append (dict "name" $name "url" .url "width" $hw "height" $hh "thumb" (index . "thumb")) -}}
+    {{- end -}}
+    {{- $items = $items | append $halves -}}
+  {{- end -}}
+  {{- $opts := dict -}}
+  {{- range $k := slice "dimensions" "groups" }}{{ if ne (index $o $k) nil }}{{ $opts = merge $opts (dict $k (index $o $k)) }}{{ end }}{{ end -}}
+  {{- $one := dict "groups" (slice (dict "name" $group.name "title" (index $group "title") "items" $items)) -}}
+  {{- $r := partial "visualci-gallery/model.html" (dict "manifest" $one "options" $opts) -}}
+  {{- $err = $r.error -}}
+  {{- if not $err -}}
+    {{- $sc := index (index $r.model.groups 0).screens 0 -}}
+    {{- $order := slice -}}
+    {{- range $r.model.dimensions }}{{ $order = $order | append .key }}{{ end -}}
+    {{- /* The values shown: each dimension's option, else the first value of the screen's first variant that has the
+    values chosen so far. */ -}}
+    {{- $choice := dict -}}
+    {{- range $k := $order -}}
+      {{- $asked := cond (in (slice "theme" "size") $k) (index $o $k) nil -}}
+      {{- if ne $asked nil }}{{ $choice = merge $choice (dict $k $asked) }}{{ continue }}{{ end -}}
+      {{- $fits := index $sc.variants 0 -}}
+      {{- range $v := $sc.variants -}}
+        {{- $match := true -}}
+        {{- range $c, $x := $choice }}{{ if ne (index $v.values $c) $x }}{{ $match = false }}{{ end }}{{ end -}}
+        {{- if $match }}{{ $fits = $v }}{{ break }}{{ end -}}
+      {{- end -}}
+      {{- $choice = merge $choice (dict $k (index $fits.values $k)) -}}
+    {{- end -}}
+    {{- $v := partial "visualci-gallery/screenshot-find.html" (dict "variants" $sc.variants "order" $order "choice" $choice) -}}
+    {{- if not $v -}}
+      {{- $named := slice -}}
+      {{- range $order }}{{ $named = $named | append (index $choice .) }}{{ end -}}
+      {{- $err = printf "gallery screen %s in group %s has no %s screenshot" $screen $group.name (delimit $named " ") -}}
+    {{- else -}}
+      {{- /* The dark shot, for readers whose setting is dark, when no theme was asked for; not when it's the same image. */ -}}
+      {{- $dv := index dict "none" -}}
+      {{- if and (eq (index $o "theme") nil) (ne $choice.theme "dark") -}}
+        {{- $found := partial "visualci-gallery/screenshot-find.html" (dict "variants" $sc.variants "order" $order "choice" (merge $choice (dict "theme" "dark"))) -}}
+        {{- if and $found (or (ne $found.url $v.url) (ne $found.url2x $v.url2x)) }}{{ $dv = $found }}{{ end -}}
+      {{- end -}}
+      {{- /* The small copies only when every image shown has one, so light and dark readers see the same size. */ -}}
+      {{- $thumb := and (eq (index $o "thumb") true) (ne $v.thumb nil) (or (not $dv) (ne $dv.thumb nil)) -}}
+      {{- $alt := cond (ne (index $o "alt") nil) (index $o "alt") $sc.title -}}
+      {{- $alt = strings.TrimSuffix " " (strings.TrimPrefix " " (replaceRE `[\t\n\r ]+` " " $alt)) -}}
+      {{- $dark := index dict "none" -}}
+      {{- with $dv }}{{ $dark = partial "visualci-gallery/screenshot-pick.html" (dict "v" . "thumb" $thumb) }}{{ end -}}
+      {{- $out = dict "light" (partial "visualci-gallery/screenshot-pick.html" (dict "v" $v "thumb" $thumb)) "dark" $dark "href" $v.url "link" (eq (index $o "link") true) "alt" $alt "loading" (index $o "loading" | default "lazy") -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $result := dict "shown" $out -}}
+{{- if $err }}{{ $result = dict "error" $err }}{{ end -}}
+{{- return $result -}}

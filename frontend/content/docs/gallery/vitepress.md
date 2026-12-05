@@ -8,7 +8,7 @@ The `visualci-gallery-vitepress` package puts a [public gallery](/docs/gallery/)
 It needs VitePress 1 (Vite 5 or later and Vue 3.4 or later), and brings the [JS library](/docs/gallery/js/) with it:
 
 ```sh
-npm install visualci-gallery-vitepress@0.4.0
+npm install visualci-gallery-vitepress@0.4.1
 ```
 
 The plugin needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/vitepress/examples/site), which VisualCI's tests build with `vitepress build` and check in a browser.
@@ -131,14 +131,14 @@ The gallery follows VitePress's own light and dark toggle.
 
 ## When the manifest can't be read
 
-The plugin tries three times, 20 seconds each, then fails the build with an error that names the URL. It also fails when the manifest has nothing to show, and a page fails when an option is invalid. The site you have keeps serving its last build until VisualCI answers again.
+The plugin tries three times, 20 seconds each, then fails the build with an error that names the URL. A page fails when its gallery has nothing to show or an option is invalid. The site you have keeps serving its last build until VisualCI answers again.
 
 ## Pinning the version
 
 Install an exact version, so an update is a change you make, and commit your lockfile:
 
 ```sh
-npm install --save-exact visualci-gallery-vitepress@0.4.0
+npm install --save-exact visualci-gallery-vitepress@0.4.1
 ```
 
 ## A band on the homepage

@@ -571,4 +571,5 @@ module VisualCI
 end
 
 require_relative 'gallery/renderer'
+require_relative 'gallery/screenshot'
 require_relative 'gallery/engine' if defined?(Rails::Engine)

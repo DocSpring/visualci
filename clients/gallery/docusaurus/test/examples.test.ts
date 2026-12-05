@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildModel, render, type Manifest, type Options } from "visualci-gallery/render";
+import { buildModel, render, screenshot, type Manifest, type Options } from "visualci-gallery/render";
 
 const site = join(import.meta.dirname, "../examples/site");
 const fixture = join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json");
@@ -74,6 +74,12 @@ describe("examples/site", () => {
     expect(page("")).toContain(
       markup({ layout: "strip", title: null, credit: false, seeAll: { href: "/docs/screenshots" } }),
     );
+  });
+
+  it("docs/overview.mdx: one screenshot, a <picture> with the dark shot for dark readers", () => {
+    const shot = screenshot(JSON.parse(readFileSync(fixture, "utf8")) as Manifest, { screen: "overview", link: true });
+    expect(shot).toContain("<picture>");
+    expect(page("docs/overview")).toContain(`<span>${shot}</span>`);
   });
 
   it("docs/app.mdx: with themeSwitch={false} the gallery follows Docusaurus's toggle", () => {

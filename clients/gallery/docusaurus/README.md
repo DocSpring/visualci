@@ -19,8 +19,12 @@ import Gallery from "visualci-gallery-docusaurus/Gallery";
 ```
 
 The component's props are the library's options, passed through as they are. The plugin takes `manifests`, `timeout`
-and `attempts`, and adds the stylesheet to every page. A manifest that can't be read, or has nothing to show, fails
-the build.
+and `attempts`, and adds the stylesheet to every page. A manifest that can't be read fails
+the build, and so does a page whose gallery has nothing to show.
+
+`visualci-gallery-docusaurus/Screenshot` shows one screenshot from a manifest the plugin reads, in the reader's light
+or dark mode: `<Screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link />`. See
+[One screenshot](https://visualci.com/docs/gallery/screenshot/).
 
 ## Development
 

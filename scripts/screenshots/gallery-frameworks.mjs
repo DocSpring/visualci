@@ -3,7 +3,8 @@
 // (the contract's fleetlayer fixture as its manifest), served, and checked in Chromium. The page hydrates with no console
 // error (a React or Vue hydration mismatch logs one), the gallery's switches and full-size view work, a client-side
 // navigation to another page hydrates its gallery (a plain link's page load, on Hugo's static site), and a gallery with
-// the theme switch off follows the site's own light and dark toggle.
+// the theme switch off follows the site's own light and dark toggle. The overview page shows one screenshot, a linked
+// <picture> with its dark shot.
 // Then the tour page's shots, at 1440 and 390 px wide, light and dark, as `gallery-frameworks/<site>/<width>-<theme>.png`.
 //
 //   node gallery-frameworks.mjs [--out out/shots] [--only next,docusaurus,vitepress,mkdocs,hugo]
@@ -98,14 +99,14 @@ const SITES = {
     dir: join(gallery, 'react/examples/next'),
     build: (dir) => run(join(dir, 'node_modules/.bin/next'), ['build'], dir),
     start: (dir, port) => spawn(join(dir, 'node_modules/.bin/next'), ['start', '-p', String(port)], { cwd: dir, stdio: 'ignore' }),
-    pages: { gallery: '/screenshots', tour: '/tour', app: '/app' },
+    pages: { gallery: '/screenshots', tour: '/tour', app: '/app', screenshot: '/overview' },
     toggle: '#theme-toggle',
   },
   docusaurus: {
     dir: join(gallery, 'docusaurus/examples/site'),
     build: (dir) => run(join(dir, 'node_modules/.bin/docusaurus'), ['build'], dir),
     root: 'build',
-    pages: { gallery: '/docs/screenshots', tour: '/docs/tour', app: '/docs/app' },
+    pages: { gallery: '/docs/screenshots', tour: '/docs/tour', app: '/docs/app', screenshot: '/docs/overview' },
     // Docusaurus 3.10 cycles system, light, dark.
     toggle: 'button[aria-label*="dark and light mode"]',
   },
@@ -113,7 +114,7 @@ const SITES = {
     dir: join(gallery, 'vitepress/examples/site'),
     build: (dir) => run(join(dir, 'node_modules/.bin/vitepress'), ['build'], dir),
     root: '.vitepress/dist',
-    pages: { gallery: '/screenshots', tour: '/tour', app: '/app' },
+    pages: { gallery: '/screenshots', tour: '/tour', app: '/app', screenshot: '/overview' },
     toggle: '.VPNavBar button.VPSwitchAppearance',
   },
   mkdocs: {
@@ -121,14 +122,14 @@ const SITES = {
     // Material's instant navigation treats only the sitemap's URLs, made from site_url, as the site's own pages.
     build: (dir, base) => run(process.env.GALLERY_PYTHON || 'python3', ['-c', MKDOCS_BUILD, fixture], dir, { ...process.env, SITE_URL: `${base}/` }),
     root: 'site',
-    pages: { gallery: '/screenshots/', tour: '/tour/', app: '/app/' },
+    pages: { gallery: '/screenshots/', tour: '/tour/', app: '/app/', screenshot: '/overview/' },
     toggle: 'form[data-md-component="palette"] label:not([hidden])',
   },
   hugo: {
     dir: join(gallery, 'hugo/examples/site'),
     build: buildHugo,
     root: 'public',
-    pages: { gallery: '/screenshots/', tour: '/tour/', app: '/app/' },
+    pages: { gallery: '/screenshots/', tour: '/tour/', app: '/app/', screenshot: '/overview/' },
     toggle: '#theme-toggle',
     // A static site: a link loads the next page, whose gallery hydrates on load.
     reloads: true,
@@ -221,6 +222,20 @@ async function check(browser, name, base, sizes) {
       .then(() => true, () => false)
   }
   if (!changed) fail(`the gallery stayed ${before} when the site's toggle switched theme`)
+
+  // One screenshot (the Screenshot component, or MkDocs's and Hugo's block): a <picture> with the dark shot, linked to
+  // the full-size original, its image loaded.
+  await page.goto(base + site.pages.screenshot)
+  await page.waitForLoadState('networkidle')
+  const shot = await page.$$eval('a > picture', (pictures) =>
+    pictures.map((p) => {
+      const img = p.querySelector('img')
+      img.loading = 'eager'
+      return { source: !!p.querySelector('source[media="(prefers-color-scheme: dark)"]'), href: p.parentElement.getAttribute('href'), src: img.getAttribute('src') }
+    }),
+  )
+  if (shot.length !== 1 || !shot[0].source || shot[0].href !== shot[0].src) fail(`the overview page should show one linked <picture> with a dark source, not ${JSON.stringify(shot)}`)
+  await page.waitForFunction(() => document.querySelector('a > picture img')?.naturalWidth > 0, null, { timeout: 15000 }).catch(() => fail("the overview page's screenshot didn't load"))
   if (errors.length) fail('console errors on the pages')
   await ctx.close()
 }

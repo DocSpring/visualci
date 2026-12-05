@@ -49,6 +49,11 @@ puts the shown tab, open screen and chosen values in the URL's hash), `text` (th
 `open`, `previous`, `next`, `close`, `back`, `forward`, `credit` and `and`: `{ label: 'Captures', close: 'Fermer' }`).
 Hash keys may be strings or symbols.
 
+## One screenshot
+
+`VisualCI::Gallery.screenshot(manifest, screen: 'overview')` returns one screenshot as HTML, an `<img>` or a `<picture>` with the dark shot, and the
+Markdown function a README's form ([One screenshot](https://visualci.com/docs/gallery/screenshot/)).
+
 ## Development
 
 `ruby -Ilib test/gallery_test.rb` checks the contract's golden fixtures. The example apps have their own Gemfiles:

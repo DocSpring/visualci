@@ -9,7 +9,17 @@ import threading
 import unittest
 from pathlib import Path
 
-from visualci_gallery import GalleryError, build_model, fetch, humanize, parse_shot, render, slugify
+from visualci_gallery import (
+    GalleryError,
+    build_model,
+    fetch,
+    humanize,
+    parse_shot,
+    render,
+    screenshot,
+    screenshot_markdown,
+    slugify,
+)
 
 CONTRACT = Path(__file__).resolve().parents[2] / "contract"
 OPTION_NAMES = {
@@ -57,6 +67,39 @@ class Contract(unittest.TestCase):
             with self.subTest(error=path.name):
                 self.assert_refused(path, lambda: render(manifest, **options(read(path))))
 
+
+
+class Screenshots(unittest.TestCase):
+    """contract/screenshots: each case's exact HTML and Markdown, and each refusal's message. Options that aren't an
+    object (options-*.json) can't be keyword arguments, so they don't apply here."""
+
+    dir = CONTRACT / "screenshots"
+
+    def test_cases(self):
+        manifest = read(self.dir / "manifest.json")
+        paths = sorted((self.dir / "cases").glob("*.json"))
+        self.assertTrue(paths)
+        for path in paths:
+            with self.subTest(case=path.stem):
+                opts = read(path)
+                self.assertEqual(path.with_suffix(".html").read_text(encoding="utf-8"), screenshot(manifest, **opts))
+                self.assertEqual(path.with_suffix(".md").read_text(encoding="utf-8"), screenshot_markdown(manifest, **opts))
+
+    def test_refusals(self):
+        manifest = read(self.dir / "manifest.json")
+        for path in sorted((self.dir / "errors").glob("*.json")):
+            opts = read(path)
+            if not isinstance(opts, dict):
+                continue
+            with self.subTest(error=path.name):
+                for run in (screenshot, screenshot_markdown):
+                    with self.assertRaises(GalleryError) as e:
+                        run(manifest, **opts)
+                    self.assertEqual(path.with_suffix(".message").read_text(encoding="utf-8"), f"{e.exception}\n")
+
+    def test_unknown_option(self):
+        with self.assertRaises(TypeError):
+            screenshot(read(self.dir / "manifest.json"), screen="overview", heading_level=2)
 
 class Helpers(unittest.TestCase):
     def test_parse_shot(self):

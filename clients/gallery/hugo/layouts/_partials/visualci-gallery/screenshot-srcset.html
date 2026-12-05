@@ -1,0 +1,4 @@
+{{- /* An image's URL with its 2x copy's, as a srcset. */ -}}
+{{- $out := partial "visualci-gallery/escape.html" .src -}}
+{{- if ne .src2x nil }}{{ $out = printf "%s, %s 2x" $out (partial "visualci-gallery/escape.html" .src2x) }}{{ end -}}
+{{- return $out -}}

@@ -52,6 +52,47 @@ class GalleryContractTest < Minitest::Test
   end
 end
 
+# contract/screenshots: each case's exact HTML and Markdown, and each refusal's message. Options that aren't an
+# object (options-*.json) can't be keyword arguments, so they don't apply here.
+class GalleryScreenshotTest < Minitest::Test
+  DIR = File.expand_path('../../contract/screenshots', __dir__)
+
+  def read(path) = JSON.parse(File.read(path, encoding: 'UTF-8'))
+  def manifest = read(File.join(DIR, 'manifest.json'))
+  def self.options(json) = json.to_h { |k, v| [k.to_sym, v] }
+
+  Dir[File.join(DIR, 'cases', '*.json')].each do |path|
+    name = File.basename(path, '.json')
+    define_method("test_case_#{name}") do
+      options = self.class.options(read(path))
+      assert_equal File.read(path.sub(/\.json\z/, '.html'), encoding: 'UTF-8'), VisualCI::Gallery.screenshot(manifest, **options)
+      assert_equal File.read(path.sub(/\.json\z/, '.md'), encoding: 'UTF-8'),
+                   VisualCI::Gallery.screenshot_markdown(manifest, **options)
+    end
+  end
+
+  Dir[File.join(DIR, 'errors', '*.json')].each do |path|
+    define_method("test_refuses_#{File.basename(path, '.json')}") do
+      json = read(path)
+      next unless json.is_a?(Hash)
+
+      %i[screenshot screenshot_markdown].each do |method|
+        error = assert_raises(VisualCI::Gallery::Error) { VisualCI::Gallery.public_send(method, manifest, **self.class.options(json)) }
+        assert_equal File.read(path.sub(/\.json\z/, '.message'), encoding: 'UTF-8'), "#{error.message}\n"
+      end
+    end
+  end
+
+  def test_has_cases
+    refute_empty Dir[File.join(DIR, 'cases', '*.json')]
+  end
+
+  def test_symbol_values
+    assert_equal VisualCI::Gallery.screenshot(manifest, screen: 'overview', theme: 'dark', loading: 'eager'),
+                 VisualCI::Gallery.screenshot(manifest, screen: :overview, group: :Web, theme: :dark, loading: :eager)
+  end
+end
+
 # Ruby spellings: symbol keys work as well as strings.
 class GalleryOptionsTest < Minitest::Test
   MANIFEST = JSON.parse(File.read(File.expand_path('../../contract/fixtures/fleetlayer/manifest.json', __dir__), encoding: 'UTF-8'))

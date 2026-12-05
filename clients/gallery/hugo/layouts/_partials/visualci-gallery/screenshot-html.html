@@ -1,0 +1,13 @@
+{{- /* A screenshot (. is screenshot.html's shown) as HTML: an <img>, or a <picture> with the dark shot. */ -}}
+{{- $e := "visualci-gallery/escape.html" -}}
+{{- $l := .light -}}
+{{- $srcset := cond (ne $l.src2x nil) (printf ` srcset="%s"` (partial "visualci-gallery/screenshot-srcset.html" $l)) "" -}}
+{{- $img := printf `<img src="%s"%s width="%v" height="%v" alt="%s" loading="%s" decoding="async">` (partial $e $l.src) $srcset $l.width $l.height (partial $e .alt) .loading -}}
+{{- $open := cond .link (printf `<a href="%s">` (partial $e .href)) "" -}}
+{{- $close := cond .link "</a>" "" -}}
+{{- $out := printf "%s%s%s\n" $open $img $close -}}
+{{- with .dark -}}
+  {{- $source := printf `<source media="(prefers-color-scheme: dark)" srcset="%s" width="%v" height="%v">` (partial "visualci-gallery/screenshot-srcset.html" .) .width .height -}}
+  {{- $out = printf "%s<picture>\n%s\n%s\n</picture>%s\n" $open $source $img $close -}}
+{{- end -}}
+{{- return $out -}}

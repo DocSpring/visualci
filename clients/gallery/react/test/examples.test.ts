@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildModel, render, type Manifest, type Options } from "visualci-gallery/render";
+import { buildModel, render, screenshot, type Manifest, type Options } from "visualci-gallery/render";
 
 const site = join(import.meta.dirname, "../examples/next");
 const fixture = join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json");
@@ -77,6 +77,12 @@ describe("examples/next", () => {
     const html = page("app");
     expect(html).toContain(markup({ themeSwitch: false }));
     expect(html).toContain('id="theme-toggle"');
+  });
+
+  it("app/overview/page.tsx: one screenshot, a <picture> with the dark shot for dark readers", () => {
+    const shot = screenshot(JSON.parse(readFileSync(fixture, "utf8")) as Manifest, { screen: "overview", link: true });
+    expect(shot).toContain("<picture>");
+    expect(page("overview")).toContain(`<span>${shot}</span>`);
   });
 
   it("fails the build, naming the manifest, when it can't be read", () => {

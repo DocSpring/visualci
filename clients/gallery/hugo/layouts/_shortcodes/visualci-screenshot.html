@@ -1,0 +1,12 @@
+{{- /* {{< visualci-screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link=true >}}
+
+One screenshot from the gallery's manifest, in the reader's light or dark mode. Options in the contract's spelling
+(screen, group, theme, size, alt, link, thumb, loading); the partial visualci-screenshot.html takes dimensions and
+groups too. An invalid option, or a screen the manifest doesn't have, fails the build. */ -}}
+{{- if not .IsNamedParams -}}
+  {{- errorf "visualci-screenshot in %s: %s" .Position `its parameters need names: manifest="https://app.visualci.com/g/<org>/<project>.json" screen="overview"` -}}
+{{- else -}}
+  {{- $args := dict -}}
+  {{- range $k, $v := .Params }}{{ $args = merge $args (dict $k $v) }}{{ end -}}
+  {{- partial "visualci-screenshot.html" (merge $args (dict "page" .Page "where" (string .Position))) -}}
+{{- end -}}
