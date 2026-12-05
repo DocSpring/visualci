@@ -1,5 +1,5 @@
 import { forgeLinks } from '../lib/forges'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, getRouteApi } from '@tanstack/react-router'
 import {
   ArrowBendDownRightIcon,
@@ -14,7 +14,7 @@ import {
   TextAaIcon,
   XIcon,
 } from '@phosphor-icons/react'
-import { useBuild, useDownload, useProject, useReview } from '../api/hooks'
+import { type Download, useBuild, useDownload, useProject, useReview } from '../api/hooks'
 import type { ApprovedElsewhere, BuildDetail, BuildGroups, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
@@ -315,7 +315,9 @@ export function BuildPage() {
  * a big build on disk. The server builds it in the background, then the browser downloads it.
  */
 function DownloadChanged({ org, project, number, count }: { org: string; project: string; number: number; count: number }) {
-  const download = useDownload(org, project, number)
+  const [progress, setProgress] = useState<Download['progress']>(null)
+  const download = useDownload(org, project, number, (d) => setProgress(d.progress ?? null))
+  const preparing = progress?.total ? `Preparing… ${n(progress.files)} of ${n(progress.total)}` : 'Preparing…'
   return (
     <>
       <Button
@@ -323,15 +325,16 @@ function DownloadChanged({ org, project, number, count }: { org: string; project
         variant="ghost"
         loading={download.isPending}
         title={`Base, head and diff images of the ${plural(count, 'changed snapshot')}, with a manifest.json, as one .tar.zst`}
-        onClick={() =>
+        onClick={() => {
+          setProgress(null)
           download.mutate(undefined, {
             onSuccess: (d) => {
               if (d.url) window.location.assign(d.url)
             },
           })
-        }
+        }}
       >
-        <DownloadSimpleIcon size={14} weight="bold" /> {download.isPending ? 'Preparing…' : 'Download images'}
+        <DownloadSimpleIcon size={14} weight="bold" /> {download.isPending ? preparing : 'Download images'}
       </Button>
       {download.isError && <span className="field-error">{errorMessage(download.error)}</span>}
     </>

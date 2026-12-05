@@ -331,18 +331,22 @@ export type Download = {
   files: number | null
   bytes: number | null
   error: string | null
+  /** While it builds: files written so far, of `total` (null while the server counts them). */
+  progress?: { files: number; total: number | null } | null
 }
 
 /**
  * Ask for a tar.zst of the build's changed images and wait for the server to build it (it reuses one of the last
  * hour): resolves with the ready download, whose `url` lasts an hour.
  */
-export function useDownload(org: string, project: string, n: number) {
+export function useDownload(org: string, project: string, n: number, onProgress?: (d: Download) => void) {
   return useMutation({
     mutationFn: async () => {
       let d = await post<Download>(`${buildPath(org, project, n)}/downloads`, { state: 'changed' })
-      const deadline = Date.now() + 10 * 60_000
+      // The server's job may take up to 15 minutes on a very large build.
+      const deadline = Date.now() + 15 * 60_000
       while (d.state === 'pending' || d.state === 'building') {
+        onProgress?.(d)
         if (Date.now() > deadline) throw new Error('The archive is taking a while: try again in a few minutes.')
         await new Promise((r) => setTimeout(r, 2000))
         d = await get<Download>(`${projectPath(org, project)}/downloads/${enc(d.id)}`)

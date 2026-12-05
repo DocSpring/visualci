@@ -147,6 +147,17 @@ pub fn failure_kind(name: &str, given: Option<&str>) -> String {
     .to_string()
 }
 
+/// "building the archive: 120 of 600 files" from a building download's `progress` (`{files, total}`; total is null
+/// while the server is still counting), or None when it has none.
+fn download_progress(download: &serde_json::Value) -> Option<String> {
+    let progress = download.get("progress").filter(|p| p.is_object())?;
+    let files = progress["files"].as_u64().unwrap_or(0);
+    Some(match progress["total"].as_u64() {
+        Some(total) => format!("building the archive: {files} of {total} files"),
+        None => "building the archive: counting the files".to_string(),
+    })
+}
+
 impl Client {
     /// The API's base URL: the argument, else `$VISUALCI_API_URL`, else production.
     pub fn api_url(arg: Option<String>) -> String {
@@ -295,11 +306,19 @@ impl Client {
     pub fn download(&self, build: &str, filter: &serde_json::Value, timeout: Duration) -> Result<serde_json::Value> {
         let deadline = Instant::now() + timeout;
         let mut download = self.post(&format!("/api/v1/builds/{build}/downloads"), filter)?;
+        let mut said = String::new();
         loop {
             match download["state"].as_str() {
                 Some("ready") => return Ok(download),
                 Some("failed") => bail!("{}", download["error"].as_str().unwrap_or("building the archive failed")),
                 _ => {}
+            }
+            // The server's progress while it builds the archive, once each time it moves
+            if let Some(line) = download_progress(&download)
+                && line != said
+            {
+                eprintln!("visualci: {line}");
+                said = line;
             }
             if Instant::now() >= deadline {
                 bail!(
@@ -1248,6 +1267,21 @@ mod tests {
         assert_eq!(written, vec![PathBuf::from("a/b/head.png"), PathBuf::from("manifest.json")]);
         assert_eq!(std::fs::read(dir.join("a/b/head.png")).unwrap(), b"png");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_downloads_progress_reads_as_files_of_the_total() {
+        let building = |progress| json!({"state": "building", "progress": progress});
+        assert_eq!(super::download_progress(&building(json!(null))), None);
+        assert_eq!(super::download_progress(&json!({"state": "pending"})), None);
+        assert_eq!(
+            super::download_progress(&building(json!({"files": 0, "total": null}))).as_deref(),
+            Some("building the archive: counting the files")
+        );
+        assert_eq!(
+            super::download_progress(&building(json!({"files": 120, "total": 600}))).as_deref(),
+            Some("building the archive: 120 of 600 files")
+        );
     }
 
     #[test]
