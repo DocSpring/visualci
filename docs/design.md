@@ -646,7 +646,20 @@ without a webhook goes within the hour. Each row records `synced_at`; `/status` 
 
 - A repository belongs to one organization; several of its projects may link it. Links match by the forge's permanent
   repository ID (`projects.repository_id`, from the forge at link time and filled in by the hourly sync for older
-  links), so a renamed or transferred repository stays linked and a new one that takes its old name doesn't. A link
+  links), so a renamed or transferred repository stays linked and a new one that takes its old name doesn't. Calls to
+  GitHub about a linked repository (checks, comments, branches, collaborators, licence) go to
+  `/repositories/{id}/...`, not `/repos/{owner}/{name}/...`, whose old name GitHub answers with a 301 that checks and
+  comments (sent by the `outbound` client, which follows no redirects) don't survive. The stored URL follows the name: a repository's `renamed`/`transferred` delivery, the
+  `installation_target` `renamed` delivery when the account the App is installed on changes its login (an
+  organization's rename sends nothing per repository), and the hourly sync, which reads each repository's name by its
+  ID anyway, for any delivery that was missed. An account rename is applied only when GitHub says the account has
+  that name now (a late redelivery of an older rename changes nothing); the installation's login then becomes GitHub's,
+  and URLs move from both the delivery's old login and the one VisualCI had (a missed or out-of-order delivery). A
+  repository's rename moves only the links through the installation that sent it. The sync follows a repository only
+  through an installation that can list its collaborators, replaces a URL only if it's unchanged since the run read
+  it, and treats a repository whose collaborators answer 404 or 403 "Resource not accessible by integration" as unseen
+  (its links are unlinked). A rate limit's answer (a 429, or a primary or secondary limit's 403) defers the run; any
+  other 403 fails it without unlinking anyone. A link
   from a second organization is refused, naming the one that has it; a maintainer of the repository (checked live)
   can move it (`move_link`), which unlinks the other organization's projects with a notice and emails their admins
   (sc-8728).

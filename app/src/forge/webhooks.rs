@@ -5,6 +5,8 @@
 //!   the domain as `forge::events`, once per linked project;
 //! - installation changes attach or detach the App's installation on linked projects, so checks stop without errors,
 //!   and recheck the access of the people whose memberships those organizations' repositories decide;
+//! - a renamed or transferred repository, or a renamed account the App is installed on (`installation_target`), moves
+//!   its links' URLs (links match by GitHub's repository ID; calls to GitHub use it too);
 //! - membership changes (collaborators, teams, organization members) recheck the people they name ([`RecheckAccess`]);
 //! - a GitHub Actions run that was cancelled, failed or timed out closes the builds it was still sending.
 //!
@@ -63,9 +65,17 @@ pub enum ForgeEvent {
         repository: Repository,
         private: bool,
     },
-    /// Renamed or transferred: the same repository (by ID) at a new URL.
+    /// Renamed or transferred: the same repository (by ID) at a new URL, for the installation that sent it.
     Moved {
         repository: Repository,
+        installation: String,
+    },
+    /// The account an installation is on was renamed (an `installation_target` delivery, action `renamed`): its
+    /// repositories' URLs follow. GitHub sends no per-repository `renamed` delivery for an organization's rename.
+    AccountRenamed {
+        installation: String,
+        from: String,
+        to: String,
     },
     /// A GitHub Actions run ended without succeeding (`cancelled`, `failure` or `timed_out`): builds it was still
     /// sending are closed at once instead of after the hour the sweep waits.
@@ -107,6 +117,11 @@ fn repository(event: &Value) -> Option<Repository> {
         .as_str()
         .and_then(Repository::parse)
         .map(|r| r.with_id(event["repository"]["id"].as_i64().map(|i| i.to_string())))
+}
+
+/// Whether a string is a GitHub account login (letters, digits and dashes), safe to put in a URL.
+pub(crate) fn login(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 100 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 /// A pull request's branch: a fork's goes by its head label (`octocat:main`), as the CLI names it, so a fork's `main`
@@ -193,9 +208,21 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent, String> {
         },
         // The same repository at a new URL; links follow by its ID
         ("repository", "renamed" | "transferred") => match repository(event) {
-            Some(repository) if repository.id.is_some() => ForgeEvent::Moved { repository },
+            Some(repository) if repository.id.is_some() => match installation {
+                Some(installation) => ForgeEvent::Moved { repository, installation },
+                None => ForgeEvent::Ignored,
+            },
             _ => ForgeEvent::Ignored,
         },
+        // The account the App is installed on was renamed: its repositories have new URLs
+        ("installation_target", "renamed") => {
+            match (installation, event["changes"]["login"]["from"].as_str(), event["account"]["login"].as_str()) {
+                (Some(installation), Some(from), Some(to)) if login(from) && login(to) => {
+                    ForgeEvent::AccountRenamed { installation, from: from.to_string(), to: to.to_string() }
+                }
+                _ => ForgeEvent::Ignored,
+            }
+        }
         // A collaborator added, removed or changed; someone joined or left a team
         ("member" | "membership", _) => ForgeEvent::Access { people: person(&event["member"]) },
         // Someone joined or left the organization
@@ -908,15 +935,24 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
             }
             json!({ "dispatched": projects.len() })
         }
-        ForgeEvent::Moved { repository } => {
+        ForgeEvent::Moved { repository, installation } => {
+            // Only links through the installation that sent it, as the hourly sync: another installation's link to
+            // the same repository ID may not cover its new owner
             let (id, url) = (repository.id.clone(), repository.url.clone());
             let moved = db::query!(
                 "UPDATE projects SET repository_url = {url}, updated_at = now() \
-                 WHERE forge = 'github' AND repository_id = {id} AND repository_url IS DISTINCT FROM {url}"
+                 WHERE forge = 'github' AND repository_id = {id} AND forge_installation = {installation} \
+                   AND repository_url IS DISTINCT FROM {url}"
             )
             .update()
             .await?;
             json!({ "moved": moved })
+        }
+        ForgeEvent::AccountRenamed { installation, from, to } => {
+            match account_renamed(app, &installation, &from, &to).await? {
+                Some(moved) => json!({ "moved": moved, "installation": "renamed" }),
+                None => json!({ "moved": 0, "installation": "stale" }),
+            }
         }
         ForgeEvent::Installation { installation, previous, repositories } => {
             let mut changes = Vec::new();
@@ -985,6 +1021,69 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
         }
         ForgeEvent::Ignored => json!({ "ignored": true }),
     })
+}
+
+/// The account an installation is on was renamed from `from` to `to`: the installation's login, its linked projects'
+/// URLs under the old login (any case) and the repository picker's cached names move to the new one. Links match by
+/// repository ID, so this only keeps URLs, checks' paths and what people see current; the hourly sync would follow it
+/// too ([`super::sync`]). Returns how many projects moved, or `None` for a stale delivery, which changes nothing.
+///
+/// A delivery can arrive late (the recovery job redelivers missed ones), after a newer rename: a late `acme→beta` after
+/// `beta→acme` would move everything back to `beta`, and its logins can't tell it from a new rename. So GitHub is asked
+/// what the account is called now (one call), and only a rename to that name is applied. Once GitHub has confirmed it,
+/// the installation's login becomes GitHub's, whatever VisualCI had stored, and URLs move from both `from` and the
+/// login VisualCI had: after quick renames (`acme→beta→gamma`, both delivered once GitHub says `gamma`, so the first is
+/// ignored as stale) or a lost delivery, VisualCI still reads `acme` while this delivery says `beta`.
+///
+/// # Errors
+/// When GitHub can't be asked (the delivery fails, so it's redelivered), or on a database error.
+pub async fn account_renamed(
+    app: &GithubApp,
+    installation: &str,
+    from: &str,
+    to: &str,
+) -> laravel::Result<Option<u64>> {
+    let now = github_app::installation(app, installation).await?;
+    let Some(current) = now
+        .as_ref()
+        .and_then(|i| i["account"]["login"].as_str())
+        .filter(|c| c.eq_ignore_ascii_case(to) && login(c))
+        .map(str::to_string)
+    else {
+        tracing::info!(installation, from, to, "a stale installation_target rename: ignored");
+        return Ok(None);
+    };
+    let id = installation.to_string();
+    let from = from.to_lowercase();
+    let stored: Option<String> =
+        db::query!("SELECT account_login FROM github_installations WHERE installation_id = {id}").scalar().await?;
+    // The login VisualCI had, when there's a row: its URLs are under it if a delivery before this one was missed
+    let old = stored.map_or_else(|| from.clone(), |l| l.to_lowercase());
+    db::query!(
+        "UPDATE github_installations SET account_login = {current}, updated_at = now() \
+         WHERE installation_id = {id} AND account_login IS DISTINCT FROM {current}"
+    )
+    .update()
+    .await?;
+    let moved = db::query!(
+        "UPDATE projects \
+           SET repository_url = 'https://github.com/' || {current} || '/' || split_part(repository_url, '/', 5), \
+           updated_at = now() \
+         WHERE forge = 'github' AND forge_installation = {id} AND deleted_at IS NULL \
+           AND split_part(repository_url, '/', 3) = 'github.com' \
+           AND lower(split_part(repository_url, '/', 4)) IN ({from}, {old}) \
+           AND split_part(repository_url, '/', 4) <> {current}"
+    )
+    .update()
+    .await?;
+    db::query!(
+        "UPDATE user_repositories SET full_name = {current} || '/' || split_part(full_name, '/', 2) \
+         WHERE installation_id = {id} AND lower(split_part(full_name, '/', 1)) IN ({from}, {old}) \
+           AND split_part(full_name, '/', 1) <> {current}"
+    )
+    .update()
+    .await?;
+    Ok(Some(moved))
 }
 
 /// Recheck everyone whose membership in these organizations GitHub decides.
@@ -1065,27 +1164,53 @@ pub struct Reach {
     pub people: HashMap<String, Vec<(Repository, Permission)>>,
     /// GitHub repository ID -> GitHub user ID -> permission. A repository the App can't see any more has no entry.
     pub repositories: HashMap<String, HashMap<String, Permission>>,
+    /// (GitHub repository ID, installation) -> its `owner/name` now, which the hourly sync gives that installation's
+    /// links whose URL went stale. Only repositories whose collaborators the installation could list.
+    pub paths: HashMap<(String, String), String>,
+    /// Every linked project as it was read before GitHub was asked.
+    pub links: Vec<Link>,
+}
+
+/// A linked project's repository, installation and URL when [`reach`] read them.
+#[derive(Debug)]
+pub struct Link {
+    pub project_id: i64,
+    pub repository_id: String,
+    pub installation: String,
+    pub url: Option<String>,
 }
 
 /// List every linked repository's collaborators once: one installation token per installation, each repository's
-/// path looked up by GitHub's ID so a rename can't mislead it. A repository the installation can't see any more
-/// gives nobody anything.
+/// path looked up by GitHub's ID so a rename can't mislead it. A repository the installation can't see any more, or
+/// whose collaborators it can't list (403 or 404), gives nobody anything.
 ///
 /// # Errors
 /// When GitHub can't answer for some repository (a partial answer would drop people), when its rate limit is low, or
 /// on a database error.
 pub async fn reach(app: &GithubApp) -> laravel::Result<Reach> {
+    // Each link's URL as it is before GitHub is asked, so the sync only replaces a URL nothing changed meanwhile
     let rows = db::query!(
-        "SELECT DISTINCT repository_id, forge_installation FROM projects \
-         WHERE forge = 'github' AND repository_id IS NOT NULL AND forge_installation IS NOT NULL AND deleted_at IS NULL"
+        "SELECT id, repository_id, forge_installation, repository_url FROM projects \
+         WHERE forge = 'github' AND repository_id IS NOT NULL AND forge_installation IS NOT NULL AND deleted_at IS NULL \
+         ORDER BY repository_id, forge_installation, id"
     )
     .select()
     .await?;
     let mut tokens: HashMap<String, String> = HashMap::new();
     let mut reach = Reach::default();
+    let mut asked = HashSet::new();
     for r in rows {
         let (repository_id, installation): (String, String) =
             (r.try_get("repository_id")?, r.try_get("forge_installation")?);
+        reach.links.push(Link {
+            project_id: r.try_get("id")?,
+            repository_id: repository_id.clone(),
+            installation: installation.clone(),
+            url: r.try_get("repository_url")?,
+        });
+        if !asked.insert((repository_id.clone(), installation.clone())) {
+            continue;
+        }
         let token = match tokens.get(&installation) {
             Some(t) => t.clone(),
             None => {
@@ -1097,8 +1222,16 @@ pub async fn reach(app: &GithubApp) -> laravel::Result<Reach> {
         let Some(path) = github_app::repository_path(&token, &repository_id).await? else { continue };
         let Some(repository) = Repository::parse(&path) else { continue };
         let repository = repository.with_id(Some(repository_id.clone()));
+        // A repository this installation can read the name of but not the collaborators (a public one transferred to
+        // an account it doesn't cover) is unseen: its links are unlinked, and its new path isn't followed, so no
+        // project is pointed at an owner its installation doesn't cover
+        let Some(collaborators) = github_app::collaborators(&token, &repository.github_api_path()).await? else {
+            tracing::info!(repository_id, installation, "the installation can't list its collaborators: unseen");
+            continue;
+        };
+        reach.paths.insert((repository_id.clone(), installation), path);
         let people = reach.repositories.entry(repository_id).or_default();
-        for (person, permission) in github_app::collaborators(&token, &path).await? {
+        for (person, permission) in collaborators {
             people.insert(person.clone(), permission);
             reach.people.entry(person).or_default().push((repository.clone(), permission));
         }

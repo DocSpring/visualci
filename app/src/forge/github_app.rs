@@ -54,10 +54,42 @@ async fn get(token: &str, path: &str) -> laravel::Result<Option<Value>> {
     if response.status() == 401 {
         token_refused(token).await;
     }
+    if rate_limit_answer(&response) {
+        return Err(rate_limit_error(&format!("GET {path}"), &response));
+    }
     if !response.successful() {
         return Err(err(format!("GET {path}: HTTP {}", response.status())));
     }
     Ok(Some(response.json()?))
+}
+
+/// What [`rate_limited`] looks for in an error made from a rate-limit answer.
+const RATE_LIMIT_ANSWER: &str = "GitHub's rate limit answered";
+
+/// Whether GitHub's answer is its rate limit, primary or secondary: a 429, or a 403 with no calls left, a
+/// `retry-after`, or a message naming a rate limit. Such an answer says nothing about access.
+fn rate_limit_answer(response: &client::Response) -> bool {
+    response.status() == 429
+        || (response.status() == 403
+            && (response.header("x-ratelimit-remaining") == Some("0")
+                || response.header("retry-after").is_some()
+                || response.text().to_ascii_lowercase().contains("rate limit")))
+}
+
+/// The error for a rate-limit answer, which [`rate_limited`] recognises so the sync defers instead of failing.
+fn rate_limit_error(what: &str, response: &client::Response) -> laravel::Error {
+    err(format!("{what}: HTTP {}, {RATE_LIMIT_ANSWER}", response.status()))
+}
+
+/// Whether a 403 says the installation can't read the resource ("Resource not accessible by integration"), and isn't
+/// a rate limit. Any other 403 (no message, or another reason) isn't taken as "can't see it".
+fn not_accessible(response: &client::Response) -> bool {
+    response.status() == 403
+        && !rate_limit_answer(response)
+        && response
+            .json::<Value>()
+            .ok()
+            .is_some_and(|body| body["message"].as_str() == Some("Resource not accessible by integration"))
 }
 
 /// How long before GitHub's expiry a cached installation token stops being used.
@@ -95,6 +127,9 @@ pub async fn installation_token(app: &GithubApp, installation: &str) -> laravel:
         .header("accept", "application/vnd.github+json")
         .header("user-agent", "visualci")
         .await?;
+    if rate_limit_answer(&response) {
+        return Err(rate_limit_error("installation token", &response));
+    }
     if !response.successful() {
         return Err(err(format!("installation token: HTTP {}", response.status())));
     }
@@ -271,17 +306,49 @@ pub fn configured(app: &GithubApp) -> bool {
 /// Below this many API calls left in the hour, a recheck stops instead of using up what webhooks and checks need.
 pub const RATE_LIMIT_RESERVE: i64 = 500;
 
-/// Every collaborator on a repository (`owner/name`) with their permission, keyed by GitHub user ID: direct
+/// Where GitHub's API serves a repository: `/repositories/{id}` by its permanent ID when it's known, else
+/// `/repos/{owner}/{name}`. A renamed or transferred repository, or one whose organization was renamed, keeps its ID,
+/// and GitHub answers its old name with a 301. This module's client follows redirects (its reads would survive one),
+/// but checks and PR comments go through the `outbound` client, which refuses them, so those writes to a stale name
+/// fail. The ID never goes stale. (5 Dec 2026: the
+/// `visualci-com` organization became `visualcihq`.)
+#[must_use]
+pub fn repo_api(id: Option<&str>, path: &str) -> String {
+    match numeric(id) {
+        Some(id) => format!("/repositories/{id}"),
+        None => format!("/repos/{path}"),
+    }
+}
+
+/// A linked project's repository at [`repo_api`], from its stored ID and URL (`None` with neither).
+#[must_use]
+pub fn linked_repo_api(id: Option<&str>, url: Option<&str>) -> Option<String> {
+    match numeric(id) {
+        Some(id) => Some(format!("/repositories/{id}")),
+        None => url.and_then(super::Repository::parse).map(|r| format!("/repos/{}", r.path)),
+    }
+}
+
+/// A GitHub ID: digits only.
+fn numeric(id: Option<&str>) -> Option<&str> {
+    id.filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Every collaborator on a repository (at [`repo_api`]) with their permission, keyed by GitHub user ID: direct
 /// collaborators, team members and organization members with access, as `affiliation=all` lists them. Public
-/// visibility gives nobody a place on it. `Err` when it can't be read completely (a partial list would drop people);
-/// also when GitHub's rate limit is down to [`RATE_LIMIT_RESERVE`].
+/// visibility gives nobody a place on it. `None` when GitHub answers 404, or 403 "Resource not accessible by
+/// integration": the installation can't read it (a public repository transferred to an account the installation
+/// doesn't cover still answers `GET /repositories/{id}`, but not this), so the caller treats the repository as unseen.
+/// `Err` when it can't be read completely (a partial list would drop people); also when GitHub's rate limit is down to
+/// [`RATE_LIMIT_RESERVE`] or answers instead (a 429, or a primary or secondary limit's 403), which [`rate_limited`]
+/// recognises, and on any other 403.
 ///
 /// # Errors
 /// Those.
-pub async fn collaborators(token: &str, repo: &str) -> laravel::Result<Vec<(String, Permission)>> {
+pub async fn collaborators(token: &str, repo: &str) -> laravel::Result<Option<Vec<(String, Permission)>>> {
     let mut out = Vec::new();
     for page in 1..=50 {
-        let response = client::get(format!("{}/repos/{repo}/collaborators", api()))
+        let response = client::get(format!("{}{repo}/collaborators", api()))
             .token(token)
             .header("accept", "application/vnd.github+json")
             .header("user-agent", "visualci")
@@ -290,10 +357,18 @@ pub async fn collaborators(token: &str, repo: &str) -> laravel::Result<Vec<(Stri
         if response.status() == 401 {
             token_refused(token).await;
         }
-        if !response.successful() {
-            return Err(err(format!("GET /repos/{repo}/collaborators: HTTP {}", response.status())));
-        }
         let remaining = response.header("x-ratelimit-remaining").and_then(|v| v.parse::<i64>().ok());
+        // Not readable by this installation: only a 404, or a 403 that says so. A rate limit (403 or 429, primary or
+        // secondary) or any other 403 is an error, so the sync defers or fails instead of unlinking anyone
+        if response.status() == 404 || not_accessible(&response) {
+            return Ok(None);
+        }
+        if rate_limit_answer(&response) {
+            return Err(rate_limit_error(&format!("GET {repo}/collaborators"), &response));
+        }
+        if !response.successful() {
+            return Err(err(format!("GET {repo}/collaborators: HTTP {}", response.status())));
+        }
         let list: Vec<Value> = response.json()?;
         let done = list.len() < 100;
         for c in &list {
@@ -309,7 +384,7 @@ pub async fn collaborators(token: &str, repo: &str) -> laravel::Result<Vec<(Stri
             return Err(err(format!("the rate limit is down to {} calls", remaining.unwrap_or(0))));
         }
         if done {
-            return Ok(out);
+            return Ok(Some(out));
         }
     }
     Err(err(format!("{repo} has more than 5,000 collaborators")))
@@ -340,36 +415,37 @@ pub async fn repository_path(token: &str, id: &str) -> laravel::Result<Option<St
     Ok(get(token, &format!("/repositories/{id}")).await?.and_then(|v| v["full_name"].as_str().map(str::to_string)))
 }
 
-/// A repository as GitHub describes it (`GET /repos/{path}`: visibility, licence, ID); `None` when the installation
-/// can't see it.
+/// A repository (at [`repo_api`]) as GitHub describes it: its name now, visibility, licence and ID; `None` when the
+/// installation can't see it.
 ///
 /// # Errors
 /// When GitHub can't be reached or refuses.
 pub async fn repository(token: &str, repo: &str) -> laravel::Result<Option<Value>> {
-    get(token, &format!("/repos/{repo}")).await
+    get(token, repo).await
 }
 
-/// A repository's licence file as GitHub finds it (`GET /repos/{repo}/license`): its path and text. `None` when it
-/// has none GitHub found. GitHub returns the file even when it can't name the licence (`NOASSERTION`).
+/// A repository's licence file as GitHub finds it (`GET {repo}/license`, the repository at [`repo_api`]): its path and
+/// text. `None` when it has none GitHub found. GitHub returns the file even when it can't name the licence
+/// (`NOASSERTION`).
 ///
 /// # Errors
 /// When GitHub can't be reached or refuses.
 pub async fn licence_file(token: &str, repo: &str) -> laravel::Result<Option<(String, String)>> {
     use base64::Engine;
-    let Some(answer) = get(token, &format!("/repos/{repo}/license")).await? else { return Ok(None) };
+    let Some(answer) = get(token, &format!("{repo}/license")).await? else { return Ok(None) };
     let (Some(path), Some(content)) = (answer["path"].as_str(), answer["content"].as_str()) else { return Ok(None) };
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(content.split_whitespace().collect::<String>())
-        .map_err(|e| err(format!("GET /repos/{repo}/license: {e}")))?;
+        .map_err(|e| err(format!("GET {repo}/license: {e}")))?;
     Ok(Some((path.to_string(), String::from_utf8_lossy(&bytes).into_owned())))
 }
 
-/// Whether a branch exists in a repository (`None` when the installation can't see the repository).
+/// Whether a branch exists in a repository (at [`repo_api`]; `None` when the installation can't see the repository).
 ///
 /// # Errors
 /// When GitHub can't be reached or refuses.
 pub async fn branch_exists(token: &str, repo: &str, branch: &str) -> laravel::Result<Option<bool>> {
-    if get(token, &format!("/repos/{repo}")).await?.is_none() {
+    if get(token, repo).await?.is_none() {
         return Ok(None);
     }
     let branch: String = branch
@@ -382,7 +458,7 @@ pub async fn branch_exists(token: &str, repo: &str, branch: &str) -> laravel::Re
             }
         })
         .collect();
-    Ok(Some(get(token, &format!("/repos/{repo}/branches/{branch}")).await?.is_some()))
+    Ok(Some(get(token, &format!("{repo}/branches/{branch}")).await?.is_some()))
 }
 
 /// A repository's permanent ID, by its path (`None` when the installation can't see it).
@@ -393,10 +469,12 @@ pub async fn repository_id(token: &str, repo: &str) -> laravel::Result<Option<St
     Ok(get(token, &format!("/repos/{repo}")).await?.and_then(|v| v["id"].as_i64().map(|i| i.to_string())))
 }
 
-/// Whether an error is GitHub's rate limit running low ([`collaborators`]): the work waits for the next run.
+/// Whether an error is GitHub's rate limit running low ([`collaborators`]) or answering instead of the API (a 429, or
+/// a primary or secondary limit's 403): the work waits for the next run.
 #[must_use]
 pub fn rate_limited(e: &laravel::Error) -> bool {
-    e.to_string().contains("the rate limit is down")
+    let e = e.to_string();
+    e.contains("the rate limit is down") || e.contains(RATE_LIMIT_ANSWER)
 }
 
 /// GitHub's role name for a collaborator (`admin`, `maintain`, `write`, `triage`, `read`).

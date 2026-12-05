@@ -378,7 +378,10 @@ fn github(role: &str) -> laravel::http::client::HttpFake {
         .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
         .with("api.github.com/repos/acme/web/collaborators/ada", client::response().status(204))
         .with("api.github.com/repos/acme/web/collaborators/ada/permission", json!({ "role_name": role }))
-        .with("api.github.com/repositories/42", json!({ "full_name": "acme/web" }))
+        .with(
+            "api.github.com/repositories/42",
+            json!({ "id": 42, "full_name": "acme/web", "private": false, "license": { "spdx_id": "MIT" } }),
+        )
         .with("api.github.com/repos/acme/web", json!({ "id": 42, "private": false, "license": { "spdx_id": "MIT" } }))
 }
 

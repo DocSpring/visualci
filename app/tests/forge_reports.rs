@@ -194,14 +194,14 @@ fn github_check_run_problem(body: &serde_json::Value) -> Option<String> {
 fn github() -> client::HttpFake {
     client::fake()
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
-        .with("api.github.com/repos/acme/web/check-runs", |request: &client::Request| {
+        .with("api.github.com/repositories/42/check-runs", |request: &client::Request| {
             let body: serde_json::Value = request.json().unwrap_or_default();
             match github_check_run_problem(&body) {
                 Some(problem) => client::response().status(422).json(json!({ "message": problem })),
                 None => client::response().json(json!({ "id": 900 })),
             }
         })
-        .with("api.github.com/repos/acme/web/issues/5/comments", json!({ "id": 700 }))
+        .with("api.github.com/repositories/42/issues/5/comments", json!({ "id": 700 }))
 }
 
 #[laravel::test(app = github_app)]
@@ -229,6 +229,91 @@ async fn a_changed_build_gets_a_waiting_check_and_a_comment(_app: Application) -
     assert_eq!(check_id.as_deref(), Some("900"), "the next update edits the same check run");
     let comments: Option<i64> = db::query!("SELECT count(*) FROM pr_comments WHERE pr_number = 5").scalar().await?;
     assert_eq!(comments, Some(1));
+    Ok(())
+}
+
+/// GitHub's permanent repository ID addresses the repository, so a repository or organization renamed since it was
+/// linked (its stored URL stale, which GitHub answers with a redirect VisualCI doesn't follow) still gets its check and
+/// comment. (5 Dec 2026: the `visualci-com` organization became `visualcihq`.)
+#[laravel::test(app = github_app)]
+async fn a_renamed_repository_still_gets_its_check_and_comment(_app: Application) -> laravel::Result<()> {
+    let build = linked_build(counts(1, 2)).await?;
+    let project_id = build.project_id;
+    db::query!("UPDATE projects SET repository_url = 'https://github.com/old-org/web' WHERE id = {project_id}")
+        .update()
+        .await?;
+    let github = github()
+        .with("api.github.com/repositories/42/issues/5/comments?*", json!([]))
+        .with("api.github.com/repos/*", client::response().status(301).json(json!({ "message": "Moved Permanently" })))
+        .prevent_stray_requests();
+    BuildChanged { build_id: build.id }.dispatch().await?;
+
+    let sent = github.sent();
+    let urls: Vec<&str> = sent.iter().map(|r| r.url()).collect();
+    assert!(urls.contains(&"https://api.github.com/repositories/42/check-runs"), "{urls:?}");
+    assert!(urls.contains(&"https://api.github.com/repositories/42/issues/5/comments"), "{urls:?}");
+    assert!(!urls.iter().any(|u| u.contains("/repos/")), "nothing by the stale name: {urls:?}");
+    let build_id = build.id;
+    let check_id: Option<String> =
+        db::query!("SELECT forge_check_id FROM builds WHERE id = {build_id}").scalar().await?;
+    assert_eq!(check_id.as_deref(), Some("900"));
+    Ok(())
+}
+
+/// The check and comment posted before a rename are updated after it by the repository's ID too: the check run is
+/// PATCHed (`forge_check_id` set) and the comment edited at `/repositories/42/...`, never at the stale name.
+#[laravel::test(app = github_app)]
+async fn after_a_rename_the_existing_check_and_comment_are_edited_by_id(_app: Application) -> laravel::Result<()> {
+    let build = linked_build(counts(1, 2)).await?;
+    let first = github().with("api.github.com/repositories/42/issues/5/comments?*", json!([]));
+    BuildChanged { build_id: build.id }.dispatch().await?;
+    drop(first);
+    let (build_id, project_id) = (build.id, build.project_id);
+    let check_id: Option<String> =
+        db::query!("SELECT forge_check_id FROM builds WHERE id = {build_id}").scalar().await?;
+    assert_eq!(check_id.as_deref(), Some("900"));
+    let comment_id: Option<String> =
+        db::query!("SELECT forge_comment_id FROM pr_comments WHERE pr_number = 5").scalar().await?;
+    assert_eq!(comment_id.as_deref(), Some("700"));
+
+    db::query!("UPDATE projects SET repository_url = 'https://github.com/old-org/web' WHERE id = {project_id}")
+        .update()
+        .await?;
+    db::query!("UPDATE builds SET review_state = 'approved' WHERE id = {build_id}").update().await?;
+    let github = client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repositories/42/check-runs/900", json!({ "id": 900 }))
+        .with("api.github.com/repositories/42/issues/comments/700", json!({ "id": 700 }))
+        .with("api.github.com/repos/*", client::response().status(301).json(json!({ "message": "Moved Permanently" })))
+        .prevent_stray_requests();
+    BuildChanged { build_id }.dispatch().await?;
+
+    let sent = github.sent();
+    let calls: Vec<(String, String)> = sent.iter().map(|r| (r.method().to_string(), r.url().to_string())).collect();
+    let patched = |url: &str| calls.iter().any(|(m, u)| m == "PATCH" && u == url);
+    assert!(patched("https://api.github.com/repositories/42/check-runs/900"), "{calls:?}");
+    assert!(patched("https://api.github.com/repositories/42/issues/comments/700"), "{calls:?}");
+    assert!(!calls.iter().any(|(_, u)| u.contains("/repos/")), "nothing by the stale name: {calls:?}");
+    Ok(())
+}
+
+/// A link whose repository ID isn't known yet still posts, by its `owner/name`.
+#[laravel::test(app = github_app)]
+async fn a_link_without_its_repository_id_posts_by_name(_app: Application) -> laravel::Result<()> {
+    let build = linked_build(counts(1, 2)).await?;
+    let project_id = build.project_id;
+    db::query!("UPDATE projects SET repository_id = NULL WHERE id = {project_id}").update().await?;
+    let github = client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repos/acme/web/check-runs", json!({ "id": 900 }))
+        .with("api.github.com/repos/acme/web/issues/5/comments?*", json!([]))
+        .with("api.github.com/repos/acme/web/issues/5/comments", json!({ "id": 700 }))
+        .prevent_stray_requests();
+    BuildChanged { build_id: build.id }.dispatch().await?;
+
+    let urls: Vec<String> = github.sent().iter().map(|r| r.url().to_string()).collect();
+    assert!(urls.iter().any(|u| u == "https://api.github.com/repos/acme/web/check-runs"), "{urls:?}");
+    assert!(urls.iter().any(|u| u == "https://api.github.com/repos/acme/web/issues/5/comments"), "{urls:?}");
     Ok(())
 }
 
@@ -280,16 +365,16 @@ async fn a_retry_edits_the_comment_already_posted(_app: Application) -> laravel:
     let marker = app::forge::pr_comment::MARKER;
     let github = client::fake()
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
-        .with("api.github.com/repos/acme/web/check-runs", json!({ "id": 900 }))
+        .with("api.github.com/repositories/42/check-runs", json!({ "id": 900 }))
         .with(
-            "api.github.com/repos/acme/web/issues/5/comments?*",
+            "api.github.com/repositories/42/issues/5/comments?*",
             json!([
                 { "id": 600, "body": format!("{marker} quoted"), "user": { "type": "User" } },
                 { "id": 701, "body": format!("{marker}\n### VisualCI"), "user": { "type": "Bot" } },
             ]),
         )
-        .with("api.github.com/repos/acme/web/issues/comments/701", json!({ "id": 701 }))
-        .with("api.github.com/repos/acme/web/issues/5/comments", json!({ "id": 702 }));
+        .with("api.github.com/repositories/42/issues/comments/701", json!({ "id": 701 }))
+        .with("api.github.com/repositories/42/issues/5/comments", json!({ "id": 702 }));
     BuildChanged { build_id: build.id }.dispatch().await?;
 
     let sent = github.sent();
@@ -328,8 +413,8 @@ async fn a_rate_limit_is_waited_out(_app: Application) -> laravel::Result<()> {
     let build = linked_build(counts(1, 2)).await?;
     let _github = client::fake()
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
-        .with("api.github.com/repos/acme/web/check-runs", client::response().status(429).header("retry-after", "5"))
-        .with("api.github.com/repos/acme/web/issues/5/comments*", client::response().status(429));
+        .with("api.github.com/repositories/42/check-runs", client::response().status(429).header("retry-after", "5"))
+        .with("api.github.com/repositories/42/issues/5/comments*", client::response().status(429));
     BuildChanged { build_id: build.id }.dispatch().await?;
     let comments: Option<i64> = db::query!("SELECT count(*) FROM pr_comments").scalar().await?;
     assert_eq!(comments, Some(0));
@@ -403,9 +488,9 @@ async fn deleting_a_project_clears_its_pull_requests_check_and_edits_its_comment
 
     let github = client::fake()
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
-        .with("api.github.com/repos/acme/web/check-runs/*", json!({ "id": 901 }))
-        .with("api.github.com/repos/acme/web/issues/comments/700", json!({ "id": 700 }))
-        .with("api.github.com/repos/acme/web/issues/5/comments*", json!([]));
+        .with("api.github.com/repositories/42/check-runs/*", json!({ "id": 901 }))
+        .with("api.github.com/repositories/42/issues/comments/700", json!({ "id": 700 }))
+        .with("api.github.com/repositories/42/issues/5/comments*", json!([]));
     let admin =
         create!(User { pid: laravel::str::uuid7(), name: "Admin", email: "admin@example.com", staff: false }).await?;
     app::domain::project_deletion::delete(&project, &admin).await?;
@@ -468,9 +553,9 @@ async fn a_comment_the_pull_request_cant_take_fails_once(_app: Application) -> l
     let build = linked_build(counts(1, 2)).await?;
     let github = client::fake()
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
-        .with("api.github.com/repos/acme/web/issues/5/comments?*", json!([]))
+        .with("api.github.com/repositories/42/issues/5/comments?*", json!([]))
         .with(
-            "api.github.com/repos/acme/web/issues/5/comments",
+            "api.github.com/repositories/42/issues/5/comments",
             client::response()
                 .status(422)
                 .json(json!({ "message": "Unable to create comment because issue is locked." })),

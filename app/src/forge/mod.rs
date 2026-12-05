@@ -257,6 +257,13 @@ impl Repository {
         Some(Self { forge: ForgeKind::Gitlab, url: format!("{scheme}://{host}/{path}"), path, id: None })
     }
 
+    /// Where GitHub's API serves it: by its permanent ID when known, so a renamed repository or organization doesn't
+    /// break the call (`github_app::repo_api`).
+    #[must_use]
+    pub fn github_api_path(&self) -> String {
+        github_app::repo_api(self.id.as_deref(), &self.path)
+    }
+
     /// The base URL of the site the repository is on: `https://gitlab.example.com`.
     #[must_use]
     pub fn site_url(&self) -> &str {

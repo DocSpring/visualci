@@ -1,6 +1,8 @@
 //! The hourly forge sync (sc-8900, the forge side), ported from today's `forge:sync` for GitHub:
 //!
 //! - links made before VisualCI stored GitHub's repository ID get it;
+//! - links follow their repository's name by that ID, so a rename whose webhook was missed (an organization's rename
+//!   sends none per repository) is followed within the hour ([`follow_renames`]);
 //! - every linked repository's collaborators are listed once ([`webhooks::reach`]) and everyone with a GitHub identity
 //!   is rechecked from that, so access lost without a webhook goes within the hour;
 //! - a project whose linker no longer maintains its repository (or whose repository the App can't see) is unlinked, so
@@ -27,6 +29,9 @@ use crate::config::GithubApp;
 pub struct Synced {
     pub people: usize,
     pub changed: usize,
+    /// Links whose repository was renamed or transferred (or its organization renamed) without a webhook saying so,
+    /// given its URL now.
+    pub renamed: usize,
     pub unlinked: usize,
     /// Projects made private, or no longer open source, by the daily recheck.
     pub open_source: usize,
@@ -59,6 +64,7 @@ pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
         .iter()
         .map(|r| r.try_get("user_id"))
         .collect::<Result<_, _>>()?;
+    let renamed = follow_renames(&reach).await?;
     let changed = webhooks::apply_reach(&reach, &people).await?;
     db::query!("DELETE FROM access_rechecks WHERE queued_at <= {started}::timestamptz").delete().await?;
     let unlinked = recheck_links(&reach, &unseen).await?;
@@ -73,7 +79,7 @@ pub async fn sync_github(app: &GithubApp) -> laravel::Result<Synced> {
         Err(e) if github_app::rate_limited(&e) => 0,
         Err(e) => return Err(e),
     };
-    Ok(Synced { people: people.len(), changed, unlinked, open_source, branches_closed, deferred: false })
+    Ok(Synced { people: people.len(), changed, renamed, unlinked, open_source, branches_closed, deferred: false })
 }
 
 /// Give links without GitHub's repository ID their ID. Returns the projects whose repository the App can't see.
@@ -101,6 +107,56 @@ async fn backfill_ids(app: &GithubApp) -> laravel::Result<Vec<i64>> {
         }
     }
     Ok(unseen)
+}
+
+/// Give links the URL their repository has now, by GitHub's ID ([`Reach::paths`]): a repository renamed or transferred,
+/// or an organization renamed (which sends no per-repository `renamed` delivery), whose webhook was missed. Only links
+/// through the installation that read it, and only where that installation could list its collaborators, so a project
+/// is never pointed at an owner its installation doesn't cover. A URL is replaced only if it's still the one read before
+/// GitHub was asked ([`Reach::links`]): a webhook that moved it meanwhile knows a newer name than this run read. The
+/// repository picker's cached names follow too. Returns how many projects changed.
+///
+/// # Errors
+/// On a database error.
+pub async fn follow_renames(reach: &Reach) -> laravel::Result<usize> {
+    let list: Vec<serde_json::Value> = reach
+        .links
+        .iter()
+        .filter_map(|l| {
+            let path = reach.paths.get(&(l.repository_id.clone(), l.installation.clone()))?;
+            Some(serde_json::json!({
+                "project": l.project_id, "url": l.url, "id": l.repository_id, "installation": l.installation,
+                "path": path,
+            }))
+        })
+        .collect();
+    if list.is_empty() {
+        return Ok(0);
+    }
+    let list = serde_json::Value::Array(list).to_string();
+    // A GitHub project's URL is always on github.com: `Repository::parse` gives `forge = 'github'` only to github.com
+    // (another `GITHUB_URL` is for testing and local only, `forge::check_github`), so the host is fixed here. The
+    // picker's cache is updated in a data-modifying CTE, which Postgres runs whether or not the outer query reads it.
+    let rows = db::query!(
+        "WITH r AS (SELECT * FROM jsonb_to_recordset({list}::jsonb) \
+           AS x(project bigint, url text, id text, installation text, path text)), \
+         picker AS (UPDATE user_repositories u SET full_name = n.path \
+           FROM (SELECT DISTINCT id, installation, path FROM r) n \
+           WHERE u.repository_id = n.id AND u.installation_id = n.installation AND u.full_name <> n.path) \
+         UPDATE projects p SET repository_url = 'https://github.com/' || r.path, updated_at = now() FROM r \
+         WHERE p.id = r.project AND p.forge = 'github' AND p.repository_id = r.id \
+           AND p.forge_installation = r.installation AND p.deleted_at IS NULL \
+           AND p.repository_url IS NOT DISTINCT FROM r.url \
+           AND p.repository_url IS DISTINCT FROM 'https://github.com/' || r.path \
+         RETURNING p.id, p.repository_url"
+    )
+    .select()
+    .await?;
+    for r in &rows {
+        let (id, url): (i64, String) = (r.try_get("id")?, r.try_get("repository_url")?);
+        tracing::info!(project_id = id, url, "its repository was renamed: following it");
+    }
+    Ok(rows.len())
 }
 
 /// Unlink projects whose linker no longer has Maintain or Admin on the repository, or whose repository the App can't
@@ -173,11 +229,8 @@ pub async fn close_deleted_branches(app: &GithubApp, limit: i64) -> laravel::Res
                 t
             }
         };
-        let path = match repository_id.as_deref() {
-            Some(id) => github_app::repository_path(&token, id).await?,
-            None => url.as_deref().and_then(super::Repository::parse).map(|r| r.path),
-        };
-        let Some(path) = path else { continue };
+        // By GitHub's ID when known, so a renamed repository or organization is still found
+        let Some(path) = github_app::linked_repo_api(repository_id.as_deref(), url.as_deref()) else { continue };
         match github_app::branch_exists(&token, &path, &branch).await {
             Ok(Some(false)) => {
                 super::events::BranchClosed { project_id, branch: branch.clone(), why: "branch_deleted".into() }
@@ -222,6 +275,7 @@ impl SyncForges {
                 tracing::info!(
                     people = s.people,
                     changed = s.changed,
+                    renamed = s.renamed,
                     unlinked = s.unlinked,
                     open_source = s.open_source,
                     branches_closed = s.branches_closed,

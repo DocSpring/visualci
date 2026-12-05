@@ -173,7 +173,8 @@ pub fn github_check_run(check: &Check) -> Value {
 }
 
 /// Create or update a check on a commit; returns its ID for the next update (GitLab keeps one status per name and
-/// commit, so its "ID" is the status's name).
+/// commit, so its "ID" is the status's name). GitHub's repository is addressed by its ID when known
+/// ([`Repository::github_api_path`]), so a renamed repository or organization still gets its checks.
 ///
 /// # Errors
 /// When the forge refuses it.
@@ -187,9 +188,10 @@ pub async fn report_check(
     match target {
         Target::Github { app, installation } => {
             let token = github_app::installation_token(app, installation).await?;
+            let repo = repository.github_api_path();
             let request = match existing {
-                Some(id) => client::patch(format!("{}/repos/{path}/check-runs/{id}", github())),
-                None => client::post(format!("{}/repos/{path}/check-runs", github())),
+                Some(id) => client::patch(format!("{}{repo}/check-runs/{id}", github())),
+                None => client::post(format!("{}{repo}/check-runs", github())),
             };
             let request =
                 request.token(&token).header("accept", "application/vnd.github+json").header("user-agent", "visualci");
@@ -231,7 +233,7 @@ pub async fn report_check(
 }
 
 /// Create or edit VisualCI's comment on a pull request (`existing` is the one it made before; one someone deleted is
-/// made again). Returns the comment's ID.
+/// made again). Returns the comment's ID. On GitHub, by the repository's ID when known, as [`report_check`].
 ///
 /// # Errors
 /// When the forge refuses it.
@@ -246,8 +248,8 @@ pub async fn upsert_comment(
     let (token, comments, one, what) = match target {
         Target::Github { app, installation } => (
             github_app::installation_token(app, installation).await?,
-            format!("{}/repos/{path}/issues/{pr_number}/comments", github()),
-            format!("{}/repos/{path}/issues/comments", github()),
+            format!("{}{}/issues/{pr_number}/comments", github(), repository.github_api_path()),
+            format!("{}{}/issues/comments", github(), repository.github_api_path()),
             "GitHub PR comment",
         ),
         Target::Gitlab { base, token } => {
