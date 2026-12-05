@@ -1160,6 +1160,8 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
         .await?
         .unwrap_or(0);
         groups::source_unchanged(&build).await?;
+        // Changes this branch already approved in an earlier build, content for content (after a rebase).
+        super::carried_approvals::apply(&build).await?;
 
         let warnings = warnings.clone();
         update!(build { warnings }).await?;
@@ -1293,9 +1295,10 @@ async fn conclude(
     // wait for review: approving one sets the baseline for its branch and environment.
     let first_on_default = build.mode == "ci" && !has_base && build.branch == default_branch;
     // A carried (or removed) change the branch's previous build had rejected keeps its rejection
-    // (`reruns::keep_rejections`): nothing else in a build being concluded has been reviewed.
+    // (`reruns::keep_rejections`): carried approvals are the only other review a build being concluded has.
     let rejected = all.iter().any(|s| is_change(s) && s.review.as_deref() == Some("rejected"));
-    // Every change already approved: a merged pull request's version it approved (`approve_merged`).
+    // Every change already approved: a merged pull request's version it approved (`approve_merged`), or an earlier
+    // approval on the branch carried (`carried_approvals`). Approved as it stands.
     let approved = all.iter().filter(|s| is_change(s)).all(|s| s.review.as_deref() == Some("approved"));
     let review_state = match conclusion {
         "failed" => "none",

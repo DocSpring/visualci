@@ -432,7 +432,7 @@ export type SnapshotRow = {
   /** How big the change is: the largest share of a page (or of the lines) that changed, and how many pixels (or
    * lines). The build lists the biggest first. */
   change: { fraction: number; amount: number } | null
-  /** The same new version was already approved on another branch. A hint: it approves nothing here. */
+  /** The same new version was already approved in another build, on another branch or earlier on this one. A hint. */
   approved_elsewhere: ApprovedElsewhere | null
   /** Every changed region is exactly a change a merged pull request approved: "matches PR #8's approved change". */
   matches?: { build: number; branch: string; pr_number: number | null; label: string } | null

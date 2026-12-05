@@ -2273,7 +2273,7 @@ a.stat-cell:hover {
   font-size: var(--text-sm);
 }
 
-/* A changed snapshot whose new version was already approved on another branch. */
+/* A changed snapshot whose new version was already approved in another build. */
 .snap-elsewhere {
   color: var(--color-added);
 }

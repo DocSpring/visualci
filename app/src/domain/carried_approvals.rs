@@ -1,0 +1,156 @@
+//! Approvals a branch's CI build carries from an earlier build of the same branch (DocSpring PR #1487): after a rebase,
+//! the anchor moves to a newer default-branch build and the branch's own earlier approvals stop counting as baselines
+//! (`baselines::resolve` takes only those newer than the anchor), so the same change would wait for the same review
+//! again. When the reviewer already saw exactly this content, its approval carries:
+//!
+//! - an added snapshot, when its content (the fingerprint: a PDF's, or an image's pixels) is identical to a snapshot
+//!   approved in an earlier build;
+//! - a changed snapshot, only when both its content and its base's are identical to an approved changed snapshot's: the
+//!   reviewer saw this very diff.
+//!
+//! Only within one suite of one project, on one branch and environment, in CI mode, and only an approval that still
+//! stands:
+//!
+//! - it's still the branch's newest approved version of that snapshot: once the branch approved something else for it
+//!   (a fix of a change approved by mistake), going back is a regression, and waits for review;
+//! - it wasn't withdrawn (rejected later in its own build, which deletes its baseline rows), nor, for a carried
+//!   approval, the review it came from;
+//! - nobody rejected that content on the branch after it was approved (by when the review was made, not which
+//!   build it was in: an older pending build can be rejected after a newer one was approved).
+//!
+//! A snapshot with an open comment thread on the branch isn't carried (a review couldn't approve it either), and a
+//! build with a failed snapshot carries nothing. A rejection doesn't carry: the snapshot waits for review as usual.
+//! Other branches' approvals stay a hint (`baselines::approved_elsewhere`).
+//!
+//! A carried approval is a baseline row with approval `carried`, the original approver and the original review's id,
+//! and the snapshot reads as approved. When every change in the build carried, the build concludes approved.
+
+use std::collections::BTreeMap;
+
+use laravel::db;
+
+use crate::models::{Build, Snapshot};
+
+/// Carry earlier approvals on the build's branch to its matching added and changed snapshots. Runs once, in the
+/// conclusion's transaction, before the build concludes. Returns how many snapshots it approved.
+///
+/// # Errors
+/// On a database error.
+pub async fn apply(build: &Build) -> laravel::Result<usize> {
+    if build.mode != "ci" {
+        return Ok(0);
+    }
+    let id = build.id;
+    // A build that concludes failed is reviewed for nothing.
+    let failed: Option<i32> =
+        db::query!("SELECT 1 FROM snapshots WHERE build_id = {id} AND state = 'failed' LIMIT 1").scalar().await?;
+    if failed.is_some() {
+        return Ok(0);
+    }
+    let rows = db::query!(
+        "SELECT DISTINCT ON (s.id) s.id AS snapshot_id, s.name, s.platform, bl.approved_by, bl.review_id \
+         FROM snapshots s \
+         JOIN builds b ON b.id = s.build_id \
+         JOIN builds b2 ON b2.project_id = b.project_id AND b2.name = b.name AND b2.branch = b.branch \
+           AND b2.environment = b.environment AND b2.mode = 'ci' AND b2.id < b.id \
+         JOIN snapshots s2 ON s2.build_id = b2.id AND s2.name = s.name AND s2.platform = s.platform \
+           AND s2.environment = s.environment AND s2.source_fingerprint = s.source_fingerprint \
+           AND s2.state IN ('added', 'changed') AND s2.review = 'approved' \
+         JOIN baselines bl ON bl.build_id = b2.id AND bl.snapshot_id = s2.id AND bl.approval IN ('review', 'carried') \
+         LEFT JOIN snapshots base ON base.id = s.base_snapshot_id \
+         LEFT JOIN snapshots base2 ON base2.id = s2.base_snapshot_id \
+         WHERE s.build_id = {id} AND s.platform <> 'visualci' AND s.review IS NULL AND NOT s.sourced \
+           AND s.source_fingerprint <> '' \
+           AND (s.state = 'added' \
+             OR (s.state = 'changed' AND s2.state = 'changed' AND base.source_fingerprint <> '' \
+                 AND base.source_fingerprint = base2.source_fingerprint)) \
+           AND (bl.approval = 'review' OR (bl.review_id IS NOT NULL AND EXISTS ( \
+             SELECT 1 FROM baselines o WHERE o.project_id = bl.project_id AND o.build_name = bl.build_name \
+               AND o.name = bl.name AND o.platform = bl.platform AND o.environment = bl.environment \
+               AND o.branch = bl.branch AND o.review_id = bl.review_id AND o.approval = 'review'))) \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM baselines later LEFT JOIN snapshots ls ON ls.id = later.snapshot_id \
+             WHERE later.project_id = b.project_id AND later.build_name = b.name AND later.branch = b.branch \
+               AND later.name = bl.name AND later.platform = bl.platform AND later.environment = bl.environment \
+               AND later.id > bl.id AND later.build_id <> b.id \
+               AND (ls.id IS NULL OR ls.source_fingerprint <> s.source_fingerprint)) \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM snapshots s3 JOIN builds b3 ON b3.id = s3.build_id \
+               JOIN reviews r3 ON r3.build_id = b3.id AND r3.action = 'reject' \
+                 AND r3.snapshot_ids @> jsonb_build_array(s3.id) \
+             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch = b.branch \
+               AND b3.environment = b.environment AND b3.mode = 'ci' AND b3.id <> b.id \
+               AND s3.name = s.name AND s3.platform = s.platform AND s3.source_fingerprint = s.source_fingerprint \
+               AND s3.review = 'rejected' AND r3.created_at > bl.created_at) \
+         ORDER BY s.id, b2.id DESC, bl.id DESC"
+    )
+    .select()
+    .await?;
+    let mut found = Vec::new();
+    for r in rows {
+        let key = (r.try_get::<String>("name")?, r.try_get::<String>("platform")?);
+        let approval = (r.try_get::<Option<i64>>("approved_by")?, r.try_get::<Option<i64>>("review_id")?);
+        found.push((key, approval, r.try_get::<i64>("snapshot_id")?));
+    }
+    // An open comment thread blocks approving its snapshot (`reviews::review`): it needs an answer first.
+    let keys: Vec<(String, String)> = found.iter().map(|(k, _, _)| k.clone()).collect();
+    let open = super::comments::open_on(build.project_id, &build.branch, &keys).await?;
+    let blocked = |k: &(String, String)| open.iter().any(|t| t.snapshot_name == k.0 && t.platform == k.1);
+    // Grouped by the approval they carry: its approver and review.
+    let mut by_approval: BTreeMap<(Option<i64>, Option<i64>), Vec<i64>> = BTreeMap::new();
+    for (key, approval, snapshot_id) in found {
+        if !blocked(&key) {
+            by_approval.entry(approval).or_default().push(snapshot_id);
+        }
+    }
+    let mut carried = 0;
+    for ((approved_by, review_id), ids) in by_approval {
+        db::query!("UPDATE snapshots SET review = 'approved', updated_at = now() WHERE id IN ({...ids})")
+            .update()
+            .await?;
+        let snapshots = Snapshot::query().filter(Snapshot::id.is_in(ids)).get().await?;
+        let refs: Vec<&Snapshot> = snapshots.iter().collect();
+        super::baselines::record(build, &refs, approved_by, review_id, "carried").await?;
+        carried += snapshots.len();
+    }
+    Ok(carried)
+}
+
+/// What a build carried, for its check: "Approved earlier on this branch by Ada Lovelace (build #12)", one line per
+/// approval it carried, or `None` when it carried nothing.
+///
+/// # Errors
+/// On a database error.
+pub async fn summary(build_id: i64) -> laravel::Result<Option<String>> {
+    let rows = db::query!(
+        "SELECT DISTINCT ON (o.number, r.id) o.number, COUNT(*) OVER (PARTITION BY o.number, r.id) AS n, \
+           u.name AS approver, r.source, r.client_name, r.agent, r.token_name \
+         FROM baselines bl \
+         LEFT JOIN reviews r ON r.id = bl.review_id \
+         LEFT JOIN builds o ON o.id = r.build_id \
+         LEFT JOIN users u ON u.id = bl.approved_by \
+         WHERE bl.build_id = {build_id} AND bl.approval = 'carried' \
+         ORDER BY o.number, r.id"
+    )
+    .select()
+    .await?;
+    let mut lines = Vec::new();
+    for r in rows {
+        let person: Option<String> = r.try_get("approver")?;
+        let who = match r.try_get::<Option<String>>("source")? {
+            Some(source) => super::reviews::by(
+                &source,
+                r.try_get::<Option<String>>("client_name")?.as_deref(),
+                r.try_get::<Option<String>>("agent")?.as_deref(),
+                r.try_get::<Option<String>>("token_name")?.as_deref(),
+                person.as_deref(),
+            ),
+            None => person.unwrap_or_else(|| "someone".to_string()),
+        };
+        let n: i64 = r.try_get("n")?;
+        let changes = if n == 1 { "1 change".to_string() } else { format!("{n} changes") };
+        let build = r.try_get::<Option<i32>>("number")?.map(|n| format!(" (build #{n})")).unwrap_or_default();
+        lines.push(format!("{changes} approved earlier on this branch by {who}{build}."));
+    }
+    Ok((!lines.is_empty()).then(|| lines.join(" ")))
+}
