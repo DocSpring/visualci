@@ -1,0 +1,39 @@
+{{- /* One screenshot from a VisualCI gallery, rendered when the site builds: an <img>, or a <picture> that shows the dark
+shot to readers whose setting is dark.
+
+    {{ partial "visualci-screenshot.html" (dict "manifest" "https://app.visualci.com/g/acme/web.json" "screen" "overview" "link" true) }}
+
+"manifest" is the gallery manifest's URL (or a manifest already parsed), "markdown" true gives Markdown for a README in
+place of HTML, and every other key a screenshot option in the contract's spelling: screen (required), group, theme,
+size, alt, link, thumb, loading, dimensions, groups. A manifest that can't be read, a screen it doesn't have and invalid
+options fail the build. It needs no script or stylesheet. */ -}}
+{{- $where := .where -}}
+{{- if not $where }}{{ $where = "a template" }}{{ with .page }}{{ $where = .RelPermalink }}{{ end }}{{ end -}}
+{{- $known := slice "screen" "group" "theme" "size" "alt" "link" "thumb" "loading" "dimensions" "groups" -}}
+{{- $options := dict -}}
+{{- $err := "" -}}
+{{- range $k, $v := . -}}
+  {{- if in (slice "page" "manifest" "where" "markdown") $k }}{{ continue }}{{ end -}}
+  {{- if not (in $known $k) }}{{ $err = printf "unknown option %s (the options are %s)" $k (delimit $known ", ") }}{{ break }}{{ end -}}
+  {{- $options = merge $options (dict $k $v) -}}
+{{- end -}}
+{{- $manifest := .manifest -}}
+{{- if $err -}}
+{{- else if eq (printf "%T" $manifest) "string" -}}
+  {{- $read := partial "visualci-gallery/fetch.html" $manifest -}}
+  {{- $err = $read.error -}}
+  {{- $manifest = $read.manifest -}}
+{{- else if eq $manifest nil -}}
+  {{- $err = "the screenshot needs a manifest: its URL, https://app.visualci.com/g/<org>/<project>.json" -}}
+{{- end -}}
+{{- $out := "" -}}
+{{- if not $err -}}
+  {{- $r := partial "visualci-gallery/screenshot.html" (dict "manifest" $manifest "options" $options) -}}
+  {{- $err = $r.error -}}
+  {{- if not $err }}{{ $out = partial (cond (eq .markdown true) "visualci-gallery/screenshot-markdown.html" "visualci-gallery/screenshot-html.html") $r.shown }}{{ end -}}
+{{- end -}}
+{{- if $err -}}
+  {{- errorf "visualci-screenshot in %s: %s" $where $err -}}
+{{- else -}}
+  {{- $out | safeHTML -}}
+{{- end -}}

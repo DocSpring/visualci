@@ -7,6 +7,9 @@ script and stylesheet (this module's version, from jsDelivr when the site builds
 fingerprinted) bring it to life. A manifest that can't be read, or has nothing to show, and invalid options fail the
 build. Needs Hugo 0.146 or later.
 
+For one screenshot, in the reader's light or dark mode, `{{< visualci-screenshot screen="overview" ... >}}` and the
+`visualci-screenshot.html` partial ([One screenshot](https://visualci.com/docs/gallery/screenshot/)).
+
 ```sh
 hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.4.0
 ```

@@ -92,6 +92,19 @@ link: true
 ```
 ````
 
+[Hugo](/docs/gallery/hugo/), a `visualci-screenshot` shortcode in any page (or the `visualci-screenshot.html` partial in a template, which takes `markdown: true` for Markdown):
+
+<!-- example: clients/gallery/hugo/examples/site/content/overview.md -->
+```md
+---
+title: Overview
+---
+
+One screenshot, in the reader's light or dark mode, linked to the full-size original.
+
+{{< visualci-screenshot manifest="https://app.visualci.com/g/acme/web.json" screen="overview" link=true >}}
+```
+
 ## In your own code
 
 The libraries have two functions that take a parsed manifest and the options below, and return a string:

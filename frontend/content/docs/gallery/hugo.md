@@ -92,6 +92,10 @@ The `visualci-gallery.html` partial takes the page, `manifest` and the options i
 
 `manifest` can also be a manifest you've already read, from your site's data files for one.
 
+## One screenshot
+
+The `visualci-screenshot` shortcode shows one screen from the same manifest, in the reader's light or dark mode, with no script or stylesheet. See [One screenshot](/docs/gallery/screenshot/) for its options and the partial.
+
 ## Theming
 
 Set the `--vg-*` variables to your site's tokens, and the gallery's colours follow its light and dark mode. Declare `color-scheme` for each mode too: the gallery's other colours follow it. From the example site's `static/site.css`:

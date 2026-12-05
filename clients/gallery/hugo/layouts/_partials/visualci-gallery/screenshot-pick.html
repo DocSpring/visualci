@@ -1,0 +1,12 @@
+{{- /* The image a screenshot shows of variant .v: its small copy when .thumb, else its URL with its 2x copy's (nil when
+it has none or it's the same file), and its size. */ -}}
+{{- $v := .v -}}
+{{- $out := dict -}}
+{{- if .thumb -}}
+  {{- $out = dict "src" $v.thumb.url "src2x" nil "width" $v.thumb.width "height" $v.thumb.height -}}
+{{- else -}}
+  {{- $src2x := index dict "none" -}}
+  {{- if and (ne $v.url2x nil) (ne $v.url2x $v.url) }}{{ $src2x = $v.url2x }}{{ end -}}
+  {{- $out = dict "src" $v.url "src2x" $src2x "width" $v.width "height" $v.height -}}
+{{- end -}}
+{{- return $out -}}

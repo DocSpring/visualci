@@ -1,0 +1,14 @@
+{{- /* A screenshot (. is screenshot.html's shown) for a README: Markdown's ![alt](url), linked when asked, or the HTML
+<picture> when it has a dark shot. Markdown's backslash escapes every ASCII punctuation character in the alt, and the
+characters that would end a URL, start an escape or an entity in it. */ -}}
+{{- $out := "" -}}
+{{- if .dark -}}
+  {{- $out = partial "visualci-gallery/screenshot-html.html" . -}}
+{{- else -}}
+  {{- $alt := replaceRE "([!-/:-@\\[-`{-~])" `\$1` .alt -}}
+  {{- $url := `([\\()&])` -}}
+  {{- $out = printf "![%s](%s)" $alt (replaceRE $url `\$1` .light.src) -}}
+  {{- if .link }}{{ $out = printf "[%s](%s)" $out (replaceRE $url `\$1` .href) }}{{ end -}}
+  {{- $out = printf "%s\n" $out -}}
+{{- end -}}
+{{- return $out -}}
