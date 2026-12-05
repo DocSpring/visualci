@@ -23,6 +23,12 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   it). Ignore a zizmor finding only inline (`# zizmor: ignore[audit]`) with the reason beside it; allow a made-up
   value in `.betterleaks.toml` only with a description of what it is. A real secret that reached a commit is revoked,
   not allowlisted.
+- **Dependencies are audited** by the Audit workflow (on pull requests and daily on main): cargo-deny for the Rust
+  workspaces (a `deny.toml` beside each manifest: advisories, licences, sources) and Trivy for every lockfile. Fix a
+  finding by upgrading. An ignore says why it doesn't apply: in `deny.toml` with a `reason`, in `.trivyignore.yaml`
+  with a `statement` and an `expired_at` at most six months out. A new dependency licence goes into `deny.toml`'s
+  allow list only after a look (no copyleft in the CLI or the images). In `deny.toml`, ignores and licences nothing
+  uses any more fail the job: remove them.
 - **Hold the merge lock from the final rebase to the merge.** A PR must be up to date with `main` before it merges,
   so a merge by one agent sends every other agent's PR back through CI. Take Fleetlayer's lock, one per repository,
   around the last rebase, the CI run and the merge, in one script, and only for one PR at a time:

@@ -1,4 +1,4 @@
-# Tool versions for the frontend, scripts, git hooks, CI's security job and the gallery's Hugo module (mise).
+# Tool versions for the frontend, scripts, git hooks, CI's security and audit jobs and the gallery's Hugo module (mise).
 # scripts/on-dev loads them on docspring-dev, where mise has no global default node.
 [tools]
 node = "24.21.0"
@@ -9,3 +9,5 @@ zizmor = "1.33.1"
 betterleaks = "1.10.1"
 oxfmt = "0.81.0"
 hugo = "0.171.0"
+cargo-deny = "0.22.3"
+trivy = "0.77.0"
