@@ -11,11 +11,6 @@
 .github/zizmor.yml zizmor: ignore[audit] -- not a suppression: the file's comment showing the syntax
 clients/github-action/action.yml zizmor: ignore[github-env] -- GITHUB_PATH gets a directory under RUNNER_TEMP named from the workflow author's own inputs
 
-# docker/renderer.Dockerfile's two hadolint warnings wait for the renderer's next rebuild (sc-9674): any edit to that file rebuilds the renderer image.
-.github/workflows/ci.yml --ignore DL3003 -- the renderer's PDFBox step cds; fixed in its rebuild (sc-9674)
-.github/workflows/ci.yml --ignore DL4006 -- the renderer's PDFBox step pipes without pipefail; fixed in its rebuild (sc-9674)
-lefthook.yml --ignore DL3003 -- the same two renderer warnings in the hook (sc-9674)
-lefthook.yml --ignore DL4006 -- the same two renderer warnings in the hook (sc-9674)
 
 # Rust
 app/src/domain/compare.rs #[allow(clippy::too_many_arguments) -- page_state takes the snapshot, store, project, both pages, the diff options and the mask; a struct would only be built to be taken apart
@@ -32,6 +27,7 @@ clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are co
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
 crates/visualci-cli/src/client.rs #[allow(clippy::type_complexity) -- a test helper's return type (the server's URL and request count, and the last bundle); a type alias for it would be used twice
+crates/visualci-cli/src/main.rs #[allow(clippy::cast_precision_loss) -- a download's byte count shown in MB; precision past 2^52 bytes doesn't matter there
 crates/visualci-wasm/src/lib.rs #![allow(unsafe_code) -- the wasm exports hand the page raw pointers into linear memory; there is no safe form
 crates/visualci-wasm/src/lib.rs #[allow(clippy::too_many_arguments) -- a wasm export takes plain numbers and pointers, never a struct
 
@@ -42,3 +38,4 @@ scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- single-quoted programs o
 scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- single-quoted programs on purpose: bash -c scripts take their arguments as $1.., and the jq filter uses jq variables ($red), so nothing may expand here
 scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- single-quoted programs on purpose: bash -c scripts take their arguments as $1.., and the jq filter uses jq variables ($red), so nothing may expand here
 scripts/ci/test_migration_safety.py noqa: E402 -- the import has to follow the sys.path change that finds the module
+scripts/ci/test_pdf_allowlist.py noqa: E402 -- the import has to follow the sys.path change that finds the module
