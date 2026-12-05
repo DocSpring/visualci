@@ -1,1 +1,0 @@
-The **flaky?** hint also marks a screenshot that came out differently on another run of the same commit, or that keeps flipping on the default branch. Runs a few pixels apart count as one version, so a flake on a short branch gets pointed out too.
