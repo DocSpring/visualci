@@ -223,8 +223,10 @@ true; `"off"` when false; else the caps with every key filled in from the defaul
 - The starting choice `C`, one value per dimension: for the grid, the first group's first value of each; for the
   strip, the first value of each dimension, in its order, that any group has. A group starts at `C(g)`: `C`'s value
   of each dimension when the group has it, else the group's first.
-- A card's combination for a choice: for each `first` dimension the card has no variant of the chosen value in, its
-  own first value; the choice's value otherwise. A card is **off** for a choice when some `hide` dimension's chosen
+- A card's combination for a choice: the choice's value of each dimension, except each `first` dimension the card
+  has no variant of the chosen value in, which takes the value of the card's first variant. Then each of those, in the
+  dimensions' order, takes instead the value of the card's first variant whose values match the combination's for
+  every other dimension, when there is one. A card is **off** for a choice when some `hide` dimension's chosen
   value isn't among its variants'. A card's image for a choice is the one whose combinations include the card's
   combination.
 - `DIMS`: for each dimension, `{key}:{missing}:{value keys joined with ","}`, joined with a space. `PORTRAIT`: the

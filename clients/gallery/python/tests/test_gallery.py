@@ -54,12 +54,59 @@ class Contract(unittest.TestCase):
 
 class Helpers(unittest.TestCase):
     def test_parse_shot(self):
-        self.assertEqual("screenshots/app/billing", parse_shot("screenshots/app/billing/1440-dark-2x", 2880, 1800)["key"])
-        self.assertEqual("phone", parse_shot("ios/usage-light", 1206, 2622)["size"])
-        self.assertEqual("desktop", parse_shot("mac/proposal-light", 920, 992, "desktop")["size"])
-        # A newline isn't the end of the string, and only ASCII digits are a width.
-        self.assertIsNone(parse_shot("a-light-1440\n", 1440, 900)["theme"])
-        self.assertIsNone(parse_shot("x/١٤٤٠-light", 1440, 900)["css_width"])
+        def shot(key, values, x2=False, css_width=None):
+            return {"key": key, "values": values, "x2": x2, "css_width": css_width}
+
+        cases = {
+            "overview-dark-1440": shot("overview", {"theme": "dark"}, css_width=1440),
+            "ios/usage-light.png": shot("ios/usage", {"theme": "light"}),
+            "shots/app/billing/1440-dark-2x": shot("shots/app/billing", {"theme": "dark"}, True, 1440),
+            "dark-mode-light": shot("dark-mode", {"theme": "light"}),
+            # Values and the width in any order, and a size by name.
+            "home-1440-light": shot("home", {"theme": "light"}, css_width=1440),
+            "home-phone-dark": shot("home", {"theme": "dark", "size": "phone"}),
+            "shots/home/phone-light": shot("shots/home", {"theme": "light", "size": "phone"}),
+            # A width alone, or a name that is only values, is a screen of its own.
+            "overview-1440": shot("overview-1440", {}),
+            "light": shot("light", {}),
+            "1440-dark": shot("1440-dark", {}),
+            "a-1440-2x": shot("a-1440-2x", {}),
+            # Only ASCII digits are a width, and a newline isn't the end of the string.
+            "x/\u0661\u0664\u0664\u0660-light": shot("x/\u0661\u0664\u0664\u0660", {"theme": "light"}),
+            "a-light-1440\n": shot("a-light-1440\n", {}),
+            "logo.PNG": shot("logo", {}),
+            # Leading zeros don't count.
+            "a-light-0390": shot("a", {"theme": "light"}, css_width=390),
+        }
+        for name, expected in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(expected, parse_shot(name))
+
+    def test_parse_shot_peels_the_longest_value_once_per_dimension(self):
+        item = {"name": "a", "url": "https://x/a", "width": 1, "height": 1}
+        dims = build_model(
+            {"groups": [{"name": "G", "items": [item]}]},
+            dimensions=[
+                {"key": "theme", "values": [{"key": "light"}, {"key": "dark"}, {"key": "high-contrast"}]},
+                {"key": "lang", "values": [{"key": "en"}, {"key": "fr"}]},
+            ],
+        )["dimensions"]
+        self.assertEqual(
+            {"key": "pricing", "values": {"theme": "high-contrast", "lang": "fr"}, "x2": False, "css_width": None},
+            parse_shot("pricing-high-contrast-fr", dims),
+        )
+        self.assertEqual(
+            {"key": "dark", "values": {"theme": "light"}, "x2": False, "css_width": None}, parse_shot("dark-light", dims)
+        )
+
+    def test_refuses_a_screen_missing_a_theme(self):
+        def item(name, width=1440, height=900):
+            return {"name": name, "url": f"https://x/{name}.png", "width": width, "height": height}
+
+        groups = [{"name": "G", "items": [item("a-light-1440"), item("a-dark-1440"), item("a-light-390", 390, 844)]}]
+        with self.assertRaises(GalleryError) as e:
+            build_model({"groups": groups})
+        self.assertEqual("gallery screen a in group G has no dark phone screenshot", str(e.exception))
 
     def test_humanize_and_slugify(self):
         self.assertEqual("Billing, free plan", humanize(["billing", "free_plan"]))

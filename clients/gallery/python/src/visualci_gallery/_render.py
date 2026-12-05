@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-SIZE_LABEL = {"desktop": "Desktop", "phone": "Phone"}
+Choice = dict[str, str]
 
 
 def escape(s: str) -> str:
@@ -15,20 +15,36 @@ def escape(s: str) -> str:
     )
 
 
-def _theme_switch() -> str:
+def _dim_switch(d: dict[str, Any], keys: list[str], place: str, current: str, gid: str) -> str:
+    """A dimension's switch: segmented buttons for two or three values, a select-only combobox for more."""
+    labels = {v["key"]: escape(v["label"]) for v in d["values"]}
+    name = escape(d["label"])
+    if len(keys) <= 3:
+        return (
+            f'<div class="vg-seg" role="group" aria-label="{name}" data-vg-dim="{d["key"]}">'
+            + "".join(f'<button type="button" data-vg-set="{k}" aria-pressed="false">{labels[k]}</button>' for k in keys)
+            + "</div>"
+        )
+    lst = f"{gid}-{place}-{d['key']}"
     return (
-        '<div class="vg-seg" role="group" aria-label="Theme">'
-        '<button type="button" data-vg-set-theme="light" aria-pressed="false">Light</button>'
-        '<button type="button" data-vg-set-theme="dark" aria-pressed="false">Dark</button>'
-        "</div>"
+        f'<div class="vg-combo" data-vg-dim="{d["key"]}">'
+        f'<button type="button" class="vg-combo-button" role="combobox" aria-label="{name}" aria-haspopup="listbox"'
+        f' aria-expanded="false" aria-controls="{lst}">{labels[current]}</button>'
+        f'<ul class="vg-combo-list" role="listbox" id="{lst}" aria-label="{name}" hidden>'
+        + "".join(
+            f'<li role="option" id="{lst}-{k}" data-vg-set="{k}" aria-selected="false">{labels[k]}</li>' for k in keys
+        )
+        + "</ul></div>"
     )
 
 
-def _size_switch(sizes: list[str], extra: str = "") -> str:
-    buttons = "".join(
-        f'<button type="button" data-vg-set-size="{s}" aria-pressed="false">{SIZE_LABEL[s]}</button>' for s in sizes
+def _switches(model: dict[str, Any], values: dict[str, list[str]], place: str, current: Choice, gid: str) -> str:
+    """A switch for each dimension with two or more of `values` (not the theme's without its switch)."""
+    return "".join(
+        _dim_switch(d, values[d["key"]], place, current[d["key"]], gid)
+        for d in model["dimensions"]
+        if len(values[d["key"]]) > 1 and (d["key"] != "theme" or model["themeSwitch"])
     )
-    return f'<div class="vg-seg{extra}" role="group" aria-label="Screen size">{buttons}</div>'
 
 
 def _bytes_attrs(v: dict[str, Any]) -> str:
@@ -43,16 +59,42 @@ def _bytes_attrs(v: dict[str, Any]) -> str:
     )
 
 
-def _image(title: str, v: dict[str, Any], themes: list[str]) -> str:
-    alt = f"{title}, {SIZE_LABEL[v['size']].lower()}, {' and '.join(themes)}"
-    thumb = v["thumb"]
-    src = thumb["url"] if thumb else v["url"]
-    return (
-        f'<img class="vg-img" data-vg-size="{v["size"]}" data-vg-theme="{" ".join(themes)}" src="{escape(src)}"'
-        + (f' data-src-full="{escape(v["url"])}"' if thumb else "")
-        + (f' data-src-2x="{escape(v["url2x"])}"' if v["url2x"] else "")
-        + _bytes_attrs(v)
-        + f' width="{v["width"]}" height="{v["height"]}" alt="{escape(alt)}" loading="lazy" decoding="async">'
+def _combo_of(model: dict[str, Any], values: Choice) -> str:
+    return ".".join(values[d["key"]] for d in model["dimensions"])
+
+
+def _card_combo(model: dict[str, Any], sc: dict[str, Any], choice: Choice) -> Choice:
+    """A card's combination for a choice: its own first value of each "first" dimension it lacks the chosen one of."""
+    variants = sc["variants"]
+
+    def has(d: dict[str, Any]) -> bool:
+        return any(v["values"][d["key"]] == choice[d["key"]] for v in variants)
+
+    out: Choice = {}
+    for d in model["dimensions"]:
+        out[d["key"]] = variants[0]["values"][d["key"]] if not has(d) and d["missing"] == "first" else choice[d["key"]]
+    # The card's first value must also go with the rest of the combination: take it from a variant that has the rest.
+    for d in model["dimensions"]:
+        if d["missing"] != "first" or has(d):
+            continue
+        match = next(
+            (
+                v
+                for v in variants
+                if all(e["key"] == d["key"] or v["values"][e["key"]] == out[e["key"]] for e in model["dimensions"])
+            ),
+            None,
+        )
+        if match is not None:
+            out[d["key"]] = match["values"][d["key"]]
+    return out
+
+
+def _card_off(model: dict[str, Any], sc: dict[str, Any], choice: Choice) -> bool:
+    """Off for a choice: some "hide" dimension's chosen value isn't among the card's."""
+    return any(
+        d["missing"] == "hide" and not any(v["values"][d["key"]] == choice[d["key"]] for v in sc["variants"])
+        for d in model["dimensions"]
     )
 
 
@@ -60,28 +102,55 @@ def _thumb_url(v: dict[str, Any]) -> str | None:
     return v["thumb"]["url"] if v["thumb"] else None
 
 
-def _card(sc: dict[str, Any], sizes: list[str], heading: str, caption: bool, fit: str) -> str:
-    imgs: list[str] = []
-    shown: list[str] = []
-    first = None
-    for size in sizes:
-        at = [v for v in sc["variants"] if v["size"] == size]
-        if not at:
-            continue
-        shown.append(size)
-        first = first or at[0]
-        # Every size has both themes (the model refuses a screen without); the same image for both is shown once.
-        if at[0]["url"] == at[1]["url"] and at[0]["url2x"] == at[1]["url2x"] and _thumb_url(at[0]) == _thumb_url(at[1]):
-            imgs.append(_image(sc["title"], at[0], ["light", "dark"]))
+def _card(
+    model: dict[str, Any],
+    g: dict[str, Any],
+    sc: dict[str, Any],
+    choice: Choice,
+    variants: list[dict[str, Any]],
+    heading: str,
+    caption: bool,
+    fit: str,
+) -> str:
+    """One card: a link to its image for the choice (which hydrate() turns into the full-size view), the images, its
+    title and caption."""
+    imgs: list[list[dict[str, Any]]] = []
+    for v in variants:
+        same = next(
+            (
+                i
+                for i in imgs
+                if i[0]["url"] == v["url"] and i[0]["url2x"] == v["url2x"] and _thumb_url(i[0]) == _thumb_url(v)
+            ),
+            None,
+        )
+        if same is not None:
+            same.append(v)
         else:
-            imgs.extend(_image(sc["title"], v, [v["theme"]]) for v in at)
-    assert first is not None
+            imgs.append([v])
+    combo = _card_combo(model, sc, choice)
+
+    def holds(i: list[dict[str, Any]], c: Choice) -> bool:
+        target = _combo_of(model, c)
+        return any(_combo_of(model, v["values"]) == target for v in i)
+
+    first = next((i for i in imgs if holds(i, combo)), imgs[0])
+    themes = g["values"]["theme"]
+    follows = "light" in themes and "dark" in themes
+
+    def shown(i: list[dict[str, Any]]) -> str | None:
+        if not follows:
+            return "" if holds(i, combo) else None
+        marks = [t for t in ("light", "dark") if holds(i, {**combo, "theme": t})]
+        return " ".join(marks) if marks else None
+
     return (
-        f'<li class="vg-card" data-vg-screen="{escape(sc["key"])}" data-vg-sizes="{" ".join(shown)}"'
+        f'<li class="vg-card" data-vg-screen="{escape(sc["key"])}"'
+        + (" data-vg-off" if _card_off(model, sc, choice) else "")
         + (' data-vg-fit="contain"' if fit == "contain" else "")
         + ">"
-        + f'<a class="vg-thumb" href="{escape(first["url"])}" data-vg-open aria-label="{escape(sc["title"])}: view full size">'
-        + "".join(imgs)
+        + f'<a class="vg-thumb" href="{escape(first[0]["url"])}" data-vg-open aria-label="{escape(sc["title"])}: view full size">'
+        + "".join(_image(model, g, sc["title"], i, shown(i)) for i in imgs)
         + "</a>"
         + f'<{heading} class="vg-card-title">{escape(sc["title"])}</{heading}>'
         + (f'<p class="vg-caption">{escape(sc["caption"])}</p>' if caption and sc["caption"] is not None else "")
@@ -89,56 +158,24 @@ def _card(sc: dict[str, Any], sizes: list[str], heading: str, caption: bool, fit
     )
 
 
-def _strip_size(model: dict[str, Any]) -> str:
-    """Every screen of every group at one size (desktop when any group has it) in one row."""
-    return "desktop" if any("desktop" in g["sizes"] for g in model["groups"]) else "phone"
-
-
-def _grid(model: dict[str, Any], gid: str, gh: str, ch: str, out: list[str]) -> None:
-    tabs = len(model["groups"]) > 1
-    if tabs:
-        out.append(f'<div class="vg-tabs" role="tablist" aria-label="{escape(model["label"])}">')
-        for i, g in enumerate(model["groups"]):
-            out.append(
-                f'<button type="button" role="tab" id="{gid}-tab-{g["slug"]}" aria-controls="{gid}-panel-{g["slug"]}"'
-                f' aria-selected="{"true" if i == 0 else "false"}" tabindex="{0 if i == 0 else -1}">{escape(g["name"])}</button>'
-            )
-        out.append("</div>")
-    for i, g in enumerate(model["groups"]):
-        out.append(
-            f'<div class="vg-panel" id="{gid}-panel-{g["slug"]}" data-vg-sizes="{" ".join(g["sizes"])}"'
-            + (f' role="tabpanel" aria-labelledby="{gid}-tab-{g["slug"]}"' if tabs else "")
-            + (" hidden" if i > 0 else "")
-            + ">"
-        )
-        controls = (_theme_switch() if model["themeSwitch"] else "") + (
-            _size_switch(g["sizes"]) if len(g["sizes"]) > 1 else ""
-        )
-        out.append(
-            f'<div class="vg-bar"><{gh} class="vg-group-title">{escape(g["title"])}</{gh}>'
-            + (f'<div class="vg-controls">{controls}</div>' if controls else "")
-            + "</div>"
-        )
-        out.append('<ul class="vg-grid">')
-        out.extend(_card(sc, g["sizes"], ch, True, g["fit"]) for sc in g["screens"])
-        out.append("</ul>")
-        out.append("</div>")
-
-
-def _strip(model: dict[str, Any], gid: str, ch: str, out: list[str]) -> None:
-    size = _strip_size(model)
-    out.append(f'<div class="vg-panel" id="{gid}-strip" data-vg-sizes="{size}">')
-    out.append(
-        '<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="Scroll back">‹</button>'
+def _image(model: dict[str, Any], g: dict[str, Any], title: str, i: list[dict[str, Any]], shown: str | None) -> str:
+    """An image, for the combinations its variants are; its alt text names the values that differ within the group."""
+    v = i[0]
+    parts = [title]
+    for d in model["dimensions"]:
+        if len(g["values"][d["key"]]) < 2:
+            continue
+        parts.append(" and ".join(x["label"] for x in d["values"] if any(w["values"][d["key"]] == x["key"] for w in i)))
+    thumb = v["thumb"]
+    return (
+        f'<img class="vg-img" data-vg-for="{" ".join(_combo_of(model, w["values"]) for w in i)}"'
+        + (f' data-vg-shown="{shown}"' if shown is not None else "")
+        + f' src="{escape(thumb["url"] if thumb else v["url"])}"'
+        + (f' data-src-full="{escape(v["url"])}"' if thumb else "")
+        + (f' data-src-2x="{escape(v["url2x"])}"' if v["url2x"] else "")
+        + _bytes_attrs(v)
+        + f' width="{v["width"]}" height="{v["height"]}" alt="{escape(", ".join(parts))}" loading="lazy" decoding="async">'
     )
-    out.append('<ul class="vg-grid vg-track">')
-    for g in model["groups"]:
-        for sc in g["screens"]:
-            if any(v["size"] == size for v in sc["variants"]):
-                out.append(_card(sc, [size], ch, False, g["fit"]))
-    out.append("</ul>")
-    out.append('<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="Scroll forward">›</button></div>')
-    out.append("</div>")
 
 
 def _preload_attr(p: Any) -> str:
@@ -150,6 +187,88 @@ def _preload_attr(p: Any) -> str:
     return f' data-vg-preload="fold={p["fold"]} count={p["count"]} bytes={p["bytes"]} parallel={p["parallel"]}"'
 
 
+def _start_choice(model: dict[str, Any]) -> Choice:
+    """The starting choice: the first group's first value of each dimension (the grid), or the first value any group
+    has (the strip)."""
+    out: Choice = {}
+    for d in model["dimensions"]:
+        if model["layout"] == "strip":
+            out[d["key"]] = next(
+                v["key"] for v in d["values"] if any(v["key"] in g["values"][d["key"]] for g in model["groups"])
+            )
+        else:
+            out[d["key"]] = model["groups"][0]["values"][d["key"]][0]
+    return out
+
+
+def _group_choice(model: dict[str, Any], g: dict[str, Any], choice: Choice) -> Choice:
+    """A group's start: the choice's value of each dimension when the group has it, else the group's first."""
+    return {
+        d["key"]: choice[d["key"]] if choice[d["key"]] in g["values"][d["key"]] else g["values"][d["key"]][0]
+        for d in model["dimensions"]
+    }
+
+
+def _size_dimension(model: dict[str, Any]) -> dict[str, Any]:
+    return next(d for d in model["dimensions"] if d["key"] == "size")
+
+
+def _shape_of(model: dict[str, Any], size: str) -> str:
+    return next(v for v in _size_dimension(model)["values"] if v["key"] == size)["shape"] or "landscape"
+
+
+def _grid(model: dict[str, Any], gid: str, choice: Choice, gh: str, ch: str, out: list[str]) -> None:
+    tabs = len(model["groups"]) > 1
+    if tabs:
+        out.append(f'<div class="vg-tabs" role="tablist" aria-label="{escape(model["label"])}">')
+        for i, g in enumerate(model["groups"]):
+            out.append(
+                f'<button type="button" role="tab" id="{gid}-tab-{g["slug"]}" aria-controls="{gid}-panel-{g["slug"]}"'
+                f' aria-selected="{"true" if i == 0 else "false"}" tabindex="{0 if i == 0 else -1}">{escape(g["name"])}</button>'
+            )
+        out.append("</div>")
+    for i, g in enumerate(model["groups"]):
+        start = _group_choice(model, g, choice)
+        out.append(
+            f'<div class="vg-panel" id="{gid}-panel-{g["slug"]}" data-vg-shape="{_shape_of(model, start["size"])}"'
+            + (f' role="tabpanel" aria-labelledby="{gid}-tab-{g["slug"]}"' if tabs else "")
+            + (" hidden" if i > 0 else "")
+            + ">"
+        )
+        controls = _switches(model, g["values"], f"panel-{g['slug']}", start, gid)
+        out.append(
+            f'<div class="vg-bar"><{gh} class="vg-group-title">{escape(g["title"])}</{gh}>'
+            + (f'<div class="vg-controls">{controls}</div>' if controls else "")
+            + "</div>"
+        )
+        out.append('<ul class="vg-grid">')
+        out.extend(_card(model, g, sc, start, sc["variants"], ch, True, g["fit"]) for sc in g["screens"])
+        out.append("</ul>")
+        out.append("</div>")
+
+
+def _strip(model: dict[str, Any], gid: str, choice: Choice, ch: str, out: list[str]) -> None:
+    out.append(f'<div class="vg-panel" id="{gid}-strip" data-vg-shape="{_shape_of(model, choice["size"])}">')
+    out.append(
+        '<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="Scroll back">‹</button>'
+    )
+    out.append('<ul class="vg-grid vg-track">')
+    for g in model["groups"]:
+        for sc in g["screens"]:
+            if _card_off(model, sc, choice):
+                continue
+            combo = _card_combo(model, sc, choice)
+            variants = [
+                v
+                for v in sc["variants"]
+                if all(d["key"] == "theme" or v["values"][d["key"]] == combo[d["key"]] for d in model["dimensions"])
+            ]
+            out.append(_card(model, g, sc, choice, variants, ch, False, g["fit"]))
+    out.append("</ul>")
+    out.append('<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="Scroll forward">›</button></div>')
+    out.append("</div>")
+
+
 def render_model(model: dict[str, Any]) -> str:
     """The gallery's markup: one line per block, no indentation, "\\n" after each line."""
     gid = escape(model["id"])
@@ -159,11 +278,15 @@ def render_model(model: dict[str, Any]) -> str:
 
     below = 0 if model["title"] is None else 1
     out: list[str] = []
+    choice = _start_choice(model)
+    dims = " ".join(
+        f'{d["key"]}:{d["missing"]}:{",".join(v["key"] for v in d["values"])}' for d in model["dimensions"]
+    )
+    portrait = " ".join(v["key"] for v in _size_dimension(model)["values"] if v["shape"] == "portrait")
 
-    # The size shown before the script runs: the first panel's (only it shows without the script).
-    size = _strip_size(model) if model["layout"] == "strip" else model["groups"][0]["sizes"][0]
     out.append(
-        f'<section class="vg" data-vg data-vg-layout="{model["layout"]}" aria-label="{escape(model["label"])}" data-vg-size="{size}"'
+        f'<section class="vg" data-vg data-vg-layout="{model["layout"]}" aria-label="{escape(model["label"])}" data-vg-dims="{dims}"'
+        + (f' data-vg-portrait="{portrait}"' if portrait else "")
         + ("" if model["themeSwitch"] else ' data-vg-theme-source="page"')
         + _preload_attr(model["preload"])
         + ">"
@@ -171,9 +294,9 @@ def render_model(model: dict[str, Any]) -> str:
     if model["title"] is not None:
         out.append(f'<{h(0)} class="vg-title">{escape(model["title"])}</{h(0)}>')
     if model["layout"] == "strip":
-        _strip(model, gid, h(below), out)
+        _strip(model, gid, choice, h(below), out)
     else:
-        _grid(model, gid, h(below), h(below + 1), out)
+        _grid(model, gid, choice, h(below), h(below + 1), out)
 
     if model["seeAll"]:
         out.append(
@@ -181,12 +304,21 @@ def render_model(model: dict[str, Any]) -> str:
         )
     if model["credit"]:
         out.append('<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>')
+    box_switches = ""
+    if model["layout"] == "grid":
+        every: dict[str, list[str]] = {}
+        firsts: Choice = {}
+        for d in model["dimensions"]:
+            every[d["key"]] = [
+                v["key"] for v in d["values"] if any(v["key"] in g["values"][d["key"]] for g in model["groups"])
+            ]
+            firsts[d["key"]] = every[d["key"]][0]
+        box_switches = _switches(model, every, "box", firsts, gid)
     out.append(f'<dialog class="vg-box" aria-labelledby="{gid}-box-title">')
     out.append(
         f'<div class="vg-box-bar"><{h(below)} class="vg-box-title" id="{gid}-box-title"></{h(below)}>'
         + '<div class="vg-controls">'
-        + (_theme_switch() if model["themeSwitch"] else "")
-        + (_size_switch(["desktop", "phone"], " vg-box-sizes") if model["layout"] == "grid" else "")
+        + box_switches
         + '<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button>'
         + '<button type="button" class="vg-icon" data-vg-step="1" aria-label="Next screen">›</button>'
         + "</div>"
