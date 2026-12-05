@@ -54,7 +54,7 @@ jobs:
           manifest-key: visualci-clippy
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
-      - run: rustup show active-toolchain || rustup toolchain install
+      - run: scripts/ci/rust.sh
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # snapshot-diff goes on crates.io: it builds without its schemars feature too.
       - run: cargo clippy --locked -p snapshot-diff --no-default-features --all-targets -- -D warnings
@@ -111,7 +111,7 @@ jobs:
           manifest-key: visualci-app-test
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
-      - run: rustup show active-toolchain || rustup toolchain install
+      - run: scripts/ci/rust.sh
       - run: cargo test --locked -p visualci-app
         env:
           VISUALCI_EMAIL_SNAPSHOTS: ${{ github.workspace }}/tmp/email-snapshots
@@ -574,7 +574,7 @@ jobs:
       - run: tests/run.sh && mise exec hugo@0.146.0 -- tests/run.sh
         working-directory: clients/gallery/hugo
       # The Compare two PDFs page runs crates/visualci-wasm in the browser (scripts/wasm.mjs builds it).
-      - run: rustup target add wasm32-unknown-unknown
+      - run: scripts/ci/rust.sh wasm32-unknown-unknown
       # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
       # GitHub Actions cache. Only main writes it: the read-write key is a secret of the kache-write environment,
       # which only main may use, so a pull request (whatever its ci.yml says) gets the read-only key.
@@ -788,7 +788,7 @@ jobs:
       # workspace's build settings (Cargo.toml without the version, which every CLI release bumps), and the exact
       # crates it's built from (its dependency tree, without the workspace's own crates, whose sources are hashed
       # here already). The whole Cargo.lock also holds app/'s and the CLI's dependencies, which never reach it.
-      - run: rustup show active-toolchain || rustup toolchain install
+      - run: scripts/ci/rust.sh
       - id: renderer_inputs
         run: |
           set -euo pipefail

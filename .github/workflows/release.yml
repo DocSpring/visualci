@@ -75,7 +75,9 @@ jobs:
       - name: musl tools
         if: contains(matrix.target, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: rustup target add "$TARGET"
+      # The toolchain from rust-toolchain.toml and the target, reinstalled if the runner's copy is partial: a release
+      # that fails here fails part-way across registries.
+      - run: scripts/ci/rust.sh "$TARGET"
         env:
           TARGET: ${{ matrix.target }}
       # No build cache: the binaries users download are built from a clean target/, so a poisoned cache entry can't
