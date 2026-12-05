@@ -55,10 +55,8 @@ screenshot (ImageMagick does) can write the time into the PNG, so the same pixel
 VisualCI compares pixels, so those show as unchanged; strip the timestamp (`magick … -strip -define
 png:exclude-chunks=date,time`) to make the files themselves the same.
 
-VisualCI points at likely suspects too. A change is marked **flaky?** on the build page and `flaky: true` in
-`get_build` when another run of the same commit gave other content, or when its content flipped back and forth (A, B,
-A, B) over the recent builds of its branch or of the default branch. A version the comparison found the same as its
-baseline counts as the baseline, so runs a few anti-aliased pixels apart are one version. It's only a hint: nothing is
+VisualCI points at likely suspects too: a change whose content flipped back and forth over its branch's recent builds
+(A, B, A, B) is marked **flaky?** on the build page and `flaky: true` in `get_build`. It's only a hint: nothing is
 ignored or approved because of it.
 
 ## Fonts
