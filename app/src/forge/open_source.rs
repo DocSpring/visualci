@@ -482,7 +482,9 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
     let answer = async {
         let token = github_app::installation_token(app, installation).await?;
         // By GitHub's ID when known, so a rename can't mislead it
-        let Some(repo_api) = github_app::linked_repo_api(p.repository_id.as_deref(), Some(url)) else { return Ok(None) };
+        let Some(repo_api) = github_app::linked_repo_api(p.repository_id.as_deref(), Some(url)) else {
+            return Ok(None);
+        };
         let Some(repo) = github_app::repository(&token, &repo_api).await? else { return Ok(None) };
         let file = if needs_file(&repo) {
             github_app::licence_file(&token, &repo_api).await?.map(|(path, text)| LicenceFile { path, text })

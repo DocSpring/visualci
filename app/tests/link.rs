@@ -96,9 +96,8 @@ async fn a_licence_github_cant_name_is_read_from_the_file(_app: Application) -> 
         .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
         .with("api.github.com/repos/acme/web/collaborators/ada", client::response().status(204))
         .with("api.github.com/repos/acme/web/collaborators/ada/permission", json!({ "role_name": "admin" }))
-        .with("api.github.com/repositories/42", json!({ "full_name": "acme/web" }))
         .with(
-            "api.github.com/repos/acme/web/license",
+            "api.github.com/repositories/42/license",
             json!({
                 "path": "LICENSE",
                 "encoding": "base64",
@@ -107,9 +106,15 @@ async fn a_licence_github_cant_name_is_read_from_the_file(_app: Application) -> 
             }),
         )
         .with(
-            "api.github.com/repos/acme/web",
-            json!({ "id": 42, "private": false, "license": { "key": "other", "spdx_id": "NOASSERTION" } }),
-        );
+            "api.github.com/repositories/42",
+            json!({
+                "id": 42,
+                "full_name": "acme/web",
+                "private": false,
+                "license": { "key": "other", "spdx_id": "NOASSERTION" }
+            }),
+        )
+        .with("api.github.com/repos/acme/web", json!({ "id": 42, "private": true, "license": null }));
     let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
     assert!(linked.repository_public);
     assert!(linked.open_source, "{:?}", linked.open_source_note);

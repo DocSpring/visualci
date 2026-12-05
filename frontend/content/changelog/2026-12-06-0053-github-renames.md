@@ -1,0 +1,1 @@
+Renaming a GitHub repository or the organization it belongs to no longer breaks its checks and pull request comments: VisualCI reaches each linked repository by GitHub's permanent ID, and the project's repository link follows the new name, at once when GitHub tells VisualCI and within the hour otherwise.
