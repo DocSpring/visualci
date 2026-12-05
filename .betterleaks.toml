@@ -1,0 +1,26 @@
+# Betterleaks (secret scanning), run by lefthook on staged changes and by CI's workflows job on a push's or pull
+# request's commits, with `--config .betterleaks.toml`. Allow only made-up values that are safe to publish: say what
+# each one is.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Local and example database URLs: the test databases' throwaway users (visualci/visualci, loco/loco on 127.0.0.1) and the docs' self-hosting example (visualci:secret@db)"
+regexTarget = "match"
+regexes = [
+  '''postgres(ql)?://(visualci|loco):(visualci|loco|secret)@(127\.0\.0\.1|localhost|db)[:/]''',
+]
+
+[[allowlists]]
+description = "Made-up credentials in URLs that the CLI's tests and doc comments use to check they're redacted"
+regexTarget = "match"
+regexes = [
+  '''https://(user:token@host|x-token:secret@github\.com|x-access-token:abc@github\.com)''',
+]
+
+[[allowlists]]
+description = "CI's Postgres service users, the same throwaway test users"
+regexTarget = "match"
+regexes = [
+  '''^PASSWORD: (visualci|loco)$''',
+]

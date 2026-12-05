@@ -12,3 +12,13 @@ pre-commit:
       glob: "*.rs"
       run: for f in {staged_files}; do rustfmt --emit stdout <"$f" >"$f.fmt" && cat "$f.fmt" >"$f"; s=$?; rm -f "$f.fmt"; [ $s = 0 ] || exit 1; done
       stage_fixed: true
+    # The workflows and actions: actionlint (with shellcheck on their scripts) and zizmor (.github/zizmor.yml).
+    actionlint:
+      glob: ".github/workflows/*.{yml,yaml}"
+      run: actionlint {staged_files}
+    zizmor:
+      glob: "{.github/workflows/*,.github/actions/**/*,.github/zizmor.yml,clients/github-action/action.yml}"
+      run: zizmor --offline --no-progress .
+    # Secrets in the staged changes (.betterleaks.toml allows the made-up ones).
+    betterleaks:
+      run: betterleaks git --pre-commit --staged --no-banner --config .betterleaks.toml .
