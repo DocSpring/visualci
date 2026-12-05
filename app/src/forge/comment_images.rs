@@ -65,6 +65,16 @@ pub struct Images {
 #[must_use]
 pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions: &[Region]) -> Option<Images> {
     let mut overlay = visualci_core::image_hash::decode(overlay).ok()?;
+    // The close-up zooms in on the largest single region (a connected group of changes), not a merged box, so a
+    // small change near others is still enlarged. Cut to where its changes begin before the moved-content step
+    // below takes the red out
+    let largest = regions
+        .iter()
+        .max_by_key(|r| (u64::from(r.width) * u64::from(r.height), std::cmp::Reverse((r.y, r.x))))
+        .map(|r| match overlay.as_rgba8() {
+            Some(marked) => changed_start(marked, *r),
+            None => changed_start(&overlay.to_rgba8(), *r),
+        });
     let mut groups = clusters(regions, CLUSTER_GAP);
     let moved = groups.first().is_some_and(|g| moved(g, overlay.width(), overlay.height()));
     if moved {
@@ -81,15 +91,11 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
         groups[0].height = groups[0].height.min(MOVED_BAND);
     }
     let boxed = crate::mcp::images::encode(&DynamicImage::ImageRgba8(boxed(&overlay, &groups)));
-    // The close-up zooms in on the largest single region (a connected group of changes), not a merged box, so a
-    // small change near others is still enlarged
-    let largest =
-        regions.iter().max_by_key(|r| (u64::from(r.width) * u64::from(r.height), std::cmp::Reverse((r.y, r.x))));
     let closeup = largest.and_then(|largest| {
         let (base, head) =
             (visualci_core::image_hash::decode(base?).ok()?, visualci_core::image_hash::decode(head?).ok()?);
         let canvas = (base.width().max(head.width()), base.height().max(head.height()));
-        let area = closeup_area(*largest, canvas.0, canvas.1);
+        let area = closeup_area(largest, canvas.0, canvas.1);
         Some((
             crate::mcp::images::encode(&DynamicImage::ImageRgba8(closeup(&base, area))),
             crate::mcp::images::encode(&DynamicImage::ImageRgba8(closeup(&head, area))),
@@ -226,12 +232,49 @@ fn draw_box(img: &mut RgbaImage, x0: u32, y0: u32, x1: u32, y1: u32) {
     }
 }
 
+/// A region too big for a close-up, cut to where its changed pixels begin: from the leftmost changed pixel of its
+/// first changed row, down and right over the changed pixels in the rows the close-up shows. A region as wide as the
+/// page (content that moved) would otherwise be shown from its left edge, often an empty margin. A region that fits
+/// is kept, and so is one with no changed pixels (when the head image stands in for a missing overlay, its own pure
+/// red pixels count as changes: only the crop differs).
+#[must_use]
+pub fn changed_start(overlay: &RgbaImage, region: Region) -> Region {
+    let margin = closeup_margin(region);
+    if region.width + 2 * margin <= CLOSEUP_SIZE && region.height + 2 * margin <= CLOSEUP_SIZE / 2 {
+        return region;
+    }
+    let (w, h) = overlay.dimensions();
+    let (x0, x1) = (region.x.min(w), (region.x + region.width).min(w));
+    let (y0, y1) = (region.y.min(h), (region.y + region.height).min(h));
+    let row_changed = |y: u32| (x0..x1).any(|x| *overlay.get_pixel(x, y) == CHANGED);
+    let Some(top) = (y0..y1).find(|&y| row_changed(y)) else {
+        return region;
+    };
+    // The first changed row decides where the close-up starts, so a later line further left can't push it out of view
+    let left = (x0..x1).find(|&x| *overlay.get_pixel(x, top) == CHANGED).unwrap_or(x0);
+    let (mut right, mut bottom) = (left + 1, top + 1);
+    for y in top..(top + CLOSEUP_SIZE / 2 - margin).min(y1) {
+        for x in x0..x1 {
+            if x >= left && *overlay.get_pixel(x, y) == CHANGED {
+                right = right.max(x + 1);
+                bottom = y + 1;
+            }
+        }
+    }
+    Region { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+/// The space a close-up leaves around its region.
+fn closeup_margin(region: Region) -> u32 {
+    (region.width.max(region.height) / 4).clamp(16, 32)
+}
+
 /// The area a close-up shows: the region with a margin, at least [`CLOSEUP_MIN`], inside the canvas. Never bigger than
 /// [`CLOSEUP_SIZE`] wide or half that high, so a close-up is never reduced: a region too big for that is shown from its
-/// top left corner, where the change begins.
+/// top left corner, where the change begins (see [`changed_start`]).
 #[must_use]
 pub fn closeup_area(region: Region, width: u32, height: u32) -> Region {
-    let margin = (region.width.max(region.height) / 4).clamp(16, 32);
+    let margin = closeup_margin(region);
     let fit = |min: u32, max: u32, start: u32, len: u32, page: u32| {
         let want = (len + 2 * margin).max(min);
         let size = want.min(max).min(page.max(1));
@@ -271,6 +314,37 @@ mod tests {
 
     fn r(x: u32, y: u32, width: u32, height: u32) -> Region {
         Region { x, y, width, height }
+    }
+
+    #[test]
+    fn a_big_region_is_cut_to_where_its_changes_begin() {
+        // A page-wide region (content that moved) whose first change is a line of text in the middle
+        let mut overlay = RgbaImage::from_pixel(1440, 2000, Rgba([240, 240, 240, 255]));
+        for y in 300..316 {
+            for x in 300..900 {
+                overlay.put_pixel(x, y, CHANGED);
+            }
+        }
+        for y in 600..1900 {
+            overlay.put_pixel(100, y, CHANGED);
+        }
+        assert_eq!(changed_start(&overlay, r(0, 288, 1440, 1700)), r(300, 300, 600, 16));
+        let area = closeup_area(changed_start(&overlay, r(0, 288, 1440, 1700)), 1440, 2000);
+        assert_eq!((area.x, area.width), (300 - 32, 320), "from just before the first changed line");
+        // A later line further left doesn't move the start away from the first change
+        let mut later = RgbaImage::from_pixel(1440, 2000, Rgba([240, 240, 240, 255]));
+        for (x0, x1, y0) in [(900, 1000, 300), (100, 400, 420)] {
+            for y in y0..y0 + 16 {
+                for x in x0..x1 {
+                    later.put_pixel(x, y, CHANGED);
+                }
+            }
+        }
+        let start = changed_start(&later, r(0, 288, 1440, 1700));
+        assert_eq!((start.x, start.y), (900, 300));
+        // A region that fits, or one with nothing marked, is kept
+        assert_eq!(changed_start(&overlay, r(10, 10, 64, 32)), r(10, 10, 64, 32));
+        assert_eq!(changed_start(&overlay, r(1000, 0, 400, 200)), r(1000, 0, 400, 200));
     }
 
     #[test]
