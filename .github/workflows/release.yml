@@ -8,7 +8,9 @@
 # newest action, and through its default `version`, the newest CLI, without editing their workflows.
 name: Release CLI
 
-on:
+# workflow_run runs with main's workflow file and secrets: every job below runs only for a successful CI run of a push to
+# main (or a tag push), never for a pull request's run.
+on: # zizmor: ignore[dangerous-triggers]
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -17,7 +19,7 @@ on:
     tags: ["v*.*.*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   version:
@@ -28,21 +30,24 @@ jobs:
       sha: ${{ steps.v.outputs.sha }}
       release: ${{ steps.v.outputs.release }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
         run: |
-          if [ "${{ github.event_name }}" = push ]; then
-            tag="${{ github.ref_name }}"
+          if [ "$EVENT" = push ]; then
+            tag="$GITHUB_REF_NAME"
           else
             tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          if gh release view "$tag" -R "${{ github.repository }}" >/dev/null 2>&1; then
+          if gh release view "$tag" -R "$REPO" >/dev/null 2>&1; then
             echo "$tag is already released"
             echo "release=false" >> "$GITHUB_OUTPUT"
           else
@@ -63,26 +68,32 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ needs.version.outputs.sha }}
       - name: musl tools
         if: contains(matrix.target, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: rustup target add ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.target }}
-      - run: cargo build --release --locked -p visualci-cli --target ${{ matrix.target }}
+      - run: rustup target add "$TARGET"
+        env:
+          TARGET: ${{ matrix.target }}
+      # No build cache: the binaries users download are built from a clean target/, so a poisoned cache entry can't
+      # reach them.
+      - run: cargo build --release --locked -p visualci-cli --target "$TARGET"
+        env:
+          TARGET: ${{ matrix.target }}
       - name: Package
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           # No version in the name, so https://github.com/DocSpring/visualci/releases/latest/download/visualci-<target>.tar.gz
           # always names the latest one (install.sh downloads that, or the release $VISUALCI_VERSION names).
-          dir=visualci-${{ matrix.target }}
-          mkdir "$dir" && cp target/${{ matrix.target }}/release/visualci "$dir/" && cp LICENSE* "$dir/" 2>/dev/null || true
+          dir=visualci-$TARGET
+          mkdir "$dir" && cp "target/$TARGET/release/visualci" "$dir/" && cp LICENSE* "$dir/" 2>/dev/null || true
           tar czf "$dir.tar.gz" "$dir"
           shasum -a 256 "$dir.tar.gz" > "$dir.tar.gz.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.target }}
           path: visualci-*.tar.gz*
@@ -90,8 +101,11 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-latest
+    # The GitHub release and the floating major tag.
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           merge-multiple: true
       # A CLI may need what its commit adds to the server (the CLI has no fallbacks before launch), so it's published only
@@ -119,9 +133,10 @@ jobs:
           exit 1
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "${{ needs.version.outputs.tag }}" visualci-*.tar.gz* -R "${{ github.repository }}" \
-            --target "${{ needs.version.outputs.sha }}" --generate-notes
+          TAG: ${{ needs.version.outputs.tag }}
+          SHA: ${{ needs.version.outputs.sha }}
+          REPO: ${{ github.repository }}
+        run: gh release create "$TAG" visualci-*.tar.gz* -R "$REPO" --target "$SHA" --generate-notes
       # The floating major tag (v0) follows the newest release. Created with the workflow's token, so it starts no
       # workflow of its own (and the tag trigger above only matches vX.Y.Z).
       - env:
@@ -148,8 +163,9 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - id: version
         run: |
@@ -164,7 +180,7 @@ jobs:
           fi
       - id: auth
         if: steps.version.outputs.publish == 'true'
-        uses: rust-lang/crates-io-auth-action@v1
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - if: steps.version.outputs.publish == 'true'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
@@ -181,8 +197,9 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - id: version
         run: |
@@ -205,7 +222,7 @@ jobs:
           echo "crates=${publish# }" >> "$GITHUB_OUTPUT"
       - id: auth
         if: steps.version.outputs.crates != ''
-        uses: rust-lang/crates-io-auth-action@v1
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - if: steps.version.outputs.crates != ''
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

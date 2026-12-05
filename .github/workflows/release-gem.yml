@@ -20,8 +20,10 @@ jobs:
       run:
         working-directory: clients/ruby
     steps:
-      - uses: actions/checkout@v4
-      - uses: ruby/setup-ruby@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: "3.3"
       - name: The tag matches the gem's version
@@ -29,7 +31,7 @@ jobs:
         run: |
           version=$(ruby -r ./lib/visualci/version -e 'print VisualCI::VERSION')
           test "ruby-v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, gem $version"; exit 1; }
-      - uses: rubygems/configure-rubygems-credentials@v2.2.0
+      - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
         with:
           # The RubyGems.org account that owns the gem (needed for the first push through a pending trusted publisher).
           owner: "48431"

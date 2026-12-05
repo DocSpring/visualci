@@ -17,16 +17,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           package_json_file: clients/gallery/package.json
-      - uses: actions/setup-node@v4
-        with:
+      # setup-node v4 caches only when `cache:` is set, and this publishing job sets none.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: # zizmor: ignore[cache-poisoning]
           node-version: "24"
       - run: pnpm install --frozen-lockfile && pnpm --filter visualci-gallery build
         working-directory: clients/gallery
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: "3.4"
       - name: The tag matches the gem's version
@@ -37,7 +40,7 @@ jobs:
           test "gallery-ruby-v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, gem $version"; exit 1; }
       - run: ruby -Ilib test/gallery_test.rb
         working-directory: clients/gallery/ruby
-      - uses: rubygems/configure-rubygems-credentials@v2.2.0
+      - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
         with:
           # The RubyGems.org account that owns the gem (needed for the first push through a pending trusted publisher).
           owner: "48431"
