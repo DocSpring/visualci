@@ -173,8 +173,11 @@ jobs:
           fetch-depth: 0
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
-          install_args: actionlint shellcheck zizmor betterleaks
+          install_args: actionlint shellcheck zizmor betterleaks hadolint
       - run: actionlint
+      # The renderer's two warnings (a `cd` and a pipe in the PDFBox download step) wait for its next rebuild: any edit
+      # to renderer.Dockerfile rebuilds the renderer image (its inputs hash), so it isn't touched for lint alone.
+      - run: hadolint docker/app.Dockerfile && hadolint --ignore DL3003 --ignore DL4006 docker/renderer.Dockerfile
       # The online audits only on pull requests: a new advisory against a pinned action shouldn't turn main red, which
       # holds back the CLI release (release.yml waits for a green CI on main) with no code change.
       - run: if [ "$EVENT" = pull_request ]; then zizmor --no-progress .; else zizmor --no-progress --offline .; fi
@@ -726,6 +729,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "renderer=$(cat docker/renderer.version)" >>"$GITHUB_OUTPUT"
+          echo "date=$(date -u +%F)" >>"$GITHUB_OUTPUT"
           # The CLI release the app's add-to-CI snippets install (frontend/scripts/cli-version.mjs): a build arg, so a
           # new release rebuilds the cached frontend layer
           cli=$(gh api repos/DocSpring/visualci/releases/latest --jq .tag_name)
@@ -761,7 +765,10 @@ jobs:
             node:24-trixie-slim=docker-image://ghcr.io/docspring/visualci/mirror/node:24-trixie-slim@sha256:efb444a6c8b45a1ebdd70974912147dc2be917714174f52334e236aa23c0e3a6
             debian:trixie-slim=docker-image://ghcr.io/docspring/visualci/mirror/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
           push: ${{ env.PUSH == 'true' }}
+          # Pull requests load it into the runner's Docker for the Trivy scan below; main pushes it.
+          load: ${{ env.PUSH != 'true' }}
           build-args: |
+            SECURITY_UPDATES_DATE=${{ steps.version.outputs.date }}
             BUILD_SHA=${{ github.sha }}
             RENDERER_VERSION=${{ steps.version.outputs.renderer }}
             VISUALCI_ANALYTICS=1
@@ -814,6 +821,27 @@ jobs:
         env:
           DIGEST: ${{ steps.renderer_inputs.outputs.existing || steps.renderer_build.outputs.digest }}
         run: echo "digest=$DIGEST" >>"$GITHUB_OUTPUT"
+      # Trivy on the images: fixable HIGH and CRITICAL vulnerabilities (ignores with an expiry in .trivyignore.yaml),
+      # and forbidden licences (AGPL and the like). It gates pull requests. On main it only reports, so a CVE published
+      # today never holds back a deploy; the Audit workflow scans the live app image daily and fails there.
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: trivy
+          cache: false
+      - name: Trivy (app image)
+        continue-on-error: ${{ env.PUSH == 'true' }}
+        env:
+          IMAGE: ghcr.io/docspring/visualci-app:${{ github.sha }}
+        run: |
+          trivy image --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml "$IMAGE"
+          trivy image --scanners license --severity CRITICAL --exit-code 1 "$IMAGE"
+      # The renderer only reports for now: fixing what it finds means rebuilding it (fresh Debian packages, which can
+      # move pixels, and a renderer.version bump), done on purpose in its own change (sc-9674).
+      - name: Trivy (renderer image, report only)
+        continue-on-error: true
+        env:
+          IMAGE: ${{ steps.renderer_inputs.outputs.tag }}
+        run: trivy image --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml "$IMAGE"
 
   deploy:
     needs: [images, site]

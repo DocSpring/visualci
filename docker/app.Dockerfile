@@ -52,7 +52,11 @@ FROM scratch AS bin
 COPY --from=build /src/target/release/visualci-app /visualci-app
 
 FROM debian:trixie-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
+# Debian's security updates on top of the pinned base image (CI scans the result with Trivy). CI passes today's date,
+# so BuildKit's layer cache never keeps yesterday's packages.
+ARG SECURITY_UPDATES_DATE=
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+ && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
  && useradd --uid 10001 --create-home visualci
 WORKDIR /app
 COPY --from=bin /visualci-app /usr/local/bin/visualci-app
