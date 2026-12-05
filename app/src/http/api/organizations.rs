@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{ApiError, Body};
+use super::ApiError;
 use crate::auth::{Principal, Role};
 use crate::mcp::VisualCi;
 use crate::models::{Organization, Project};
@@ -16,7 +16,7 @@ pub fn routes(route: &mut laravel::prelude::Router) {
     route.patch("/v1/organizations/{org}", update);
 }
 
-/// The fields `PATCH` takes; any other is refused.
+/// The fields `PATCH` takes; any other is refused (422, as [`super::Body`] does).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateBody {
@@ -82,17 +82,19 @@ fn respond(r: Result<axum::Json<Value>, ApiError>) -> Response {
 pub async fn update(
     principal: Result<Principal, laravel::Error>,
     laravel::prelude::Params(slug): laravel::prelude::Params<String>,
-    Body(body): Body<UpdateBody>,
+    body: axum::body::Bytes,
 ) -> Response {
-    respond(update_org(principal, &slug, body).await)
+    respond(update_org(principal, &slug, &body).await)
 }
 
 async fn update_org(
     principal: Result<Principal, laravel::Error>,
     slug: &str,
-    body: UpdateBody,
+    body: &[u8],
 ) -> Result<axum::Json<Value>, ApiError> {
     let principal = principal.map_err(|_| unauthorized())?;
+    // Read after the token: a request without one is a 401, whatever its body.
+    let body: UpdateBody = serde_json::from_slice(body).map_err(|e| ApiError::unreadable(&e))?;
     if !matches!(principal, Principal::User { .. }) {
         return Err(ApiError::forbidden("changing an organization needs a personal access token, not a project token"));
     }

@@ -135,14 +135,16 @@ pub async fn may_send(org_id: i64, address: Option<&str>) -> laravel::Result<Res
     Ok(Ok(()))
 }
 
-/// The organization by slug and the person's role there; a 404 when they aren't a member. Staff are no exception:
+/// The organization by slug (its current one first, then one it had before, as `Organization::by_slug`) and the
+/// person's role there; a 404 when they aren't a member. Staff are no exception:
 /// their tools are the admin MCP's, with its audit log, never the customer pages.
 pub(crate) async fn org_role(user: &User, slug: &str) -> laravel::Result<(i64, String, Role)> {
     let user_id = user.id;
     let row = db::query!(
         "SELECT o.id, o.name, m.role FROM organizations o \
          LEFT JOIN memberships m ON m.organization_id = o.id AND m.user_id = {user_id} WHERE o.id IN (SELECT id FROM organizations WHERE slug = {slug} UNION ALL \
-           SELECT organization_id FROM previous_organization_slugs WHERE slug = {slug})"
+           SELECT organization_id FROM previous_organization_slugs WHERE slug = {slug}) \
+         ORDER BY (o.slug = {slug}) DESC LIMIT 1"
     )
     .select_one()
     .await?

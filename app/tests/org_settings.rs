@@ -335,7 +335,56 @@ async fn admins_rename_the_organization_over_the_api(app: Application) -> larave
     page.assert_status(302);
     assert_eq!(page.header("location").unwrap_or_default(), "/acme-hq/web");
     app.get("/api/v1/organizations/other").header("authorization", format!("Bearer {ci}")).await.assert_status(404);
+    app.get("/api/v1/organizations/acme-hq")
+        .header("authorization", format!("Bearer {eve_t}"))
+        .await
+        .assert_status(404);
     assert_eq!(app::models::Organization::by_slug("acme").await?.map(|o| o.id), Some(org.id));
-    assert_ne!(other.id, org.id);
+
+    // A project token reads the plan and its own project: no members, invitations, usage history or emails
+    app.post("/api/ui/orgs/acme-hq/invitations")
+        .acting_as(&ada)
+        .header("sec-fetch-site", "same-origin")
+        .json(json!({ "invitee": "zed@example.com", "role": "member" }))
+        .await
+        .assert_ok();
+    let r = app.get("/api/v1/organizations/acme-hq").header("authorization", format!("Bearer {ci}")).await;
+    r.assert_ok();
+    let body = r.json().clone();
+    assert_eq!((&body["members"], &body["invitations"], &body["usage_history"]), (&json!([]), &json!([]), &json!([])));
+    assert!(!body.to_string().contains("@example.com"), "{body}");
+    let r = app.get("/api/v1/organizations/acme-hq").header("authorization", format!("Bearer {ada_t}")).await;
+    assert_eq!(r.json()["invitations"][0]["email"], "zed@example.com", "{}", r.json());
+
+    // `{}` and the slug it has change nothing
+    let slugs = || async {
+        let id = org.id;
+        db::query!("SELECT count(*) FROM previous_organization_slugs WHERE organization_id = {id}")
+            .scalar::<i64>()
+            .await
+    };
+    let before = slugs().await?;
+    for body in [json!({}), json!({ "slug": "acme-hq" })] {
+        patch("/api/v1/organizations/acme-hq", &ada_t, body)
+            .await
+            .assert_ok()
+            .assert_json_path("slug", "acme-hq")
+            .assert_json_path("name", "Acme Ltd");
+    }
+    assert_eq!(slugs().await?, before);
+
+    // Another organization's old slug stays its own
+    fixtures::member(&other, &ada, "admin").await?;
+    patch("/api/v1/organizations/other", &ada_t, json!({ "slug": "other-new" })).await.assert_ok();
+    let r = patch("/api/v1/organizations/acme-hq", &ada_t, json!({ "slug": "other" })).await;
+    r.assert_status(409);
+    assert_eq!(description(&r), "that slug is taken");
+
+    // No token is a 401 whatever the body
+    app.patch("/api/v1/organizations/acme-hq")
+        .header("content-type", "application/json")
+        .body("{not json")
+        .await
+        .assert_status(401);
     Ok(())
 }

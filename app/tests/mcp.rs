@@ -1250,6 +1250,21 @@ async fn admins_update_the_organization(app: Application) -> laravel::Result<()>
     assert!(err, "{r}");
     assert_eq!(r, json!("that slug is taken"));
 
+    // Another organization's old slug stays its own
+    let other_org = Organization::by_slug(&other).await?.expect("the other organization");
+    let renamed = format!("{other}-2");
+    other_org.rename_slug(&renamed).await?.expect("renamed");
+    let (err, r) = call(&app, TEST, t, "update_organization", json!({ "org": f.org, "slug": other })).await;
+    assert!(err, "{r}");
+    assert_eq!(r, json!("that slug is taken"));
+    // Someone outside isn't told it exists
+    let email = format!("{}@example.com", laravel::str::uuid7());
+    let eve = create!(User { pid: laravel::str::uuid7(), name: "eve", email: email, staff: false }).await?;
+    let eve_token = token("user_tokens", eve.id, "eve", "vcu").await?;
+    let (err, r) = call(&app, TEST, &eve_token, "update_organization", json!({ "org": f.org, "name": "Eve's" })).await;
+    assert!(err, "{r}");
+    assert_eq!(r, json!(format!("no organization {} that this token can see", f.org)));
+
     let (err, r) = call(&app, TEST, t, "update_organization", json!({ "org": f.org, "name": "Renamed" })).await;
     assert!(!err, "{r}");
     assert_eq!((r["name"].as_str(), r["slug"].as_str()), (Some("Renamed"), Some(f.org.as_str())));
