@@ -1,0 +1,7 @@
+# zizmor (GitHub Actions security lint), run by lefthook and CI's workflows job. Ignores are inline
+# (`# zizmor: ignore[audit]` with the reason beside it) except these.
+rules:
+  # CI runs this repository's own GitHub Action and Playwright action from the checkout (`uses: ./...`) on purpose: it
+  # tests the action at this commit.
+  self-repository:
+    disable: true
