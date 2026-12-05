@@ -176,7 +176,7 @@ Install an exact version, so an update to the component is a change you make, an
 npm install --save-exact visualci-astro-gallery@0.7.0
 ```
 
-The component takes its markup, stylesheet and script from `visualci-gallery`, so the HTML and the script that hydrates it always come from one copy of the library. From 0.7.0 it depends on `visualci-gallery` at exactly its own version, so a new release's markup, stylesheet and script arrive together when you upgrade `visualci-astro-gallery`. Upgrade that package, not `visualci-gallery` on its own: before 0.7.0, upgrading only the library left the component on its older copy, and new features such as the search box showed up unstyled. If your site also lists `visualci-gallery` itself, keep it at the same version.
+The component takes its markup, stylesheet and script from `visualci-gallery`, so the HTML and the script that hydrates it always come from one copy of the library. From 0.6.0 it depends on `visualci-gallery` at exactly its own version, so a new release's markup, stylesheet and script arrive together when you upgrade `visualci-astro-gallery`. Upgrade that package, not `visualci-gallery` on its own: before 0.6.0, upgrading only the library left the component on its older copy, and new features such as the search box showed up unstyled. If your site also lists `visualci-gallery` itself, keep it at the same version.
 
 ## A band on the homepage
 
