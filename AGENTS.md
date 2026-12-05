@@ -101,3 +101,11 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
 - Before building something other Laravel Rust apps also need (R2 presigned uploads, API key hashing or metering,
   sitemaps, OG images, cookie consent, PostHog, Resend, Polar billing), search Talira and check kitze's packages
   (github.com/kitze/laravel-rust-*) first. Keep VisualCI's own OAuth and MCP code (Nathan, 4 Dec 2026).
+- Dependency updates come from self-hosted Renovate (.github/workflows/renovate.yml, renovate.json), signed in as the
+  DocSpring GitHub App "DocSpring Renovate": app ID in the repo variable `RENOVATE_APP_ID`, private key in the secret
+  `RENOVATE_APP_PRIVATE_KEY` and in 1Password `docspring-renovate-app-private-key` (nathans-ai-agents). The app is
+  installed only on repos that use it; another DocSpring repo opts in by being added to the installation and copying
+  the workflow. Updates wait 7 days after release, and routine PRs open on Tuesday mornings (Auckland). Nothing
+  automerges: merge a Renovate PR like any other (CI, the VisualCI review, the main-merge lease). Base images are
+  bumped by hand in .github/mirror.txt, and the Rust toolchain and renderer dependencies wait for a tick on the
+  dependency dashboard, because they rebuild the renderer.
