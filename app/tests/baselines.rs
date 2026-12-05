@@ -310,6 +310,56 @@ impl World {
         created.json()["id"].as_str().unwrap().to_string()
     }
 
+    /// A jest suite's build as DocSpring's CI sends it: text snapshots split out of Jest `.snap` files
+    /// (`visualci upload --from jest`), into a subset build named "jest". For a pull request into `base`.
+    async fn jest(
+        &self,
+        app: &Application,
+        commit: &str,
+        branch: &str,
+        base: Option<&str>,
+        parents: &[&str],
+        files: &[(&str, &str)],
+    ) -> Build {
+        let auth = format!("Bearer {}", self.token);
+        let mut body =
+            json!({ "commit": commit, "branch": branch, "parent_commits": parents, "subset": true, "name": "jest" });
+        if let Some(base) = base {
+            body["base_branch"] = json!(base);
+            body["pr_number"] = json!(7);
+        }
+        let created = app.post("/api/v1/builds").header("authorization", &auth).json(body).await;
+        created.assert_ok();
+        let id = created.json()["id"].as_str().unwrap().to_string();
+        let mut list = Vec::new();
+        let mut bodies = Vec::new();
+        for (name, text) in files {
+            // The test's own bytes, as with images ([`png`]).
+            let bytes = format!("{text}\n// {}\n", self.nonce).into_bytes();
+            let sha = visualci_core::sha256_hex(&bytes);
+            list.push(json!({
+                "name": name, "platform": "", "kind": "text", "sha256": sha, "fingerprint": sha, "size": bytes.len(),
+                "content_type": "text/plain",
+            }));
+            bodies.push(bytes);
+        }
+        let registered = app
+            .post(format!("/api/v1/builds/{id}/snapshots"))
+            .header("authorization", &auth)
+            .json(json!({ "snapshots": list }))
+            .await;
+        registered.assert_ok();
+        for (s, bytes) in registered.json()["snapshots"].as_array().unwrap().iter().zip(bodies) {
+            if let Some(url) = s["upload_url"].as_str() {
+                upload(url, bytes).await;
+            }
+        }
+        let done = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await;
+        assert_eq!(done.json()["state"], "completed", "{}", done.text());
+        let pid: laravel::str::Uuid = id.parse().unwrap();
+        Build::query().filter(Build::pid.eq(pid)).first().await.unwrap().unwrap()
+    }
+
     /// Register these images with a receiving build and upload them, all but the `missing` ones.
     async fn upload_all(&self, app: &Application, id: &str, files: &[(&str, [u8; 3])], missing: &[&str]) {
         if files.is_empty() {
