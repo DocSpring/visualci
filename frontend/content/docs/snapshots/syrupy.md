@@ -9,7 +9,7 @@ syrupy writes `.ambr` files to a `__snapshots__` directory next to each test fil
 
 ## 1. Stop committing snapshot files
 
-Already commit your snapshot files and review them in pull requests? You can keep doing that and skip steps 1 and 2: see [Keeping your committed snapshots](#keeping-your-committed-snapshots).
+Already commit your snapshot files and review them in pull requests? You can keep doing that and skip steps 1 to 3: see [Keeping your committed snapshots](#keeping-your-committed-snapshots).
 
 The baselines live on VisualCI, so the snapshot files don't belong in git. Add them to `.gitignore`:
 

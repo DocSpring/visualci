@@ -9,7 +9,7 @@ Vitest writes snapshots to `__snapshots__/*.snap` next to each test file, in the
 
 ## 1. Stop committing snapshot files
 
-Already commit your snapshot files and review them in pull requests? You can keep doing that and skip steps 1 and 2: see [Keeping your committed snapshots](#keeping-your-committed-snapshots).
+Already commit your snapshot files and review them in pull requests? You can keep doing that and skip steps 1 to 3: see [Keeping your committed snapshots](#keeping-your-committed-snapshots).
 
 The baselines live on VisualCI, so the snapshot files don't belong in git. Add them to `.gitignore`:
 
@@ -57,6 +57,8 @@ npx vitest run
 visualci upload --from vitest src
 visualci build finalize
 ```
+
+CI providers set `CI`, which stops Vitest writing a snapshot the pull request didn't commit: without it, a new snapshot is written, the test passes, and the upload sends a file nobody committed.
 
 A snapshot that doesn't match its committed file still fails the test, and you update it as you do today (`vitest -u`). VisualCI compares each pull request's committed files with the approved ones: a change waits for review on the pull request's check, your agent reviews it over MCP, and the approval carries over when the pull request merges. See [Keep your committed snapshots](/docs/snapshots/committed/) for when to choose this.
 
