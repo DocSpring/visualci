@@ -180,9 +180,12 @@ jobs:
         with:
           install_args: actionlint shellcheck zizmor betterleaks
       - run: actionlint
-      - run: zizmor --no-progress .
+      # The online audits only on pull requests: a new advisory against a pinned action shouldn't turn main red, which
+      # holds back the CLI release (release.yml waits for a green CI on main) with no code change.
+      - run: if [ "$EVENT" = pull_request ]; then zizmor --no-progress .; else zizmor --no-progress --offline .; fi
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
       # A push's or pull request's own commits; with no earlier commit to compare with (a new branch, a manual run), the
       # files as they are. Old history isn't scanned: what's there is made-up test values in code since deleted.
       - env:
