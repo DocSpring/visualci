@@ -2,16 +2,10 @@
 
 module VisualCI
   module Gallery
-    # In a view: `<%= visualci_gallery(manifest, title: nil, screens: SCREENS) %>`, or one screenshot with
-    # `visualci_screenshot`.
+    # In a view: `<%= visualci_gallery(manifest, title: nil, screens: SCREENS) %>`.
     module Helper
       def visualci_gallery(manifest, **options)
         Gallery.render(manifest, **options).html_safe # rubocop:disable Rails/OutputSafety -- escaped by the renderer
-      end
-
-      # `<%= visualci_screenshot(manifest, screen: 'overview', link: true) %>`: one screenshot.
-      def visualci_screenshot(manifest, **options)
-        Gallery.screenshot(manifest, **options).html_safe # rubocop:disable Rails/OutputSafety -- escaped by the renderer
       end
     end
 

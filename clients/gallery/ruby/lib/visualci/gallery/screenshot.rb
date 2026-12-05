@@ -47,8 +47,10 @@ module VisualCI
       return items unless items.all? { |item| parse_shot(item['name'], dims)[:x2] }
 
       items + items.map do |item|
-        width = (item['width'] + 1) / 2
-        height = ((2 * item['height'] * width) + item['width']) / (2 * item['width'])
+        # Whole numbers, checked with the manifest, though JSON may write them as 2880.0.
+        w = item['width'].to_i
+        width = (w + 1) / 2
+        height = ((2 * item['height'].to_i * width) + w) / (2 * w)
         { 'name' => item['name'].sub(EXTENSION, '').sub(/-2x\z/, ''), 'url' => item['url'], 'width' => width,
           'height' => height, 'thumb' => item['thumb'] }
       end
@@ -69,8 +71,10 @@ module VisualCI
       given = opt(dimensions, 'dimensions') { |v| dimensions?(v) }
       dims = resolve_dimensions(given && given.map { |d| dimension_entry(d) })
       keys = ->(dim) { dims.find { |d| d['key'] == dim }['values'].map { |v| v['key'] } }
+      screen = screen.to_s if screen.is_a?(Symbol)
       raise Error, 'screenshot option screen is required' unless screen.is_a?(String) && !screen.empty?
 
+      group = group.to_s if group.is_a?(Symbol)
       theme = theme.to_s if theme.is_a?(Symbol)
       size = size.to_s if size.is_a?(Symbol)
       loading = loading.to_s if loading.is_a?(Symbol)

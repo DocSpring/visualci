@@ -26,12 +26,16 @@ export default defineComponent({
   setup(props) {
     const html = computed(() => {
       const parsed = data.manifests[props.manifest];
-      if (!parsed)
+      if (parsed === undefined)
         throw new Error(
           `visualci-gallery-vitepress: add ${props.manifest} to the plugin's manifests in the Vite config`,
         );
       const { manifest: _, ...options } = props;
-      return screenshot(parsed, options as ScreenshotOptions);
+      try {
+        return screenshot(parsed, options as ScreenshotOptions);
+      } catch (e) {
+        throw new Error(`The screenshot can't show ${props.manifest}: ${e instanceof Error ? e.message : String(e)}`);
+      }
     });
     return () => h("span", { innerHTML: html.value });
   },

@@ -7,7 +7,16 @@ import { loadManifest, screenshot, type ManifestSource, type ScreenshotOptions }
  * read the manifest (manifest, timeout, attempts, fetch). */
 export type ScreenshotProps = ScreenshotOptions & ManifestSource & { className?: string };
 
+function shown(manifest: string, run: () => string): string {
+  try {
+    return run();
+  } catch (e) {
+    throw new Error(`The screenshot can't show ${manifest}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 export async function Screenshot({ manifest, timeout, attempts, fetch, className, ...options }: ScreenshotProps) {
-  const html = screenshot(await loadManifest({ manifest, timeout, attempts, fetch }), options);
+  const parsed = await loadManifest({ manifest, timeout, attempts, fetch });
+  const html = shown(manifest, () => screenshot(parsed, options));
   return <span className={className} dangerouslySetInnerHTML={{ __html: html }} />;
 }

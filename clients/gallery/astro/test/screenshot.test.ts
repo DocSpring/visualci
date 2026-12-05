@@ -28,6 +28,8 @@ describe("Screenshot", () => {
     const container = await AstroContainer.create();
     await expect(
       container.renderToString(Screenshot, { props: { screen: "billing", theme: "dark", manifest: MANIFEST, fetch } }),
-    ).rejects.toThrow("gallery screen billing in group Web has no dark desktop screenshot");
+    ).rejects.toThrow(
+      `The screenshot can't show ${MANIFEST}: gallery screen billing in group Web has no dark desktop screenshot`,
+    );
   });
 });

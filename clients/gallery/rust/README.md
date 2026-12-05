@@ -72,6 +72,11 @@ use visualci_gallery::Options;
 let options = Options::default().deep_links(true).text("label", "Captures d'écran").text("close", "Fermer");
 ```
 
+## One screenshot
+
+`screenshot(&manifest, &ScreenshotOptions::new("overview"))` returns one screenshot as HTML, an `<img>` or a `<picture>` with the dark shot, and the
+Markdown function a README's form ([One screenshot](https://visualci.com/docs/gallery/screenshot/)).
+
 ## Development
 
 `cargo test --all-features` checks the contract's golden fixtures, refusals and messages.

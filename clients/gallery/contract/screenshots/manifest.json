@@ -118,6 +118,18 @@
           "height": 801
         },
         {
+          "name": "float-light-2x",
+          "url": "https://app.visualci.com/g/acme/web/float-light-2x.png",
+          "width": 2881.0,
+          "height": 1801.0
+        },
+        {
+          "name": "float-dark-2x",
+          "url": "https://app.visualci.com/g/acme/web/float-dark-2x.png",
+          "width": 2881.0,
+          "height": 1801.0
+        },
+        {
           "name": "wide-light-390-2x",
           "url": "https://app.visualci.com/g/acme/web/wide-light-390-2x.png",
           "width": 1170,

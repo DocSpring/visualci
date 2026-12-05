@@ -118,7 +118,8 @@ fn screen_items(group: &Value, screen: &str, dims: &[crate::Dimension]) -> Vec<V
     let halves: Vec<Value> = items
         .iter()
         .map(|item| {
-            let (w, h) = (item["width"].as_u64().unwrap(), item["height"].as_u64().unwrap());
+            // Whole numbers, checked with the manifest, though JSON may write them as 2880.0.
+            let (w, h) = (item["width"].as_f64().unwrap() as u64, item["height"].as_f64().unwrap() as u64);
             let width = w.div_ceil(2);
             let height = (2 * h * width + w) / (2 * w);
             let base = EXTENSION.replace(item["name"].as_str().unwrap(), "").into_owned();

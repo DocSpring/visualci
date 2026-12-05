@@ -24,7 +24,7 @@ describe("Screenshot", () => {
 
   it("fails when the screen has no shot for what's asked", async () => {
     await expect(renderToString(app({ manifest, screen: "billing", theme: "dark" }))).rejects.toThrow(
-      "gallery screen billing in group Web has no dark desktop screenshot",
+      `The screenshot can't show ${manifest}: gallery screen billing in group Web has no dark desktop screenshot`,
     );
   });
 });

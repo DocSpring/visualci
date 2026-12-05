@@ -89,7 +89,7 @@ class GalleryScreenshotTest < Minitest::Test
 
   def test_symbol_values
     assert_equal VisualCI::Gallery.screenshot(manifest, screen: 'overview', theme: 'dark', loading: 'eager'),
-                 VisualCI::Gallery.screenshot(manifest, screen: 'overview', theme: :dark, loading: :eager)
+                 VisualCI::Gallery.screenshot(manifest, screen: :overview, group: :Web, theme: :dark, loading: :eager)
   end
 end
 

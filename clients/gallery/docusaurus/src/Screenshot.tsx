@@ -14,11 +14,24 @@ export interface ScreenshotProps extends ScreenshotOptions {
   className?: string;
 }
 
+function shown(manifest: string, run: () => string): string {
+  try {
+    return run();
+  } catch (e) {
+    throw new Error(`The screenshot can't show ${manifest}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 export default function Screenshot({ manifest, className, ...options }: ScreenshotProps) {
   const data = usePluginData("visualci-gallery-docusaurus") as GlobalData | undefined;
   const parsed = data?.manifests[manifest];
-  if (!parsed) {
+  if (parsed === undefined) {
     throw new Error(`visualci-gallery-docusaurus: add ${manifest} to the plugin's manifests in docusaurus.config`);
   }
-  return <span className={className} dangerouslySetInnerHTML={{ __html: screenshot(parsed, options) }} />;
+  return (
+    <span
+      className={className}
+      dangerouslySetInnerHTML={{ __html: shown(manifest, () => screenshot(parsed, options)) }}
+    />
+  );
 }
