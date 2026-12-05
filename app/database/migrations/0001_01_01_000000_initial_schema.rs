@@ -1176,8 +1176,6 @@ CREATE INDEX texts_created_brin ON texts USING brin (created_at);
 
 -- Every snapshot of a build: its own rows, and the rows of the groups it takes from another build, under its own
 -- build id. Everything that reads a finished build's snapshots reads this.
--- Its id isn't unique: a sourced row keeps the source snapshot's id, once for every build that sources its group. Join
--- it on build_id; to read a snapshot by id (a base_snapshot_id), join snapshots instead.
 CREATE VIEW effective_snapshots AS
   SELECT
     s.id,
