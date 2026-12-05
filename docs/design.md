@@ -796,7 +796,9 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
 - Journeys (`scripts/journeys/run.sh`, CI's `journeys` job): production's configuration on four `.test` hosts behind
   Caddy with TLS, database sessions, and a GitHub stub (`GITHUB_URL`, refused outside testing and local), clicked
   through in a browser: signing in from the site, "Open app", signing out, returning to a page after sign-in, MCP on
-  its own host, and the waitlist. Each step's screenshot is the `journeys` build ("VisualCI: journeys" check). Every
+  its own host, and the waitlist. Each step's screenshot is the `journeys` build ("VisualCI: journeys" check),
+  named `<journey>/<step>` with no running number, so a new step renames no other shot; a journey that names a step
+  twice fails. Every
   sign-in bug of 3 Dec 2026 got through because the tests ran on one host with memory sessions and the development
   sign-in.
 - Deploys: GitOps (ArgoCD) from the cluster's infra repo, images on ghcr.

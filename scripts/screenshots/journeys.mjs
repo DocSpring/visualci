@@ -42,20 +42,23 @@ async function journey(name, steps) {
   // description, the same every run.
   await context.route(/^https:\/\/([a-z0-9-]+\.)*visualci\.com\//, (route) => route.fulfill({ status: 404, body: '' }))
   const page = await context.newPage()
-  let n = 0
+  const taken = new Set()
   // `syncing`: the shot is of the GitHub listing still loading. Every other shot waits for it to finish first: it runs in
   // a queued job after each sign-in, and a shot that catches it loading depends on timing (4 Dec 2026, build 517).
   // `{ fullPage: false }` for a modal: a full-page shot puts the fixed overlay and sticky header halfway down.
+  // A shot is named by its step alone, never by a running number, so adding a step renames no other shot (5 Dec 2026:
+  // #275 added two shots and every later one in its journey changed name); a step's name is used once per journey.
   const shot = async (step, { syncing = false, fullPage = true } = {}) => {
+    if (taken.has(step)) throw new Error(`${name} shoots "${step}" twice: give each step its own name`)
+    taken.add(step)
     await page.waitForLoadState('networkidle').catch(() => {})
     if (!syncing) await page.locator('.github-sync[aria-live]').first().waitFor({ state: 'detached', timeout: 30000 })
     await page.addStyleTag({ content: NO_MOTION }).catch(() => {})
     await page.evaluate(() => document.fonts.ready).catch(() => {})
     // Two frames, so a re-render the last request caused (a refetch after a finished import) has painted
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).catch(() => {})
-    n++
     await mkdir(`${out}/${name}`, { recursive: true })
-    await page.screenshot({ path: `${out}/${name}/${String(n).padStart(2, '0')}-${step}.png`, fullPage })
+    await page.screenshot({ path: `${out}/${name}/${step}.png`, fullPage })
   }
   try {
     await steps({ page, context, shot })
@@ -64,7 +67,7 @@ async function journey(name, steps) {
     failures.push(name)
     console.log(`FAIL ${name}: ${error.message.split('\n')[0]}`)
     console.log(`     at ${page.url()}`)
-    await shot('failed').catch(() => {})
+    if (!taken.has('failed')) await shot('failed').catch(() => {})
   } finally {
     await context.close()
   }
@@ -98,10 +101,11 @@ function expect(condition, message) {
 const host = (page) => new URL(page.url()).host
 const path = (page) => new URL(page.url()).pathname
 
-/** Signs in from the site's landing page, through the GitHub stub, and returns on the app. */
-async function signInFromSite(page, shot) {
+/** Signs in from the site's landing page, through the GitHub stub, and returns on the app. `step` names the site's
+ *  shot: a journey that signs in again names each later one. */
+async function signInFromSite(page, shot, step = 'site') {
   await page.goto(`${SITE}/`)
-  await shot('site')
+  await shot(step)
   await page.getByRole('link', { name: 'Sign in with GitHub' }).first().click()
   await page.waitForURL((url) => url.host === 'app.visualci.test', { timeout: 15000 })
   await page.waitForLoadState('networkidle')
@@ -362,9 +366,9 @@ async function stub(page, path, data) {
 }
 
 /** Signs `who` in from the site (someone new gets their own organization). */
-async function signInAs(page, shot, who) {
+async function signInAs(page, shot, who, step = 'site') {
   await stub(page, '/_stub/person', who)
-  await signInFromSite(page, shot)
+  await signInFromSite(page, shot, step)
 }
 
 /** "Install on GitHub" from the app: the stub installs the App and sends the browser back to the Setup URL, which
@@ -507,7 +511,7 @@ await journey('personal-and-organization-installations', async ({ page, shot }) 
   await stub(page, '/_stub/person', { id: 600003, login: 'journey-other', name: 'Otto Journey', email: 'other@journeys.test' })
   await page.evaluate(() => fetch('/auth/logout', { method: 'POST', headers: { accept: 'application/json' } }))
   await page.context().clearCookies()
-  await signInFromSite(page, shot)
+  await signInFromSite(page, shot, 'site-someone-else')
   await page.goto(`${APP}/github/setup?installation_id=${personal.installation}&refreshed=1`)
   await page.getByText("That installation isn't yours").waitFor()
   await shot('not-yours')
@@ -538,7 +542,7 @@ await journey('sign-in-redirects-at-once-and-lists-after', async ({ page, shot }
   const onResponse = (r) => r.url().includes('/auth/github/callback') && (answered = Date.now())
   page.on('request', onRequest)
   page.on('response', onResponse)
-  await signInFromSite(page, shot)
+  await signInFromSite(page, shot, 'site-github-slow')
   page.off('request', onRequest)
   page.off('response', onResponse)
   expect(asked > 0 && answered >= asked, 'never saw the sign-in callback')
@@ -573,7 +577,7 @@ await journey('sign-in-redirects-at-once-and-lists-after', async ({ page, shot }
   // A listing GitHub fails: said so, the last one kept, and "Try again" lists them
   await stub(page, '/_stub/listing', { fail: true })
   await signOut()
-  await signInFromSite(page, shot)
+  await signInFromSite(page, shot, 'site-listing-fails')
   await page.goto(setup)
   await page.getByText("Couldn't read your GitHub repositories").waitFor({ timeout: 15000 })
   await shot('setup-listing-failed')
@@ -663,7 +667,7 @@ await journey('organization-settings', async ({ page, shot }) => {
   await stub(page, '/_stub/person', { id: 600021, login: 'journey-reader', name: 'Rhea Reader', email: 'reader@journeys.test' })
   await page.evaluate(() => fetch('/auth/logout', { method: 'POST', headers: { accept: 'application/json' } }))
   await page.context().clearCookies()
-  await signInFromSite(page, shot)
+  await signInFromSite(page, shot, 'site-invited-member')
   await page.getByRole('button', { name: 'Accept' }).click()
   await page.waitForURL((url) => url.pathname === `/${slug}`)
   await page.goto(`${APP}/${slug}/settings`)
