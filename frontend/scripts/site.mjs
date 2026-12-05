@@ -118,6 +118,11 @@ if (blogPosts.length) {
     if (!feed.includes(`<id>https://visualci.com/${slug}/</id>`)) problems.push(`blog/feed.xml has no entry for ${slug}/`)
   }
 } else if (files.has('blog/index.html')) problems.push('/blog/ is built, but there are no posts')
+// The changelog (scripts/changelog.mjs): its page, Markdown copy and feed, linked from llms.txt.
+for (const required of ['changelog/index.html', 'changelog.md', 'changelog/feed.xml']) {
+  if (!files.has(required)) problems.push(`${required} is missing`)
+}
+if (!llms.includes('https://visualci.com/changelog.md')) problems.push("llms.txt doesn't link changelog.md")
 for (const f of [...files].filter((f) => f.endsWith('.html') && f !== '404.html')) {
   if (!f.endsWith('index.html')) problems.push(`${f} isn't at a directory URL, so the sitemap can't list it`)
 }

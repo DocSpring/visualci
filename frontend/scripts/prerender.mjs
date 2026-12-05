@@ -22,6 +22,7 @@ const readPage = async (slug) => {
 }
 console.log(`the docs install CLI ${cliVersion}`)
 import { buildHosts, hostsMeta } from './hosts.mjs'
+import { changelogFeed, changelogHtml, changelogMarkdown, loadChangelog } from './changelog.mjs'
 import { atomFeed, blogDir, copyPostFiles, indexHtml, indexMarkdown, loadPosts, postJsonLd, postMarkdown, postMetaHtml, postOgLine, postPath } from './blog.mjs'
 import { ogPng } from './og.mjs'
 
@@ -355,6 +356,22 @@ if (posts.length) {
   console.log(`prerendered the blog: ${posts.map(postPath).join(', ')}, /blog/ and /blog/feed.xml`)
 }
 
+// ---- The changelog (scripts/changelog.mjs): /changelog/, its Markdown copy and /changelog/feed.xml.
+const changelog = await loadChangelog()
+{
+  const render = (md) => marked.parse(md)
+  await writeStandalone({
+    slug: 'changelog',
+    title: changelog.title,
+    description: changelog.description,
+    html: await changelogHtml(changelog, render),
+    copy: absoluteLinks(changelogMarkdown(changelog)),
+    head: '<link rel="alternate" type="application/atom+xml" title="VisualCI changelog" href="/changelog/feed.xml" />',
+  })
+  await writeFile(join(dist, 'changelog/feed.xml'), await changelogFeed(changelog, render))
+  console.log(`prerendered /changelog/ (${changelog.days.length} days) and /changelog/feed.xml`)
+}
+
 await rm(join(dist, 'docs.html'))
 console.log(`prerendered ${pages.length} docs pages, with Markdown copies`)
 
@@ -398,7 +415,11 @@ ${posts.map((p) => `- [${p.title}](${SITE}${postMarkdown(p)}) (${p.day}): ${p.de
 
 `
     : ''
-}## Screenshots
+}## Changelog
+
+What changed for people using VisualCI, newest first: [${SITE}/changelog.md](${SITE}/changelog.md) (Atom feed: ${SITE}/changelog/feed.xml)
+
+## Screenshots
 
 VisualCI's web app and site, from its own public gallery: [${SITE}/screenshots.md](${SITE}/screenshots.md)
 

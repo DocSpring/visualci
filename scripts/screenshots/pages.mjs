@@ -31,6 +31,7 @@ export function pages() {
     // own; the list and the docs keep the buttons on the title row.
     ['blog/index', '/blog/', false, ALL],
     ['blog/post', '/blog/weasyprint-case-study/', false, ALL],
+    ['changelog', '/changelog/', false, ALL],
     ['app/orgs', '/', true, ALL],
     ['app/org', '/acme', true, ALL],
     ['app/project/builds', '/acme/web', true, ALL],

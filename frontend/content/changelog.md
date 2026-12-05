@@ -1,0 +1,44 @@
+---
+title: Changelog
+description: What changed in VisualCI for the people and agents using it, newest first.
+---
+
+What changed in VisualCI for the people and agents using it, newest first. Dates are New Zealand time. Follow along with the [Atom feed](/changelog/feed.xml), and see the [blog](/blog/) for the longer stories.
+
+## 2026-12-05
+
+- **Sign-ups are open.** Anyone can sign in with GitHub or GitLab and start a project, with no waitlist.
+- **CLI 0.2.27:** a snapshot that fails to generate is reported under its own name, instead of as a general failure.
+- **CLI 0.2.26:** builds send the pull request's base branch from every CI provider, so a pull request into a release branch compares with what that branch approved (`VISUALCI_BASE_BRANCH` overrides it). API calls try again through a deploy's 502, 503 or 504.
+- **GitHub Action:** use `DocSpring/visualci/clients/github-action@v0`, which follows each release, or pin a release tag. [GitHub Actions docs](/docs/ci/github-actions/)
+- **Delete a project over MCP:** `delete_project`, for organization admins, with the project's full `org/project` name to confirm. Support can restore it for 7 days.
+- **Credits:** an organization out of credits gets a failed build that says so, and its billing contact an email once a month. Team's credits now renew on the subscription's billing day, not on the 1st. Automatic credit pack reloads are back, off until an admin turns them on. [Credits](/docs/reference/credits/)
+- Retention keeps the current baselines of every branch pull requests merge into, however old, so release branches keep theirs.
+- When the `pull_request` run of a commit sends a build the `push` run already sent, it shows that build's result instead of comparing again.
+- A new project's public gallery starts off, and a build says when its `visualci.yml` names a gallery that's off. [Gallery](/docs/gallery/)
+- A PDF whose page count changed leads with its old and new page counts.
+- The repository picker takes up to 500 repositories at once, and says when an account's list was cut short so search can find the rest.
+
+## 2026-12-04
+
+- **Delete a project:** admins delete a project at the bottom of its Settings tab. It disappears at once, open pull requests' VisualCI checks complete as neutral so they can merge, and it's deleted for good 7 days later. [Access](/docs/reference/access/)
+- **Organization settings page,** and the setup steps can be shown again once they're done.
+- A pull request build only ever compares with an approved build of its base branch, never an unapproved one.
+- **GitHub Action:** a missing token fails the step instead of passing quietly, and `VISUALCI_TOKEN` from the job's `env` works too.
+- Signing in with GitHub redirects at once: the repository listing moved to a background job (the sign-in callback went from 6.3 s to under 1 s).
+- **Onboarding through the GitHub App:** pick repositories to make them projects, then connect your coding agent, which adds VisualCI to CI from a prompt.
+- **CLI 0.2.25:** each distinct file is uploaded once, with retries, and PDF fingerprints ignore font subset timestamps, so an unchanged PDF stays unchanged.
+- Rerunning a failed CI job passes: an empty build on a commit its suite already compared follows that build.
+- **Live updates (CLI 0.2.23):** the review pages and the CLI's `--wait` follow a build as it's processed.
+- A cancelled, failed or timed-out GitHub Actions run closes the builds it was sending.
+- A stored `visualci.yml` that no longer validates fails the build, instead of being dropped quietly.
+- **Ignore regions for images (CLI 0.2.22)** in `visualci.yml`: leave a rectangle out of a screenshot's diff. [visualci.yml](/docs/reference/config/)
+
+## 2026-12-03
+
+- VisualCI's server moved to [Laravel Rust](/blog/laravel-rust-rewrite/).
+- **Storage rebuild,** with the move: page text is stored once by hash, page rows are written only for comparisons that found something, and an unchanged group points at the build that holds its baselines instead of copying them. Measured on production, page rows take about 39 times less space per build (about 241 KiB to about 6.2 KiB), and stored page text went from about 59 MiB to 1.3 MiB.
+- **No pull request comment when nothing changed:** a pull request whose suites' newest builds are all unchanged gets no VisualCI comment.
+- **Download a build's images** as one `.tar.zst`, over the API or MCP (`download_build`).
+- A build finished empty on purpose says why, and which build its baseline came from (`--empty-reason`).
+- **Large suites** are charged per group: an unchanged group costs one credit. [Credits](/docs/reference/credits/)

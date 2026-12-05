@@ -30,6 +30,7 @@ export function SiteFooter() {
       links: [
         // Only once the blog has a published post (vite.config.ts); undefined in tests.
         ...(typeof __VISUALCI_BLOG__ !== 'undefined' && __VISUALCI_BLOG__ ? [{ label: 'Blog', href: siteUrl('/blog/') }] : []),
+        { label: 'Changelog', href: siteUrl('/changelog/') },
         { label: 'GitHub', href: 'https://github.com/DocSpring/visualci' },
         { label: 'Support', href: 'mailto:support@visualci.com' },
         { label: 'Security', href: siteUrl('/security/') },
