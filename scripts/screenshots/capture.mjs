@@ -127,7 +127,10 @@ async function main() {
     // the seeded app. One this run hasn't taken (a renamed page) fails the capture.
     await ctx.route(`${GALLERY}/**`, async (route) => {
       const name = decodeURIComponent(new URL(route.request().url()).pathname.slice(GALLERY_PATH.length + 1))
-      const file = name.startsWith('screenshots/') ? join(opts.out, name.slice('screenshots/'.length)) : null
+      // A gallery thumbnail (`<shot>.thumb.webp`, which the server makes from each published shot) is served this
+      // run's screenshot it would be made from: the page scales it to the card either way.
+      const shot = name.replace(/\.thumb\.webp$/, '.png')
+      const file = shot.startsWith('screenshots/') ? join(opts.out, shot.slice('screenshots/'.length)) : null
       const body = file ? await readFile(file).catch(() => null) : null
       if (!body) missing.add(name)
       await (body ? route.fulfill({ status: 200, contentType: 'image/png', body }) : route.fulfill({ status: 404, body: '' }))
