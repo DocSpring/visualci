@@ -4,13 +4,16 @@
 //! - Only a project whose repository is public can be public here: a private repository's screenshots stay private.
 //!   When a public project's repository goes private (or VisualCI can't see it), the project is made private, with a
 //!   notice for its members and an email to its admins.
-//! - A public repository with an OSI-approved licence is open source; while the project is also public here, its
+//! - A public repository with an OSI-approved licence is open source (GitHub's name for it, or, when GitHub can't name
+//!   it, what its licence file's text matches: [`detect`]); while the project is also public here, its
 //!   builds draw from the organization's open source pool (the domain's credits read `projects.open_source`). One
 //!   that stops qualifying uses the plan's credits from then on, with a notice on the billing page and an email.
 //!
 //! GitHub's `repository` webhook applies a change at once ([`visibility_changed`]), and every linked project is
 //! checked again once a day, in an hour of its own so the checks spread over the day ([`recheck_due`], from the
 //! hourly sync). When GitHub doesn't answer, nothing changes. Self-managed GitLab instances follow with sc-8634.
+
+use std::sync::LazyLock;
 
 use laravel::db;
 use laravel::event::{Event, listener};
@@ -71,6 +74,49 @@ pub const OSI_LICENCES: &[&str] = &[
     "Zlib",
 ];
 
+/// How close a licence file's text must be to a licence's own text to count as it (askalono's own "confident" mark):
+/// a copyright line or a reflowed paragraph still matches; a licence with changed terms doesn't.
+pub const MATCH_SCORE: f32 = 0.8;
+
+/// Whether a licence (an SPDX id) is OSI-approved: the ids GitHub reports, or the SPDX list's own flag.
+fn osi(id: &str) -> bool {
+    OSI_LICENCES.contains(&id) || spdx::license_id(id).is_some_and(|l| l.is_osi_approved())
+}
+
+/// The SPDX licence texts, loaded the first time a licence file needs reading.
+static STORE: LazyLock<Option<spdx::detection::Store>> = LazyLock::new(|| {
+    spdx::detection::Store::load_inline()
+        .inspect_err(|e| tracing::error!(error = %e, "couldn't load the SPDX licence texts"))
+        .ok()
+});
+
+/// The licence a licence file's text is nearest to (an SPDX id) and how near, 0 to 1. `None` only when the licence
+/// texts couldn't be loaded.
+#[must_use]
+pub fn detect(text: &str) -> Option<(&'static str, f32)> {
+    let store = STORE.as_ref()?;
+    let found = store.analyze(&spdx::detection::TextData::new(text));
+    Some((found.name, found.score))
+}
+
+/// A repository's licence file: its path and text.
+#[derive(Debug, Clone)]
+pub struct LicenceFile {
+    pub path: String,
+    pub text: String,
+}
+
+/// Whether GitHub's answer leaves the licence to read from its file: a public repository whose licence GitHub
+/// couldn't name (`NOASSERTION`) or found none it knows.
+#[must_use]
+pub fn needs_file(repo: &Value) -> bool {
+    is_public(repo) && matches!(repo["license"]["spdx_id"].as_str(), None | Some("NOASSERTION"))
+}
+
+fn is_public(repo: &Value) -> bool {
+    repo["private"] == false && repo["visibility"].as_str().is_none_or(|s| s == "public")
+}
+
 /// What a check found: whether the repository is public, whether the project is open source, and why not (or its
 /// licence when it is).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,20 +131,49 @@ impl Status {
         Self { repository_public, open_source: false, note: note.into() }
     }
 
-    /// What GitHub's answer about a repository (`GET /repos/{path}`) means for a project.
+    /// What GitHub's answer about a repository (`GET /repos/{path}`) means for a project, with its licence file when
+    /// GitHub couldn't name the licence ([`needs_file`]).
     #[must_use]
-    pub fn of(repo: &Value) -> Self {
-        let public = repo["private"] == false && repo["visibility"].as_str().is_none_or(|s| s == "public");
-        if !public {
+    pub fn of(repo: &Value, file: Option<&LicenceFile>) -> Self {
+        if !is_public(repo) {
             return Self::no(false, "Its repository is private.");
         }
-        match repo["license"]["spdx_id"].as_str() {
-            Some(l) if OSI_LICENCES.contains(&l) => {
+        let named = repo["license"]["spdx_id"].as_str();
+        match named {
+            Some(l) if l != "NOASSERTION" && osi(l) => {
                 Self { repository_public: true, open_source: true, note: format!("Public, {l}.") }
             }
-            Some("NOASSERTION") => Self::no(true, "Its forge can't tell which licence its repository has."),
-            Some(l) => Self::no(true, format!("Its licence ({l}) isn't OSI-approved.")),
-            None => Self::no(true, "Its repository has no licence its forge recognises."),
+            Some(l) if l != "NOASSERTION" => Self::no(true, format!("Its licence ({l}) isn't OSI-approved.")),
+            _ => Self::from_file(named.is_some(), file),
+        }
+    }
+
+    /// GitHub couldn't name the licence (`said_noassertion`) or found none: what its licence file's text matches.
+    fn from_file(said_noassertion: bool, file: Option<&LicenceFile>) -> Self {
+        let github = if said_noassertion {
+            "GitHub can't tell which licence its repository has (it says NOASSERTION)"
+        } else {
+            "GitHub finds no licence in its repository"
+        };
+        let Some(file) = file else {
+            return Self::no(true, format!("{github}, and VisualCI found no licence file to read."));
+        };
+        let path = &file.path;
+        match detect(&file.text) {
+            Some((id, score)) if score >= MATCH_SCORE && osi(id) => {
+                Self { repository_public: true, open_source: true, note: format!("Public, {id}, read from {path}.") }
+            }
+            Some((id, score)) if score >= MATCH_SCORE => {
+                Self::no(true, format!("Its {path} is the {id} licence, which isn't OSI-approved."))
+            }
+            Some((id, score)) => Self::no(
+                true,
+                format!(
+                    "{github}, and its {path} doesn't match a known licence closely enough (nearest: {id}, {:.0}% alike).",
+                    score * 100.0
+                ),
+            ),
+            None => Self::no(true, format!("{github}, and VisualCI couldn't read its {path}.")),
         }
     }
 }
@@ -153,13 +228,27 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
             Some(id) => github_app::repository_path(&token, id).await?,
             None => Repository::parse(url).map(|r| r.path),
         };
-        match path {
-            Some(path) => github_app::repository(&token, &path).await,
-            None => Ok(None),
-        }
+        let Some(path) = path else { return Ok(None) };
+        let Some(repo) = github_app::repository(&token, &path).await? else { return Ok(None) };
+        let file = if needs_file(&repo) {
+            github_app::licence_file(&token, &path).await?.map(|(path, text)| LicenceFile { path, text })
+        } else {
+            None
+        };
+        Ok::<_, laravel::Error>(Some((repo, file)))
     };
     match answer.await {
-        Ok(Some(repo)) => Some(Status::of(&repo)),
+        Ok(Some((repo, file))) => {
+            // Matching a text against every licence takes a moment: off the async threads
+            let status = tokio::task::spawn_blocking(move || Status::of(&repo, file.as_ref())).await;
+            match status {
+                Ok(status) => Some(status),
+                Err(e) => {
+                    tracing::error!(project_id = p.id, error = %e, "couldn't read a project's licence");
+                    None
+                }
+            }
+        }
         Ok(None) => Some(Status::no(false, "VisualCI can't see its repository.")),
         Err(e) => {
             tracing::warn!(project_id = p.id, error = %e, "couldn't check a project's repository");
@@ -276,15 +365,64 @@ mod tests {
 
     #[test]
     fn a_public_repository_with_an_osi_licence_is_open_source() {
-        let s = Status::of(&json!({ "private": false, "visibility": "public", "license": { "spdx_id": "MIT" } }));
+        let s = Status::of(&json!({ "private": false, "visibility": "public", "license": { "spdx_id": "MIT" } }), None);
         assert!(s.repository_public && s.open_source);
-        let s = Status::of(&json!({ "private": false, "license": { "spdx_id": "BUSL-1.1" } }));
+        let s = Status::of(&json!({ "private": false, "license": { "spdx_id": "BUSL-1.1" } }), None);
         assert!(s.repository_public && !s.open_source && s.note.contains("BUSL-1.1"));
-        let s = Status::of(&json!({ "private": false, "license": null }));
+        let s = Status::of(&json!({ "private": false, "license": null }), None);
         assert!(!s.open_source);
-        let s = Status::of(&json!({ "private": true, "license": { "spdx_id": "MIT" } }));
+        assert_eq!(s.note, "GitHub finds no licence in its repository, and VisualCI found no licence file to read.");
+        let s = Status::of(&json!({ "private": true, "license": { "spdx_id": "MIT" } }), None);
         assert!(!s.repository_public && !s.open_source);
-        let s = Status::of(&json!({ "private": false, "visibility": "internal" }));
+        let s = Status::of(&json!({ "private": false, "visibility": "internal" }), None);
         assert!(!s.repository_public);
+    }
+
+    fn file(path: &str, text: &str) -> LicenceFile {
+        LicenceFile { path: path.into(), text: text.into() }
+    }
+
+    /// pdfmake's LICENSE is MIT with a two-line copyright, and GitHub says NOASSERTION for it: read from the file, it's
+    /// open source.
+    #[test]
+    fn a_licence_github_cant_name_is_read_from_its_file() {
+        let noassertion = json!({ "private": false, "license": { "key": "other", "spdx_id": "NOASSERTION" } });
+        assert!(needs_file(&noassertion));
+        assert!(!needs_file(&json!({ "private": false, "license": { "spdx_id": "MIT" } })));
+        assert!(!needs_file(&json!({ "private": false, "license": { "spdx_id": "BUSL-1.1" } })));
+        assert!(!needs_file(&json!({ "private": true, "license": { "spdx_id": "NOASSERTION" } })));
+
+        let pdfmake = file("LICENSE", include_str!("licences/pdfmake-LICENSE"));
+        let (id, score) = detect(&pdfmake.text).unwrap();
+        assert_eq!(id, "MIT");
+        assert!(score >= MATCH_SCORE, "{score}");
+        let s = Status::of(&noassertion, Some(&pdfmake));
+        assert!(s.repository_public && s.open_source, "{s:?}");
+        assert_eq!(s.note, "Public, MIT, read from LICENSE.");
+
+        // A licence that isn't OSI-approved, named from its file.
+        let busl = "Business Source License 1.1\n\nParameters\n\nLicensor: Acme\nLicensed Work: Acme\n\n\
+                    Terms\n\nThe Licensor hereby grants you the right to copy, modify, create derivative works, \
+                    redistribute, and make non-production use of the Licensed Work.";
+        let s = Status::of(&noassertion, Some(&file("LICENSE.md", busl)));
+        assert!(!s.open_source, "{s:?}");
+
+        // Text that's no licence: says what GitHub said, the file and the nearest licence.
+        let s = Status::of(&noassertion, Some(&file("COPYING", "All rights reserved. Ask before using this.")));
+        assert!(!s.open_source);
+        assert!(
+            s.note.starts_with(
+                "GitHub can't tell which licence its repository has (it says NOASSERTION), and its COPYING doesn't \
+                 match a known licence closely enough (nearest: "
+            ),
+            "{}",
+            s.note
+        );
+        let s = Status::of(&noassertion, None);
+        assert_eq!(
+            s.note,
+            "GitHub can't tell which licence its repository has (it says NOASSERTION), and VisualCI found no licence \
+             file to read."
+        );
     }
 }

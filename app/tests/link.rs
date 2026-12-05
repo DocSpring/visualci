@@ -76,6 +76,40 @@ async fn a_maintainer_links_a_github_repository(_app: Application) -> laravel::R
     Ok(())
 }
 
+/// GitHub says NOASSERTION for pdfmake's MIT licence (a two-line copyright): linking reads its LICENSE file instead,
+/// and the project is open source.
+#[laravel::test(app = forges)]
+async fn a_licence_github_cant_name_is_read_from_the_file(_app: Application) -> laravel::Result<()> {
+    use base64::Engine;
+    let (ada, web) = ada_and_web().await?;
+    let pdfmake = include_str!("../src/forge/licences/pdfmake-LICENSE");
+    let _github = client::fake()
+        .with("api.github.com/repos/acme/web/installation", json!({ "id": 7 }))
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
+        .with("api.github.com/repos/acme/web/collaborators/ada", client::response().status(204))
+        .with("api.github.com/repos/acme/web/collaborators/ada/permission", json!({ "role_name": "admin" }))
+        .with("api.github.com/repositories/42", json!({ "full_name": "acme/web" }))
+        .with(
+            "api.github.com/repos/acme/web/license",
+            json!({
+                "path": "LICENSE",
+                "encoding": "base64",
+                "content": base64::engine::general_purpose::STANDARD.encode(pdfmake),
+                "license": { "key": "other", "spdx_id": "NOASSERTION" }
+            }),
+        )
+        .with(
+            "api.github.com/repos/acme/web",
+            json!({ "id": 42, "private": false, "license": { "key": "other", "spdx_id": "NOASSERTION" } }),
+        );
+    let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
+    assert!(linked.repository_public);
+    assert!(linked.open_source, "{:?}", linked.open_source_note);
+    assert_eq!(linked.open_source_note.as_deref(), Some("Public, MIT, read from LICENSE."));
+    Ok(())
+}
+
 #[laravel::test(app = forges)]
 async fn a_writer_cannot_link_it(_app: Application) -> laravel::Result<()> {
     let (ada, web) = ada_and_web().await?;
