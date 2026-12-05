@@ -563,7 +563,9 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     // A plain wheel scrolls; with ctrl (a trackpad's pinch sends that) or cmd it zooms.
     if (!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
-    zoomAt(scale * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+    // A mouse's notch (about 100) zooms by a quarter; a pinch sends many small steps. Lines and pages count as 20 px.
+    const dy = e.deltaMode === 0 ? e.deltaY : e.deltaY * 20;
+    zoomAt(scale * Math.exp(-Math.max(-50, Math.min(50, dy)) * 0.005), e.clientX, e.clientY);
   };
   const onDouble = (e: MouseEvent) => {
     if (!(e.target as Element).closest?.("img")) return;
