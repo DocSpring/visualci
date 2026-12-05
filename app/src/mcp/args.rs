@@ -528,6 +528,6 @@ pub struct DownloadArgs {
     pub sides: Option<Vec<String>>,
     /// Only snapshots whose name matches this glob, like `v2/pdfjs/**`.
     pub glob: Option<String>,
-    /// Seconds to wait for the archive (default 50, at most 60). Not ready by then: call again with the same arguments.
+    /// Seconds to wait for the archive (default 10, at most 20). Not ready by then: call again with the same arguments.
     pub wait: Option<u64>,
 }

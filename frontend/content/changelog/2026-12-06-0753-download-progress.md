@@ -1,0 +1,1 @@
+**Big downloads finish.** `download_build` answers within 20 seconds, and while the archive is being built it shows the progress (files written of the total): call it again. A build of hundreds of snapshots now finishes, where it used to stop after a minute.

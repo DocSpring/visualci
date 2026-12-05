@@ -233,3 +233,52 @@ async fn limited_and_once(app: Application) -> laravel::Result<()> {
     assert!(r.text().contains("at most 3 at once"), "{}", r.text());
     Ok(())
 }
+
+/// VISUALCI-PROD-SERVER-7 and -8: the request never builds the archive or waits on it. With a worker that hasn't run
+/// the job yet (a faked queue), the request answers at once with the download pending and its progress, and the job is
+/// queued; once the job has run, the answer is ready and shows no progress.
+#[laravel::test]
+async fn a_download_is_built_on_a_worker_and_shows_its_progress(app: Application) -> laravel::Result<()> {
+    Box::pin(built_on_a_worker(app)).await
+}
+
+async fn built_on_a_worker(app: Application) -> laravel::Result<()> {
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let auth = format!("Bearer {token}");
+    build(&app, &token, "A", &[], &[("web/a", RED), ("web/b", BLUE)]).await;
+    let b = build(&app, &token, "B", &["A"], &[("web/a", GREEN), ("web/b", GREEN)]).await;
+
+    let queue = laravel::queue::fake();
+    let started = std::time::Instant::now();
+    let r = app
+        .post(format!("/api/v1/builds/{}/downloads", b["number"]))
+        .header("authorization", &auth)
+        .json(json!({ "sides": ["base", "head", "diff"] }))
+        .await;
+    r.assert_ok();
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "the request didn't wait on the archive");
+    let pending = r.json().clone();
+    assert_eq!(pending["state"], "pending", "{pending}");
+    assert_eq!(pending["progress"], json!({ "files": 0, "total": null }), "{pending}");
+    assert!(pending["url"].is_null(), "{pending}");
+    queue.assert_pushed_times::<app::jobs::build_download::BuildDownload>(1);
+    drop(queue);
+
+    // The worker runs it: it counts its files first (two pages, three sides each, and the manifest), then ends ready.
+    let pid: laravel::str::Uuid = pending["id"].as_str().unwrap().parse().unwrap();
+    let d = Download::query().filter(Download::pid.eq(pid)).first().await?.unwrap();
+    downloads::build(d, &store).await?;
+    let done = Download::query().filter(Download::pid.eq(pid)).first().await?.unwrap();
+    assert_eq!((done.state.as_str(), done.files, done.files_done, done.files_total), ("ready", 7, 7, Some(7)));
+    let shown = app.get(format!("/api/v1/downloads/{pid}")).header("authorization", &auth).await.json().clone();
+    assert_eq!(shown["state"], "ready", "{shown}");
+    assert!(shown["progress"].is_null(), "{shown}");
+
+    // A download part-way through shows how far it has got.
+    let id = done.id;
+    db::query!("UPDATE downloads SET state = 'building', files_done = 3 WHERE id = {id}").update().await?;
+    let building = app.get(format!("/api/v1/downloads/{pid}")).header("authorization", &auth).await.json().clone();
+    assert_eq!(building["progress"], json!({ "files": 3, "total": 7 }), "{building}");
+    Ok(())
+}

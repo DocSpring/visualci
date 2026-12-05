@@ -406,5 +406,14 @@ async fn metrics_text() -> laravel::Result<String> {
         "Renders queued or being drawn now.",
         &[("{state=\"queued\"}", n("queued")), ("{state=\"rendering\"}", n("rendering"))],
     );
+    // This pod's own count, unlike the database's numbers above: sum across pods. Alerted on (a warning) when one
+    // tool's count rises by more than 3 in an hour: MCP calls are being stopped at their deadline.
+    out.push_str(
+        "# HELP visualci_mcp_tool_timeouts_total MCP tool calls stopped at their deadline, since this process \
+         started.\n# TYPE visualci_mcp_tool_timeouts_total counter\n",
+    );
+    for (tool, n) in crate::mcp::tool_timeouts() {
+        out.push_str(&format!("visualci_mcp_tool_timeouts_total{{tool=\"{tool}\"}} {n}\n"));
+    }
     Ok(out)
 }

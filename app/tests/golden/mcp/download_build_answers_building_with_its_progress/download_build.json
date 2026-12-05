@@ -1,0 +1,39 @@
+{
+  "arguments": {
+    "build": "1",
+    "state": "all",
+    "wait": 0
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"bytes\":0,\"error\":null,\"files\":0,\"filter\":{\"glob\":null,\"sides\":[\"base\",\"head\",\"diff\"],\"state\":\"all\"},\"id\":\"<uuid:1>\",\"message\":\"The archive is still being built (waiting for a worker to start it). Call download_build again with the same arguments.\",\"progress\":{\"files\":0,\"total\":null},\"state\":\"pending\",\"summary\":{},\"url\":null}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "bytes": 0,
+      "error": null,
+      "files": 0,
+      "filter": {
+        "glob": null,
+        "sides": [
+          "base",
+          "head",
+          "diff"
+        ],
+        "state": "all"
+      },
+      "id": "<uuid:1>",
+      "message": "The archive is still being built (waiting for a worker to start it). Call download_build again with the same arguments.",
+      "progress": {
+        "files": 0,
+        "total": null
+      },
+      "state": "pending",
+      "summary": {},
+      "url": null
+    }
+  }
+}

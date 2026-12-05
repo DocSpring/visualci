@@ -6,7 +6,7 @@
   "result": {
     "content": [
       {
-        "text": "{\"bytes\":191,\"error\":null,\"files\":1,\"filter\":{\"glob\":null,\"sides\":[\"base\",\"head\",\"diff\"],\"state\":\"all\"},\"id\":\"<uuid:1>\",\"state\":\"ready\",\"summary\":{\"build\":1,\"by_state\":{},\"names\":[],\"snapshots\":0},\"url\":\"http://127.0.0.1:59000/visualci-test/downloads/<uuid:1>.tar.zst?<presigned>\"}",
+        "text": "{\"bytes\":191,\"error\":null,\"files\":1,\"filter\":{\"glob\":null,\"sides\":[\"base\",\"head\",\"diff\"],\"state\":\"all\"},\"id\":\"<uuid:1>\",\"progress\":null,\"state\":\"ready\",\"summary\":{\"build\":1,\"by_state\":{},\"names\":[],\"snapshots\":0},\"url\":\"http://127.0.0.1:59000/visualci-test/downloads/<uuid:1>.tar.zst?<presigned>\"}",
         "type": "text"
       }
     ],
@@ -25,6 +25,7 @@
         "state": "all"
       },
       "id": "<uuid:1>",
+      "progress": null,
       "state": "ready",
       "summary": {
         "build": 1,

@@ -54,6 +54,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
     30 minutes; 4 and 5 Dec 2026) and no `gh pr merge --delete-branch`. The repository deletes a merged branch itself,
     and GitHub then moves a PR stacked on it onto `main`; a branch the client deletes closes that PR instead (5 Dec
     2026, #259 closed when #257 merged).
+- **Experiment on a local VisualCI, never on production.** Run replays, load tests and odd inputs (broken PDFs,
+  huge builds, long MCP waits) against a VisualCI on docspring-dev or an agent box, not app.visualci.com. When
+  production is the only way, tell the coordinator first and silence or annotate the alerts it will fire. (5 Dec 2026:
+  three production alerts, Sentry VISUALCI-PROD-SERVER-7 and -8 and VisualCIRendersFailing, came from our own replays.)
 - **Wait on CI through Fleetlayer's messages; never poll GitHub.** Every agent's `gh` shares Nathan's one GitHub
   account and its 5,000 API calls an hour, and on 4 Dec 2026 polling used them up and blocked every session's `gh`.
   No `gh run watch`, `gh pr checks --watch` or loop of `gh` calls, however slow. After a push, `fleetlayer subscribe ci
