@@ -1,0 +1,13 @@
+# Every PDF the repository may hold, checked by scripts/ci/pdf_allowlist.py in the pre-commit hook and CI's security
+# job. The repository is public: a PDF goes here only once someone has checked it is synthetic, or a blank template
+# that is public and free to copy, never a customer's document or a form whose publisher forbids copying (sc-10019,
+# after a customer's document and a copyrighted form reached a branch).
+#
+# One PDF a line, tab-separated: path, SHA-256 of its bytes, where it comes from. A changed PDF needs its new hash
+# here, which means checking it again.
+crates/visualci-renderer/tests/fixtures/annots_indirect_array.pdf	a7a4f983442b5391dbb1e70756ddc955a3c381d37e02caf9250289638c5c12e0	synthetic: written by tests/fixtures/generate.py
+crates/visualci-renderer/tests/fixtures/da_missing_font.pdf	3524ef8db09b432bd4770ca9adb87a902e99db82db024ae6533d53c33566c115	synthetic: written by tests/fixtures/generate.py
+crates/visualci-renderer/tests/fixtures/da_name_objects.pdf	d1770753993a096fec4b3676667b90e2b39210cfd76f2c9c11616c9ab8652b96	public blank form from the Washington Secretary of State, its author metadata blanked
+crates/visualci-renderer/tests/fixtures/form_field_kids.pdf	d80a48622e0374f6c17a1f5db6ac21324aebff7080bdbbf2f23e3564b57102be	synthetic: written by tests/fixtures/generate.py
+crates/visualci-renderer/tests/fixtures/not_a_pdf.pdf	ad76b0a76af57d323d77203e0d6ca8880d88db49b9167d9780c7f9b8ba57cdbb	synthetic: one line of text, not a PDF
+crates/visualci-renderer/tests/fixtures/page_2_fails.pdf	86a317231d69ef2eeff768f35e701e5f0aa8c0a21bc784b9c2aa8271505b512e	synthetic: written by tests/fixtures/generate.py

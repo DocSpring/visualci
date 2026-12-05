@@ -178,8 +178,9 @@ jobs:
 
   # The workflows and actions: actionlint (with shellcheck on their scripts) and zizmor (.github/zizmor.yml, with its
   # online audits on pull requests: impostor commits, actions with known vulnerabilities); the Dockerfiles (hadolint);
-  # spelling (typos), JS/TS (oxlint) and shell scripts (ShellCheck); and secrets in the commits this push or pull
-  # request adds (Betterleaks, .betterleaks.toml). mise.toml pins the tools, and the pre-commit hook runs the same ones.
+  # spelling (typos), JS/TS (oxlint) and shell scripts (ShellCheck); secrets in the commits this push or pull request
+  # adds (Betterleaks, .betterleaks.toml); and PDFs not on .pdf-allowlist. mise.toml pins the tools, and the pre-commit
+  # hook runs the same ones.
   security:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -196,9 +197,10 @@ jobs:
       - run: typos
       - run: oxlint --deny-warnings .
       - run: scripts/ci/shellcheck.sh
-      # The renderer's two warnings (a `cd` and a pipe in the PDFBox download step) wait for its next rebuild: any edit
-      # to renderer.Dockerfile rebuilds the renderer image (its inputs hash), so it isn't touched for lint alone.
-      - run: hadolint docker/app.Dockerfile && hadolint --ignore DL3003 --ignore DL4006 docker/renderer.Dockerfile
+      - run: hadolint docker/app.Dockerfile docker/renderer.Dockerfile
+      # Every PDF in the repository is on .pdf-allowlist with its bytes: the repository is public (sc-10019).
+      - run: python3 -m unittest scripts/ci/test_pdf_allowlist.py
+      - run: python3 scripts/ci/pdf_allowlist.py
       # The online audits only on pull requests: a new advisory against a pinned action shouldn't turn main red, which
       # holds back the CLI release (release.yml waits for a green CI on main) with no code change.
       - run: if [ "$EVENT" = pull_request ]; then zizmor --no-progress .; else zizmor --no-progress --offline .; fi

@@ -13,8 +13,10 @@ fixtures=$root/crates/visualci-renderer/tests/fixtures
 
 expectations=$(cat <<'LIST'
 da_name_objects.pdf draws 4 missing default appearance (/DA)
-eci4_annexe_4_pdftk_fdf_crash.pdf draws 4 -
-page_annots_array_of_references.pdf draws 4 -
+annots_indirect_array.pdf draws 1 -
+form_field_kids.pdf draws 1 -
+da_missing_font.pdf draws 1 naming a font the form doesn't have
+page_2_fails.pdf draws 2 page 2 couldn't be drawn
 not_a_pdf.pdf fails End-of-File
 LIST
 )
