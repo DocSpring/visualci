@@ -28,7 +28,9 @@ pub async fn summary_line(build: &Build) -> laravel::Result<Option<String>> {
     let sent = charged.snapshot_checks > 0
         || all.iter().any(|s| !s.carried_forward && s.state != "removed" && s.platform != CONFIG_PLATFORM);
     if build.allow_empty && !sent && build.conclusion.as_deref() != Some("failed") {
-        parts.push(nothing_sent(build).await?);
+        // Carried changes come from a pull request merged at this commit (`processing::from_merges`).
+        let merged = all.iter().any(|s| s.carried_forward && is_change(s) && s.platform != CONFIG_PLATFORM);
+        parts.push(nothing_sent(build, merged).await?);
     }
     if all.iter().any(|s| s.platform == CONFIG_PLATFORM && is_change(s)) {
         parts.push("visualci.yml could hide changes".to_string());
@@ -50,15 +52,26 @@ pub async fn summary_line(build: &Build) -> laravel::Result<Option<String>> {
     Ok((!parts.is_empty()).then(|| parts.join("; ")))
 }
 
-/// "No snapshots this run (inputs unchanged): baseline from #12"
-async fn nothing_sent(build: &Build) -> laravel::Result<String> {
+/// "No snapshots this run (inputs unchanged): baseline from #12", and when it carried a merged pull request's changes
+/// (`merged`), "…: baseline from #12, changes merged from feature (as of build #15)", naming each pull request merged at
+/// this commit and its newest build up to its head commit.
+async fn nothing_sent(build: &Build, merged: bool) -> laravel::Result<String> {
     let reason = build.empty_reason.as_deref().map(|r| format!(" ({r})")).unwrap_or_default();
     let base = match build.base_build_id {
         Some(id) => Build::find(id).await?.map(|b| b.number),
         None => None,
     };
     let baseline = base.map_or_else(|| "no baseline yet".to_string(), |n| format!("baseline from #{n}"));
-    Ok(format!("No snapshots this run{reason}: {baseline}"))
+    let mut from = Vec::new();
+    if merged {
+        for pr in super::baselines::merged_prs(build).await? {
+            if let Some(b) = pr.build {
+                from.push(format!("{} (as of build #{})", b.branch, b.number));
+            }
+        }
+    }
+    let changes = if from.is_empty() { String::new() } else { format!(", changes merged from {}", from.join(" and ")) };
+    Ok(format!("No snapshots this run{reason}: {baseline}{changes}"))
 }
 
 fn display_name(s: &Snapshot) -> String {

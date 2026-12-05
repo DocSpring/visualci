@@ -79,8 +79,14 @@ pub async fn sync_the_gallery_thumbnails(event: Event<crate::events::BuildChange
 /// records nothing new the second time.
 #[listener]
 pub async fn record_merged_approvals(event: Event<crate::forge::events::PullRequestMerged>) -> laravel::Result<()> {
-    let recorded =
-        crate::domain::baselines::record_merge(event.project_id, &event.head, &event.base, &event.merge_commit).await?;
+    let recorded = crate::domain::baselines::record_merge(
+        event.project_id,
+        &event.head,
+        &event.base,
+        &event.merge_commit,
+        event.head_sha.as_deref(),
+    )
+    .await?;
     tracing::info!(project = event.project_id, head = %event.head, base = %event.base, recorded, "pull request merged");
     Ok(())
 }

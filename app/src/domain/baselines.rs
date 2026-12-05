@@ -454,8 +454,10 @@ pub async fn record(
 }
 
 /// A pull request was merged: its branch's current CI approvals become the base branch's at the merge commit, so the
-/// base branch's next build compares with what the pull request approved, even after a squash merge. Safe to call twice
-/// for the same merge. Returns how many it recorded.
+/// base branch's next build compares with what the pull request approved, even after a squash merge. The merge itself is
+/// recorded too (`merges`, with the pull request's head commit): a build at the merge commit that runs none of the pull
+/// request's jobs again takes what it changed without a review from its builds ([`merged_prs`]). Safe to call twice for
+/// the same merge, and for several pull requests merged at one commit. Returns how many approvals it recorded.
 ///
 /// # Errors
 /// On a database error.
@@ -464,21 +466,100 @@ pub async fn record_merge(
     head_branch: &str,
     base_branch: &str,
     merge_commit: &str,
+    head_sha: Option<&str>,
 ) -> laravel::Result<u64> {
+    // On the app's clock, as builds' created_at is: the merge is ordered against the head branch's builds by time.
+    let now = laravel::now().timestamp();
+    db::query!(
+        "INSERT INTO merges (project_id, head_branch, base_branch, merge_commit, head_sha, created_at) \
+         VALUES ({project_id}, {head_branch}, {base_branch}, {merge_commit}, {head_sha}, {now}) \
+         ON CONFLICT (project_id, merge_commit, head_branch) \
+           DO UPDATE SET head_sha = COALESCE(merges.head_sha, EXCLUDED.head_sha)"
+    )
+    .insert()
+    .await?;
+    copy_merged_approvals(project_id, head_branch, base_branch, merge_commit).await
+}
+
+/// The newest of a merged pull request's builds whose approvals count for its merge: its build at its head commit
+/// (else the newest made before the merge was first recorded). Approvals of later builds (the branch name reused) don't.
+async fn merge_upto(project_id: i64, head_branch: &str, merge_commit: &str) -> laravel::Result<i64> {
+    Ok(db::query!(
+        "SELECT COALESCE( \
+           (SELECT MAX(b.id) FROM builds b JOIN merges m ON m.project_id = b.project_id \
+              AND m.head_branch = b.branch AND m.merge_commit = {merge_commit} AND b.commit_sha = m.head_sha \
+            WHERE b.project_id = {project_id} AND b.branch = {head_branch}), \
+           (SELECT MAX(b.id) FROM builds b JOIN merges m ON m.project_id = b.project_id \
+              AND m.head_branch = b.branch AND m.merge_commit = {merge_commit} \
+            WHERE b.project_id = {project_id} AND b.branch = {head_branch} AND b.created_at <= m.created_at), 0)"
+    )
+    .scalar()
+    .await?
+    .unwrap_or(0))
+}
+
+/// Copy a merged pull request's CI approvals (of its builds up to [`merge_upto`]) to its base branch at the merge
+/// commit. Per snapshot, the approval of the newest build that approved it, and only when no newer build up to the
+/// head changed it again: approving an old build late (working through a queue of superseded builds) never copies its
+/// stale version over the head's, nor over a newer change still waiting for review. Each approval once: a second delivery copies nothing again, another pull request merged at the same commit
+/// still copies its own, and an approval made after the merge (`reach_merges`) is copied then. Returns how many.
+async fn copy_merged_approvals(
+    project_id: i64,
+    head_branch: &str,
+    base_branch: &str,
+    merge_commit: &str,
+) -> laravel::Result<u64> {
+    let upto = merge_upto(project_id, head_branch, merge_commit).await?;
     let done = db::query!(
         "INSERT INTO baselines (project_id, build_name, name, platform, environment, branch, commit_sha, build_id, \
            snapshot_id, approved_by, review_id, approval, mode, created_at) \
          SELECT project_id, build_name, name, platform, environment, {base_branch}, {merge_commit}, build_id, snapshot_id, \
            approved_by, review_id, 'merged', 'ci', now() \
-         FROM (SELECT DISTINCT ON (build_name, name, platform, environment) * FROM baselines \
-               WHERE project_id = {project_id} AND branch = {head_branch} AND mode = 'ci' \
-               ORDER BY build_name, name, platform, environment, id DESC) latest \
+         FROM (SELECT DISTINCT ON (bl.build_name, bl.name, bl.platform, bl.environment) bl.* FROM baselines bl \
+               WHERE bl.project_id = {project_id} AND bl.branch = {head_branch} AND bl.mode = 'ci' \
+                 AND bl.build_id <= {upto} \
+                 AND NOT EXISTS (SELECT 1 FROM builds nb JOIN snapshots ns ON ns.build_id = nb.id \
+                   WHERE nb.project_id = {project_id} AND nb.branch = {head_branch} AND nb.mode = 'ci' \
+                     AND nb.name = bl.build_name AND nb.id > bl.build_id AND nb.id <= {upto} \
+                     AND ns.name = bl.name AND ns.platform = bl.platform AND ns.environment = bl.environment \
+                     AND NOT ns.carried_forward AND ns.state IN ('changed', 'added', 'removed')) \
+               ORDER BY bl.build_name, bl.name, bl.platform, bl.environment, bl.build_id DESC, bl.id DESC) latest \
          WHERE NOT EXISTS (SELECT 1 FROM baselines m WHERE m.project_id = {project_id} AND m.approval = 'merged' \
-                           AND m.commit_sha = {merge_commit})"
+                           AND m.commit_sha = {merge_commit} AND m.build_name = latest.build_name \
+                           AND m.name = latest.name AND m.platform = latest.platform \
+                           AND m.environment = latest.environment AND m.build_id = latest.build_id \
+                           AND m.snapshot_id IS NOT DISTINCT FROM latest.snapshot_id)"
     )
     .insert()
     .await?;
     Ok(done.rows_affected())
+}
+
+/// A CI build was approved after its pull request merged (its build at the head commit finished after the merge, say):
+/// its approvals reach the base branch at each merge it's part of (at or before the merge's head commit), as if they
+/// had been there when it merged. The base branch's later builds compare with them, and a build at the merge commit
+/// still waiting finds them. Returns how many it copied.
+///
+/// # Errors
+/// On a database error.
+pub async fn reach_merges(build: &Build) -> laravel::Result<u64> {
+    if build.mode != "ci" {
+        return Ok(0);
+    }
+    let (project_id, branch) = (build.project_id, build.branch.as_str());
+    let merges = db::query!(
+        "SELECT base_branch, merge_commit FROM merges WHERE project_id = {project_id} AND head_branch = {branch}"
+    )
+    .select()
+    .await?;
+    let mut copied = 0;
+    for m in &merges {
+        let (base_branch, merge_commit): (String, String) = (m.try_get("base_branch")?, m.try_get("merge_commit")?);
+        if build.id <= merge_upto(project_id, branch, &merge_commit).await? {
+            copied += copy_merged_approvals(project_id, branch, &base_branch, &merge_commit).await?;
+        }
+    }
+    Ok(copied)
 }
 
 /// Withdraw the baselines a build's approval of these snapshots made: they were rejected after all.
@@ -596,4 +677,127 @@ pub async fn approved_elsewhere(build_id: i64) -> laravel::Result<HashMap<i64, A
         );
     }
     Ok(out)
+}
+
+/// A pull request merged into a build's branch at its commit, and its builds of the same suite and environment that
+/// stand for what it merged ([`merged_prs`]).
+#[derive(Clone, Debug)]
+pub struct MergedPr {
+    pub head_branch: String,
+    /// Its newest finished CI build at or before its head commit: the one the build names.
+    pub build: Option<Build>,
+    /// Its build at its head commit, when that hadn't finished (it was still receiving or processing).
+    pub unfinished: Option<Build>,
+    /// Its builds up to this id count: the head commit's, else those made before it merged.
+    upto: i64,
+    /// And only those after this id: a branch merged into this one before (a long-lived branch) merged what its builds
+    /// said until then, so only its builds since count, not all of its history.
+    after: i64,
+}
+
+/// The pull requests merged into a CI build's branch at its commit, newest merge first: none for any other build.
+///
+/// # Errors
+/// On a database error.
+pub async fn merged_prs(build: &Build) -> laravel::Result<Vec<MergedPr>> {
+    if build.mode != "ci" {
+        return Ok(Vec::new());
+    }
+    let (project_id, branch, sha, name, environment) = (
+        build.project_id,
+        build.branch.as_str(),
+        build.commit_sha.as_str(),
+        build.name.as_str(),
+        build.environment.as_str(),
+    );
+    let merges = db::query!(
+        "SELECT head_branch, head_sha, created_at FROM merges \
+         WHERE project_id = {project_id} AND base_branch = {branch} AND merge_commit = {sha} \
+         ORDER BY created_at DESC, head_branch"
+    )
+    .select()
+    .await?;
+    let mut out = Vec::new();
+    for m in &merges {
+        let head_branch: String = m.try_get("head_branch")?;
+        let head_sha: Option<String> = m.try_get("head_sha")?;
+        let merged_at: laravel::time::Timestamp = m.try_get("created_at")?;
+        let head = head_branch.as_str();
+        // Its build at its head commit, when there is one; else the builds made before the merge was recorded (a
+        // later build of the branch is after the merge: a reused branch name, or a long-lived branch merged again).
+        let at_head: Option<Build> = match head_sha.as_deref() {
+            Some(head_sha) => {
+                db::query!(
+                    "SELECT * FROM builds WHERE project_id = {project_id} AND branch = {head} AND mode = 'ci' \
+                       AND name = {name} AND environment = {environment} AND commit_sha = {head_sha} \
+                       AND covered_by_build_id IS NULL ORDER BY id DESC LIMIT 1"
+                )
+                .select_one_as()
+                .await?
+            }
+            None => None,
+        };
+        let (upto, unfinished) = match at_head {
+            Some(b) if b.state == "completed" => (b.id, None),
+            Some(b) => (b.id - 1, matches!(b.state.as_str(), "receiving" | "processing").then_some(b)),
+            None => {
+                let before: Option<i64> = db::query!(
+                    "SELECT COALESCE(MAX(id), 0) FROM builds WHERE project_id = {project_id} AND branch = {head} \
+                       AND mode = 'ci' AND name = {name} AND environment = {environment} AND created_at <= {merged_at}"
+                )
+                .scalar()
+                .await?;
+                (before.unwrap_or(0), None)
+            }
+        };
+        // Its previous merge into this branch, if any: its builds before that merged then.
+        let after: Option<i64> = db::query!(
+            "SELECT COALESCE(MAX(b.id), 0) FROM builds b WHERE b.project_id = {project_id} AND b.branch = {head} \
+               AND b.mode = 'ci' AND b.name = {name} AND b.environment = {environment} \
+               AND b.created_at <= (SELECT MAX(p.created_at) FROM merges p WHERE p.project_id = {project_id} \
+                 AND p.head_branch = {head} AND p.base_branch = {branch} AND p.created_at < {merged_at})"
+        )
+        .scalar()
+        .await?;
+        let after = after.unwrap_or(0);
+        let pr_build: Option<Build> = db::query!(
+            "SELECT * FROM builds WHERE project_id = {project_id} AND branch = {head} AND mode = 'ci' \
+               AND name = {name} AND environment = {environment} AND state = 'completed' \
+               AND covered_by_build_id IS NULL AND id <= {upto} AND id > {after} ORDER BY id DESC LIMIT 1"
+        )
+        .select_one_as()
+        .await?;
+        out.push(MergedPr { head_branch, build: pr_build, unfinished, upto, after });
+    }
+    Ok(out)
+}
+
+/// What a merged pull request last said of each snapshot, by name and platform: of its finished CI builds up to its
+/// head commit (`pr`), the newest that knew the snapshot's content. That's one that sent it (changed, added, unchanged,
+/// removed or failed), or matched its group or whole manifest with its baseline, or read its group from an earlier
+/// build after comparing it; never one that carried it forward because CI skipped its jobs, which says nothing of it.
+/// A row read from an earlier build comes as that build's view does: unchanged.
+///
+/// # Errors
+/// On a database error.
+pub async fn merged_snapshots(build: &Build, pr: &MergedPr) -> laravel::Result<HashMap<(String, String), Snapshot>> {
+    let (project_id, head, name, environment, upto, after) =
+        (build.project_id, pr.head_branch.as_str(), build.name.as_str(), build.environment.as_str(), pr.upto, pr.after);
+    let found: Vec<Snapshot> = db::query!(
+        "WITH pr AS (SELECT id, subset, manifest_same_as_build_id FROM builds \
+           WHERE project_id = {project_id} AND branch = {head} AND mode = 'ci' AND name = {name} \
+             AND environment = {environment} AND state = 'completed' AND covered_by_build_id IS NULL \
+             AND id <= {upto} AND id > {after}) \
+         SELECT DISTINCT ON (e.name, e.platform) e.* FROM effective_snapshots e JOIN pr ON pr.id = e.build_id \
+         WHERE e.platform <> 'visualci' AND CASE \
+           WHEN e.sourced THEN NOT EXISTS (SELECT 1 FROM build_groups g \
+             WHERE g.build_id = pr.id AND g.key = e.group_key AND g.skipped) \
+           ELSE NOT e.carried_forward OR NOT pr.subset OR pr.manifest_same_as_build_id IS NOT NULL \
+             OR EXISTS (SELECT 1 FROM build_groups g WHERE g.build_id = pr.id AND g.key = e.group_key AND g.matched) \
+           END \
+         ORDER BY e.name, e.platform, e.build_id DESC"
+    )
+    .select_as()
+    .await?;
+    Ok(found.into_iter().map(|s| ((s.name.clone(), s.platform.clone()), s)).collect())
 }

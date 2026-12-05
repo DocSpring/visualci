@@ -104,12 +104,16 @@ async fn a_merge_and_a_deleted_branch_reach_each_linked_project(app: Application
     let merged = json!({
         "action": "closed", "repository": repository(),
         "pull_request": { "merged": true, "merge_commit_sha": "abc123", "base": { "ref": "main" },
-          "head": { "ref": "feature", "repo": { "full_name": "acme/web" } } },
+          "head": { "ref": "feature", "sha": "def456", "repo": { "full_name": "acme/web" } } },
     });
     deliver(&app, "pull_request", merged).await.assert_ok().assert_json_path("dispatched", 2);
     events.assert_dispatched_times::<PullRequestMerged>(2);
     events.assert_dispatched_where::<PullRequestMerged>(|e| {
-        e.project_id == by_id && e.head == "feature" && e.base == "main" && e.merge_commit == "abc123"
+        e.project_id == by_id
+            && e.head == "feature"
+            && e.base == "main"
+            && e.merge_commit == "abc123"
+            && e.head_sha.as_deref() == Some("def456")
     });
     events.assert_dispatched_where::<PullRequestMerged>(|e| e.project_id == by_url);
 
