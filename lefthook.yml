@@ -4,8 +4,8 @@
 # Formatters fix what they find and stage the result (stage_fixed). CI has no format gate: formatting is never a
 # reason for a red build (Nathan, 5 Dec 2026, sc-9611).
 pre-commit:
-  # One at a time: the formatters rewrite staged files (and stage them), and two fixers on one file at once would lose
-  # an edit. The whole hook takes a few seconds.
+  # One at a time: the formatters rewrite staged files in place (and stage them), and a checker reading a file
+  # mid-rewrite would check a truncated copy. The whole hook takes a few seconds.
   parallel: false
   commands:
     # Each file through stdin: given a path, rustfmt also formats (and must parse) every module file it declares, so

@@ -22,8 +22,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   hook: actionlint, zizmor, Betterleaks, typos (`_typos.toml`), oxlint (`.oxlintrc.json`) and ShellCheck
   (`scripts/ci/shellcheck.sh`); mise.toml pins them. The typos hook only checks (it never rewrites what you
   tested): fix what it names, or run `mise run fix-typos`. Keep a misspelling a test needs on purpose with a
-  `spellchecker:disable-line` comment ending its line (`# ...` or `// ...`, the reason before it), or for a word used in
-  many places an `extend-ignore-re` entry in `_typos.toml` with the reason.
+  `spellchecker:disable-line` comment as the very last thing on its line (`# ...` or `// ...`, the reason before it);
+  for a word used in many places, or a file without `#` or `//` comments (Markdown, CSS, HTML), an `extend-ignore-re`
+  entry in `_typos.toml` with the reason. Encode test bytes in the test (`STANDARD.encode(b"…")`) rather than pasting
+  base64, which typos reads as words.
 - **Source files stay under 500 lines** (1,000 for tests and migrations; `scripts/ci/check_file_length.py`). The files
   that were already longer have their own caps in `scripts/ci/file_lengths.txt`: split one rather than grow it past its
   cap, never raise a cap (CI fails until you lower one whose file shrank), and delete its line once it's under the limit. **Every lint suppression** (`#[allow(...)]`,
