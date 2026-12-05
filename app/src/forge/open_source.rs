@@ -19,7 +19,6 @@ use laravel::db;
 use laravel::event::{Event, listener};
 use serde_json::Value;
 
-use super::Repository;
 use super::events::RepositoryVisibilityChanged;
 use super::github_app;
 use crate::config::GithubApp;
@@ -483,14 +482,10 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
     let answer = async {
         let token = github_app::installation_token(app, installation).await?;
         // By GitHub's ID when known, so a rename can't mislead it
-        let path = match p.repository_id.as_deref() {
-            Some(id) => github_app::repository_path(&token, id).await?,
-            None => Repository::parse(url).map(|r| r.path),
-        };
-        let Some(path) = path else { return Ok(None) };
-        let Some(repo) = github_app::repository(&token, &path).await? else { return Ok(None) };
+        let Some(repo_api) = github_app::linked_repo_api(p.repository_id.as_deref(), Some(url)) else { return Ok(None) };
+        let Some(repo) = github_app::repository(&token, &repo_api).await? else { return Ok(None) };
         let file = if needs_file(&repo) {
-            github_app::licence_file(&token, &path).await?.map(|(path, text)| LicenceFile { path, text })
+            github_app::licence_file(&token, &repo_api).await?.map(|(path, text)| LicenceFile { path, text })
         } else {
             None
         };

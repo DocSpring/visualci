@@ -55,21 +55,28 @@ fn github(role: &str) -> client::HttpFake {
         .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
         .with("api.github.com/repos/acme/web/collaborators/ada", client::response().status(204))
         .with("api.github.com/repos/acme/web/collaborators/ada/permission", json!({ "role_name": role }))
-        .with("api.github.com/repositories/42", json!({ "full_name": "acme/web" }))
-        .with("api.github.com/repos/acme/web", json!({ "id": 42, "private": false, "license": { "spdx_id": "MIT" } }))
+        .with(
+            "api.github.com/repositories/42",
+            json!({ "id": 42, "full_name": "acme/web", "private": false, "license": { "spdx_id": "MIT" } }),
+        )
+        // Linking by a typed URL finds the ID by name; the visibility and licence check asks by ID, so this answer
+        // (private, no licence) must never decide it
+        .with("api.github.com/repos/acme/web", json!({ "id": 42, "private": true, "license": null }))
 }
 
 #[laravel::test(app = forges)]
 async fn a_maintainer_links_a_github_repository(_app: Application) -> laravel::Result<()> {
     let (ada, web) = ada_and_web().await?;
-    let _github = github("maintain");
+    let github = github("maintain");
     let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
     assert_eq!(linked.forge.as_deref(), Some("github"));
     assert_eq!(linked.repository_url.as_deref(), Some("https://github.com/acme/web"));
     assert_eq!(linked.repository_id.as_deref(), Some("42"));
     assert_eq!(linked.forge_installation.as_deref(), Some("7"));
     assert_eq!(linked.linked_by, Some(ada.id));
-    assert!(linked.repository_public, "linking checks the repository at once");
+    assert!(linked.repository_public, "linking checks the repository at once, by its ID");
+    let urls: Vec<String> = github.sent().iter().map(|r| r.url().to_string()).collect();
+    assert!(urls.iter().any(|u| u == "https://api.github.com/repositories/42"), "{urls:?}");
 
     let unlinked = link_repository(linked, &ada, "", None, false).await?;
     assert_eq!((unlinked.forge, unlinked.repository_url, unlinked.forge_installation), (None, None, None));

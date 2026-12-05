@@ -38,7 +38,7 @@ async fn access_github_no_longer_grants_goes_within_the_hour(_app: Application) 
     let app = GithubApp { app_id: Some("1".into()), private_key_base64: None, webhook_secret: None };
     assert_eq!(
         sync_github(&app).await?,
-        Synced { people: 1, changed: 1, unlinked: 0, open_source: 0, branches_closed: 0, deferred: false }
+        Synced { people: 1, changed: 1, renamed: 0, unlinked: 0, open_source: 0, branches_closed: 0, deferred: false }
     );
     let left: Vec<i64> = db::query!("SELECT organization_id FROM memberships WHERE user_id = {ada_id}")
         .select()
@@ -92,7 +92,7 @@ async fn a_link_whose_linker_lost_maintain_is_removed(_app: Application) -> lara
     let _github = laravel::http::client::fake()
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
         .with("api.github.com/repositories/42", json!({ "full_name": "acme/web" }))
-        .with("api.github.com/repos/acme/web/collaborators*", json!([{ "id": 1001, "role_name": "write" }]));
+        .with("api.github.com/repositories/42/collaborators*", json!([{ "id": 1001, "role_name": "write" }]));
     let app = GithubApp { app_id: Some("1".into()), private_key_base64: Some(app_key().into()), webhook_secret: None };
     let synced = sync_github(&app).await?;
     assert_eq!(synced.unlinked, 1);
@@ -184,10 +184,13 @@ async fn a_deleted_branchs_waiting_builds_are_closed(_app: Application) -> larav
     let events = laravel::event::fake();
     let _github = laravel::http::client::fake()
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
-        .with("api.github.com/repositories/42", json!({ "full_name": "acme/web" }))
-        .with("api.github.com/repos/acme/web/branches/still-here", json!({ "name": "still-here" }))
-        .with("api.github.com/repos/acme/web/branches/*", laravel::http::client::response().status(404).json(json!({})))
-        .with("api.github.com/repos/acme/web", json!({ "id": 42 }));
+        .with("api.github.com/repositories/42/branches/still-here", json!({ "name": "still-here" }))
+        .with(
+            "api.github.com/repositories/42/branches/*",
+            laravel::http::client::response().status(404).json(json!({})),
+        )
+        .with("api.github.com/repositories/42", json!({ "id": 42, "full_name": "acme/web" }))
+        .prevent_stray_requests();
     let app = GithubApp { app_id: Some("1".into()), private_key_base64: Some(app_key().into()), webhook_secret: None };
     assert_eq!(app::forge::sync::close_deleted_branches(&app, 500).await?, 1);
     events.assert_dispatched_where::<app::forge::events::BranchClosed>(|e| {
@@ -196,5 +199,256 @@ async fn a_deleted_branchs_waiting_builds_are_closed(_app: Application) -> larav
     events.assert_dispatched_times::<app::forge::events::BranchClosed>(1);
     // Both were asked about today: neither again until tomorrow
     assert_eq!(app::forge::sync::close_deleted_branches(&app, 500).await?, 0);
+    Ok(())
+}
+
+/// A repository renamed, or its organization renamed, without a webhook VisualCI acted on (an organization's rename
+/// sends no per-repository delivery): the hourly sync reads each linked repository's name by GitHub's ID anyway, and
+/// gives the projects linked to it, and the repository picker's cached name, the name it has now.
+#[laravel::test]
+async fn a_renamed_repository_is_followed_within_the_hour(_app: Application) -> laravel::Result<()> {
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada_id = ada.id;
+    let org: i64 = db::query!(
+        "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
+         VALUES (gen_random_uuid(), 'acme', 'Acme', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    let mut projects = Vec::new();
+    for (slug, url, repository_id) in [
+        ("web", "https://github.com/old-org/web", "42"),
+        ("docs", "https://github.com/old-org/docs", "43"),
+        ("site", "https://github.com/acme/site", "44"),
+    ] {
+        let id: i64 = db::query!(
+            "INSERT INTO projects (pid, organization_id, slug, name, forge, repository_url, repository_id, \
+               forge_installation, created_at, updated_at) \
+             VALUES (gen_random_uuid(), {org}, {slug}, {slug}, 'github', {url}, {repository_id}, '7', now(), now()) \
+             RETURNING id"
+        )
+        .scalar()
+        .await?
+        .unwrap();
+        projects.push(id);
+    }
+    db::query!(
+        "INSERT INTO github_installations (installation_id, account_id, account_login, account_type) \
+         VALUES ('7', '5005', 'acme', 'Organization')"
+    )
+    .insert()
+    .await?;
+    db::query!(
+        "INSERT INTO user_repositories (user_id, installation_id, repository_id, full_name, permission) \
+         VALUES ({ada_id}, '7', '42', 'old-org/web', 'admin')"
+    )
+    .insert()
+    .await?;
+    let _github = laravel::http::client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repositories/42/collaborators*", json!([]))
+        .with("api.github.com/repositories/43/collaborators*", json!([]))
+        .with("api.github.com/repositories/44/collaborators*", json!([]))
+        .with("api.github.com/repositories/42", json!({ "id": 42, "full_name": "acme/web" }))
+        // Renamed within the organization too
+        .with("api.github.com/repositories/43", json!({ "id": 43, "full_name": "acme/handbook" }))
+        .with("api.github.com/repositories/44", json!({ "id": 44, "full_name": "acme/site" }))
+        .with("api.github.com/repos/*", laravel::http::client::response().status(301).json(json!({})))
+        .prevent_stray_requests();
+    let app = GithubApp { app_id: Some("1".into()), private_key_base64: Some(app_key().into()), webhook_secret: None };
+    let synced = sync_github(&app).await?;
+    assert_eq!(synced.renamed, 2, "{synced:?}");
+    let mut urls = Vec::new();
+    for &id in &projects {
+        let url: Option<String> = db::query!("SELECT repository_url FROM projects WHERE id = {id}").scalar().await?;
+        urls.push(url.unwrap_or_default());
+    }
+    assert_eq!(
+        urls,
+        ["https://github.com/acme/web", "https://github.com/acme/handbook", "https://github.com/acme/site"]
+    );
+    let name: Option<String> =
+        db::query!("SELECT full_name FROM user_repositories WHERE user_id = {ada_id}").scalar().await?;
+    assert_eq!(name.as_deref(), Some("acme/web"));
+    // Already current: the next run changes nothing
+    assert_eq!(sync_github(&app).await?.renamed, 0);
+    Ok(())
+}
+
+/// A project linked to GitHub repository `repository_id` through installation 7 (or a GitLab one), by Ada.
+async fn project(org: i64, slug: &str, forge: &str, url: &str, repository_id: &str) -> laravel::Result<i64> {
+    let installation = (forge == "github").then_some("7");
+    Ok(db::query!(
+        "INSERT INTO projects (pid, organization_id, slug, name, forge, repository_url, repository_id, \
+           forge_installation, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {org}, {slug}, {slug}, {forge}, {url}, {repository_id}, {installation}, now(), \
+           now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap())
+}
+
+async fn url_of(project: i64) -> laravel::Result<String> {
+    let url: Option<String> = db::query!("SELECT repository_url FROM projects WHERE id = {project}").scalar().await?;
+    Ok(url.unwrap_or_default())
+}
+
+async fn installation_of(project: i64) -> laravel::Result<Option<String>> {
+    Ok(db::query!("SELECT forge_installation FROM projects WHERE id = {project}")
+        .scalar::<Option<String>>()
+        .await?
+        .flatten())
+}
+
+/// One repository whose collaborators the installation can't list (a public repository transferred to an account the
+/// installation doesn't cover still answers `GET /repositories/{id}`, then 403 for its collaborators) doesn't stop the
+/// hourly sync for everyone: it's unseen, so its project is unlinked and not pointed at the new owner, and the other
+/// repositories are still followed. A GitLab project with the same numeric ID is GitLab's, untouched; a repository
+/// GitHub answers 404 for keeps its URL (and is unlinked as unseen).
+#[laravel::test]
+async fn a_repository_the_installation_cant_read_doesnt_stop_the_sync(_app: Application) -> laravel::Result<()> {
+    let org: i64 = db::query!(
+        "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
+         VALUES (gen_random_uuid(), 'acme', 'Acme', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    let transferred = project(org, "lib", "github", "https://github.com/acme/lib", "41").await?;
+    let renamed = project(org, "web", "github", "https://github.com/old-org/web", "42").await?;
+    let gone = project(org, "old", "github", "https://github.com/acme/old", "43").await?;
+    let gitlab = project(org, "gl", "gitlab", "https://gitlab.com/old-org/web", "42").await?;
+    // Ada linked the transferred one: with its collaborators unreadable, she can't be shown to maintain it
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada_id = ada.id;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({ada_id}, 'github', '', '1001', 'ada', now(), now())"
+    )
+    .insert()
+    .await?;
+    db::query!("UPDATE projects SET linked_by = {ada_id} WHERE id = {transferred}").update().await?;
+    let forbidden = || {
+        laravel::http::client::response()
+            .status(403)
+            .json(json!({ "message": "Resource not accessible by integration" }))
+    };
+    let _github = laravel::http::client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repositories/41/collaborators*", forbidden())
+        .with("api.github.com/repositories/42/collaborators*", json!([]))
+        .with("api.github.com/repositories/41", json!({ "id": 41, "full_name": "someone-else/lib" }))
+        .with("api.github.com/repositories/42", json!({ "id": 42, "full_name": "acme/web" }))
+        .with("api.github.com/repositories/43", laravel::http::client::response().status(404).json(json!({})))
+        .prevent_stray_requests();
+    let app = GithubApp { app_id: Some("1".into()), private_key_base64: Some(app_key().into()), webhook_secret: None };
+    let synced = sync_github(&app).await?;
+    assert_eq!(synced.renamed, 1, "{synced:?}");
+    assert_eq!(url_of(renamed).await?, "https://github.com/acme/web");
+    assert_eq!(url_of(transferred).await?, "https://github.com/acme/lib", "not pointed at an owner it can't cover");
+    assert_eq!(url_of(gone).await?, "https://github.com/acme/old");
+    assert_eq!(url_of(gitlab).await?, "https://gitlab.com/old-org/web");
+    assert_eq!(installation_of(renamed).await?.as_deref(), Some("7"));
+    assert_eq!(installation_of(transferred).await?, None, "unlinked as unseen");
+    assert_eq!(synced.unlinked, 1, "{synced:?}");
+    Ok(())
+}
+
+/// GitHub's rate limit answering for a repository's collaborators (a secondary limit's 403 with `retry-after`, a
+/// primary limit's 403 with no calls left, or a 429) says nothing about access: the run defers, so nobody is unlinked
+/// and its heartbeat stays healthy, and the next run tries again. A 403 that doesn't say the installation can't read
+/// the repository is an error, never an unlink.
+#[laravel::test]
+async fn a_rate_limit_answer_defers_the_sync_and_unlinks_nobody(_app: Application) -> laravel::Result<()> {
+    let org: i64 = db::query!(
+        "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
+         VALUES (gen_random_uuid(), 'acme', 'Acme', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    let web = project(org, "web", "github", "https://github.com/acme/web", "42").await?;
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada_id = ada.id;
+    db::query!(
+        "INSERT INTO identities (user_id, forge, site, forge_user_id, login, created_at, updated_at) \
+         VALUES ({ada_id}, 'github', '', '1001', 'ada', now(), now())"
+    )
+    .insert()
+    .await?;
+    db::query!("UPDATE projects SET linked_by = {ada_id} WHERE id = {web}").update().await?;
+    let app = GithubApp { app_id: Some("1".into()), private_key_base64: Some(app_key().into()), webhook_secret: None };
+    let response = || laravel::http::client::response();
+    let limits = [
+        (
+            "secondary",
+            response()
+                .status(403)
+                .header("retry-after", "60")
+                .header("x-ratelimit-remaining", "4000")
+                .json(json!({ "message": "You have exceeded a secondary rate limit" })),
+        ),
+        (
+            "primary",
+            response()
+                .status(403)
+                .header("x-ratelimit-remaining", "0")
+                .json(json!({ "message": "API rate limit exceeded for installation" })),
+        ),
+        ("429", response().status(429).json(json!({}))),
+    ];
+    for (what, answer) in limits {
+        let _github = laravel::http::client::fake()
+            .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+            .with("api.github.com/repositories/42/collaborators*", answer)
+            .with("api.github.com/repositories/42", json!({ "id": 42, "full_name": "acme/web" }))
+            .prevent_stray_requests();
+        let synced = sync_github(&app).await?;
+        assert!(synced.deferred, "{what}: {synced:?}");
+        assert_eq!(installation_of(web).await?.as_deref(), Some("7"), "{what}: still linked");
+    }
+    // A 403 without a reason: an error the run reports, not an unlink
+    let _github = laravel::http::client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repositories/42/collaborators*", response().status(403).json(json!({})))
+        .with("api.github.com/repositories/42", json!({ "id": 42, "full_name": "acme/web" }))
+        .prevent_stray_requests();
+    assert!(sync_github(&app).await.is_err());
+    assert_eq!(installation_of(web).await?.as_deref(), Some("7"), "a bare 403 unlinks nobody");
+    Ok(())
+}
+
+/// The sync reads each link's URL before asking GitHub and replaces it only if it's still that URL: a webhook that
+/// moved the link in between (here, to `acme/website`) knows a newer name than the run read, and isn't undone.
+#[laravel::test]
+async fn the_sync_doesnt_undo_a_rename_a_webhook_applied_meanwhile(_app: Application) -> laravel::Result<()> {
+    use app::forge::webhooks::{Link, Reach};
+    let org: i64 = db::query!(
+        "INSERT INTO organizations (pid, slug, name, created_at, updated_at) \
+         VALUES (gen_random_uuid(), 'acme', 'Acme', now(), now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
+    let moved = project(org, "web", "github", "https://github.com/acme/website", "42").await?;
+    let stale = project(org, "docs", "github", "https://github.com/old-org/docs", "43").await?;
+    let mut reach = Reach::default();
+    for (project_id, id, read, path) in [
+        (moved, "42", "https://github.com/acme/web", "acme/web"),
+        (stale, "43", "https://github.com/old-org/docs", "acme/docs"),
+    ] {
+        reach.links.push(Link {
+            project_id,
+            repository_id: id.into(),
+            installation: "7".into(),
+            url: Some(read.into()),
+        });
+        reach.paths.insert((id.into(), "7".into()), path.into());
+    }
+    assert_eq!(app::forge::sync::follow_renames(&reach).await?, 1);
+    assert_eq!(url_of(moved).await?, "https://github.com/acme/website", "the webhook's newer name stays");
+    assert_eq!(url_of(stale).await?, "https://github.com/acme/docs");
     Ok(())
 }

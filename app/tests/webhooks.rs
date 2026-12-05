@@ -191,7 +191,7 @@ async fn a_recheck_reads_each_repositorys_collaborators_once(_app: Application) 
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
         .with("api.github.com/repositories/42", json!({ "full_name": "acme/web" }))
         .with(
-            "api.github.com/repos/acme/web/collaborators*",
+            "api.github.com/repositories/42/collaborators*",
             json!([{ "id": 1001, "role_name": "maintain" }, { "id": 2002, "role_name": "read" }]),
         );
     assert_eq!(app::forge::webhooks::recheck(&github_app(), &[ada_id]).await?, 1);
@@ -225,7 +225,7 @@ async fn a_listing_that_fails_changes_nobody(_app: Application) -> laravel::Resu
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
         .with("api.github.com/repositories/42", json!({ "full_name": "acme/web" }))
         .with(
-            "api.github.com/repos/acme/web/collaborators*",
+            "api.github.com/repositories/42/collaborators*",
             laravel::http::client::response().status(502).json(json!({})),
         );
     assert!(app::forge::webhooks::recheck(&github_app(), &[ada_id]).await.is_err());
@@ -241,12 +241,24 @@ async fn a_listing_that_fails_changes_nobody(_app: Application) -> laravel::Resu
 async fn a_renamed_repository_moves_its_links_and_edits_say_whether_it_is_private(
     app: Application,
 ) -> laravel::Result<()> {
-    let (_, by_id, by_url) = linked().await?;
+    let (org, by_id, by_url) = linked().await?;
+    // The same repository ID linked through another installation: that installation didn't send the rename, and may
+    // not cover the new owner, so its link waits for its own delivery or the hourly sync
+    let elsewhere: i64 = db::query!(
+        "INSERT INTO projects (pid, organization_id, slug, name, forge, repository_url, repository_id, \
+           forge_installation, created_at, updated_at) \
+         VALUES (gen_random_uuid(), {org}, 'web2', 'Web2', 'github', 'https://github.com/acme/web', '42', '9', now(), \
+           now()) RETURNING id"
+    )
+    .scalar()
+    .await?
+    .unwrap();
     let events = laravel::event::fake();
-    let renamed = json!({ "action": "renamed", "repository": { "id": 42, "full_name": "acme/website" } });
+    let renamed = json!({
+        "action": "renamed", "installation": { "id": 7 }, "repository": { "id": 42, "full_name": "acme/website" },
+    });
     deliver(&app, "repository", renamed).await.assert_ok().assert_json_path("moved", 1);
-    let url: Option<String> = db::query!("SELECT repository_url FROM projects WHERE id = {by_id}").scalar().await?;
-    assert_eq!(url.as_deref(), Some("https://github.com/acme/website"));
+    assert_eq!(urls(&[by_id, elsewhere]).await?, ["https://github.com/acme/website", "https://github.com/acme/web"]);
     // A delivery naming the ID backfills a link that only had the URL
     let edited = json!({ "action": "edited", "repository": { "id": 77, "full_name": "acme/web", "private": true } });
     deliver(&app, "repository", edited).await.assert_ok();
@@ -320,5 +332,210 @@ async fn a_cancelled_or_failed_run_closes_the_builds_it_was_sending(app: Applica
     assert!(error.starts_with("The CI run sending this build timed out, so "), "{error}");
     events.assert_dispatched_times::<app::events::BuildChanged>(2);
     events.assert_dispatched_where::<app::events::BuildChanged>(|e| e.build_id == sending);
+    Ok(())
+}
+
+/// The URL of each of these projects.
+async fn urls(projects: &[i64]) -> laravel::Result<Vec<String>> {
+    let mut out = Vec::new();
+    for &id in projects {
+        let url: Option<String> = db::query!("SELECT repository_url FROM projects WHERE id = {id}").scalar().await?;
+        out.push(url.unwrap_or_default());
+    }
+    Ok(out)
+}
+
+/// An `installation_target` delivery: installation 7's account renamed from `from` to `to`.
+fn renamed(from: &str, to: &str) -> serde_json::Value {
+    json!({
+        "action": "renamed", "target_type": "Organization", "installation": { "id": 7 },
+        "account": { "id": 5005, "login": to, "type": "Organization" },
+        "changes": { "login": { "from": from } },
+    })
+}
+
+/// GitHub's App API, saying installation 7's account is called `login` now.
+fn account_now(login: &str) -> laravel::http::client::HttpFake {
+    laravel::http::client::fake()
+        .with("api.github.com/app/installations/7", json!({ "id": 7, "account": { "id": 5005, "login": login } }))
+        .prevent_stray_requests()
+}
+
+/// Installation 7 on `acme`, with a project linked to acme/web through it and acme/web in Ada's repository picker.
+/// Returns the project.
+async fn installed_on(login: &str) -> laravel::Result<i64> {
+    let (_, by_id, _) = linked().await?;
+    db::query!(
+        "INSERT INTO github_installations (installation_id, account_id, account_login, account_type) \
+         VALUES ('7', '5005', {login}, 'Organization')"
+    )
+    .insert()
+    .await?;
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada_id = ada.id;
+    db::query!(
+        "INSERT INTO user_repositories (user_id, installation_id, repository_id, full_name, permission) \
+         VALUES ({ada_id}, '7', '42', 'acme/web', 'admin')"
+    )
+    .insert()
+    .await?;
+    Ok(by_id)
+}
+
+/// What a rename can change: installation 7's login, the project's URL and the picker's cached name.
+async fn rename_state(project: i64) -> laravel::Result<(String, String, String)> {
+    let login: Option<String> =
+        db::query!("SELECT account_login FROM github_installations WHERE installation_id = '7'").scalar().await?;
+    let name: Option<String> = db::query!("SELECT full_name FROM user_repositories").scalar().await?;
+    Ok((login.unwrap_or_default(), urls(&[project]).await?.remove(0), name.unwrap_or_default()))
+}
+
+/// A rename delivered late (the recovery job redelivers missed deliveries) after a newer one: `acme→beta`, then
+/// `beta→acme`, then `acme→beta` again. Its logins can't tell it from a new rename, so GitHub is asked what the
+/// account is called now (`acme`), and the stale delivery changes nothing.
+#[laravel::test(app = github)]
+async fn a_late_rename_after_a_newer_one_changes_nothing(app: Application) -> laravel::Result<()> {
+    let project = installed_on("acme").await?;
+    let now = ("acme".to_string(), "https://github.com/acme/web".to_string(), "acme/web".to_string());
+    let _github = account_now("acme");
+    deliver(&app, "installation_target", renamed("acme", "beta"))
+        .await
+        .assert_ok()
+        .assert_json_path("moved", 0)
+        .assert_json_path("installation", "stale");
+    assert_eq!(rename_state(project).await?, now);
+
+    // Once GitHub says `beta`, the rename applies; redelivered, it moves nothing further
+    let _github = account_now("beta");
+    for _ in 0..2 {
+        deliver(&app, "installation_target", renamed("acme", "beta"))
+            .await
+            .assert_ok()
+            .assert_json_path("installation", "renamed");
+    }
+    assert_eq!(
+        rename_state(project).await?,
+        ("beta".to_string(), "https://github.com/beta/web".to_string(), "beta/web".to_string())
+    );
+    Ok(())
+}
+
+/// Two quick renames, `acme→beta→gamma`, both delivered once GitHub already says `gamma`: the first is stale and
+/// ignored, and the second, though VisualCI still has `acme` and the delivery says `beta`, moves everything to `gamma`.
+/// A lost delivery (only `beta→gamma` arrives) ends the same way.
+#[laravel::test(app = github)]
+async fn quick_renames_and_a_lost_delivery_end_at_githubs_name(app: Application) -> laravel::Result<()> {
+    let project = installed_on("acme").await?;
+    let gamma = ("gamma".to_string(), "https://github.com/gamma/web".to_string(), "gamma/web".to_string());
+    let _github = account_now("gamma");
+    deliver(&app, "installation_target", renamed("acme", "beta"))
+        .await
+        .assert_ok()
+        .assert_json_path("installation", "stale");
+    deliver(&app, "installation_target", renamed("beta", "gamma"))
+        .await
+        .assert_ok()
+        .assert_json_path("moved", 2)
+        .assert_json_path("installation", "renamed");
+    assert_eq!(rename_state(project).await?, gamma);
+
+    // Lost delivery: back at acme, and only beta→gamma arrives
+    db::query!("UPDATE github_installations SET account_login = 'acme'").update().await?;
+    db::query!("UPDATE projects SET repository_url = 'https://github.com/acme/web' WHERE forge_installation = '7'")
+        .update()
+        .await?;
+    db::query!("UPDATE user_repositories SET full_name = 'acme/web'").update().await?;
+    deliver(&app, "installation_target", renamed("beta", "gamma")).await.assert_ok().assert_json_path("moved", 2);
+    assert_eq!(rename_state(project).await?, gamma);
+    Ok(())
+}
+
+/// A login that isn't one (a path, empty, longer than GitHub allows) is never stored or put into URLs: not from a
+/// rename, and not from an installation's account.
+#[laravel::test(app = github)]
+async fn a_rename_to_a_login_that_isnt_one_changes_nothing(app: Application) -> laravel::Result<()> {
+    let project = installed_on("acme").await?;
+    let now = ("acme".to_string(), "https://github.com/acme/web".to_string(), "acme/web".to_string());
+    let long = "a".repeat(101);
+    for bad in ["../x", "", long.as_str()] {
+        let _github = account_now(bad);
+        deliver(&app, "installation_target", renamed("acme", bad)).await.assert_ok();
+        deliver(&app, "installation_target", renamed(bad, "acme")).await.assert_ok();
+        assert_eq!(rename_state(project).await?, now, "{bad:?}");
+    }
+    // An installation made on an account whose login isn't one isn't recorded
+    let _github = laravel::http::client::fake().prevent_stray_requests();
+    let created = json!({
+        "action": "created", "installation": { "id": 8, "account": { "id": 6006, "login": "../x", "type": "User" } },
+        "sender": { "id": 1001 },
+    });
+    deliver(&app, "installation", created).await.assert_ok();
+    let recorded: Option<i64> =
+        db::query!("SELECT count(*) FROM github_installations WHERE installation_id = '8'").scalar().await?;
+    assert_eq!(recorded, Some(0));
+    Ok(())
+}
+
+/// The account the App is installed on is renamed (`installation_target`): GitHub sends nothing per repository, so
+/// the installation's login and the URLs of its projects under the old login (any case) follow from this delivery.
+/// Another account's repositories, and another installation's projects, stay as they were.
+#[laravel::test(app = github)]
+async fn a_renamed_account_moves_its_installations_projects(app: Application) -> laravel::Result<()> {
+    let (org, by_id, by_url) = linked().await?;
+    let mut others = Vec::new();
+    for (url, installation) in [
+        ("https://github.com/ACME/docs", "7"),
+        ("https://github.com/acmeco/x", "7"),
+        ("https://github.com/acme/web", "9"),
+    ] {
+        let slug = format!("p{}", others.len());
+        let id: i64 = db::query!(
+            "INSERT INTO projects (pid, organization_id, slug, name, forge, repository_url, forge_installation, \
+               created_at, updated_at) \
+             VALUES (gen_random_uuid(), {org}, {slug}, {slug}, 'github', {url}, {installation}, now(), now()) \
+             RETURNING id"
+        )
+        .scalar()
+        .await?
+        .unwrap();
+        others.push(id);
+    }
+    db::query!(
+        "INSERT INTO github_installations (installation_id, account_id, account_login, account_type) \
+         VALUES ('7', '5005', 'acme', 'Organization')"
+    )
+    .insert()
+    .await?;
+    let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: "ada@example.com", staff: false }).await?;
+    let ada_id = ada.id;
+    db::query!(
+        "INSERT INTO user_repositories (user_id, installation_id, repository_id, full_name, permission) \
+         VALUES ({ada_id}, '7', '42', 'acme/web', 'admin')"
+    )
+    .insert()
+    .await?;
+
+    let _github = account_now("acmehq");
+    deliver(&app, "installation_target", renamed("acme", "acmehq"))
+        .await
+        .assert_ok()
+        .assert_json_path("moved", 3)
+        .assert_json_path("installation", "renamed");
+    assert_eq!(
+        urls(&[by_id, by_url, others[0], others[1], others[2]]).await?,
+        [
+            "https://github.com/acmehq/web",
+            "https://github.com/acmehq/web",
+            "https://github.com/acmehq/docs",
+            "https://github.com/acmeco/x",
+            "https://github.com/acme/web",
+        ]
+    );
+    let login: Option<String> =
+        db::query!("SELECT account_login FROM github_installations WHERE installation_id = '7'").scalar().await?;
+    assert_eq!(login.as_deref(), Some("acmehq"));
+    let name: Option<String> =
+        db::query!("SELECT full_name FROM user_repositories WHERE user_id = {ada_id}").scalar().await?;
+    assert_eq!(name.as_deref(), Some("acmehq/web"), "the repository picker shows the new name");
     Ok(())
 }

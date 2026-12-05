@@ -273,7 +273,8 @@ async fn role_in(organization_id: i64, user_id: i64) -> laravel::Result<Option<R
 }
 
 /// Act on the App's `installation` deliveries: record installations made, suspended or removed. Returns what it did,
-/// for the delivery's log; `Value::Null` when the delivery isn't about installations.
+/// for the delivery's log; `Value::Null` when the delivery isn't about installations. An account renamed
+/// (`installation_target`) is `webhooks::account_renamed`'s, which checks the rename isn't stale first.
 ///
 /// # Errors
 /// On a database error.
@@ -282,7 +283,10 @@ pub async fn from_webhook(kind: &str, event: &Value) -> laravel::Result<Value> {
     let Some(id) = event["installation"]["id"].as_i64().map(|i| i.to_string()) else { return Ok(Value::Null) };
     match (kind, action) {
         ("installation", "created" | "unsuspend" | "new_permissions_accepted") => {
-            let Some(found) = super::github::installation_account(id.clone(), &event["installation"]["account"]) else {
+            // A login that isn't one (`read_event` checks a rename's the same way) isn't stored: it goes into URLs
+            let Some(found) = super::github::installation_account(id.clone(), &event["installation"]["account"])
+                .filter(|found| super::webhooks::login(&found.account_login))
+            else {
                 return Ok(Value::Null);
             };
             upsert(&found).await?;

@@ -109,7 +109,10 @@ fn granted(owner: &str) -> client::HttpFake {
             &format!("api.github.com/repos/{owner}/docs/collaborators/ada/permission"),
             json!({ "role_name": "write" }),
         )
-        .with("api.github.com/repositories/42", json!({ "full_name": format!("{owner}/web") }))
+        .with(
+            "api.github.com/repositories/42",
+            json!({ "id": 42, "full_name": format!("{owner}/web"), "private": true, "license": null }),
+        )
         .with(&format!("api.github.com/repos/{owner}/web"), json!({ "id": 42, "private": true, "license": null }))
 }
 
@@ -417,7 +420,10 @@ fn acme_all(id: &str) -> client::HttpFake {
                 &format!("api.github.com/repos/acme/{name}/collaborators/ada/permission"),
                 json!({ "role_name": "admin" }),
             )
-            .with(&format!("api.github.com/repositories/{repo_id}"), json!({ "full_name": format!("acme/{name}") }))
+            .with(
+                &format!("api.github.com/repositories/{repo_id}"),
+                json!({ "id": repo_id, "full_name": format!("acme/{name}"), "private": true, "license": null }),
+            )
             .with(
                 &format!("api.github.com/repos/acme/{name}"),
                 json!({ "id": repo_id, "private": true, "license": null }),
@@ -508,7 +514,7 @@ async fn a_reinstall_moves_projects_to_the_new_installation_with_no_new_organiza
 
     let account = json!({ "id": 5005, "login": "acme", "type": "Organization" });
     let web = json!([{ "full_name": "acme/web", "id": 42 }]);
-    let _github = acme_all("8").with("api.github.com/repos/acme/web/collaborators*", json!([]));
+    let _github = acme_all("8").with("api.github.com/repositories/42/collaborators*", json!([]));
     deliver(
         &app,
         "installation",
@@ -654,7 +660,9 @@ fn acme_three_hundred() -> client::HttpFake {
         }
         if let Some(id) = path.strip_prefix("/repositories/") {
             return match by_id.get(id) {
-                Some(name) => client::response().json(json!({ "full_name": name })),
+                Some(name) => client::response().json(json!({
+                    "id": id.parse::<i64>().unwrap(), "full_name": name, "private": true, "license": null,
+                })),
                 None => client::response().status(404).json(json!({})),
             };
         }

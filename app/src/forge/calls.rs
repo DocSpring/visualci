@@ -44,7 +44,7 @@ pub const SIGN_IN_SYNC_BUDGET: u32 = 1 + super::github::SIGN_IN_REPOSITORY_PAGES
 
 /// Linking a repository checks it live (`link::link_repository`): the installation that reaches it, the person's
 /// permission (a token, their login, collaborator and permission), its ID, then its visibility and licence
-/// (`open_source::refresh`: a token, its path by ID, the repository, and its licence file when GitHub can't name the
+/// (`open_source::refresh`: a token, the repository by its ID, and its licence file when GitHub can't name the
 /// licence). Eleven at most, when the installation token isn't cached between the two.
 pub const LINK_BUDGET: u32 = 11;
 
