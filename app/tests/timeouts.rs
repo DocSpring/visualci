@@ -223,7 +223,8 @@ async fn a_ci_job_aborts_its_build(app: Application) -> laravel::Result<()> {
     // A field it doesn't take is refused, as everywhere.
     let build = create(&app, &auth, "e4").await;
     let url = format!("/api/v1/builds/{}/abort", build["id"].as_str().unwrap());
-    app.post(&url).header("authorization", &auth).json(json!({ "message": "typo" })).await.assert_status(422);
+    // (Not a misspelt "message": the typos pre-commit hook would correct it back to a valid field.)
+    app.post(&url).header("authorization", &auth).json(json!({ "reason": "unknown" })).await.assert_status(422);
     Ok(())
 }
 
