@@ -121,7 +121,9 @@ async fn project_with(org: &app::models::Organization, slug: &str, sourcing: i32
 }
 
 #[laravel::test]
-async fn a_group_sourced_by_many_builds_costs_a_build_page_nothing_more(app: Application) -> laravel::Result<()> {
+async fn a_group_sourced_by_many_builds_costs_a_build_page_and_get_build_nothing_more(
+    app: Application,
+) -> laravel::Result<()> {
     let org = fixtures::organization("acme").await?;
     let email = format!("ada-{}@example.com", laravel::str::uuid7().simple());
     let ada = create!(User { pid: laravel::str::uuid7(), name: "Ada", email: email, staff: false }).await?;
@@ -137,6 +139,8 @@ async fn a_group_sourced_by_many_builds_costs_a_build_page_nothing_more(app: App
     .await?;
     assert_eq!(copies, Some(202), "the fixture fans out");
 
+    // Every measurement is taken before any is judged, so a failure names every path that grew.
+    let mut grew = Vec::new();
     let page = |slug: &str, number: i32| format!("/api/ui/orgs/acme/projects/{slug}/builds/{number}");
     // Once each first, so one-time costs (caches, the first connection) don't count against either.
     for (slug, number) in [("once", once), ("fanned", fanned), ("once", 1), ("fanned", 1)] {
@@ -149,11 +153,54 @@ async fn a_group_sourced_by_many_builds_costs_a_build_page_nothing_more(app: App
         big.assert_ok();
         let (small, big) = (small.json().clone(), big.json().clone());
         assert_eq!(small["snapshots"].as_array().map(Vec::len), big["snapshots"].as_array().map(Vec::len));
-        eprintln!("build page: {small_peak} bytes with one sourcing build, {big_peak} with two hundred");
-        assert!(
-            big_peak <= small_peak * 3 / 2 + (1 << 20),
-            "the page read more as more builds sourced the group: {small_peak} bytes, then {big_peak}"
-        );
+        let line =
+            format!("build page of #{}: {small_peak} bytes with one sourcing build, {big_peak} with 200", number.0);
+        eprintln!("{line}");
+        if big_peak > small_peak * 3 / 2 + (1 << 20) {
+            grew.push(line);
+        }
     }
+
+    // MCP's get_build, the path that took production down: the same comparison, through a personal token.
+    let token = format!("vcu_{}", laravel::str::uuid7().simple());
+    let (hash, short, user_id) = (app::models::token_hash(&token), token[..6].to_string(), ada.id);
+    db::query!(
+        "INSERT INTO user_tokens (user_id, name, token_hash, token_prefix, created_at, updated_at) \
+         VALUES ({user_id}, 'agent', {hash}, {short}, now(), now())"
+    )
+    .insert()
+    .await?;
+    let get_build = |slug: &str, number: i32| {
+        let call = serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "get_build", "arguments": {
+                "project": format!("acme/{slug}"), "build": number, "include_unchanged": true,
+            } },
+        });
+        app.post("/mcp")
+            .header("authorization", format!("Bearer {token}"))
+            .json(call)
+            .header("accept", "application/json, text/event-stream")
+    };
+    for (slug, number) in [("once", once), ("fanned", fanned), ("once", 1), ("fanned", 1)] {
+        get_build(slug, number).await.assert_ok();
+    }
+    for number in [(once, fanned), (1, 1)] {
+        let (small, small_peak) = peak_during(get_build("once", number.0)).await;
+        let (big, big_peak) = peak_during(get_build("fanned", number.1)).await;
+        let (small, big) = (small.json().clone(), big.json().clone());
+        for answer in [&small, &big] {
+            assert_eq!(answer["result"]["isError"].as_bool(), Some(false), "{answer}");
+        }
+        let count = |a: &serde_json::Value| a["result"]["structuredContent"]["snapshots"].as_array().map(Vec::len);
+        assert_eq!(count(&small), count(&big));
+        let line =
+            format!("get_build of #{}: {small_peak} bytes with one sourcing build, {big_peak} with 200", number.0);
+        eprintln!("{line}");
+        if big_peak > small_peak * 3 / 2 + (1 << 20) {
+            grew.push(line);
+        }
+    }
+    assert!(grew.is_empty(), "more builds sourcing the group made these read more:\n{}", grew.join("\n"));
     Ok(())
 }
