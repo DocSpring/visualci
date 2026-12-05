@@ -1,0 +1,28 @@
+# visualci-gallery-docusaurus
+
+A Docusaurus plugin and component for a screenshots page from a VisualCI
+[public gallery](https://visualci.com/docs/gallery/) manifest. The plugin reads each manifest when the site builds; the
+component renders the [gallery contract](../contract/SPEC.md)'s markup into the page, and `visualci-gallery` hydrates
+it in the browser.
+
+The guide: https://visualci.com/docs/gallery/docusaurus/
+
+```js
+// docusaurus.config.js
+plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web.json"] }]],
+```
+
+```mdx
+import Gallery from "visualci-gallery-docusaurus/Gallery";
+
+<Gallery manifest="https://app.visualci.com/g/acme/web.json" title={null} />
+```
+
+The component's props are the library's options, passed through as they are. The plugin takes `manifests`, `timeout`
+and `attempts`, and adds the stylesheet to every page. A manifest that can't be read, or has nothing to show, fails
+the build.
+
+## Development
+
+`pnpm build && pnpm test` (after `pnpm install` in `clients/gallery`). The tests check the plugin and build
+`examples/site` with `docusaurus build`.

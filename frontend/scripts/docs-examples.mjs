@@ -50,13 +50,14 @@ export function docsBlocks() {
     const lines = readFileSync(page, 'utf8').split('\n')
     const out = []
     for (let i = 0; i < lines.length; i++) {
-      const open = /^```(\S*)/.exec(lines[i])
+      // A fence of three or more backticks, closed by one at least as long (a page that shows a fence uses four).
+      const open = /^(`{3,})(\S*)/.exec(lines[i])
       if (!open) continue
-      const end = lines.findIndex((l, j) => j > i && l.startsWith('```'))
+      const end = lines.findIndex((l, j) => j > i && /^`+\s*$/.test(l) && l.trim().length >= open[1].length)
       let k = i - 1
       while (k >= 0 && lines[k].trim() === '') k--
       const example = /^<!-- example: (\S+) -->$/.exec(lines[k] ?? '')?.[1]
-      out.push({ page: relative(repo, page), line: i + 1, lang: open[1], code: lines.slice(i + 1, end).join('\n'), example })
+      out.push({ page: relative(repo, page), line: i + 1, lang: open[2], code: lines.slice(i + 1, end).join('\n'), example })
       i = end
     }
     return out
