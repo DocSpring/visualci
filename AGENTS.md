@@ -107,5 +107,5 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   installed only on repos that use it; another DocSpring repo opts in by being added to the installation and copying
   the workflow. Updates wait 7 days after release, and routine PRs open on Tuesday mornings (Auckland). Nothing
   automerges: merge a Renovate PR like any other (CI, the VisualCI review, the main-merge lease). Base images are
-  bumped by hand in .github/mirror.txt, and the Rust toolchain and renderer dependencies wait for a tick on the
-  dependency dashboard, because they rebuild the renderer.
+  bumped by hand in .github/mirror.txt, as is the Rust toolchain. Rust dependency updates wait for a tick on the
+  dependency dashboard, because any change to the root Cargo.toml or Cargo.lock rebuilds the renderer.
