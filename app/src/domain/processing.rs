@@ -378,9 +378,22 @@ async fn process_exclusively(id: i64, store: &BlobStore, renderer_version: &str)
         }
         // A build whose runs keep dying (out of memory) fails saying so, however its runs were queued (a retry, the
         // sweep, a render finishing), rather than kill another worker.
-        let (died, mark) = note_run_start(id).await?;
+        // The marks are bookkeeping, best-effort: a cache error in them never decides the build's outcome.
+        let (died, mark) = match note_run_start(id).await {
+            Ok((died, mark)) => (died, Some(mark)),
+            Err(e) => {
+                tracing::warn!(build_id = id, error = %e, "noting a run's start failed: processing without its mark");
+                (0, None)
+            }
+        };
+        let end = |mark: Option<RunMark>, concluded: bool| async move {
+            let Some(mark) = mark else { return };
+            if let Err(e) = mark.end(concluded).await {
+                tracing::warn!(build_id = id, error = %e, "clearing a run's mark failed");
+            }
+        };
         if died >= i64::from(RUNS) {
-            mark.end(true).await?;
+            end(mark, true).await;
             return Err(laravel::Error::msg(died_message(build.number, died)));
         }
         let out = boxed(|| process(build, store, renderer_version)).await;
@@ -388,7 +401,7 @@ async fn process_exclusively(id: i64, store: &BlobStore, renderer_version: &str)
             Ok(done) => *done,
             Err(e) => !e.is::<super::shutdown::Stopped>(),
         };
-        mark.end(concluded).await?;
+        end(mark, concluded).await;
         out
     };
     let busy = |r: &laravel::Result<bool>| matches!(r, Err(e) if e.is::<laravel::cache::LockTimeout>());

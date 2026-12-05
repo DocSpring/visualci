@@ -177,6 +177,40 @@ async fn a_run_that_finishes_forgets_the_runs_that_died(_app: Application) -> la
     Ok(())
 }
 
+/// The marks are bookkeeping: a cache that refuses them doesn't decide the build's outcome. (The cache is Postgres's
+/// `cache` table; a trigger refuses this build's mark alone.)
+#[laravel::test]
+async fn a_cache_error_in_the_marks_does_not_fail_the_build(_app: Application) -> laravel::Result<()> {
+    let build = processing_build().await?;
+    let id = build.id;
+    laravel::db::query!(
+        "CREATE TABLE refused_cache_keys (key text PRIMARY KEY);
+         CREATE FUNCTION refuse_cache_keys() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+           IF EXISTS (SELECT 1 FROM refused_cache_keys r WHERE NEW.key LIKE '%' || r.key) THEN
+             RAISE EXCEPTION 'the cache refuses %', NEW.key;
+           END IF;
+           RETURN NEW;
+         END $$;
+         CREATE TRIGGER refuse_cache_keys BEFORE INSERT OR UPDATE ON cache FOR EACH ROW EXECUTE FUNCTION refuse_cache_keys()"
+    )
+    .unprepared()
+    .await?;
+    let key = format!("process-running:{id}");
+    laravel::db::query!("INSERT INTO refused_cache_keys (key) VALUES ({key})").update().await?;
+    assert!(processing::note_run_start(id).await.is_err(), "the cache refuses the mark");
+    let store = app::testing::fixtures::blob_store().await?;
+    let out = processing::run(id, &store, "test").await;
+    laravel::db::query!(
+        "DROP TRIGGER refuse_cache_keys ON cache; DROP FUNCTION refuse_cache_keys(); DROP TABLE refused_cache_keys"
+    )
+    .unprepared()
+    .await?;
+    out?;
+    let state = app::models::Build::find_or_fail(id).await?.state;
+    assert!(state != "processing" && state != "failed", "an empty build concludes, mark or not: {state}");
+    Ok(())
+}
+
 /// The try past its tries waits for a dead run's hold to lapse, as a run does, rather than give up on the build at once.
 #[laravel::test]
 async fn giving_up_waits_for_a_dead_runs_hold_to_lapse(_app: Application) -> laravel::Result<()> {
