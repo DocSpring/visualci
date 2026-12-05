@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Merges a pull request of DocSpring/visualci the way agents must: holding the main-merge lock from the last rebase to
+# the merge, with no polling of GitHub. Run it from the PR's checkout, in the background:
+#
+#   scripts/agents/merge-pr.sh <pr>             queue for the lock, rebase and push if main moved, then hold the lock
+#   scripts/agents/merge-pr.sh <pr> --go        when the pushed commit's checks finish: check them and merge (or say
+#                                               why not); prints the answer
+#   scripts/agents/merge-pr.sh <pr> --release   give the lock up without merging
+#
+# While it holds the lock it subscribes this session to the branch's check_run and workflow_run events (Fleetlayer
+# delivers them as messages) and waits on a local fifo, making no GitHub calls. Run --go when the new commit's last
+# check finishes: the "VisualCI" check_run or the CI workflow_run completing, whichever comes last (a --go while
+# another check still runs only says it's still holding). When it needed no rebase, CI has already run on the commit,
+# so it makes --go's check itself straight away, and merges or exits (you're woken as it ends); it holds only while a
+# check is still running. --go makes two GitHub calls (the commit's VisualCI checks and one gh pr view) and then:
+#   - merges if the VisualCI checks passed and GitHub says CLEAN (squash; GitHub deletes the branch itself);
+#   - releases if a check failed or a VisualCI build is waiting for review (review it, then run this again);
+#   - keeps holding if a check is still running (run --go again when it finishes).
+# Before pushing a rebase it compares the PR's own diff with what it was: if resolving onto main changed it, it stops
+# and releases without pushing, so a person or agent looks first.
+#
+# Exit codes: 0 merged; 1 refused (red check, conflict, changed diff, someone else pushed); 3 released by --release;
+# 4 a VisualCI build waits for review; 5 held for MERGE_PR_HOLD minutes (default 80, counted from taking the lock:
+# main-merge's lease lasts 90) with no merge.
+set -uo pipefail
+
+REPO=DocSpring/visualci
+pr=${1:?usage: merge-pr.sh <pr> [--go|--release]}
+mode=${2:-}
+dir=${XDG_RUNTIME_DIR:-/tmp}/visualci-merge-pr
+fifo=$dir/$pr.fifo
+mkdir -p "$dir"
+
+case $mode in
+  --go | --release)
+    [ -p "$fifo" ] || { echo "nothing holds the lock for #$pr here"; exit 1; }
+    reply=$(mktemp -u "$dir/$pr.reply.XXXXXX")
+    mkfifo "$reply"
+    trap 'rm -f "$reply"' EXIT
+    # shellcheck disable=SC2016
+    if ! timeout 10 bash -c 'echo "$1 $2" > "$3"' _ "${mode#--}" "$reply" "$fifo"; then
+      echo "the holder isn't reading"; exit 1
+    fi
+    timeout 120 cat "$reply"
+    exit 0
+    ;;
+  --held) ;;
+  "")
+    exec fleetlayer lease run main-merge --payload "{\"repo\":\"$REPO\"}" --reason "merge PR #$pr" \
+      --ttl 90m -- "$0" "$pr" --held
+    ;;
+  *) echo "unknown option $mode"; exit 1 ;;
+esac
+
+# --- Holding the lock from here, for at most MERGE_PR_HOLD (inside the lease's 90 minutes, or it ends under us)
+hold=${MERGE_PR_HOLD:-80}
+deadline=$(( $(date +%s) + hold * 60 ))
+branch=$(git branch --show-current)
+head_ref=$(gh pr view "$pr" --repo "$REPO" --json headRefName -q .headRefName)
+[ "$branch" = "$head_ref" ] || { echo "this checkout is on '$branch', but #$pr is '$head_ref'"; exit 1; }
+[ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "the checkout has uncommitted changes"; exit 1; }
+
+# Rebase with commit signing when the checkout doesn't configure it (the agents' key)
+git_() { git "$@"; }
+key=$HOME/.ssh/agent_signing_ed25519.pub
+if [ -z "$(git config user.signingkey)" ] && [ -f "$key" ]; then
+  git_() { git -c gpg.format=ssh -c user.signingkey="$key" -c commit.gpgsign=true "$@"; }
+fi
+
+git fetch -q origin main "$branch"
+[ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$branch")" ] || { echo "HEAD isn't what's on $branch"; exit 1; }
+if git merge-base --is-ancestor origin/main HEAD; then
+  echo "up to date with main"
+  pushed=
+else
+  before=$(git diff -U0 "$(git merge-base origin/main HEAD)" HEAD | git patch-id --stable | cut -d' ' -f1)
+  old=$(git rev-parse HEAD)
+  if ! git_ rebase -q origin/main; then
+    git rebase --abort
+    echo "rebase onto main conflicts: rebase by hand, push, and run this again"
+    exit 1
+  fi
+  after=$(git diff -U0 origin/main HEAD | git patch-id --stable | cut -d' ' -f1)
+  if [ "$before" != "$after" ]; then
+    git reset -q --hard "$old"
+    echo "rebasing onto main changed the PR's own diff: rebase by hand, check it, push, and run this again"
+    exit 1
+  fi
+  git push -q --force-with-lease="$branch:$old" origin "HEAD:$branch" || { echo "push refused"; exit 1; }
+  echo "rebased onto main and pushed"
+  pushed=1
+fi
+sha=$(git rev-parse HEAD)
+
+fleetlayer subscribe ci --branch "$branch" --kind github.check_run,github.workflow_run >/dev/null
+rm -f "$fifo"; mkfifo "$fifo"
+trap 'rm -f "$fifo"; fleetlayer unsubscribe ci --branch "$branch" >/dev/null 2>&1' EXIT
+exec 3<>"$fifo"
+if [ -n "$pushed" ]; then
+  echo "holding the lock for $sha: when its VisualCI check and CI workflow have both finished, run: $0 $pr --go"
+else
+  echo "holding the lock for $sha, which needed no rebase"
+fi
+
+# Answers --go: prints one line and sets $verdict to an exit code when the lock should go
+check() {
+  verdict=
+  local runs mstate
+  runs=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" -q '.check_runs[]
+    | select(.name | startswith("VisualCI")) | [.name, .status, (.conclusion // ""), (.output.title // "")] | @tsv')
+  if [ -z "$runs" ]; then echo "no VisualCI check on $sha yet: still holding"; return; fi
+  if grep -qP '\tcompleted\t(failure|cancelled|timed_out|action_required)\t' <<<"$runs"; then
+    echo "a VisualCI check failed on $sha, so not merging:"
+    echo "  ${runs//$'\n'/$'\n'  }"; verdict=1; return
+  fi
+  if grep -qi 'waiting for review' <<<"$runs"; then
+    echo "a VisualCI build waits for review: review it, then run this again:"
+    echo "  ${runs//$'\n'/$'\n'  }"; verdict=4; return
+  fi
+  if grep -qvP '\tcompleted\t' <<<"$runs"; then echo "a VisualCI check is still running: still holding"; return; fi
+  # shellcheck disable=SC2016
+  # One call: the merge state (RED when any check failed) and the head commit
+  read -r mstate head < <(gh pr view "$pr" --repo "$REPO" --json mergeStateStatus,headRefOid,statusCheckRollup -q '
+    ([.statusCheckRollup[] | (.conclusion // .state)]
+      | any(. == "FAILURE" or . == "ERROR" or . == "CANCELLED" or . == "TIMED_OUT")) as $red
+    | "\(if $red then "RED" else .mergeStateStatus end) \(.headRefOid)"')
+  if [ "$head" != "$sha" ]; then echo "someone pushed $head to the branch: not merging"; verdict=1; return; fi
+  case $mstate in
+    CLEAN)
+      if gh pr merge "$pr" --repo "$REPO" --squash --match-head-commit "$sha"; then echo "merged #$pr"; verdict=0
+      else echo "gh pr merge failed"; verdict=1; fi ;;
+    RED) echo "a check failed on $sha: not merging"; verdict=1 ;;
+    BEHIND | DIRTY) echo "GitHub says $mstate: main moved without the lock; run this again"; verdict=1 ;;
+    *) echo "GitHub says $mstate (a check still running?): still holding" ;;
+  esac
+}
+
+# With no rebase, CI has already run on the commit and no new check_run will come: check it now
+if [ -z "$pushed" ]; then
+  check
+  [ -n "$verdict" ] && exit "$verdict"
+  echo "when the checks still running finish, run: $0 $pr --go"
+fi
+
+while :; do
+  left=$(( deadline - $(date +%s) ))
+  if [ "$left" -le 0 ] || ! read -r -t "$left" -u 3 cmd reply; then
+    echo "held for $hold minutes without a merge: releasing"; exit 5
+  fi
+  case $cmd in
+    go)
+      out=$(check 2>&1; echo "__done=$verdict")
+      code=${out##*__done=}
+      out=${out%__done=*}; out=${out%$'\n'} ;;
+    release) out="released"; code=3 ;;
+    *) continue ;;
+  esac
+  echo "$out"
+  # shellcheck disable=SC2016
+  timeout 30 bash -c 'printf "%s\n" "$1" > "$2"' _ "$out" "$reply" || true
+  [ -n "${code:-}" ] && exit "$code"
+done
