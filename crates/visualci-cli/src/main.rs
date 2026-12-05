@@ -244,6 +244,20 @@ enum Command {
         #[command(flatten)]
         connection: Connection,
     },
+    /// Record a gallery version: keep what the project's gallery published at this commit, for good, at its own URLs
+    /// (`/g/<org>/<project>@<key>.json`), listed in every manifest. Run it where a release is made, after the commit's
+    /// default-branch build is approved: in a release or tag workflow, or by hand. Without a version, it uses the tag
+    /// the CI provider builds, else the commit's own tag. Exits 0 when recorded (or recorded before at this commit),
+    /// 1 when refused (the version is taken by another commit, or the gallery published nothing here).
+    ///
+    ///   visualci release v2.0.0
+    ///   visualci release          # in a tag workflow
+    Release {
+        /// The version, as you name it: `v2.0.0`. Default: the CI provider's tag, else `git describe --exact-match --tags`.
+        version: Option<String>,
+        #[command(flatten)]
+        connection: Connection,
+    },
     /// Publish a full set of screenshots from any machine, for a project's gallery: a CI-mode build of everything in the
     /// paths (what it doesn't send is removed), on the current branch and commit, in the gallery's environment
     /// (visualci.yml's `gallery.environment`, else `ci`). It lands in the builds list like any build: once it's approved
@@ -804,6 +818,26 @@ fn run() -> Result<()> {
             print_build(&client, &build)?;
             std::process::exit(test_exit_code(status, &build, no_wait));
         }
+        Command::Release { version, connection } => {
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
+            let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+            let version = version.or_else(|| ci::tag(&env)).or_else(git_tag).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "name the version (visualci release v2.0.0): no CI tag, and the commit has no tag of its own"
+                )
+            })?;
+            let context = client::git_context(None);
+            let params = json!({
+                "version": version, "commit": context["commit"], "parent_commits": context["parent_commits"],
+            });
+            let recorded = client.record_version(&params)?;
+            eprintln!(
+                "Version {} at {}: {}",
+                recorded["label"].as_str().unwrap_or(&version),
+                recorded["commit"].as_str().unwrap_or_default(),
+                recorded["manifest"].as_str().unwrap_or_default()
+            );
+        }
         Command::Publish { paths, environment, snapshot, name, timeout, connection } => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
             // The gallery's groups come from visualci.yml, sent with the build: without them nothing is published.
@@ -1326,6 +1360,12 @@ fn read_manifest(path: &Path) -> Result<Vec<Snapshot>> {
             })
         })
         .collect()
+}
+
+/// The commit's own tag, when it has exactly one name: `git describe --exact-match --tags`.
+fn git_tag() -> Option<String> {
+    let out = std::process::Command::new("git").args(["describe", "--exact-match", "--tags", "HEAD"]).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|t| !t.is_empty())
 }
 
 /// The environment `publish` sends to when none is given: the gallery's in visualci.yml, else `ci`.

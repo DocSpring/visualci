@@ -5,6 +5,7 @@
 pub mod builds;
 pub mod downloads;
 pub mod support;
+pub mod versions;
 
 use axum::extract::FromRequestParts;
 use axum::http::StatusCode;
@@ -23,6 +24,7 @@ pub fn routes(route: &mut Router) {
     builds::routes(route);
     route.post("/v1/support/feedback", support::feedback);
     downloads::routes(route);
+    versions::routes(route);
     crate::auth::device::api_routes(route);
     super::live::api_routes(route);
     route.fallback(async || laravel::abort(404));
@@ -59,6 +61,14 @@ impl ApiError {
         Self {
             status: StatusCode::UNAUTHORIZED,
             body: json!({ "error": "unauthorized", "description": message.into() }),
+        }
+    }
+
+    #[must_use]
+    pub fn unprocessable(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            body: json!({ "error": "unprocessable", "description": message.into() }),
         }
     }
 

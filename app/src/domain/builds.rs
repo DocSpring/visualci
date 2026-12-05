@@ -127,6 +127,12 @@ fn server<T>(e: laravel::Error) -> Outcome<T> {
 
 /// Make a build (or, for a nonce that already made one, return that build).
 ///
+/// Whether a string can be a commit: 1 to 64 letters and digits (a commit SHA).
+#[must_use]
+pub fn id_like(s: &str) -> bool {
+    (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
 /// # Errors
 /// `Invalid` for bad parameters; else on a database error.
 pub async fn create(project: &Project, params: &CreateParams, creator: Option<i64>) -> Outcome<Build> {
@@ -136,7 +142,6 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
     if params.commit.is_empty() || params.branch.is_empty() {
         return invalid("commit and branch are required");
     }
-    let id_like = |s: &str| (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric());
     if !id_like(&params.commit) {
         return invalid("commit must be 1 to 64 letters and digits (a commit SHA)");
     }

@@ -169,6 +169,26 @@ pub fn environment(env: &dyn Fn(&str) -> Option<String>, provider: Option<&str>,
     }
 }
 
+/// The tag this run builds, when the CI provider says it builds one (`v2.0.0` for a release workflow), for `visualci
+/// release` without a version.
+pub fn tag(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let get = |k: &str| env(k).filter(|v| !v.is_empty());
+    if get("GITHUB_REF_TYPE").as_deref() == Some("tag") {
+        return get("GITHUB_REF_NAME");
+    }
+    [
+        "CIRCLE_TAG",
+        "CI_COMMIT_TAG",
+        "BUILDKITE_TAG",
+        "BITBUCKET_TAG",
+        "SEMAPHORE_GIT_TAG_NAME",
+        "TRAVIS_TAG",
+        "TAG_NAME",
+    ]
+    .iter()
+    .find_map(|k| get(k))
+}
+
 /// Whether this runs in CI: a detected provider, or `CI` set to anything but `false` or `0`.
 pub fn in_ci(env: &dyn Fn(&str) -> Option<String>, provider: Option<&str>) -> bool {
     // Variables CI systems set, beyond the providers `detect` reads.
@@ -283,6 +303,18 @@ mod tests {
 
     fn into(base: &str, c: CiContext) -> CiContext {
         CiContext { base_branch: Some(base.into()), ..c }
+    }
+
+    #[test]
+    fn tags_come_from_the_ci_provider() {
+        let env = |vars: &'static [(&'static str, &'static str)]| {
+            move |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string())
+        };
+        assert_eq!(tag(&env(&[("GITHUB_REF_TYPE", "tag"), ("GITHUB_REF_NAME", "v2.0.0")])).as_deref(), Some("v2.0.0"));
+        assert_eq!(tag(&env(&[("GITHUB_REF_TYPE", "branch"), ("GITHUB_REF_NAME", "main")])), None);
+        assert_eq!(tag(&env(&[("CIRCLE_TAG", "v1.2.3")])).as_deref(), Some("v1.2.3"));
+        assert_eq!(tag(&env(&[("CI_COMMIT_TAG", "")])), None);
+        assert_eq!(tag(&env(&[])), None);
     }
 
     #[test]

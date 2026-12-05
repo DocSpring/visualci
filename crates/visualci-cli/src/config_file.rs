@@ -84,6 +84,19 @@ pub fn discover() -> Result<Option<Found>> {
 mod tests {
 
     #[test]
+    fn the_release_examples_in_the_docs_are_yaml_that_run_visualci_release() {
+        // Shown in frontend/content/docs/gallery/versions.md.
+        for text in [
+            include_str!("../examples/release/github-actions.yml"),
+            include_str!("../examples/release/circleci.yml"),
+            include_str!("../examples/release/gitlab-ci.yml"),
+        ] {
+            let _: serde_json::Value = serde_norway::from_str(text).unwrap();
+            assert!(text.contains("visualci release"));
+        }
+    }
+
+    #[test]
     fn the_laptop_gallery_example_in_the_docs_is_valid() {
         // Shown in frontend/content/docs/gallery/without-ci.md.
         let config = parse(include_str!("../examples/gallery-laptop/visualci.yml")).unwrap();

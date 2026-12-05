@@ -58,7 +58,7 @@ fn extension(content_type: &str) -> &'static str {
 }
 
 /// A time as today's server wrote it (RFC 3339 in UTC, `+00:00`, with milli- or microseconds when there are any).
-fn rfc3339(t: laravel::time::Timestamp) -> String {
+pub(crate) fn rfc3339(t: laravel::time::Timestamp) -> String {
     let micros = t.subsec_microsecond();
     let fraction = if micros == 0 {
         String::new()
@@ -71,8 +71,9 @@ fn rfc3339(t: laravel::time::Timestamp) -> String {
     format!("{utc}{fraction}+00:00")
 }
 
-/// The newest completed CI build of each suite on the default branch.
-async fn newest_builds(project: &Project) -> laravel::Result<Vec<Build>> {
+/// The newest completed CI build of each suite on the default branch: of those at one of the `at` commits, when given
+/// (a version's commit and its ancestors, newest first).
+async fn newest_builds(project: &Project, at: Option<&[String]>) -> laravel::Result<Vec<Build>> {
     let (project_id, branch) = (project.id, project.default_branch.clone());
     let all: Vec<Build> = db::query!(
         "SELECT * FROM builds WHERE project_id = {project_id} AND branch = {branch} AND mode = 'ci' \
@@ -81,7 +82,17 @@ async fn newest_builds(project: &Project) -> laravel::Result<Vec<Build>> {
     .select_as()
     .await?;
     let mut seen = HashSet::new();
-    Ok(all.into_iter().filter(|b| seen.insert(b.name.clone())).collect())
+    let Some(at) = at else { return Ok(all.into_iter().filter(|b| seen.insert(b.name.clone())).collect()) };
+    // The nearest commit's build of each suite, its newest build there.
+    let mut out = Vec::new();
+    for commit in at {
+        for b in all.iter().filter(|b| &b.commit_sha == commit) {
+            if seen.insert(b.name.clone()) {
+                out.push(b.clone());
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The gallery a build's visualci.yml asks for, if any. A file that no longer validates has none: the public page can't
@@ -137,7 +148,7 @@ pub async fn published(project: &Project) -> laravel::Result<Published> {
     if let Some(p) = hit {
         return Ok(p);
     }
-    let computed = compute(project).await?;
+    let computed = compute(project, None).await?;
     if let Ok(mut c) = cache.lock() {
         if c.len() > 10_000 {
             c.retain(|_, (_, _, at, _)| at.elapsed() < CACHE_FOR);
@@ -147,28 +158,46 @@ pub async fn published(project: &Project) -> laravel::Result<Published> {
     Ok(computed)
 }
 
-async fn compute(project: &Project) -> laravel::Result<Published> {
+/// What a project's gallery published at a commit (its ancestry, newest first: the commit, then its parents), for a
+/// version (`super::gallery_versions`): the same as [`published`], from the default-branch builds at or before it.
+///
+/// # Errors
+/// On a database error.
+pub async fn published_at(project: &Project, history: &[String]) -> laravel::Result<Published> {
+    compute(project, Some(history)).await
+}
+
+async fn compute(project: &Project, at: Option<&[String]>) -> laravel::Result<Published> {
     let mut out = Published::default();
     let mut found = Vec::new();
     // A screenshot two suites both publish (CI's and `visualci publish`'s) comes from the newest build's suite.
     let mut taken: HashSet<(String, String)> = HashSet::new();
-    for newest in newest_builds(project).await? {
+    for newest in newest_builds(project, at).await? {
         let Some(gallery) = gallery_of(&newest) else { continue };
         for g in &gallery.groups {
             if !out.groups.iter().any(|(n, _)| n == &g.name) {
                 out.groups.push((g.name.clone(), g.title.clone()));
             }
         }
-        // What the next build on the default branch would compare with: resolve as a build just after the newest.
+        // What the next build on the default branch would compare with: resolve as a build just after the newest
+        // (for a version, one on its commit).
         let mut next = newest.clone();
         next.id = i64::MAX;
         next.parent_commits =
             Json(std::iter::once(newest.commit_sha.clone()).chain(newest.parent_commits.iter().cloned()).collect());
+        if let Some((commit, parents)) = at.and_then(<[String]>::split_first) {
+            next.commit_sha.clone_from(commit);
+            next.parent_commits = Json(parents.to_vec());
+        }
         // The gallery's environment (`ci` unless visualci.yml names another, such as a laptop's): only its own
         // screenshots, never another environment's a lookup falls back to.
         let environment = gallery.environment().to_string();
         next.environment.clone_from(&environment);
-        let (resolved, _) = super::baselines::resolve(&next, project).await?;
+        let (resolved, _) = if at.is_some() {
+            super::baselines::resolve_at_commit(&next, project).await?
+        } else {
+            super::baselines::resolve(&next, project).await?
+        };
         for ((name, _), r) in resolved {
             if r.snapshot.kind != "image" || r.snapshot.environment != environment {
                 continue;
@@ -401,10 +430,21 @@ pub async fn public_list(app_url: &str, org: &str, project: &Project) -> laravel
             })
         })
         .collect();
+    let versions: Vec<serde_json::Value> = super::gallery_versions::list(project.id)
+        .await?
+        .iter()
+        .map(|v| {
+            serde_json::json!({
+                "key": v.key, "label": v.label, "commit": v.commit_sha, "released_at": v.released_at,
+                "manifest": manifest_url(app_url, org, &format!("{}@{}", project.slug, v.key)),
+            })
+        })
+        .collect();
     Ok(serde_json::json!({
         "enabled": project.gallery_enabled,
         "manifest_url": (!items.is_empty()).then(|| manifest_url(app_url, org, &project.slug)),
         "items": items,
+        "versions": versions,
     }))
 }
 
