@@ -496,5 +496,16 @@ async fn laptop_gallery(app: Application) -> laravel::Result<()> {
     let d = Box::pin(w.build_inner(&app, d, &files(PURPLE))).await;
     assert_eq!(d.review_state, "pending", "CI's own suite still compares with CI's approved screenshot");
     assert_eq!(header(&app.get(format!("{base}/web/home.png")).await, "etag"), etag(RED));
+    let m: Value = app.get(format!("{base}.json")).await.json().clone();
+    assert_eq!(m["groups"][0]["items"].as_array().map(Vec::len), Some(1), "one item per screenshot: {m}");
+
+    // A laptop's local runs can't feed the gallery's environment: a local build uses `local` or `local-*`.
+    let refused = app
+        .post("/api/v1/builds")
+        .header("authorization", format!("Bearer {}", w.token))
+        .json(json!({ "commit": "E", "branch": "main", "mode": "local", "environment": "laptop" }))
+        .await;
+    refused.assert_status(400);
+    assert!(refused.text().contains("local builds use local or local-<name>"), "{}", refused.text());
     Ok(())
 }

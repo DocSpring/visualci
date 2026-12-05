@@ -150,6 +150,8 @@ pub async fn published(project: &Project) -> laravel::Result<Published> {
 async fn compute(project: &Project) -> laravel::Result<Published> {
     let mut out = Published::default();
     let mut found = Vec::new();
+    // A screenshot two suites both publish (CI's and `visualci publish`'s) comes from the newest build's suite.
+    let mut taken: HashSet<(String, String)> = HashSet::new();
     for newest in newest_builds(project).await? {
         let Some(gallery) = gallery_of(&newest) else { continue };
         for g in &gallery.groups {
@@ -171,7 +173,9 @@ async fn compute(project: &Project) -> laravel::Result<Published> {
             if r.snapshot.kind != "image" || r.snapshot.environment != environment {
                 continue;
             }
-            if let Some(group) = gallery.group_of(&name) {
+            if let Some(group) = gallery.group_of(&name)
+                && taken.insert((r.snapshot.name.clone(), r.snapshot.platform.clone()))
+            {
                 found.push((group.name.clone(), r.snapshot));
             }
         }

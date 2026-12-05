@@ -253,6 +253,7 @@ enum Command {
     ///   visualci publish screenshots
     ///   visualci publish --environment laptop screenshots
     Publish {
+        #[arg(required = true)]
         paths: Vec<PathBuf>,
         /// The environment to publish in. Default: visualci.yml's `gallery.environment`, else `ci`.
         #[arg(long)]
@@ -805,10 +806,16 @@ fn run() -> Result<()> {
         }
         Command::Publish { paths, environment, snapshot, name, timeout, connection } => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
-            let environment = match environment {
-                Some(e) => e,
-                None => publish_environment(config_file::discover()?.as_ref().map(|f| &f.config)),
-            };
+            // The gallery's groups come from visualci.yml, sent with the build: without them nothing is published.
+            let found = config_file::discover()?;
+            let config = found.as_ref().map(|f| &f.config);
+            if config.and_then(|c| c.gallery.as_ref()).is_none() {
+                bail!(
+                    "nothing would be published: visualci.yml has no gallery section (see \
+                     https://visualci.com/docs/gallery/without-ci/)"
+                );
+            }
+            let environment = environment.unwrap_or_else(|| publish_environment(config));
             let snapshots = snapshots_for(&paths, &snapshot)?;
             client::check_unique(&snapshots)?;
             if snapshots.is_empty() {
@@ -826,7 +833,7 @@ fn run() -> Result<()> {
             eprintln!("Build #{} for {} ({environment}): {}", build.number, build.project, build.url);
             send_snapshots(&client, &build.id, &snapshots)?;
             client.finalize(&build.id, None, false, None)?;
-            let build = client.wait(&build.id, Duration::from_secs(timeout))?;
+            let build = client.wait_processed(&build.id, Duration::from_secs(timeout))?;
             print_build(&client, &build)?;
             if build.blocked_message().is_some() {
                 std::process::exit(BLOCKED);

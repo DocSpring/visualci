@@ -469,6 +469,12 @@ impl Client {
         self.wait_with(id, timeout, WaitTiming::default())
     }
 
+    /// Wait until the build is processed (completed or failed), not until it's decided: `publish` reports a change
+    /// waiting for review without waiting for the review, whatever the project's `ci_mode`.
+    pub fn wait_processed(&self, id: &str, timeout: Duration) -> Result<Build> {
+        self.wait_with(id, timeout, WaitTiming { until_processed: true, ..WaitTiming::default() })
+    }
+
     fn wait_with(&self, id: &str, timeout: Duration, timing: WaitTiming) -> Result<Build> {
         let deadline = Instant::now() + timeout;
         // Streams that end without saying anything (the server going away mid-deploy): after three, poll
@@ -495,7 +501,7 @@ impl Client {
         loop {
             let build = self.build(id)?;
             let now = Instant::now();
-            if build.passed.is_some() || now >= deadline {
+            if timing.done(&build) || now >= deadline {
                 return Ok(build);
             }
             std::thread::sleep(timing.poll_every.min(deadline - now));
@@ -524,7 +530,7 @@ impl Client {
             if heard && now >= read_at + timing.backstop {
                 read_at = now;
                 if let Ok(build) = self.build(id)
-                    && build.passed.is_some()
+                    && timing.done(&build)
                 {
                     return Followed::Decided(Box::new(build));
                 }
@@ -545,7 +551,7 @@ impl Client {
                         continue;
                     }
                     match serde_json::from_str::<Build>(&data) {
-                        Ok(build) if build.passed.is_some() => return Followed::Decided(Box::new(build)),
+                        Ok(build) if timing.done(&build) => return Followed::Decided(Box::new(build)),
                         Ok(_) => heard = true,
                         Err(e) => return Followed::Unavailable(format!("an event it couldn't read: {e}")),
                     }
@@ -585,6 +591,19 @@ struct WaitTiming {
     backstop: Duration,
     /// How often `wait` reads the build when it polls.
     poll_every: Duration,
+    /// Stop once the build is processed (completed or failed) instead of once it's decided.
+    until_processed: bool,
+}
+
+impl WaitTiming {
+    /// Whether `wait` is done with this build.
+    fn done(&self, build: &Build) -> bool {
+        if self.until_processed {
+            matches!(build.state.as_str(), "completed" | "failed")
+        } else {
+            build.passed.is_some()
+        }
+    }
 }
 
 impl Default for WaitTiming {
@@ -595,6 +614,7 @@ impl Default for WaitTiming {
             reconnect: Duration::from_secs(1),
             backstop: Duration::from_secs(60),
             poll_every: Duration::from_secs(2),
+            until_processed: false,
         }
     }
 }
@@ -881,9 +901,9 @@ pub fn git_context(environment: Option<&str>) -> serde_json::Value {
         ci.branch.or_else(|| git(&["rev-parse", "--abbrev-ref", "HEAD"])).unwrap_or_else(|| "unknown".to_string());
     let pr_number = ci.pr_number;
     let base_branch = ci.base_branch;
-    let detected = crate::ci::environment(&env, ci.provider, std::env::consts::OS);
-    let in_ci = detected == "ci";
-    let environment = environment.map_or(detected, str::to_string);
+    let in_ci = crate::ci::in_ci(&env, ci.provider);
+    let environment =
+        environment.map_or_else(|| crate::ci::environment(&env, ci.provider, std::env::consts::OS), str::to_string);
     let environment_info = if in_ci {
         json!({
             "provider": ci.provider,
@@ -1210,6 +1230,7 @@ mod tests {
             reconnect: Duration::from_millis(10),
             backstop: Duration::from_secs(60),
             poll_every: Duration::from_millis(50),
+            until_processed: false,
         }
     }
 
@@ -1305,6 +1326,29 @@ mod tests {
         assert_eq!(build.passed, Some(true));
         assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
         assert_eq!(counts[0].load(std::sync::atomic::Ordering::SeqCst), 1, "still the first stream");
+    }
+
+    #[test]
+    fn wait_processed_stops_at_a_completed_build_still_waiting_for_review() {
+        let (url, _) = api(
+            |s| {
+                event_stream_head(s);
+                let pending = json!({
+                    "id": "b1", "number": 1, "project": "acme/web", "state": "completed", "review_state": "pending",
+                    "conclusion": "changes", "ci_mode": "wait", "passed": null, "stats": {}, "error": null,
+                    "url": "https://app.visualci.test/acme/web/builds/1",
+                });
+                let _ = write!(s, "event: build\ndata: {pending}\n\n");
+                let _ = s.flush();
+                std::thread::sleep(Duration::from_secs(5));
+            },
+            None,
+        );
+        let start = std::time::Instant::now();
+        let timing = WaitTiming { until_processed: true, ..quick() };
+        let build = api_client(&url).wait_with("b1", Duration::from_secs(10), timing).unwrap();
+        assert_eq!((build.state.as_str(), build.passed), ("completed", None));
+        assert!(start.elapsed() < Duration::from_secs(3), "not the whole timeout: {:?}", start.elapsed());
     }
 
     #[test]

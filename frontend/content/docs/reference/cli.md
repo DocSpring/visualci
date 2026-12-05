@@ -22,7 +22,7 @@ Creates a build and prints its id. Export it as `VISUALCI_BUILD_ID`.
 | `--nonce <id>` | Shards that create the build with the same nonce get the same build back. Their snapshot names must be unique across the shards: two sending different files under one name is refused. |
 | `--subset` | The build has only some of the project's snapshots: missing ones are carried forward, not removed. |
 | `--mode ci\|local` | Default: `ci` when the CLI detects a CI provider (or `CI=true`), else `local`. Local builds get no GitHub check; approving their changes sets the baselines for their branch. |
-| `--environment <name>` | Where the screenshots were taken, instead of the detected `ci`, `local-mac` or `local-linux` (or `$VISUALCI_ENVIRONMENT`). Screenshots keep a baseline set per environment. |
+| `--environment <name>` | Where the screenshots were taken, instead of the detected `ci`, `local-mac` or `local-linux` (or `$VISUALCI_ENVIRONMENT`). Screenshots keep a baseline set per environment. A local build's is `local` or `local-<name>`; a CI build's can be anything else. |
 
 It reads the commit, branch and pull request from the environment; see [Other CI providers](/docs/ci/other/#environment-variables). It sends the repository's [`visualci.yml`](/docs/reference/config/) with the build, and stops with the file's error when the file is invalid.
 
@@ -110,7 +110,7 @@ Prints a build's status as JSON. `--build <id>`, default `$VISUALCI_BUILD_ID`.
 - `--name <name>` names the suite. Default `gallery`, its own, so it never mixes with CI's suites.
 - `--timeout` sets how long to wait, in seconds (default 600).
 
-It waits and prints the build's link. Once the build is approved on the default branch, the gallery serves it. It exits 0 when the build completed, changed or not, 1 when it failed, 3 when the result didn't come in time and 4 when the organization is out of credits.
+It refuses to run without a `gallery` section in visualci.yml. It waits until the build is processed, not for its review, and prints the build's link; it posts no GitHub check. Once the build is approved on the default branch, the gallery serves it. It exits 0 when the build completed, changed or not, 1 when it failed, 2 on an error, 3 when the result didn't come in time and 4 when the organization is out of credits.
 
 ## visualci test
 

@@ -297,6 +297,11 @@ pub async fn upsert_comment(
     created["id"].as_i64().map(|i| i.to_string()).ok_or_else(|| laravel::Error::msg(format!("a {what} without an id")))
 }
 
+/// Whether a build was sent from outside CI: the CLI records the user and machine there, and the CI provider in CI.
+fn sent_from_a_machine(info: &Value) -> bool {
+    info.get("machine").is_some() && info.get("provider").is_none_or(Value::is_null)
+}
+
 /// Whether a comment on a pull request is VisualCI's: it starts with the marker, and on GitHub a bot (the App)
 /// wrote it, so a person quoting the marker isn't taken for it.
 fn ours(comment: &Value, github: bool) -> bool {
@@ -305,11 +310,13 @@ fn ours(comment: &Value, github: bool) -> bool {
 }
 
 /// A build's state, review or snapshots changed: its check, and its pull request's comment when it has one, are
-/// posted again (debounced, so a burst of changes is one post each). Only CI builds of linked projects post.
+/// posted again (debounced, so a burst of changes is one post each). Only CI builds of linked projects post, and not
+/// a CI-mode build sent from someone's machine (`visualci publish` from a laptop: the CLI records the machine there):
+/// its commit may never have been pushed, and nothing waits on a check for it.
 #[laravel::event::listener]
 pub async fn post_to_the_forge(event: laravel::event::Event<crate::events::BuildChanged>) -> laravel::Result<()> {
     let Some(build) = crate::models::Build::find(event.build_id).await? else { return Ok(()) };
-    if build.mode != "ci" {
+    if build.mode != "ci" || sent_from_a_machine(&build.environment_info) {
         return Ok(());
     }
     let project = Project::find_or_fail(build.project_id).await?;
@@ -321,4 +328,17 @@ pub async fn post_to_the_forge(event: laravel::event::Event<crate::events::Build
         super::pr_comment::PostPrComment { build_id: build.id }.dispatch().await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_build_sent_from_a_laptop_posts_no_check() {
+        assert!(sent_from_a_machine(&json!({ "user": "ana", "machine": "mbp", "dirty": false })));
+        assert!(!sent_from_a_machine(&json!({ "provider": "github", "job_url": null, "repository_url": null })));
+        assert!(!sent_from_a_machine(&json!({ "provider": "github", "machine": "runner-1" })));
+        assert!(!sent_from_a_machine(&json!(null)), "MCP and API builds without details post as before");
+    }
 }

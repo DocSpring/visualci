@@ -43,8 +43,10 @@ visualci publish screenshots
 
 It waits for the result and prints the build's link. The first push on the default branch has nothing to compare against, so it's approved as it is and published at once. After that, a push that changes something waits for review: approve it on the build's page, or let your coding agent review it over MCP. Once it's approved, the gallery serves the new screenshots.
 
-`publish` exits 0 when the build completed, changed or not, 1 when it failed, and 3 when the result didn't come in time.
+It doesn't wait for the review itself, whatever the project's `ci_mode`, and it posts no GitHub check: the commit may never have been pushed. A screenshot that CI's suite also publishes is served from whichever suite built it last.
+
+`publish` exits 0 when the build completed, changed or not, 1 when it failed, 2 on an error (no `gallery` section in visualci.yml, nothing in the folder, a refused request), 3 when the result didn't come in time and 4 when the organization is out of credits.
 
 ## From an agent, without the CLI
 
-An agent with VisualCI's MCP server can do the same with `create_build` (`environment` set to the gallery's, `name: gallery`, `mode: ci`, on the default branch), `upload_snapshots` with the images as base64, and `finalize_build`.
+An agent with VisualCI's MCP server can do the same with `create_build` (`environment` set to the gallery's, `name: gallery`, `mode: ci`, on the default branch, and `config` with the `gallery` section, since the groups come from it), `upload_snapshots` with the images as base64, and `finalize_build`.
