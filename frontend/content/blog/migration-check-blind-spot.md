@@ -17,7 +17,8 @@ The fix for the process is well known: expand, then contract. Add the new column
 `scripts/ci/migration_safety.py` runs on every pull request. It looks at the migrations the change adds, finds every column or table they drop, rename or retype, and searches the code on the base commit (the release that will still be serving during the rollout) for each name. If the old code still reads it, CI fails:
 
 ```
-drops or changes column `setup_dismissed_at`, which app/src still reads
+app/database/migrations/2026_12_06_000000_organization_settings.rs: drops or changes column `setup_dismissed_at`, which app/src still reads at 4782cec50188:
+    ALTER TABLE organizations DROP COLUMN setup_dismissed_at
 ```
 
 It also fails a migration that adds a `NOT NULL` column with no default, since the old release's inserts would leave it out. A migration can let a name through on purpose with a `-- contract: <name>: <why>` line.
@@ -68,7 +69,7 @@ The tests changed more than the code:
 
 - **Real migration files.** The parser tests now take Rust source: a raw string constant, a plain string in the call, and a plain string with a line continuation.
 - **The old behaviour, pinned.** One test runs the unextracted file through the parser and asserts it finds nothing. If someone removes the extraction step, that test says exactly what goes wrong.
-- **The whole script, end to end.** A test builds a throwaway git repository shaped like ours: a base commit whose code reads `setup_dismissed_at`, then a commit adding the migration. It runs the script as CI does and checks the exit code and message for three migrations: the 4 December file as it merged, which must fail; a one-line drop, which must fail; and the same drop let through by a `-- contract:` line, which must pass.
+- **The whole script, end to end.** A test builds a throwaway git repository shaped like ours: a base commit whose code reads `setup_dismissed_at`, then a commit adding the migration. It runs the script as CI does and checks the exit code and message for three migrations: the 4 December file as it merged, which must fail; a one-line drop in a plain `tx.query("…")` string, which must fail; and the 4 December file with a `-- contract:` line for the column, which must pass.
 
 Every new test had to fail before the fix, and one of them didn't. The first line-continuation test broke the string in the middle of the SQL, and it passed without the fix, because the parser collapses whitespace and the leftover `\` and indentation didn't change what it matched. Only a break between `COLUMN` and the column's name fails without the join: unjoined, the parser reads the column as `COLUMN`. That's the test we kept.
 
