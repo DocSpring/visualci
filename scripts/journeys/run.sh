@@ -16,7 +16,8 @@
 #   `VISUALCI_SITE_URL=https://visualci.test VISUALCI_APP_URL=https://app.visualci.test
 #    VISUALCI_API_URL=https://api.visualci.test VISUALCI_MCP_URL=https://mcp.visualci.test pnpm build &&
 #    node scripts/site.mjs` (dist for the app, dist-site for the site);
-# - Docker (Caddy, on ports 80 and 443) and Playwright's Chromium (scripts/screenshots).
+# - Docker (Caddy, on ports 80 and 443; scripts/ci/free-port.sh says what holds them, and on CI stops it) and
+#   Playwright's Chromium (scripts/screenshots).
 #
 # Screenshots of every step go to tmp/journeys/screenshots; the logs to tmp/journeys.
 set -euo pipefail
@@ -107,10 +108,16 @@ set -a
 . "$run/env"
 set +a
 
+# Caddy's container, named for this run (a runner can keep an earlier job's). Earlier runs' Caddys go first, then
+# whatever else holds the ports this run binds: 80 and 443 can't move, since the hosts' https URLs need them.
+caddy="visualci-journeys-caddy-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${GITHUB_JOB:-journeys}"
+docker ps -aq --filter label=visualci-journeys-caddy=1 | xargs -r docker rm -f >/dev/null
+"$root/scripts/ci/free-port.sh" 80 443 "$port" "$stub_port" || fail "a port the journeys need is taken (above)"
+
 pids=()
 cleanup() {
   kill "${pids[@]}" 2>/dev/null || true
-  docker rm -f visualci-journeys-caddy >/dev/null 2>&1 || true
+  docker rm -f "$caddy" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -140,15 +147,14 @@ app.visualci.test, api.visualci.test, mcp.visualci.test {
 	reverse_proxy 127.0.0.1:$port
 }
 EOF
-docker rm -f visualci-journeys-caddy >/dev/null 2>&1 || true
-docker run -d --name visualci-journeys-caddy --network host \
+docker run -d --name "$caddy" --label visualci-journeys-caddy=1 --network host \
   -v "$run/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$site:/site:ro" "${CADDY_IMAGE:-caddy:2.11.9}" >/dev/null
 
 for _ in $(seq 1 60); do
   curl -fsSk https://app.visualci.test/up >/dev/null 2>&1 && curl -fsSk https://visualci.test/ >/dev/null 2>&1 && break
   sleep 1
 done
-curl -fsSk https://app.visualci.test/up >/dev/null || { tail -50 "$out/server.log"; docker logs visualci-journeys-caddy 2>&1 | tail -20; fail "the app isn't up behind Caddy"; }
+curl -fsSk https://app.visualci.test/up >/dev/null || { tail -50 "$out/server.log"; docker logs "$caddy" 2>&1 | tail -20; fail "the app isn't up behind Caddy"; }
 
 status=0
 (cd "$root/scripts/screenshots" && node journeys.mjs --out "$out/screenshots") || status=$?
