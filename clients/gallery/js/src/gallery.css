@@ -556,6 +556,15 @@
   min-height: 0;
   flex: 1;
 }
+/* Over its neighbours: the next segment would cover the right of a switch button's ring. */
+.vg-seg button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+/* The dialog takes the focus when it opens (its own name is read out); it needs no ring. */
+.vg-box:focus {
+  outline: none;
+}
 /* Inside the edge: the view fills the dialog, which would clip a ring outside it. */
 .vg-box-view:focus-visible {
   outline: 2px solid var(--vg-accent);

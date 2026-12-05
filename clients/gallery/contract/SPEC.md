@@ -543,7 +543,8 @@ punctuation character (`!` to `/`, `:` to `@`, `[` to `` ` ``, `{` to `~`) gets 
   browser without `<dialog>`. Otherwise a click opens the full-size view: a modal `<dialog>` with the same switches
   (only the values the open screen has; a switch left with one value is hidden), previous and next (buttons and
   arrow keys) through the cards the tab shows, Escape or a click on the backdrop
-  to close, and focus back on the card. The view (`.vg-box-view`) takes focus (`tabindex="0"`), since it scrolls, and
+  to close, and focus back on the card. Opening it focuses the dialog itself (`tabindex="-1"`, `autofocus`), not
+  its first switch, so a tap leaves no focus ring; Tab goes on to the switches. The view (`.vg-box-view`) takes focus (`tabindex="0"`), since it scrolls, and
   the title has `aria-live="polite"`, so a screen reader reads each screen's title as previous and next change it.
   The view shows the original (`data-src-full`, else `src`), with a
 `data-src-2x` copy as its 2x source. One screen's worth fits the view whole with no

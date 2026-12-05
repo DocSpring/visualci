@@ -466,6 +466,9 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     show(card);
     if (!box.open) {
       box.showModal();
+      // The dialog itself takes the focus, not its first switch: a browser shows an autofocused button's ring even
+      // after a tap. Tab still goes on to the switches, where the ring shows.
+      box.focus();
       lockPage();
     }
   }
@@ -1128,6 +1131,9 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
   // The view scrolls (a full-page capture, a zoomed image), so a keyboard can reach it; and the title, which names the
   // dialog, is read out when previous or next changes it.
   if (!view.hasAttribute("tabindex")) view.tabIndex = 0;
+  // Focusable by script only (open() focuses it), and autofocus so the browser's own dialog focusing picks it too.
+  box.tabIndex = -1;
+  box.setAttribute("autofocus", "");
   boxTitle.setAttribute("aria-live", "polite");
 
   if (carry) {

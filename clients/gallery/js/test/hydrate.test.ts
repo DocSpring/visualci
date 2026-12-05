@@ -107,6 +107,9 @@ describe("hydrate", () => {
     expect(click(link)).toBe(false); // the link's navigation is cancelled
     expect(box.open).toBe(true);
     expect(q(".vg-box-title").textContent).toBe("Overview");
+    // The dialog itself has the focus, not a switch (a tap would show the switch's focus ring).
+    expect(document.activeElement).toBe(box);
+    expect(box.querySelector(":focus")).toBe(null);
     // The title is announced as the reader steps, and the view, which scrolls, takes the keyboard's focus.
     expect(q(".vg-box-title").getAttribute("aria-live")).toBe("polite");
     expect(q(".vg-box-view").tabIndex).toBe(0);
