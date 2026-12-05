@@ -102,13 +102,34 @@ async fn within(
     if let Ok(result) = tokio::time::timeout(limit, call).await {
         return result;
     }
-    // Not an error report: the caller has its answer, and the line says which tool was slow.
+    // Not an error report: the caller has its answer, and the line says which tool was slow. The counter is what's
+    // alerted on, when it happens often.
     tracing::warn!(tool = name, seconds = limit.as_secs(), "an MCP tool call ran out of time");
+    record_tool_timeout(name);
     Ok(rmcp::model::CallToolResponse::Complete(tool_error(format!(
         "{name} took longer than {} seconds and was stopped; anything it finished before then stays done. Call it \
          again, or ask for less at once.",
         limit.as_secs()
     ))))
+}
+
+/// MCP tool calls stopped at [`TOOL_DEADLINE`] by this process, by tool: `visualci_mcp_tool_timeouts_total` in the
+/// metrics (`/internal/renderer/metrics`), alerted on when one tool's count rises by more than 3 in an hour.
+static TOOL_TIMEOUTS: std::sync::Mutex<std::collections::BTreeMap<String, u64>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Count a tool call stopped at its deadline. Callers pass only the names of tools that exist (`unknown` otherwise), so
+/// the metric's labels stay few.
+pub fn record_tool_timeout(tool: &str) {
+    let mut counts = TOOL_TIMEOUTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    *counts.entry(tool.to_owned()).or_default() += 1;
+}
+
+/// The tool calls this process stopped at their deadline, by tool, since it started.
+#[must_use]
+pub fn tool_timeouts() -> Vec<(String, u64)> {
+    let counts = TOOL_TIMEOUTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    counts.iter().map(|(tool, n)| (tool.clone(), *n)).collect()
 }
 
 /// The seconds download_build waits for its archive: `wait` (10 by default), at most [`MAX_WAIT`]. The second value
@@ -2246,7 +2267,8 @@ impl ServerHandler for VisualCi {
         }
         // rmcp runs the tool on a task of its own: run it in the HTTP request's Laravel context.
         let in_app = context::of(&rc);
-        let name = request.name.to_string();
+        // Only a tool that exists names itself in the timeout counter.
+        let name = tool.as_ref().map_or_else(|| "unknown".to_string(), |t| t.name.to_string());
         let call = self.tool_router.call(rmcp::handler::server::tool::ToolCallContext::new(self, request, rc));
         let result = match in_app {
             Some(c) => within_deadline(&name, c.scope(call)).await,
@@ -2601,11 +2623,14 @@ mod deadline_tests {
         assert_eq!(result.is_error, Some(true));
         let text = result.content[0].as_text().map(|t| t.text.clone()).unwrap_or_default();
         assert!(text.starts_with("download_build took longer than 0 seconds"), "{text}");
+        let counted = |tool: &str| tool_timeouts().into_iter().find(|(t, _)| t == tool).map_or(0, |(_, n)| n);
+        assert_eq!(counted("download_build"), 1, "counted for the metrics");
 
         let quick = async { Ok(rmcp::model::CallToolResponse::Complete(structured(json!({ "ok": true })))) };
         let answer = run(within(std::time::Duration::from_secs(1), "get_build", quick)).expect("an answer");
         let rmcp::model::CallToolResponse::Complete(result) = answer else { panic!("a complete answer") };
         assert_ne!(result.is_error, Some(true));
+        assert_eq!(counted("get_build"), 0, "a call in time isn't counted");
     }
 
     /// Every wait stays inside the tool deadline, which stays inside the request's 30 seconds; a larger `wait` is

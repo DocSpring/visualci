@@ -797,6 +797,8 @@ impl ServerHandler for VisualCiAdmin {
     ) -> Result<CallToolResponse, ErrorData> {
         let name = request.name.to_string();
         let tool = self.get_tool(&name);
+        // Only a tool that exists names itself in the timeout counter.
+        let label = if tool.is_some() { name.clone() } else { "unknown".to_string() };
         let Some(in_app) = context::of(&rc) else { return Err(internal("no Laravel context for this MCP request")) };
         in_app
             .scope(async move {
@@ -816,7 +818,7 @@ impl ServerHandler for VisualCiAdmin {
                                 }
                                 super::explain_arguments(
                                     tool.as_ref(),
-                                    super::within_deadline(tool_name, self.run(tool_name, request, rc)).await,
+                                    super::within_deadline(&label, self.run(tool_name, request, rc)).await,
                                 )
                             }
                         };
