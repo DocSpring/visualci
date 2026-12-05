@@ -56,7 +56,7 @@ So that's what VisualCI does now, in three changes:
 
 Each change came with a test that reproduces the real builds. For the merge-commit case, a test runs a pull request with one changed and one added snapshot, unreviewed, then closes the branch, and checks that main's skipped build at the merge commit shows both and waits for review. Without the fix, that test fails.
 
-The first version of the per-snapshot rule had a bug of its own. It counted a snapshot as unreviewed unless it had been approved by hand. An auto-approved build (the default branch's first build, say) has no hand approvals, so a partly skipped build behind one would have carried every snapshot as unreviewed, warned about all of them, and, where the baseline had moved since, held them for review. We found it 40 minutes after it went live, while combining the merge-commit change with it, and [#293](https://github.com/DocSpring/visualci/pull/293) fixed it before it touched any build: an auto-approved build carries nothing unreviewed.
+The first version of the per-snapshot rule had a bug of its own. It counted a snapshot as unreviewed unless it had been approved by hand. An auto-approved build (the default branch's first build, say) has no hand approvals, so a partly skipped build behind one would have carried every snapshot as unreviewed, warned about all of them, and, where the baseline had moved since, held them for review. We found it while combining the merge-commit change with it, and [#293](https://github.com/DocSpring/visualci/pull/293) fixed it 40 minutes after it went live, before it touched any build: an auto-approved build carries nothing unreviewed.
 
 ## If you build a gate on top of skipped jobs
 
