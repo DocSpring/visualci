@@ -5,6 +5,7 @@ pub mod app_shell;
 pub mod gallery;
 pub mod hosts;
 pub mod live;
+pub mod panel;
 pub mod renderer;
 pub mod status;
 pub mod ui;

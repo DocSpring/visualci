@@ -200,10 +200,12 @@ pub async fn route_by_host(hosts: Section<HostUrls>, request: Request, next: Nex
 
 fn not_found(hosts: &HostUrls) -> Response {
     let site = hosts.site();
-    let page = format!(
-        "<!doctype html><meta charset=\"utf-8\"><title>Not found · VisualCI</title>\
-         <p>There's nothing here. See <a href=\"{site}/\">VisualCI</a> or <a href=\"{site}/docs/\">the docs</a>.</p>\n"
-    );
+    let (home, docs) = (format!("{site}/"), format!("{site}/docs/"));
+    let page = super::panel::Panel::new("Not found")
+        .message("There's nothing here.")
+        .action(&home, "Go to VisualCI")
+        .action(&docs, "Read the docs")
+        .render();
     Response::new(laravel::view::Html::raw(page)).with_status(404).with_header("cache-control", "no-store")
 }
 

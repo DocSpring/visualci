@@ -25,6 +25,7 @@ use crate::config::GithubApp;
 use crate::forge::github_app;
 use crate::forge::installations::{self, SetUp};
 use crate::forge::sign_in_sync::{self, State};
+use crate::http::panel::Panel;
 use crate::models::User;
 
 pub fn routes(route: &mut Router) {
@@ -103,12 +104,12 @@ pub async fn setup_page(
         match sign_in_sync::state(user.id).await? {
             State::Syncing => return Ok(waiting_page()),
             State::Failed | State::SignInAgain => {
-                return Ok(page_with(
-                    "Couldn't read your GitHub repositories",
-                    "GitHub didn't list your installations of the VisualCI GitHub App this time.",
-                    None,
-                    Some((&sign_in_url(&id, q.state.as_deref()), "Try again")),
-                ));
+                let again = sign_in_url(&id, q.state.as_deref());
+                return Ok(Panel::new("Couldn't read your GitHub repositories")
+                    .message("GitHub didn't list your installations of the VisualCI GitHub App this time.")
+                    .action(&again, "Try again")
+                    .action("/", "Go to VisualCI")
+                    .response());
             }
             State::Done => known = installations::reachable(user.id, &id).await?,
         }
@@ -162,34 +163,14 @@ pub async fn setup(
     Ok(Json(body))
 }
 
-/// A one-message page, in the sign-in page's style.
+/// A one-message page, with the way back to the app.
 fn page(title: &str, message: &str) -> laravel::http::Response {
-    page_with(title, message, None, None)
+    Panel::new(title).message(message).action("/", "Go to VisualCI").response()
 }
 
 /// The page shown while the listing after their sign-in runs: it loads itself again every second.
 fn waiting_page() -> laravel::http::Response {
-    page_with("Finding your GitHub repositories…", "This takes a few seconds.", Some(1), None)
-}
-
-/// A one-message page that may load itself again after `refresh` seconds, and may link somewhere other than the app.
-fn page_with(title: &str, message: &str, refresh: Option<u32>, link: Option<(&str, &str)>) -> laravel::http::Response {
-    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
-    let refresh = refresh.map_or(String::new(), |s| format!("<meta http-equiv=\"refresh\" content=\"{s}\">"));
-    let (href, label) = link.unwrap_or(("/", "Go to VisualCI"));
-    let html = format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
-         content=\"width=device-width, initial-scale=1\">{refresh}<title>{t} · VisualCI</title><style>body{{font:16px/1.5 \
-         system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;color:#1a1a1a;\
-         background:#fff}}@media (prefers-color-scheme:dark){{body{{color:#eee;background:#111}}a{{color:#9cf}}}}\
-         main{{max-width:34rem}}h1{{font-size:1.25rem;margin:0 0 8px}}p{{margin:0 0 12px}}</style></head><body><main>\
-         <h1>{t}</h1><p>{m}</p><p><a href=\"{h}\">{l}</a></p></main></body></html>",
-        t = esc(title),
-        m = esc(message),
-        h = esc(href),
-        l = esc(label)
-    );
-    laravel::http::Response::new(laravel::view::Html::raw(html))
+    Panel::new("Finding your GitHub repositories…").message("This takes a few seconds.").waiting(1).response()
 }
 
 /// The organization's ID, for an admin of it (404 for anyone else, so it doesn't say the organization exists).

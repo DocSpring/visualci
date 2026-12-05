@@ -21,6 +21,7 @@ use laravel::session::Session;
 
 use crate::config::{DevLogin, SignUps};
 use crate::forge::{self, ForgeKind, Identity, Permission, Repository};
+use crate::http::panel::Panel;
 use crate::models::User;
 
 /// Someone signed up: a new account. The domain side gives it its own organization and project.
@@ -109,16 +110,11 @@ fn intended_page(url: &str, hosts: &crate::config::HostUrls) -> Option<String> {
 /// and where they come back from afterwards (sign-in returns to the page they were sent from). One line per forge.
 #[laravel::auth::page(login)]
 pub async fn login_page(social: laravel::config::Section<Social>) -> laravel::http::Response {
-    let forges = forges(&social);
-    let gitlab =
-        if forges.contains(&"gitlab") { "<p><a href=\"/auth/gitlab\">Sign in with GitLab</a></p>" } else { "" };
-    let head = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
-                content=\"width=device-width, initial-scale=1\"><title>Sign in · VisualCI</title><style>body{font:16px/1.5 \
-                system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;color:#1a1a1a;\
-                background:#fff}@media (prefers-color-scheme:dark){body{color:#eee;background:#111}a{color:#9cf}}\
-                p{margin:0 0 8px}</style></head><body><main><p><a href=\"/auth/github\">Sign in with GitHub</a></p>";
-    let page = format!("{head}{gitlab}</main></body></html>");
-    laravel::http::Response::new(laravel::view::Html::raw(page))
+    let mut page = Panel::new("Sign in").heading("Sign in to VisualCI").action("/auth/github", "Sign in with GitHub");
+    if forges(&social).contains(&"gitlab") {
+        page = page.action("/auth/gitlab", "Sign in with GitLab");
+    }
+    page.response()
 }
 
 /// `GET /auth/{forge}`: off to the forge.
@@ -551,17 +547,9 @@ async fn record_waitlist(id: &Identity, source: &str) -> laravel::Result<()> {
 
 /// The one page someone on the waitlist sees.
 fn waitlist_page(id: &Identity) -> laravel::http::Response {
-    let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
     let line = match id.trusted_emails().first() {
-        Some(email) => format!("VisualCI opens in about 48 hours. We'll email you at {}.", escape(email)),
-        None => "VisualCI opens in about 48 hours.".to_string(),
+        Some(email) => format!("We'll email you at {email}."),
+        None => "We'll email you when it does.".to_string(),
     };
-    let html = format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
-         content=\"width=device-width, initial-scale=1\"><title>VisualCI</title><style>body{{font:16px/1.5 \
-         system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;color:#1a1a1a;\
-         background:#fff}}@media (prefers-color-scheme:dark){{body{{color:#eee;background:#111}}}}p{{max-width:32rem;\
-         margin:0}}</style></head><body><p>{line}</p></body></html>"
-    );
-    laravel::http::Response::new(laravel::view::Html::raw(html))
+    Panel::new("You're on the list").heading("VisualCI opens in about 48 hours").message(&line).response()
 }

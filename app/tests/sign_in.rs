@@ -115,7 +115,7 @@ async fn with_sign_ups_closed_someone_new_goes_on_the_waitlist(app: Application)
     let _github = github();
     let _social = social::fake().with(Provider::GITHUB, ada());
     let r = app.get("/auth/github/callback").await;
-    r.assert_ok().assert_see("VisualCI opens in about 48 hours. We'll email you at ada@example.com.");
+    r.assert_ok().assert_see("VisualCI opens in about 48 hours").assert_see("We'll email you at ada@example.com.");
     assert!(User::first_where(User::email.eq("ada@example.com")).await?.is_none(), "no account");
     let rows = db::query!("SELECT login, email, source FROM waitlist").select().await?;
     assert_eq!(rows.len(), 1);
