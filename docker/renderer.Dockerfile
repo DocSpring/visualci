@@ -2,8 +2,17 @@
 # pinned here (Debian release, Java, PDFBox and its image plugins, MuPDF, fonts), and the image's version is part of
 # every render cache key, so a change to this file means fresh renders and, where pixels move, a review.
 #
+# Debian's packages come from snapshot.debian.org at DEBIAN_SNAPSHOT, not the live archive, so a rebuild (an edit to
+# this file, the renderer's code or the toolchain) installs the same fonts, MuPDF, Java and libraries byte for byte.
+# Unlike the app image, the renderer doesn't take Debian's security updates on every build: they can move pixels, and
+# every customer's baselines with them. Move the date on purpose, with a renderer.version bump and a check of renders
+# (sc-9674 for the security updates). 20261204T051600Z installs the same versions as production's renderer at version 1
+# (its apt layer was built on 4 Dec 2026 and cached since).
+#
 # PDFBox matches DocSpring's document worker: 3.0.8 with TwelveMonkeys 3.15.3 JPEG support and JAI Image I/O 1.4.0
 # (JPEG 2000), Java 21, Noto and Liberation fonts.
+
+ARG DEBIAN_SNAPSHOT=20261204T051600Z
 
 FROM rust:1.99.1-trixie AS build
 WORKDIR /src
@@ -26,7 +35,14 @@ ARG TWELVE_MONKEYS_VERSION=3.15.3
 ARG JAI_IMAGEIO_VERSION=1.4.0
 ARG JAI_IMAGEIO_CORE_SHA256=8ad3c68e9efffb10ac87ff8bc589adf64b04a729c5194c079efd0643607fd72a
 ARG JAI_IMAGEIO_JPEG2000_SHA256=07fb6e3a3040122b846c5e52520033175c3251e2ec8830df82f87cb21f388bb1
-RUN apt-get update \
+ARG DEBIAN_SNAPSHOT
+RUN printf '%s\n' \
+      'Types: deb' "URIs: http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}" 'Suites: trixie trixie-updates' \
+      'Components: main' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' '' \
+      'Types: deb' "URIs: http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT}" 'Suites: trixie-security' \
+      'Components: main' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' \
+      > /etc/apt/sources.list.d/debian.sources \
+ && apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl openjdk-21-jdk-headless \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/pdfbox
@@ -47,7 +63,14 @@ RUN javac --release 21 -Xlint:all -Werror -cp pdfbox-app.jar -d /tmp/render/clas
  && jar --create --file libs/visualci-render.jar -C /tmp/render/classes .
 
 FROM debian:trixie-slim
-RUN apt-get update \
+ARG DEBIAN_SNAPSHOT
+RUN printf '%s\n' \
+      'Types: deb' "URIs: http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}" 'Suites: trixie trixie-updates' \
+      'Components: main' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' '' \
+      'Types: deb' "URIs: http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT}" 'Suites: trixie-security' \
+      'Components: main' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' \
+      > /etc/apt/sources.list.d/debian.sources \
+ && apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl openjdk-21-jre-headless mupdf-tools \
       fonts-noto-core fonts-noto-extra fonts-noto-cjk fonts-noto-color-emoji fonts-liberation fonts-dejavu-core \
