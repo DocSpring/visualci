@@ -66,12 +66,12 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   CI results as messages, at no API cost:
   - after a push, `fleetlayer subscribe ci --commit` in the checkout: each workflow's result arrives as a message;
     the subscription ends by itself, and says so if nothing came within 45 minutes;
-  - for a PR you're merging, `fleetlayer subscribe ci --branch` also brings VisualCI's check suite completing. It
-    can arrive before the last build's check has posted, and check runs themselves don't arrive (5 Dec 2026), so
-    don't merge on it alone.
+  - for a PR you're merging, `fleetlayer subscribe ci --branch --kind github.check_run,github.workflow_run`, which
+    also brings each check run, the `VisualCI` check's included.
 
-  When the `CI` run's message arrives, one `gh pr view N --json mergeStateStatus` is allowed, and one more five
-  minutes later if the VisualCI check hadn't posted yet. No more than that.
+  When the `VisualCI` check run completes (it posts after the `CI` run's jobs), one
+  `gh pr view N --json mergeStateStatus` and, if it's CLEAN, the merge. Don't merge on VisualCI's check suite
+  completing: it can arrive before the last build's check has posted.
 - A change people using VisualCI can see (a feature, a fix they'd notice, a CLI release, a setting, a price) gets a
   changelog entry in the same PR: its own file in `frontend/content/changelog/`, which
   `node scripts/changelog-entry.mjs <slug> "<text>"` (in `frontend`) names with New Zealand's date and time. The build
