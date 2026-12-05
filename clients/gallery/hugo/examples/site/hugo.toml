@@ -3,5 +3,5 @@ title = "Acme"
 disableKinds = ["taxonomy", "term", "RSS", "sitemap"]
 
 [module]
-  [[module.imports]]
-    path = "github.com/DocSpring/visualci/clients/gallery/hugo"
+[[module.imports]]
+path = "github.com/DocSpring/visualci/clients/gallery/hugo"

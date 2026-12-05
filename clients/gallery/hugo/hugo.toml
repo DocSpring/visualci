@@ -1,5 +1,5 @@
 # The visualci-gallery Hugo module: a {{< visualci-gallery >}} shortcode and a visualci-gallery.html partial that
 # render a VisualCI screenshots gallery into the page when the site builds.
 [module]
-  [module.hugoVersion]
-    min = "0.146.0"
+[module.hugoVersion]
+min = "0.146.0"

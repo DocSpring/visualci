@@ -5,14 +5,14 @@ baseURL = "https://example.com/"
 disableKinds = ["page", "section", "taxonomy", "term", "RSS", "sitemap", "404"]
 
 [[module.mounts]]
-  source = "layouts"
-  target = "layouts"
+source = "layouts"
+target = "layouts"
 [[module.mounts]]
-  source = "../layouts"
-  target = "layouts"
+source = "../layouts"
+target = "layouts"
 [[module.mounts]]
-  source = "../../contract"
-  target = "assets/contract"
+source = "../../contract"
+target = "assets/contract"
 [[module.mounts]]
-  source = "assets"
-  target = "assets"
+source = "assets"
+target = "assets"

@@ -24,8 +24,8 @@ title = "Acme"
 disableKinds = ["taxonomy", "term", "RSS", "sitemap"]
 
 [module]
-  [[module.imports]]
-    path = "github.com/DocSpring/visualci/clients/gallery/hugo"
+[[module.imports]]
+path = "github.com/DocSpring/visualci/clients/gallery/hugo"
 ```
 
 The first gallery on a page adds the gallery's stylesheet and script before it. When the site builds, the module downloads them from jsDelivr, at the version the module was released with, and publishes them with your site, fingerprinted. To keep the build from downloading them, put your own copies of the [JS library's](/docs/gallery/js/) `gallery.css` and `gallery.iife.js` in `assets/visualci-gallery/`. If you add them to your pages yourself, set `params.visualciGallery.assets = false`.
