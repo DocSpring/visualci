@@ -21,6 +21,7 @@ screenshots/
 
 VisualCI keeps a set of screenshots per environment, because the same screen drawn on two machines differs in its pixels. Name yours in `visualci.yml`, with the gallery's groups:
 
+<!-- example: crates/visualci-cli/examples/gallery-laptop/visualci.yml -->
 ```yaml
 gallery:
   environment: laptop
