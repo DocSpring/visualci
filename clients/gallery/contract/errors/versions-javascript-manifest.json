@@ -1,0 +1,34 @@
+{
+  "project": "acme/web",
+  "groups": [
+    {
+      "name": "Web",
+      "items": [
+        {
+          "name": "home-light-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home-light-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "v1"
+        },
+        {
+          "name": "home-dark-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home-dark-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "v2"
+        }
+      ]
+    }
+  ],
+  "versions": [
+    {
+      "key": "v1",
+      "label": "v1",
+      "released_at": "2026-10-02T09:00:00+00:00",
+      "manifest": "javascript:alert(1)//@v1.json"
+    }
+  ]
+}

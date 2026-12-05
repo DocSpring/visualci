@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildModel,
+  manifestUrl,
   render,
   screenshot,
   screenshotMarkdown,
@@ -107,6 +108,22 @@ describe("single screenshots (contract/screenshots)", () => {
       const options = read(join(errors, name)) as ScreenshotOptions;
       refuses(errors, name, () => screenshot(manifest, options));
       refuses(errors, name, () => screenshotMarkdown(manifest, options));
+    });
+  }
+});
+
+describe("refs: the manifest a pinned version reads", () => {
+  const cases = JSON.parse(readFileSync(join(contract, "refs.json"), "utf8")) as {
+    manifest: string;
+    ref: unknown;
+    url?: string;
+    error?: string;
+  }[];
+  for (const c of cases) {
+    it(`${JSON.stringify(c.ref)} on ${c.manifest}`, () => {
+      const run = () => manifestUrl(c.manifest, c.ref as string | null);
+      if (c.error !== undefined) expect(run).toThrow(new Error(c.error));
+      else expect(run()).toBe(c.url);
     });
   }
 });

@@ -6,7 +6,9 @@
 //
 // Every attribute it reads or sets starts with data-vg-, so a site's own [data-theme] rules never reach the gallery.
 
-import type { PreloadCaps } from "./model.js";
+import { buildModel, type Manifest, type Options, type PreloadCaps } from "./model.js";
+import { render } from "./render.js";
+import { loadManifest } from "./load.js";
 import {
   DEFAULT_CAPS,
   Preloader,
@@ -41,9 +43,26 @@ export interface HydrateOptions {
   preload?: boolean | PreloadCaps;
   /** The loader, idle callback and timing source, for tests. */
   env?: Env;
+  /** A fetch for versions' manifests, in place of the global one. */
+  fetch?: typeof fetch;
+}
+
+/** What a version's gallery takes over from the one it replaces: the tab, the values and the search, or (from a
+ * link) nothing, so the link is read again. */
+interface Carry {
+  tab: string | null;
+  choice: Record<string, string>;
+  search: string;
+  fromLink: boolean;
+  /** Whether the reader was on the Version switch, which then gets the focus back. */
+  focus: boolean;
 }
 
 const hydrated = new WeakMap<HTMLElement, Gallery>();
+/** The version each gallery's markup was rendered with, kept across the versions shown in its place. */
+const startVersions = new WeakMap<HTMLElement, string>();
+/** Versions' manifests, read once per page. */
+const manifests = new Map<string, Promise<Manifest>>();
 
 /** The caps from the options, else the markup (none: the defaults; "off": null). */
 function preloadCaps(root: HTMLElement, option: boolean | PreloadCaps | undefined): Caps | null {
@@ -168,6 +187,10 @@ export function hydratedGallery(root: HTMLElement): Gallery | undefined {
 /** Hydrates a gallery's markup: `el` is the contract's `section.vg`, or an element holding one. Hydrating twice
  * returns the first. */
 export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery {
+  return hydrateWith(el, options, null);
+}
+
+function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | null): Gallery {
   const found = el.matches("[data-vg]") ? el : el.querySelector<HTMLElement>("[data-vg]");
   if (!found) throw new Error("hydrate: no gallery markup ([data-vg]) in this element");
   const root: HTMLElement = found;
@@ -324,6 +347,10 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
   }
 
   function set(key: string, value: string) {
+    if (key === "@version") {
+      showVersion(value, false);
+      return;
+    }
     if (!dims.some((d) => d.key === key)) return;
     choice[key] = value;
     sync();
@@ -622,7 +649,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
   const tabSlug = (t: HTMLButtonElement) => t.id.slice(`${prefix}-tab-`.length);
   function writeLink(open: HTMLElement | null = box.open ? current : null) {
     if (!links || !linking) return;
-    let hash = prefix;
+    let hash = prefix + (shownVersion !== null && shownVersion !== startVersion ? "@" + shownVersion : "");
     const tab = tabs.find((t) => t.getAttribute("aria-selected") === "true");
     if (tab) hash += "/" + tabSlug(tab);
     const key = open?.getAttribute("data-vg-screen");
@@ -645,7 +672,16 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     };
     const [path, query = ""] = location.hash.slice(1).split("?", 2);
     const parts = path.split("/").map(decode);
-    if (parts.shift() !== prefix) return;
+    const [named, version] = (parts.shift() ?? "").split("@", 2);
+    if (named !== prefix) return;
+    // Another version first: its gallery reads the link again once it's shown.
+    if (shownVersion !== null) {
+      const want = version ?? startVersion;
+      if (want !== shownVersion && versionOption(want)) {
+        showVersion(want, true);
+        return;
+      }
+    }
     const was = linking;
     linking = false;
     for (const pair of query.split("&")) {
@@ -666,6 +702,66 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     linking = was;
   }
   const onHash = () => readLink(false);
+
+  // --- Versions (.vg-versions): another version's manifest, built with the same options, in place of this gallery.
+  const versionSwitch = root.querySelector<HTMLElement>('.vg-versions [data-vg-dim="@version"]');
+  const versionOption = (key: string) =>
+    versionSwitch
+      ? (toArray(versionSwitch.querySelectorAll<HTMLElement>("[data-vg-set]")).find(
+          (o) => o.getAttribute("data-vg-set") === key,
+        ) ?? null)
+      : null;
+  const shownVersion = versionSwitch
+    ? (toArray(versionSwitch.querySelectorAll<HTMLElement>("[data-vg-set]"))
+        .find((o) => o.getAttribute("aria-pressed") === "true" || o.getAttribute("aria-selected") === "true")
+        ?.getAttribute("data-vg-set") ?? null)
+    : null;
+  if (shownVersion !== null && !startVersions.has(root)) startVersions.set(root, shownVersion);
+  const startVersion = startVersions.get(root) ?? shownVersion;
+  let wanted: string | null = null;
+  function showVersion(key: string, fromLink: boolean) {
+    const option = versionOption(key);
+    const url = option?.getAttribute("data-vg-manifest");
+    const json = root.querySelector(".vg-versions")?.getAttribute("data-vg-options");
+    if (!url || !json || key === shownVersion) return;
+    wanted = key;
+    root.setAttribute("data-vg-loading", "");
+    root.removeAttribute("data-vg-version-error");
+    let read = manifests.get(url);
+    if (!read) {
+      read = loadManifest({ manifest: url, fetch: options.fetch });
+      manifests.set(url, read);
+      // A manifest that couldn't be read is tried again on the next choice.
+      read.catch(() => manifests.delete(url));
+    }
+    read
+      .then((manifest) => {
+        if (destroyed || wanted !== key) return;
+        const html = render(buildModel(manifest, JSON.parse(json) as Options));
+        const tab = tabs.find((t) => t.getAttribute("aria-selected") === "true");
+        const next: Carry = {
+          tab: tab ? tabSlug(tab) : null,
+          choice: Object.assign({}, choice),
+          search: searchBox?.value ?? "",
+          fromLink,
+          focus: !!root.querySelector(".vg-versions")?.contains(document.activeElement),
+        };
+        gallery.destroy();
+        const holder = document.createElement("div");
+        holder.innerHTML = html;
+        const section = holder.querySelector<HTMLElement>("[data-vg]")!;
+        for (const a of Array.from(root.attributes)) root.removeAttribute(a.name);
+        for (const a of Array.from(section.attributes)) root.setAttribute(a.name, a.value);
+        root.replaceChildren();
+        for (const n of Array.from(section.childNodes)) root.appendChild(n);
+        hydrateWith(root, options, next);
+      })
+      .catch(() => {
+        if (destroyed || wanted !== key) return;
+        root.removeAttribute("data-vg-loading");
+        root.setAttribute("data-vg-version-error", "");
+      });
+  }
 
   function edges() {
     if (!track) return;
@@ -988,12 +1084,30 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
   }
   for (const img of all<HTMLImageElement>("img.vg-img")) watch(img);
 
+  if (carry) {
+    // The version's gallery as the reader left the last one: the same tab, the values it has, the same search.
+    for (const d of dims) {
+      const v = carry.choice[d.key];
+      if (v !== undefined && everything[d.key].indexOf(v) !== -1) choice[d.key] = v;
+    }
+    const tab = tabs.find((t) => tabSlug(t) === carry.tab);
+    if (tab) select(tab);
+    if (searchBox && carry.search) {
+      searchBox.value = carry.search;
+      filter();
+    }
+  }
   sync();
   edges();
   if (links) {
-    readLink(true);
+    if (!carry) readLink(true);
+    else if (carry.fromLink) readLink(false);
     addEventListener("hashchange", onHash);
     linking = true;
+    if (carry && !carry.fromLink) writeLink();
+  }
+  if (carry?.focus) {
+    root.querySelector<HTMLElement>('.vg-versions .vg-combo-button, .vg-versions [aria-pressed="true"]')?.focus();
   }
 
   const gallery: Gallery = {

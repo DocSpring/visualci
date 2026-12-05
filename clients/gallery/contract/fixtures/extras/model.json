@@ -22,7 +22,9 @@
     "search": "Find a screen",
     "empty": "Nothing found",
     "new": "Fresh",
-    "change": "{title} changed: open it in VisualCI"
+    "change": "{title} changed: open it in VisualCI",
+    "version": "Version",
+    "latest": "Latest"
   },
   "search": true,
   "zoom": false,
@@ -207,5 +209,6 @@
         }
       ]
     }
-  ]
+  ],
+  "versions": null
 }

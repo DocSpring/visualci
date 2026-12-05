@@ -9,6 +9,17 @@ export type Size = string;
 export interface Manifest {
   project?: string;
   groups: ManifestGroup[];
+  /** The releases the project reported, newest first (https://visualci.com/docs/gallery/versions/). */
+  versions?: ManifestVersion[] | null;
+  /** In a version's own manifest: which version it is. */
+  version?: { key?: string | null; label?: string; released_at?: string } | null;
+}
+export interface ManifestVersion {
+  key: string;
+  label: string;
+  released_at?: string;
+  /** The version's own manifest: `…/<project>@<key>.json`. */
+  manifest: string;
 }
 export interface ManifestGroup {
   name: string;
@@ -116,7 +127,33 @@ export interface Options {
   zoom?: boolean;
   /** A New badge on screens whose picture changed in the last `days` days (true: 30). Default false. */
   newBadges?: boolean | number;
+  /** The Version switch, when the manifest lists versions: Latest and each reported release. Default false. The grid
+   * only. */
+  versions?: boolean;
 }
+
+/** The options' names, in the contract's order: what the Version switch carries to the browser. */
+const OPTION_KEYS = [
+  "title",
+  "headingLevel",
+  "id",
+  "dimensions",
+  "screens",
+  "order",
+  "groups",
+  "groupOrder",
+  "credit",
+  "layout",
+  "themeSwitch",
+  "seeAll",
+  "preload",
+  "deepLinks",
+  "text",
+  "search",
+  "zoom",
+  "newBadges",
+  "versions",
+];
 
 /** The gallery's own words. `{title}` in `open` and `change` is the screen's title; `{link}` in `credit` is the link to
  * VisualCI. `label` is the default title, and the gallery's name when its title is null. `and` joins the values in
@@ -135,6 +172,8 @@ export interface Text {
   empty: string;
   new: string;
   change: string;
+  version: string;
+  latest: string;
 }
 export const TEXT_DEFAULTS: Text = {
   label: "Screenshots",
@@ -150,6 +189,8 @@ export const TEXT_DEFAULTS: Text = {
   empty: "No screens match",
   new: "New",
   change: "New in {title}: see what changed",
+  version: "Version",
+  latest: "Latest",
 };
 /** The search box's default threshold: shown once the gallery has this many screens. */
 export const SEARCH_FROM = 40;
@@ -231,6 +272,17 @@ export interface Model {
   newBadges: number | null;
   dimensions: Dimension[];
   groups: Group[];
+  /** The Version switch, or null: none. */
+  versions: Versions | null;
+}
+export interface Versions {
+  /** The key of the version shown: a listed version's, or "latest". */
+  current: string;
+  /** The main manifest's URL, Latest's. */
+  latest: string;
+  /** The options as canonical JSON, for the browser to build another version's gallery the same way. */
+  options: string;
+  list: { key: string; label: string; manifest: string }[];
 }
 
 export const DEFAULT_DIMENSIONS: Dimension[] = [
@@ -449,6 +501,51 @@ export function checkManifest(manifest: unknown): asserts manifest is Manifest {
       }
     });
   });
+  const versions = manifest.versions;
+  const version = manifest.version;
+  const seen = new Set<string>();
+  const valid =
+    (versions === undefined ||
+      versions === null ||
+      (Array.isArray(versions) &&
+        versions.every((v: unknown) => {
+          if (!isObject(v) || !isString(v.key) || !KEY.test(v.key as string) || v.key === "latest") return false;
+          if (seen.has(v.key as string)) return false;
+          seen.add(v.key as string);
+          return (
+            isString(v.label) &&
+            v.label !== "" &&
+            isString(v.manifest) &&
+            ABSOLUTE.test(v.manifest as string) &&
+            (v.manifest as string).endsWith(`@${v.key as string}.json`)
+          );
+        }))) &&
+    (version === undefined ||
+      version === null ||
+      (isObject(version) && (version.key === undefined || version.key === null || isString(version.key))));
+  if (!valid) fail("the gallery manifest's versions are invalid");
+}
+
+/** JSON with every object's keys sorted by code point and no white space: the same bytes in every language. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+  if (isObject(value)) {
+    const keys = Object.keys(value)
+      .filter((k) => value[k] !== undefined)
+      .sort(compare);
+    return "{" + keys.map((k) => JSON.stringify(k) + ":" + canonical(value[k])).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
+
+/** The options as the Version switch carries them: those of the contract's table that are set (a null title too). */
+export function optionsJson(options: Options): string {
+  const o = options as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const k of OPTION_KEYS) {
+    if (o[k] !== undefined && (o[k] !== null || k === "title")) out[k] = o[k];
+  }
+  return canonical(out);
 }
 
 /** The manifest as the gallery shows it (contract/SPEC.md). Throws when it or the options are invalid, or nothing in
@@ -547,6 +644,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
       (v) => typeof v === "boolean" || (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 3650),
       "newBadges",
     ) ?? false;
+  const versionsOpt = opt<boolean>(o.versions, (v) => typeof v === "boolean", "versions") ?? false;
   const slugs = new Set<string>();
 
   const groups: Group[] = [];
@@ -693,6 +791,22 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     newBadges: newOpt === false ? null : newOpt === true ? NEW_DAYS : newOpt,
     dimensions: withShapes(dimensions, groups),
     groups,
+    versions: versionsOf(manifest, options, versionsOpt && layout === "grid"),
+  };
+}
+
+/** The Version switch's model: the listed versions, the one shown and Latest's manifest. */
+function versionsOf(manifest: Manifest, options: Options, on: boolean): Versions | null {
+  const listed = manifest.versions ?? [];
+  if (!on || listed.length === 0) return null;
+  const list = listed.map((v) => ({ key: v.key, label: v.label, manifest: v.manifest }));
+  const key = manifest.version?.key;
+  const first = list[0];
+  return {
+    current: typeof key === "string" && list.some((v) => v.key === key) ? key : "latest",
+    latest: first.manifest.slice(0, first.manifest.length - `@${first.key}.json`.length) + ".json",
+    options: optionsJson(options),
+    list,
   };
 }
 
