@@ -1,5 +1,6 @@
 "use client";
-// The site's own toggle sets <html data-theme>. A gallery with themeSwitch={false} follows it.
+// The site's own toggle sets <html data-theme>, starting from the reader's setting. A gallery with themeSwitch={false}
+// follows it.
 export function ThemeToggle() {
   return (
     <button
@@ -7,7 +8,8 @@ export function ThemeToggle() {
       type="button"
       onClick={() => {
         const html = document.documentElement;
-        html.dataset.theme = html.dataset.theme === "dark" ? "light" : "dark";
+        const dark = html.dataset.theme ? html.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+        html.dataset.theme = dark ? "light" : "dark";
       }}
     >
       Light or dark
