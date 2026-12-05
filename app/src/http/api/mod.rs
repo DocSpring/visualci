@@ -58,6 +58,13 @@ impl ApiError {
         }
     }
 
+    /// Ask the client to wait `seconds` before trying again: `retry_after` in the body and a `Retry-After` header.
+    #[must_use]
+    pub fn retry_after(mut self, seconds: u64) -> Self {
+        self.body["retry_after"] = json!(seconds);
+        self
+    }
+
     #[must_use]
     pub fn unauthorized(message: impl Into<String>) -> Self {
         Self {
@@ -142,9 +149,13 @@ impl From<Result<crate::domain::builds::Invalid, laravel::Error>> for ApiError {
 
 impl axum::response::IntoResponse for ApiError {
     fn into_response(self) -> axum::response::Response {
+        let retry_after = self.body["retry_after"].as_u64();
         let mut response = axum::response::IntoResponse::into_response((self.status, axum::Json(self.body)));
-        if self.status == StatusCode::SERVICE_UNAVAILABLE {
-            response.headers_mut().insert(axum::http::header::RETRY_AFTER, super::RETRY_AFTER_SECONDS.into());
+        // A busy or unavailable answer says when to try again, as asked ([`ApiError::retry_after`]) or after the usual
+        // RETRY_AFTER_SECONDS: the CLI waits that long between its tries.
+        if matches!(self.status, StatusCode::SERVICE_UNAVAILABLE | StatusCode::TOO_MANY_REQUESTS) {
+            let seconds = retry_after.unwrap_or_else(|| u64::from(super::RETRY_AFTER_SECONDS));
+            response.headers_mut().insert(axum::http::header::RETRY_AFTER, seconds.into());
         }
         response
     }
@@ -231,4 +242,24 @@ pub async fn project_by_slugs(org: &str, slug: &str) -> laravel::Result<Option<P
         return Ok(None);
     };
     Project::live().filter(Project::organization_id.eq(organization.id) & Project::slug.eq(slug)).first().await
+}
+
+#[cfg(test)]
+mod retry_after_tests {
+    use super::*;
+
+    /// A busy answer says when to try again: the CLI waits as Retry-After asks, so a run rides out a full server.
+    #[test]
+    fn busy_answers_say_when_to_try_again() {
+        let header = |e: ApiError| {
+            axum::response::IntoResponse::into_response(e)
+                .headers()
+                .get(axum::http::header::RETRY_AFTER)
+                .map(|v| v.to_str().unwrap_or_default().to_string())
+        };
+        assert_eq!(header(ApiError::too_many_requests("busy").retry_after(10)).as_deref(), Some("10"));
+        let default = super::super::RETRY_AFTER_SECONDS.to_string();
+        assert_eq!(header(ApiError::too_many_requests("busy")), Some(default), "the usual wait unless asked");
+        assert_eq!(header(ApiError::bad_request("no")), None, "only busy and unavailable answers");
+    }
 }

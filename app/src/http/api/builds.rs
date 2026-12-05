@@ -481,9 +481,11 @@ fn compare_slots() -> &'static tokio::sync::Semaphore {
     &SLOTS
 }
 
-/// How long a compare request waits for a slot before it's answered 429.
-const COMPARE_SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
-/// How long the 429 asks the client to wait.
+/// How long a compare request waits for a slot before it's answered 429: queued briefly rather than refused, inside the
+/// request's 30 seconds with the build's own lock wait ([`COMPARE_WAIT_SECONDS`]) and the comparison after it.
+const COMPARE_SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
+/// How long the 429 asks the client to wait (`Retry-After`). The CLI tries ten times, so a run rides out about three
+/// minutes of a full server (10 × (8 s queued + 10 s waiting)) before it fails.
 const COMPARE_RETRY_SECS: u64 = 10;
 
 /// A slot in `slots`, waiting at most `wait`; `None` when none came free.
@@ -538,7 +540,8 @@ pub async fn compare(
             let Some(_slot) = compare_slot(compare_slots(), COMPARE_SLOT_WAIT).await else {
                 return Err(ApiError::too_many_requests(format!(
                     "the server is busy comparing other snapshots; ask again in {COMPARE_RETRY_SECS} seconds"
-                )));
+                ))
+                .retry_after(COMPARE_RETRY_SECS));
             };
             // Under the build's processing lock and outside any transaction: the comparisons' downloads and diffs hold
             // no database connection or row locks (uploads register the same blobs meanwhile).
