@@ -69,7 +69,7 @@ describe("examples/next", () => {
 
   it("app/page.tsx: a strip for the homepage, with a link to every screenshot", () => {
     expect(page("index")).toContain(
-      markup({ layout: "strip", title: null, credit: false, seeAll: { href: "/screenshots/" } }),
+      markup({ layout: "strip", title: null, credit: false, seeAll: { href: "/screenshots" } }),
     );
   });
 

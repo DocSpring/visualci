@@ -18,7 +18,7 @@ A gallery library turns the manifest into a screenshots page: a tab for each gro
 - [React and Next.js](/docs/gallery/react/): a server component for Next.js's app router, or HTML you render yourself.
 - [Docusaurus](/docs/gallery/docusaurus/): a plugin and an MDX component.
 - [VitePress](/docs/gallery/vitepress/): a Vite plugin and a Vue component.
-- [MkDocs](/docs/gallery/mkdocs/): a fenced block in any page, with Material or the mkdocs theme.
+- [MkDocs](/docs/gallery/mkdocs/): a fenced block in any page, with Material for MkDocs.
 - [Ruby](/docs/gallery/ruby/): Rails, or any Rack app.
 - [Python](/docs/gallery/python/): Django, Flask, or Jinja.
 - [Rust](/docs/gallery/rust/): Askama, Loco and axum, or plain.

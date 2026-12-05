@@ -153,6 +153,9 @@ async function check(browser, name, base, sizes) {
   if (!(await page.evaluate(() => window.__vgMarker))) fail('the link to the tour reloaded the page instead of navigating in it')
   await page.click('.vg-panel:not([hidden]) [data-vg-set-theme="dark"]')
   if ((await theme()) !== 'dark') fail("the tour's gallery wasn't hydrated after a client-side navigation")
+  // The site's own article styles mustn't break the grid: at 1440 px the first two cards sit side by side.
+  const tops = await page.$$eval('.vg-panel:not([hidden]) .vg-card', (cards) => cards.slice(0, 2).map((c) => Math.round(c.getBoundingClientRect().top)))
+  if (tops.length < 2 || tops[0] !== tops[1]) fail(`the grid's first two cards aren't side by side (tops ${tops.join(', ')}): the site's CSS outranks gallery.css`)
 
   // The theme switch off: the gallery follows the site's own toggle.
   await page.goto(base + site.pages.app)

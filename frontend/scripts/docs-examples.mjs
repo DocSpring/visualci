@@ -54,6 +54,7 @@ export function docsBlocks() {
       const open = /^(`{3,})(\S*)/.exec(lines[i])
       if (!open) continue
       const end = lines.findIndex((l, j) => j > i && /^`+\s*$/.test(l) && l.trim().length >= open[1].length)
+      if (end < 0) throw new Error(`${relative(repo, page)}:${i + 1}: a code block that's never closed`)
       let k = i - 1
       while (k >= 0 && lines[k].trim() === '') k--
       const example = /^<!-- example: (\S+) -->$/.exec(lines[k] ?? '')?.[1]

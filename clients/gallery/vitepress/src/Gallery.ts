@@ -30,7 +30,9 @@ export default defineComponent({
     let gallery: Hydrated | undefined;
     const start = () => {
       gallery?.destroy();
-      gallery = hydrate(el.value!);
+      gallery = undefined;
+      // The microtask after new options can run once the component is gone.
+      if (el.value) gallery = hydrate(el.value);
     };
     onMounted(start);
     // New options render new HTML: the old gallery's listeners go, and the new markup is hydrated once it's in.

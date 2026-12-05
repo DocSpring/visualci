@@ -9,7 +9,7 @@ export default function Home() {
         layout="strip"
         title={null}
         credit={false}
-        seeAll={{ href: "/screenshots/" }}
+        seeAll={{ href: "/screenshots" }}
       />
     </main>
   );

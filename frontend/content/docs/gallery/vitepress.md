@@ -73,7 +73,7 @@ To register it yourself, import the component from `visualci-gallery-vitepress/G
 
 ## Options
 
-Every attribute but `manifest` is a gallery option, passed to the library as it is, in either spelling (`:heading-level` or `:headingLevel`). Bind anything that isn't a string with `:`. On this page the gallery gets a heading, and two screens get a title and a caption. `order` puts two screens first. The Mac approver group gets a new title and shows its windows whole, and the iPhone tab comes first:
+Every attribute but `manifest` is a gallery option, passed to the library as it is, in either spelling (`:heading-level` or `:headingLevel`), so `class` and `style` don't reach the element around the gallery: style it through the `--vg-*` variables or an element of your own around it. Bind anything that isn't a string with `:`. On this page the gallery gets a heading, and two screens get a title and a caption. `order` puts two screens first. The Mac approver group gets a new title and shows its windows whole, and the iPhone tab comes first:
 
 <!-- example: clients/gallery/vitepress/examples/site/tour.md -->
 ```md

@@ -3,7 +3,7 @@ title: Gallery in MkDocs
 description: Add a VisualCI screenshots gallery to an MkDocs site with the visualci-gallery plugin, rendered into each page when the site builds, and fail the build when the manifest can't be read.
 ---
 
-The `visualci-gallery` Python package comes with an MkDocs plugin. A `visualci-gallery` fenced block in any page becomes a [public gallery](/docs/gallery/), rendered when the site builds: a tab for each group, light and dark, desktop and phone, and a full-size view. The plugin adds the gallery's stylesheet and script to the site, and they bring it to life in the browser, again after each of Material's instant navigations. If a manifest can't be read, the build fails.
+The `visualci-gallery` Python package comes with an MkDocs plugin. A `visualci-gallery` fenced block in any page becomes a [public gallery](/docs/gallery/), rendered when the site builds: a tab for each group, light and dark, desktop and phone, and a full-size view. The plugin adds the gallery's stylesheet and script to the site, and they bring it to life in the browser, again after each of Material's instant navigations. It's built and tested with Material for MkDocs. If a manifest can't be read, the build fails.
 
 It needs MkDocs 1.6 or later and Python 3.10 or later (tested with Material for MkDocs 9.8):
 
@@ -36,6 +36,8 @@ theme:
       toggle: {icon: material/brightness-4, name: Light mode}
 extra_css:
   - stylesheets/site.css
+markdown_extensions:
+  - admonition
 plugins:
   - search
   - visualci-gallery
@@ -65,7 +67,7 @@ order: [overview]
 ```
 ````
 
-The block is YAML: `manifest`, then the gallery's options. Each manifest is read once a build, however many pages show it. The image URLs always serve the approved version, so a changed screenshot shows on your site without a rebuild. A new screenshot, or one whose size changed, shows after the next build. A block inside another code block stays code, so a page can show the syntax.
+The block is YAML: `manifest`, then the gallery's options. Each manifest is read once a build, however many pages show it. The image URLs always serve the approved version, so a changed screenshot shows on your site without a rebuild. A new screenshot, or one whose size changed, shows after the next build. A block can be indented, inside an admonition, a content tab or a list item. A block inside another code block stays code, so a page can show the syntax. Quote a screen key or group name that YAML would read as something else: `"on"`, `"no"`, `"2024"`.
 
 ## Options
 
@@ -111,7 +113,7 @@ Set the `--vg-*` variables to your theme's tokens in a stylesheet in `extra_css`
 
 ## Light and dark
 
-By default each group has Light and Dark buttons. The gallery starts in the page's theme, and the buttons switch the screenshots without changing your page. With `theme_switch: false` the gallery follows the theme's own toggle instead: Material's palette toggle, or the mkdocs theme's colour mode.
+By default each group has Light and Dark buttons. The gallery starts in the page's theme, and the buttons switch the screenshots without changing your page. With `theme_switch: false` the gallery follows Material's palette toggle instead.
 
 <!-- example: clients/gallery/python/examples/mkdocs/docs/app.md -->
 ````md

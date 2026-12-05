@@ -343,7 +343,32 @@ class MkDocsExample(unittest.TestCase):
         from visualci_gallery.mkdocs_plugin import gallery_blocks
 
         text = "````md\n```visualci-gallery\nmanifest: x\n```\n````\n\n~~~visualci-gallery\nmanifest: y\n~~~\n"
-        self.assertEqual([(6, 9, "manifest: y")], list(gallery_blocks(text)))
+        self.assertEqual([(6, 9, "", "manifest: y")], list(gallery_blocks(text)))
+
+    def test_indented_blocks_and_raw_html(self):
+        """A block in an admonition, in a list item, and inside raw HTML: each becomes the gallery, and no
+        token is left in the page."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        docs = Path(tmp.name)
+        for name in ("index.md", "screenshots.md", "app.md"):
+            (docs / name).write_text("# Page\n", encoding="utf-8")
+        block = lambda gid, pad: "\n".join(
+            pad + line for line in ["```visualci-gallery", "manifest: https://app.visualci.com/g/acme/web.json", f"id: {gid}", "title: null", "```"]
+        )
+        (docs / "tour.md").write_text(
+            f"# Tour\n\n!!! note\n\n{block('a', '    ')}\n\n- one\n\n{block('b', '  ')}\n\n- two\n\n"
+            f'<div class="x">\n\n{block("c", "")}\n\n</div>\n',
+            encoding="utf-8",
+        )
+        html = self.page(self.build(docs=docs), "tour")
+        self.assertNotIn("VISUALCIGALLERY", html)
+        self.assertNotIn("language-visualci-gallery", html)
+        self.assertNotIn("<pre", html)
+        self.assertIn('<div class="admonition note">', html)
+        for gid in ("a", "b", "c"):
+            with self.subTest(id=gid):
+                self.assertIn(visualci_gallery.render(MANIFEST, id=gid, title=None).rstrip("\n"), html)
 
 
 if __name__ == "__main__":
