@@ -153,11 +153,32 @@ pub fn period_at(plan: &str, anchor: Option<laravel::time::Timestamp>, now: lara
 /// # Errors
 /// On a database error.
 pub async fn period(organization_id: i64) -> laravel::Result<Period> {
-    let row = db::query!("SELECT plan, allowance_anchor FROM organizations WHERE id = {organization_id}")
+    let row = db::query!("SELECT plan, allowance_anchor, team_ends_at FROM organizations WHERE id = {organization_id}")
         .select_one()
         .await?
         .ok_or_else(|| laravel::Error::msg(format!("no organization {organization_id}")))?;
-    Ok(period_at(&row.try_get::<String>("plan")?, row.try_get("allowance_anchor")?, now()))
+    let plan: String = row.try_get("plan")?;
+    let anchor = row.try_get("allowance_anchor")?;
+    Ok(ending(period_at(&plan, anchor, now()), &plan, anchor, row.try_get("team_ends_at")?))
+}
+
+/// A cancelling Team subscription's period (sc-9146): no new period starts on or after the day it ends (periods start
+/// at 00:00 UTC, Stripe ends the subscription later that day at the anchor's time), so the last one it paid for runs to
+/// `ends` instead. Once Stripe ends it, the organization is on Free.
+#[must_use]
+pub fn ending(
+    period: Period,
+    plan: &str,
+    anchor: Option<laravel::time::Timestamp>,
+    ends: Option<laravel::time::Timestamp>,
+) -> Period {
+    let Some(ends) = ends.filter(|_| plan == crate::billing::TEAM.id) else { return period };
+    let Ok(day) = ends.in_tz("UTC").and_then(|z| z.start_of_day()).map(|z| z.timestamp()) else { return period };
+    if period.start < day {
+        return period;
+    }
+    let before = period_at(plan, anchor, period.start - laravel::time::SignedDuration::from_secs(1));
+    Period { start: before.start, end: ends.max(before.end) }
 }
 
 /// When an organization's allowance renews: the end of its period.

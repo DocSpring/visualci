@@ -4,7 +4,8 @@
 //!   `async_payment_succeeded`); a paid pack adds its credits.
 //! - `checkout.session.async_payment_succeeded`: a pack paid by a method that settles later (a bank debit) adds its
 //!   credits then.
-//! - `customer.subscription.updated`: active keeps it on Team; past due or unpaid shows a billing problem.
+//! - `customer.subscription.created` and `.updated`: active keeps it on Team (and records when a subscription set to
+//!   cancel ends); past due or unpaid shows a billing problem.
 //! - `customer.subscription.deleted`: back to Free.
 //! - `invoice.paid`: an automatic reload's credits (if the reload itself didn't record them), and the billing problem
 //!   that invoice caused is over (another problem stays).
@@ -60,6 +61,14 @@ pub async fn handle(
         return Ok(Json(json!({ "ignored": "not a VisualCI organization's" })));
     };
     let created = event["created"].as_i64().unwrap_or_default();
+    let plan: String =
+        db::query!("SELECT plan FROM organizations WHERE id = {org_id}").scalar().await?.unwrap_or_default();
+    // Staff organizations aren't billed: their plan is set by hand, and no subscription event changes it or shows them
+    // a problem.
+    let subscription_kind = kind.starts_with("customer.subscription.") || object["mode"] == "subscription";
+    if plan == crate::billing::STAFF.id && subscription_kind {
+        return Ok(Json(json!({ "ignored": "a Staff organization" })));
+    }
     match kind {
         "checkout.session.completed" | "checkout.session.async_payment_succeeded"
             if object["mode"] == "subscription" =>
@@ -85,8 +94,13 @@ pub async fn handle(
                         }
                         _ => None,
                     };
-                    let change =
-                        Change::Plan { plan: TEAM.id, customer: text(&object["customer"]), subscription, anchor };
+                    let change = Change::Plan {
+                        plan: TEAM.id,
+                        customer: text(&object["customer"]),
+                        subscription,
+                        anchor,
+                        ends: None,
+                    };
                     subscription_event(org_id, created, change).await?;
                 }
             }
@@ -104,18 +118,28 @@ pub async fn handle(
             let reference = format!("packs: {}", object["id"].as_str().unwrap_or_default());
             add_purchased_credits(org_id, packs * CREDIT_PACK.credits, &reference).await?;
         }
-        "customer.subscription.updated" | "customer.subscription.deleted"
+        "customer.subscription.created" | "customer.subscription.updated" | "customer.subscription.deleted"
             if matches!(which_subscription(org_id, object["id"].as_str()).await?, Which::Other) =>
         {
             return Ok(Json(json!({ "ignored": "another subscription" })));
         }
-        "customer.subscription.updated" => {
+        "customer.subscription.created" | "customer.subscription.updated" => {
+            // Moving to Team waits for the first payment, as Checkout does: a subscription can be active while a bank
+            // debit is still processing, and one that then fails would have had a month's allowance for nothing.
+            if plan != TEAM.id
+                && matches!(object["status"].as_str(), Some("active" | "trialing"))
+                && let (Some(key), Some(invoice)) = (key, object["latest_invoice"].as_str())
+                && super::stripe::get(key, &format!("invoices/{invoice}"), &[]).await?["status"] != "paid"
+            {
+                return Ok(Json(json!({ "ignored": "its first payment isn't in yet" })));
+            }
             let change = match object["status"].as_str().unwrap_or_default() {
                 "active" | "trialing" => Change::Plan {
                     plan: TEAM.id,
                     customer: text(&object["customer"]),
                     subscription: text(&object["id"]),
                     anchor: object["billing_cycle_anchor"].as_i64(),
+                    ends: cancelling_until(object),
                 },
                 // Stripe is still retrying the payment: Team stays, with a notice.
                 "past_due" => Change::Problem(PAYMENT_FAILED),
@@ -126,10 +150,11 @@ pub async fn handle(
                     customer: text(&object["customer"]),
                     subscription: text(&object["id"]),
                     anchor: None,
+                    ends: None,
                 },
                 // Over for good (`incomplete_expired`'s invoice can't be paid): Free, and a new Checkout can start Team.
                 "canceled" | "incomplete_expired" => {
-                    Change::Plan { plan: FREE.id, customer: None, subscription: None, anchor: None }
+                    Change::Plan { plan: FREE.id, customer: None, subscription: None, anchor: None, ends: None }
                 }
                 _ => Change::Nothing,
             };
@@ -141,7 +166,7 @@ pub async fn handle(
             }
         }
         "customer.subscription.deleted" => {
-            let change = Change::Plan { plan: FREE.id, customer: None, subscription: None, anchor: None };
+            let change = Change::Plan { plan: FREE.id, customer: None, subscription: None, anchor: None, ends: None };
             if !subscription_event(org_id, created, change).await? {
                 return Ok(Json(json!({ "ignored": "an older event" })));
             }
@@ -223,6 +248,19 @@ async fn org_for(object: &Value) -> laravel::Result<Option<i64>> {
     db::query!("SELECT id FROM organizations WHERE stripe_customer_id = {customer}").scalar().await
 }
 
+/// When a subscription set to cancel ends: at the end of its period (`cancel_at_period_end`, with
+/// `current_period_end` on the subscription or, in newer API versions, on its item), or at its `cancel_at`. `None` when
+/// it isn't cancelling.
+fn cancelling_until(subscription: &Value) -> Option<i64> {
+    if subscription["cancel_at_period_end"].as_bool() == Some(true) {
+        return subscription["current_period_end"]
+            .as_i64()
+            .or_else(|| subscription["items"]["data"][0]["current_period_end"].as_i64())
+            .or_else(|| subscription["cancel_at"].as_i64());
+    }
+    subscription["cancel_at"].as_i64()
+}
+
 /// The problem a failed invoice shows ("Payment for VCI-0012 failed. …").
 fn invoice_failed(invoice: &Value) -> String {
     let number = invoice["number"].as_str().unwrap_or("an invoice");
@@ -263,6 +301,8 @@ enum Change {
         /// The subscription's `billing_cycle_anchor` (Unix seconds), when the event carries it: Team's credits renew
         /// on that day each month (sc-9388).
         anchor: Option<i64>,
+        /// When a subscription set to cancel ends (Unix seconds): `None` clears it, as when a cancellation is undone.
+        ends: Option<i64>,
     },
     /// Show a billing problem and pause automatic reloads.
     Problem(&'static str),
@@ -289,15 +329,11 @@ async fn subscription_event(org_id: i64, created: i64, change: Change) -> larave
             return Ok(None);
         }
         let before: String = row.try_get("plan")?;
-        // Staff organizations aren't billed: their plan is set by hand, and no Stripe event changes it.
-        if before == crate::billing::STAFF.id && matches!(change, Change::Plan { .. }) {
-            return Ok(Some(0));
-        }
         db::query!(tx, "UPDATE organizations SET stripe_event_at = to_timestamp({created}) WHERE id = {org_id}")
             .update()
             .await?;
         match &change {
-            Change::Plan { plan, customer, subscription, anchor } => {
+            Change::Plan { plan, customer, subscription, anchor, ends } => {
                 let plan: &str = plan;
                 // Team's period (sc-9388): Stripe's billing anchor when the event has it; else the one already kept while
                 // Team continues, or this event's time when the organization moves to Team (a checkout's subscription
@@ -309,7 +345,7 @@ async fn subscription_event(org_id: i64, created: i64, change: Change) -> larave
                        stripe_subscription_id = {subscription}, \
                        allowance_anchor = CASE WHEN {plan} = 'team' THEN COALESCE(to_timestamp({anchor}), \
                          CASE WHEN plan = 'team' THEN allowance_anchor END, to_timestamp({created})) END, \
-                       updated_at = now() WHERE id = {org_id}"
+                       team_ends_at = to_timestamp({ends}), updated_at = now() WHERE id = {org_id}"
                 )
                 .update()
                 .await?;

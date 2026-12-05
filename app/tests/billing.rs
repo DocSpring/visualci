@@ -645,3 +645,43 @@ async fn checkout_takes_teams_anchor_from_the_subscription(app: Application) -> 
     assert_eq!(anchor, Some(1_796_169_598), "23:59:58 the day before, not the event's 00:00:05");
     Ok(())
 }
+
+/// A subscription that turns active while its first invoice is unpaid (a bank debit still processing) doesn't move the
+/// organization to Team either; one whose first invoice is paid does (sc-9146).
+#[laravel::test(app = stripe_with_key)]
+async fn an_active_subscription_waits_for_its_first_invoice_to_be_paid(app: Application) -> laravel::Result<()> {
+    let _stripe = client::fake().with("api.stripe.com/*", |r: &client::Request| -> client::FakeResponse {
+        let paid = r.url().to_string().contains("invoices/in_paid");
+        client::response().json(json!({ "status": if paid { "paid" } else { "open" } }))
+    });
+    let org = org().await?;
+    let active = |invoice: &str, created: i64| {
+        json!({ "type": "customer.subscription.updated", "created": created, "livemode": false, "data": { "object": {
+            "id": "sub_1", "customer": "cus_1", "status": "active", "latest_invoice": invoice,
+            "metadata": { "organization_id": org.to_string() } } } })
+    };
+    let plan = || async { db::query!("SELECT plan FROM organizations WHERE id = {org}").scalar::<String>().await };
+    post(&app, active("in_open", 100)).await.assert_ok().assert_json_path("ignored", "its first payment isn't in yet");
+    assert_eq!(plan().await?.as_deref(), Some("free"));
+    post(&app, active("in_paid", 200)).await.assert_ok();
+    assert_eq!(plan().await?.as_deref(), Some("team"));
+    Ok(())
+}
+
+/// No subscription event shows a Staff organization a billing problem (sc-9146).
+#[laravel::test(app = stripe)]
+async fn an_unpaid_subscription_shows_a_staff_organization_nothing(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    db::query!("UPDATE organizations SET plan = 'staff', stripe_customer_id = 'cus_1' WHERE id = {org}")
+        .update()
+        .await?;
+    post(
+        &app,
+        json!({ "type": "customer.subscription.updated", "created": 100, "data": { "object": {
+            "id": "sub_1", "customer": "cus_1", "status": "unpaid" } } }),
+    )
+    .await
+    .assert_ok();
+    assert_eq!(problem(org).await?, None);
+    Ok(())
+}

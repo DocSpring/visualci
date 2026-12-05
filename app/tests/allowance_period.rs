@@ -268,3 +268,29 @@ async fn the_open_source_pool_counts_the_calendar_month_across_a_move_to_team(ap
     assert_eq!(credits::pool_used_this_month(org).await?, 0, "a new pool on the 1st, mid-period for Team");
     Ok(())
 }
+
+/// A subscription set to cancel at the end of its period gets no new period on its last day: Team periods start at
+/// 00:00 UTC on the billing day, but Stripe ends the subscription at the anchor's time of day, so the paid period runs
+/// on to then. Undoing the cancellation brings the next period back (sc-9146).
+#[laravel::test(app = stripe)]
+async fn a_cancelling_subscription_gets_no_new_period_on_its_last_day(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let anchor = at("2027-03-10T18:00:00Z").as_second();
+    let ends = at("2027-04-10T18:00:00Z").as_second();
+    let updated = |cancel: bool| {
+        let now = laravel::now().timestamp().as_second();
+        json!({ "type": "customer.subscription.updated", "created": now, "data": { "object": {
+            "id": "sub_1", "customer": "cus_1", "status": "active", "billing_cycle_anchor": anchor,
+            "cancel_at_period_end": cancel, "current_period_end": ends,
+            "metadata": { "organization_id": org.to_string() } } } })
+    };
+    app.travel_to(at("2027-03-20T12:00:00Z"));
+    post(&app, updated(true)).await.assert_ok();
+    app.travel_to(at("2027-04-10T09:00:00Z"));
+    let p = credits::period(org).await?;
+    assert_eq!((p.start, p.end), (at("2027-03-10T00:00:00Z"), at("2027-04-10T18:00:00Z")), "the paid period runs on");
+    post(&app, updated(false)).await.assert_ok();
+    let p = credits::period(org).await?;
+    assert_eq!(p.start, at("2027-04-10T00:00:00Z"), "a cancellation undone starts the next period as usual");
+    Ok(())
+}
