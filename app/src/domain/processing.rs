@@ -37,6 +37,9 @@ pub struct Usage {
     pub text_diffs: i64,
     pub image_diffs: i64,
     pub rendered_pages: i64,
+    /// Base pages drawn again only because VisualCI's renderer was upgraded: listed, never charged.
+    #[serde(default)]
+    pub renderer_update_pages: i64,
     /// Groups that matched their baselines, or 1 for a whole-manifest match.
     #[serde(default)]
     pub groups_checked: i64,
@@ -62,6 +65,11 @@ impl Usage {
             (self.text_diffs, "text diff", "text diffs"),
             (self.image_diffs, "image diff", "image diffs"),
             (self.rendered_pages, "page drawn", "pages drawn"),
+            (
+                self.renderer_update_pages,
+                "page redrawn (renderer update, not charged)",
+                "pages redrawn (renderer update, not charged)",
+            ),
         ]
         .into_iter()
         .filter(|(n, _, _)| *n > 0)
@@ -594,8 +602,18 @@ async fn redraw_as(settings: &BuildSettings<'_>, key: &str, made_by: i64, base: 
     if base_key.as_deref() == Some(key) {
         return Ok(Redraw::Ready(Box::new(base.clone())));
     }
-    let render =
-        super::renders::find_or_queue(settings.project.id, &base.source_fingerprint, key, &blob, Some(made_by)).await?;
+    // Drawn again only because VisualCI's renderer was upgraded (the same engine and DPI): free for the build. A change
+    // to the project's own settings (engine, DPI) is charged like any page it draws.
+    let renderer_update = base_key.as_deref().is_some_and(|b| super::projects::only_version_differs(b, key));
+    let render = super::renders::find_or_queue_as(
+        settings.project.id,
+        &base.source_fingerprint,
+        key,
+        &blob,
+        Some(made_by),
+        renderer_update,
+    )
+    .await?;
     Ok(match render.state.as_str() {
         "done" => {
             let mut redrawn = base.clone();
@@ -1652,7 +1670,9 @@ async fn charge_locked(build: &Build) -> laravel::Result<()> {
            (SELECT COUNT(*) FROM snapshots WHERE build_id = {id} AND NOT carried_forward AND state <> 'removed')::BIGINT AS checks, \
            (SELECT COUNT(*) FROM snapshots WHERE build_id = {id} AND NOT carried_forward AND kind = 'text' AND state = 'changed')::BIGINT AS text_diffs, \
            (SELECT COALESCE(SUM(jsonb_array_length(r.pages)), 0) FROM renders r \
-             WHERE r.made_by_build_id = {id})::BIGINT AS pages, \
+             WHERE r.made_by_build_id = {id} AND NOT r.renderer_update)::BIGINT AS pages, \
+           (SELECT COALESCE(SUM(jsonb_array_length(r.pages)), 0) FROM renders r \
+             WHERE r.made_by_build_id = {id} AND r.renderer_update)::BIGINT AS renderer_update_pages, \
            (SELECT COUNT(DISTINCT d.id) FROM diffs d JOIN snapshot_pages p ON p.diff_id = d.id \
              JOIN snapshots s ON s.id = p.snapshot_id WHERE s.build_id = {id} AND d.made_by_build_id = {id})::BIGINT AS image_diffs"
     )
@@ -1664,6 +1684,7 @@ async fn charge_locked(build: &Build) -> laravel::Result<()> {
         text_diffs: get("text_diffs"),
         image_diffs: get("image_diffs"),
         rendered_pages: get("pages"),
+        renderer_update_pages: get("renderer_update_pages"),
         groups_checked: groups::checks(&fresh).await?,
     };
     let delta = Usage {
@@ -1671,10 +1692,13 @@ async fn charge_locked(build: &Build) -> laravel::Result<()> {
         text_diffs: (usage.text_diffs - charged.text_diffs).max(0),
         image_diffs: (usage.image_diffs - charged.image_diffs).max(0),
         rendered_pages: (usage.rendered_pages - charged.rendered_pages).max(0),
+        renderer_update_pages: (usage.renderer_update_pages - charged.renderer_update_pages).max(0),
         groups_checked: (usage.groups_checked - charged.groups_checked).max(0),
     };
     let amount = delta.credits();
-    if amount > 0 {
+    // Pages redrawn for a renderer update cost nothing, but the credit history still lists them (a 0-credit line when
+    // they come alone).
+    if amount > 0 || delta.renderer_update_pages > 0 {
         let reference = format!("build {}/{}: {}", project.slug, build.number, delta.describe());
         credits::spend(
             project.organization_id,
@@ -1691,6 +1715,7 @@ async fn charge_locked(build: &Build) -> laravel::Result<()> {
         text_diffs: usage.text_diffs.max(charged.text_diffs),
         image_diffs: usage.image_diffs.max(charged.image_diffs),
         rendered_pages: usage.rendered_pages.max(charged.rendered_pages),
+        renderer_update_pages: usage.renderer_update_pages.max(charged.renderer_update_pages),
         groups_checked: usage.groups_checked.max(charged.groups_checked),
     };
     let charged = serde_json::to_value(total).unwrap_or_default();
