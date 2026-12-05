@@ -1,6 +1,6 @@
 {
   "name": "visualci-gallery-vitepress",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "A VitePress (Vite and Vue) plugin and component for a screenshots page from VisualCI's public gallery: the manifest is read when the site builds, the gallery rendered into each page's HTML and hydrated by visualci-gallery.",
   "keywords": [
     "gallery",

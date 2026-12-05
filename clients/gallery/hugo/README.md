@@ -11,7 +11,7 @@ For one screenshot, in the reader's light or dark mode, `{{< visualci-screenshot
 `visualci-screenshot.html` partial ([One screenshot](https://visualci.com/docs/gallery/screenshot/)).
 
 ```sh
-hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.4.1
+hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.5.0
 ```
 
 ```toml
