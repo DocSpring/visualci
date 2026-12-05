@@ -242,7 +242,7 @@ An image, for a variant and the themes it's shown in (`light`, `dark`, or `light
 - The gallery's theme and size are attributes on the section (`data-vg-theme`, `data-vg-size`), and the CSS shows
   only the matching image in each card, and only the cards with a variant at that size. Every attribute is
   `data-vg-*`, so a site's own `[data-theme]` rules don't reach the gallery. Before the script runs, the theme
-  follows the reader's setting and the size is `S`.
+  follows `<html data-theme>` when it's set, else the reader's setting, and the size is `S`.
 - Theme: `<html data-theme="light|dark">` when set, else `prefers-color-scheme`. With the Light and Dark buttons the
   reader then chooses; without them (`data-vg-theme-source="page"`) the gallery follows `<html data-theme>` as it
   changes.

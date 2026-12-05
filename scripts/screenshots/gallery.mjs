@@ -80,6 +80,30 @@ const VIEWS = [
   },
 ]
 
+/** The stylesheet alone, before any script: a --vg-* variable set on an element around the gallery reaches it, and
+ * the theme follows <html data-theme> over the reader's setting. */
+async function checkCascade(browser, css) {
+  const markup = await readFile(join(gallery, 'contract/fixtures/fleetlayer/gallery.html'), 'utf8')
+  for (const [page, system] of [['dark', 'light'], ['light', 'dark'], [null, 'dark'], [null, 'light']]) {
+    const ctx = await browser.newContext({ colorScheme: system })
+    const p = await ctx.newPage()
+    await p.setContent(
+      `<!doctype html><html${page ? ` data-theme="${page}"` : ''}><head><style>${css} .around { --vg-accent: rgb(1, 2, 3); }</style></head>` +
+        `<body><div class="around">${markup}</div></body></html>`,
+    )
+    const [accent, themes] = await p.evaluate(() => [
+      getComputedStyle(document.querySelector('.vg-tabs [role="tab"][aria-selected="true"]')).borderBottomColor,
+      [...new Set([...document.querySelectorAll('.vg-img')].filter((i) => getComputedStyle(i).display !== 'none').map((i) => i.dataset.vgTheme))],
+    ])
+    await ctx.close()
+    const want = page ?? system
+    if (accent !== 'rgb(1, 2, 3)') throw new Error(`gallery.css: --vg-accent set around the gallery didn't reach it (${accent})`)
+    if (!themes.length || !themes.every((t) => t.split(' ').includes(want))) {
+      throw new Error(`gallery.css before the script, page ${page ?? 'unset'}, system ${system}: shows ${JSON.stringify(themes)}, not ${want}`)
+    }
+  }
+}
+
 async function main() {
   const opts = args()
   const iife = join(gallery, 'js/dist/gallery.iife.js')
@@ -166,6 +190,7 @@ async function main() {
         }
       }
     }
+    await checkCascade(browser, css)
   } finally {
     await browser.close()
   }
