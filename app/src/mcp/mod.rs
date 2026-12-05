@@ -2045,6 +2045,16 @@ impl VisualCi {
             build
         };
         if was_receiving && build.state == "processing" {
+            // The unfinished build an empty rerun or a skipped build finalizes is processed first (`reruns::adopt`).
+            if let Some(adopted) = Box::pin(domain::reruns::adopt(&build)).await.map_err(internal)? {
+                if domain::reruns::ready(build.id, adopted).await.map_err(internal)? {
+                    crate::jobs::process_build::ProcessBuild { build_id: adopted }
+                        .dispatch()
+                        .await
+                        .map_err(internal)?;
+                }
+                domain::reruns::started(build.id).await.map_err(internal)?;
+            }
             crate::jobs::process_build::ProcessBuild { build_id: build.id }.dispatch().await.map_err(internal)?;
         } else if was_receiving && build.state == "failed" {
             crate::events::BuildChanged { build_id: build.id }.dispatch().await.map_err(internal)?;

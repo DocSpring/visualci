@@ -355,6 +355,14 @@ pub async fn finalize(
                 build
             };
             if was_receiving && build.state == "processing" {
+                // An empty rerun whose suite's earlier build was never finalized, or a skipped build whose branch's
+                // previous build was left unfinished, finalizes that build: it's processed first (`reruns::adopt`).
+                if let Some(adopted) = Box::pin(crate::domain::reruns::adopt(&build)).await? {
+                    if crate::domain::reruns::ready(build.id, adopted).await? {
+                        crate::jobs::process_build::ProcessBuild { build_id: adopted }.dispatch().await?;
+                    }
+                    crate::domain::reruns::started(build.id).await?;
+                }
                 crate::live::tell(project.id, Some(build.id)).await;
                 crate::jobs::process_build::ProcessBuild { build_id: build.id }.dispatch().await?;
             } else if was_receiving && build.state == "failed" {

@@ -207,6 +207,15 @@ forward instead of counted as removed, and it's finalized with `--allow-empty`, 
 Its check passes as unchanged. A run that does test sends every snapshot, so one that disappears still shows as
 removed, and an upload that finds nothing still fails.
 
+The skipped build passes only when the branch's last build of the suite is approved (or had nothing to approve). If
+that build is still being compared, waiting for review, rejected or failed, the skipped build shows its result
+instead, with a warning naming it, and turns green when that build is approved: a skipped push can't pass on the old
+baseline while the branch has a change nobody approved. A subset build that sent some snapshots carries the branch's
+last unapproved version of each snapshot it wasn't sent, for review in this build (a rejected one stays rejected),
+waiting up to 30 minutes for that build to finish comparing. A last build superseded by a pull request's review goes by
+that review: only an approval lets the skipped build pass. A last build that was sent its snapshots but never
+finalized is finalized by the skipped build (once it's been quiet for 5 minutes), which then stands on its review.
+
 ## Blacksmith, Depot and other runners
 
 Blacksmith, Depot and other GitHub Actions runner providers run the same workflow with a different `runs-on`. Nothing else changes on x86_64 runners. On an arm64 runner, the action installs the arm64 CLI itself; the snippets that download the CLI directly need `visualci-aarch64-unknown-linux-musl.tar.gz` and that file's checksum from the [release](https://github.com/DocSpring/visualci/releases/tag/v{{cli_version}}).
