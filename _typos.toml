@@ -36,3 +36,5 @@ flate = "flate"
 caf = "caf"
 # A correct spelling too.
 unparseable = "unparseable"
+# PNG's Paeth filter (a predictor named after Alan Paeth).
+paeth = "paeth"
