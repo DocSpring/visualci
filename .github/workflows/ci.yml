@@ -144,12 +144,16 @@ jobs:
       # Migrations run before the rollout, so the release still serving must work with the new schema: a new migration
       # mustn't drop, rename or retype what main's code reads (4 Dec 2026: a dropped column failed requests for ~20 s).
       - run: python3 -m unittest scripts/ci/test_migration_safety.py
+      # Migrations run in file-name order and are recorded by name, so one already on main is never renamed and a new
+      # one sorts after all of main's (two branches that each add one: the second to merge takes a later timestamp).
       - env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
             echo "No earlier commit to compare with."
+            scripts/ci/check_migrations.sh ""
           else
+            scripts/ci/check_migrations.sh "$BASE"
             python3 scripts/ci/migration_safety.py "$BASE"
           fi
 
