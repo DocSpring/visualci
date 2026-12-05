@@ -9,7 +9,7 @@
   "label": "Screens",
   "headingLevel": 2,
   "id": "vg",
-  "credit": true,
+  "credit": false,
   "preload": null,
   "dimensions": [
     {

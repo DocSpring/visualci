@@ -402,7 +402,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     ) ?? {};
   const order = opt<string[]>(o.order, isStrings, "order");
   const groupOrder = opt<string[]>(o.groupOrder, isStrings, "groupOrder");
-  const credit = opt<boolean>(o.credit, (v) => typeof v === "boolean", "credit") ?? true;
+  const credit = opt<boolean>(o.credit, (v) => typeof v === "boolean", "credit") ?? false;
   const themeSwitchOpt = opt<boolean>(o.themeSwitch, (v) => typeof v === "boolean", "themeSwitch") ?? true;
   const layout = opt<Layout>(o.layout, (v) => v === "grid" || v === "strip", "layout") ?? "grid";
   const seeAllOpt = opt<{ href: string; text?: string | null }>(

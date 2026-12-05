@@ -74,7 +74,7 @@ Every option is optional. Ruby and Python spell the multi-word ones in snake cas
 | `order` | `order` | `.order(&[…])` | `[]` | Screen keys in the order they show. The rest follow, by key. |
 | `groups` | `groups` | `.group(name, title, size, fit)` | `{}` | Per group, by name: `title` (over the manifest's), `size` (a size value, `"desktop"` or `"phone"` by default, for shots whose names give no width or size) and `fit` (`"cover"`, the default, fills the card and crops at the bottom; `"contain"` shows the whole image, centred, for an app's windows). |
 | `groupOrder` | `group_order` | `.group_order(&[…])` | `[]` | Group names in the order their tabs show. The rest follow in the manifest's order. |
-| `credit` | `credit` | `.credit(false)` | `true` | The "Screenshots by VisualCI" line under the gallery. |
+| `credit` | `credit` | `.credit(true)` | `false` | A "Screenshots by VisualCI" line under the gallery, when true. |
 | `layout` | `layout` | `.layout("strip")` | `"grid"` | `"grid"` shows a tab per group and a grid of cards. `"strip"` shows every screen at one size in a single row that scrolls sideways, for a band on a homepage. |
 | `themeSwitch` | `theme_switch` | `.theme_switch(false)` | `true` | The theme's switch. Without it the gallery follows the page (below). The strip never has one. |
 | `seeAll` | `see_all` | `.see_all(href, text)` | none | A link under the gallery, `{"href": "/screenshots/", "text": "See all screenshots"}`. `text` is optional. Use it on a strip, to link to the full page. |

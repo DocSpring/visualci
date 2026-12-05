@@ -28,7 +28,7 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
    | `order` | `[]` | Screen keys in the order they show. |
    | `groups` | `{}` | `{"<group name>": {title?, size?, fit?}}`: a title over the manifest's; `size` (a value of the `size` dimension: `"desktop"` or `"phone"` by default), the size of the group's shots whose names give none, over the image's shape; `fit`, `"cover"` (the default: the image fills its card, cropped at the bottom) or `"contain"` (shown whole and centred, for a Mac app's windows). |
    | `groupOrder` | `[]` | Group names in the order they show. |
-   | `credit` | `true` | The "Screenshots by VisualCI" line; false leaves it out. |
+   | `credit` | `false` | The "Screenshots by VisualCI" line; true adds it. |
    | `layout` | `"grid"` | `"grid"` or `"strip"`. |
    | `themeSwitch` | `true` | The theme's switch. Always false for the strip. Without it the gallery follows the page. |
    | `seeAll` | `null` | `{href, text?}`: a link under the gallery; `text` defaults to "See all screenshots". |

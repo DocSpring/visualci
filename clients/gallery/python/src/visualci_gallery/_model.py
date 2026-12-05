@@ -458,7 +458,7 @@ def build_model(
     order = _opt(order, _strings, "order")
     group_order = _opt(group_order, _strings, "groupOrder")
     credit = _opt(credit, lambda v: isinstance(v, bool), "credit")
-    credit = True if credit is None else credit
+    credit = False if credit is None else credit
     switch = _opt(theme_switch, lambda v: isinstance(v, bool), "themeSwitch")
     switch = True if switch is None else switch
     layout = _opt(layout, lambda v: v in ("grid", "strip"), "layout") or "grid"

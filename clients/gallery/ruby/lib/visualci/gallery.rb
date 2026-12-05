@@ -122,7 +122,7 @@ module VisualCI
         'label' => title || DEFAULT_TITLE,
         'headingLevel' => (level ? level.to_i : 2).clamp(1, 4),
         'id' => id,
-        'credit' => credit.nil? ? true : credit,
+        'credit' => credit.nil? ? false : credit,
         'preload' => preload_model(preload),
         'dimensions' => with_shapes(dims, built),
         'groups' => built

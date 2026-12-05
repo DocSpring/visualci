@@ -842,7 +842,7 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
     let groups_opt = options.get("groups", group_options(&size_values))?;
     let order = string_list(options.get("order", strings)?);
     let group_order = string_list(options.get("groupOrder", strings)?);
-    let credit = options.get("credit", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(true);
+    let credit = options.get("credit", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(false);
     let switch = options.get("themeSwitch", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(true);
     let layout = options
         .get("layout", |v| matches!(v.as_str(), Some("grid" | "strip")))?

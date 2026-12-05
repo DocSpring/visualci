@@ -6,7 +6,7 @@
   "label": "Screenshots",
   "headingLevel": 2,
   "id": "vg",
-  "credit": true,
+  "credit": false,
   "preload": {
     "fold": 250,
     "count": 100,
