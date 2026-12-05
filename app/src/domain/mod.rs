@@ -35,3 +35,14 @@ pub mod reviews;
 pub mod shutdown;
 pub mod snapshots;
 pub mod summary;
+
+/// `Box::pin(make())`, with the future built in this function's stack frame rather than the caller's.
+///
+/// A debug build gives every temporary of an async fn its own slot in its poll's stack frame, a future it boxes at once
+/// included, so an async fn that awaits many steps has a frame the size of all of them. Built here, the caller's frame
+/// holds a pointer. Tests run queued jobs and event listeners inline (a sync queue), so a build's processing runs inside
+/// the request that finalized it, and a merge commit's build inside its pull request's (`processing::finished`): use
+/// this for the steps on that path, which overflowed the test threads' 2 MB stacks when they were built in place.
+pub fn boxed<F: std::future::Future>(make: impl FnOnce() -> F) -> std::pin::Pin<Box<F>> {
+    Box::pin(make())
+}

@@ -2,11 +2,3 @@
 # build has no randomness without JavaScript glue. Fingerprints and diffs never use it, so it's left unsupported.
 [target.wasm32-unknown-unknown]
 rustflags = ['--cfg', 'getrandom_backend="unsupported"']
-
-# Tests run queued jobs and event listeners inline (a sync queue), so a build's processing can process another build
-# inside it (a merge commit's build woken when the pull request's head build concludes). A debug build's `process`
-# keeps a large frame on the stack (about 0.5 MB per nested run): the deepest test needs about 2.5 MB, past the 2 MB
-# test threads get by default. Keep this tight, so a new deep stack still fails here. Release builds use far smaller
-# frames, and production runs each job on its own.
-[env]
-RUST_MIN_STACK = "4194304"
