@@ -194,14 +194,9 @@ export function Landing() {
               <h2>Browser screenshots, compared on every pull request</h2>
               <p>
                 Upload the screenshots your <a href={siteUrl('/docs/screenshots/playwright/')}>Playwright</a>,{' '}
-                <a href={siteUrl('/docs/screenshots/cypress/')}>Cypress</a> or Capybara tests already take, or any PNG,
-                JPEG or WebP. VisualCI compares each one with its approved baseline and boxes every region that changed.
-                Look at it side by side, as a diff image or with a slider, then approve it or fix the code.
-              </p>
-              <p>
-                Each browser and device keeps its own baseline, and a threshold absorbs anti-aliasing. The pull
-                request’s check waits until every change is reviewed, and its comment shows each change close up.{' '}
-                <a href={siteUrl('/docs/screenshots/')}>Screenshots docs</a>
+                <a href={siteUrl('/docs/screenshots/cypress/')}>Cypress</a> or Capybara tests already take, or any image.
+                VisualCI boxes every region that changed since the approved baseline. Look at it side by side, as a diff
+                or with a slider, then approve it or fix the code.
               </p>
               <pre className="lp-quote lp-code mono">{'visualci upload --platform chrome-linux tmp/screenshots'}</pre>
             </div>
@@ -290,9 +285,8 @@ export function Landing() {
             <div className="lp-stack">
               <h2>PDFs, page by page</h2>
               <p>
-                A PDF gets the same review, one page at a time: the changed regions boxed, a diff image and a slider.
-                Each page is fingerprinted, so pages are matched by content instead of by position. A document that
-                gains a page shows one inserted page, not every later page changed.
+                A PDF gets the same review, one page at a time. Pages are matched by content, not position, so a
+                document that gains a page shows one inserted page, not every later page changed.
               </p>
             </div>
             <figure className="lp-shot">
