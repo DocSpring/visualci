@@ -24,7 +24,7 @@ gem 'visualci-gallery', '~> 0.1.0'
 
 ### Fetch the manifest when you deploy
 
-This is the way the gem recommends: read the manifest once, when you deploy, and serve every request from a file. A request never waits on VisualCI, and it can't fail because VisualCI is slow or down.
+Read the manifest once, when you deploy, save it to a file, and serve every request from that file. We recommend this setup. A request never waits on VisualCI, and it can't fail because VisualCI is slow or down.
 
 A rake task writes the file, and runs before `assets:precompile`, so every deploy that builds assets fetches the screenshots first:
 
@@ -106,7 +106,7 @@ The view renders it with the helper, which returns the HTML marked safe (the gem
 
 ### The layout
 
-The layout links the gem's stylesheet before your own, so your `--vg-*` variables win, and hydrates every gallery on the page after its markup:
+The layout links the gem's stylesheet and your own, and hydrates every gallery on the page after its markup:
 
 <!-- example: clients/gallery/ruby/examples/rails/app/views/layouts/application.html.erb -->
 ```erb
@@ -131,7 +131,7 @@ The layout links the gem's stylesheet before your own, so your `--vg-*` variable
 
 `visualci_gallery.js` is the library's ES5 build, a classic script that sets `window.VisualCIGallery`. Include it with `javascript_include_tag` even when the rest of your JavaScript is bundled.
 
-The gem's engine puts both files on the asset path. With Propshaft there's nothing else to do. With Sprockets the engine also adds them to the precompile list, so the same tags work in production. To bundle them into your own files instead, add `//= require visualci_gallery` to `application.js` and `*= require visualci_gallery` to `application.css`.
+The gem's engine puts both files on the asset path. With Propshaft there's nothing else to do. With Sprockets the engine also adds them to the precompile list, so the same tags work in production. With Sprockets you can also bundle them into your own files instead: add `//= require visualci_gallery` to `application.js` and `*= require visualci_gallery` to `application.css`. Propshaft has no `require` directives, so there you link the files with the tags above.
 
 ### Content Security Policy
 
@@ -180,7 +180,17 @@ Use `LiveScreenshots.manifest` in the controller. The fallback is cached too, so
 
 ## Rack and ERB
 
-Without Rails, render the HTML yourself and serve the script and stylesheet from the gem's `VisualCI::Gallery::ASSETS` folder. A `config.ru`:
+Without Rails, render the HTML yourself and serve the script and stylesheet from the gem's `VisualCI::Gallery::ASSETS` folder. The example's Gemfile has Rack, a server and the gem:
+
+<!-- example: clients/gallery/ruby/examples/rack/Gemfile#gems -->
+```ruby
+gem 'rack', '~> 3.1'
+gem 'rackup', '~> 2.2'
+gem 'webrick', '~> 1.9'
+gem 'visualci-gallery', '~> 0.1.0'
+```
+
+A `config.ru`:
 
 <!-- example: clients/gallery/ruby/examples/rack/config.ru -->
 ```ruby
@@ -269,7 +279,7 @@ An option the gem can't use raises `VisualCI::Gallery::Error`, naming the option
 
 ## Theming
 
-The gem's stylesheet styles the gallery through `--vg-*` CSS variables. Set them on `.vg`, in a stylesheet linked after `visualci_gallery.css`, to your site's tokens:
+The gem's stylesheet styles the gallery through `--vg-*` CSS variables. Set them to your site's tokens on `.vg` or any element around it, in any stylesheet:
 
 <!-- example: clients/gallery/ruby/examples/rails/app/assets/stylesheets/application.css#theme -->
 ```css
@@ -319,4 +329,4 @@ The homepage's controller reads `Screenshots.manifest` like the screenshots page
 
 `VisualCI::Gallery.fetch` raises `VisualCI::Gallery::Error` when the manifest can't be read: a network error, a timeout, a status other than 200, or JSON that doesn't parse. It tries 3 times, 20 seconds each, by default (`attempts:` and `timeout:` change that). `render` raises the same error when the manifest has nothing to show, when a screen has a light screenshot but no dark one, or when an option is invalid.
 
-Let the error fail your deploy, as the rake task and the script above do. The gem never renders an empty gallery or an "updating" page. Rescue it only where you have a manifest to fall back to, as the [cached version](#caching-the-manifest-instead) does.
+Let the error fail your deploy, as the rake task and the script above do, so the version you're running keeps serving. Rescue it only where you have a manifest to fall back to, as the [cached version](#caching-the-manifest-instead) does.

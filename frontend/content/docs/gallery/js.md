@@ -46,13 +46,13 @@ Load the stylesheet and the script from jsDelivr, with the version in the URL, a
 
 ## With a bundler
 
-Install the package:
+The examples use [Vite](https://vite.dev), which serves an `index.html` and the TypeScript it loads with no config. Any bundler that handles CSS imports works the same way. Install the package:
 
 ```sh
 npm install visualci-gallery@0.1.0
 ```
 
-Give the page an empty element:
+Give the page an empty element, and load the script that mounts the gallery:
 
 <!-- example: clients/gallery/js/examples/bundler/index.html -->
 ```html
@@ -69,7 +69,7 @@ Give the page an empty element:
 </html>
 ```
 
-Then import the library and its stylesheet, and mount the gallery:
+Then import the library and its stylesheet, and mount the gallery, in `main.ts`:
 
 <!-- example: clients/gallery/js/examples/bundler/main.ts -->
 ```ts
@@ -85,17 +85,25 @@ mount(document.getElementById("screenshots")!, {
 });
 ```
 
+Run `npx vite` in the page's folder to open it, and `npx vite build` to build it into `dist/`.
+
 `mount()` reads the manifest, renders the gallery into the element and hydrates it. It returns a promise of the gallery, which has `setTheme()`, `setSize()`, `open()`, `close()` and `destroy()`. Mounting again on the same element replaces the gallery.
 
 ## Rendered when the site builds
 
-`visualci-gallery/render` has the half of the library that needs no browser: `load()` reads the manifest and `render()` returns the gallery's HTML. Run it when your site builds, and the screenshots are in the page before any script runs. This build step puts the gallery where the page has a `<!-- gallery -->` comment:
+`visualci-gallery/render` has the half of the library that needs no browser: `load()` reads the manifest and `render()` returns the gallery's HTML. Run it when your site builds, and the screenshots are in the page before any script runs. This build step puts the gallery where the page has a `<!-- gallery -->` comment, then bundles the page's script with [esbuild](https://esbuild.github.io):
+
+```sh
+npm install visualci-gallery@0.1.0
+npm install --save-dev esbuild
+```
 
 <!-- example: clients/gallery/js/examples/prerender/build.mjs -->
 ```js
 // Run when the site builds: node build.mjs
 // load() throws when the manifest can't be read, so the build fails rather than shipping an empty page.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { build } from "esbuild";
 import { load, render } from "visualci-gallery/render";
 
 const model = await load({
@@ -109,9 +117,12 @@ const model = await load({
 const page = readFileSync("src/screenshots.html", "utf8").replace("<!-- gallery -->", render(model));
 mkdirSync("dist", { recursive: true });
 writeFileSync("dist/screenshots.html", page);
+
+// client.ts and the stylesheet it imports, bundled as dist/assets/client.js and dist/assets/client.css.
+await build({ entryPoints: ["client.ts"], bundle: true, format: "esm", outdir: "dist/assets" });
 ```
 
-The page, `src/screenshots.html`, loads what your bundler makes from `client.ts`:
+The page, `src/screenshots.html`, loads the two files esbuild makes from `client.ts`, which `dist/` serves at `/assets/`:
 
 <!-- example: clients/gallery/js/examples/prerender/src/screenshots.html -->
 ```html
@@ -129,6 +140,8 @@ The page, `src/screenshots.html`, loads what your bundler makes from `client.ts`
 </html>
 ```
 
+`client.ts` imports the library's stylesheet, which esbuild writes as `client.css`, and hydrates the gallery:
+
 <!-- example: clients/gallery/js/examples/prerender/client.ts -->
 ```ts
 import { hydrate } from "visualci-gallery";
@@ -137,13 +150,13 @@ import "visualci-gallery/gallery.css";
 hydrate(document.getElementById("screenshots")!);
 ```
 
-`hydrate()` adds the tabs, the switches and the full-size view to HTML that's already there. Without a bundler, load the two files from jsDelivr as in [A script tag](#a-script-tag) and call `VisualCIGallery.hydrate(document.getElementById("screenshots"))`. It works from the markup alone, so it also brings HTML from the Ruby, Python and Rust libraries to life.
+Run `node build.mjs` when your site builds, and serve `dist/`. `hydrate()` adds the tabs, the switches and the full-size view to HTML that's already there. To skip the bundle, link the two files from jsDelivr as in [A script tag](#a-script-tag) and call `VisualCIGallery.hydrate(document.getElementById("screenshots"))`. It works from the markup alone, so it also brings HTML from the Ruby, Python and Rust libraries to life.
 
 The image URLs always serve the approved version, so a changed screenshot shows on your site without a rebuild. A new screenshot, or one whose size changed, shows after the next build.
 
 ## Options
 
-`mount()` and `load()` take the gallery's options next to `manifest`. This one gives the gallery a heading, gives two screens a title and a caption, puts two screens first, renames a group and shows its windows whole, and puts the iPhone tab first:
+`mount()` and `load()` take the gallery's options next to `manifest`. In this example, the gallery gets a heading, and two screens get a title and a caption. `order` puts two screens first. The Mac approver group gets a new title and shows its windows whole, and the iPhone tab comes first:
 
 <!-- example: clients/gallery/js/examples/bundler/options.ts -->
 ```ts
@@ -195,8 +208,8 @@ A screen's key is its screenshots' name without the theme and width: `overview-l
   --color-brand: #8da4ef;
 }
 
-/* The gallery in the site's colours. ":root .vg" outranks the gallery's own ".vg", whichever stylesheet loads first. */
-:root .vg {
+/* The gallery in the site's colours. Set on .vg or any element around it, these win in any stylesheet order. */
+.vg {
   --vg-ink: var(--color-text);
   --vg-ink-2: var(--color-text);
   --vg-muted: var(--color-text-muted);
@@ -210,13 +223,31 @@ A screen's key is its screenshots' name without the theme and width: `overview-l
 }
 ```
 
-`gallery.css` sets its defaults on `.vg`, so a rule on `.vg` alone wins only if your stylesheet loads after it. `:root .vg` wins either way. Set the variables on `.vg` itself: on an element around the gallery they're overridden by those defaults. [Gallery options](/docs/gallery/options/#theming) lists every variable.
+Set the variables on `.vg` or on any element around the gallery, such as `:root` or your content's wrapper. `gallery.css` declares its defaults on the root with no specificity, so your values win whichever stylesheet loads first. [Gallery options](/docs/gallery/options/#theming) lists every variable.
 
 ## Light and dark
 
 By default each group has Light and Dark buttons. The gallery starts in the page's theme (`<html data-theme="light">` or `"dark"` when it's set, otherwise the reader's system setting), and the buttons switch the screenshots. They don't change your page.
 
-If your site has its own theme toggle on `<html data-theme>`, turn the buttons off with `themeSwitch: false`. The gallery then follows `data-theme` as it changes, and the reader's system setting when it isn't set:
+If your site has its own theme toggle on `<html data-theme>`, turn the buttons off with `themeSwitch: false`. The gallery then follows `data-theme` as it changes, and the reader's system setting when it isn't set. This page has the site's toggle:
+
+<!-- example: clients/gallery/js/examples/bundler/follow-page.html -->
+```html
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <title>Screenshots</title>
+  <script type="module" src="./follow-page.ts"></script>
+</head>
+<body>
+  <button id="theme-toggle" type="button">Light or dark</button>
+  <div id="screenshots"></div>
+</body>
+</html>
+```
+
+Its script, `follow-page.ts`, mounts the gallery without the buttons and wires up the toggle:
 
 <!-- example: clients/gallery/js/examples/bundler/follow-page.ts -->
 ```ts

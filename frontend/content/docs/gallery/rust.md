@@ -1,5 +1,5 @@
 ---
-title: Rust
+title: Gallery in Rust
 description: Render a screenshots page from your VisualCI gallery in Rust, in a build step, an Askama template, a Loco controller or an axum handler, with the visualci-gallery crate.
 ---
 
@@ -59,7 +59,7 @@ pub fn page(manifest_url: &str) -> Result<String, Error> {
 </head>
 <body>
 {gallery}<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.iife.js"></script>
-<script>document.querySelectorAll("[data-vg]").forEach((el) => VisualCIGallery.hydrate(el))</script>
+<script>document.querySelectorAll("[data-vg]").forEach(function (el) {{ VisualCIGallery.hydrate(el); }});</script>
 </body>
 </html>
 "#
@@ -80,7 +80,7 @@ fn main() -> std::process::ExitCode {
 }
 ```
 
-Replace `acme/web` with your organization and project. The program exits with an error when the manifest can't be read, so the build that runs it fails.
+Replace `acme/web` with your organization and project. The script's braces are doubled because the page is a `format!` string. The program exits with an error when the manifest can't be read, so the build that runs it fails.
 
 ## Askama
 
@@ -111,7 +111,7 @@ With the `askama` feature, a `Gallery` is safe HTML to Askama, so the template w
 {{ gallery }}
 </main>
 <script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.iife.js"></script>
-<script>document.querySelectorAll("[data-vg]").forEach((el) => VisualCIGallery.hydrate(el))</script>
+<script>document.querySelectorAll("[data-vg]").forEach(function (el) { VisualCIGallery.hydrate(el); });</script>
 </body>
 </html>
 ```
@@ -141,7 +141,7 @@ pub fn render_page(manifest_path: &str) -> Result<String, Box<dyn std::error::Er
 
 ## Loco
 
-A Loco app reads the manifest once, when it boots, and keeps the gallery in its shared store. A request renders from that copy, so it never waits on VisualCI and never fails because of it. New screenshots show up when the app restarts, at your next deploy.
+A Loco app reads the manifest once, when it boots, and keeps the gallery in its shared store. A request renders from that copy, so it never waits on VisualCI and never fails because of it. Each image URL always serves the approved version, so a changed screenshot shows on the page at once. A new screenshot, or one whose size changed, waits until the app restarts, at your next deploy.
 
 Put the manifest's URL in your config's `settings` (`config/development.yaml`, and the same in production's):
 
@@ -320,7 +320,7 @@ pub fn options() -> Options {
 }
 ```
 
-The setters are `title`, `heading_level`, `id`, `screen` (a screen's title and caption, by key), `order`, `group` (a group's title, size and fit, by name), `group_order`, `credit`, `layout`, `theme_switch` and `see_all`. `title(None)` leaves out the heading. `Options::from_json` takes the same options as JSON, with the names the JS library uses (`headingLevel`, `themeSwitch`). [Gallery options](/docs/gallery/options/) says what each one does.
+The setters are `title`, `heading_level`, `id`, `screen` (a screen's title and caption, by key), `order`, `group` (a group's title, size and fit, by name), `group_order`, `credit`, `layout`, `theme_switch` and `see_all`. `title(None)` leaves out the heading. `Options::from_json` takes the same options as a `&serde_json::Value` object, with the names the JS library uses (`headingLevel`, `themeSwitch`). [Gallery options](/docs/gallery/options/) says what each one does.
 
 An invalid option (an `id` that isn't a valid id, a `layout` other than `"grid"` or `"strip"`) is an error when the gallery renders, `Error::Invalid` with a message that names it. In the examples above that's at build time or at boot, never in a request.
 
@@ -380,7 +380,7 @@ pub fn band_options() -> Options {
 {{ band }}
 </main>
 <script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.iife.js"></script>
-<script>document.querySelectorAll("[data-vg]").forEach((el) => VisualCIGallery.hydrate(el))</script>
+<script>document.querySelectorAll("[data-vg]").forEach(function (el) { VisualCIGallery.hydrate(el); });</script>
 </body>
 </html>
 ```
@@ -389,7 +389,7 @@ To show the band and the full gallery on the same page, give one of them its own
 
 ## When the manifest can't be read
 
-There is no fallback and no empty gallery. `fetch` returns `Error::Fetch` when VisualCI can't be read (a network error, a timeout, a status other than 200, JSON that doesn't parse), naming the URL. Rendering returns `Error::Invalid` when the manifest has nothing to show. Read the manifest where an error stops a release: in the build of a static site, or at boot before a server takes traffic, as in the examples above. A failed build or deploy leaves the last good version live.
+`fetch` returns `Error::Fetch` when VisualCI can't be read (a network error, a timeout, a status other than 200, JSON that doesn't parse), naming the URL. Rendering returns `Error::Invalid` when the manifest has nothing to show. The crate never renders an empty gallery in place of one of these errors. Read the manifest where an error stops a release: in the build of a static site, or at boot before a server takes traffic, as in the examples above. A failed build or deploy leaves the last good version live.
 
 ## Versions
 

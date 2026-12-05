@@ -16,7 +16,7 @@ Two examples: VisualCI's own [screenshots page](https://visualci.com/screenshots
 
 ## Show it on your site
 
-A gallery library turns the manifest into a screenshots page: a tab for each group, a card for each screen, Light and Dark and Desktop and Phone switches, and a full-size view with previous and next. Pick the one for your site's stack:
+A gallery library turns the manifest into a screenshots page: a tab for each group, a card for each screen, light/dark and desktop/phone switches, and a full-size view with previous and next. Pick the one for your site's stack:
 
 - [JavaScript](https://visualci.com/docs/gallery/js.md): any page, with a script tag or a bundler, or rendered at build time.
 - [Astro](https://visualci.com/docs/gallery/astro.md): a component that renders at build time.

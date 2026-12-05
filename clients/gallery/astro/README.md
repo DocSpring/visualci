@@ -21,11 +21,11 @@ import Gallery from "visualci-astro-gallery";
 
 The props are `visualci-gallery`'s options (`title`, `headingLevel`, `id`, `screens`, `order`, `groups`,
 `groupOrder`, `credit`, `layout`, `themeSwitch`, `seeAll`) and `load()`'s (`manifest`, `timeout`, `attempts`,
-`fetch`). Give the gallery your site's look with the `--vg-*` CSS variables on `.vg`. `:root .vg` outranks the
-component's stylesheet whichever loads first (Astro orders stylesheets by import order):
+`fetch`). Give the gallery your site's look with the `--vg-*` CSS variables, set on `.vg` or any element around it.
+They win over the component's defaults in any stylesheet order:
 
 ```css
-:root .vg {
+.vg {
   --vg-ink: var(--color-ink);
   --vg-muted: var(--color-muted);
   --vg-paper: var(--color-paper);

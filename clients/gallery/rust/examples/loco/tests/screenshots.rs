@@ -39,10 +39,15 @@ fn serve(status: &'static str, body: String) -> String {
     url
 }
 
-/// The app booted with config/test.yaml, its manifest at `url`.
+/// The app booted with config/test.yaml and the `settings:` of config/development.yaml, the guide's, with only the
+/// manifest's URL moved to `url`. A misspelt setting in development.yaml fails here.
 async fn boot(url: &str) -> loco_rs::Result<BootResult> {
+    let mut settings =
+        App::load_config(&Environment::Development).await?.settings.expect("development.yaml's settings");
+    assert_eq!(settings["gallery_manifest"], "https://app.visualci.com/g/acme/web.json", "development.yaml's settings");
+    settings["gallery_manifest"] = url.into();
     let mut config = App::load_config(&Environment::Test).await?;
-    config.settings = Some(serde_json::json!({ "gallery_manifest": url }));
+    config.settings = Some(settings);
     App::boot(StartMode::ServerOnly, &Environment::Test, config).await
 }
 
@@ -74,7 +79,7 @@ async fn serves_the_screenshots_page() {
     assert!(html[at..].contains(concat!(
         r#"<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.iife.js"></script>"#,
         "\n",
-        r#"<script>document.querySelectorAll("[data-vg]").forEach((el) => VisualCIGallery.hydrate(el))</script>"#,
+        r#"<script>document.querySelectorAll("[data-vg]").forEach(function (el) { VisualCIGallery.hydrate(el); });</script>"#,
     )));
 }
 

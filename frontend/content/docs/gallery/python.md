@@ -71,6 +71,14 @@ python manage.py fetch_gallery
 python manage.py collectstatic --noinput
 ```
 
+Run `python manage.py fetch_gallery` once in development too, and in CI before the tests. Without `gallery.json`, the screenshots view raises `FileNotFoundError` and the page answers 500. The copy belongs to each deploy, so keep it out of git, in the project's `.gitignore`:
+
+<!-- example: clients/gallery/python/examples/django/.gitignore -->
+```text
+# Written by `python manage.py fetch_gallery` when the site is deployed.
+/gallery.json
+```
+
 The view, in `screenshots/views.py`, renders from the saved copy. The package has no template tag: the view marks the HTML safe. Import the package by name, since Django's `render` shortcut has the same name as the package's:
 
 <!-- example: clients/gallery/python/examples/django/screenshots/views.py -->
@@ -188,6 +196,14 @@ def fetch_gallery():
 
 ```sh
 flask --app app fetch-gallery
+```
+
+Run it on every deploy, once in development, and in CI before the tests. Without `gallery.json`, the routes raise `FileNotFoundError` and the pages answer 500. Keep the copy out of git:
+
+<!-- example: clients/gallery/python/examples/flask/.gitignore -->
+```text
+# Written by `flask fetch-gallery` when the site is deployed.
+/gallery.json
 ```
 
 The routes render from the copy, and `Markup` keeps Jinja from escaping the HTML:
@@ -371,11 +387,11 @@ A strip has no Light and Dark buttons: it follows the page.
 
 ## Theming
 
-The stylesheet styles the gallery through `--vg-*` CSS variables. Set them on `.vg`, in a stylesheet that loads after the gallery's (the Flask example's `static/site.css`), to your site's own tokens. When the tokens change with your site's theme, the gallery's colours change with them:
+The stylesheet styles the gallery through `--vg-*` CSS variables. Set them to your site's own tokens on `.vg` or any element around it, in any stylesheet (here the Flask example's `static/site.css`). When the tokens change with your site's theme, the gallery's colours change with them:
 
 <!-- example: clients/gallery/python/examples/flask/static/site.css#gallery -->
 ```css
-/* The gallery in the site's colours, radii and type. This file loads after visualci_gallery.css. */
+/* The gallery in the site's colours, radii and type. */
 .vg {
   --vg-ink: var(--text);
   --vg-ink-2: var(--text);
@@ -408,7 +424,7 @@ GALLERY_OPTIONS = {"title": None, "theme_switch": False}
 
 `fetch` tries three times, 20 seconds each, then raises `GalleryError` naming the URL: a network error, a timeout, a status other than 200, or JSON that doesn't parse. `render` raises it when the manifest has nothing to show or an option is invalid. `timeout` and `attempts` are keyword arguments of `fetch`.
 
-The package has no fallback and no empty gallery, on purpose. Don't call `fetch` in a view: a slow or unreachable VisualCI would hold the request for a minute or more and then fail it. Fetch when you deploy or build, as the examples do, and let the error stop it. `manage.py fetch_gallery` and `flask fetch-gallery` exit 1 with the error, and the build script exits 1 before it writes anything. The site you have keeps serving its last copy.
+Don't call `fetch` in a view: a slow or unreachable VisualCI would hold the request for a minute or more and then fail it. Fetch when you deploy or build, as the examples do, and let the error stop it. `manage.py fetch_gallery` and `flask fetch-gallery` exit 1 with the error, and the build script exits 1 before it writes anything. The site you have keeps serving its last copy.
 
 ## Pinning the version
 

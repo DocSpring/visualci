@@ -118,7 +118,7 @@ describe("examples/site", () => {
 
   it("site.css: the layout's stylesheet sets the --vg-* variables", () => {
     const html = page("app");
-    expect(html).toContain(":root .vg{--vg-ink:var(--color-text)");
+    expect(html).toContain(".vg{--vg-ink:var(--color-text)");
     expect(html).toContain("--vg-accent:var(--color-brand)");
   });
 

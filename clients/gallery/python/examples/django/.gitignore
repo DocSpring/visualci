@@ -1,0 +1,2 @@
+# Written by `python manage.py fetch_gallery` when the site is deployed.
+/gallery.json

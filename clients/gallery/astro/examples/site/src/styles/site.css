@@ -17,8 +17,8 @@
   --color-brand: #8da4ef;
 }
 
-/* The gallery in the site's colours. ":root .vg" outranks the gallery's own ".vg", whichever stylesheet loads first. */
-:root .vg {
+/* The gallery in the site's colours. Set on .vg or any element around it, these win in any stylesheet order. */
+.vg {
   --vg-ink: var(--color-text);
   --vg-ink-2: var(--color-text);
   --vg-muted: var(--color-text-muted);

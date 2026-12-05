@@ -3,7 +3,7 @@
 // example the way a site would, offline: the manifest is the contract's fleetlayer fixture (its project is acme/web,
 // the examples' placeholder), served by a stub fetch. Run `pnpm build` first: the examples use the built package.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as jsdom from "jsdom";
@@ -145,7 +145,7 @@ describe("bundler: npm, import and mount()", () => {
   });
 
   it("follow-page.ts: without theme buttons the gallery follows <html data-theme>", async () => {
-    document.body.innerHTML = '<button id="theme-toggle" type="button">Theme</button><div id="screenshots"></div>';
+    document.body.innerHTML = body("bundler/follow-page.html");
     await run("bundler/follow-page.ts");
     await hydrated();
     expect(q("section.vg").dataset.vgThemeSource).toBe("page");
@@ -183,38 +183,49 @@ describe("bundler: npm, import and mount()", () => {
 
 describe("prerender: render() when the site builds, hydrate() in the browser", () => {
   const stub = join(import.meta.dirname, "stub-fetch.mjs");
+  const pkg = join(import.meta.dirname, "..");
   let site: string;
   beforeEach(() => {
-    // A site's folder with the example's page; build.mjs runs from the example folder, where it finds the package.
+    // A site's folder with the example's files, and the two packages it installs from npm: this package and esbuild.
     site = mkdtempSync(join(tmpdir(), "vg-prerender-"));
-    cpSync(join(examples, "prerender/src"), join(site, "src"), { recursive: true });
+    for (const file of ["build.mjs", "client.ts", "src"]) cpSync(join(examples, "prerender", file), join(site, file), { recursive: true });
+    mkdirSync(join(site, "node_modules"));
+    symlinkSync(pkg, join(site, "node_modules/visualci-gallery"), "dir");
+    symlinkSync(realpathSync(join(pkg, "node_modules/esbuild")), join(site, "node_modules/esbuild"), "dir");
   });
   afterEach(() => {
     rmSync(site, { recursive: true, force: true });
-    document.body.innerHTML = "";
   });
   const build = (env: Record<string, string> = {}) =>
-    execFileSync(process.execPath, ["--import", stub, join(examples, "prerender/build.mjs")], {
+    execFileSync(process.execPath, ["--import", stub, join(site, "build.mjs")], {
       cwd: site,
       stdio: "pipe",
       env: { ...process.env, GALLERY_STUB_MANIFEST: fixture, ...env },
     });
 
-  it("build.mjs writes the gallery into the page, and client.ts hydrates it", async () => {
+  it("build.mjs writes the gallery into the page and bundles client.ts, which hydrates it", async () => {
     build();
     const page = readFileSync(join(site, "dist/screenshots.html"), "utf8");
     // The page with render() of the same manifest and options in place of the placeholder.
     const options = { screens: { overview: { title: "Overview", caption: "Everything at a glance." } }, order: ["overview"] };
     const template = readFileSync(join(examples, "prerender/src/screenshots.html"), "utf8");
     expect(page).toBe(template.replace("<!-- gallery -->", render(buildModel(JSON.parse(manifestJson) as Manifest, options))));
-    document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(page)![1];
-    expect(q('[data-vg-screen="overview"] .vg-caption').textContent).toBe("Everything at a glance.");
-    expect(q("section.vg").dataset.vgTheme).toBeUndefined();
-    await run("prerender/client.ts");
-    expect(q("section.vg").dataset.vgTheme).toBe("light");
-    q('#vg-panel-web [data-vg-set-theme="dark"]').click();
-    expect(q("section.vg").dataset.vgTheme).toBe("dark");
-  });
+    // The files the page links, served from dist/: the bundle of client.ts, and the gallery's stylesheet it imports.
+    const dom = new JSDOM(page, { url: "https://acme.example/screenshots.html", runScripts: "outside-only" });
+    const doc = dom.window.document;
+    const served = (url: string) => readFileSync(join(site, "dist", new URL(url, dom.window.location.href).pathname), "utf8");
+    expect(served(doc.querySelector('link[rel="stylesheet"]')!.getAttribute("href")!)).toContain(".vg-card");
+    const script = doc.querySelector<HTMLScriptElement>('script[type="module"]')!;
+    expect(doc.querySelector('[data-vg-screen="overview"] .vg-caption')!.textContent).toBe("Everything at a glance.");
+    expect(doc.querySelector<HTMLElement>("section.vg")!.dataset.vgTheme).toBeUndefined();
+    // jsdom doesn't run module scripts; the bundle has no imports or exports left, so it runs as a classic one.
+    Object.assign(dom.window, { matchMedia: noMedia });
+    dom.window.eval(served(script.getAttribute("src")!));
+    const root = doc.querySelector<HTMLElement>("section.vg")!;
+    expect(root.dataset.vgTheme).toBe("light");
+    doc.querySelector<HTMLElement>('#vg-panel-web [data-vg-set-theme="dark"]')!.click();
+    expect(root.dataset.vgTheme).toBe("dark");
+  }, 30_000);
 
   it("build.mjs fails, naming the manifest, when it can't be read", () => {
     let error: (Error & { status?: number; stderr?: Buffer }) | undefined;
@@ -235,5 +246,20 @@ describe("theme/site.css", () => {
     const set = readFileSync(join(examples, "theme/site.css"), "utf8").match(/--vg-[\w-]+(?=:)/g)!;
     expect(set.length).toBeGreaterThan(5);
     expect(set.filter((v) => !defaults.has(v))).toEqual([]);
+  });
+
+  // jsdom resolves the declarations that match an element, by source order alone: it has no specificity and no
+  // inheritance of custom properties. So this checks only that gallery.css, loaded after site.css, declares nothing
+  // on .vg that replaces the site's values. That the site's values win over the defaults on :where(:root), and reach
+  // the gallery from an element around it, is checked in Chromium by scripts/screenshots/gallery.mjs.
+  it("keeps the site's values on .vg with gallery.css loaded after it", () => {
+    const css = (file: string) => readFileSync(file, "utf8");
+    const dom = new JSDOM(
+      `<style>${css(join(examples, "theme/site.css"))}</style><style>${css(join(dist, "gallery.css"))}</style>` +
+        '<section class="vg"></section>',
+    );
+    const style = dom.window.getComputedStyle(dom.window.document.querySelector(".vg")!);
+    expect(style.getPropertyValue("--vg-accent")).toBe("var(--color-brand)");
+    expect(style.getPropertyValue("--vg-radius-md")).toBe("var(--radius)");
   });
 });

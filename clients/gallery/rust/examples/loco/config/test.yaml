@@ -10,6 +10,4 @@ server:
   port: 5150
   host: http://localhost
 
-# The tests point this at their own server.
-settings:
-  gallery_manifest: http://127.0.0.1:9/g/acme/web.json
+# The tests take development.yaml's settings, with the manifest's URL pointed at their own server.

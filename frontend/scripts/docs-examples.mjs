@@ -20,17 +20,22 @@ function pages(dir) {
   })
 }
 
-const MARKER = /^(region|endregion): [\w-]+$/
-const isMarker = (line) =>
-  MARKER.test(line.replace(/^\s*(\/\/|#|<!--|\{#|\{\{!--|--|\/\*)\s*/, '').replace(/\s*(-->|#\}|--\}\}|\*\/)\s*$/, ''))
+const MARKER = /^(region|endregion): ([\w-]+)$/
+/** A region marker line's kind and name (`// region: route` → ['region', 'route']), or null. */
+const marker = (line) => {
+  const m = MARKER.exec(line.replace(/^\s*(\/\/|#|<!--|\{#|\{\{!--|--|\/\*)\s*/, '').replace(/\s*(-->|#\}|--\}\}|\*\/)\s*$/, ''))
+  return m ? [m[1], m[2]] : null
+}
+const isMarker = (line) => marker(line) !== null
 
 /** A file, or one region of it, without its region marker lines. */
 export function exampleText(file, region) {
   const lines = readFileSync(join(repo, file), 'utf8').replace(/\n$/, '').split('\n')
   let body = lines
   if (region) {
-    const start = lines.findIndex((l) => isMarker(l) && l.includes(`region: ${region}`) && !l.includes('endregion'))
-    const end = lines.findIndex((l, i) => i > start && isMarker(l) && l.includes(`endregion: ${region}`))
+    const is = (l, kind) => marker(l)?.[0] === kind && marker(l)?.[1] === region
+    const start = lines.findIndex((l) => is(l, 'region'))
+    const end = lines.findIndex((l, i) => i > start && is(l, 'endregion'))
     if (start < 0 || end < 0) throw new Error(`${file} has no region ${region}`)
     body = lines.slice(start + 1, end)
     const indent = Math.min(...body.filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length))

@@ -47,9 +47,9 @@ page), `screens` (`{key: {title, caption}}`), `order` (screen keys), `groups` (`
 ## Styling
 
 `gallery.css` is the default look. Set the `--vg-*` variables (`--vg-ink`, `--vg-muted`, `--vg-paper`,
-`--vg-paper-2`, `--vg-rule`, `--vg-accent`, the radii, `--vg-shadow`, sizes and type) on `.vg` to match your site, in
-a rule that outranks `gallery.css`'s own `.vg` (`:root .vg`, or `.vg` in a stylesheet that loads after it). On an
-ancestor they're overridden by the defaults on `.vg`.
+`--vg-paper-2`, `--vg-rule`, `--vg-accent`, the radii, `--vg-shadow`, sizes and type) to match your site, on `.vg`
+or any element around it. `gallery.css` declares its defaults on the root with no specificity, so your values win
+whichever stylesheet loads first.
 
 ## Development
 

@@ -25,7 +25,7 @@ pub fn page(manifest_url: &str) -> Result<String, Error> {
 </head>
 <body>
 {gallery}<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.iife.js"></script>
-<script>document.querySelectorAll("[data-vg]").forEach((el) => VisualCIGallery.hydrate(el))</script>
+<script>document.querySelectorAll("[data-vg]").forEach(function (el) {{ VisualCIGallery.hydrate(el); }});</script>
 </body>
 </html>
 "#

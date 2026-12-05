@@ -5,7 +5,7 @@ description: Add a VisualCI screenshots gallery to an Astro site with the visual
 
 The `visualci-astro-gallery` component reads a [public gallery](/docs/gallery/)'s manifest when your site builds and renders the gallery into the page's HTML: a tab for each group, light and dark, desktop and phone. It adds the stylesheet and a small script that brings the gallery to life in the browser (the tabs, the switches and the full-size view). If the manifest can't be read, the build fails. [Fleetlayer's screenshots page](https://fleetlayer.ai/screenshots/) is built with it.
 
-It needs Astro 5 or later, and brings the [JS library](/docs/gallery/js/) with it:
+It needs Astro 5 or later (tested with Astro 7), and brings the [JS library](/docs/gallery/js/) with it:
 
 ```sh
 npm install visualci-astro-gallery@0.1.0
@@ -38,13 +38,13 @@ import Gallery from "visualci-astro-gallery";
 </html>
 ```
 
-The stylesheet and the script are files under `/_astro/`, with no inline script, so the page works under a strict Content Security Policy. With Astro's view transitions, the script hydrates the new page's galleries after each navigation.
+The component's stylesheet and script are files under `/_astro/`, with no inline script or style, so the component itself works under a strict Content Security Policy. Your own pages still need to meet that policy. Astro puts small scripts and stylesheets inline, so in the example site below the layout's theme toggle and `site.css` end up inline in each page. A site under a strict policy has to allow those (with hashes, for example) or have Astro write them to files. With Astro's view transitions, the script hydrates the new page's galleries after each navigation.
 
 The image URLs always serve the approved version, so a changed screenshot shows on your site without a rebuild. A new screenshot, or one whose size changed, shows after the next build.
 
 ## Options
 
-The component's props are the gallery's options. This page gives the gallery a heading, gives two screens a title and a caption, puts two screens first, renames a group and shows its windows whole, and puts the iPhone tab first. It uses the example site's layout, shown under [Light and dark](#light-and-dark):
+The component's props are the gallery's options. On this page, the gallery gets a heading, and two screens get a title and a caption. `order` puts two screens first. The Mac approver group gets a new title and shows its windows whole, and the iPhone tab comes first. The page uses the example site's layout, shown under [Light and dark](#light-and-dark):
 
 <!-- example: clients/gallery/astro/examples/site/src/pages/tour.astro -->
 ```astro
@@ -98,8 +98,8 @@ The gallery's stylesheet follows the page's text colour and `color-scheme` out o
   --color-brand: #8da4ef;
 }
 
-/* The gallery in the site's colours. ":root .vg" outranks the gallery's own ".vg", whichever stylesheet loads first. */
-:root .vg {
+/* The gallery in the site's colours. Set on .vg or any element around it, these win in any stylesheet order. */
+.vg {
   --vg-ink: var(--color-text);
   --vg-ink-2: var(--color-text);
   --vg-muted: var(--color-text-muted);
@@ -113,7 +113,7 @@ The gallery's stylesheet follows the page's text colour and `color-scheme` out o
 }
 ```
 
-The layout below imports it. Astro orders stylesheets by import order, so a page that imports its layout before the component puts `site.css` before the gallery's stylesheet. A rule on `.vg` alone would then lose to the gallery's defaults; `:root .vg` wins either way. [Gallery options](/docs/gallery/options/#theming) lists every variable.
+The layout below imports it. Set the variables on `.vg` or on any element around the gallery. The gallery's stylesheet declares its defaults on the root with no specificity, so your values win even though Astro puts `site.css` before the component's stylesheet here. [Gallery options](/docs/gallery/options/#theming) lists every variable.
 
 ## Light and dark
 
@@ -164,7 +164,7 @@ const { title } = Astro.props;
 
 ## When the manifest can't be read
 
-The component tries three times, 20 seconds each, then fails the build with an error that names the URL. It also fails the build when the manifest has nothing to show or a prop is invalid. There is no empty gallery and no fallback: the site you have keeps serving its last build until VisualCI answers again.
+The component tries three times, 20 seconds each, then fails the build with an error that names the URL. It also fails the build when the manifest has nothing to show or a prop is invalid. The site you have keeps serving its last build until VisualCI answers again.
 
 ## Pinning the version
 

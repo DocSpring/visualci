@@ -27,7 +27,7 @@ body {
 }
 
 /* region: gallery */
-/* The gallery in the site's colours, radii and type. This file loads after visualci_gallery.css. */
+/* The gallery in the site's colours, radii and type. */
 .vg {
   --vg-ink: var(--text);
   --vg-ink-2: var(--text);

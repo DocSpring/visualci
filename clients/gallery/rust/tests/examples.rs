@@ -26,8 +26,7 @@ mod axum_app;
 const CSS: &str =
     r#"<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.css">"#;
 const JS: &str = r#"<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.iife.js"></script>"#;
-const HYDRATE: &str =
-    r#"<script>document.querySelectorAll("[data-vg]").forEach((el) => VisualCIGallery.hydrate(el))</script>"#;
+const HYDRATE: &str = r#"<script>document.querySelectorAll("[data-vg]").forEach(function (el) { VisualCIGallery.hydrate(el); });</script>"#;
 
 fn manifest_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../contract/fixtures/fleetlayer/manifest.json")
@@ -74,6 +73,28 @@ fn assert_page(html: &str, options: &Options) {
     assert!(html[..at].contains(CSS), "no stylesheet before the gallery:\n{html}");
     let script = html[at..].find(JS).expect("the script after the gallery");
     assert!(html[at + script..].contains(HYDRATE), "no hydrate call after the script:\n{html}");
+}
+
+/// The text of each element whose opening tag has `marker`, in order (the markup is the contract's, one element per
+/// match, with no tags inside the text).
+fn texts<'a>(html: &'a str, marker: &str) -> Vec<&'a str> {
+    html.match_indices(marker)
+        .map(|(at, _)| {
+            let text = &html[at + html[at..].find('>').unwrap() + 1..];
+            &text[..text.find('<').unwrap()]
+        })
+        .collect()
+}
+
+/// The value of each `name="…"` attribute, in order.
+fn attrs<'a>(html: &'a str, name: &str) -> Vec<&'a str> {
+    let marker = format!(r#" {name}=""#);
+    html.match_indices(&marker)
+        .map(|(at, _)| {
+            let value = &html[at + marker.len()..];
+            &value[..value.find('"').unwrap()]
+        })
+        .collect()
 }
 
 #[test]
@@ -125,6 +146,17 @@ async fn axum_serves_the_pages_from_the_manifest_it_read_at_startup() {
     let (status, page) = tokio::task::spawn_blocking(move || get(addr, "/screenshots/")).await.unwrap();
     assert_eq!(status, "HTTP/1.1 200 OK");
     assert_page(&page, &axum_app::options());
+    // What the example's options ask for, spelled out, so a misspelt key or group name fails here.
+    assert!(page.contains(r#"<h1 class="vg-title">Screenshots</h1>"#), "heading_level(1)");
+    assert_eq!(texts(&page, r#"role="tab""#), ["Web", "iPhone", "Mac approver"], "group_order");
+    assert_eq!(texts(&page, r#"class="vg-group-title""#), ["In the browser", "The iPhone app", "The Mac approver"]);
+    let web = &page[page.find(r#"id="vg-panel-web""#).unwrap()..page.find(r#"id="vg-panel-iphone""#).unwrap()];
+    assert_eq!(attrs(web, "data-vg-screen")[..2], ["overview", "access"], "order");
+    assert_eq!(texts(web, r#"class="vg-card-title""#)[0], "Overview");
+    assert_eq!(texts(web, r#"class="vg-caption""#)[0], "Everything at a glance.");
+    let mac = &page[page.find(r#"id="vg-panel-mac-approver""#).unwrap()..];
+    let cards = attrs(mac, "data-vg-screen").len();
+    assert!(cards > 0 && mac.matches(r#"data-vg-fit="contain""#).count() == cards, "Mac approver's fit");
     assert!(page.contains(r#"data-vg-theme-source="page""#), "theme_switch(false) follows the page");
 
     let (status, home) = tokio::task::spawn_blocking(move || get(addr, "/")).await.unwrap();

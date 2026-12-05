@@ -18,21 +18,21 @@ Every size a screen has needs both themes. A screen with a light desktop shot an
 
 ## Options
 
-Every option is optional. Ruby, Python and Rust spell the multi-word ones in snake case.
+Every option is optional. Ruby and Python spell the multi-word ones in snake case. Rust sets each one with a method of `Options` of the same snake-case name; `screen` and `group` set one screen or group at a time.
 
-| Option | Ruby, Python, Rust | Default | What it does |
-| --- | --- | --- | --- |
-| `title` | `title` | `"Screenshots"` | The gallery's heading. Set it to null (`nil`, `None`) for no heading; the gallery's accessible name stays "Screenshots". |
-| `headingLevel` | `heading_level` | `2` | The heading's level, from 1 to 4. Groups and cards take the levels below it. |
-| `id` | `id` | `"vg"` | The prefix of every id in the markup. Give each gallery its own when a page has more than one. |
-| `screens` | `screens` | `{}` | A title and a caption for each screen, by key: `{"screenshots/app/billing": {"title": "Billing", "caption": "Plans and credits."}}`. Without a title, the key becomes one (`screenshots/app/billing/free` becomes "Billing, free"). |
-| `order` | `order` | `[]` | Screen keys in the order they show. The rest follow, by key. |
-| `groups` | `groups` | `{}` | Per group, by name: `title` (over the manifest's), `size` (`"desktop"` or `"phone"`, for shots whose names give no width) and `fit` (`"cover"`, the default, fills the card and crops at the bottom; `"contain"` shows the whole image, centred, for an app's windows). |
-| `groupOrder` | `group_order` | `[]` | Group names in the order their tabs show. The rest follow in the manifest's order. |
-| `credit` | `credit` | `true` | The "Screenshots by VisualCI" line under the gallery. |
-| `layout` | `layout` | `"grid"` | `"grid"` shows a tab per group and a grid of cards. `"strip"` shows every screen at one size in a single row that scrolls sideways, for a band on a homepage. |
-| `themeSwitch` | `theme_switch` | `true` | The Light and Dark buttons. Without them the gallery follows the page (below). The strip never has them. |
-| `seeAll` | `see_all` | none | A link under the gallery, `{"href": "/screenshots/", "text": "See all screenshots"}`. `text` is optional. Use it on a strip, to link to the full page. |
+| Option | Ruby, Python | Rust | Default | What it does |
+| --- | --- | --- | --- | --- |
+| `title` | `title` | `.title(Some("…"))` | `"Screenshots"` | The gallery's heading. Set it to null (`nil`, `None`) for no heading; the gallery's accessible name stays "Screenshots". |
+| `headingLevel` | `heading_level` | `.heading_level(2)` | `2` | The heading's level, from 1 to 4. Groups and cards take the levels below it. |
+| `id` | `id` | `.id("…")` | `"vg"` | The prefix of every id in the markup. Give each gallery its own when a page has more than one. |
+| `screens` | `screens` | `.screen(key, title, caption)` | `{}` | A title and a caption for each screen, by key: `{"screenshots/app/billing": {"title": "Billing", "caption": "Plans and credits."}}`. Without a title, the key becomes one: among other `screenshots/app/…` keys, `screenshots/app/billing/free` becomes "Billing, free". |
+| `order` | `order` | `.order(&[…])` | `[]` | Screen keys in the order they show. The rest follow, by key. |
+| `groups` | `groups` | `.group(name, title, size, fit)` | `{}` | Per group, by name: `title` (over the manifest's), `size` (`"desktop"` or `"phone"`, for shots whose names give no width) and `fit` (`"cover"`, the default, fills the card and crops at the bottom; `"contain"` shows the whole image, centred, for an app's windows). |
+| `groupOrder` | `group_order` | `.group_order(&[…])` | `[]` | Group names in the order their tabs show. The rest follow in the manifest's order. |
+| `credit` | `credit` | `.credit(false)` | `true` | The "Screenshots by VisualCI" line under the gallery. |
+| `layout` | `layout` | `.layout("strip")` | `"grid"` | `"grid"` shows a tab per group and a grid of cards. `"strip"` shows every screen at one size in a single row that scrolls sideways, for a band on a homepage. |
+| `themeSwitch` | `theme_switch` | `.theme_switch(false)` | `true` | The Light and Dark buttons. Without them the gallery follows the page (below). The strip never has them. |
+| `seeAll` | `see_all` | `.see_all(href, text)` | none | A link under the gallery, `{"href": "/screenshots/", "text": "See all screenshots"}`. `text` is optional. Use it on a strip, to link to the full page. |
 
 A library refuses options it can't use (an `id` that isn't a valid id, a `layout` it doesn't know) with an error that names the option, so a typo fails your build instead of rendering something else.
 
@@ -43,7 +43,7 @@ The stylesheet (`gallery.css`, which every library ships or links) styles the ga
 <!-- example: clients/gallery/python/examples/flask/static/site.css#gallery -->
 
 ```css
-/* The gallery in the site's colours, radii and type. This file loads after visualci_gallery.css. */
+/* The gallery in the site's colours, radii and type. */
 .vg {
   --vg-ink: var(--text);
   --vg-ink-2: var(--text);
@@ -82,11 +82,11 @@ When your tokens change with your site's theme, the gallery's colours change wit
 | `--vg-duration`, `--vg-ease` | `150ms`, an ease-out curve | The cards' lift on hover. Reduced motion turns it off. |
 | `--vg-strip-card`, `--vg-strip-phone-card` | `min(22.5rem, 80%)`, `min(11rem, 45%)` | The width of a card in the strip. |
 
-The stylesheet holds its own layout inside an article's styles (a docs page's heading margins and list padding don't reach it), so you can put a gallery in the middle of a page's content.
+You can put a gallery in the middle of a page's content. The page's own styles for headings, paragraphs and lists don't change it: a docs page's heading margins and list padding stay out of the gallery.
 
 ## Light and dark
 
-With the theme buttons (the default for the grid), the gallery starts in the page's theme, `<html data-theme="light">` or `"dark"` when it's set, else the reader's system setting, and the reader then chooses. With `themeSwitch` off, the gallery follows the page as it changes: a site with its own theme toggle on `<html data-theme>` switches the gallery's screenshots with it.
+Before the script runs, the gallery shows the screenshots for `<html data-theme="light">` or `"dark"` when the page sets it, and for the reader's system setting when it doesn't. With the theme buttons (the default for the grid), the gallery starts in that theme and the reader then chooses. With `themeSwitch` off, the gallery follows the page as it changes: a site with its own theme toggle on `<html data-theme>` switches the gallery's screenshots with it.
 
 Every attribute the gallery reads or sets starts with `data-vg-`, so your site's own `[data-theme]` rules never reach inside it.
 
