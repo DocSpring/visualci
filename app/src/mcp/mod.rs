@@ -140,6 +140,10 @@ fn tool_slots() -> &'static std::sync::Arc<tokio::sync::Semaphore> {
     &SLOTS
 }
 
+/// How long a busy answer asks the client to wait before calling again: long enough for most calls to end, so a
+/// retrying agent backs off instead of adding to the queue.
+pub const BUSY_RETRY_SECS: u64 = 15;
+
 /// How long a call waits for a free slot before it's answered "busy".
 pub const SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
@@ -169,8 +173,8 @@ async fn within(
         tracing::warn!(tool = name, "an MCP tool call found no free slot; answered busy");
         count(&TOOL_BUSY, name);
         return Ok(rmcp::model::CallToolResponse::Complete(tool_error(format!(
-            "VisualCI is busy with other MCP calls on this server, so {name} didn't start and nothing was done. Try \
-             again in a few seconds, or ask for less at once."
+            "VisualCI is busy with other MCP calls on this server, so {name} didn't start and nothing was done. Wait \
+             {BUSY_RETRY_SECS} seconds before calling it again, and ask for less at once if you can."
         ))));
     };
     // In the request's span, so what the tool logs carries the request's tags (Laravel's context doesn't bring it).
@@ -2873,24 +2877,32 @@ mod deadline_tests {
         assert_eq!(MOST.load(Ordering::SeqCst), 2, "never more than two at once");
         assert!(answers.into_iter().all(|a| text(a).0 != Some(true)), "every call that got a slot answered");
 
-        // Two slots held for longer than SLOT_WAIT by calls that finish in the background: a third call is answered
-        // busy and never starts.
+        // A write call past its deadline carries on detached and keeps its slot until it really ends: with 8 slots, it
+        // and 7 slow calls fill them, and a ninth call is answered busy, never starts, and is told how long to wait.
         STARTED.store(0, Ordering::SeqCst);
+        let pool = slots(8);
         let rt = tokio::runtime::Builder::new_multi_thread().enable_time().build().expect("a runtime");
         let (error, message) = text(rt.block_on(async {
-            for _ in 0..2 {
+            let (late_error, late) = text(
+                within(&pool, std::time::Duration::from_millis(10), "review", PastDeadline::Finish, call(6_000)).await,
+            );
+            assert_eq!(late_error, Some(true));
+            assert!(late.contains("carries on in the background"), "{late}");
+            assert_eq!(pool.available_permits(), 7, "the detached write still holds its slot");
+            for _ in 0..7 {
                 let pool = pool.clone();
                 tokio::spawn(async move {
-                    within(&pool, std::time::Duration::from_millis(10), "review", PastDeadline::Finish, call(4_000))
+                    within(&pool, std::time::Duration::from_secs(10), "get_build", PastDeadline::Stop, call(6_000))
                         .await
                 });
             }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             within(&pool, std::time::Duration::from_secs(10), "get_build", PastDeadline::Stop, call(0)).await
         }));
         assert_eq!(error, Some(true));
         assert!(message.starts_with("VisualCI is busy with other MCP calls"), "{message}");
-        assert_eq!(STARTED.load(Ordering::SeqCst), 2, "the busy call never started");
+        assert!(message.contains(&format!("Wait {BUSY_RETRY_SECS} seconds")), "{message}");
+        assert_eq!(STARTED.load(Ordering::SeqCst), 8, "the ninth call never started");
         assert!(tool_busy().iter().any(|(t, n)| t == "get_build" && *n >= 1), "counted for the metrics");
         rt.shutdown_background();
     }
