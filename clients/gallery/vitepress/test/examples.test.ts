@@ -1,0 +1,89 @@
+// The code in the docs' guide (frontend/content/docs/gallery/vitepress.md) comes from examples/site, and this builds
+// that site with a real `vitepress build`, offline: the manifest is the contract's fleetlayer fixture (its project is
+// acme/web, the examples' placeholder), served by the stub fetch the library's example tests preload. Each page has
+// the contract's markup for its options and the stylesheet; a browser runs the hydrating script in
+// scripts/screenshots/gallery-frameworks.mjs. Run `pnpm build` first: the example imports the built packages.
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildModel, render, type Manifest, type Options } from "visualci-gallery/render";
+
+const site = join(import.meta.dirname, "../examples/site");
+const fixture = join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json");
+const stub = join(import.meta.dirname, "../../js/test/stub-fetch.mjs");
+const MANIFEST_URL = "https://app.visualci.com/g/acme/web.json";
+
+function build(outDir: string, env: Record<string, string> = {}) {
+  execFileSync(join(site, "node_modules/.bin/vitepress"), ["build"], {
+    cwd: site,
+    stdio: "pipe",
+    env: {
+      ...process.env,
+      VITEPRESS_OUT_DIR: outDir,
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${stub}`.trim(),
+      GALLERY_STUB_MANIFEST: fixture,
+      ...env,
+    },
+  });
+}
+
+const dist = join(site, ".vitepress/dist");
+const failed = join(site, ".vitepress/dist-failed");
+beforeAll(() => build(dist), 180_000);
+afterAll(() => rmSync(failed, { recursive: true, force: true }));
+
+const page = (name: string) => readFileSync(join(dist, `${name}.html`), "utf8");
+/** The contract's markup for these options: the component hands it to Vue as raw HTML, so it appears as it is. */
+const markup = (options: Options) =>
+  render(buildModel(JSON.parse(readFileSync(fixture, "utf8")) as Manifest, options)).trim();
+
+describe("examples/site", () => {
+  it("screenshots.md: the gallery is in the page's HTML, with the stylesheet", () => {
+    expect(page("screenshots")).toContain(
+      markup({ title: null, screens: { overview: { title: "Overview", caption: "Everything at a glance." } }, order: ["overview"] }),
+    );
+    const css = readdirSync(join(dist, "assets"))
+      .filter((f) => f.endsWith(".css"))
+      .map((f) => readFileSync(join(dist, "assets", f), "utf8"))
+      .join("");
+    expect(css).toContain(".vg-grid");
+    expect(css).toMatch(/--vg-accent: ?var\(--vp-c-brand-1\)/);
+  });
+
+  it("tour.md: the title, screens, order, groups and groupOrder", () => {
+    expect(page("tour")).toContain(
+      markup({
+        title: "See it in action",
+        headingLevel: 2,
+        screens: {
+          overview: { title: "Overview", caption: "What needs you, at a glance." },
+          "ios/sessions": { title: "Sessions", caption: "Every session on every machine." },
+        },
+        order: ["overview", "access"],
+        groups: { "Mac approver": { title: "On the Mac", fit: "contain" } },
+        groupOrder: ["iPhone", "Web"],
+      }),
+    );
+  });
+
+  it("index.md: a strip for the homepage, with a link to every screenshot", () => {
+    expect(page("index")).toContain(markup({ layout: "strip", title: null, credit: false, seeAll: { href: "/screenshots" } }));
+  });
+
+  it("app.md: with :theme-switch=\"false\" the gallery follows VitePress's toggle", () => {
+    expect(page("app")).toContain(markup({ title: null, themeSwitch: false }));
+  });
+
+  it("fails the build, naming the manifest, when it can't be read", () => {
+    let error: (Error & { stdout?: Buffer; stderr?: Buffer }) | undefined;
+    try {
+      build(failed, { GALLERY_STUB_STATUS: "503" });
+    } catch (e) {
+      error = e as Error;
+    }
+    expect(error).toBeDefined();
+    expect(`${error!.stdout}${error!.stderr}`).toContain(`The screenshots gallery couldn't read ${MANIFEST_URL}: HTTP 503`);
+    expect(existsSync(join(failed, "screenshots.html"))).toBe(false);
+  }, 180_000);
+});

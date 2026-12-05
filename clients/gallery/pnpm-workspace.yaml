@@ -5,3 +5,5 @@ packages:
   - react/examples/next
   - docusaurus
   - docusaurus/examples/site
+  - vitepress
+  - vitepress/examples/site

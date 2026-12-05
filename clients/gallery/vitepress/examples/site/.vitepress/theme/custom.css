@@ -1,0 +1,9 @@
+/* The gallery's --vg-* variables set to VitePress's theme tokens, which change with its light and dark toggle. */
+.vg {
+  --vg-ink: var(--vp-c-text-1);
+  --vg-muted: var(--vp-c-text-2);
+  --vg-paper: var(--vp-c-bg);
+  --vg-paper-2: var(--vp-c-bg-soft);
+  --vg-rule: var(--vp-c-divider);
+  --vg-accent: var(--vp-c-brand-1);
+}

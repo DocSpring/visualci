@@ -1,0 +1,60 @@
+{
+  "name": "visualci-gallery-vitepress",
+  "version": "0.1.0",
+  "description": "A VitePress (Vite and Vue) plugin and component for a screenshots page from VisualCI's public gallery: the manifest is read when the site builds, the gallery rendered into each page's HTML and hydrated by visualci-gallery.",
+  "license": "Apache-2.0",
+  "homepage": "https://visualci.com/docs/gallery/vitepress/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DocSpring/visualci.git",
+    "directory": "clients/gallery/vitepress"
+  },
+  "type": "module",
+  "packageManager": "pnpm@10.12.4",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./Gallery": {
+      "types": "./dist/Gallery.d.ts",
+      "default": "./dist/Gallery.js"
+    },
+    "./theme": {
+      "types": "./dist/theme.d.ts",
+      "default": "./dist/theme.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "vitepress",
+    "vite-plugin",
+    "vue",
+    "screenshots",
+    "gallery",
+    "visualci"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "vite": ">=5",
+    "vue": ">=3.4"
+  },
+  "dependencies": {
+    "visualci-gallery": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "jsdom": "^27.4.0",
+    "typescript": "^5",
+    "vite": "^7",
+    "vitest": "^4.1.12",
+    "vue": "^3.5.47"
+  }
+}
