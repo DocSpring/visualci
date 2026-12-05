@@ -414,6 +414,11 @@ pub async fn unreviewed_carry(
     let Some(previous) = previous_on_branch(build, &["completed"]).await? else {
         return Ok(unfinished.map(|_| UnreviewedCarry { number: 0, rows: HashMap::new(), unfinished }));
     };
+    // Approved as it was (the default branch's first build, or nothing to review): its snapshots carry no review of
+    // their own, and none of them is unreviewed.
+    if previous.review_state == "auto_approved" {
+        return Ok(unfinished.map(|_| UnreviewedCarry { number: previous.number, rows: HashMap::new(), unfinished }));
+    }
     // Superseded by an approval: a later review covered its changes, and the baseline stands.
     let settled = superseder(previous.clone()).await?;
     if settled.id != previous.id && matches!(settled.review_state.as_str(), "approved" | "auto_approved") {
