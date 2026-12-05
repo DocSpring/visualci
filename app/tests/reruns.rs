@@ -571,9 +571,12 @@ async fn skipped_behind_rejected(app: Application) -> laravel::Result<()> {
     // #4 on another branch failed (as `mirror` fails a follower of a failed build); #5 skips and fails too.
     run(&app, &token, &Run { name: "pdf", commit: "g1", branch: "other", nonce: "w4" }, &[("invoice.png", BLUE)]).await;
     let id = build(4).await?.id;
-    db::query!("UPDATE builds SET state = 'failed', conclusion = 'failed', review_state = 'none', error = 'boom' WHERE id = {id}")
-        .update()
-        .await?;
+    db::query!(
+        "UPDATE builds SET state = 'failed', conclusion = 'failed', review_state = 'none', error = 'boom' \
+         WHERE id = {id}"
+    )
+    .update()
+    .await?;
     let skipped = skip(&app, &token, &Run { name: "pdf", commit: "g2", branch: "other", nonce: "w5" }).await;
     assert_eq!(
         (&skipped["state"], &skipped["conclusion"], &skipped["passed"], &skipped["error"]),

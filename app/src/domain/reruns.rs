@@ -30,7 +30,8 @@
 //! forward and pass. When no build of its commit covers it (above), it follows the branch's newest earlier build of
 //! the suite and environment, whatever its commit, if that build's result isn't settled-good ([`behind`]): still
 //! processing, waiting for review, rejected or failed; a superseded build stands for the review that superseded it
-//! ([`superseder`]). It waits, is rejected or fails with it, and turns green when that build is approved. A subset build that sent some groups and skipped others carries, for each skipped snapshot
+//! ([`superseder`]). It waits, is rejected or fails with it, and turns green when that build is approved. A subset
+//! build that sent some groups and skipped others carries, for each skipped snapshot
 //! the branch's previous build changed or added without an approval, that build's version instead of the baseline
 //! ([`unreviewed_carry`]): it's compared with the baseline and waits for a review here, and a rejected one stays
 //! rejected. While that build is still processing, the subset build waits for it ([`waits_for_previous`]), and past
@@ -62,8 +63,9 @@ pub fn covered_warning(number: i32) -> String {
 pub fn behind_warning(number: i32) -> String {
     format!(
         "No snapshots were sent in this run on purpose (its inputs unchanged?), but build #{number} (this branch's \
-         last build of the suite, or the build whose review superseded it) isn't approved (waiting for review, rejected or failed), so this build shows its \
-         result rather than passing on the old baseline. Review build #{number}, or send this suite's snapshots again."
+         last build of the suite, or the build whose review superseded it) isn't approved (waiting for review, \
+         rejected or failed), so this build shows its result rather than passing on the old baseline. Review build \
+         #{number}, or send this suite's snapshots again."
     )
 }
 
@@ -281,8 +283,8 @@ pub const WAIT_FOR_PREVIOUS_MINUTES: i32 = 30;
 pub fn unfinished_previous_warning(number: i32) -> String {
     format!(
         "Build #{number}, this branch's last build of the suite, was still being compared after \
-         {WAIT_FOR_PREVIOUS_MINUTES} minutes, so VisualCI couldn't tell whether the snapshots this run didn't send have \
-         unreviewed changes there: this build waits for a review instead of passing on the old baseline."
+         {WAIT_FOR_PREVIOUS_MINUTES} minutes, so VisualCI couldn't tell whether the snapshots this run didn't send \
+         have unreviewed changes there: this build waits for a review instead of passing on the old baseline."
     )
 }
 
