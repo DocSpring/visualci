@@ -15,3 +15,20 @@ variables.
 - [`rust/`](rust/README.md): the `visualci-gallery` crate, from plain Rust or an Askama template.
 
 The JS packages are a pnpm workspace: `pnpm install && pnpm build && pnpm test` here.
+
+## Releasing
+
+Every package ships the same version, because the server renderers' HTML must match the script that hydrates it.
+
+1. In one pull request:
+   - bump the version in `js/package.json`, `astro/package.json`, `ruby/lib/visualci/gallery/version.rb`,
+     `python/pyproject.toml` and `rust/Cargo.toml` (with the `visualci-gallery` entries in `rust/Cargo.lock` and
+     `rust/examples/loco/Cargo.lock`, and the path gem's line in the Ruby examples' `Gemfile*.lock`);
+   - change the pinned versions in the examples, their tests and `frontend/content/docs/gallery/` (`grep -rn` the old
+     version);
+   - add a changelog entry.
+2. After it merges, tag the merge commit `gallery-js-v<version>`, `gallery-ruby-v<version>`,
+   `gallery-python-v<version>` and `gallery-rust-v<version>`. **Push the tags one at a time.** GitHub starts no
+   workflow for a push of more than three tags. If one didn't start, run it on its tag:
+   `gh workflow run release-gallery-npm.yml --ref gallery-js-v<version>` (likewise `-gem`, `-python`, `-crate`).
+3. Check each registry. npm stages a new version for a few minutes before `latest` moves to it.

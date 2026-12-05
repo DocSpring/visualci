@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "visualci-gallery"
-version = "0.2.0"
+version = "0.2.1"
 description = "A screenshots page from VisualCI's public gallery, rendered in Python and hydrated by the visualci-gallery script."
 readme = "README.md"
 license = "Apache-2.0"
@@ -26,5 +26,5 @@ packages = ["src/visualci_gallery"]
 artifacts = ["src/visualci_gallery/static/**"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/visualci_gallery", "README.md", "tests"]
+include = ["src/visualci_gallery", "README.md", "LICENSE", "tests"]
 artifacts = ["src/visualci_gallery/static/**"]

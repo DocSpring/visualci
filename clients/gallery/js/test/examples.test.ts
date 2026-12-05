@@ -12,6 +12,8 @@ import { buildModel, render, type Manifest } from "../src/index.js";
 
 const examples = join(import.meta.dirname, "../examples");
 const dist = join(import.meta.dirname, "../dist");
+/** The example page loads this package's own version from jsDelivr: bump the page with the package. */
+const CDN = `https://cdn.jsdelivr.net/npm/visualci-gallery@${JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8")).version}/dist/`;
 const fixture = join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json");
 const manifestJson = readFileSync(fixture, "utf8");
 const MANIFEST_URL = "https://app.visualci.com/g/acme/web.json";
@@ -53,8 +55,8 @@ describe("cdn/index.html: a script tag and mount(), no build step", () => {
   // The page's two jsDelivr URLs are served from dist/, as the published package would serve them.
   class Cdn extends ResourceLoader {
     fetch(url: string) {
-      const file = /^https:\/\/cdn\.jsdelivr\.net\/npm\/visualci-gallery@0\.2\.0\/dist\/([\w.-]+)$/.exec(url)?.[1];
-      return file ? Promise.resolve(readFileSync(join(dist, file))) : null;
+      const file = url.startsWith(CDN) ? url.slice(CDN.length) : "";
+      return /^[\w.-]+$/.test(file) ? Promise.resolve(readFileSync(join(dist, file))) : null;
     }
   }
   function open(fetch: ReturnType<typeof stubFetch>) {
@@ -85,7 +87,7 @@ describe("cdn/index.html: a script tag and mount(), no build step", () => {
     expect(doc.querySelector('[data-vg-screen="overview"] .vg-caption')!.textContent).toBe("Everything at a glance.");
     // The page's stylesheet is the published one.
     expect(doc.querySelector('link[rel="stylesheet"]')!.getAttribute("href")).toBe(
-      "https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.css",
+      `${CDN}gallery.css`,
     );
     expect(existsSync(join(dist, "gallery.css"))).toBe(true);
     // Hydrated: the theme buttons work.

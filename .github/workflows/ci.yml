@@ -484,6 +484,9 @@ jobs:
       # real astro build).
       - run: pnpm install --frozen-lockfile && pnpm --filter visualci-gallery typecheck && pnpm build && pnpm test
         working-directory: clients/gallery
+      # Every package carries the licence's text.
+      - run: for p in js astro; do (cd "$p" && npm pack --dry-run 2>&1 | grep -qE ' LICENSE$') || { echo "$p's package has no LICENSE"; exit 1; }; done
+        working-directory: clients/gallery
       # The gem carries the library's built script and stylesheet, and the licence: it builds with them.
       - run: bin/assets && gem build visualci-gallery.gemspec && tar -xOf visualci-gallery-*.gem data.tar.gz | tar -tz > /tmp/gem-files && grep -x app/assets/javascripts/visualci_gallery.js /tmp/gem-files && grep -x LICENSE /tmp/gem-files
         working-directory: clients/gallery/ruby
@@ -506,7 +509,7 @@ jobs:
         env:
           PYTHONPATH: src
       # Its wheel carries the library's built script and stylesheet.
-      - run: bin/assets && python3.14 -m pip install --quiet build && python3.14 -m build --wheel && unzip -l dist/*.whl | grep -q visualci_gallery/static/visualci_gallery/visualci_gallery.js
+      - run: bin/assets && python3.14 -m pip install --quiet build && python3.14 -m build --wheel && unzip -l dist/*.whl | grep -q visualci_gallery/static/visualci_gallery/visualci_gallery.js && unzip -l dist/*.whl | grep -qE 'dist-info/.*LICENSE$'
         working-directory: clients/gallery/python
       # The Python guide's example apps (Django, Flask, a Jinja build script), with the frameworks installed.
       - run: python3.14 -m venv "$RUNNER_TEMP/gallery-examples" && "$RUNNER_TEMP/gallery-examples/bin/pip" install --quiet -r examples/requirements.txt && "$RUNNER_TEMP/gallery-examples/bin/python" -W error -m unittest discover -s examples/tests -v
@@ -533,6 +536,8 @@ jobs:
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       # The gallery's Rust renderer, after the compile cache is set up (its own workspace): the contract's golden fixtures, Askama included, and clippy.
       - run: cargo test --locked --all-features && cargo clippy --locked --all-features --all-targets -- -D warnings
+        working-directory: clients/gallery/rust
+      - run: cargo package --list --allow-dirty | grep -qx LICENSE
         working-directory: clients/gallery/rust
       # The Rust guide's Loco app (its own project, so loco-rs stays out of the crate's build).
       - run: cargo test --locked && cargo clippy --locked --all-targets -- -D warnings

@@ -1,6 +1,6 @@
 [package]
 name = "visualci-gallery"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
@@ -10,7 +10,7 @@ homepage = "https://visualci.com/docs/gallery/"
 readme = "README.md"
 keywords = ["screenshots", "gallery", "visualci", "askama"]
 categories = ["template-engine", "web-programming"]
-include = ["src/**", "README.md"]
+include = ["src/**", "README.md", "LICENSE"]
 
 # Its own workspace: the repository's root workspace is the CLI and the server.
 [workspace]

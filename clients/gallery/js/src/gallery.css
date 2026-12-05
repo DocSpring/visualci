@@ -47,20 +47,26 @@
 .vg :where(h1, h2, h3, h4, h5, h6, p, ul, li) {
   margin: 0;
 }
-/* A host page's article styles (`.content h2 { margin: … }`, `.content ul { padding-left: … }`, `.content li + li`)
- * outrank an element reset, so each of the gallery's own elements is set again by class, inside .vg. */
-.vg .vg-title,
-.vg .vg-group-title,
-.vg .vg-card,
-.vg .vg-card-title,
-.vg .vg-caption,
-.vg .vg-box-title,
-.vg .vg-see-all,
-.vg .vg-credit {
+/* A host page's article styles outrank an element reset: `.content h2 { margin: … }` and `.content li + li`, and
+ * docs themes' heavier ones, such as Material for MkDocs' `[dir="ltr"] .md-typeset ul li` (0,2,2) and
+ * `.md-typeset ul:not([hidden]) { display: flow-root }`, or VitePress's `.vp-doc h2 { border-top: … }`. So each of the
+ * gallery's own elements is set again by class at (0,3,0), `.vg[data-vg] .vg-…`, and every rule that sets their box
+ * or type again is at that weight too. */
+.vg[data-vg] .vg-title,
+.vg[data-vg] .vg-group-title,
+.vg[data-vg] .vg-card,
+.vg[data-vg] .vg-card-title,
+.vg[data-vg] .vg-caption,
+.vg[data-vg] .vg-box-title,
+.vg[data-vg] .vg-see-all,
+.vg[data-vg] .vg-credit {
   margin: 0;
   padding: 0;
+  border: 0;
+  letter-spacing: normal;
 }
-.vg .vg-grid {
+.vg[data-vg] .vg-grid {
+  display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -70,7 +76,7 @@
   overflow-wrap: anywhere;
 }
 
-.vg .vg-title {
+.vg[data-vg] .vg-title {
   font-size: var(--vg-title-size);
   font-weight: 650;
   margin-bottom: calc(var(--vg-gap) * 1.33);
@@ -113,7 +119,7 @@
 .vg-bar {
   margin-bottom: calc(var(--vg-gap) * 1.33);
 }
-.vg-group-title {
+.vg[data-vg] .vg-group-title {
   font-size: var(--vg-group-title-size);
   font-weight: 600;
 }
@@ -204,13 +210,13 @@
 .vg-thumb:hover {
   transform: translateY(-2px);
 }
-.vg .vg-card-title {
+.vg[data-vg] .vg-card-title {
   margin-top: 0.75rem;
   font-size: var(--vg-card-title-size);
   font-weight: 600;
   color: var(--vg-ink);
 }
-.vg .vg-caption {
+.vg[data-vg] .vg-caption {
   margin-top: 0.25rem;
   font-size: var(--vg-small);
   color: var(--vg-muted);
@@ -280,7 +286,7 @@
   position: relative;
   min-width: 0;
 }
-.vg .vg-track {
+.vg[data-vg] .vg-track {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: var(--vg-strip-card, min(22.5rem, 80%));
@@ -315,7 +321,7 @@
 .vg-strip .vg-icon:disabled {
   visibility: hidden;
 }
-.vg .vg-see-all {
+.vg[data-vg] .vg-see-all {
   margin-top: 1rem;
   text-align: center;
 }
@@ -324,7 +330,7 @@
   font-weight: 500;
 }
 
-.vg .vg-credit {
+.vg[data-vg] .vg-credit {
   margin-top: calc(var(--vg-gap) * 2);
   font-size: var(--vg-small);
   color: var(--vg-muted);
@@ -363,7 +369,7 @@
   padding: 0.75rem 1rem;
   border-bottom: var(--vg-rule-width) solid var(--vg-rule);
 }
-.vg-box-title {
+.vg[data-vg] .vg-box-title {
   flex: 1;
   font-size: 1.25rem;
   font-weight: 600;

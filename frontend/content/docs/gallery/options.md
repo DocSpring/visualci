@@ -83,7 +83,7 @@ When your tokens change with your site's theme, the gallery's colours change wit
 | `--vg-duration`, `--vg-ease` | `150ms`, an ease-out curve | The cards' lift on hover. Reduced motion turns it off. |
 | `--vg-strip-card`, `--vg-strip-phone-card` | `min(22.5rem, 80%)`, `min(11rem, 45%)` | The width of a card in the strip. |
 
-You can put a gallery in the middle of a page's content. The page's own styles for headings, paragraphs and lists don't change it: a docs page's heading margins and list padding stay out of the gallery.
+You can put a gallery in the middle of a page's content. The page's own styles for headings, paragraphs and lists don't change it: a docs page's heading margins and list padding stay out of the gallery, and so do the heavier article styles of docs themes such as Material for MkDocs and VitePress. To keep them out, the rules for the gallery's own elements weigh (0,3,0), as in `.vg[data-vg] .vg-card-title`. A rule of your own that changes one of those elements needs at least that weight, and must come after `gallery.css`. The variables above are the easy way, and they're enough for colours, radii, spacing and type sizes.
 
 ## Light and dark
 
