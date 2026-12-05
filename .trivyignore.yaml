@@ -1,0 +1,10 @@
+# Trivy ignores, for CI's audit job (dependency lockfiles) and the image scan. Each entry says why it doesn't apply
+# and expires within six months (expired_at), when it fails again and gets another look.
+vulnerabilities:
+  - id: CVE-2026-25537
+    paths: ["Cargo.lock"]
+    statement: >-
+      jsonwebtoken 9.3.1 skips nbf/exp validation for a claim of the wrong JSON type. app/ only signs JWTs (the GitHub
+      App's, forge/github_app.rs) and never decodes or validates one with this crate. Reviewed 5 Dec 2026 (sc-9611);
+      the upgrade to 10.3+ is its own story.
+    expired_at: 2027-06-05
