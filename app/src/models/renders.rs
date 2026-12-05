@@ -28,4 +28,7 @@ pub struct Render {
     pub uploads: serde_json::Value,
     /// When a snapshot last reused it (retention leaves its images and texts alone for a day after).
     pub used_at: Option<Timestamp>,
+    /// What the renderer drew differently from the PDF as written, one warning a line (a form field drawn with a
+    /// fallback appearance); `None` for a render without any.
+    pub warning: Option<String>,
 }

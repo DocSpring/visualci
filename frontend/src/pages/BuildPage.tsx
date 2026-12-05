@@ -514,6 +514,11 @@ function SnapshotItem({
         </span>
       </Link>
       <span className="snap-side">
+        {s.warning && (
+          <Pill tone="neutral" title={s.warning}>
+            drawn with a warning
+          </Pill>
+        )}
         {s.flaky && (
           <Pill tone="neutral" title="Its content flipped back and forth over this branch's recent builds. It may differ from run to run (the time, an animation, a late font) rather than have really changed: check before approving.">
             flaky?

@@ -1246,6 +1246,8 @@ impl VisualCi {
             }
         }
         let flaky = detail::flaky_in(&build).await.map_err(internal)?;
+        let render_ids: Vec<i64> = listed.iter().skip(offset).take(limit).filter_map(|s| s.render_id).collect();
+        let render_warnings = domain::renders::warnings(&render_ids).await.map_err(internal)?;
         let mut items = Vec::new();
         for s in listed.into_iter().skip(offset).take(limit) {
             let attention = snaps::is_change(&s) || s.state == "failed";
@@ -1276,6 +1278,10 @@ impl VisualCi {
                 "changed_pages": pages.map(|p| p.iter().filter(|p| p.state == "changed").count()),
                 "moved_lines": review_detail.as_ref().map_or(0, |d| d.moved.len()),
             });
+            if let Some(warning) = s.render_id.and_then(|id| render_warnings.get(&id)) {
+                // Drawn, but not quite as the PDF is written (form fields with a fallback appearance, sc-10019).
+                item["warning"] = json!(warning);
+            }
             if inherited.as_ref().is_some_and(|i| i.snapshot_ids.contains(&s.id)) {
                 // Not this pull request's change: the base build on the default branch has it too, unreviewed.
                 item["on_main_unreviewed"] = json!(true);
@@ -1560,7 +1566,7 @@ impl VisualCi {
                 })
             })
             .collect();
-        let header = json!({
+        let mut header = json!({
             "name": snapshot.name, "platform": snapshot.platform, "kind": snapshot.kind, "state": snapshot.state,
             "review": snapshot.review, "error": snapshot.error, "build": build.number, "meta": snapshot.meta,
             "url": url,
@@ -1573,6 +1579,11 @@ impl VisualCi {
             "pages": summary,
             "moved_lines": moved.iter().map(|m| json!({ "text": m.text, "from_page": m.from_page + 1, "to_page": m.to_page + 1 })).collect::<Vec<_>>(),
         });
+        // Drawn, but not quite as the PDF is written (form fields with a fallback appearance, sc-10019).
+        let render_ids: Vec<i64> = snapshot.render_id.into_iter().collect();
+        if let Some(warning) = domain::renders::warnings(&render_ids).await.map_err(internal)?.into_values().next() {
+            header["warning"] = json!(warning);
+        }
 
         let mut content = vec![Content::text(serde_json::to_string_pretty(&sorted(header)).map_err(internal)?)];
         if which != "none" {

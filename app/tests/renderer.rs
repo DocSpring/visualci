@@ -81,6 +81,13 @@ async fn waiting_build(app: &Application, token: &str, commit: &str) -> String {
 /// A build waiting on its PDF's render; `pdf` names the PDF's text (two builds sending the same one share its render),
 /// else it's the build's own.
 async fn waiting_build_of(app: &Application, token: &str, commit: &str, pdf: Option<&str>) -> String {
+    let (id, finalized) = send_build(app, token, commit, pdf).await;
+    assert_eq!(finalized["state"], "processing", "waiting for its render");
+    id
+}
+
+/// A build on main with one PDF (as [`waiting_build_of`]), finalized: its id and the finalize answer.
+async fn send_build(app: &Application, token: &str, commit: &str, pdf: Option<&str>) -> (String, Value) {
     let auth = format!("Bearer {token}");
     let build = app
         .post("/api/v1/builds")
@@ -106,9 +113,9 @@ async fn waiting_build_of(app: &Application, token: &str, commit: &str, pdf: Opt
     if let Some(url) = registered["snapshots"][0]["upload_url"].as_str() {
         put(url, pdf, "application/pdf").await;
     }
-    let waiting = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await.json().clone();
-    assert_eq!(waiting["state"], "processing", "waiting for its render");
-    id
+    let finalized =
+        app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await.json().clone();
+    (id, finalized)
 }
 
 /// Claim the next render: its id and the claim's token.
@@ -443,5 +450,123 @@ async fn completion_checked(app: Application) -> laravel::Result<()> {
         .json(json!({ "files": files }))
         .await;
     refused(&r, "5,001 uploads");
+    Ok(())
+}
+
+/// Call an MCP tool with a project token: its answer's first text block, parsed as JSON.
+async fn mcp(app: &Application, token: &str, tool: &str, args: Value) -> Value {
+    let response = app
+        .post("/mcp")
+        .header("authorization", format!("Bearer {token}"))
+        .json(
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } }),
+        )
+        .header("accept", "application/json, text/event-stream")
+        .await;
+    response.assert_ok();
+    let body = response.json().clone();
+    let result = &body["result"];
+    if !result["structuredContent"].is_null() {
+        return result["structuredContent"].clone();
+    }
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap_or_default())
+        .unwrap_or_else(|e| panic!("{tool}: {e}: {body}"))
+}
+
+/// A PDF the renderer finds it can't read or draw fails the same way on every attempt (sc-10019): reported as
+/// permanent, its render is never handed out again, and a later build sending the PDF fails its snapshot at once. A
+/// transient failure (a timeout) is drawn again by the next build that needs it.
+#[laravel::test]
+async fn a_permanent_render_failure_is_not_drawn_again(app: Application) -> laravel::Result<()> {
+    Box::pin(permanent_failure(app)).await
+}
+
+async fn permanent_failure(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let fail = async |render_id: i64, claim: &str, body: Value| {
+        let r = app
+            .post(format!("/internal/renderer/renders/{render_id}/complete"))
+            .header("authorization", RENDERER)
+            .header("x-render-token", claim)
+            .json(body)
+            .await;
+        r.assert_ok();
+        assert_eq!(r.json()["state"], "failed");
+    };
+
+    // Transient: the next build sending the PDF queues it again, and a renderer draws it again.
+    waiting_build_of(&app, &token, "t1", Some("slow")).await;
+    let (slow, claim_token) = claim(&app).await;
+    fail(slow, &claim_token, json!({ "error": "timed out after 300s" })).await;
+    let (_, again) = send_build(&app, &token, "t2", Some("slow")).await;
+    assert_eq!(again["state"], "processing", "a transient failure is drawn again: {again}");
+    let (claimed, claim_token) = claim(&app).await;
+    assert_eq!(claimed, slow, "the same render, claimed again");
+    fail(claimed, &claim_token, json!({ "error": "timed out after 300s" })).await;
+
+    // Permanent: failed at once, with its attempts used up.
+    let error = "pdfbox-render failed (exit status: 4): IOException: Error: End-of-File, expected line at offset 25";
+    waiting_build_of(&app, &token, "p1", Some("broken")).await;
+    let (broken, claim_token) = claim(&app).await;
+    fail(broken, &claim_token, json!({ "error": error, "permanent": true })).await;
+    let render = Render::find_or_fail(broken).await?;
+    assert_eq!(render.attempts, app::domain::renders::MAX_ATTEMPTS, "its attempts are used up");
+    let first = Build::query().filter(Build::commit_sha.eq("p1")).first().await?.unwrap();
+    assert_ne!(first.state, "processing", "its build stopped waiting");
+    let snapshot = Snapshot::query().filter(Snapshot::build_id.eq(first.id)).first().await?.unwrap();
+    assert_eq!(snapshot.state, "failed");
+    assert_eq!(snapshot.error.as_deref(), Some(format!("rendering failed: {error}").as_str()));
+
+    // A later build sending the same PDF isn't queued: its snapshot fails at once with the same reason.
+    let (_, later) = send_build(&app, &token, "p2", Some("broken")).await;
+    assert_ne!(later["state"], "processing", "nothing to wait for: {later}");
+    let next = app
+        .post("/internal/renderer/claim")
+        .header("authorization", RENDERER)
+        .json(json!({ "renderer_version": "1" }))
+        .await;
+    assert_eq!(next.json()["job"], Value::Null, "the broken PDF isn't handed out again");
+    let second = Build::query().filter(Build::commit_sha.eq("p2")).first().await?.unwrap();
+    let snapshot = Snapshot::query().filter(Snapshot::build_id.eq(second.id)).first().await?.unwrap();
+    assert_eq!(snapshot.error.as_deref(), Some(format!("rendering failed: {error}").as_str()));
+    Ok(())
+}
+
+/// A PDF the renderer drew anyway, not quite as written (form fields without a usable default appearance, sc-10019):
+/// its warnings are kept on the render and shown with the snapshot, in get_build and get_snapshot.
+#[laravel::test]
+async fn a_render_drawn_with_warnings_shows_them_on_its_snapshot(app: Application) -> laravel::Result<()> {
+    Box::pin(drawn_with_warnings(app)).await
+}
+
+async fn drawn_with_warnings(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    waiting_build(&app, &token, "w1").await;
+    let (render_id, claim_token) = claim(&app).await;
+    let page_png = png();
+    let sha = visualci_core::sha256_hex(&page_png);
+    let urls = uploads(&app, render_id, &claim_token, &[&page_png]).await;
+    put(urls[&sha].as_str().unwrap(), page_png.clone(), "image/png").await;
+    let warning =
+        "62 form fields drawn with a fallback default appearance (Helvetica): missing default appearance (/DA)";
+    let r = app
+        .post(format!("/internal/renderer/renders/{render_id}/complete"))
+        .header("authorization", RENDERER)
+        .header("x-render-token", &claim_token)
+        .json(json!({ "pages": [page(&page_png, "Form")], "warnings": [warning, "  ", "a second\nwarning"] }))
+        .await;
+    r.assert_ok();
+    assert_eq!(r.json()["state"], "done");
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!(render.warning.as_deref(), Some(format!("{warning}\na second warning").as_str()), "one a line");
+
+    let build = mcp(&app, &token, "get_build", json!({ "build": 1 })).await;
+    let item = build["snapshots"].as_array().and_then(|s| s.first()).cloned().unwrap_or_default();
+    assert_eq!(item["state"], "added", "drawn, not failed: {build}");
+    assert_eq!(item["warning"].as_str(), render.warning.as_deref(), "{build}");
+    let snapshot = mcp(&app, &token, "get_snapshot", json!({ "build": 1, "name": "invoice" })).await;
+    assert_eq!(snapshot["warning"].as_str(), render.warning.as_deref(), "{snapshot}");
     Ok(())
 }

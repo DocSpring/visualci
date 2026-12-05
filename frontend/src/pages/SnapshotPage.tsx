@@ -499,6 +499,13 @@ export function SnapshotPage() {
               <strong>Couldn’t process this snapshot:</strong> {snapshot.error}
             </p>
           )}
+          {snapshot.warning && (
+            <p className="notice">
+              <span>
+                <strong>Drawn with a warning:</strong> {snapshot.warning}
+              </span>
+            </p>
+          )}
           {moved_lines.length > 0 && <MovedLines lines={moved_lines} />}
           <PageThreads page={null} />
           {pages.length === 0 && !snapshot.error && (

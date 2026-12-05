@@ -151,6 +151,8 @@ pub async fn show_build(auth: Auth<User>, Params((org, project, number)): Params
                     stored.insert(b.sha256);
                 }
             }
+            let render_ids: Vec<i64> = list.iter().filter_map(|s| s.render_id).collect();
+            let render_warnings = domain::renders::warnings(&render_ids).await?;
             let mut rows = Vec::new();
             for s in &list {
                 let pages = pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default();
@@ -160,7 +162,7 @@ pub async fn show_build(auth: Auth<User>, Params((org, project, number)): Params
                     thumb_of(s).filter(|sha| stored.contains(sha)).and_then(|sha| store.download_url(&sha).ok());
                 // Text snapshots: lines added and removed by the change, for the build's list.
                 let text_stats = (s.kind == "text").then(|| lines.get(&s.id).copied().unwrap_or((0, 0)));
-                rows.push(json!({
+                let mut row = json!({
                     "id": s.pid,
                     "name": s.name,
                     "platform": s.platform,
@@ -186,7 +188,12 @@ pub async fn show_build(auth: Auth<User>, Params((org, project, number)): Params
                     "flaky": snaps::is_change(s) && flaky.contains(&(s.name.clone(), s.platform.clone())),
                     "matches": matching.remove(&s.id),
                     "on_main_unreviewed": inherited.as_ref().is_some_and(|i| i.snapshot_ids.contains(&s.id)),
-                }));
+                });
+                // Drawn, but not quite as the PDF is written (form fields with a fallback appearance, sc-10019).
+                if let Some(warning) = s.render_id.and_then(|id| render_warnings.get(&id)) {
+                    row["warning"] = json!(warning);
+                }
+                rows.push(row);
             }
             let mut summary = build_summary(&build, member);
             summary["base_build_number"] = json!(base_number);
@@ -260,7 +267,9 @@ pub async fn show_snapshot(
                 true,
             )
             .await?;
-            Ok(json!({
+            let render_ids: Vec<i64> = snapshot.render_id.into_iter().collect();
+            let warning = domain::renders::warnings(&render_ids).await?.into_values().next();
+            let mut body = json!({
                 "build_number": build.number,
                 "previous": previous_json,
                 "against": if against.is_some() { "previous" } else { "baseline" },
@@ -277,7 +286,12 @@ pub async fn show_snapshot(
                 "text": shown.text,
                 // Comment threads on this snapshot of the build's branch, resolved ones too (the page folds them).
                 "threads": threads,
-            }))
+            });
+            // Drawn, but not quite as the PDF is written (form fields with a fallback appearance, sc-10019).
+            if let Some(warning) = warning {
+                body["snapshot"]["warning"] = json!(warning);
+            }
+            Ok(body)
         }
         .await,
     )

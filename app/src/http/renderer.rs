@@ -254,6 +254,13 @@ struct CompleteParams {
     /// The PDF's fingerprint, as the renderer computed it from the file (sc-8999). Older renderers don't send it.
     #[serde(default)]
     document_fingerprint: Option<String>,
+    /// With `error`: the renderer found the PDF itself can't be read or drawn, so another attempt would fail the same
+    /// way (sc-10019). The render isn't drawn again.
+    #[serde(default)]
+    permanent: bool,
+    /// With `pages`: what the renderer drew differently from the PDF as written (sc-10019).
+    #[serde(default)]
+    warnings: Vec<String>,
 }
 
 /// `POST /internal/renderer/renders/{id}/complete`: the render's pages (their images uploaded first), or its error.
@@ -281,13 +288,17 @@ pub async fn complete(Params(id): Params<i64>, headers: HeaderMap, body: axum::b
             return Ok(Err(m));
         }
         let result = if let Some(error) = params.error {
-            renders::fail(render, &error).await?
+            if params.permanent {
+                renders::fail_permanently(render, &error).await?
+            } else {
+                renders::fail(render, &error).await?
+            }
         } else if params.pages.is_empty() {
             renders::fail(render, "the renderer produced no pages").await?
         } else if let Some(problem) = check_images(&store, &render, &params.pages).await? {
             renders::fail(render, &problem).await?
         } else {
-            renders::complete(render, &params.pages, params.document_fingerprint.as_deref()).await?
+            renders::complete(render, &params.pages, params.document_fingerprint.as_deref(), &params.warnings).await?
         };
         renders::wake_waiting(&result).await?;
         Ok::<_, laravel::Error>(Ok(json!({ "state": result.state })))
