@@ -61,18 +61,33 @@ pub fn output_size(width: u32, height: u32, max_width: u32) -> (u32, u32) {
 /// a floating-point copy: image's `resize_exact` builds an intermediate of the input's width × the output's height ×
 /// 16 bytes, 384 MB for a 1440 × 20000 screenshot at 1200 wide, and with the decode and the output one get_snapshot
 /// passed a web pod's 512 MiB (sc-10076). Blocking and memory-heavy: call it through [`prepare_off_thread`].
-pub fn prepare(bytes: &[u8], crop: Option<&[Region]>, max_width: u32) -> (Vec<u8>, &'static str) {
-    let Ok(mut img) = visualci_core::image_hash::decode(bytes) else { return (bytes.to_vec(), "image/png") };
+pub fn prepare(bytes: &[u8], crop: Option<&[Region]>, max_width: u32) -> Prepared {
+    let Ok(mut img) = visualci_core::image_hash::decode(bytes) else {
+        return Prepared { bytes: bytes.to_vec(), media_type: "image/png", scaled_from: None };
+    };
     if let Some(regions) = crop
         && let Some(b) = crop_box(regions, img.width(), img.height())
     {
         img = img.crop_imm(b.x, b.y, b.width, b.height);
     }
     let (w, h) = output_size(img.width(), img.height(), max_width);
+    let mut scaled_from = None;
     if (w, h) != (img.width(), img.height()) {
+        scaled_from = Some((img.width(), img.height()));
         img = img.thumbnail_exact(w, h);
     }
-    encode(&img)
+    let (bytes, media_type) = encode(&img);
+    Prepared { bytes, media_type, scaled_from }
+}
+
+/// An image ready for an answer.
+#[derive(Debug)]
+pub struct Prepared {
+    pub bytes: Vec<u8>,
+    pub media_type: &'static str,
+    /// The size it had (after any crop) when it was scaled down: fine detail may be lost, and a crop to the changes
+    /// shows it at full size. `None` when it goes out at its own size.
+    pub scaled_from: Option<(u32, u32)>,
 }
 
 /// Image work for MCP answers one at a time per process: each decodes a whole image (up to 256 MiB) on a blocking
@@ -87,7 +102,7 @@ pub async fn prepare_off_thread(
     bytes: Vec<u8>,
     crop: Option<Vec<Region>>,
     max_width: u32,
-) -> laravel::Result<(Vec<u8>, &'static str)> {
+) -> laravel::Result<Prepared> {
     let permit =
         IMAGE_WORK.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to scale an image: {e}")))?;
     tokio::task::spawn_blocking(move || {
@@ -196,10 +211,14 @@ mod tests {
 
     #[test]
     fn scales_down_to_the_width() {
-        let (bytes, _) = prepare(&png(2400, 1000), None, 1200);
+        let prepared = prepare(&png(2400, 1000), None, 1200);
+        assert_eq!(prepared.scaled_from, Some((2400, 1000)), "says it was scaled, from what");
+        let bytes = prepared.bytes;
         let img = image::load_from_memory(&bytes).unwrap();
         assert_eq!((img.width(), img.height()), (1200, 500));
-        let (bytes, _) = prepare(&png(400, 100), None, 1200);
+        let prepared = prepare(&png(400, 100), None, 1200);
+        assert_eq!(prepared.scaled_from, None, "at its own size");
+        let bytes = prepared.bytes;
         assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 400, "small images aren't scaled up");
     }
 
@@ -211,7 +230,7 @@ mod tests {
         // Clamped to the image.
         let edge = [Region { x: 0, y: 990, width: 10, height: 10 }];
         assert_eq!(crop_box(&edge, 1000, 1000), Some(Region { x: 0, y: 958, width: 42, height: 42 }));
-        let (bytes, _) = prepare(&png(1000, 1000), Some(&regions), 1200);
+        let bytes = prepare(&png(1000, 1000), Some(&regions), 1200).bytes;
         let img = image::load_from_memory(&bytes).unwrap();
         assert_eq!((img.width(), img.height()), (284, 119));
     }

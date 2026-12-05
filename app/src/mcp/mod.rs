@@ -294,6 +294,15 @@ pub fn tool_timeouts() -> Vec<(String, u64)> {
     counts.iter().map(|(tool, n)| (tool.clone(), *n)).collect()
 }
 
+/// The pages get_snapshot leaves images out for, by position: past [`MAX_IMAGE_PAGES`] of an asked-for `pages` list,
+/// or, by default, the changed pages it didn't include.
+fn images_left_out(asked: Option<&[i32]>, changed: &[i32], wanted: &[i32]) -> Vec<i32> {
+    match asked {
+        Some(asked) => asked.iter().skip(MAX_IMAGE_PAGES).copied().collect(),
+        None => changed.iter().filter(|p| !wanted.contains(p)).copied().collect(),
+    }
+}
+
 /// The seconds download_build waits for its archive: `wait` (10 by default), at most [`MAX_WAIT`]. The second value
 /// says so when it asked for more.
 fn download_wait(wait: Option<u64>) -> (std::time::Duration, Option<String>) {
@@ -1847,6 +1856,22 @@ impl VisualCi {
             header["warning"] = json!(warning);
         }
 
+        // Pages with images left out: the changed ones past the first few by default, or past MAX_IMAGE_PAGES of a
+        // `pages` list. Named, so a reviewer of a 40-page change fetches the rest instead of missing them.
+        if which != "none" {
+            let changed: Vec<i32> = pages.iter().filter(|p| p.state == "changed").map(|p| p.position).collect();
+            let left_out = images_left_out(args.pages.as_deref(), &changed, &wanted);
+            if !left_out.is_empty() {
+                let next: Vec<i32> = left_out.iter().take(MAX_IMAGE_PAGES).copied().collect();
+                header["images_left_out"] = json!(left_out);
+                header["images_note"] = json!(format!(
+                    "Images for {} page(s) here; {} more left out (images_left_out, by position). Call get_snapshot \
+                     again with pages: {next:?} for the next ones, at most {MAX_IMAGE_PAGES} at a time.",
+                    wanted.len(),
+                    left_out.len()
+                ));
+            }
+        }
         let mut content = vec![Content::text(serde_json::to_string_pretty(&sorted(header)).map_err(internal)?)];
         if which != "none" {
             let b64 = base64::engine::general_purpose::STANDARD;
@@ -1869,7 +1894,7 @@ impl VisualCi {
                 for (kind, sha) in sides {
                     let Some(sha) = sha else { continue };
                     let bytes = store.get(sha).await.map_err(internal)?;
-                    let (bytes, media_type) = images::prepare_off_thread(
+                    let prepared = images::prepare_off_thread(
                         bytes,
                         regions.clone(),
                         args.max_width.unwrap_or(images::DEFAULT_MAX_WIDTH).clamp(100, 4000),
@@ -1877,8 +1902,14 @@ impl VisualCi {
                     .await
                     .map_err(internal)?;
                     let cropped = if regions.is_some() { ", cropped to the changes" } else { "" };
-                    content.push(Content::text(format!("{label} ({}), {kind}{cropped}:", p.op)));
-                    content.push(Content::image(b64.encode(bytes), media_type));
+                    // Say when it was scaled down, from what: fine detail may be lost, and a crop shows it whole.
+                    let scaled = prepared.scaled_from.map_or_else(String::new, |(w, h)| {
+                        let crop =
+                            if regions.is_some() { "" } else { "; crop: changed shows the changes at full size" };
+                        format!(", scaled down from {w}x{h}{crop}")
+                    });
+                    content.push(Content::text(format!("{label} ({}), {kind}{cropped}{scaled}:", p.op)));
+                    content.push(Content::image(b64.encode(prepared.bytes), prepared.media_type));
                 }
             }
         }
@@ -3020,6 +3051,18 @@ mod deadline_tests {
             .expect("an answer");
         let rmcp::model::CallToolResponse::Complete(result) = answer else { panic!("a complete answer") };
         assert_eq!(result.is_error, Some(true), "no time left after a 25 second upload");
+    }
+
+    /// A 40-page change isn't hidden: the pages left out are named, by default and past a long `pages` list.
+    #[test]
+    fn get_snapshot_names_the_pages_it_leaves_images_out_for() {
+        let changed: Vec<i32> = (0..40).collect();
+        let wanted: Vec<i32> = changed.iter().take(DEFAULT_IMAGE_PAGES).copied().collect();
+        assert_eq!(images_left_out(None, &changed, &wanted), (3..40).collect::<Vec<_>>());
+        let asked: Vec<i32> = (10..20).collect();
+        assert_eq!(images_left_out(Some(&asked), &changed, &asked[..MAX_IMAGE_PAGES]), (16..20).collect::<Vec<_>>());
+        assert!(images_left_out(Some(&[1, 2]), &changed, &[1, 2]).is_empty());
+        assert!(images_left_out(None, &[0, 1], &[0, 1]).is_empty());
     }
 
     /// Every wait stays inside the tool deadline, which stays inside the request's 30 seconds; a larger `wait` is

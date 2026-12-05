@@ -65,7 +65,8 @@ fn page(width: u32, height: u32) -> Vec<u8> {
 fn measure(bytes: &[u8], max_width: u32) -> (usize, (u32, u32), &'static str) {
     let before = LIVE.load(Ordering::SeqCst);
     PEAK.store(before, Ordering::SeqCst);
-    let (out, media_type) = app::mcp::images::prepare(bytes, None, max_width);
+    let prepared = app::mcp::images::prepare(bytes, None, max_width);
+    let (out, media_type) = (prepared.bytes, prepared.media_type);
     let peak = PEAK.load(Ordering::SeqCst) - before;
     let img = image::load_from_memory(&out).unwrap();
     (peak, (img.width(), img.height()), media_type)
