@@ -1,0 +1,1 @@
+**PR comments show what changed, boxed, with a before/after close-up:** the comment's table shows each changed snapshot's page with its changes boxed, and a before → after close-up of its largest change. A close-up of a large region starts where its changes begin.
