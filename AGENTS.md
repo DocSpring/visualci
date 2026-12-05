@@ -20,7 +20,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   2026, sc-9611), so a commit made without the hooks lands unformatted: never commit with `--no-verify`.
 - **Workflows, secrets, spelling, JS/TS and shell scripts are checked** by CI's `security` job and the pre-commit
   hook: actionlint, zizmor, Betterleaks, typos (`_typos.toml`), oxlint (`.oxlintrc.json`) and ShellCheck
-  (`scripts/ci/shellcheck.sh`); mise.toml pins them.
+  (`scripts/ci/shellcheck.sh`); mise.toml pins them. The typos hook only checks (it never rewrites what you
+  tested): fix what it names, or run `mise run fix-typos`. Keep a misspelling a test needs on purpose with a
+  `spellchecker:disable-line` comment ending its line (`# ...` or `// ...`, the reason before it), or for a word used in
+  many places an `extend-ignore-re` entry in `_typos.toml` with the reason.
 - **Source files stay under 500 lines** (1,000 for tests and migrations; `scripts/ci/check_file_length.py`). The files
   that were already longer have their own caps in `scripts/ci/file_lengths.txt`: split one rather than grow it past its
   cap, never raise a cap (CI fails until you lower one whose file shrank), and delete its line once it's under the limit. **Every lint suppression** (`#[allow(...)]`,
