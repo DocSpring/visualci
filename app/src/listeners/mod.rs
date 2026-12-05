@@ -50,6 +50,29 @@ pub async fn purge_the_gallery(event: Event<crate::events::BuildChanged>) -> lar
     Ok(())
 }
 
+/// A default-branch CI build changed what a gallery may publish: its thumbnails are made (and those of screenshots it
+/// no longer publishes deleted) in the background.
+#[listener]
+pub async fn sync_the_gallery_thumbnails(event: Event<crate::events::BuildChanged>) -> laravel::Result<()> {
+    let Some(build) = crate::models::Build::find(event.build_id).await? else { return Ok(()) };
+    if build.mode != "ci" {
+        return Ok(());
+    }
+    let Some(project) = crate::models::Project::find(build.project_id).await? else { return Ok(()) };
+    if build.branch != project.default_branch {
+        return Ok(());
+    }
+    let project_id = project.id;
+    let has_thumbs: Option<i64> =
+        laravel::db::query!("SELECT 1::BIGINT FROM gallery_thumbnails WHERE project_id = {project_id} LIMIT 1")
+            .scalar()
+            .await?;
+    if project.gallery_enabled || has_thumbs.is_some() {
+        crate::jobs::gallery_thumbs::SyncGalleryThumbs { project_id: project.id }.dispatch().await?;
+    }
+    Ok(())
+}
+
 /// A pull request merged: its approvals become the base branch's at the merge commit. A delivery the forge sends twice
 /// records nothing new the second time.
 #[listener]

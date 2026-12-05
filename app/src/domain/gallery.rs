@@ -31,8 +31,13 @@ pub struct Item {
     pub content_type: String,
     pub width: Option<i32>,
     pub height: Option<i32>,
+    /// The size of the file served, in bytes.
+    pub bytes: i64,
     /// When this version was approved (its snapshot was made): changes only when the image does.
     pub since: String,
+    /// Whether its thumbnail's path is its own: no other published item has that path, or the same thumbnail path.
+    #[serde(skip)]
+    pub thumb_path_free: bool,
 }
 
 /// A project's published gallery: its groups in order (name, title) and their items.
@@ -198,10 +203,23 @@ async fn compute(project: &Project) -> laravel::Result<Published> {
             content_type: blob.content_type.clone(),
             width: blob.width,
             height: blob.height,
+            bytes: blob.size,
             since: rfc3339(s.created_at),
+            thumb_path_free: false,
         });
     }
     out.items.sort_by(|a, b| a.path.cmp(&b.path));
+    // A thumbnail path that's another item's own path (a screenshot named `home.thumb`, stored as WebP), or that two
+    // items share (`home.png` and `home.jpg`), would serve the wrong image: neither gets a thumbnail.
+    let paths: HashSet<String> = out.items.iter().map(|i| i.path.clone()).collect();
+    let mut thumb_paths: HashMap<String, usize> = HashMap::new();
+    for i in &out.items {
+        *thumb_paths.entry(i.thumb_path()).or_default() += 1;
+    }
+    for i in &mut out.items {
+        let t = i.thumb_path();
+        i.thumb_path_free = !paths.contains(&t) && thumb_paths.get(&t) == Some(&1);
+    }
     Ok(out)
 }
 
@@ -236,10 +254,82 @@ pub fn item_url(app_url: &str, org: &str, project: &str, path: &str) -> String {
     url
 }
 
-impl Published {
-    /// The manifest: groups in order with their items, and nothing that changes unless the images do.
+/// How wide a gallery thumbnail is. A screenshot this wide or narrower has none: the original is small enough.
+pub const THUMB_WIDTH: u32 = 640;
+
+/// Whether a published screenshot is the 2x copy of another (its name's last part ends in `-2x`, as the gallery
+/// libraries read names): cards use the 1x shot's thumbnail, so it has none of its own.
+fn is_2x(name: &str) -> bool {
+    let last = name.rsplit('/').next().unwrap_or(name);
+    let stem = [".png", ".jpg", ".jpeg", ".webp"].iter().find_map(|e| last.strip_suffix(e)).unwrap_or(last);
+    stem.ends_with("-2x")
+}
+
+impl Item {
+    /// Whether this screenshot gets a thumbnail: not a 2x copy, wider than [`THUMB_WIDTH`] (or of a width not known
+    /// yet: making it finds out), and with a thumbnail path of its own.
     #[must_use]
-    pub fn manifest(&self, app_url: &str, org: &str, project: &str) -> serde_json::Value {
+    pub fn wants_thumb(&self) -> bool {
+        self.thumb_path_free && !is_2x(&self.name) && self.width.is_none_or(|w| i64::from(w) > i64::from(THUMB_WIDTH))
+    }
+
+    /// Its thumbnail's path under the gallery: the screenshot's path with `.thumb.webp` for its extension
+    /// (`screens/home-dark.thumb.webp`).
+    #[must_use]
+    pub fn thumb_path(&self) -> String {
+        let stem = self.path.rsplit_once('.').map_or(self.path.as_str(), |(stem, _)| stem);
+        format!("{stem}.thumb.webp")
+    }
+}
+
+/// A screenshot's thumbnail, as made: its blob and size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Thumb {
+    pub sha256: String,
+    pub width: i32,
+    pub height: i32,
+    pub bytes: i64,
+}
+
+/// The thumbnails a project has, by the screenshot's SHA-256: `None` for a screenshot none can be made of (too tall for
+/// WebP, or not an image). Read fresh on each request (one indexed read), never cached with [`published`], so a
+/// thumbnail made since shows at once.
+///
+/// # Errors
+/// On a database error.
+pub async fn thumbs(project_id: i64) -> laravel::Result<HashMap<String, Option<Thumb>>> {
+    let rows = db::query!(
+        "SELECT source_sha256, thumb_sha256, width, height, bytes FROM gallery_thumbnails WHERE project_id = {project_id}"
+    )
+    .select()
+    .await?;
+    let mut out = HashMap::with_capacity(rows.len());
+    for r in rows {
+        let thumb = match r.try_get::<Option<String>>("thumb_sha256")? {
+            Some(sha256) => Some(Thumb {
+                sha256,
+                width: r.try_get::<Option<i32>>("width")?.unwrap_or_default(),
+                height: r.try_get::<Option<i32>>("height")?.unwrap_or_default(),
+                bytes: r.try_get::<Option<i64>>("bytes")?.unwrap_or_default(),
+            }),
+            None => None,
+        };
+        out.insert(r.try_get::<String>("source_sha256")?, thumb);
+    }
+    Ok(out)
+}
+
+impl Published {
+    /// The manifest: groups in order with their items, and nothing that changes unless the images do. Each item has
+    /// its file's size (`bytes`), and its thumbnail (`thumb`) when it has one.
+    #[must_use]
+    pub fn manifest(
+        &self,
+        app_url: &str,
+        org: &str,
+        project: &str,
+        thumbs: &HashMap<String, Option<Thumb>>,
+    ) -> serde_json::Value {
         let groups: Vec<serde_json::Value> = self
             .groups
             .iter()
@@ -249,10 +339,18 @@ impl Published {
                     .iter()
                     .filter(|i| &i.group == name)
                     .map(|i| {
-                        serde_json::json!({
+                        let mut item = serde_json::json!({
                             "name": i.name, "platform": i.platform, "url": item_url(app_url, org, project, &i.path),
-                            "width": i.width, "height": i.height, "sha256": i.sha256, "since": i.since,
-                        })
+                            "width": i.width, "height": i.height, "bytes": i.bytes, "sha256": i.sha256,
+                            "since": i.since,
+                        });
+                        if let Some(t) = thumbs.get(&i.sha256).and_then(Option::as_ref).filter(|_| i.wants_thumb()) {
+                            item["thumb"] = serde_json::json!({
+                                "url": item_url(app_url, org, project, &i.thumb_path()),
+                                "width": t.width, "height": t.height, "bytes": t.bytes,
+                            });
+                        }
+                        item
                     })
                     .collect();
                 serde_json::json!({ "name": name, "title": title, "items": items })
@@ -265,6 +363,17 @@ impl Published {
     #[must_use]
     pub fn find(&self, path: &str) -> Option<&Item> {
         self.items.iter().find(|i| i.path == path)
+    }
+
+    /// The item whose thumbnail is at a path, if it's published and gets one.
+    #[must_use]
+    pub fn find_thumb(&self, path: &str) -> Option<&Item> {
+        self.items.iter().find(|i| i.wants_thumb() && i.thumb_path() == path)
+    }
+
+    /// Every URL a published item has: its own, and its thumbnail's when it gets one.
+    fn urls<'a>(&'a self, app_url: &'a str, org: &'a str, project: &'a str) -> impl Iterator<Item = String> + 'a {
+        self.items.iter().flat_map(move |i| item_urls(app_url, org, project, i))
     }
 }
 
@@ -336,7 +445,7 @@ pub async fn stale_urls(app_url: &str, build: &Build) -> laravel::Result<Vec<Str
             .items
             .iter()
             .filter(|i| names.contains(&i.name))
-            .map(|i| item_url(app_url, &org.slug, &project.slug, &i.path)),
+            .flat_map(|i| item_urls(app_url, &org.slug, &project.slug, i)),
     );
     Ok(urls)
 }
@@ -367,13 +476,52 @@ pub async fn all_urls(app_url: &str, project: &Project) -> laravel::Result<Vec<S
     }
     let org = Organization::find_or_fail(project.organization_id).await?;
     let mut urls = vec![manifest_url(app_url, &org.slug, &project.slug)];
-    urls.extend(published.items.iter().map(|i| item_url(app_url, &org.slug, &project.slug, &i.path)));
+    urls.extend(published.urls(app_url, &org.slug, &project.slug));
     Ok(urls)
+}
+
+/// A published item's URLs: its own, and its thumbnail's when it gets one (served once made, a 404 until then).
+fn item_urls(app_url: &str, org: &str, project: &str, item: &Item) -> Vec<String> {
+    let mut urls = vec![item_url(app_url, org, project, &item.path)];
+    if item.wants_thumb() {
+        urls.push(item_url(app_url, org, project, &item.thumb_path()));
+    }
+    urls
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn item(name: &str, path: &str, width: Option<i32>) -> Item {
+        Item {
+            group: "g".into(),
+            name: name.into(),
+            platform: String::new(),
+            path: path.into(),
+            sha256: String::new(),
+            content_type: "image/png".into(),
+            width,
+            height: None,
+            bytes: 0,
+            since: String::new(),
+            thumb_path_free: true,
+        }
+    }
+
+    #[test]
+    fn thumbnails_are_for_wide_1x_screenshots_at_a_path_beside_them() {
+        let wide = item("screenshots/app/billing/1440-dark", "screenshots/app/billing/1440-dark.png", Some(1440));
+        assert!(wide.wants_thumb());
+        assert_eq!(wide.thumb_path(), "screenshots/app/billing/1440-dark.thumb.webp");
+        let at = item("home.png", "home@chrome-linux.png", Some(1280));
+        assert_eq!(at.thumb_path(), "home@chrome-linux.thumb.webp");
+        assert!(item("home", "home.png", None).wants_thumb(), "a width not known yet: making it finds out");
+        assert!(!item("screenshots/app/billing/1440-dark-2x", "x.png", Some(2880)).wants_thumb());
+        assert!(!item("home-2x.png", "home-2x.png", Some(2880)).wants_thumb());
+        assert!(!item("phone/390-light", "phone/390-light.png", Some(390)).wants_thumb());
+        assert!(!item("exact", "exact.png", Some(640)).wants_thumb());
+    }
 
     #[test]
     fn item_urls_encode_each_segment() {

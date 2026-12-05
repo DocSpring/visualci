@@ -62,7 +62,8 @@ The newest CI build on the default branch decides the groups, so a change to the
 Always the approved version on the default branch: what the next build there would compare with. A pull request's change, a pending change or a rejected one never reaches the public URL. Approving the change is what publishes it.
 
 - **One image per screenshot:** `https://app.visualci.com/g/<org>/<project>/<name>.png`, for example `/g/acme/web/screenshots/home/1440-light.png`. It serves the image exactly as your test saved it, in its own format (`.png`, `.jpg` or `.webp`). A name that exists on more than one platform gets `@<platform>` before the extension.
-- **The manifest:** `https://app.visualci.com/g/<org>/<project>.json` lists the groups in order, and each screenshot's name, platform, URL, size and hash:
+- **A thumbnail of each wide screenshot:** `https://app.visualci.com/g/<org>/<project>/<name>.thumb.webp`, a WebP 640 px wide with the screenshot's aspect ratio, for cards and previews. Screenshots 640 px wide or narrower have none (the original is small enough), and neither do `-2x` copies (use the 1x screenshot's). It follows approvals like the screenshot's own URL, a few seconds behind, and goes when the screenshot leaves the gallery.
+- **The manifest:** `https://app.visualci.com/g/<org>/<project>.json` lists the groups in order, and each screenshot's name, platform, URL, size in pixels and bytes, hash, and thumbnail when it has one:
 
 ```json
 {
@@ -78,8 +79,15 @@ Always the approved version on the default branch: what the next build there wou
           "url": "https://app.visualci.com/g/acme/web/screenshots/home/1440-light.png",
           "width": 1440,
           "height": 900,
+          "bytes": 182344,
           "sha256": "9f2c…",
-          "since": "2026-12-01T09:12:44+00:00"
+          "since": "2026-12-01T09:12:44+00:00",
+          "thumb": {
+            "url": "https://app.visualci.com/g/acme/web/screenshots/home/1440-light.thumb.webp",
+            "width": 640,
+            "height": 400,
+            "bytes": 23110
+          }
         }
       ]
     }
@@ -89,13 +97,13 @@ Always the approved version on the default branch: what the next build there wou
 
 The manifest changes only when an image does, so a site can build its own gallery from it. Light and dark, or phone and desktop, are separate screenshots with their own URLs; pairing them is up to your page.
 
-Both URLs work from any site (`Access-Control-Allow-Origin: *`), including one that turns on cross-origin isolation (`Cross-Origin-Resource-Policy: cross-origin`). They take no query parameters: anything else is a 404.
+Every gallery URL works from any site (`Access-Control-Allow-Origin: *`), including one that turns on cross-origin isolation (`Cross-Origin-Resource-Policy: cross-origin`). They take no query parameters: anything else is a 404.
 
 ## Caching and cost
 
-Cloudflare keeps each image and the manifest for a day, and VisualCI clears its copy of exactly the URLs an approval changes, so a new version shows up within seconds. Browsers check again after five minutes.
+Cloudflare keeps each image, thumbnail and the manifest for a day, and VisualCI clears its copy of exactly the URLs an approval changes, so a new version shows up within seconds. Browsers check again after five minutes.
 
-An image VisualCI's own servers send (the first request after an approval, or after Cloudflare's day runs out) costs its organization one credit. Requests Cloudflare answers, 304s, 404s and the manifest are free. A gallery keeps working when the organization is out of credits; see [Credits and plans](https://visualci.com/docs/reference/credits.md).
+An image or thumbnail VisualCI's own servers send (the first request after an approval, or after Cloudflare's day runs out) costs its organization one credit. Requests Cloudflare answers, 304s, 404s and the manifest are free. A gallery keeps working when the organization is out of credits; see [Credits and plans](https://visualci.com/docs/reference/credits.md).
 
 ## See and turn off
 

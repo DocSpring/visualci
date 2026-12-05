@@ -18,6 +18,7 @@ pub mod downloads;
 pub mod environments;
 pub mod feedback;
 pub mod gallery;
+pub mod gallery_thumbs;
 pub mod groups;
 pub mod inherited;
 pub mod lenient;

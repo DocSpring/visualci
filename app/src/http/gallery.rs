@@ -1,5 +1,6 @@
 //! Public galleries on the app host: `/g/<org>/<project>.json` (the manifest) and `/g/<org>/<project>/<path>` (one
-//! published screenshot, always its approved default-branch version). See `domain::gallery`.
+//! published screenshot, always its approved default-branch version, or its thumbnail at `<path>.thumb.webp` in place
+//! of the extension). See `domain::gallery` and `domain::gallery_thumbs`.
 //!
 //! Cloudflare caches both for a day (`s-maxage`) and VisualCI purges a URL when an approval changes it
 //! (`jobs::purge_gallery`), so the origin sees only misses. Each image the origin serves costs its organization one
@@ -89,12 +90,18 @@ pub async fn manifest(Params((org, file)): Params<(String, String)>, request: Re
     let Some(slug) = file.strip_suffix(".json") else { return status(StatusCode::NOT_FOUND, "not found") };
     let published = async {
         let Some((_, project)) = gallery::project_by_slugs(&org, slug).await? else { return Ok(None) };
-        Ok::<_, laravel::Error>(Some(gallery::published(&project).await?))
+        let published = gallery::published(&project).await?;
+        let thumbs = gallery::thumbs(project.id).await?;
+        // One that should have a thumbnail and doesn't yet (made in the background; purged into the manifest after).
+        if published.items.iter().any(|i| i.wants_thumb() && !thumbs.contains_key(&i.sha256)) {
+            crate::domain::gallery_thumbs::request(project.id).await;
+        }
+        Ok::<_, laravel::Error>(Some((published, thumbs)))
     }
     .await;
     match published {
-        Ok(Some(p)) if !p.items.is_empty() => {
-            let body = p.manifest(&crate::http::api::builds::app_url(), &org, slug);
+        Ok(Some((p, thumbs))) if !p.items.is_empty() => {
+            let body = p.manifest(&crate::http::api::builds::app_url(), &org, slug, &thumbs);
             let mut r = axum::Json(body).into_response();
             r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
             public(r)
@@ -120,14 +127,29 @@ async fn serve(org: &str, slug: &str, path: &str, if_none_match: Option<&str>) -
         return Ok(status(StatusCode::NOT_FOUND, "not found"));
     };
     let published = gallery::published(&project).await?;
-    let Some(item) = published.find(path) else { return Ok(status(StatusCode::NOT_FOUND, "not found")) };
-    let etag = format!("\"{}\"", item.sha256);
+    let sha256 = if let Some(item) = published.find(path) {
+        item.sha256.clone()
+    } else if let Some(item) = published.find_thumb(path) {
+        // A thumbnail: served once made. Until then a 404 (never cached), and the request asks for it.
+        match gallery::thumbs(project.id).await?.remove(&item.sha256) {
+            Some(Some(thumb)) => thumb.sha256,
+            // None can be made of this screenshot.
+            Some(None) => return Ok(status(StatusCode::NOT_FOUND, "not found")),
+            None => {
+                crate::domain::gallery_thumbs::request(project.id).await;
+                return Ok(status(StatusCode::NOT_FOUND, "not found"));
+            }
+        }
+    } else {
+        return Ok(status(StatusCode::NOT_FOUND, "not found"));
+    };
+    let etag = format!("\"{sha256}\"");
     if if_none_match == Some(etag.as_str()) {
         let mut r = StatusCode::NOT_MODIFIED.into_response();
         r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
         return Ok(public(r));
     }
-    let bytes = BlobStore::current().await?.get(&item.sha256).await?;
+    let bytes = BlobStore::current().await?.get(&sha256).await?;
     // The type the bytes are, never the one a client declared: this is the app's own origin, where HTML would run.
     let content_type = match image::guess_format(&bytes) {
         Ok(image::ImageFormat::Png) => "image/png",
