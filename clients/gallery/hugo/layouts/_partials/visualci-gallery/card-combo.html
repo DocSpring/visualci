@@ -1,0 +1,27 @@
+{{- /* A card's combination for a choice: its own first value of each dimension (but a "hide" one, where the card is off)
+it lacks the chosen one of; a strip's card can lack an "error" dimension's value its group doesn't have. Then each of
+those takes the value of the card's first variant that has the rest of the combination. .model, .screen, .choice. */ -}}
+{{- $variants := .screen.variants -}}
+{{- $choice := .choice -}}
+{{- $dims := .model.dimensions -}}
+{{- $has := dict -}}
+{{- range $d := $dims -}}
+  {{- $h := false -}}
+  {{- range $variants }}{{ if eq (index .values $d.key) (index $choice $d.key) }}{{ $h = true }}{{ break }}{{ end }}{{ end -}}
+  {{- $has = merge $has (dict $d.key $h) -}}
+{{- end -}}
+{{- $out := dict -}}
+{{- range $d := $dims -}}
+  {{- $value := index $choice $d.key -}}
+  {{- if and (not (index $has $d.key)) (ne $d.missing "hide") }}{{ $value = index (index $variants 0).values $d.key }}{{ end -}}
+  {{- $out = merge $out (dict $d.key $value) -}}
+{{- end -}}
+{{- range $d := $dims -}}
+  {{- if or (eq $d.missing "hide") (index $has $d.key) }}{{ continue }}{{ end -}}
+  {{- range $v := $variants -}}
+    {{- $match := true -}}
+    {{- range $e := $dims }}{{ if and (ne $e.key $d.key) (ne (index $v.values $e.key) (index $out $e.key)) }}{{ $match = false }}{{ end }}{{ end -}}
+    {{- if $match }}{{ $out = merge $out (dict $d.key (index $v.values $d.key)) }}{{ break }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- return $out -}}

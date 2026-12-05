@@ -1,0 +1,119 @@
+{{- /* The gallery's markup from its model (contract/SPEC.md, "The markup"): one line per block, no indentation, "\n"
+after each line. A line-for-line port of the Python package's _render.py. */ -}}
+{{- $model := . -}}
+{{- $gid := partial "visualci-gallery/escape.html" $model.id -}}
+{{- $below := cond (eq $model.title nil) 0 1 -}}
+{{- $h0 := printf "h%d" (math.Min (add $model.headingLevel 0) 6 | int) -}}
+{{- $hb := printf "h%d" (math.Min (add $model.headingLevel $below) 6 | int) -}}
+{{- $hc := printf "h%d" (math.Min (add $model.headingLevel $below 1) 6 | int) -}}
+{{- $sizeDim := dict -}}
+{{- range $model.dimensions }}{{ if eq .key "size" }}{{ $sizeDim = . }}{{ end }}{{ end -}}
+{{- $shapes := dict -}}
+{{- range $sizeDim.values }}{{ $shapes = merge $shapes (dict .key (.shape | default "landscape")) }}{{ end -}}
+{{- /* The starting choice: the first group's first value of each dimension (the grid), or the first value any group
+has (the strip). */ -}}
+{{- $choice := dict -}}
+{{- $every := dict -}}
+{{- range $d := $model.dimensions -}}
+  {{- $any := slice -}}
+  {{- range $v := $d.values -}}
+    {{- range $model.groups }}{{ if in (index .values $d.key) $v.key }}{{ $any = $any | append $v.key }}{{ break }}{{ end }}{{ end -}}
+  {{- end -}}
+  {{- $every = merge $every (dict $d.key $any) -}}
+  {{- $start := index (index (index $model.groups 0).values $d.key) 0 -}}
+  {{- if eq $model.layout "strip" }}{{ $start = index $any 0 }}{{ end -}}
+  {{- $choice = merge $choice (dict $d.key $start) -}}
+{{- end -}}
+{{- $dimsAttr := slice -}}
+{{- range $d := $model.dimensions -}}
+  {{- $keys := slice -}}
+  {{- range $d.values }}{{ $keys = $keys | append .key }}{{ end -}}
+  {{- $dimsAttr = $dimsAttr | append (printf "%s:%s:%s" $d.key $d.missing (delimit $keys ",")) -}}
+{{- end -}}
+{{- $portrait := slice -}}
+{{- range $sizeDim.values }}{{ if eq .shape "portrait" }}{{ $portrait = $portrait | append .key }}{{ end }}{{ end -}}
+{{- $label := partial "visualci-gallery/escape.html" $model.label -}}
+
+{{- $section := printf `<section class="vg" data-vg data-vg-layout="%s" aria-label="%s" data-vg-dims="%s"` $model.layout $label (delimit $dimsAttr " ") -}}
+{{- if $portrait }}{{ $section = printf `%s data-vg-portrait="%s"` $section (delimit $portrait " ") }}{{ end -}}
+{{- if not $model.themeSwitch }}{{ $section = printf `%s data-vg-theme-source="page"` $section }}{{ end -}}
+{{- with $model.preload -}}
+  {{- if eq . "off" -}}
+    {{- $section = printf `%s data-vg-preload="off"` $section -}}
+  {{- else -}}
+    {{- $section = printf `%s data-vg-preload="fold=%d count=%d bytes=%d parallel=%d"` $section .fold .count .bytes .parallel -}}
+  {{- end -}}
+{{- end -}}
+{{- $out := slice (printf "%s>" $section) -}}
+{{- with $model.title }}{{ $out = $out | append (printf `<%s class="vg-title">%s</%s>` $h0 (partial "visualci-gallery/escape.html" .) $h0) }}{{ end -}}
+{{- if eq $model.title "" }}{{ $out = $out | append (printf `<%s class="vg-title"></%s>` $h0 $h0) }}{{ end -}}
+
+{{- if eq $model.layout "strip" -}}
+  {{- $out = $out | append (printf `<div class="vg-panel" id="%s-strip" data-vg-shape="%s">` $gid (index $shapes (index $choice "size"))) -}}
+  {{- $out = $out | append `<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="Scroll back">‹</button>` -}}
+  {{- $out = $out | append `<ul class="vg-grid vg-track">` -}}
+  {{- range $g := $model.groups -}}
+    {{- range $sc := $g.screens -}}
+      {{- if partial "visualci-gallery/card-off.html" (dict "model" $model "screen" $sc "choice" $choice) }}{{ continue }}{{ end -}}
+      {{- $combo := partial "visualci-gallery/card-combo.html" (dict "model" $model "screen" $sc "choice" $choice) -}}
+      {{- $variants := slice -}}
+      {{- range $v := $sc.variants -}}
+        {{- $ok := true -}}
+        {{- range $d := $model.dimensions }}{{ if and (ne $d.key "theme") (ne (index $v.values $d.key) (index $combo $d.key)) }}{{ $ok = false }}{{ end }}{{ end -}}
+        {{- if $ok }}{{ $variants = $variants | append $v }}{{ end -}}
+      {{- end -}}
+      {{- $out = $out | append (partial "visualci-gallery/card.html" (dict "model" $model "group" $g "screen" $sc "choice" $choice "variants" $variants "heading" $hb "caption" false)) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $out = $out | append "</ul>" -}}
+  {{- $out = $out | append `<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="Scroll forward">›</button></div>` -}}
+  {{- $out = $out | append "</div>" -}}
+{{- else -}}
+  {{- $tabs := gt (len $model.groups) 1 -}}
+  {{- if $tabs -}}
+    {{- $out = $out | append (printf `<div class="vg-tabs" role="tablist" aria-label="%s">` $label) -}}
+    {{- range $i, $g := $model.groups -}}
+      {{- $out = $out | append (printf `<button type="button" role="tab" id="%s-tab-%s" aria-controls="%s-panel-%s" aria-selected="%s" tabindex="%s">%s</button>` $gid $g.slug $gid $g.slug (cond (eq $i 0) "true" "false") (cond (eq $i 0) "0" "-1") (partial "visualci-gallery/escape.html" $g.name)) -}}
+    {{- end -}}
+    {{- $out = $out | append "</div>" -}}
+  {{- end -}}
+  {{- range $i, $g := $model.groups -}}
+    {{- /* A group's start: the choice's value of each dimension when the group has it, else the group's first. */ -}}
+    {{- $start := dict -}}
+    {{- range $d := $model.dimensions -}}
+      {{- $have := index $g.values $d.key -}}
+      {{- $start = merge $start (dict $d.key (cond (in $have (index $choice $d.key)) (index $choice $d.key) (index $have 0))) -}}
+    {{- end -}}
+    {{- $panel := printf `<div class="vg-panel" id="%s-panel-%s" data-vg-shape="%s"` $gid $g.slug (index $shapes (index $start "size")) -}}
+    {{- if $tabs }}{{ $panel = printf `%s role="tabpanel" aria-labelledby="%s-tab-%s"` $panel $gid $g.slug }}{{ end -}}
+    {{- if gt $i 0 }}{{ $panel = printf "%s hidden" $panel }}{{ end -}}
+    {{- $out = $out | append (printf "%s>" $panel) -}}
+    {{- $controls := partial "visualci-gallery/switches.html" (dict "model" $model "values" $g.values "place" (printf "panel-%s" $g.slug) "current" $start "gid" $gid) -}}
+    {{- $bar := printf `<div class="vg-bar"><%s class="vg-group-title">%s</%s>` $hb (partial "visualci-gallery/escape.html" $g.title) $hb -}}
+    {{- if $controls }}{{ $bar = printf `%s<div class="vg-controls">%s</div>` $bar $controls }}{{ end -}}
+    {{- $out = $out | append (printf "%s</div>" $bar) -}}
+    {{- $out = $out | append `<ul class="vg-grid">` -}}
+    {{- range $sc := $g.screens -}}
+      {{- $out = $out | append (partial "visualci-gallery/card.html" (dict "model" $model "group" $g "screen" $sc "choice" $start "variants" $sc.variants "heading" $hc "caption" true)) -}}
+    {{- end -}}
+    {{- $out = $out | append "</ul>" -}}
+    {{- $out = $out | append "</div>" -}}
+  {{- end -}}
+{{- end -}}
+
+{{- with $model.seeAll -}}
+  {{- $out = $out | append (printf `<p class="vg-see-all"><a href="%s">%s</a></p>` (partial "visualci-gallery/escape.html" .href) (partial "visualci-gallery/escape.html" .text)) -}}
+{{- end -}}
+{{- if $model.credit }}{{ $out = $out | append `<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>` }}{{ end -}}
+{{- $box := "" -}}
+{{- if eq $model.layout "grid" -}}
+  {{- $firsts := dict -}}
+  {{- range $d := $model.dimensions }}{{ $firsts = merge $firsts (dict $d.key (index (index $every $d.key) 0)) }}{{ end -}}
+  {{- $box = partial "visualci-gallery/switches.html" (dict "model" $model "values" $every "place" "box" "current" $firsts "gid" $gid) -}}
+{{- end -}}
+{{- $out = $out | append (printf `<dialog class="vg-box" aria-labelledby="%s-box-title">` $gid) -}}
+{{- $out = $out | append (printf `<div class="vg-box-bar"><%s class="vg-box-title" id="%s-box-title"></%s><div class="vg-controls">%s<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button><button type="button" class="vg-icon" data-vg-step="1" aria-label="Next screen">›</button></div><button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button></div>` $hb $gid $hb $box) -}}
+{{- $out = $out | append `<div class="vg-box-view"></div>` -}}
+{{- $out = $out | append "</dialog>" -}}
+{{- $out = $out | append "</section>" -}}
+{{- return printf "%s\n" (delimit $out "\n") -}}

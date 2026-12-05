@@ -1,0 +1,9 @@
+{{- /* Off for a choice: some "hide" dimension's chosen value isn't among the card's. .model, .screen, .choice. */ -}}
+{{- $off := false -}}
+{{- range $d := .model.dimensions -}}
+  {{- if ne $d.missing "hide" }}{{ continue }}{{ end -}}
+  {{- $h := false -}}
+  {{- range $.screen.variants }}{{ if eq (index .values $d.key) (index $.choice $d.key) }}{{ $h = true }}{{ end }}{{ end -}}
+  {{- if not $h }}{{ $off = true }}{{ end -}}
+{{- end -}}
+{{- return $off -}}

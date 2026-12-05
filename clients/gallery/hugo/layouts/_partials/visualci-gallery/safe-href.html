@@ -1,0 +1,11 @@
+{{- /* seeAll's href: an absolute http(s) URL, or a relative one (not empty, no character from U+0000 to U+0020 or
+U+007F, no scheme). */ -}}
+{{- $ok := false -}}
+{{- if eq (printf "%T" .) "string" -}}
+  {{- if partial "visualci-gallery/absolute.html" . -}}
+    {{- $ok = true -}}
+  {{- else -}}
+    {{- $ok = and (ne . "") (not (findRE `[\x00-\x20\x7f]` . 1)) (not (findRE `\A[A-Za-z][A-Za-z0-9+.-]*:` . 1)) -}}
+  {{- end -}}
+{{- end -}}
+{{- return not (not $ok) -}}

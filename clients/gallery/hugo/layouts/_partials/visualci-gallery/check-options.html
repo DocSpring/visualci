@@ -1,0 +1,58 @@
+{{- /* The options other than dimensions (checked first, in .dims resolved), in the contract's order after it: the first
+invalid one's message, or "". .o is the options. */ -}}
+{{- $o := .o -}}
+{{- $sizeKeys := slice -}}
+{{- range .dims }}{{ if eq .key "size" }}{{ range .values }}{{ $sizeKeys = $sizeKeys | append .key }}{{ end }}{{ end }}{{ end -}}
+{{- $bad := "" -}}
+{{- range $name := slice "screens" "groups" "order" "groupOrder" "credit" "themeSwitch" "layout" "seeAll" "preload" -}}
+  {{- $v := index $o $name -}}
+  {{- if eq $v nil }}{{ continue }}{{ end -}}
+  {{- $kind := partial "visualci-gallery/kind.html" $v -}}
+  {{- $ok := true -}}
+  {{- if in (slice "screens" "groups") $name -}}
+    {{- $ok = eq $kind "map" -}}
+    {{- if $ok -}}
+      {{- range $entry := $v -}}
+        {{- if ne (partial "visualci-gallery/kind.html" $entry) "map" }}{{ $ok = false }}{{ break }}{{ end -}}
+        {{- range $k, $x := $entry -}}
+          {{- if eq $name "screens" -}}
+            {{- if not (and (in (slice "title" "caption") $k) (in (slice "null" "string") (partial "visualci-gallery/kind.html" $x))) }}{{ $ok = false }}{{ end -}}
+          {{- else if eq $k "title" -}}
+            {{- if not (in (slice "null" "string") (partial "visualci-gallery/kind.html" $x)) }}{{ $ok = false }}{{ end -}}
+          {{- else if eq $k "size" -}}
+            {{- if not (or (eq $x nil) (and (eq (printf "%T" $x) "string") (in $sizeKeys $x))) }}{{ $ok = false }}{{ end -}}
+          {{- else if eq $k "fit" -}}
+            {{- if not (or (eq $x nil) (and (eq (printf "%T" $x) "string") (in (slice "cover" "contain") $x))) }}{{ $ok = false }}{{ end -}}
+          {{- else -}}
+            {{- $ok = false -}}
+          {{- end -}}
+        {{- end -}}
+        {{- if not $ok }}{{ break }}{{ end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- else if in (slice "order" "groupOrder") $name -}}
+    {{- $ok = eq $kind "list" -}}
+    {{- if $ok }}{{ range $v }}{{ if ne (printf "%T" .) "string" }}{{ $ok = false }}{{ end }}{{ end }}{{ end -}}
+  {{- else if in (slice "credit" "themeSwitch") $name -}}
+    {{- $ok = eq $kind "bool" -}}
+  {{- else if eq $name "layout" -}}
+    {{- $ok = and (eq $kind "string") (in (slice "grid" "strip") $v) -}}
+  {{- else if eq $name "seeAll" -}}
+    {{- $ok = and (eq $kind "map") (partial "visualci-gallery/safe-href.html" (index $v "href")) (in (slice "null" "string") (partial "visualci-gallery/kind.html" (index $v "text"))) -}}
+  {{- else if eq $name "preload" -}}
+    {{- if eq $kind "map" -}}
+      {{- range $k, $x := $v -}}
+        {{- if not (in (slice "fold" "count" "bytes" "parallel") $k) -}}{{ $ok = false -}}
+        {{- else if ne $x nil -}}
+          {{- if eq $k "parallel" -}}
+            {{- if not (and (partial "visualci-gallery/whole.html" $x) (ge $x 1) (le $x 8)) }}{{ $ok = false }}{{ end -}}
+          {{- else if not (partial "visualci-gallery/bytes.html" (dict "v" $x "null" false)) }}{{ $ok = false }}{{ end -}}
+        {{- end -}}
+      {{- end -}}
+    {{- else -}}
+      {{- $ok = eq $kind "bool" -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if not $ok }}{{ $bad = $name }}{{ break }}{{ end -}}
+{{- end -}}
+{{- return cond (eq $bad "") "" (printf "gallery option %s is invalid" $bad) -}}

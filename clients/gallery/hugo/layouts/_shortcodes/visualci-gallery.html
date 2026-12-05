@@ -1,0 +1,38 @@
+{{- /* {{< visualci-gallery manifest="https://app.visualci.com/g/acme/web.json" >}}, or with the options as YAML inside:
+
+    {{< visualci-gallery >}}
+    manifest: https://app.visualci.com/g/acme/web.json
+    title: null
+    screens:
+      overview: {title: Overview, caption: Everything at a glance.}
+    {{< /visualci-gallery >}}
+
+Options in the contract's spelling (headingLevel, groupOrder, themeSwitch, seeAll, ...). The simple ones can be
+parameters too (layout="strip"); an option given both ways fails the build, as does an invalid one. */ -}}
+{{- $args := dict -}}
+{{- $err := "" -}}
+{{- if .IsNamedParams -}}
+  {{- range $k, $v := .Params }}{{ $args = merge $args (dict $k $v) }}{{ end -}}
+{{- else if .Params -}}
+  {{- $err = `its parameters need names: manifest="https://app.visualci.com/g/<org>/<project>.json"` -}}
+{{- end -}}
+{{- with trim .Inner " \n\t\r" -}}
+  {{- $yaml := resources.FromString (printf "visualci-gallery/options-%s.yaml" (md5 .)) . -}}
+  {{- with try (transform.Unmarshal $yaml) -}}
+    {{- if .Err -}}
+      {{- $err = printf "the options inside aren't valid YAML: %s" (replaceRE `\A(?s:.*)error calling Unmarshal: ((?s:.*)unmarshal failed: )?` "" (string .Err)) -}}
+    {{- else if ne (printf "%T" .Value) "map[string]interface {}" -}}
+      {{- $err = "the options inside must be YAML keys and values (manifest: ..., title: ...)" -}}
+    {{- else -}}
+      {{- range $k, $v := .Value -}}
+        {{- if isset $args $k }}{{ $err = printf "option %s is given twice, as a parameter and inside" $k }}{{ end -}}
+        {{- $args = merge $args (dict $k $v) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if $err -}}
+  {{- errorf "visualci-gallery in %s: %s" .Position $err -}}
+{{- else -}}
+  {{- partial "visualci-gallery.html" (merge $args (dict "page" .Page "where" (string .Position))) -}}
+{{- end -}}

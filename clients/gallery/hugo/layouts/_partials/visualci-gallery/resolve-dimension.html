@@ -1,0 +1,27 @@
+{{- /* One dimension, every field filled in: .d the option's entry (empty for none), .base the built-in one or nil. */ -}}
+{{- $d := .d -}}
+{{- $base := .base -}}
+{{- $key := index $d "key" -}}
+{{- $label := index $d "label" -}}
+{{- $missing := index $d "missing" -}}
+{{- if ne $base nil -}}
+  {{- $key = $base.key -}}
+  {{- if eq $label nil }}{{ $label = $base.label }}{{ end -}}
+  {{- if eq $missing nil }}{{ $missing = $base.missing }}{{ end -}}
+{{- else -}}
+  {{- if eq $label nil }}{{ $label = $key }}{{ end -}}
+  {{- if eq $missing nil }}{{ $missing = "first" }}{{ end -}}
+{{- end -}}
+{{- $values := slice -}}
+{{- if ne (index $d "values") nil -}}
+  {{- range index $d "values" -}}
+    {{- $below := index . "below" -}}
+    {{- if ne $below nil }}{{ $below = int $below }}{{ end -}}
+    {{- $vlabel := index . "label" -}}
+    {{- if eq $vlabel nil }}{{ $vlabel = .key }}{{ end -}}
+    {{- $values = $values | append (dict "key" .key "label" $vlabel "below" $below) -}}
+  {{- end -}}
+{{- else -}}
+  {{- $values = $base.values -}}
+{{- end -}}
+{{- return dict "key" $key "label" $label "missing" $missing "values" $values -}}

@@ -1,0 +1,10 @@
+{{- /* Whether . is a whole number as JSON or YAML gives it: an integer, or a float with no fraction (JavaScript can't
+tell 1440 from 1440.0). Not a bool, not a string, not infinite. */ -}}
+{{- $t := printf "%T" . -}}
+{{- $ok := false -}}
+{{- if in (slice "int" "int8" "int16" "int32" "int64" "uint" "uint8" "uint16" "uint32" "uint64") $t -}}
+  {{- $ok = true -}}
+{{- else if in (slice "float64" "float32") $t -}}
+  {{- $ok = and (eq . (math.Floor .)) (lt (math.Abs .) 1e308) -}}
+{{- end -}}
+{{- return $ok -}}

@@ -306,6 +306,10 @@ jobs:
           python-version: "3.14"
       - run: bin/assets && python -m venv "$RUNNER_TEMP/gallery-python" && "$RUNNER_TEMP/gallery-python/bin/pip" install --quiet -r examples/requirements.txt -e . && echo "GALLERY_PYTHON=$RUNNER_TEMP/gallery-python/bin/python" >> "$GITHUB_ENV"
         working-directory: clients/gallery/python
+      # Hugo (mise.toml), for the Hugo module's example site.
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: hugo
       - uses: ./.github/actions/playwright
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
@@ -569,6 +573,13 @@ jobs:
         working-directory: clients/gallery/python
         env:
           PYTHONPATH: src
+      # The gallery's Hugo module (Go templates): the contract's golden fixtures, on the oldest Hugo it supports and
+      # mise.toml's.
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: hugo
+      - run: tests/run.sh && mise exec hugo@0.146.0 -- tests/run.sh
+        working-directory: clients/gallery/hugo
       # The Compare two PDFs page runs crates/visualci-wasm in the browser (scripts/wasm.mjs builds it).
       - run: rustup target add wasm32-unknown-unknown
       # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ if .IsHome }}{{ site.Title }}{{ else }}{{ .Title }} · {{ site.Title }}{{ end }}</title>
+  <link rel="stylesheet" href="{{ "site.css" | relURL }}">
+  <script src="{{ "theme.js" | relURL }}"></script>
+</head>
+<body>
+  <nav>
+    <a href="{{ "/" | relURL }}">Home</a>
+    <a href="{{ "screenshots/" | relURL }}">Screenshots</a>
+    <a href="{{ "tour/" | relURL }}">Tour</a>
+    <a href="{{ "app/" | relURL }}">The app</a>
+    <button id="theme-toggle" type="button">Light or dark</button>
+  </nav>
+  <main>
+    {{ block "main" . }}{{ end }}
+  </main>
+</body>
+</html>

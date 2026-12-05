@@ -1,0 +1,57 @@
+{{- /* How a manifest name pairs (contract/SPEC.md, "A shot's name"): trailing "-"-separated tokens that are value keys, a
+CSS width and "2x" are peeled off the end, and the rest is the screen's key. .name, .dims (resolved). Returns {key,
+values (the value each dimension the name names has, by dimension key), x2, cssWidth (or nil)}. */ -}}
+{{- $base := replaceRE `\.([pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])\z` "" .name -}}
+{{- $parts := split $base "/" -}}
+{{- $last := index (last 1 $parts) 0 -}}
+{{- $folder := delimit (first (sub (len $parts) 1) $parts) "/" -}}
+{{- $owner := dict -}}
+{{- range $d := .dims }}{{ range $d.values }}{{ $owner = merge $owner (dict .key $d.key) }}{{ end }}{{ end -}}
+{{- $tokens := split $last "-" -}}
+{{- $x2 := false -}}
+{{- if eq (index (last 1 $tokens) 0) "2x" -}}
+  {{- $tokens = first (sub (len $tokens) 1) $tokens -}}
+  {{- $x2 = true -}}
+{{- end -}}
+{{- $values := dict -}}
+{{- $cssWidth := index dict "none" -}}
+{{- $named := false -}}
+{{- range seq (add (len $tokens) 1) -}}
+  {{- $peeled := false -}}
+  {{- $n := len $tokens -}}
+  {{- if gt $n 0 -}}
+    {{- range $take := seq $n 1 -}}
+      {{- $candidate := delimit (after (sub $n $take) $tokens) "-" -}}
+      {{- $dim := index $owner $candidate -}}
+      {{- if and $dim (not (isset $values $dim)) -}}
+        {{- $values = merge $values (dict $dim $candidate) -}}
+        {{- $tokens = first (sub $n $take) $tokens -}}
+        {{- $named = true -}}
+        {{- $peeled = true -}}
+        {{- break -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if $peeled }}{{ continue }}{{ end -}}
+  {{- if and (eq $cssWidth nil) (gt (len $tokens) 0) (findRE `\A[0-9]+\z` (index (last 1 $tokens) 0) 1) -}}
+    {{- $digits := strings.TrimLeft "0" (index (last 1 $tokens) 0) | default "0" -}}
+    {{- /* Past 18 digits a width is too big to matter (the open size, never scaled). */ -}}
+    {{- $cssWidth = 1000000000000000000 -}}
+    {{- if le (len $digits) 18 }}{{ $cssWidth = int $digits }}{{ end -}}
+    {{- $tokens = first (sub (len $tokens) 1) $tokens -}}
+    {{- continue -}}
+  {{- end -}}
+  {{- break -}}
+{{- end -}}
+{{- /* "<screen>/<width>" (the last part only a width, under a folder) pairs by its folder. */ -}}
+{{- $widthOnly := and (ne $cssWidth nil) (eq (len $tokens) 0) (ne $folder "") -}}
+{{- $out := dict -}}
+{{- if or (and (not $named) (not $widthOnly)) (and (eq (len $tokens) 0) (eq $folder "")) -}}
+  {{- $out = dict "key" $base "values" dict "x2" false "cssWidth" nil -}}
+{{- else -}}
+  {{- $rest := delimit $tokens "-" -}}
+  {{- $key := $folder -}}
+  {{- if gt (len $tokens) 0 }}{{ $key = cond (ne $folder "") (printf "%s/%s" $folder $rest) $rest }}{{ end -}}
+  {{- $out = dict "key" $key "values" $values "x2" $x2 "cssWidth" $cssWidth -}}
+{{- end -}}
+{{- return $out -}}

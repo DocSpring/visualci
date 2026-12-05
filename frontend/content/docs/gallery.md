@@ -19,6 +19,7 @@ A gallery library turns the manifest into a screenshots page: a tab for each gro
 - [Docusaurus](/docs/gallery/docusaurus/): a plugin and an MDX component.
 - [VitePress](/docs/gallery/vitepress/): a Vite plugin and a Vue component.
 - [MkDocs](/docs/gallery/mkdocs/): a fenced block in any page, with Material for MkDocs.
+- [Hugo](/docs/gallery/hugo/): a shortcode in any page, or a partial in a layout.
 - [Ruby](/docs/gallery/ruby/): Rails, or any Rack app.
 - [Python](/docs/gallery/python/): Django, Flask, or Jinja.
 - [Rust](/docs/gallery/rust/): Askama, Loco and axum, or plain.

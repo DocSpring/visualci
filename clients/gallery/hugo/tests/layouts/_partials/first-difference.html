@@ -1,0 +1,9 @@
+{{- /* The first line where .got differs from .want. */ -}}
+{{- $want := split .want "\n" -}}
+{{- $got := split .got "\n" -}}
+{{- $out := "" -}}
+{{- range $i, $w := $want -}}
+  {{- $g := cond (lt $i (len $got)) (index $got (cond (lt $i (len $got)) $i 0)) "<none>" -}}
+  {{- if ne $w $g }}{{ $out = printf "line %d\nwant %s\ngot  %s" (add $i 1) $w $g }}{{ break }}{{ end -}}
+{{- end -}}
+{{- return (or $out "(longer output)") -}}

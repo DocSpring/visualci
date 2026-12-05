@@ -1,0 +1,4 @@
+{{- /* A combination's id: its value keys in the dimensions' order, joined with ".". .dims, .values. */ -}}
+{{- $keys := slice -}}
+{{- range .dims }}{{ $keys = $keys | append (index $.values .key) }}{{ end -}}
+{{- return delimit $keys "." -}}

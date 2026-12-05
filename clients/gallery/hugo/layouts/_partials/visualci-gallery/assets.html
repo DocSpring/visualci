@@ -1,0 +1,30 @@
+{{- /* The gallery's stylesheet and script, once a page (. is the page), published with the site: the library's files of
+this module's version from jsDelivr when the site builds, unless the site has its own copies in
+assets/visualci-gallery/ (gallery.css, gallery.iife.js). params.visualciGallery.assets = false leaves them out, for a
+site that adds them itself. */ -}}
+{{- $params := site.Params.visualciGallery | default dict -}}
+{{- if and (ne (index $params "assets") false) (not (.Store.Get "visualciGalleryAssets")) -}}
+  {{- .Store.Set "visualciGalleryAssets" true -}}
+  {{- $base := printf "https://cdn.jsdelivr.net/npm/visualci-gallery@%s/dist/" (partialCached "visualci-gallery/version.html" "") -}}
+  {{- $files := dict -}}
+  {{- range $name := slice "gallery.css" "gallery.iife.js" -}}
+    {{- $file := resources.Get (printf "visualci-gallery/%s" $name) -}}
+    {{- if not $file -}}
+      {{- with try (resources.GetRemote (printf "%s%s" $base $name)) -}}
+        {{- with .Err }}{{ errorf "visualci-gallery couldn't download its %s from %s: %s" $name $base . }}{{ end -}}
+        {{- $file = .Value -}}
+      {{- end -}}
+      {{- if not $file }}{{ errorf "visualci-gallery couldn't download its %s from %s" $name $base }}{{ end -}}
+    {{- end -}}
+    {{- $files = merge $files (dict (replace $name "." "_") $file) -}}
+  {{- end -}}
+  {{- with $files.gallery_css -}}
+    {{- $css := . | resources.Copy "visualci-gallery/gallery.css" | minify | fingerprint -}}
+    {{- printf `<link rel="stylesheet" href="%s" integrity="%s" crossorigin="anonymous">` $css.RelPermalink $css.Data.Integrity | safeHTML -}}
+  {{- end -}}
+  {{- with $files.gallery_iife_js -}}
+    {{- $js := slice . (resources.Get "visualci-gallery/init.js") | resources.Concat "visualci-gallery/gallery.js" | minify | fingerprint -}}
+    {{- printf `<script src="%s" integrity="%s" crossorigin="anonymous" defer></script>` $js.RelPermalink $js.Data.Integrity | safeHTML -}}
+  {{- end -}}
+  {{- "\n" | safeHTML -}}
+{{- end -}}

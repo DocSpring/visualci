@@ -1,0 +1,11 @@
+{{- /* What . is, as JSON has it: "string", "bool", "number", "map", "list" or "null" (else "other"). */ -}}
+{{- $t := printf "%T" . -}}
+{{- $k := "other" -}}
+{{- if eq $t "string" -}}{{- $k = "string" -}}
+{{- else if eq $t "bool" -}}{{- $k = "bool" -}}
+{{- else if eq $t "<nil>" -}}{{- $k = "null" -}}
+{{- else if hasPrefix $t "map[string]" -}}{{- $k = "map" -}}
+{{- else if hasPrefix $t "[]" -}}{{- $k = "list" -}}
+{{- else if in (slice "int" "int8" "int16" "int32" "int64" "uint" "uint8" "uint16" "uint32" "uint64" "float64" "float32") $t -}}{{- $k = "number" -}}
+{{- end -}}
+{{- return $k -}}

@@ -1,0 +1,10 @@
+{{- /* The value keys some of .variants have, by dimension key, each in its dimension's order. .dims, .variants. */ -}}
+{{- $out := dict -}}
+{{- range $d := .dims -}}
+  {{- $keys := slice -}}
+  {{- range $v := $d.values -}}
+    {{- range $.variants }}{{ if eq (index .values $d.key) $v.key }}{{ $keys = $keys | append $v.key }}{{ break }}{{ end }}{{ end -}}
+  {{- end -}}
+  {{- $out = merge $out (dict $d.key $keys) -}}
+{{- end -}}
+{{- return $out -}}

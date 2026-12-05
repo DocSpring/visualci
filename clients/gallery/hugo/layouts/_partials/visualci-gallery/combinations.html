@@ -1,0 +1,13 @@
+{{- /* Every combination of one value per dimension, the first dimension varying slowest, each in the order given.
+.dims, .opts (the value keys to use, by dimension key). */ -}}
+{{- $out := slice (dict) -}}
+{{- range $d := .dims -}}
+  {{- $next := slice -}}
+  {{- range $c := $out -}}
+    {{- range $k := index $.opts $d.key -}}
+      {{- $next = $next | append (merge $c (dict $d.key $k)) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $out = $next -}}
+{{- end -}}
+{{- return $out -}}

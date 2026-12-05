@@ -1,0 +1,3 @@
+{{- /* A group's name as an id: ASCII lower case, each run of anything else one hyphen, "group" when nothing's left. */ -}}
+{{- $slug := strings.Trim (lower (replaceRE `[^A-Za-z0-9]+` "-" .)) "-" -}}
+{{- return (or $slug "group") -}}

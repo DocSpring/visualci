@@ -1,0 +1,36 @@
+{{- /* A VisualCI screenshots gallery, rendered when the site builds:
+
+    {{ partial "visualci-gallery.html" (dict "page" . "manifest" "https://app.visualci.com/g/acme/web.json" "layout" "strip" "title" nil) }}
+
+"page" is the page it's on (the gallery's script and stylesheet are added once a page), "manifest" the gallery
+manifest's URL (or a manifest already parsed), and every other key a gallery option in the contract's spelling (title,
+headingLevel, id, dimensions, screens, order, groups, groupOrder, credit, layout, themeSwitch, seeAll, preload). A
+manifest that can't be read, or has nothing to show, and invalid options fail the build. */ -}}
+{{- $page := .page -}}
+{{- $where := .where -}}
+{{- if not $where }}{{ $where = "a template" }}{{ with $page }}{{ $where = .RelPermalink }}{{ end }}{{ end -}}
+{{- $options := dict -}}
+{{- range $k, $v := . -}}
+  {{- if not (in (slice "page" "manifest" "where") $k) }}{{ $options = merge $options (dict $k $v) }}{{ end -}}
+{{- end -}}
+{{- $manifest := .manifest -}}
+{{- $err := "" -}}
+{{- if eq (printf "%T" $manifest) "string" -}}
+  {{- $read := partial "visualci-gallery/fetch.html" $manifest -}}
+  {{- $err = $read.error -}}
+  {{- $manifest = $read.manifest -}}
+{{- else if eq $manifest nil -}}
+  {{- $err = "the gallery needs a manifest: its URL, https://app.visualci.com/g/<org>/<project>.json" -}}
+{{- end -}}
+{{- $html := "" -}}
+{{- if not $err -}}
+  {{- $r := partial "visualci-gallery/model.html" (dict "manifest" $manifest "options" $options) -}}
+  {{- $err = $r.error -}}
+  {{- if not $err }}{{ $html = partial "visualci-gallery/render.html" $r.model }}{{ end -}}
+{{- end -}}
+{{- if $err -}}
+  {{- errorf "visualci-gallery in %s: %s" $where $err -}}
+{{- else -}}
+  {{- with $page }}{{ partial "visualci-gallery/assets.html" . }}{{ end -}}
+  {{- $html | safeHTML -}}
+{{- end -}}
