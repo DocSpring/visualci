@@ -236,7 +236,7 @@ await writeStandalone({
   title: 'Screenshots',
   description: "Every screen of VisualCI's web app, light and dark, on a desktop and on a phone, from its own public gallery.",
   html:
-    `<p class="gx-lede">Every screen of VisualCI's web app, light and dark, on a desktop and on a phone. VisualCI's own tests take them, and they come from its <a href="/docs/gallery/">public gallery</a>, so each one changes when it is approved. As JSON: <a href="${GALLERY_MANIFEST}">visualci.json</a>.</p>` +
+    `<p class="gx-lede">Every screen of VisualCI's web app, light and dark, on a desktop and on a phone. This page is a VisualCI gallery: VisualCI's own tests take the screenshots, and each one changes here when its change is approved. <a href="/docs/gallery/">Publish a gallery of your own</a>, or read this one as JSON: <a href="${GALLERY_MANIFEST}">visualci.json</a>.</p>` +
     `<div id="screenshot-gallery" class="gx">${galleryRender(gallery)}</div>`,
   copy: galleryMarkdown(),
 })

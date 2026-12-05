@@ -3795,6 +3795,11 @@ svg.regions-dim {
   display: block;
 }
 
+/* A screenshot beside a section's text (a split section's second column), not under it. */
+.lp-shot-side {
+  margin: 0;
+}
+
 /* A tall screenshot shown from the top: the frame keeps its shape before the image loads. */
 .lp-shot-crop {
   aspect-ratio: 1440 / 1100;
@@ -3804,6 +3809,125 @@ svg.regions-dim {
   height: 100%;
   object-fit: cover;
   object-position: top;
+}
+
+/* A screenshot that opens full size (GalleryZoom): the thumbnail is a link with a zoom-in cursor. */
+.lp-zoom {
+  display: block;
+  border-radius: var(--radius-lg);
+  cursor: zoom-in;
+}
+
+.lp-zoom:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+.lp-zoom-box {
+  width: min(100vw - 2 * var(--space-4), 92rem);
+  max-width: none;
+  max-height: calc(100dvh - 2 * var(--space-4));
+  padding: 0;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-ink-2);
+  box-shadow: var(--shadow-pop);
+}
+
+.lp-zoom-box[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.lp-zoom-box::backdrop {
+  background: var(--color-scrim);
+}
+
+.lp-zoom-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.lp-zoom-box .lp-zoom-bar h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  letter-spacing: normal;
+  line-height: 1.3;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.lp-zoom-close {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-ink-2);
+  cursor: pointer;
+}
+
+.lp-zoom-close:hover {
+  background: var(--color-sunken);
+  color: var(--color-ink);
+}
+
+.lp-zoom-close:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* A full-page capture is taller than the screen: it scrolls inside the dialog, never the page behind. */
+.lp-zoom-view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4);
+  background: var(--color-sunken);
+}
+
+.lp-zoom-view img {
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  cursor: zoom-out;
+}
+
+.lp-zoom-view img.lp-shot-light {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .lp-zoom-view img.lp-shot-light {
+    display: none;
+  }
+}
+
+:root[data-theme='dark'] .lp-zoom-view img.lp-shot-light {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .lp-zoom-box {
+    width: calc(100vw - 2 * var(--space-2));
+    max-height: calc(100dvh - 2 * var(--space-2));
+  }
+
+  .lp-zoom-view {
+    padding: var(--space-2);
+  }
 }
 
 /* A gallery screenshot that couldn't load: its description, in the space it would have taken. */
@@ -4630,7 +4754,7 @@ svg.regions-dim {
 .setup-landed {
   margin: 0;
   padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius);
   background: var(--color-added-soft);
   color: var(--color-ink);
 }
@@ -4674,7 +4798,7 @@ svg.regions-dim {
   padding: 0;
   display: grid;
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius);
 }
 
 .setup-offer {

@@ -10,6 +10,7 @@ import { useAppSession } from '../lib/appSession'
 import { SiteFooter } from '../components/SiteFooter'
 import { AgentPrompt } from '../components/AgentPrompt'
 import { GalleryImage } from '../components/GalleryImage'
+import { GalleryZoom } from '../components/GalleryZoom'
 import { demoUrl } from '../lib/demo'
 
 function Terminal() {
@@ -354,32 +355,41 @@ export function Landing() {
             <div className="lp-stack">
               <h2>Screenshots for your own site</h2>
               <p>
-                Your tests already take screenshots of your product. Publish the approved ones and put them on your
-                homepage and in your docs. Approve a change, and the image on your site updates. No screenshots are
-                committed to git.
+                Publish your approved screenshots as a gallery and use them on your homepage and in your docs. When you
+                approve a change, the image on your site updates.
               </p>
               <p>
-                The screenshots on this page come from VisualCI’s own gallery, and so does{' '}
-                <a href="https://fleetlayer.ai/screenshots/">Fleetlayer’s screenshot page</a>.
-              </p>
-              <p>
-                <a href={siteUrl('/docs/gallery/')}>Publish a gallery</a> or <a href={siteUrl('/screenshots/')}>see ours</a>.
+                <a href={siteUrl('/docs/gallery/')}>Publish a gallery</a>, or see <a href={siteUrl('/screenshots/')}>ours</a>{' '}
+                and <a href="https://fleetlayer.ai/screenshots/">Fleetlayer’s</a>.
               </p>
             </div>
-            <dl className="lp-specs">
-              <div>
-                <dt>One URL per screenshot</dt>
-                <dd className="mono lp-url">app.visualci.com/g/acme/web/home/1440-light.png</dd>
-              </div>
-              <div>
-                <dt>A JSON list of them</dt>
-                <dd className="mono lp-url">app.visualci.com/g/acme/web.json</dd>
-              </div>
-              <div>
-                <dt>What’s public</dt>
-                <dd>The groups you name in <code>visualci.yml</code>, only from CI, only once approved on the default branch</dd>
-              </div>
-            </dl>
+            <figure className="lp-shot lp-shot-side">
+              <GalleryZoom
+                light="screenshots/site/screenshots/1440-light"
+                dark="screenshots/site/screenshots/1440-dark"
+                title="VisualCI's screenshots page"
+                alt="VisualCI's screenshots page: its own app's screenshots, published from its gallery"
+              >
+                <div className="lp-shot-img lp-shot-crop">
+                  <GalleryImage
+                    className="lp-shot-light"
+                    name="screenshots/site/screenshots/1440-light"
+                    width={1440}
+                    height={1100}
+                    sizes="(max-width: 1200px) calc(100vw - 32px), 516px"
+                    alt="VisualCI's screenshots page: its own app's screenshots, published from its gallery"
+                  />
+                  <GalleryImage
+                    className="lp-shot-dark"
+                    name="screenshots/site/screenshots/1440-dark"
+                    width={1440}
+                    height={1100}
+                    sizes="(max-width: 1200px) calc(100vw - 32px), 516px"
+                    alt="The same page in dark mode"
+                  />
+                </div>
+              </GalleryZoom>
+            </figure>
           </div>
         </section>
 
