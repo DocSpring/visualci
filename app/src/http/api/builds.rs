@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{ApiError, ApiProject, Body};
 use crate::auth::{Principal, Via};
+use crate::domain::boxed;
 use crate::domain::build_settings::BuildSettings;
 use crate::domain::builds::{self as domain, CreateParams, Stats};
 use crate::domain::snapshots::SnapshotParams;
@@ -348,25 +349,32 @@ pub async fn finalize(
             };
             let was_receiving = build.state == "receiving";
             let allow_empty = params.allow_empty || params.empty_reason.is_some();
-            let build = domain::finalize_shard(build, params.shard, allow_empty).await.map_err(ApiError::from)?;
+            // The steps that can process the build (a sync queue, in tests, runs it inside this request) are built in
+            // frames of their own ([`boxed`]), so this one stays small.
+            let build =
+                boxed(|| domain::finalize_shard(build, params.shard, allow_empty)).await.map_err(ApiError::from)?;
             let build = if was_receiving {
-                crate::domain::processing::stop_if_out_of_credits_without_reloading(build).await?
+                boxed(|| crate::domain::processing::stop_if_out_of_credits_without_reloading(build)).await?
             } else {
                 build
             };
             if was_receiving && build.state == "processing" {
                 // An empty rerun whose suite's earlier build was never finalized, or a skipped build whose branch's
                 // previous build was left unfinished, finalizes that build: it's processed first (`reruns::adopt`).
-                if let Some(adopted) = Box::pin(crate::domain::reruns::adopt(&build)).await? {
+                if let Some(adopted) = boxed(|| crate::domain::reruns::adopt(&build)).await? {
                     if crate::domain::reruns::ready(build.id, adopted).await? {
-                        crate::jobs::process_build::ProcessBuild { build_id: adopted }.dispatch().await?;
+                        boxed(|| {
+                            crate::jobs::process_build::ProcessBuild { build_id: adopted }.dispatch().into_future()
+                        })
+                        .await?;
                     }
                     crate::domain::reruns::started(build.id).await?;
                 }
                 crate::live::tell(project.id, Some(build.id)).await;
-                crate::jobs::process_build::ProcessBuild { build_id: build.id }.dispatch().await?;
+                boxed(|| crate::jobs::process_build::ProcessBuild { build_id: build.id }.dispatch().into_future())
+                    .await?;
             } else if was_receiving && build.state == "failed" {
-                crate::events::BuildChanged { build_id: build.id }.dispatch().await?;
+                boxed(|| crate::events::BuildChanged { build_id: build.id }.dispatch().into_future()).await?;
             }
             // The job may have run already (a synchronous queue): answer with the build as it is now.
             let build = Build::find(build.id).await?.unwrap_or(build);
