@@ -180,7 +180,7 @@ Use `LiveScreenshots.manifest` in the controller. The fallback is cached too, so
 
 ## Rack and ERB
 
-Without Rails, render the HTML yourself and serve the script and stylesheet from the gem's `app/assets` folder. A `config.ru`:
+Without Rails, render the HTML yourself and serve the script and stylesheet from the gem's `VisualCI::Gallery::ASSETS` folder. A `config.ru`:
 
 <!-- example: clients/gallery/ruby/examples/rack/config.ru -->
 ```ruby
@@ -200,9 +200,8 @@ page = ERB.new(File.read(File.join(__dir__, 'screenshots.html.erb')))
 
 # visualci_gallery.js and visualci_gallery.css from the gem, at /assets/javascripts/… and /assets/stylesheets/….
 # They change only with the gem's version, which the page puts in their URLs.
-assets = File.join(Gem.loaded_specs.fetch('visualci-gallery').full_gem_path, 'app/assets')
 map '/assets' do
-  run Rack::Files.new(assets, 'cache-control' => 'public, max-age=31536000, immutable')
+  run Rack::Files.new(VisualCI::Gallery::ASSETS, 'cache-control' => 'public, max-age=31536000, immutable')
 end
 
 run lambda { |env|

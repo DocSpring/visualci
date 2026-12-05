@@ -90,6 +90,7 @@ Load the one for the user's CI provider and test tools:
 - `visualci-config`: Keep VisualCI's settings in your repository. Ignore rules scoped to snapshot globs, thresholds, PDF rendering, the CI mode and what to upload, sent with every build.
 - `visualci-cypress`: Send Cypress screenshots to VisualCI, with a baseline per browser and a threshold for anti-aliasing.
 - `visualci-deterministic`: Make browser screenshots the same on every run, so VisualCI shows only real changes, with recipes for Playwright, Cypress and Storybook.
+- `visualci-gallery`: Publish approved screenshots at stable public URLs, with a JSON manifest, and show them on your own site as a screenshots page, with libraries for JS, Astro, Ruby, Python and Rust.
 - `visualci-github-actions`: Send VisualCI builds from GitHub Actions, including runners from Blacksmith and Depot, with the right commit and pull request.
 - `visualci-gitlab`: Send VisualCI builds from GitLab CI. The CLI reads the commit, branch and merge request from GitLab's variables.
 - `visualci-insta`: Send insta snapshot files to VisualCI, so a changed snapshot waits for review instead of failing cargo test.

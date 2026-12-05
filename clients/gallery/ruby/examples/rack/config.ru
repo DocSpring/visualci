@@ -14,9 +14,8 @@ page = ERB.new(File.read(File.join(__dir__, 'screenshots.html.erb')))
 
 # visualci_gallery.js and visualci_gallery.css from the gem, at /assets/javascripts/… and /assets/stylesheets/….
 # They change only with the gem's version, which the page puts in their URLs.
-assets = File.join(Gem.loaded_specs.fetch('visualci-gallery').full_gem_path, 'app/assets')
 map '/assets' do
-  run Rack::Files.new(assets, 'cache-control' => 'public, max-age=31536000, immutable')
+  run Rack::Files.new(VisualCI::Gallery::ASSETS, 'cache-control' => 'public, max-age=31536000, immutable')
 end
 
 run lambda { |env|
