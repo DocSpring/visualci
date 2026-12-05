@@ -108,10 +108,14 @@ set -a
 . "$run/env"
 set +a
 
-# Caddy's container, named for this run (a runner can keep an earlier job's). Earlier runs' Caddys go first, then
-# whatever else holds the ports this run binds: 80 and 443 can't move, since the hosts' https URLs need them.
+# Caddy's container, named for this run (a runner can keep an earlier job's). On CI earlier runs' Caddys go first,
+# then whatever else holds the ports this run binds: 80 and 443 can't move, since the hosts' https URLs need them.
+# Elsewhere nothing is stopped: free-port.sh names what holds a port and the run stops.
 caddy="visualci-journeys-caddy-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${GITHUB_JOB:-journeys}"
-docker ps -aq --filter label=visualci-journeys-caddy=1 | xargs -r docker rm -f >/dev/null
+docker rm -f "$caddy" >/dev/null 2>&1 || true
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+  docker ps -aq --filter label=visualci-journeys-caddy=1 | xargs -r docker rm -f >/dev/null
+fi
 "$root/scripts/ci/free-port.sh" 80 443 "$port" "$stub_port" || fail "a port the journeys need is taken (above)"
 
 pids=()

@@ -15,7 +15,8 @@ sudo_=()
 [ -n "$ci" ] && sudo -n true 2>/dev/null && sudo_=(sudo -n)
 status=0
 
-listeners() { "${sudo_[@]}" ss -Hltnp "sport = :$1" 2>/dev/null; }
+command -v ss >/dev/null || { echo "free-port.sh needs ss (iproute2)"; exit 1; }
+listeners() { ${sudo_[@]+"${sudo_[@]}"} ss -Hltnp "sport = :$1" 2>/dev/null; }
 
 # The container a process runs in (its cgroup names it), or the one docker-proxy publishes the port for
 container_of() {
@@ -59,7 +60,7 @@ for port in "$@"; do
   for pid in $pids; do
     kill -0 "$pid" 2>/dev/null || continue
     grep -q docker-proxy "/proc/$pid/comm" 2>/dev/null && continue
-    "${sudo_[@]}" kill "$pid" 2>/dev/null && echo "  stopped pid $pid"
+    ${sudo_[@]+"${sudo_[@]}"} kill "$pid" 2>/dev/null && echo "  stopped pid $pid"
   done
   for _ in $(seq 1 15); do [ -z "$(listeners "$port")" ] && break; sleep 1; done
   if [ -n "$(listeners "$port")" ]; then
