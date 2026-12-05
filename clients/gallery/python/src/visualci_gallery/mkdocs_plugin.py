@@ -14,10 +14,10 @@
 
 The block is YAML: `manifest`, then the gallery's options in the package's spelling (heading_level, group_order,
 theme_switch, see_all, ...), passed to render() as they are. A block may be indented (in an admonition, a content
-tab, a list item). Each manifest is read once a build. A manifest that can't
-be read, or has nothing to show, and invalid options, fail the build, naming the page. The plugin adds the library's
-stylesheet and script to every page, and a small script that hydrates each gallery, again after Material's instant
-navigation. With theme_switch: false a gallery follows Material's palette toggle.
+tab, a list item). Each manifest is read once a build. A manifest that can't be read, or has nothing to show, and
+invalid options, fail the build, naming the page. The plugin adds the library's stylesheet and script to every page,
+the gallery's sizes scaled to Material's text, and a small script that hydrates each gallery, again after Material's
+instant navigation. With theme_switch: false a gallery follows Material's palette toggle.
 
 Plugin options: `timeout` (seconds for each try, default 20) and `attempts` (default 3).
 """
@@ -39,6 +39,20 @@ from . import GalleryError, fetch, render, static_dir
 
 ASSETS = "assets/visualci_gallery"
 FENCE = re.compile(r"^([ \t]*)(`{3,}|~{3,})\s*([^\s`]*)[^`]*$")
+
+# Material sets the root font size to 125% (20 px) and its article text to 0.8rem, so the gallery's rem sizes come out
+# a quarter too big there: a title larger than the page's h1, and phone cards too wide for two to fit on a phone. Under
+# Material's article (.md-typeset) the sizes are scaled to its 16 px text. A site sets its own on `.md-typeset .vg`.
+MATERIAL_CSS = """.md-typeset .vg {
+  --vg-gap: 1.2rem;
+  --vg-card-min: 17.6rem;
+  --vg-phone-card-min: 7.6rem;
+  --vg-title-size: 1.6rem;
+  --vg-group-title-size: 1.2rem;
+  --vg-card-title-size: 0.9rem;
+  --vg-small: 0.7rem;
+}
+"""
 
 # Hydrates every gallery on the page, on load and after each instant navigation (Material's document$), and lets the
 # galleries of a page that's gone go. <html data-theme> follows Material's dark mode (it marks it on
@@ -108,6 +122,7 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
 
     def on_config(self, config, **kwargs):
         config.extra_css.append(f"{ASSETS}/visualci_gallery.css")
+        config.extra_css.append(f"{ASSETS}/material.css")
         config.extra_javascript.append(f"{ASSETS}/visualci_gallery.js")
         config.extra_javascript.append(f"{ASSETS}/init.js")
         return config
@@ -121,6 +136,7 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
         static = static_dir() / "visualci_gallery"
         for name in ("visualci_gallery.js", "visualci_gallery.css"):
             files.append(File.generated(config, f"{ASSETS}/{name}", abs_src_path=str(static / name)))
+        files.append(File.generated(config, f"{ASSETS}/material.css", content=MATERIAL_CSS))
         files.append(File.generated(config, f"{ASSETS}/init.js", content=INIT_JS))
         return files
 

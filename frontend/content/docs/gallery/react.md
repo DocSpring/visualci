@@ -101,8 +101,10 @@ Set the `--vg-*` variables to your site's tokens. When the tokens change with yo
 
 <!-- example: clients/gallery/react/examples/next/app/site.css -->
 ```css
-/* The site's tokens, light and dark (the reader's setting, or the toggle's <html data-theme>), and the gallery's --vg-* variables set to them. */
+/* The site's tokens, light and dark (the reader's setting, or the toggle's <html data-theme>), and the gallery's --vg-* variables set to them.
+   color-scheme too: the gallery's other defaults (Canvas, LinkText) follow it. */
 :root {
+  color-scheme: light;
   --color-text: #1d1d1f;
   --color-muted: #6e6e73;
   --color-bg: #ffffff;
@@ -110,6 +112,7 @@ Set the `--vg-*` variables to your site's tokens. When the tokens change with yo
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --color-text: #f5f5f7;
     --color-muted: #a1a1a6;
     --color-bg: #111114;
@@ -117,14 +120,34 @@ Set the `--vg-*` variables to your site's tokens. When the tokens change with yo
   }
 }
 [data-theme="dark"] {
+  color-scheme: dark;
   --color-text: #f5f5f7;
   --color-muted: #a1a1a6;
   --color-bg: #111114;
   --color-brand: #4c9aff;
 }
 body {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 1.5rem 3rem;
+  font-family: system-ui, sans-serif;
   color: var(--color-text);
   background: var(--color-bg);
+}
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  padding: 1rem 0;
+}
+nav a {
+  color: var(--color-brand);
+  text-decoration: none;
+}
+#theme-toggle {
+  margin-left: auto;
+  font: inherit;
 }
 .vg {
   --vg-ink: var(--color-text);

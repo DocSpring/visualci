@@ -302,10 +302,16 @@ class MkDocsExample(unittest.TestCase):
                 prefix = "../" if path else ""
                 css = f'<link rel="stylesheet" href="{prefix}assets/visualci_gallery/visualci_gallery.css">'
                 self.assertLess(html.index(css), html.index(gallery))
+                # Material's sizes come after the library's stylesheet, so they win.
+                material = f'<link rel="stylesheet" href="{prefix}assets/visualci_gallery/material.css">'
+                self.assertLess(html.index(css), html.index(material))
                 lib = html.index(f'<script src="{prefix}assets/visualci_gallery/visualci_gallery.js"></script>')
                 self.assertLess(lib, html.index(f'<script src="{prefix}assets/visualci_gallery/init.js"></script>'))
         for name in ("visualci_gallery.js", "visualci_gallery.css"):
             self.assertEqual((STATIC / name).read_bytes(), (out / "assets/visualci_gallery" / name).read_bytes())
+        material = (out / "assets/visualci_gallery/material.css").read_text(encoding="utf-8")
+        self.assertIn(".md-typeset .vg {", material)
+        self.assertIn("--vg-phone-card-min: 7.6rem;", material)
         init = (out / "assets/visualci_gallery/init.js").read_text(encoding="utf-8")
         self.assertIn("VisualCIGallery.hydrate(el)", init)
         self.assertIn("document$.subscribe", init)

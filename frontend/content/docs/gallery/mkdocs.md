@@ -109,7 +109,7 @@ Set the `--vg-*` variables to your theme's tokens in a stylesheet in `extra_css`
 }
 ```
 
-[Gallery options](/docs/gallery/options/#theming) lists every variable.
+Material sets the page's root font size to 20 px, so the plugin also scales the gallery's sizes (gaps, card widths, titles) to Material's 16 px article text, on `.md-typeset .vg`. To set a size yourself, use that selector too: `.md-typeset .vg { --vg-phone-card-min: 9rem; }`. [Gallery options](/docs/gallery/options/#theming) lists every variable.
 
 ## Light and dark
 
