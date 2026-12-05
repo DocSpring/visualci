@@ -7,10 +7,14 @@ index_files = ["index.html"]
 no_progress = true
 max_concurrency = 8
 exclude = [
-  # The app, API and MCP hosts answer only signed-in or API requests (the site links their sign-in and endpoints).
-  '^https://(app|api|mcp)\.visualci\.com',
+  # Sign-in pages and API endpoints answer only signed-in or API requests. The app's public pages (galleries, the
+  # demo) are still checked.
+  '^https://app\.visualci\.com/(auth|api|oauth)/',
+  '^https://(api|mcp)\.visualci\.com',
 ]
 remap = [
   # GitHub builds a repository page's #readme anchor in JavaScript, so it's never in the HTML lychee reads.
   '^(https://github\.com/[^#]+)#readme$ $1',
+  # The Markdown copies (for agents) link anchors by their HTML pages' ids, which a Markdown heading doesn't have.
+  '^(https://visualci\.com/[^#]+\.md)#.*$ $1',
 ]
