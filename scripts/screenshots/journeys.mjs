@@ -550,12 +550,16 @@ await journey('sign-in-redirects-at-once-and-lists-after', async ({ page, shot }
   const inCallback = timed.filter((c) => c.started >= asked && c.finished !== null && c.finished <= answered).map((c) => c.call)
   expect(inCallback.length <= 3, `the sign-in callback made ${inCallback.length} GitHub calls: ${inCallback.join(', ')}`)
 
-  // An installation set up meanwhile waits on the listing: the page that loads itself again every second, held still
-  // for its shot
+  // An installation set up meanwhile waits on the listing: the page that loads itself again every second, served once
+  // without its refresh so the shot can't catch a reload (aborting the reload shows Chrome's error page instead)
   const setup = `${APP}/github/setup?installation_id=9999999&refreshed=1`
+  await page.route(setup, async (route) => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace(/<meta http-equiv="refresh"[^>]*>/, '')
+    await route.fulfill({ response, body })
+  })
   await page.goto(setup)
   await page.getByText('Finding your GitHub repositories…').waitFor()
-  await page.route(setup, (route) => route.abort())
   await shot('finding-repositories', { syncing: true })
   await page.unroute(setup)
 
