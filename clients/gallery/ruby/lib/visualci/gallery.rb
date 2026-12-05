@@ -169,7 +169,9 @@ module VisualCI
         end
         break
       end
-      return { key: base, values: {}, x2: false, css_width: nil } if !named || (tokens.empty? && folder == '')
+      # `<screen>/<width>` (the last part only a width, under a folder) pairs by its folder.
+      width_only = !css_width.nil? && tokens.empty? && folder != ''
+      return { key: base, values: {}, x2: false, css_width: nil } if (!named && !width_only) || (tokens.empty? && folder == '')
 
       rest = tokens.join('-')
       key = if tokens.empty? then folder

@@ -246,7 +246,10 @@ export function parseShot(name: string, dimensions: Dimension[] = DEFAULT_DIMENS
     }
     break;
   }
-  if (!named || (tokens.length === 0 && folder === "")) return { key: base, values: {}, x2: false, cssWidth: null };
+  // `<screen>/<width>` (the last part only a width, under a folder) pairs by its folder, as a theme-less app names its
+  // sizes; a width alone after other words (`overview-1440`) stays part of the name.
+  const widthOnly = cssWidth !== null && tokens.length === 0 && folder !== "";
+  if ((!named && !widthOnly) || (tokens.length === 0 && folder === "")) return { key: base, values: {}, x2: false, cssWidth: null };
   const rest = tokens.join("-");
   const key = tokens.length === 0 ? folder : folder ? `${folder}/${rest}` : rest;
   return { key, values, x2, cssWidth };

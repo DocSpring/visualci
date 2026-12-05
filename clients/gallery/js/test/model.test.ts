@@ -12,7 +12,10 @@ describe("parseShot", () => {
     ["home-1440-light", { key: "home", values: { theme: "light" }, x2: false, cssWidth: 1440 }],
     ["home-phone-dark", { key: "home", values: { theme: "dark", size: "phone" }, x2: false, cssWidth: null }],
     ["shots/home/phone-light", { key: "shots/home", values: { theme: "light", size: "phone" }, x2: false, cssWidth: null }],
-    // A width alone, or a name that is only values, is a screen of its own.
+    // `<screen>/<width>`: a theme-less app's sizes pair by folder.
+    ["issues/1440", { key: "issues", values: {}, x2: false, cssWidth: 1440 }],
+    ["issues/390-2x", { key: "issues", values: {}, x2: true, cssWidth: 390 }],
+    // A width alone after other words, or a name that is only values, is a screen of its own.
     ["overview-1440", { key: "overview-1440", values: {}, x2: false, cssWidth: null }],
     ["light", { key: "light", values: {}, x2: false, cssWidth: null }],
     ["1440-dark", { key: "1440-dark", values: {}, x2: false, cssWidth: null }],

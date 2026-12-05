@@ -272,7 +272,9 @@ pub fn parse_shot(name: &str, dimensions: &[Dimension]) -> Shot {
         }
         break;
     }
-    if !named || (tokens.is_empty() && folder.is_empty()) {
+    // `<screen>/<width>` (the last part only a width, under a folder) pairs by its folder.
+    let width_only = css_width.is_some() && tokens.is_empty() && !folder.is_empty();
+    if (!named && !width_only) || (tokens.is_empty() && folder.is_empty()) {
         return Shot { key: base, values: Values::new(), x2: false, css_width: None };
     }
     let rest = tokens.join("-");
@@ -1055,7 +1057,10 @@ mod tests {
             ("home-1440-light", shot("home", &[("theme", "light")], false, Some(1440))),
             ("home-phone-dark", shot("home", &[("theme", "dark"), ("size", "phone")], false, None)),
             ("shots/home/phone-light", shot("shots/home", &[("theme", "light"), ("size", "phone")], false, None)),
-            // A width alone, or a name that is only values, is a screen of its own.
+            // `<screen>/<width>`: a theme-less app's sizes pair by folder.
+            ("issues/1440", shot("issues", &[], false, Some(1440))),
+            ("issues/390-2x", shot("issues", &[], true, Some(390))),
+            // A width alone after other words, or a name that is only values, is a screen of its own.
             ("overview-1440", shot("overview-1440", &[], false, None)),
             ("light", shot("light", &[], false, None)),
             ("1440-dark", shot("1440-dark", &[], false, None)),

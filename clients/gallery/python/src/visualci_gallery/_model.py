@@ -173,7 +173,9 @@ def parse_shot(name: str, dimensions: list[dict[str, Any]] | None = None) -> dic
             css_width = _width(tokens.pop())
             continue
         break
-    if not named or (not tokens and folder == ""):
+    # `<screen>/<width>` (the last part only a width, under a folder) pairs by its folder.
+    width_only = css_width is not None and not tokens and folder != ""
+    if (not named and not width_only) or (not tokens and folder == ""):
         return {"key": base, "values": {}, "x2": False, "css_width": None}
     rest = "-".join(tokens)
     key = folder if not tokens else f"{folder}/{rest}" if folder else rest

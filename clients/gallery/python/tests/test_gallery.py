@@ -66,7 +66,10 @@ class Helpers(unittest.TestCase):
             "home-1440-light": shot("home", {"theme": "light"}, css_width=1440),
             "home-phone-dark": shot("home", {"theme": "dark", "size": "phone"}),
             "shots/home/phone-light": shot("shots/home", {"theme": "light", "size": "phone"}),
-            # A width alone, or a name that is only values, is a screen of its own.
+            # `<screen>/<width>`: a theme-less app's sizes pair by folder.
+            "issues/1440": shot("issues", {}, css_width=1440),
+            "issues/390-2x": shot("issues", {}, True, 390),
+            # A width alone after other words, or a name that is only values, is a screen of its own.
             "overview-1440": shot("overview-1440", {}),
             "light": shot("light", {}),
             "1440-dark": shot("1440-dark", {}),

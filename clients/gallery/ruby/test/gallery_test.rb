@@ -88,6 +88,8 @@ class GalleryOptionsTest < Minitest::Test
       'home-phone-dark' => { key: 'home', values: { 'theme' => 'dark', 'size' => 'phone' }, x2: false, css_width: nil },
       'shots/home/phone-light' => { key: 'shots/home', values: { 'theme' => 'light', 'size' => 'phone' }, x2: false,
                                     css_width: nil },
+      'issues/1440' => { key: 'issues', values: {}, x2: false, css_width: 1440 },
+      'issues/390-2x' => { key: 'issues', values: {}, x2: true, css_width: 390 },
       'overview-1440' => { key: 'overview-1440', values: {}, x2: false, css_width: nil },
       'light' => { key: 'light', values: {}, x2: false, css_width: nil },
       '1440-dark' => { key: '1440-dark', values: {}, x2: false, css_width: nil },

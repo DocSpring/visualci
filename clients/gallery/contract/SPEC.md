@@ -145,11 +145,14 @@ Strip a trailing `.png`, `.jpg`, `.jpeg` or `.webp` (ASCII letters in any case).
      zeros don't count, so `0390` is 390).
 3. When nothing peeled was a value (only a width, or nothing), or every token peeled and `folder` is empty, the
    peeling is undone (the 2x too): the key is the whole name without its extension, with no values and no width.
+   The exception is a `last` that was only a width (and perhaps `2x`) under a `folder`: that width counts, so a
+   theme-less app's `<screen>/<width>` shots pair into one screen per folder.
 4. Otherwise, when tokens are left, the key is `folder/` (when there is a folder) followed by them joined with `-`;
    when none are left, the key is `folder`.
 
 So `screenshots/app/billing/1440-dark-2x` is screen `screenshots/app/billing`, dark, CSS width 1440, 2x;
 `ios/usage-light` is `ios/usage`, light; `pages-edit-changed-light-390` is `pages-edit-changed`, light, 390;
+`issues/1440` and `issues/390` are screen `issues` at CSS widths 1440 and 390 (light, the theme's first value);
 `overview-1440` and `light` are screens of those names, with no values.
 
 Size: a value the name gives; else, with a CSS width, the size it falls under (`below`); else the group's `size`

@@ -1,0 +1,169 @@
+{
+  "layout": "grid",
+  "themeSwitch": true,
+  "seeAll": null,
+  "title": null,
+  "label": "Screenshots",
+  "headingLevel": 2,
+  "id": "vg",
+  "credit": true,
+  "preload": null,
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "portrait"
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "Redmine",
+      "title": "Redmine",
+      "slug": "redmine",
+      "fit": "cover",
+      "values": {
+        "theme": [
+          "light"
+        ],
+        "size": [
+          "desktop",
+          "phone"
+        ]
+      },
+      "screens": [
+        {
+          "key": "issues",
+          "title": "Issues",
+          "caption": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/redmine/issues/1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/redmine/issues/390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        },
+        {
+          "key": "projects",
+          "title": "Projects",
+          "caption": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/redmine/projects/1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/redmine/projects/390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        },
+        {
+          "key": "wiki",
+          "title": "Wiki",
+          "caption": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/redmine/wiki/1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/redmine/wiki/390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
