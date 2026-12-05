@@ -44,11 +44,12 @@ page), `screens` (`{key: {title, caption}}`), `order` (screen keys), `groups` (`
 next; false turns it off; `{fold, count, bytes, parallel}` sets its caps, the rest keeping their defaults 250, 500,
 50000000, 4), `deepLinks` (false: true keeps the open tab, screen and values in the URL's hash, so a link opens
 them), `text` (the gallery's own words, for another language: `{label, open, previous, next, close, back, forward,
-credit, and, search, empty, new}`, any of them), `search` (40: the grid's search box shows from that many screens;
+credit, and, search, empty, new, version, latest}`, any of them), `search` (40: the grid's search box shows from that many screens;
 true always, false never), `zoom` (true: pinch, ctrl-wheel, double-click and the + and - keys in the full-size view;
 false turns it off), `newBadges` (false: true badges screens whose picture changed in the last 30 days, a number sets
-the days). `load` and `mount` also take `manifest`, `timeout`, `attempts` and
-`fetch`. [SPEC.md](../contract/SPEC.md) has the details, including how screenshot names pair
+the days), `versions` (false: true shows a Version switch over the grid when the project reports versions). `load` and
+`mount` also take `manifest`, `ref` (a version's label or key: that release's gallery in place of Latest), `timeout`,
+`attempts` and `fetch`. [SPEC.md](../contract/SPEC.md) has the details, including how screenshot names pair
 (`<screen>-<light|dark>[-<width>]` or `<screen>/<width>-<light|dark>`).
 
 ## One screenshot

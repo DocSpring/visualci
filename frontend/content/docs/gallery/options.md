@@ -84,6 +84,7 @@ Every option is optional. Ruby and Python spell the multi-word ones in snake cas
 | `search` | `search` | `.search(true)`, `.search_from(20)` | `40` | A search box over the grid ([below](#search)). A number shows it once the gallery has that many screens; `true` always, `false` never. The strip has none. |
 | `zoom` | `zoom` | `.zoom(false)` | `true` | Zoom in the full-size view, by pinching, ctrl-scrolling, double-clicking and the + and - keys ([below](#zoom)). No buttons. |
 | `newBadges` | `new_badges` | `.new_badges(true)`, `.new_badges_days(14)` | `false` | A New badge on screens whose picture changed recently ([below](#new-badges)): `true` for the last 30 days, or a number of days. |
+| `versions` | `versions` | `.versions(true)` | `false` | A Version switch over the grid, when your project [reports versions](/docs/gallery/versions/) ([below](#versions)). The strip has none. |
 
 A library refuses options it can't use (an `id` that isn't a valid id, a `layout` it doesn't know) with an error that names the option, so a typo fails your build instead of rendering something else.
 
@@ -123,6 +124,8 @@ labels, so a French site changes those too. These are the options of the gallery
 | `search` | `Search screens` | The search box's placeholder and its name for screen readers. |
 | `empty` | `No screens match` | What the grid says when nothing matches the search. |
 | `new` | `New` | The New badge. |
+| `version` | `Version` | The Version switch's name for screen readers. |
+| `latest` | `Latest` | The Version switch's choice for the gallery as it is now. |
 
 ## Theming
 
@@ -220,6 +223,19 @@ screen starts unzoomed. There are no buttons for it, so nothing changes on scree
 The reader's browser decides from the time VisualCI approved the picture, so a page you built weeks ago doesn't still
 call those screens new. A screen counts as changed when any of its shots did, so a restyle that changes every screen
 marks them all. It's off by default.
+
+## Versions
+
+When your project [reports versions](/docs/gallery/versions/), `"versions": true` puts a Version switch over the
+grid: Latest (the gallery as it is now), then each version, newest first, as buttons for up to two versions and a
+drop-down list for more. Choosing one shows that version's screenshots in place, keeping the tab and the values the
+reader chose; with `deepLinks` on, the link names the version too (`#vg@v2-0-0/iphone`). The page carries your
+options so the browser can build each version the same way, so the switch works on a page any library rendered. A
+project that reports no versions shows no switch. It's off by default.
+
+To show one version for good, say on a versioned docs page, read its manifest instead of the main one: pass `ref`
+(`"v1.0.0"`, or its key `v1-0-0`) where you give the manifest's URL. Its gallery is the screenshots as they were at
+that release, and its switch, when on, starts there.
 
 ## Preloading
 
