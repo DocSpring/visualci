@@ -12,6 +12,7 @@ pub mod config;
 pub mod diff;
 pub mod image_hash;
 pub mod manifest;
+mod overlay_png;
 pub mod pdf;
 /// Text snapshots: the `snapshot-diff` crate.
 pub mod snapshot_text {

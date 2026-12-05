@@ -4,7 +4,7 @@ resolver = "3"
 members = ["crates/*", "app"]
 
 [workspace.package]
-version = "0.2.30"
+version = "0.2.31"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/DocSpring/visualci"
@@ -20,6 +20,11 @@ schemars = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "time", "signal"] }
 tempfile = "3"
+# Decoding PNG screenshots a row at a time, and writing diff overlays the same way (visualci-core::image_hash::Rows)
+png = "0.18"
+# The png crate's fast compressor, which the diff overlay is written with row by row (visualci-core::overlay_png)
+fdeflate = "0.3"
+crc32fast = "1"
 lopdf = { version = "0.47", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

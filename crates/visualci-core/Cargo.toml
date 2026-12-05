@@ -7,10 +7,13 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+crc32fast.workspace = true
+fdeflate.workspace = true
 globset.workspace = true
 hex.workspace = true
 image.workspace = true
 lopdf.workspace = true
+png.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

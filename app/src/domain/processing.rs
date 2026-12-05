@@ -98,6 +98,148 @@ const AGAIN_MINUTES: i64 = 20;
 /// build again when it's done ([`exclusive`]), rather than hold a worker while it waits.
 pub const JOB_WAIT_SECONDS: i64 = 10;
 
+/// How many runs of a build may die before it fails (`ProcessBuild`'s tries): a build whose runs keep killing their
+/// worker (out of memory, VISUALCI-PROD-SERVER-6) fails saying so, rather than retrying for ever or failing with the
+/// queue's "attempted more than its tries allow".
+pub const RUNS: u32 = 3;
+
+/// The mark a run leaves on its build while it works, inside [`exclusive`]: a run that finds it there when it takes the
+/// build knows the run before it never finished, and its worker died (ran out of memory, or was killed) while holding
+/// the build, since a live run would still hold it. A run that ends clears it ([`RunMark::end`]), and so does one whose
+/// future is dropped (the job's timeout, a panic: [`RunMark`]'s drop), so only a worker that dies leaves it.
+fn running_key(build_id: i64) -> String {
+    format!("builds.process-running:{build_id}")
+}
+
+/// How many runs of the build died before finishing ([`running_key`]).
+fn died_key(build_id: i64) -> String {
+    format!("builds.process-died:{build_id}")
+}
+
+/// How long the marks last: longer than any run and its retries.
+const RUN_MARK_HOURS: i64 = 24;
+
+/// A run's mark on its build ([`running_key`]), from [`note_run_start`]. [`RunMark::end`] clears it when the run ends.
+/// Dropped without that (the job's timeout drops the run's future, and so does a panic), it clears the mark in a task
+/// of its own: the run was cut off, its worker didn't die. Only a worker that dies (out of memory, SIGKILL) runs no
+/// drop, and leaves the mark for the next run to count.
+#[must_use = "end the run with `RunMark::end`"]
+pub struct RunMark {
+    build_id: i64,
+    context: Option<laravel::context::Context>,
+}
+
+impl RunMark {
+    /// The run ended: it finished, waits for renders, stopped for a deploy, or failed and failed the build. It didn't
+    /// die. `concluded`: the build is done with, so the count of runs that died starts again.
+    ///
+    /// # Errors
+    /// On a cache error.
+    pub async fn end(mut self, concluded: bool) -> laravel::Result<()> {
+        self.context = None;
+        laravel::cache::forget(&running_key(self.build_id)).await?;
+        if concluded {
+            laravel::cache::forget(&died_key(self.build_id)).await?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for RunMark {
+    fn drop(&mut self) {
+        let Some(context) = self.context.take() else { return };
+        let build_id = self.build_id;
+        tracing::warn!(build_id, "a run processing this build was cut off (the job's timeout, or a panic)");
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+        runtime.spawn(context.scope(async move {
+            if let Err(e) = laravel::cache::forget(&running_key(build_id)).await {
+                tracing::warn!(build_id, error = %e, "clearing a cut-off run's mark failed");
+            }
+        }));
+    }
+}
+
+/// Note that a run took the build, while holding it ([`exclusive`]). Returns how many runs before it died without
+/// finishing, counting the one just before when it left its mark ([`running_key`]), and this run's mark.
+///
+/// # Errors
+/// On a cache error.
+pub async fn note_run_start(build_id: i64) -> laravel::Result<(i64, RunMark)> {
+    use laravel::time::ToSpan;
+    let mut died = laravel::cache::get::<i64>(&died_key(build_id)).await?.unwrap_or(0);
+    if laravel::cache::pull::<bool>(&running_key(build_id)).await?.is_some() {
+        died += 1;
+        laravel::cache::put(&died_key(build_id), died, RUN_MARK_HOURS.hours()).await?;
+        tracing::warn!(
+            build_id,
+            died,
+            "the previous run processing this build never finished: its worker ran out of memory or was killed"
+        );
+    }
+    laravel::cache::put(&running_key(build_id), true, RUN_MARK_HOURS.hours()).await?;
+    Ok((died, RunMark { build_id, context: laravel::context::Context::current() }))
+}
+
+fn died_message(number: i32, died: i64) -> String {
+    let times = if died == 1 { "once".to_string() } else { format!("{died} times") };
+    format!("the worker ran out of memory (or was killed) processing build #{number}, {times}")
+}
+
+/// What `ProcessBuild` does past its [`RUNS`] tries ([`give_up`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum GaveUp {
+    /// Its runs' workers died: the build failed with this error, which the job fails with too.
+    Died(String),
+    /// Its tries ran out without a worker dying (errors before the run took the build, such as the database being
+    /// down): the build is left processing for the sweep to run again, as it was before the tries counted deaths, and
+    /// the job fails with this error.
+    Tries(String),
+    /// Nothing to do: the build isn't processing any more, or another run is processing it now.
+    Nothing,
+}
+
+/// The try past [`RUNS`]: fail the build when its runs' workers died ([`note_run_start`]), saying so; otherwise leave it
+/// for the sweep. Waits [`JOB_WAIT_SECONDS`] for the build, as [`run`] does: a dead run's hold may not have lapsed yet.
+///
+/// # Errors
+/// On a database or cache error.
+pub async fn give_up(build_id: i64) -> laravel::Result<GaveUp> {
+    // Under the build's processing lock: a run another job started meanwhile is live, and is left to finish.
+    let out = exclusive(build_id, JOB_WAIT_SECONDS, || async move {
+        let Some(mut build) = Build::find(build_id).await? else { return Ok(GaveUp::Nothing) };
+        if build.state != "processing" {
+            return Ok(GaveUp::Nothing);
+        }
+        let mut died = laravel::cache::get::<i64>(&died_key(build_id)).await?.unwrap_or(0);
+        // The last run's mark: it died too (it no longer holds the build, so it isn't running).
+        if laravel::cache::get::<bool>(&running_key(build_id)).await?.is_some() {
+            died += 1;
+        }
+        if died == 0 {
+            return Ok(GaveUp::Tries(format!(
+                "processing build #{} was tried more than its {RUNS} tries allow, without a worker dying: it's left \
+                 processing for the sweep",
+                build.number
+            )));
+        }
+        laravel::cache::forget(&running_key(build_id)).await?;
+        laravel::cache::forget(&died_key(build_id)).await?;
+        let message = died_message(build.number, died);
+        let error = Some(message.clone());
+        update!(build { state: "failed", error }).await?;
+        Ok(GaveUp::Died(message))
+    })
+    .await;
+    let gave_up = match out {
+        Err(e) if e.is::<laravel::cache::LockTimeout>() => return Ok(GaveUp::Nothing),
+        other => other?,
+    };
+    if matches!(gave_up, GaveUp::Died(_)) {
+        Box::pin(crate::events::BuildChanged { build_id }.dispatch().into_future()).await?;
+    }
+    Ok(gave_up)
+}
+
 /// The note a job leaves when another run holds the build: run it again once that run is done.
 fn again_key(build_id: i64) -> String {
     format!("builds.process-again:{build_id}")
@@ -234,7 +376,33 @@ async fn process_exclusively(id: i64, store: &BlobStore, renderer_version: &str)
         if build.state != "processing" {
             return Ok(false);
         }
-        boxed(|| process(build, store, renderer_version)).await
+        // A build whose runs keep dying (out of memory) fails saying so, however its runs were queued (a retry, the
+        // sweep, a render finishing), rather than kill another worker.
+        // The marks are bookkeeping, best-effort: a cache error in them never decides the build's outcome.
+        let (died, mark) = match note_run_start(id).await {
+            Ok((died, mark)) => (died, Some(mark)),
+            Err(e) => {
+                tracing::warn!(build_id = id, error = %e, "noting a run's start failed: processing without its mark");
+                (0, None)
+            }
+        };
+        let end = |mark: Option<RunMark>, concluded: bool| async move {
+            let Some(mark) = mark else { return };
+            if let Err(e) = mark.end(concluded).await {
+                tracing::warn!(build_id = id, error = %e, "clearing a run's mark failed");
+            }
+        };
+        if died >= i64::from(RUNS) {
+            end(mark, true).await;
+            return Err(laravel::Error::msg(died_message(build.number, died)));
+        }
+        let out = boxed(|| process(build, store, renderer_version)).await;
+        let concluded = match &out {
+            Ok(done) => *done,
+            Err(e) => !e.is::<super::shutdown::Stopped>(),
+        };
+        end(mark, concluded).await;
+        out
     };
     let busy = |r: &laravel::Result<bool>| matches!(r, Err(e) if e.is::<laravel::cache::LockTimeout>());
     let mut result = boxed(|| exclusive(id, JOB_WAIT_SECONDS, work)).await;
