@@ -34,6 +34,7 @@ mod device;
 mod downloads;
 mod emails;
 mod fingerprints;
+mod flaky;
 mod forge_events;
 mod forge_reports;
 mod forge_sync;
