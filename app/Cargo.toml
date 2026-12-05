@@ -106,6 +106,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 # A GitHub App key made at test time, so no private key is committed
 rsa = { version = "0.9", features = ["pem"] }
 
-# cargo-shear (CI's lint job): the migrations are compiled in by laravel::db::migrations!, not by `mod`.
+# cargo-shear (CI's lint job): the migrations are compiled in by laravel::db::migrations!, not by `mod`, and the
+# seeders module has no seeders yet (its only line is a doc comment, which cargo-shear calls empty).
 [package.metadata.cargo-shear]
-ignored-paths = ["database/migrations/*.rs"]
+ignored-paths = ["database/migrations/*.rs", "database/seeders/mod.rs"]
