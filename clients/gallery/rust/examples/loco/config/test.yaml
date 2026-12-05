@@ -1,0 +1,13 @@
+logger:
+  enable: false
+  level: error
+  format: compact
+
+workers:
+  mode: ForegroundBlocking
+
+server:
+  port: 5150
+  host: http://localhost
+
+# The tests take development.yaml's settings, with the manifest's URL pointed at their own server.

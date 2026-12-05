@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <title>{% block title %}Acme{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('visualci_gallery.static', filename='visualci_gallery/visualci_gallery.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='site.css') }}">
+</head>
+<body>
+  {% block content %}{% endblock %}
+  <script src="{{ url_for('visualci_gallery.static', filename='visualci_gallery/visualci_gallery.js') }}"></script>
+  <script>document.querySelectorAll("[data-vg]").forEach(function (el) { VisualCIGallery.hydrate(el); });</script>
+</body>
+</html>

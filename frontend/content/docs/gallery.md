@@ -1,11 +1,34 @@
 ---
 title: Public gallery
-description: Publish approved screenshots at stable public URLs, with a JSON manifest, for docs, READMEs and product pages that update themselves when a change is approved.
+description: Publish approved screenshots at stable public URLs, with a JSON manifest, and show them on your own site as a screenshots page, with libraries for JS, Astro, Ruby, Python and Rust.
+skill: visualci-gallery
+skill_description: Publishes a project's approved screenshots from VisualCI as a public gallery and puts a screenshots page on the project's own site (light and dark, desktop and phone, tabs, a full-size view) with the gallery library for its stack, JS, Astro, Ruby/Rails, Python/Django/Flask or Rust/Askama/Loco, themed to the site. Use when the user wants screenshots of their app on their website, docs or README that update when a change is approved, or asks for a screenshots page or gallery. Not for reviewing changes.
 ---
 
 VisualCI can serve the screenshots your tests take on your own pages: the docs, a README, a product page. Each published screenshot has one stable URL that always serves its approved version on the default branch, so the pictures on your site change when an agent approves a change, with no images in git.
 
 Two examples: VisualCI's own [screenshots page](/screenshots/) and the images on its homepage, and [Fleetlayer's screenshots](https://fleetlayer.ai/screenshots/).
+
+## Show it on your site
+
+A gallery library turns the manifest into a screenshots page: a tab for each group, a card for each screen, light/dark and desktop/phone switches, and a full-size view with previous and next. Pick the one for your site's stack:
+
+- [JavaScript](/docs/gallery/js/): any page, with a script tag or a bundler, or rendered at build time.
+- [Astro](/docs/gallery/astro/): a component that renders at build time.
+- [Ruby](/docs/gallery/ruby/): Rails, or any Rack app.
+- [Python](/docs/gallery/python/): Django, Flask, or Jinja.
+- [Rust](/docs/gallery/rust/): Askama, Loco and axum, or plain.
+
+They all render the same HTML, take the same [options](/docs/gallery/options/), and take your site's look through CSS variables. A page built at deploy time fails its build when the manifest can't be read, so it never ships without its screenshots.
+
+To set one up from a prompt, an agent with VisualCI's MCP server loads the `visualci-gallery` skill with `get_skill`, or reads this page's Markdown copy.
+
+The steps, for any stack:
+
+1. Name your screenshots so the gallery can pair them: `<screen>/<width>-<theme>` (`screenshots/app/billing/1440-light`) or `<screen>-<theme>[-<width>]` (`overview-dark-390`). See [Naming screenshots](/docs/gallery/options/#naming-screenshots).
+2. Publish them: a `gallery:` section in `visualci.yml` (below), merged, and the gallery switched on in the project's settings.
+3. Check the manifest, `https://app.visualci.com/g/<org>/<project>.json`, lists them. It answers 404 until a build on the default branch has published something.
+4. Add the page with your stack's library, pinned to a version, and set its `--vg-*` variables to your site's colours.
 
 ## Choose what's public
 

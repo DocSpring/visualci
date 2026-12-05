@@ -5,6 +5,8 @@ the [gallery contract](https://github.com/DocSpring/visualci/blob/main/clients/g
 markup is byte for byte what the `visualci-gallery` JS library renders, so the library's script hydrates it: tabs,
 light and dark, desktop and phone, and the full-size view. No dependencies beyond the standard library.
 
+[The Python guide](https://visualci.com/docs/gallery/python/) shows it in Django, Flask and a Jinja build script.
+
 ```python
 from visualci_gallery import fetch, render
 
@@ -44,3 +46,6 @@ for an app's windows), `group_order`, `credit`, `layout` (`"grid"` or `"strip"`)
 
 `PYTHONPATH=src python -m unittest discover -s tests` checks the contract's golden fixtures. `bin/assets` copies the JS
 library's build into the package before `python -m build`.
+
+The guide's example apps (`examples/`) run with Django, Flask and Jinja2 installed, after `bin/assets`:
+`pip install -r examples/requirements.txt`, then `PYTHONPATH=src python -W error -m unittest discover -s examples/tests`.

@@ -4,6 +4,9 @@ A screenshots page from a VisualCI [public gallery](https://visualci.com/docs/ga
 the [gallery contract](../contract/SPEC.md)'s markup: byte for byte what the `visualci-gallery` JS library renders, so
 the library's script hydrates it (tabs, light and dark, desktop and phone, the full-size view).
 
+[The guide](https://visualci.com/docs/gallery/ruby/) covers Rails, Rack, theming and deploys. Its examples are apps in
+[examples/](examples/), and their tests boot them.
+
 ```ruby
 require 'visualci/gallery'
 
@@ -44,5 +47,7 @@ Keyword arguments, the contract's options in Ruby spelling: `title` (default "Sc
 
 ## Development
 
-`ruby -Ilib test/gallery_test.rb` checks the contract's golden fixtures. `bin/assets` copies the JS library's build
+`ruby -Ilib test/gallery_test.rb` checks the contract's golden fixtures. The example apps have their own Gemfiles:
+`bundle install && bundle exec ruby test/app_test.rb` in `examples/rails` (and with `BUNDLE_GEMFILE=Gemfile.sprockets`)
+and in `examples/rack`, after `bin/assets`. `bin/assets` copies the JS library's build
 into `app/assets` before `gem build`.

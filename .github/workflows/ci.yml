@@ -424,7 +424,7 @@ jobs:
   clients:
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       # The GitHub Action (sc-9246): with no token and no VISUALCI_TOKEN it fails, so a missing or misnamed secret
@@ -487,6 +487,14 @@ jobs:
       # The gem carries the library's built script and stylesheet, and the licence: it builds with them.
       - run: bin/assets && gem build visualci-gallery.gemspec && tar -xOf visualci-gallery-*.gem data.tar.gz | tar -tz > /tmp/gem-files && grep -x app/assets/javascripts/visualci_gallery.js /tmp/gem-files && grep -x LICENSE /tmp/gem-files
         working-directory: clients/gallery/ruby
+      # The gem's example apps, booted and requested: examples/rails on Propshaft and on Sprockets, and examples/rack.
+      - run: |
+          for gemfile in Gemfile Gemfile.sprockets; do
+            BUNDLE_FROZEN=true BUNDLE_GEMFILE=$gemfile bundle install && BUNDLE_GEMFILE=$gemfile bundle exec ruby test/app_test.rb
+          done
+        working-directory: clients/gallery/ruby/examples/rails
+      - run: BUNDLE_FROZEN=true bundle install && bundle exec ruby test/app_test.rb
+        working-directory: clients/gallery/ruby/examples/rack
       # The gallery's Python renderer: the contract's golden fixtures, on the oldest Python it supports and the newest.
       - uses: actions/setup-python@v5
         with:
@@ -500,9 +508,11 @@ jobs:
       # Its wheel carries the library's built script and stylesheet.
       - run: bin/assets && python3.14 -m pip install --quiet build && python3.14 -m build --wheel && unzip -l dist/*.whl | grep -q visualci_gallery/static/visualci_gallery/visualci_gallery.js
         working-directory: clients/gallery/python
-      # The gallery's Rust renderer (its own workspace): the contract's golden fixtures, Askama included, and clippy.
-      - run: cargo test --locked --all-features && cargo clippy --locked --all-features --all-targets -- -D warnings
-        working-directory: clients/gallery/rust
+      # The Python guide's example apps (Django, Flask, a Jinja build script), with the frameworks installed.
+      - run: python3.14 -m venv "$RUNNER_TEMP/gallery-examples" && "$RUNNER_TEMP/gallery-examples/bin/pip" install --quiet -r examples/requirements.txt && "$RUNNER_TEMP/gallery-examples/bin/python" -W error -m unittest discover -s examples/tests -v
+        working-directory: clients/gallery/python
+        env:
+          PYTHONPATH: src
       # The Compare two PDFs page runs crates/visualci-wasm in the browser (scripts/wasm.mjs builds it).
       - run: rustup target add wasm32-unknown-unknown
       # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
@@ -521,6 +531,12 @@ jobs:
           manifest-key: visualci-wasm
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
+      # The gallery's Rust renderer, after the compile cache is set up (its own workspace): the contract's golden fixtures, Askama included, and clippy.
+      - run: cargo test --locked --all-features && cargo clippy --locked --all-features --all-targets -- -D warnings
+        working-directory: clients/gallery/rust
+      # The Rust guide's Loco app (its own project, so loco-rs stays out of the crate's build).
+      - run: cargo test --locked && cargo clippy --locked --all-targets -- -D warnings
+        working-directory: clients/gallery/rust/examples/loco
       # The production site: with the Plausible snippets (analytics.ts) and, required, the WebAssembly.
       - run: pnpm install --frozen-lockfile && VISUALCI_ANALYTICS=1 VISUALCI_REQUIRE_WASM=1 pnpm build
         working-directory: frontend

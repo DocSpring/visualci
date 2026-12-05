@@ -1,0 +1,13 @@
+import { mount } from "visualci-gallery";
+import "visualci-gallery/gallery.css";
+
+mount(document.getElementById("screenshots")!, {
+  manifest: "https://app.visualci.com/g/acme/web.json",
+  themeSwitch: false,
+});
+
+// The site's own toggle sets <html data-theme>, and the gallery follows it.
+document.getElementById("theme-toggle")!.addEventListener("click", () => {
+  const html = document.documentElement;
+  html.dataset.theme = html.dataset.theme === "dark" ? "light" : "dark";
+});

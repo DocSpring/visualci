@@ -1,0 +1,14 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Screenshots</title>
+  <link rel="stylesheet" href="{% static 'visualci_gallery/visualci_gallery.css' %}">
+</head>
+<body>
+  <h1>Screenshots</h1>
+  {{ gallery }}
+  <script src="{% static 'visualci_gallery/visualci_gallery.js' %}"></script>
+  <script>document.querySelectorAll("[data-vg]").forEach(function (el) { VisualCIGallery.hydrate(el); });</script>
+</body>
+</html>

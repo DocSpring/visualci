@@ -1,0 +1,43 @@
+/* The site's own design tokens, in light and dark. */
+:root {
+  --text: #1d2433;
+  --text-muted: #5b6475;
+  --surface: #ffffff;
+  --surface-raised: #f4f6fa;
+  --border: #dde2ea;
+  --link: #2f5bea;
+  --radius: 10px;
+  --font: "Inter", system-ui, sans-serif;
+}
+[data-theme="dark"] {
+  --text: #e6e9ef;
+  --text-muted: #9aa3b2;
+  --surface: #11151c;
+  --surface-raised: #1a2029;
+  --border: #2a313d;
+  --link: #7c9cff;
+}
+body {
+  margin: 0 auto;
+  max-width: 72rem;
+  padding: 2rem;
+  color: var(--text);
+  background: var(--surface);
+  font-family: var(--font);
+}
+
+/* region: gallery */
+/* The gallery in the site's colours, radii and type. */
+.vg {
+  --vg-ink: var(--text);
+  --vg-ink-2: var(--text);
+  --vg-muted: var(--text-muted);
+  --vg-paper: var(--surface);
+  --vg-paper-2: var(--surface-raised);
+  --vg-rule: var(--border);
+  --vg-accent: var(--link);
+  --vg-radius-md: var(--radius);
+  --vg-radius-lg: calc(var(--radius) * 1.5);
+  font-family: var(--font);
+}
+/* endregion: gallery */

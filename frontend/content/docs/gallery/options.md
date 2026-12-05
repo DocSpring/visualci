@@ -1,0 +1,106 @@
+---
+title: Gallery options and theming
+description: How a gallery pairs your screenshots, every option the gallery libraries take, the --vg-* CSS variables that give it your site's look, and how it behaves in the browser.
+---
+
+Every gallery library (JS, Astro, Ruby, Python and Rust) reads the same [manifest](/docs/gallery/), takes the same options and renders the same HTML, byte for byte. The JS library's script brings that HTML to life in the browser. This page is the reference for all of them; each library's guide shows the options in its own spelling.
+
+## Naming screenshots
+
+The gallery pairs a screen's light and dark shots, and its desktop and phone shots, by their names. Name each shot in one of two ways:
+
+- `<screen>/<width>-<theme>`, as in `screenshots/app/billing/1440-light` and `screenshots/app/billing/390-dark`.
+- `<screen>-<theme>[-<width>]`, as in `overview-light-1440`, `overview-dark-390` and `ios/usage-light`.
+
+`<theme>` is `light` or `dark`. A width under 768 is the phone size, anything wider is the desktop size. With no width, an image taller than it is wide is a phone shot, and the group's `size` option can say otherwise (a Mac app's windows are `desktop`). A `-2x` suffix marks a high-density copy of the shot named before it (`1440-light-2x`), used for the full-size view on high-density screens. A name with no theme stands for both themes.
+
+Every size a screen has needs both themes. A screen with a light desktop shot and no dark one is an error that names it, so a page never shows one theme's picture in place of the other's.
+
+## Options
+
+Every option is optional. Ruby and Python spell the multi-word ones in snake case. Rust sets each one with a method of `Options` of the same snake-case name; `screen` and `group` set one screen or group at a time.
+
+| Option | Ruby, Python | Rust | Default | What it does |
+| --- | --- | --- | --- | --- |
+| `title` | `title` | `.title(Some("…"))` | `"Screenshots"` | The gallery's heading. Set it to null (`nil`, `None`) for no heading; the gallery's accessible name stays "Screenshots". |
+| `headingLevel` | `heading_level` | `.heading_level(2)` | `2` | The heading's level, from 1 to 4. Groups and cards take the levels below it. |
+| `id` | `id` | `.id("…")` | `"vg"` | The prefix of every id in the markup. Give each gallery its own when a page has more than one. |
+| `screens` | `screens` | `.screen(key, title, caption)` | `{}` | A title and a caption for each screen, by key: `{"screenshots/app/billing": {"title": "Billing", "caption": "Plans and credits."}}`. Without a title, the key becomes one: among other `screenshots/app/…` keys, `screenshots/app/billing/free` becomes "Billing, free". |
+| `order` | `order` | `.order(&[…])` | `[]` | Screen keys in the order they show. The rest follow, by key. |
+| `groups` | `groups` | `.group(name, title, size, fit)` | `{}` | Per group, by name: `title` (over the manifest's), `size` (`"desktop"` or `"phone"`, for shots whose names give no width) and `fit` (`"cover"`, the default, fills the card and crops at the bottom; `"contain"` shows the whole image, centred, for an app's windows). |
+| `groupOrder` | `group_order` | `.group_order(&[…])` | `[]` | Group names in the order their tabs show. The rest follow in the manifest's order. |
+| `credit` | `credit` | `.credit(false)` | `true` | The "Screenshots by VisualCI" line under the gallery. |
+| `layout` | `layout` | `.layout("strip")` | `"grid"` | `"grid"` shows a tab per group and a grid of cards. `"strip"` shows every screen at one size in a single row that scrolls sideways, for a band on a homepage. |
+| `themeSwitch` | `theme_switch` | `.theme_switch(false)` | `true` | The Light and Dark buttons. Without them the gallery follows the page (below). The strip never has them. |
+| `seeAll` | `see_all` | `.see_all(href, text)` | none | A link under the gallery, `{"href": "/screenshots/", "text": "See all screenshots"}`. `text` is optional. Use it on a strip, to link to the full page. |
+
+A library refuses options it can't use (an `id` that isn't a valid id, a `layout` it doesn't know) with an error that names the option, so a typo fails your build instead of rendering something else.
+
+## Theming
+
+The stylesheet (`gallery.css`, which every library ships or links) styles the gallery through CSS variables. Set them on `.vg`, or on any element around the gallery, to your site's own colours and type. This is the Flask example's stylesheet:
+
+<!-- example: clients/gallery/python/examples/flask/static/site.css#gallery -->
+
+```css
+/* The gallery in the site's colours, radii and type. */
+.vg {
+  --vg-ink: var(--text);
+  --vg-ink-2: var(--text);
+  --vg-muted: var(--text-muted);
+  --vg-paper: var(--surface);
+  --vg-paper-2: var(--surface-raised);
+  --vg-rule: var(--border);
+  --vg-accent: var(--link);
+  --vg-radius-md: var(--radius);
+  --vg-radius-lg: calc(var(--radius) * 1.5);
+  font-family: var(--font);
+}
+```
+
+When your tokens change with your site's theme, the gallery's colours change with them. Out of the box it follows the text colour and the page's `color-scheme`.
+
+| Variable | Default | What it styles |
+| --- | --- | --- |
+| `--vg-ink` | `currentColor` | Headings, card titles, the chosen tab and switch. |
+| `--vg-ink-2` | `currentColor` | The switches' text and the full-size view's text. |
+| `--vg-muted` | the text colour at 65% | Captions, unchosen tabs, the credit line. |
+| `--vg-paper` | `Canvas` | The full-size view's background, a chosen switch. |
+| `--vg-paper-2` | the text colour at 5% over `Canvas` | Card backgrounds, the switches' track, behind the full-size image. |
+| `--vg-rule` | the text colour at 16% | Borders and dividers. |
+| `--vg-rule-width` | `1px` | Their width. |
+| `--vg-accent` | `LinkText` | The chosen tab's underline, focus rings, the "See all" link. |
+| `--vg-radius-sm`, `--vg-radius-md`, `--vg-radius-lg` | `4px`, `8px`, `12px` | The full-size image, cards, the full-size view. |
+| `--vg-shadow` | a soft two-layer shadow | Cards and the full-size view. |
+| `--vg-float-shadow` | a ring and a shadow | The strip's scroll buttons, over the screenshots. |
+| `--vg-backdrop` | black at 60% | Behind the full-size view. |
+| `--vg-gap` | `1.5rem` | The space between cards; other spacing scales from it. |
+| `--vg-card-min`, `--vg-phone-card-min` | `22rem`, `9.5rem` | The narrowest a desktop or phone card gets before the grid drops a column. |
+| `--vg-desktop-ratio`, `--vg-phone-ratio` | `1440 / 900`, `390 / 844` | The cards' shape. A taller screenshot shows its top. |
+| `--vg-contain-padding`, `--vg-contain-shadow` | `7%`, a drop shadow | The room and shadow around images in a `fit: "contain"` group. |
+| `--vg-title-size`, `--vg-group-title-size`, `--vg-card-title-size`, `--vg-small` | `2rem`, `1.5rem`, `1.125rem`, `0.875rem` | Type sizes. Captions and switches use `--vg-small`. |
+| `--vg-duration`, `--vg-ease` | `150ms`, an ease-out curve | The cards' lift on hover. Reduced motion turns it off. |
+| `--vg-strip-card`, `--vg-strip-phone-card` | `min(22.5rem, 80%)`, `min(11rem, 45%)` | The width of a card in the strip. |
+
+You can put a gallery in the middle of a page's content. The page's own styles for headings, paragraphs and lists don't change it: a docs page's heading margins and list padding stay out of the gallery.
+
+## Light and dark
+
+Before the script runs, the gallery shows the screenshots for `<html data-theme="light">` or `"dark"` when the page sets it, and for the reader's system setting when it doesn't. With the theme buttons (the default for the grid), the gallery starts in that theme and the reader then chooses. With `themeSwitch` off, the gallery follows the page as it changes: a site with its own theme toggle on `<html data-theme>` switches the gallery's screenshots with it.
+
+Every attribute the gallery reads or sets starts with `data-vg-`, so your site's own `[data-theme]` rules never reach inside it.
+
+## In the browser
+
+The JS library's `hydrate()` (the Astro component and the server libraries include the call) adds:
+
+- One theme and one size for the whole gallery. On a screen narrower than 48rem it starts at the phone size. A tab without the chosen size shows the size it has, and the next tab is back at the chosen one.
+- Tabs that follow the WAI-ARIA tabs pattern: arrow keys, Home and End.
+- The full-size view, a native `<dialog>`: the same switches (only the sizes the screen has), previous and next (buttons and arrow keys), Escape or a click outside to close, and focus back on the card. A shot of one screen (a desktop or phone screen, or a window in a `fit: "contain"` group) fits the view whole; a full-page capture scrolls inside it. The page behind it doesn't scroll.
+- An image that can't load shows its description in its place.
+
+Without JavaScript, each card is a link to its image, in the theme the reader's system prefers.
+
+## The markup
+
+The exact HTML, and the tests every library passes to produce it, are in the gallery contract: [clients/gallery/contract/SPEC.md](https://github.com/DocSpring/visualci/blob/main/clients/gallery/contract/SPEC.md). A library in another language can render the same markup and use the JS library's script and stylesheet as they are.

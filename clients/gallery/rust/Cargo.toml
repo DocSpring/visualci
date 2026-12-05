@@ -30,3 +30,19 @@ ureq = { version = "3", optional = true }
 
 [dev-dependencies]
 askama = { version = "0.16" }
+# The examples' web server (examples/axum_app.rs) and its tests.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+
+# The guide's examples (https://visualci.com/docs/gallery/rust/), run by tests/examples.rs.
+[[example]]
+name = "plain"
+required-features = ["fetch"]
+
+[[example]]
+name = "askama_template"
+required-features = ["askama"]
+
+[[example]]
+name = "axum_app"
+required-features = ["askama", "fetch"]

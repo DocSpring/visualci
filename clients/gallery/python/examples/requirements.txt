@@ -1,0 +1,4 @@
+# The frameworks the example apps run on, for examples/tests (python -m unittest discover -s examples/tests).
+Django==6.1.4
+Flask==3.1.3
+Jinja2==3.1.6

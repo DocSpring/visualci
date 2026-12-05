@@ -5,6 +5,9 @@ the [gallery contract](https://github.com/DocSpring/visualci/blob/main/clients/g
 The markup is byte for byte what the `visualci-gallery` JS library renders, so the library's script hydrates it: tabs,
 light and dark, desktop and phone, and the full-size view.
 
+The [Rust guide](https://visualci.com/docs/gallery/rust/) shows it in a build step, an Askama template, a Loco app and
+an axum app.
+
 ```rust,no_run
 use visualci_gallery::{Gallery, Options};
 

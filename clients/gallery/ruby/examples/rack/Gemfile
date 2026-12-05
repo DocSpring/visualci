@@ -1,0 +1,18 @@
+# frozen_string_literal: true
+
+source 'https://rubygems.org'
+
+# The tests use the gem from this repository rather than RubyGems, so they run the code it ships.
+def gem(name, *requirements, **options)
+  options = options.merge(path: '../..') if name == 'visualci-gallery'
+  super
+end
+
+# region: gems
+gem 'rack', '~> 3.1'
+gem 'rackup', '~> 2.2'
+gem 'webrick', '~> 1.9'
+gem 'visualci-gallery', '~> 0.1.0'
+# endregion: gems
+
+gem 'minitest', group: :test
