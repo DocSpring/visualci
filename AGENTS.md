@@ -26,7 +26,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   cap, never raise a cap (CI fails until you lower one whose file shrank), and delete its line once it's under the limit. **Every lint suppression** (`#[allow(...)]`,
   `@ts-expect-error`, `# noqa`, a zizmor ignore and the rest) is listed in `scripts/ci/suppressions.txt` with its
   reason, added in the change that adds it (`scripts/ci/check_suppressions.py`). Fix what a lint finds before you
-  reach for a suppression. Allow a word or turn a lint rule off for a file only in those
+  reach for a suppression.
+- **Links are checked** by lychee (`lychee.toml`): CI's `clients` job checks every page, file and `#anchor` the built
+  site links to, offline, so a broken internal link fails the build that makes it. The Audit workflow checks every link
+  on the live site, outside ones included, each night. Exclude a link in `lychee.toml` only with the reason beside it. Allow a word or turn a lint rule off for a file only in those
   files, with the reason beside it. Pin every action by commit SHA with its version in a comment (`pinact run` does
   it). Ignore a zizmor finding only inline (`# zizmor: ignore[audit]`) with the reason beside it; allow a made-up
   value in `.betterleaks.toml` only with a description of what it is. A real secret that reached a commit is revoked,
