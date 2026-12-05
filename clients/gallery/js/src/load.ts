@@ -2,7 +2,8 @@
 
 import { buildModel, type Manifest, type Model, type Options } from "./model.js";
 
-export interface LoadOptions extends Options {
+/** Where the manifest is and how to read it. */
+export interface ManifestSource {
   /** The manifest's URL: `https://app.visualci.com/g/<org>/<project>.json`. */
   manifest: string;
   /** How long to wait for it, in milliseconds. Default 20000. */
@@ -13,6 +14,8 @@ export interface LoadOptions extends Options {
   fetch?: typeof fetch;
 }
 
+export interface LoadOptions extends Options, ManifestSource {}
+
 /** A signal that aborts after `ms` (AbortSignal.timeout is missing before Safari 16). */
 function timeout(ms: number): AbortSignal {
   if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
@@ -21,8 +24,8 @@ function timeout(ms: number): AbortSignal {
   return controller.signal;
 }
 
-/** Fetches the manifest and builds its model. Throws, naming the URL, when it can't be read or shows nothing. */
-export async function load(options: LoadOptions): Promise<Model> {
+/** Fetches the manifest, parsed. Throws, naming the URL, when it can't be read. */
+export async function loadManifest(options: ManifestSource): Promise<Manifest> {
   const get = options.fetch ?? fetch;
   const attempts = Math.max(1, options.attempts ?? 3);
   let last: unknown;
@@ -43,6 +46,12 @@ export async function load(options: LoadOptions): Promise<Model> {
       `The screenshots gallery couldn't read ${options.manifest}: ${last instanceof Error ? last.message : String(last)}`,
     );
   }
+  return manifest;
+}
+
+/** Fetches the manifest and builds its model. Throws, naming the URL, when it can't be read or shows nothing. */
+export async function load(options: LoadOptions): Promise<Model> {
+  const manifest = await loadManifest(options);
   try {
     return buildModel(manifest, options);
   } catch (e) {

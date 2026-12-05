@@ -14,4 +14,4 @@ export type {
 } from "./model.js";
 export { render, escapeHtml } from "./render.js";
 export { screenshot, screenshotMarkdown, type ScreenshotOptions } from "./screenshot.js";
-export { load, type LoadOptions } from "./load.js";
+export { load, loadManifest, type LoadOptions, type ManifestSource } from "./load.js";
