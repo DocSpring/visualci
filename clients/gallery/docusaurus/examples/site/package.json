@@ -1,10 +1,6 @@
 {
   "name": "visualci-gallery-docusaurus-example",
   "private": true,
-  "scripts": {
-    "build": "docusaurus build",
-    "start": "docusaurus start"
-  },
   "dependencies": {
     "@docusaurus/core": "^3.10.2",
     "@docusaurus/preset-classic": "^3.10.2",

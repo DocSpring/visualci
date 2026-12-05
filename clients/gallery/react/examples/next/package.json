@@ -2,10 +2,6 @@
   "name": "visualci-gallery-react-example-next",
   "private": true,
   "type": "module",
-  "scripts": {
-    "build": "next build",
-    "dev": "next dev"
-  },
   "dependencies": {
     "next": "^16.5.0",
     "react": "^19.3.1",
