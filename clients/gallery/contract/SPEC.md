@@ -336,7 +336,7 @@ them. The card's link is the original.
   don't reach the gallery.
 - The first choice: `C` (The markup), except two. The theme is `<html data-theme>` when it names one of the gallery's
   themes, else `light` or `dark` by `prefers-color-scheme` when the gallery has that theme. The size, on a screen
-  narrower than 48rem, is the first portrait size the gallery has. Before the script runs the CSS does the same for
+  narrower than 48rem, is the last portrait size the gallery has (sizes go from the widest down). Before the script runs the CSS does the same for
   the theme, between `light` and `dark` (`data-vg-shown`). With a theme switch the reader then chooses; without one
   (`data-vg-theme-source="page"`) the gallery follows `<html data-theme>` as it changes. The section's
   `data-vg-theme` is the theme shown, once the script runs.

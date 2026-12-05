@@ -254,7 +254,8 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
   }
   if (everything.theme) choice.theme = pageChoice() ?? choice.theme;
   if (matchMedia("(max-width: 47.99rem)").matches) {
-    const narrow = (everything.size ?? []).find((v) => portrait.indexOf(v) !== -1);
+    // The last portrait size: sizes go from the widest down, so it's the phone's.
+    const narrow = (everything.size ?? []).filter((v) => portrait.indexOf(v) !== -1).pop();
     if (narrow) choice.size = narrow;
   }
 
@@ -306,7 +307,10 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
       }
       for (const sw of toArray(p.querySelectorAll<HTMLElement>(".vg-bar [data-vg-dim]"))) showSwitch(sw, eff[sw.getAttribute("data-vg-dim")!], null);
     }
+    // The shown tab's theme and size, for a site's own CSS and scripts.
     root.setAttribute("data-vg-theme", theme());
+    const p = panel();
+    if (choice.size !== undefined) root.setAttribute("data-vg-size", p ? effective(p, choice).size : choice.size);
     if (box.open && current) show(current);
   }
 

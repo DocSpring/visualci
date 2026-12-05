@@ -1,20 +1,60 @@
 ---
 title: Gallery options and theming
-description: How a gallery pairs your screenshots, every option the gallery libraries take, the --vg-* CSS variables that give it your site's look, and how it behaves in the browser.
+description: How a gallery pairs your screenshots, the dimensions they differ by (theme, size, language), every option the gallery libraries take, the --vg-* CSS variables that give it your site's look, and how it behaves in the browser.
 ---
 
 Every gallery library (JS, Astro, Ruby, Python and Rust) reads the same [manifest](/docs/gallery/), takes the same options and renders the same HTML, byte for byte. The JS library's script brings that HTML to life in the browser. This page is the reference for all of them; each library's guide shows the options in its own spelling.
 
 ## Naming screenshots
 
-The gallery pairs a screen's light and dark shots, and its desktop and phone shots, by their names. Name each shot in one of two ways:
+The gallery pairs a screen's shots by their names. A name is the screen, then what sets this shot apart, separated by
+hyphens or in a folder of its own:
 
 - `<screen>/<width>-<theme>`, as in `screenshots/app/billing/1440-light` and `screenshots/app/billing/390-dark`.
 - `<screen>-<theme>[-<width>]`, as in `overview-light-1440`, `overview-dark-390` and `ios/usage-light`.
 
-`<theme>` is `light` or `dark`. A width under 768 is the phone size, anything wider is the desktop size. With no width, an image taller than it is wide is a phone shot, and the group's `size` option can say otherwise (a Mac app's windows are `desktop`). A `-2x` suffix marks a high-density copy of the shot named before it (`1440-light-2x`), used for the full-size view on high-density screens. A name with no theme stands for both themes.
+The parts after the screen can come in any order (`home-1440-light` works too). `<theme>` is `light` or `dark`. A width
+under 768 is the phone size, anything wider is the desktop size; you can also name the size (`home-phone-dark`). With
+no width or size, an image taller than it is wide is a phone shot, and the group's `size` option can say otherwise (a
+Mac app's windows are `desktop`). A `-2x` at the end marks a high-density copy of the shot named before it
+(`1440-light-2x`), used for the full-size view on high-density screens. A name with no theme stands for both themes.
 
-Every size a screen has needs both themes. A screen with a light desktop shot and no dark one is an error that names it, so a page never shows one theme's picture in place of the other's.
+Every size a screen has needs both themes. A screen with a light desktop shot and no dark one is an error that names
+it, so a page never shows one theme's picture in place of the other's.
+
+## Dimensions
+
+Theme and size are the gallery's two built-in **dimensions**: ways a screen's shots differ, each with a switch. The
+`dimensions` option adds your own, such as a language or a plan, and changes the built-in ones, such as a third theme
+or a tablet size. Each value's key is a word in the shots' names:
+
+```json
+{
+  "dimensions": [
+    { "key": "theme", "values": [{ "key": "light", "label": "Light" }, { "key": "dark", "label": "Dark" }, { "key": "high-contrast", "label": "High contrast" }] },
+    { "key": "size", "values": [{ "key": "desktop", "label": "Desktop" }, { "key": "tablet", "label": "Tablet", "below": 1024 }, { "key": "phone", "label": "Phone", "below": 768 }] },
+    { "key": "lang", "label": "Language", "values": [{ "key": "en", "label": "English" }, { "key": "fr", "label": "Français" }, { "key": "de", "label": "Deutsch" }, { "key": "ja", "label": "日本語" }] }
+  ]
+}
+```
+
+With these, `pricing-high-contrast-fr-1440` is the Pricing screen in high contrast, in French, at the desktop size
+(a width under 768 is a phone, under 1024 a tablet). A shot whose name has no language stands for every language.
+
+- An entry with the key `theme` or `size` changes that dimension: the fields it gives replace the built-in ones
+  (`values` replaces the whole list). An entry with any other key adds a dimension after them.
+- `label` is the switch's accessible name; a value's `label` is its text. Both default to the key.
+- `missing` says what a card does when it has no shot for the chosen value: `"error"` (the theme's default) means
+  every screen of a group must have every value the group has, so one theme never stands in for another; `"hide"` (the
+  size's default) hides the card while that value is chosen, as a desktop-only screen is hidden at Phone; `"first"`
+  (the default for a dimension you add) shows the card's own first value, as a page not translated yet shows English.
+- `below`, on the size's values only: a shot whose name gives a width under it has that size.
+- Keys are lower case letters, digits and single hyphens (`high-contrast`), not only digits, and each value's key is
+  used once across every dimension.
+- A screen has the same values at every size: French at the desktop size means French at the phone size too.
+
+A switch shows the values the tab has: none for one value, buttons for two or three, and a drop-down list (a WAI-ARIA
+select-only combobox: arrow keys, Home and End, type to jump, Enter to choose, Escape to close) for four or more.
 
 ## Options
 
@@ -25,13 +65,14 @@ Every option is optional. Ruby and Python spell the multi-word ones in snake cas
 | `title` | `title` | `.title(Some("…"))` | `"Screenshots"` | The gallery's heading. Set it to null (`nil`, `None`) for no heading; the gallery's accessible name stays "Screenshots". |
 | `headingLevel` | `heading_level` | `.heading_level(2)` | `2` | The heading's level, from 1 to 4. Groups and cards take the levels below it. |
 | `id` | `id` | `.id("…")` | `"vg"` | The prefix of every id in the markup. Give each gallery its own when a page has more than one. |
+| `dimensions` | `dimensions` | `.dimension(…)` | `[]` | The ways a screen's shots differ over the built-in theme and size ([above](#dimensions)). |
 | `screens` | `screens` | `.screen(key, title, caption)` | `{}` | A title and a caption for each screen, by key: `{"screenshots/app/billing": {"title": "Billing", "caption": "Plans and credits."}}`. Without a title, the key becomes one: among other `screenshots/app/…` keys, `screenshots/app/billing/free` becomes "Billing, free". |
 | `order` | `order` | `.order(&[…])` | `[]` | Screen keys in the order they show. The rest follow, by key. |
-| `groups` | `groups` | `.group(name, title, size, fit)` | `{}` | Per group, by name: `title` (over the manifest's), `size` (`"desktop"` or `"phone"`, for shots whose names give no width) and `fit` (`"cover"`, the default, fills the card and crops at the bottom; `"contain"` shows the whole image, centred, for an app's windows). |
+| `groups` | `groups` | `.group(name, title, size, fit)` | `{}` | Per group, by name: `title` (over the manifest's), `size` (a size value, `"desktop"` or `"phone"` by default, for shots whose names give no width or size) and `fit` (`"cover"`, the default, fills the card and crops at the bottom; `"contain"` shows the whole image, centred, for an app's windows). |
 | `groupOrder` | `group_order` | `.group_order(&[…])` | `[]` | Group names in the order their tabs show. The rest follow in the manifest's order. |
 | `credit` | `credit` | `.credit(false)` | `true` | The "Screenshots by VisualCI" line under the gallery. |
 | `layout` | `layout` | `.layout("strip")` | `"grid"` | `"grid"` shows a tab per group and a grid of cards. `"strip"` shows every screen at one size in a single row that scrolls sideways, for a band on a homepage. |
-| `themeSwitch` | `theme_switch` | `.theme_switch(false)` | `true` | The Light and Dark buttons. Without them the gallery follows the page (below). The strip never has them. |
+| `themeSwitch` | `theme_switch` | `.theme_switch(false)` | `true` | The theme's switch. Without it the gallery follows the page (below). The strip never has one. |
 | `seeAll` | `see_all` | `.see_all(href, text)` | none | A link under the gallery, `{"href": "/screenshots/", "text": "See all screenshots"}`. `text` is optional. Use it on a strip, to link to the full page. |
 | `preload` | `preload` | `.preload(false)`, `.preload_caps(fold, count, bytes, parallel)` | `true` | Preloading the images a reader is likely to look at next ([below](#preloading)). `false` turns it off. `{"count": 200, "bytes": 20000000}` sets your own limits: `fold`, `count`, `bytes` and `parallel`, the rest keeping their defaults. |
 
@@ -87,7 +128,9 @@ You can put a gallery in the middle of a page's content. The page's own styles f
 
 ## Light and dark
 
-Before the script runs, the gallery shows the screenshots for `<html data-theme="light">` or `"dark"` when the page sets it, and for the reader's system setting when it doesn't. With the theme buttons (the default for the grid), the gallery starts in that theme and the reader then chooses. With `themeSwitch` off, the gallery follows the page as it changes: a site with its own theme toggle on `<html data-theme>` switches the gallery's screenshots with it.
+Before the script runs, the gallery shows the screenshots for `<html data-theme="light">` or `"dark"` when the page sets it, and for the reader's system setting when it doesn't. With the theme switch (the default for the grid), the gallery starts in that theme and the reader then chooses. With `themeSwitch` off, the gallery follows the page as it changes: a site with its own theme toggle on `<html data-theme>` switches the gallery's screenshots with it, for any theme the gallery has (`data-theme="high-contrast"` too).
+
+Once the script runs, the gallery's section carries the shown tab's theme and size as `data-vg-theme` and `data-vg-size`, for your own CSS.
 
 Every attribute the gallery reads or sets starts with `data-vg-`, so your site's own `[data-theme]` rules never reach inside it.
 
@@ -95,9 +138,9 @@ Every attribute the gallery reads or sets starts with `data-vg-`, so your site's
 
 The JS library's `hydrate()` (the Astro component and the server libraries include the call) adds:
 
-- One theme and one size for the whole gallery. On a screen narrower than 48rem it starts at the phone size. A tab without the chosen size shows the size it has, and the next tab is back at the chosen one.
+- One choice of each dimension's value for the whole gallery. On a screen narrower than 48rem it starts at the phone size. A tab without the chosen value shows its own first, and the next tab is back at the chosen one.
 - Tabs that follow the WAI-ARIA tabs pattern: arrow keys, Home and End.
-- The full-size view, a native `<dialog>`: the same switches (only the sizes the screen has), previous and next (buttons and arrow keys), Escape or a click outside to close, and focus back on the card. A shot of one screen (a desktop or phone screen, or a window in a `fit: "contain"` group) fits the view whole; a full-page capture scrolls inside it. The page behind it doesn't scroll.
+- The full-size view, a native `<dialog>`: the same switches (only the values the screen has), previous and next (buttons and arrow keys), Escape or a click outside to close, and focus back on the card. A shot of one screen (a desktop or phone screen, or a window in a `fit: "contain"` group) fits the view whole; a full-page capture scrolls inside it. The page behind it doesn't scroll.
 - An image that can't load shows its description in its place.
 
 Without JavaScript, each card is a link to its image, in the theme the reader's system prefers.
