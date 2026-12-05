@@ -23,7 +23,7 @@ Every package ships the same version, because the server renderers' HTML must ma
 1. In one pull request:
    - bump the version in `js/package.json`, `astro/package.json`, `ruby/lib/visualci/gallery/version.rb`,
      `python/pyproject.toml` and `rust/Cargo.toml` (with the `visualci-gallery` entries in `rust/Cargo.lock` and
-     `rust/examples/loco/Cargo.lock`);
+     `rust/examples/loco/Cargo.lock`, and the path gem's line in the Ruby examples' `Gemfile*.lock`);
    - change the pinned versions in the examples, their tests and `frontend/content/docs/gallery/` (`grep -rn` the old
      version);
    - add a changelog entry.
