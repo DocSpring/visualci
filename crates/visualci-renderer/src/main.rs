@@ -18,9 +18,10 @@
 //! as JSON. CI runs it on the image against `tests/fixtures` (scripts/ci/renderer-fixtures.sh).
 //!
 //! A failure is permanent when another attempt would meet it again: the PDF itself can't be read or drawn (PDFBox's
-//! parse and render errors, MuPDF's errors, no pages, a page too big). The server doesn't draw such a render again,
-//! so one malformed PDF isn't three failures. Timeouts, running out of memory, a killed engine and storage or API
-//! errors are transient, and the next build that needs the PDF draws it again (sc-10019).
+//! parse errors, MuPDF's errors, no page that draws, a PDF over the size limit or the pixel budget). The server doesn't
+//! draw such a render again, so one malformed PDF isn't three failures. Timeouts, running out of memory or disk, an
+//! engine that exits cleanly with no pages, an unknown engine, a killed engine and storage or API errors are
+//! transient, and the next build that needs the PDF draws it again (sc-10019).
 
 mod budget;
 use std::path::{Path, PathBuf};
@@ -630,7 +631,8 @@ async fn rasterize(
                 pdf.display().to_string(),
             ],
         ),
-        other => return Err(permanent(format!("unknown renderer engine {other}"))),
+        // The server's or this image's configuration, not the PDF: another renderer may know it.
+        other => bail!("unknown renderer engine {other}"),
     };
     let output =
         engine(&program).args(&args).kill_on_drop(true).output().await.with_context(|| format!("running {program}"))?;
@@ -663,6 +665,9 @@ async fn rasterize(
         .collect();
     pages.sort_by_key(|(n, _)| *n);
     if pages.is_empty() {
+        // The engine exited cleanly yet wrote nothing: more likely this pod's disk or temp directory than the PDF (the
+        // rasterizer exits 4 for a PDF it can't read, and fails a document where no page draws), so another attempt
+        // may draw it.
         let stderr = String::from_utf8_lossy(&output.stderr);
         let detail: String = stderr
             .lines()
@@ -670,10 +675,7 @@ async fn rasterize(
             .take(8)
             .collect::<Vec<_>>()
             .join("\n");
-        return Err(permanent(format!(
-            "{program} produced no pages{}",
-            if detail.is_empty() { String::new() } else { format!(": {detail}") }
-        )));
+        bail!("{program} produced no pages{}", if detail.is_empty() { String::new() } else { format!(": {detail}") });
     }
     Ok((pages.into_iter().map(|(_, p)| p).collect(), warnings))
 }
@@ -920,6 +922,38 @@ mod tests {
         assert!(!failure_is_permanent("mutool", Some(2), "error: cannot recognize xref format"));
         assert!(!failure_is_permanent("mutool", None, ""));
         assert!(!failure_is_permanent("other", Some(4), ""));
+    }
+
+    fn config_running(pdfbox_cmd: &[&str]) -> Config {
+        Config {
+            api_url: String::new(),
+            token: String::new(),
+            version: String::new(),
+            pdfbox_cmd: pdfbox_cmd.iter().map(|s| (*s).to_string()).collect(),
+            heartbeat_file: None,
+            once: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_exits_cleanly_with_no_pages_is_retried() {
+        let dir = tempfile::tempdir().unwrap();
+        let pdf = dir.path().join("source.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4").unwrap();
+        // `true` takes the rasterizer's arguments, exits 0 and writes nothing, as a full disk might leave it.
+        let e = rasterize(&config_running(&["true"]), "pdfbox", 72, &pdf, dir.path()).await.unwrap_err();
+        assert!(format!("{e:#}").contains("produced no pages"), "{e:#}");
+        assert!(!is_permanent(&e), "transient: {e:#}");
+    }
+
+    #[tokio::test]
+    async fn an_unknown_engine_is_retried() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = rasterize(&config_running(&["true"]), "pdfium", 72, &dir.path().join("x.pdf"), dir.path())
+            .await
+            .unwrap_err();
+        assert!(format!("{e:#}").contains("unknown renderer engine pdfium"), "{e:#}");
+        assert!(!is_permanent(&e), "a configuration error, not the PDF: {e:#}");
     }
 
     #[test]
