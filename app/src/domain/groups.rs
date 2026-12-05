@@ -362,7 +362,8 @@ pub async fn holders(
     Ok(out)
 }
 
-/// Record groups as read from their holders. A group the client checked keeps its check.
+/// Record groups as read from their holders. A group the client checked keeps its check. `skipped` names the groups a
+/// subset build read only because it ran none of their jobs (`build_groups.skipped`): they say nothing of the run.
 ///
 /// # Errors
 /// On a database error.
@@ -370,14 +371,17 @@ pub async fn record_sources(
     build_id: i64,
     candidates: &BTreeMap<String, Candidate>,
     sources: &BTreeMap<String, i64>,
+    skipped: &HashSet<String>,
 ) -> laravel::Result<()> {
     for (key, holder) in sources {
         let Some(c) = candidates.get(key) else { continue };
         let (hash, count) = (c.hash.as_str(), i32::try_from(c.base_ids.len()).unwrap_or(i32::MAX));
+        let skipped = skipped.contains(key);
         db::query!(
-            "INSERT INTO build_groups (build_id, key, hash, snapshot_count, source_build_id) \
-             VALUES ({build_id}, {key}, {hash}, {count}, {holder}) \
-             ON CONFLICT (build_id, key) DO UPDATE SET source_build_id = EXCLUDED.source_build_id"
+            "INSERT INTO build_groups (build_id, key, hash, snapshot_count, source_build_id, skipped) \
+             VALUES ({build_id}, {key}, {hash}, {count}, {holder}, {skipped}) \
+             ON CONFLICT (build_id, key) DO UPDATE SET source_build_id = EXCLUDED.source_build_id, \
+               skipped = EXCLUDED.skipped"
         )
         .insert()
         .await?;
@@ -408,10 +412,16 @@ pub async fn source_unchanged(build: &Build) -> laravel::Result<u64> {
         by_key.entry(s.group_key.clone()).or_default().push(s);
     }
     let grouping = grouping(build.group_depth);
+    // A subset build's row carried only because CI skipped its job says nothing of the run: a group holding one keeps
+    // its rows, so what the run sent stays apart from what it skipped (`baselines::merged_snapshots` reads a pull
+    // request's builds that way). Recording such a group as read from an earlier build would make the skipped rows
+    // look compared and unchanged, hiding an earlier build's change to them.
+    let carry = if build.subset { Some(carry(build).await?) } else { None };
     let mut candidates = BTreeMap::new();
     for (key, list) in by_key {
         let fits = |s: &&Snapshot| {
-            !is_config_item(s)
+            !carry.as_ref().is_some_and(|c| s.carried_forward && !c.covers(&s.name))
+                && !is_config_item(s)
                 && s.state == "unchanged"
                 && s.matched_environment.is_none()
                 && s.base_snapshot_id.and_then(|id| bases.get(&id)).is_some_and(|b| same_content(s, b))
@@ -430,7 +440,7 @@ pub async fn source_unchanged(build: &Build) -> laravel::Result<u64> {
     }
     let (id, keys): (i64, Vec<String>) = (build.id, sources.keys().cloned().collect());
     db::transaction(async |_| {
-        record_sources(id, &candidates, &sources).await?;
+        record_sources(id, &candidates, &sources, &HashSet::new()).await?;
         let mut deleted = 0;
         for chunk in keys.chunks(10_000) {
             let chunk = chunk.to_vec();

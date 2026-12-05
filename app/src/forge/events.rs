@@ -11,6 +11,10 @@ pub struct PullRequestMerged {
     pub head: String,
     pub base: String,
     pub merge_commit: String,
+    /// The pull request's head commit when it merged: its last commit, whose builds stand for what it merged. Absent
+    /// from an event queued before it was recorded.
+    #[serde(default)]
+    pub head_sha: Option<String>,
 }
 
 /// A pull request closed without merging (`why` "pull_request"), or its branch deleted ("branch_deleted"): the

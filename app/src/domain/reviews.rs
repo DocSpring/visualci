@@ -186,6 +186,8 @@ pub async fn review(
         let fresh: Vec<&Snapshot> =
             targets.iter().filter(|s| s.review.as_deref() != Some("approved")).copied().collect();
         skipped = super::baselines::record(&build, &fresh, user_id, Some(review.id), "review").await?;
+        // Approved after its pull request merged: the approvals reach the base branch too.
+        super::baselines::reach_merges(&build).await?;
     } else {
         // Rejecting what was approved withdraws the baselines that approval made.
         let was_approved: Vec<&Snapshot> =

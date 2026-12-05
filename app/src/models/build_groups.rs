@@ -15,5 +15,7 @@ pub struct BuildGroup {
     pub matched: Option<bool>,
     pub source_build_id: Option<i64>,
     pub shard: Option<i32>,
+    /// A group a subset build read from an earlier build because it ran none of its jobs (`groups::record_sources`).
+    pub skipped: bool,
     pub created_at: Timestamp,
 }

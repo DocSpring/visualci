@@ -30,7 +30,13 @@ async fn a_merged_pull_request_hands_its_approvals_to_the_base_branch(_app: Appl
     )
     .insert()
     .await?;
-    let merge = PullRequestMerged { project_id, head: "feat".into(), base: "main".into(), merge_commit: "m1".into() };
+    let merge = PullRequestMerged {
+        project_id,
+        head: "feat".into(),
+        base: "main".into(),
+        merge_commit: "m1".into(),
+        head_sha: Some("aaaa".into()),
+    };
     merge.clone().dispatch().await?;
     merge.dispatch().await?;
     let on_main: i64 = db::query!(

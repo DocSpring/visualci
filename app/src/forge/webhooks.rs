@@ -33,6 +33,8 @@ pub enum ForgeEvent {
         head: String,
         base: String,
         merge_commit: String,
+        /// The pull request's head commit, when the delivery names it.
+        head_sha: Option<String>,
     },
     Closed {
         repository: Repository,
@@ -146,6 +148,7 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent, String> {
                 head: head.to_string(),
                 base: base.to_string(),
                 merge_commit: merge.to_string(),
+                head_sha: pr["head"]["sha"].as_str().map(str::to_string),
             }
         }
         ("pull_request", "closed" | "reopened") => match (repository(event), pr_branch(event)) {
@@ -869,7 +872,7 @@ pub async fn process(app: &GithubApp, kind: &str, event: &Value, claimed: bool) 
 /// On a database error.
 pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> laravel::Result<Value> {
     Ok(match event {
-        ForgeEvent::Merged { repository, head, base, merge_commit } => {
+        ForgeEvent::Merged { repository, head, base, merge_commit, head_sha } => {
             let projects = linked(&repository).await?;
             for p in &projects {
                 PullRequestMerged {
@@ -877,6 +880,7 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
                     head: head.clone(),
                     base: base.clone(),
                     merge_commit: merge_commit.clone(),
+                    head_sha: head_sha.clone(),
                 }
                 .dispatch()
                 .await?;
