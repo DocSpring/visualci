@@ -46,29 +46,31 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   - Never hold it across a second run. (5 Dec 2026: a lock held for two hours while a PR stayed red stopped every
     other merge.)
 
-  Take it only with `fleetlayer lease run`, around a script that does the rest, which releases it on every exit
-  (merged, red, conflict, killed), never with a bare `lease acquire`: a lock that expires unreleased pages Fleetlayer
-  for 30 minutes (4 and 5 Dec 2026, one a day). There is no shared merge script: each session keeps its own, in this
-  shape:
+  Take it only with `fleetlayer lease run`, never a bare `lease acquire`: it releases the lock however the command
+  ends, while a lock that expires unreleased pages Fleetlayer for 30 minutes (4 and 5 Dec 2026, one a day). The
+  command rebases onto `origin/main` and pushes if the PR is behind (`git rebase --abort` and exit on a conflict), then
+  only holds the lock (`sleep`, within `--ttl`); it never polls GitHub. Your session does the rest, woken by
+  Fleetlayer's messages: on a red result, `fleetlayer lease release <id>` at once; on green, merge with
+  `gh pr merge N --squash --delete-branch`, then release. There is no shared merge script: each session keeps its own.
 
   ```sh
   fleetlayer lease run main-merge --payload '{"repo":"DocSpring/visualci"}' --reason "merge PR #N" --ttl 40m -- \
-    ./my-merge.sh N
-  # my-merge.sh: rebase onto origin/main and push if behind; wait for that CI run (with a timeout); merge with
-  # gh pr merge N --squash --delete-branch once `gh pr view N --json mergeStateStatus -q .mergeStateStatus` is CLEAN,
-  # or exit at once on a red check or a conflict (git rebase --abort)
+    ./rebase-and-hold.sh N   # rebase and push if behind, then exec sleep 2400
   ```
 
-  (3 Dec 2026: two agents' merges kept making each other's green PRs out of date.) Wait for CLEAN, not for the CI
-  jobs: the VisualCI check posts a few seconds after the `visual` job ends, and a merge in that gap is refused (4 Dec
-  2026).
-- **Wait on CI without polling GitHub hard.** Every agent's `gh` shares Nathan's one GitHub account and its 5,000 API
-  calls an hour; on 4 Dec 2026 polling used them up and blocked a merge. Fleetlayer receives this repository's CI
-  results, so wait on those, at no API cost: after a push, `fleetlayer subscribe ci --commit` in the checkout (each
-  workflow's result arrives as a message; it ends by itself and says so if nothing came in 45 minutes), or to be told
-  once, `fleetlayer watch ci --subject DocSpring/visualci@<branch> --kind github.workflow_run --for 1h`. If you must
-  poll, `gh run view <id> --json status,conclusion` every few minutes with a timeout, never `gh run watch` with its
-  default 3-second interval (it also fetches the jobs each time). `gh pr checks --watch --interval 60` is fine.
+  (3 Dec 2026: two agents' merges kept making each other's green PRs out of date.) The VisualCI check posts after the
+  `visual` job ends, and a merge before it does is refused (4 Dec 2026).
+- **Wait on CI through Fleetlayer's messages; never poll GitHub.** Every agent's `gh` shares Nathan's one GitHub
+  account and its 5,000 API calls an hour, and on 4 Dec 2026 polling used them up and blocked every session's `gh`.
+  No `gh run watch`, `gh pr checks --watch` or loop of `gh` calls, however slow. Fleetlayer delivers this repository's
+  CI results as messages, at no API cost:
+  - after a push, `fleetlayer subscribe ci --commit` in the checkout: each workflow's result arrives as a message;
+    the subscription ends by itself, and says so if nothing came within 45 minutes;
+  - for a PR you're merging, `fleetlayer subscribe ci --branch --kind
+    github.check_run,github.check_suite,github.workflow_run`, which also brings the VisualCI check.
+
+  When the `CI` run's message arrives, one `gh pr view N --json mergeStateStatus` is allowed, and one more five
+  minutes later if the VisualCI check hadn't posted yet. No more than that.
 - A change people using VisualCI can see (a feature, a fix they'd notice, a CLI release, a setting, a price) gets a
   changelog entry in the same PR: its own file in `frontend/content/changelog/`, which
   `node scripts/changelog-entry.mjs <slug> "<text>"` (in `frontend`) names with New Zealand's date and time. The build
