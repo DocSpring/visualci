@@ -18,8 +18,14 @@
     "back": "Scroll back",
     "forward": "Scroll forward",
     "credit": "Screenshots by {link}",
-    "and": " and "
+    "and": " and ",
+    "search": "Search screens",
+    "empty": "No screens match",
+    "new": "New"
   },
+  "search": false,
+  "zoom": true,
+  "newBadges": null,
   "dimensions": [
     {
       "key": "theme",
@@ -80,6 +86,7 @@
           "key": "issues",
           "title": "Issues",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -113,6 +120,7 @@
           "key": "projects",
           "title": "Projects",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -146,6 +154,7 @@
           "key": "wiki",
           "title": "Wiki",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {

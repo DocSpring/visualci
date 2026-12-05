@@ -21,8 +21,14 @@
     "back": "Scroll back",
     "forward": "Scroll forward",
     "credit": "Screenshots by {link}",
-    "and": " and "
+    "and": " and ",
+    "search": "Search screens",
+    "empty": "No screens match",
+    "new": "New"
   },
+  "search": false,
+  "zoom": true,
+  "newBadges": null,
   "dimensions": [
     {
       "key": "theme",
@@ -83,6 +89,7 @@
           "key": "screenshots/app/account",
           "title": "Account",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -116,6 +123,7 @@
           "key": "screenshots/app/billing/free",
           "title": "Billing, free",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -149,6 +157,7 @@
           "key": "screenshots/app/build_detail",
           "title": "Build detail",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -199,6 +208,7 @@
           "key": "screenshots/app/account",
           "title": "Account",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {

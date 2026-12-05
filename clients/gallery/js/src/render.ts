@@ -130,10 +130,14 @@ function card(
     `<li class="vg-card" data-vg-screen="${escapeHtml(sc.key)}"` +
     (cardOff(model, sc, choice) ? " data-vg-off" : "") +
     (fit === "contain" ? ' data-vg-fit="contain"' : "") +
+    (model.newBadges !== null && sc.since !== null ? ` data-vg-since="${escapeHtml(sc.since)}"` : "") +
     ">" +
     `<a class="vg-thumb" href="${escapeHtml(first.variants[0].url)}" data-vg-open aria-label="${fill(model.text.open, "{title}", escapeHtml(sc.title))}">` +
     imgs.map((i) => image(model, g, sc.title, i, shown(i))).join("") +
     "</a>" +
+    (model.newBadges !== null && sc.since !== null
+      ? `<span class="vg-new" hidden>${escapeHtml(model.text.new)}</span>`
+      : "") +
     `<${heading} class="vg-card-title">${escapeHtml(sc.title)}</${heading}>` +
     (caption && sc.caption !== null ? `<p class="vg-caption">${escapeHtml(sc.caption)}</p>` : "") +
     "</li>"
@@ -215,9 +219,17 @@ export function render(model: Model): string {
       (model.themeSwitch ? "" : ' data-vg-theme-source="page"') +
       preloadAttr(model.preload) +
       (model.deepLinks ? " data-vg-links" : "") +
+      (model.zoom ? "" : ' data-vg-zoom="off"') +
+      (model.newBadges !== null ? ` data-vg-new="${model.newBadges}"` : "") +
       ">",
   );
   if (model.title !== null) out.push(`<${h(0)} class="vg-title">${escapeHtml(model.title)}</${h(0)}>`);
+  if (model.search) {
+    const words = escapeHtml(model.text.search);
+    out.push(
+      `<div class="vg-search"><input type="search" class="vg-search-input" id="${id}-search" aria-label="${words}" placeholder="${words}" autocomplete="off"></div>`,
+    );
+  }
   if (model.layout === "strip") strip(model, id, choice, h(below), out);
   else grid(model, id, choice, h(below), h(below + 1), out);
 
@@ -288,6 +300,7 @@ function grid(model: Model, id: string, choice: Choice, gh: string, ch: string, 
     out.push("</ul>");
     out.push("</div>");
   });
+  if (model.search) out.push(`<p class="vg-empty" role="status" hidden>${escapeHtml(model.text.empty)}</p>`);
 }
 
 function strip(model: Model, id: string, choice: Choice, ch: string, out: string[]) {

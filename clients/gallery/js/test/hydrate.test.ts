@@ -574,3 +574,90 @@ describe("dimensions", () => {
     expect(shown("docs/start")).toMatch(/docs\/start-light-fr-1440\.png$/); // English chosen; Docs is French only
   });
 });
+
+describe("search, zoom and New badges", () => {
+  const search = (text: string) => {
+    const input = q<HTMLInputElement>(".vg-search-input");
+    input.value = text;
+    input.dispatchEvent(new Event("input"));
+  };
+  const shownCards = () =>
+    Array.from(document.querySelectorAll<HTMLElement>(".vg-panel:not([hidden]) .vg-card"))
+      .filter((c) => !c.hasAttribute("data-vg-unmatched") && !c.hasAttribute("data-vg-off"))
+      .map((c) => c.dataset.vgScreen);
+
+  it("filter cards by title and caption across tabs, ignoring case and accents", () => {
+    page("extras");
+    search("INVOICES");
+    expect(shownCards()).toEqual(["billing"]);
+    expect(q("#vg-tab-phone").hidden).toBe(true);
+    search("inbóx");
+    // The shown tab has no match: the first tab that has one is shown.
+    expect(q("#vg-panel-phone").hidden).toBe(false);
+    expect(q("#vg-tab-app").hidden).toBe(true);
+    expect(shownCards()).toEqual(["inbox"]);
+    expect(q(".vg-empty").hidden).toBe(true);
+    search("nothing like it");
+    expect(q(".vg-empty").hidden).toBe(false);
+    search("");
+    expect(q("#vg-tab-app").hidden).toBe(false);
+    expect(q("#vg-tab-phone").hidden).toBe(false);
+    expect(q(".vg-empty").hidden).toBe(true);
+    expect(shownCards()).toEqual(["inbox"]);
+  });
+
+  it("step only through the screens the search shows", () => {
+    page("extras");
+    search("home");
+    click(q('[data-vg-screen="home"] a'));
+    click(q('.vg-box [data-vg-step="1"]'));
+    expect(q(".vg-box-title").textContent).toBe("Home");
+  });
+
+  it("show a New badge only within its window, decided in the browser", () => {
+    vi.useFakeTimers({ now: new Date("2026-12-10T00:00:00Z"), toFake: ["Date"] });
+    try {
+      page("extras");
+      expect(q('[data-vg-screen="home"] .vg-new').hidden).toBe(false);
+      expect(q('[data-vg-screen="inbox"] .vg-new').hidden).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("zoom with the keys and reset on the next screen; never with data-vg-zoom=off", () => {
+    page("visualci");
+    const first = document.querySelector<HTMLElement>(".vg-panel:not([hidden]) .vg-card a")!;
+    click(first);
+    const view = q(".vg-box-view");
+    const key = (k: string) =>
+      view.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    key("+");
+    expect(view.hasAttribute("data-vg-zoomed")).toBe(true);
+    expect(view.querySelector("img")!.style.width).not.toBe("");
+    key("0");
+    expect(view.hasAttribute("data-vg-zoomed")).toBe(false);
+    key("+");
+    click(q('.vg-box [data-vg-step="1"]'));
+    expect(view.hasAttribute("data-vg-zoomed")).toBe(false);
+
+    page("extras");
+    click(q('[data-vg-screen="home"] a'));
+    q(".vg-box-view").dispatchEvent(new KeyboardEvent("keydown", { key: "+", bubbles: true }));
+    expect(q(".vg-box-view").hasAttribute("data-vg-zoomed")).toBe(false);
+  });
+
+  it("zoom with ctrl-wheel about the pointer, and scroll with a plain wheel", () => {
+    page("visualci");
+    click(document.querySelector<HTMLElement>(".vg-panel:not([hidden]) .vg-card a")!);
+    const view = q(".vg-box-view");
+    const plain = new WheelEvent("wheel", { deltaY: -100, cancelable: true });
+    view.dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(false);
+    expect(view.hasAttribute("data-vg-zoomed")).toBe(false);
+    const pinch = new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, cancelable: true });
+    view.dispatchEvent(pinch);
+    expect(pinch.defaultPrevented).toBe(true);
+    expect(view.hasAttribute("data-vg-zoomed")).toBe(true);
+  });
+});

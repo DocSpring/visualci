@@ -327,6 +327,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     if (!dims.some((d) => d.key === key)) return;
     choice[key] = value;
     sync();
+    if (searchBox?.value) filter();
     if (!selecting) replan();
   }
 
@@ -355,7 +356,9 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
 
   /** The cards the full-size view steps through: the shown tab's, those it shows. */
   function cards(): HTMLElement[] {
-    return all(".vg-panel:not([hidden]) .vg-card").filter((c) => !c.hasAttribute("data-vg-off"));
+    return all(".vg-panel:not([hidden]) .vg-card").filter(
+      (c) => !c.hasAttribute("data-vg-off") && !c.hasAttribute("data-vg-unmatched"),
+    );
   }
 
   /** The full-size view's values for a card: the choice's where the card has them, else its first. */
@@ -363,6 +366,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
 
   function show(card: HTMLElement) {
     current = card;
+    resetZoom();
     writeLink(card);
     boxTitle.textContent = card.querySelector(".vg-card-title")?.textContent ?? "";
     // The view's switches offer only the values this screen has, so switching never shows nothing.
@@ -461,6 +465,150 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     // From a screen that isn't in the list (it lacks this size): the first or the last.
     const next = i === -1 ? (by > 0 ? 0 : list.length - 1) : (i + by + list.length) % list.length;
     show(list[next]);
+  }
+
+  // --- Search (the grid's .vg-search-input): every word typed must be in a card's title or caption, ignoring case and
+  // accents. Cards that don't match are marked data-vg-unmatched, tabs with none are hidden, and when no tab has any
+  // the empty state shows.
+  const searchBox = root.querySelector<HTMLInputElement>(".vg-search-input");
+  const empty = root.querySelector<HTMLElement>(".vg-empty");
+  const fold = (text: string) =>
+    text
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+  function filter() {
+    if (!searchBox) return;
+    const words = fold(searchBox.value).split(/\s+/).filter(Boolean);
+    let shown: HTMLButtonElement | null = null;
+    let first: HTMLButtonElement | null = null;
+    let any = false;
+    for (const p of all(".vg-panel")) {
+      let hits = 0;
+      for (const card of toArray(p.querySelectorAll<HTMLElement>(".vg-card"))) {
+        const text = fold(
+          `${card.querySelector(".vg-card-title")?.textContent ?? ""} ${card.querySelector(".vg-caption")?.textContent ?? ""}`,
+        );
+        const hit = words.every((w) => text.indexOf(w) !== -1);
+        if (hit) card.removeAttribute("data-vg-unmatched");
+        else card.setAttribute("data-vg-unmatched", "");
+        if (hit && !card.hasAttribute("data-vg-off")) hits++;
+      }
+      if (hits > 0) any = true;
+      const tab = tabs.find((t) => t.getAttribute("aria-controls") === p.id);
+      if (!tab) continue;
+      tab.hidden = hits === 0 && words.length > 0;
+      if (!tab.hidden && !first) first = tab;
+      if (!tab.hidden && tab.getAttribute("aria-selected") === "true") shown = tab;
+    }
+    // The shown tab has no match: the first that has one.
+    if (!shown && first) select(first);
+    if (empty) empty.hidden = any || words.length === 0;
+  }
+  const onSearch = () => filter();
+
+  // --- New badges (data-vg-new="<days>"): a card whose data-vg-since is within that many days shows its badge. It's
+  // decided here, in the reader's browser, so a page built long ago never calls an old screen new.
+  const newDays = Number(root.getAttribute("data-vg-new"));
+  if (newDays > 0) {
+    for (const card of all("[data-vg-since]")) {
+      const at = Date.parse(card.getAttribute("data-vg-since") ?? "");
+      const badge = card.querySelector<HTMLElement>(".vg-new");
+      if (badge) badge.hidden = !(at <= Date.now() && Date.now() - at < newDays * 86_400_000);
+    }
+  }
+
+  // --- Zoom in the full-size view (on unless data-vg-zoom="off"): ctrl- or cmd-wheel and a trackpad's pinch, a
+  // double-click, two fingers on a touch screen, and the + - and 0 keys. No buttons. The image grows in the layout
+  // (not a transform), so the view's own scrolling pans it, a finger's included; a mouse drags it. Instant, so there's
+  // no motion to reduce. A new screen starts unzoomed.
+  const zoomable = root.getAttribute("data-vg-zoom") !== "off";
+  const MAX_ZOOM = 8;
+  let scale = 1;
+  let baseWidth = 0;
+  function zoomTo(next: number, x?: number, y?: number) {
+    const img = view.querySelector<HTMLImageElement>("img");
+    if (!zoomable || !img) return;
+    const to = Math.min(Math.max(next, 1), MAX_ZOOM);
+    if (to === scale) return;
+    const rect = view.getBoundingClientRect();
+    // The point under the pointer (or the view's middle) stays where it is.
+    const px = x ?? rect.width / 2;
+    const py = y ?? rect.height / 2;
+    const cx = view.scrollLeft + px;
+    const cy = view.scrollTop + py;
+    if (scale === 1) baseWidth = img.getBoundingClientRect().width || Number(img.getAttribute("width")) || 0;
+    const ratio = to / scale;
+    scale = to;
+    if (scale === 1) {
+      resetZoom();
+      return;
+    }
+    view.setAttribute("data-vg-zoomed", "");
+    img.style.width = `${Math.round(baseWidth * scale)}px`;
+    view.scrollLeft = cx * ratio - px;
+    view.scrollTop = cy * ratio - py;
+  }
+  function resetZoom() {
+    scale = 1;
+    view.removeAttribute("data-vg-zoomed");
+    view.querySelector<HTMLImageElement>("img")?.style.removeProperty("width");
+  }
+  /** Zooms to `next` about a point on screen. */
+  const zoomAt = (next: number, clientX: number, clientY: number) => {
+    const rect = view.getBoundingClientRect();
+    zoomTo(next, clientX - rect.left, clientY - rect.top);
+  };
+  const onWheel = (e: WheelEvent) => {
+    // A plain wheel scrolls; with ctrl (a trackpad's pinch sends that) or cmd it zooms.
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    zoomAt(scale * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+  };
+  const onDouble = (e: MouseEvent) => {
+    if (!(e.target as Element).closest?.("img")) return;
+    zoomAt(scale > 1 ? 1 : 2, e.clientX, e.clientY);
+  };
+  const pointers = new Map<number, { x: number; y: number }>();
+  let pinch: { distance: number; scale: number } | null = null;
+  let drag: { x: number; y: number; left: number; top: number } | null = null;
+  const distance = () => {
+    const [a, b] = Array.from(pointers.values());
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  const onDown = (e: PointerEvent) => {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      pinch = { distance: distance(), scale };
+      drag = null;
+    } else if (pointers.size === 1 && e.pointerType === "mouse" && scale > 1 && e.button === 0) {
+      drag = { x: e.clientX, y: e.clientY, left: view.scrollLeft, top: view.scrollTop };
+      e.preventDefault();
+    }
+  };
+  const onMove = (e: PointerEvent) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pointers.size === 2 && pinch.distance > 0) {
+      const [a, b] = Array.from(pointers.values());
+      zoomAt((pinch.scale * distance()) / pinch.distance, (a.x + b.x) / 2, (a.y + b.y) / 2);
+    } else if (drag) {
+      view.scrollLeft = drag.left - (e.clientX - drag.x);
+      view.scrollTop = drag.top - (e.clientY - drag.y);
+    }
+  };
+  const onUp = (e: PointerEvent) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 0) drag = null;
+  };
+  function zoomKey(e: KeyboardEvent): boolean {
+    if (!zoomable || e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.key === "+" || e.key === "=") zoomTo(scale * 1.25);
+    else if (e.key === "-" || e.key === "_") zoomTo(scale / 1.25);
+    else if (e.key === "0") zoomTo(1);
+    else return false;
+    return true;
   }
 
   // --- Deep links (data-vg-links): `#<id>[/<tab>][/<screen>][?<dimension>=<value>&…]` names the shown tab, the open
@@ -764,6 +912,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     if (box.open && box.contains(target)) {
       if (e.key === "ArrowRight") step(1);
       else if (e.key === "ArrowLeft") step(-1);
+      else if (zoomKey(e)) e.preventDefault();
       return;
     }
     if (target.getAttribute("role") !== "tab") return;
@@ -787,6 +936,8 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     unlock?.();
     current = null;
     writeLink();
+    resetZoom();
+    pointers.clear();
     view.replaceChildren();
     if (opener?.isConnected) opener.focus();
     opener = null;
@@ -824,6 +975,15 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
   root.addEventListener("keyup", onKeyUp);
   box.addEventListener("close", onClose);
   track?.addEventListener("scroll", edges, { passive: true });
+  searchBox?.addEventListener("input", onSearch);
+  if (zoomable) {
+    view.addEventListener("wheel", onWheel, { passive: false });
+    view.addEventListener("dblclick", onDouble);
+    view.addEventListener("pointerdown", onDown);
+    view.addEventListener("pointermove", onMove);
+    view.addEventListener("pointerup", onUp);
+    view.addEventListener("pointercancel", onUp);
+  }
   for (const img of all<HTMLImageElement>("img.vg-img")) watch(img);
 
   sync();
@@ -868,6 +1028,13 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
       root.removeEventListener("keyup", onKeyUp);
       box.removeEventListener("close", onClose);
       track?.removeEventListener("scroll", edges);
+      searchBox?.removeEventListener("input", onSearch);
+      view.removeEventListener("wheel", onWheel);
+      view.removeEventListener("dblclick", onDouble);
+      view.removeEventListener("pointerdown", onDown);
+      view.removeEventListener("pointermove", onMove);
+      view.removeEventListener("pointerup", onUp);
+      view.removeEventListener("pointercancel", onUp);
       observer?.disconnect();
       resize?.disconnect();
       scheme.removeEventListener?.("change", onScheme);

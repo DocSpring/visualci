@@ -328,9 +328,58 @@
 .vg[data-vg] .vg-missing[data-vg-shown] {
   display: grid;
 }
-/* A card with no shot for the chosen value of a "hide" dimension (a desktop-only screen at Phone) isn't shown. */
-.vg[data-vg] .vg-card[data-vg-off] {
+/* A card with no shot for the chosen value of a "hide" dimension (a desktop-only screen at Phone) isn't shown, nor one
+   the search doesn't match. */
+.vg[data-vg] .vg-card[data-vg-off],
+.vg[data-vg] .vg-card[data-vg-unmatched] {
   display: none;
+}
+/* The search box (the `search` option), over the tabs. */
+.vg[data-vg] .vg-search {
+  margin-bottom: var(--vg-gap);
+}
+.vg[data-vg] .vg-search-input {
+  box-sizing: border-box;
+  width: min(100%, 20rem);
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-size: var(--vg-small);
+  color: var(--vg-ink);
+  background: var(--vg-paper);
+  border: var(--vg-rule-width) solid var(--vg-rule);
+  border-radius: var(--vg-radius-sm);
+}
+.vg[data-vg] .vg-search-input:focus-visible {
+  outline: 2px solid var(--vg-accent);
+  outline-offset: 1px;
+}
+.vg-tabs [role="tab"][hidden] {
+  display: none;
+}
+.vg[data-vg] .vg-empty {
+  color: var(--vg-muted);
+  padding: var(--vg-gap) 0;
+}
+.vg[data-vg] .vg-empty[hidden],
+.vg[data-vg] .vg-new[hidden] {
+  display: none;
+}
+/* The New badge (the `newBadges` option), over the card's top corner. */
+.vg-card {
+  position: relative;
+}
+.vg[data-vg] .vg-new {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--vg-paper);
+  background: var(--vg-accent);
+  border-radius: 999px;
+  pointer-events: none;
 }
 /* Before the script runs: the page's <html data-theme> when it's set, else the reader's setting. */
 :root[data-theme="light"]
@@ -503,6 +552,21 @@
   width: auto;
   max-height: 100%;
   object-fit: contain;
+}
+/* Zoom: the browser leaves two-finger gestures to the gallery, and a zoomed image grows past the view, which scrolls. */
+.vg[data-vg]:not([data-vg-zoom="off"]) .vg-box-view {
+  touch-action: pan-x pan-y;
+}
+.vg-box-view[data-vg-zoomed],
+.vg-box-view[data-vg-fit][data-vg-zoomed] {
+  display: block;
+  cursor: grab;
+}
+.vg-box-view[data-vg-zoomed] img,
+.vg-box-view[data-vg-fit][data-vg-zoomed] img {
+  max-width: none;
+  max-height: none;
+  height: auto;
 }
 .vg-box-view .vg-missing {
   display: grid;

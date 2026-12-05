@@ -18,8 +18,14 @@
     "back": "Scroll back",
     "forward": "Scroll forward",
     "credit": "Captures d'écran par {link}",
-    "and": " et "
+    "and": " et ",
+    "search": "Search screens",
+    "empty": "No screens match",
+    "new": "New"
   },
+  "search": false,
+  "zoom": true,
+  "newBadges": null,
   "dimensions": [
     {
       "key": "theme",
@@ -80,6 +86,7 @@
           "key": "logo",
           "title": "Logo",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -113,6 +120,7 @@
           "key": "tableau",
           "title": "Tableau",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -163,6 +171,7 @@
           "key": "ios/factures",
           "title": "Factures",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
