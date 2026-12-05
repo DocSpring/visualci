@@ -685,3 +685,58 @@ async fn an_unpaid_subscription_shows_a_staff_organization_nothing(app: Applicat
     assert_eq!(problem(org).await?, None);
     Ok(())
 }
+
+/// A subscription's first invoice paid after its subscription events were held back (a bank debit settling later, on a
+/// subscription made outside Checkout) moves the organization to Team, with the subscription's anchor (sc-9146).
+#[laravel::test(app = stripe_with_key)]
+async fn a_paid_first_invoice_moves_the_organization_to_team(app: Application) -> laravel::Result<()> {
+    let _stripe = client::fake().with("api.stripe.com/*", |_r: &client::Request| -> client::FakeResponse {
+        client::response().json(
+            json!({ "id": "sub_1", "customer": "cus_1", "status": "active", "billing_cycle_anchor": 1_796_169_598 }),
+        )
+    });
+    let org = org().await?;
+    post(
+        &app,
+        json!({ "type": "invoice.paid", "created": 1_796_400_000, "livemode": false, "data": { "object": {
+            "id": "in_first", "number": "INV-1", "subscription": "sub_1", "customer": "cus_1",
+            "metadata": { "organization_id": org.to_string() } } } }),
+    )
+    .await
+    .assert_ok();
+    let row = db::query!(
+        "SELECT plan, stripe_subscription_id, extract(epoch FROM allowance_anchor)::BIGINT AS anchor \
+         FROM organizations WHERE id = {org}"
+    )
+    .select_one()
+    .await?
+    .unwrap();
+    assert_eq!(row.try_get::<String>("plan")?, "team");
+    assert_eq!(row.try_get::<Option<String>>("stripe_subscription_id")?.as_deref(), Some("sub_1"));
+    assert_eq!(row.try_get::<Option<i64>>("anchor")?, Some(1_796_169_598));
+    Ok(())
+}
+
+/// A cancellation set before the first payment went through is kept when Checkout's payment succeeds (sc-9146).
+#[laravel::test(app = stripe_with_key)]
+async fn checkout_keeps_a_cancellation_set_before_the_payment_went_through(app: Application) -> laravel::Result<()> {
+    let _stripe = client::fake().with("api.stripe.com/*", |_r: &client::Request| -> client::FakeResponse {
+        client::response().json(json!({ "id": "sub_1", "billing_cycle_anchor": 1_796_169_598,
+            "cancel_at_period_end": true, "current_period_end": 1_798_848_000 }))
+    });
+    let org = org().await?;
+    post(
+        &app,
+        json!({ "type": "checkout.session.async_payment_succeeded", "created": 1_796_400_000, "livemode": false,
+            "data": { "object": { "mode": "subscription", "payment_status": "paid", "subscription": "sub_1",
+            "customer": "cus_1", "metadata": { "organization_id": org.to_string() } } } }),
+    )
+    .await
+    .assert_ok();
+    let ends: Option<i64> =
+        db::query!("SELECT extract(epoch FROM team_ends_at)::BIGINT FROM organizations WHERE id = {org}")
+            .scalar()
+            .await?;
+    assert_eq!(ends, Some(1_798_848_000));
+    Ok(())
+}

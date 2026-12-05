@@ -292,5 +292,11 @@ async fn a_cancelling_subscription_gets_no_new_period_on_its_last_day(app: Appli
     post(&app, updated(false)).await.assert_ok();
     let p = credits::period(org).await?;
     assert_eq!(p.start, at("2027-04-10T00:00:00Z"), "a cancellation undone starts the next period as usual");
+    // Cancelling again, and Stripe's deletion never arriving: once the end has passed, periods carry on as usual
+    // instead of staying stuck in the old one.
+    post(&app, updated(true)).await.assert_ok();
+    app.travel_to(at("2027-05-15T12:00:00Z"));
+    let p = credits::period(org).await?;
+    assert_eq!(p.start, at("2027-05-10T00:00:00Z"), "an end already past changes nothing");
     Ok(())
 }

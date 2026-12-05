@@ -87,10 +87,12 @@ pub async fn handle(
                 Which::Current => {
                     // The subscription's own billing anchor, so Team's first period starts on the day Stripe bills
                     // from, not when this event was stamped (a minute either side of midnight is another day).
-                    let anchor = match (key, subscription.as_deref()) {
+                    // The subscription as Stripe has it now: its billing anchor, so Team's first period starts on the
+                    // day Stripe bills from (not when this event was stamped, a minute either side of midnight), and a
+                    // cancellation set before the first payment went through.
+                    let sub = match (key, subscription.as_deref()) {
                         (Some(key), Some(id)) => {
-                            super::stripe::get(key, &format!("subscriptions/{id}"), &[]).await?["billing_cycle_anchor"]
-                                .as_i64()
+                            Some(super::stripe::get(key, &format!("subscriptions/{id}"), &[]).await?)
                         }
                         _ => None,
                     };
@@ -98,8 +100,8 @@ pub async fn handle(
                         plan: TEAM.id,
                         customer: text(&object["customer"]),
                         subscription,
-                        anchor,
-                        ends: None,
+                        anchor: sub.as_ref().and_then(|s| s["billing_cycle_anchor"].as_i64()),
+                        ends: sub.as_ref().and_then(cancelling_until),
                     };
                     subscription_event(org_id, created, change).await?;
                 }
@@ -128,7 +130,8 @@ pub async fn handle(
             // debit is still processing, and one that then fails would have had a month's allowance for nothing.
             if plan != TEAM.id
                 && matches!(object["status"].as_str(), Some("active" | "trialing"))
-                && let (Some(key), Some(invoice)) = (key, object["latest_invoice"].as_str())
+                && let (Some(key), Some(invoice)) =
+                    (key, object["latest_invoice"].as_str().or_else(|| object["latest_invoice"]["id"].as_str()))
                 && super::stripe::get(key, &format!("invoices/{invoice}"), &[]).await?["status"] != "paid"
             {
                 return Ok(Json(json!({ "ignored": "its first payment isn't in yet" })));
@@ -172,6 +175,27 @@ pub async fn handle(
             }
         }
         "invoice.paid" => {
+            // A subscription's first invoice paid after its subscription events were held back (a bank debit that
+            // settled later, on a subscription Checkout didn't make): this is when it moves to Team.
+            let subscription = object["subscription"]
+                .as_str()
+                .or_else(|| object["parent"]["subscription_details"]["subscription"].as_str());
+            if plan != TEAM.id
+                && let (Some(key), Some(id)) = (key, subscription)
+                && matches!(which_subscription(org_id, Some(id)).await?, Which::Current)
+            {
+                let sub = super::stripe::get(key, &format!("subscriptions/{id}"), &[]).await?;
+                if matches!(sub["status"].as_str(), Some("active" | "trialing")) {
+                    let change = Change::Plan {
+                        plan: TEAM.id,
+                        customer: text(&sub["customer"]).or_else(|| text(&object["customer"])),
+                        subscription: Some(id.to_string()),
+                        anchor: sub["billing_cycle_anchor"].as_i64(),
+                        ends: cancelling_until(&sub),
+                    };
+                    subscription_event(org_id, created, change).await?;
+                }
+            }
             if object["metadata"]["kind"] == "auto_reload"
                 && let Some(invoice) = object["id"].as_str()
             {
