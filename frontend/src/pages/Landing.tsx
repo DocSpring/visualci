@@ -195,7 +195,7 @@ export function Landing() {
               <p>
                 Upload the screenshots your <a href={siteUrl('/docs/screenshots/playwright/')}>Playwright</a>,{' '}
                 <a href={siteUrl('/docs/screenshots/cypress/')}>Cypress</a> or Capybara tests already take, or any image.
-                VisualCI boxes every region that changed since the approved baseline. Look at it side by side, as a diff
+                VisualCI shows every region that changed since the approved baseline. Look at it side by side, as a diff
                 or with a slider, then approve it or fix the code.
               </p>
               <pre className="lp-quote lp-code mono">{'visualci upload --platform chrome-linux tmp/screenshots'}</pre>
@@ -208,7 +208,7 @@ export function Landing() {
                   width={1440}
                   height={900}
                   sizes="(max-width: 1200px) calc(100vw - 32px), 1112px"
-                  alt="VisualCI's review of a changed dashboard screenshot: the button that turned from blue to green is boxed in the baseline and in this build"
+                  alt="VisualCI's review of a changed dashboard screenshot: a box shows the button that turned from blue to green, in the baseline and in this build"
                 />
                 <GalleryImage
                   className="lp-shot-dark"
@@ -220,7 +220,7 @@ export function Landing() {
                 />
               </div>
               <figcaption>
-                A dashboard’s button changed colour, and VisualCI boxed it in both versions. This screenshot comes from
+                A dashboard’s button changed colour, and VisualCI shows a box in both versions. This screenshot comes from
                 VisualCI’s own <a href={siteUrl('/screenshots/')}>public gallery</a>.
               </figcaption>
             </figure>
@@ -297,7 +297,7 @@ export function Landing() {
                   width={1440}
                   height={2459}
                   sizes="(max-width: 1200px) calc(100vw - 32px), 1112px"
-                  alt="VisualCI's review of a changed receipt: page 2's total line boxed in both versions, its text diff, and an inserted page 3"
+                  alt="VisualCI's review of a changed receipt: a box on page 2's total line in both versions, its text diff, and an inserted page 3"
                 />
                 <GalleryImage
                   className="lp-shot-dark"
