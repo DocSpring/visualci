@@ -71,6 +71,7 @@ pub fn registrations(snapshots: &[Snapshot]) -> Result<Vec<(serde_json::Value, V
     timed(|| format!("hashed {} snapshots", snapshots.len()), || par_map(snapshots, registration))
 }
 
+#[derive(Clone)]
 pub struct Client {
     api_url: String,
     token: String,
@@ -363,6 +364,13 @@ impl Client {
             body["empty_reason"] = json!(reason);
         }
         Ok(serde_json::from_value(self.post(&format!("/api/v1/builds/{id}/finalize"), &body)?)?)
+    }
+
+    /// Tell the server the build's job is still working on it (sc-8896): `visualci test` calls it while the tests run,
+    /// so a suite that sends nothing for longer than the project's receive timeout isn't closed as timed out.
+    pub fn alive(&self, id: &str) -> Result<()> {
+        self.post(&format!("/api/v1/builds/{id}/alive"), &json!({}))?;
+        Ok(())
     }
 
     /// Close a receiving build as failed, with why (sc-8896): the CLI calls it when a command fails after creating or

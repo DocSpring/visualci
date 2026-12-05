@@ -1887,6 +1887,16 @@ pub async fn abort(build_id: i64, message: Option<&str>) -> laravel::Result<Buil
     Build::find_or_fail(build_id).await
 }
 
+/// A receiving build's CI job is still working on it (`POST /api/v1/builds/{id}/alive`): its timeout counts from now.
+/// A build in any other state is left as it is. Returns the build as it is now.
+///
+/// # Errors
+/// On a database error.
+pub async fn keep_alive(build_id: i64) -> laravel::Result<Build> {
+    db::query!("UPDATE builds SET updated_at = now() WHERE id = {build_id} AND state = 'receiving'").update().await?;
+    Build::find_or_fail(build_id).await
+}
+
 /// Builds nothing arrived for in their time (in one project, or everywhere): CI builds time out after their project's
 /// `receive_timeout_minutes`, failing with [`TIMED_OUT`] and [`timed_out_error`]; local runs (which often end without
 /// finalizing) are finished as subsets after [`LOCAL_FINISH_AFTER_MINUTES`] and processed. Their checks and pages

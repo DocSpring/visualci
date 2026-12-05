@@ -20,6 +20,7 @@ pub fn routes(route: &mut Router) {
     route.post("/v1/builds/{pid}/snapshots", add_snapshots);
     route.post("/v1/builds/{pid}/finalize", finalize);
     route.post("/v1/builds/{pid}/abort", abort);
+    route.post("/v1/builds/{pid}/alive", alive);
     route.post("/v1/builds/{pid}/groups", check_groups);
     route.post("/v1/builds/{pid}/bundles", declare_bundle);
     route.post("/v1/builds/{pid}/bundles/{bundle}/complete", complete_bundle);
@@ -407,6 +408,23 @@ pub async fn abort(auth: Result<ApiProject, ApiError>, Params(pid): Params<Uuid>
                 serde_json::from_slice(&body).map_err(|e| ApiError::unreadable(&e))?
             };
             let build = boxed(|| crate::domain::processing::abort(build.id, params.message.as_deref())).await?;
+            Ok(BuildResponse::new(&build, &project, &organization)
+                .with_blocked(&build, &project, &organization)
+                .await?)
+        }
+        .await,
+    )
+}
+
+/// `POST /api/v1/builds/{pid}/alive`: the CI job is still working on the build without sending anything yet (`visualci
+/// test` while its tests run), so it isn't timed out meanwhile: a receiving build's clock starts again. Anything
+/// else is left as it is. The response is the build.
+pub async fn alive(auth: Result<ApiProject, ApiError>, Params(pid): Params<Uuid>) -> Response {
+    respond(
+        async {
+            let ApiProject { project, organization, .. } = auth?;
+            let build = own_build(&project, pid).await?;
+            let build = boxed(|| crate::domain::processing::keep_alive(build.id)).await?;
             Ok(BuildResponse::new(&build, &project, &organization)
                 .with_blocked(&build, &project, &organization)
                 .await?)

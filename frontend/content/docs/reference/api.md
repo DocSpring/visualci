@@ -89,9 +89,13 @@ A bundle is a tar archive compressed with zstd (`.tar.zst`). It holds one regula
 
 ## Abort
 
-`POST /api/v1/builds/{id}/abort`, with `{"message": "uploading snapshots failed: 409 Conflict"}` or an empty body, when the CI job sending the build fails and won't finalize it. A build still `receiving` fails at once, with `error_code` `aborted` and the error "The CI job sending this build failed, so VisualCI closed it:" followed by your message (trimmed, at most 1,000 characters), or by "the CI job stopped before `visualci build finalize`" without one. Its check and pages follow. A build that's already processing, completed or failed is left as it is, so calling it again is safe. The response is the build. It takes the same tokens as finalize.
+`POST /api/v1/builds/{id}/abort`, with `{"message": "uploading snapshots failed: 409 Conflict"}` or an empty body, when the CI job sending the build fails and won't finalize it. A build still `receiving` fails at once, with `error_code` `aborted` and the error "The CI job sending this build failed, so VisualCI closed it:" followed by your message (trimmed, at most 1,000 characters), or by "the CI job stopped before `visualci build finalize`" without one. Its check and pages follow. A build that's already processing, completed or failed is left as it is, so calling it again is safe. The response is the build. It takes the same tokens as finalize. Every shard and job sends to the same build, so one job's abort closes it for all of them: the others' later uploads are refused with a message saying to re-run the CI job.
 
-A CI build that's never finalized or aborted times out once nothing has arrived for it, counted from its last upload, for the project's `receive_timeout_minutes` (60 by default): it fails with `error_code` `timed_out`, the error "Timed out: no uploads for 60 minutes, so VisualCI closed this build…", and its GitHub check completes as timed out. A later empty rerun of the suite can still finalize an aborted or timed-out build and follow it.
+A CI build that's never finalized or aborted times out once nothing has arrived for it for the project's `receive_timeout_minutes` (60 by default), counted from its last upload, or from its creation before the first one: it fails with `error_code` `timed_out`, the error "Timed out: no uploads for 60 minutes, so VisualCI closed this build…", and its GitHub check completes as timed out. A timed-out build isn't charged. A later empty rerun of the suite can still finalize an aborted or timed-out build and follow it.
+
+## Keep a build open
+
+`POST /api/v1/builds/{id}/alive`, with an empty body, when the job is still working on the build but hasn't anything to send yet (a long test suite that uploads at the end): the receive timeout counts from now. A build that isn't `receiving` is left as it is. The response is the build. It takes the same tokens as finalize. `visualci test` calls it every 5 minutes while its test command runs.
 
 ## Read a build
 

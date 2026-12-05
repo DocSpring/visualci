@@ -50,7 +50,7 @@ pub struct Project {
     /// Whether VisualCI comments on a pull request whose builds are all unchanged (off by default).
     #[default]
     pub comment_when_unchanged: bool,
-    /// How many minutes a CI build may go without an upload before it's closed as timed out (10 to 360, 30 by
+    /// How many minutes a CI build may go without an upload before it's closed as timed out (10 to 360, 60 by
     /// default; `domain::processing::expire_abandoned`).
     #[default]
     pub receive_timeout_minutes: i32,

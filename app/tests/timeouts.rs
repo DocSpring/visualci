@@ -280,3 +280,32 @@ async fn the_receive_timeout_is_10_to_360_minutes(_app: Application) -> laravel:
     }
     Ok(())
 }
+
+/// `visualci test` keeps its build open while a long suite runs: `alive` restarts a receiving build's clock, leaves a
+/// closed build as it is, and takes only the build's own project's token.
+#[laravel::test]
+async fn a_build_kept_alive_doesnt_time_out(app: Application) -> laravel::Result<()> {
+    let (token, project) = project_token("acme", "docs").await?;
+    let (other, _) = project_token("globex", "web").await?;
+    let auth = format!("Bearer {token}");
+    let build = create(&app, &auth, "k1").await;
+    let pid = build["id"].as_str().unwrap().to_string();
+    let id = Build::query().filter(Build::project_id.eq(project.id)).first().await?.unwrap().id;
+    quiet_for(id, 61).await?;
+
+    let url = format!("/api/v1/builds/{pid}/alive");
+    app.post(&url).header("authorization", format!("Bearer {other}")).await.assert_status(404);
+    app.post(&url).await.assert_status(401);
+    let kept = app.post(&url).header("authorization", &auth).await;
+    kept.assert_ok();
+    assert_eq!(kept.json()["state"], "receiving");
+    assert_eq!(processing::expire_abandoned(Some(project.id)).await?, 0, "its clock started again");
+
+    quiet_for(id, 61).await?;
+    assert_eq!(processing::expire_abandoned(Some(project.id)).await?, 1);
+    let late = app.post(&url).header("authorization", &auth).await;
+    late.assert_ok();
+    assert_eq!(late.json()["state"], "failed", "a timed-out build stays closed");
+    assert_eq!(late.json()["error_code"], TIMED_OUT);
+    Ok(())
+}

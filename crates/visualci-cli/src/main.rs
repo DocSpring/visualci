@@ -871,7 +871,10 @@ fn run() -> Result<()> {
                 eprintln!("visualci: {message}");
             }
             let (status, mut build) = closing_on_error(&client, &build.id, || {
-                let status = run_tests(&command, &build.id, if local { "local" } else { "ci" }, &connection)?;
+                let status = {
+                    let _alive = KeepAlive::start(&client, &build.id);
+                    run_tests(&command, &build.id, if local { "local" } else { "ci" }, &connection)?
+                };
                 if upload {
                     let snapshots = configured_uploads(&snapshot)?;
                     client::check_unique(&snapshots)?;
@@ -990,17 +993,79 @@ fn run() -> Result<()> {
     Ok(())
 }
 
+/// While it lives, tells the server every few minutes that this command is still working on the build (sc-8896), so a
+/// test suite that runs longer than the project's receive timeout before sending anything isn't closed as timed out.
+/// Best effort: a failed call is tried again at the next tick. Stops when dropped.
+struct KeepAlive {
+    stop: Option<std::sync::mpsc::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl KeepAlive {
+    /// Every 5 minutes: well inside the shortest timeout (10 minutes).
+    const EVERY: Duration = Duration::from_secs(300);
+
+    fn start(client: &Client, build_id: &str) -> Self {
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let (client, id) = (client.clone(), build_id.to_string());
+        let thread = std::thread::spawn(move || {
+            while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(Self::EVERY) {
+                let _ = client.alive(&id);
+            }
+        });
+        Self { stop: Some(stop), thread: Some(thread) }
+    }
+}
+
+impl Drop for KeepAlive {
+    fn drop(&mut self) {
+        drop(self.stop.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 /// Run `work` on a build this command created or sends to; when it fails, close the build as failed with the error
 /// (sc-8896), so the build and its check say what went wrong now instead of waiting for the project's timeout. Best
 /// effort: when closing fails too, the timeout still catches the build. Returns `work`'s own result.
 fn closing_on_error<T>(client: &Client, build_id: &str, work: impl FnOnce() -> Result<T>) -> Result<T> {
     let result = work();
     if let Err(e) = &result
-        && let Err(closing) = client.abort(build_id, &format!("{e:#}"))
+        && let Err(closing) = client.abort(build_id, &without_query_strings(&format!("{e:#}")))
     {
         eprintln!("visualci: couldn't close the build ({closing:#}); it times out on its own");
     }
     result
+}
+
+/// `message` with each URL's query string and fragment cut off: an error from an upload can name a presigned storage URL,
+/// whose signature mustn't be kept on the build where the project's members read it.
+fn without_query_strings(message: &str) -> String {
+    let mut out = String::with_capacity(message.len());
+    let mut rest = message;
+    while let Some(at) = rest.find("://") {
+        let start = rest[..at]
+            .rfind(|c: char| !c.is_ascii_alphanumeric() && c != '+' && c != '-' && c != '.')
+            .map_or(0, |i| i + 1);
+        let end = rest[at..].find(char::is_whitespace).map_or(rest.len(), |i| at + i);
+        let url = &rest[start..end];
+        out.push_str(&rest[..start]);
+        match url.find(['?', '#']) {
+            Some(cut) => {
+                out.push_str(&url[..cut]);
+                out.push_str(&url[cut..cut + 1]);
+                out.push('…');
+                if let Some(close) = url[cut..].find([')', '"', '\'', ']', '>']) {
+                    out.push_str(&url[cut + close..]);
+                }
+            }
+            None => out.push_str(url),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Run the test command with VISUALCI_BUILD_ID and VISUALCI_MODE (`local` or `ci`, as the build was created: test
@@ -1606,6 +1671,19 @@ fn truncate_bytes(text: &str, max: usize) -> &str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_abort_message_keeps_no_query_strings() {
+        assert_eq!(
+            super::without_query_strings(
+                "uploading page 3: error sending request for url (https://r2.example.com/b/x.png?X-Amz-Signature=abc&y=1): timed out"
+            ),
+            "uploading page 3: error sending request for url (https://r2.example.com/b/x.png?…): timed out"
+        );
+        assert_eq!(super::without_query_strings("no url here"), "no url here");
+        assert_eq!(super::without_query_strings("see https://visualci.com/docs#x"), "see https://visualci.com/docs#…");
+        assert_eq!(super::without_query_strings("at http://h/p ok"), "at http://h/p ok");
+    }
+
     #[test]
     fn a_download_summary_counts_snapshots_by_state() {
         let download =

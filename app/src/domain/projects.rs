@@ -170,7 +170,7 @@ pub struct SettingsChange {
     /// `true`: comment on pull requests even when nothing changed. `false` (the default): a pull request whose builds
     /// are all unchanged gets no comment, only the passing check; a comment already there keeps being updated.
     pub comment_when_unchanged: Option<bool>,
-    /// How many minutes a CI build may go without an upload before VisualCI closes it as timed out, 10 to 360 (30 by
+    /// How many minutes a CI build may go without an upload before VisualCI closes it as timed out, 10 to 360 (60 by
     /// default). Raise it for a suite whose jobs go quiet for longer between uploads.
     pub receive_timeout_minutes: Option<i32>,
     /// `true` lets anyone, signed in or not, read the project's builds and diffs (for open source projects);
