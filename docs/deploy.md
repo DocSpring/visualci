@@ -33,7 +33,7 @@ it.
 | worker (3) | app, `queue:work --queue=sign-in,default`: the sign-in listings first, then everything else | products-1 | 250m / 512Mi | none over HTTP; `/status` covers it (below) |
 | worker-sign-in | app, `queue:work --queue=sign-in`: only the listing after each GitHub sign-in (`SyncGithubAccess`), so a backlog of builds never holds one up | products-1 | 50m / 256Mi | `/status` `oldest_sign_in_sync_seconds`, alerted above 120 |
 | scheduler | app, `schedule:work`: the scheduled jobs (below), each with its own heartbeat | products-1 | 250m / 512Mi | the heartbeats |
-| renderer | renderer (no args) | render-1 only: toleration `talira.ai/untrusted=true:NoSchedule`, `runtimeClassName: gvisor`, `automountServiceAccountToken: false` | 1 CPU / 1.5Gi each, 2 replicas on the cx23 (scale with the node) | liveness: `test $(( $(date +%s) - $(stat -c %Y /tmp/heartbeat) )) -lt 60` (touched after every poll) |
+| renderer | renderer (no args) | render-1 only: toleration `talira.ai/untrusted=true:NoSchedule`, `runtimeClassName: gvisor`, `automountServiceAccountToken: false` | 1 CPU / 1.5Gi each, 2 replicas on the cx23 (scale with the node) | liveness: `test $(( $(date +%s) - $(stat -c %Y /tmp/heartbeat) )) -lt 60` (touched after every poll, and every 10 s while a render is in hand); `terminationGracePeriodSeconds: 330`, which covers the 300 s render timeout and the renderer's 320 s of retries after SIGTERM |
 | migrate | app, `migrate --force`, an ArgoCD Sync hook Job | products-1 | | |
 | postgres | CloudNativePG, 1 instance, Postgres 17, 10Gi local-path, WAL + base backups to the `visualci-backups` R2 bucket | products-1 | 250m / 1Gi | |
 

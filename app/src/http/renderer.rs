@@ -203,49 +203,6 @@ pub async fn uploads(Params(id): Params<i64>, headers: HeaderMap, body: axum::bo
     }
 }
 
-/// Check that every page image is a PNG this render uploaded: a blob it uploaded (confirmed against its hash), or a
-/// proof of one already stored (its bytes hash to it; the proof object is deleted). Returns what's wrong, if anything.
-async fn check_images(store: &BlobStore, render: &Render, pages: &[RenderPage]) -> laravel::Result<Option<String>> {
-    let kinds = render.uploads.as_object().cloned().unwrap_or_default();
-    let mut blobs = Vec::new();
-    let mut proofs = Vec::new();
-    for p in pages {
-        match kinds.get(&p.image).and_then(|k| k.as_str()) {
-            Some("proof") => proofs.push(p.image.clone()),
-            _ => blobs.push(p.image.clone()),
-        }
-    }
-    blobs.sort();
-    blobs.dedup();
-    proofs.sort();
-    proofs.dedup();
-    let missing = crate::domain::blobs::confirm_uploads(store, &blobs).await?;
-    if !missing.is_empty() {
-        return Ok(Some(format!("page images not uploaded: {}", missing.join(", "))));
-    }
-    for sha in &proofs {
-        let key = renders::proof_key(render.id, sha);
-        let proven = store.verify_object(&key, sha).await?.is_some();
-        store.delete_object(&key).await?;
-        if !proven {
-            return Ok(Some(format!("page image {sha} wasn't uploaded for this render")));
-        }
-    }
-    let all: Vec<String> = blobs.iter().chain(&proofs).cloned().collect();
-    for chunk in all.chunks(1000) {
-        let wrong = crate::models::Blob::query()
-            .filter(
-                crate::models::Blob::sha256.is_in(chunk.to_vec()) & crate::models::Blob::content_type.ne("image/png"),
-            )
-            .first()
-            .await?;
-        if let Some(b) = wrong {
-            return Ok(Some(format!("page image {} isn't a PNG", b.sha256)));
-        }
-    }
-    Ok(None)
-}
-
 #[derive(Debug, Deserialize)]
 struct CompleteParams {
     #[serde(default)]
@@ -257,48 +214,75 @@ struct CompleteParams {
 }
 
 /// `POST /internal/renderer/renders/{id}/complete`: the render's pages (their images uploaded first), or its error.
-/// Every build waiting on it is processed again.
+///
+/// Answers at once whatever the page count: the pages are checked for shape here ([`renders::validate_pages`]) and kept
+/// with the render, which moves to `verifying`; a job checks the page images in the blob store and finishes it
+/// ([`renders::finish`]), and the builds waiting on it are processed again then. An error or no pages fails the render
+/// here. Sending a report again with the same claim's token after it went through (its answer lost) changes nothing
+/// and answers the render's state.
 pub async fn complete(Params(id): Params<i64>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
     if let Err(r) = renderer_token(&headers) {
         return r;
     }
-    let render = match claimed_render(&headers, id).await {
-        Ok(r) => r,
-        Err(r) => return r,
+    let token = headers.get("x-render-token").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let render = match Render::find(id).await {
+        Ok(Some(r)) => r,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "not_found", "Resource was not found"),
+        Err(e) => return server(&e),
     };
+    if !renders::claimed_with(&render, token) {
+        if renders::reported_with(&render, token) {
+            return axum::Json(json!({ "state": render.state })).into_response();
+        }
+        return unauthorized("not this render's claim");
+    }
     let params: CompleteParams = match serde_json::from_slice(&body) {
         Ok(p) => p,
         Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, "invalid body", e.to_string()),
     };
+    // Every write below holds only while this claim does: a report racing a new claim (the sweep requeued the render
+    // and another renderer took it) changes nothing.
+    let hash = render.claim_token_hash.clone().unwrap_or_default();
+    let guard = renders::Guard::Claim(&hash);
     let result = async {
-        let store = BlobStore::current().await?;
         if params.error.is_none()
             && let Err(m) = renders::validate_pages(&render, &params.pages)
         {
             // A renderer that sends this has been taken over by its PDF, or is broken: the render fails.
-            let failed = renders::fail(render, &m).await?;
+            let Some(failed) = renders::fail(&render, guard, &m).await? else { return Ok(Lost) };
             renders::wake_waiting(&failed).await?;
-            return Ok(Err(m));
+            return Ok(Refused(m));
         }
-        let result = if let Some(error) = params.error {
-            renders::fail(render, &error).await?
-        } else if params.pages.is_empty() {
-            renders::fail(render, "the renderer produced no pages").await?
-        } else if let Some(problem) = check_images(&store, &render, &params.pages).await? {
-            renders::fail(render, &problem).await?
+        let state = if params.error.is_some() || params.pages.is_empty() {
+            let error = params.error.as_deref().unwrap_or("the renderer produced no pages");
+            let Some(failed) = renders::fail(&render, guard, error).await? else { return Ok(Lost) };
+            renders::wake_waiting(&failed).await?;
+            failed.state
         } else {
-            renders::complete(render, &params.pages, params.document_fingerprint.as_deref()).await?
+            if renders::accept(&render, &params.pages, params.document_fingerprint.as_deref()).await?.is_none() {
+                return Ok(Lost);
+            }
+            // `verifying` while the job checks the images; already finished where jobs run inline (tests).
+            Render::find(id).await?.map_or_else(|| "failed".to_string(), |r| r.state)
         };
-        renders::wake_waiting(&result).await?;
-        Ok::<_, laravel::Error>(Ok(json!({ "state": result.state })))
+        Ok::<_, laravel::Error>(Answered(json!({ "state": state })))
     }
     .await;
     match result {
-        Ok(Ok(body)) => axum::Json(body).into_response(),
-        Ok(Err(m)) => error(StatusCode::BAD_REQUEST, "Bad Request", m),
+        Ok(Answered(body)) => axum::Json(body).into_response(),
+        Ok(Refused(m)) => error(StatusCode::BAD_REQUEST, "Bad Request", m),
+        Ok(Lost) => unauthorized("not this render's claim"),
         Err(e) => server(&e),
     }
 }
+
+/// How a report went: answered with the render's state, refused (the render fails), or lost to a new claim.
+enum Completed {
+    Answered(serde_json::Value),
+    Refused(String),
+    Lost,
+}
+use Completed::{Answered, Lost, Refused};
 
 /// `GET /internal/renderer/metrics`: Prometheus metrics for the renderers, from the last 24 hours of renders: seconds
 /// per page and queue wait (quantiles), renders finished by state, pages drawn, and what's queued or rendering now.
@@ -316,6 +300,9 @@ pub async fn metrics(headers: HeaderMap) -> Response {
 }
 
 async fn metrics_text() -> laravel::Result<String> {
+    let (claim_timeout, verify_overdue) = (renders::CLAIM_TIMEOUT_SECONDS, renders::VERIFY_OVERDUE_SECONDS);
+    let give_up_hours = crate::domain::processing::GIVE_UP_AFTER_HOURS;
+    let project_deleted = renders::PROJECT_DELETED;
     let row = db::query!(
         "WITH recent AS (SELECT * FROM renders WHERE completed_at > now() - interval '24 hours'), \
               done AS (SELECT render_ms / 1000.0 / GREATEST(jsonb_array_length(pages), 1) AS per_page, \
@@ -332,9 +319,24 @@ async fn metrics_text() -> laravel::Result<String> {
            (SELECT COALESCE(SUM(per_page), 0) FROM done)::FLOAT8 AS page_sum, \
            (SELECT COALESCE(SUM(wait), 0) FROM done)::FLOAT8 AS wait_sum, \
            (SELECT COALESCE(SUM(pages), 0) FROM done)::BIGINT AS pages, \
-           (SELECT COUNT(*) FROM recent WHERE state = 'failed')::BIGINT AS failed_count, \
+           (SELECT COUNT(*) FROM recent WHERE state = 'failed' \
+             AND error IS DISTINCT FROM {project_deleted})::BIGINT AS failed_count, \
            (SELECT COUNT(*) FROM renders WHERE state = 'queued')::BIGINT AS queued, \
            (SELECT COUNT(*) FROM renders WHERE state = 'rendering')::BIGINT AS rendering, \
+           (SELECT COUNT(*) FROM renders WHERE state = 'verifying')::BIGINT AS verifying, \
+           (SELECT COUNT(*) FROM renders r WHERE r.state = 'rendering' \
+             AND r.claimed_at < now() - make_interval(secs => {claim_timeout}) \
+             AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL) \
+           )::BIGINT AS rendering_overdue, \
+           (SELECT COUNT(*) FROM renders r WHERE r.state = 'verifying' \
+             AND COALESCE(r.verify_checked_at, r.reported_at, r.updated_at) < now() - make_interval(secs => {verify_overdue}) \
+             AND (r.finishing_until IS NULL OR r.finishing_until < now()) \
+             AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL) \
+           )::BIGINT AS verifying_overdue, \
+           (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
+             WHERE b.state = 'processing' AND p.deleted_at IS NULL \
+               AND COALESCE(b.finalized_at, b.created_at) < now() - make_interval(hours => {give_up_hours}) \
+           )::BIGINT AS builds_overdue, \
            (SELECT COUNT(*) FROM gallery_purge_failures WHERE created_at > now() - interval '7 days')::BIGINT \
              AS gallery_purges_failed, \
            (SELECT COUNT(*) FROM failed_jobs WHERE failed_at > now() - interval '24 hours' \
@@ -403,8 +405,29 @@ async fn metrics_text() -> laravel::Result<String> {
     gauge(
         &mut out,
         "visualci_renders_now",
-        "Renders queued or being drawn now.",
-        &[("{state=\"queued\"}", n("queued")), ("{state=\"rendering\"}", n("rendering"))],
+        "Renders queued, being drawn or having their page images checked now.",
+        &[
+            ("{state=\"queued\"}", n("queued")),
+            ("{state=\"rendering\"}", n("rendering")),
+            ("{state=\"verifying\"}", n("verifying")),
+        ],
+    );
+    // Alerted on any for a few minutes: the scheduler's sweep (`renders::sweep`, every minute) requeues or fails these,
+    // so one that stays means the sweep isn't running. Deleted projects' renders aren't counted.
+    gauge(
+        &mut out,
+        "visualci_renders_overdue",
+        "Renders past their budget: claimed longer than the claim timeout (rendering), or verifying with no check \
+         working on them or queued for 10 minutes (verifying).",
+        &[("{state=\"rendering\"}", n("rendering_overdue")), ("{state=\"verifying\"}", n("verifying_overdue"))],
+    );
+    // The builds sweep fails builds processing this long (`processing::GIVE_UP_AFTER_HOURS`): any left means it isn't
+    // running. Deleted projects' builds aren't counted.
+    gauge(
+        &mut out,
+        "visualci_builds_processing_overdue",
+        "Builds still processing past their budget (hours since finalized, processing::GIVE_UP_AFTER_HOURS).",
+        &[("", n("builds_overdue"))],
     );
     Ok(out)
 }
