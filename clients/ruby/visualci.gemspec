@@ -16,7 +16,7 @@ Gem::Specification.new do |s|
   s.files = Dir['lib/**/*.rb'] + ['README.md']
   s.metadata = {
     'homepage_uri' => 'https://visualci.com',
-    'documentation_uri' => 'https://visualci.com/docs/screenshots/#ruby-and-rspec',
+    'documentation_uri' => 'https://visualci.com/docs/screenshots/rspec/',
     'source_code_uri' => 'https://github.com/DocSpring/visualci',
     'bug_tracker_uri' => 'https://github.com/DocSpring/visualci/issues',
     'rubygems_mfa_required' => 'true'

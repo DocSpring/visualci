@@ -82,7 +82,7 @@ const headingId = (text) =>
   text
     .toLowerCase()
     .replace(/<[^>]+>/g, '')
-    .replace(/&[a-z]+;/g, '')
+    .replace(/&(?:[a-z]+|#\d+|#x[0-9a-f]+);/g, '') // entities, named or numeric: "what&#39;s" is "whats"
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
 const marked = new Marked({
