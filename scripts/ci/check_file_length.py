@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Source files stay short enough to read whole (sc-9611): at most 500 lines, 1,000 for tests and migrations.
+
+Files that were already longer when this check arrived are listed in scripts/ci/file_lengths.txt, each with its own cap
+(its length then, rounded up to the next hundred, so branches open at the time still fit). Such a file can't grow past
+its cap: split it instead. When one is split below the limit, delete its line (a line for a file that no longer needs
+it fails the check). Never raise a cap to make room.
+
+  scripts/ci/check_file_length.py [<file>...]   (no files: every tracked one)
+"""
+
+import os
+import re
+import subprocess
+import sys
+
+CODE = re.compile(r"\.(rs|ts|tsx|js|mjs|cjs|jsx|py|rb|sh|astro|vue|svelte|css|scss)$")
+LONGER = re.compile(r"(^|/)(tests?|spec|e2e)/|[._-](test|spec)\.[a-z]+$|_test\.[a-z]+$|^app/database/migrations/")
+LIMIT, LONGER_LIMIT = 500, 1000
+CAPS = "scripts/ci/file_lengths.txt"
+
+
+def limit(path):
+    return LONGER_LIMIT if LONGER.search(path) else LIMIT
+
+
+def main(args):
+    os.chdir(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
+    caps = {}
+    for line in open(CAPS):
+        line = line.split("#", 1)[0].strip()
+        if line:
+            path, cap = line.rsplit(None, 1)
+            caps[path] = int(cap)
+    tracked = subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0")
+    paths = args or tracked
+    failed = []
+    checked = 0
+    for path in paths:
+        if not CODE.search(path) or not os.path.isfile(path):
+            continue
+        checked += 1
+        with open(path, "rb") as f:
+            lines = f.read().count(b"\n")
+        cap = max(limit(path), caps.get(path, 0))
+        if lines > cap:
+            how = f"its cap in {CAPS}" if path in caps else "the limit"
+            failed.append(f"{path}: {lines} lines, over {how} ({cap}). Split it (never raise the cap).")
+        elif path in caps and lines <= limit(path):
+            failed.append(f"{path}: {lines} lines, within the limit now: delete its line in {CAPS}.")
+    if not args:
+        failed += [f"{CAPS}: {p} isn't a tracked file any more: delete its line." for p in caps if p not in tracked]
+    for message in failed:
+        print(message, file=sys.stderr)
+    if failed:
+        return 1
+    print(f"File length: {checked} files checked, {len(caps)} with their own caps.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -197,6 +197,10 @@ jobs:
       - run: typos
       - run: oxlint --deny-warnings .
       - run: scripts/ci/shellcheck.sh
+      # Source files' length (caps for the long ones in scripts/ci/file_lengths.txt), and every lint suppression
+      # listed with its reason (scripts/ci/suppressions.txt).
+      - run: scripts/ci/check_file_length.py
+      - run: scripts/ci/check_suppressions.py
       - run: hadolint docker/app.Dockerfile docker/renderer.Dockerfile
       # Every PDF in the repository, and every PDF any of this push's or pull request's commits adds (even one a later
       # commit deletes), is on .pdf-allowlist with its bytes: the repository is public (sc-10019).

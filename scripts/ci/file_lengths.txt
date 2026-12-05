@@ -1,0 +1,45 @@
+# Files already over the limit when scripts/ci/check_file_length.py arrived (5 Dec 2026), each with its cap: its
+# length then, rounded up to the next hundred. Split a file rather than raise its cap; delete its line once it's under
+# the limit.
+app/database/migrations/0001_01_01_000000_initial_schema.rs 1400
+app/src/auth/invitations.rs 600
+app/src/auth/oauth.rs 700
+app/src/auth/sign_in.rs 600
+app/src/config.rs 900
+app/src/domain/baselines.rs 600
+app/src/domain/builds.rs 600
+app/src/domain/bundles.rs 700
+app/src/domain/credits.rs 600
+app/src/domain/demo.rs 800
+app/src/domain/downloads.rs 600
+app/src/domain/gallery.rs 600
+app/src/domain/processing.rs 1400
+app/src/forge/deliveries.rs 800
+app/src/forge/installations.rs 1100
+app/src/forge/pr_comment.rs 600
+app/src/forge/webhooks.rs 1200
+app/src/http/api/builds.rs 600
+app/src/mcp/admin.rs 1000
+app/src/mcp/args.rs 600
+app/src/mcp/mod.rs 2500
+app/src/notify/render.rs 600
+app/tests/abuse.rs 1400
+app/tests/mcp.rs 1400
+clients/gallery/js/src/hydrate.ts 600
+clients/gallery/rust/src/model.rs 700
+crates/envschema/src/lib.rs 900
+crates/snapshot-diff/src/lib.rs 1000
+crates/visualci-cli/src/ci.rs 600
+crates/visualci-cli/src/client.rs 1700
+crates/visualci-cli/src/main.rs 1500
+crates/visualci-core/src/config.rs 800
+crates/visualci-core/src/pdf.rs 900
+frontend/src/api/hooks.ts 700
+frontend/src/api/types.ts 700
+frontend/src/components/Comments.tsx 600
+frontend/src/pages/BillingPage.tsx 700
+frontend/src/pages/BuildPage.tsx 700
+frontend/src/pages/ProjectPage.tsx 1000
+frontend/src/pages/SnapshotPage.tsx 1200
+frontend/src/styles.css 5800
+scripts/screenshots/journeys.mjs 800
