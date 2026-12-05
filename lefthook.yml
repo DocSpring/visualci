@@ -1,0 +1,14 @@
+# Git hooks, run by lefthook (mise.toml pins it): `mise install && lefthook install` once per clone. The hooks live in
+# the clone's shared .git/hooks, so every worktree gets them.
+#
+# Formatters fix what they find and stage the result (stage_fixed). CI has no format gate: formatting is never a
+# reason for a red build (Nathan, 5 Dec 2026, sc-9611).
+pre-commit:
+  parallel: true
+  commands:
+    # Each file through stdin: given a path, rustfmt also formats (and must parse) every module file it declares, so
+    # a half-written unstaged module would be rewritten or would refuse the commit. `cat >` keeps the file's mode.
+    rustfmt:
+      glob: "*.rs"
+      run: for f in {staged_files}; do rustfmt --emit stdout <"$f" >"$f.fmt" && cat "$f.fmt" >"$f"; s=$?; rm -f "$f.fmt"; [ $s = 0 ] || exit 1; done
+      stage_fixed: true
