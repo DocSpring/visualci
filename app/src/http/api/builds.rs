@@ -470,6 +470,51 @@ struct CompareTarget {
 /// processing, before it answers 409 to be asked again.
 const COMPARE_WAIT_SECONDS: i64 = 20;
 
+/// How many compare requests one web process runs at once (`VISUALCI_COMPARE_CONCURRENCY`, 2 by default). Each
+/// downloads and diffs files in the request (a few files of up to 64 MiB in flight, a diff holding both sides): with
+/// no bound across builds, a handful of local runs comparing at once could pass a web pod's memory (sc-10076).
+fn compare_slots() -> &'static tokio::sync::Semaphore {
+    static SLOTS: std::sync::LazyLock<tokio::sync::Semaphore> = std::sync::LazyLock::new(|| {
+        let n = std::env::var("VISUALCI_COMPARE_CONCURRENCY").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0);
+        tokio::sync::Semaphore::new(n.unwrap_or(2))
+    });
+    &SLOTS
+}
+
+/// How long a compare request waits for a slot before it's answered 429.
+const COMPARE_SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long the 429 asks the client to wait.
+const COMPARE_RETRY_SECS: u64 = 10;
+
+/// A slot in `slots`, waiting at most `wait`; `None` when none came free.
+async fn compare_slot(
+    slots: &tokio::sync::Semaphore,
+    wait: std::time::Duration,
+) -> Option<tokio::sync::SemaphorePermit<'_>> {
+    tokio::time::timeout(wait, slots.acquire()).await.ok()?.ok()
+}
+
+#[cfg(test)]
+mod compare_slot_tests {
+    use super::*;
+
+    /// Two compare requests run at once; a third waits, and is answered busy if neither ends in time.
+    #[test]
+    fn a_third_compare_waits_then_is_refused() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().expect("a runtime");
+        rt.block_on(async {
+            let slots = tokio::sync::Semaphore::new(2);
+            let wait = std::time::Duration::from_millis(50);
+            let first = compare_slot(&slots, wait).await;
+            let second = compare_slot(&slots, wait).await;
+            assert!(first.is_some() && second.is_some());
+            assert!(compare_slot(&slots, wait).await.is_none(), "a third is refused while two run");
+            drop(first);
+            assert!(compare_slot(&slots, wait).await.is_some(), "and gets in once one ends");
+        });
+    }
+}
+
 /// `POST /api/v1/builds/{pid}/compare`: compare some snapshots of a build that's still receiving, for a local run that
 /// checks each test as it goes. Each comes back with its state: `pending` while its file is missing or its PDF is
 /// rendering (ask again), `unchanged`, `changed`, `added`, `ignored` or `failed`.
@@ -488,6 +533,13 @@ pub async fn compare(
             }
             let wanted: Vec<(String, String)> = params.snapshots.into_iter().map(|t| (t.name, t.platform)).collect();
             let version = renderer_version();
+            // A few comparisons at a time per web process, whatever builds they're for: each holds files and diffs in
+            // memory. Past that the client is told to ask again (the CLI retries a 429 by itself).
+            let Some(_slot) = compare_slot(compare_slots(), COMPARE_SLOT_WAIT).await else {
+                return Err(ApiError::too_many_requests(format!(
+                    "the server is busy comparing other snapshots; ask again in {COMPARE_RETRY_SECS} seconds"
+                )));
+            };
             // Under the build's processing lock and outside any transaction: the comparisons' downloads and diffs hold
             // no database connection or row locks (uploads register the same blobs meanwhile).
             let compared = crate::domain::processing::exclusive(build.id, COMPARE_WAIT_SECONDS, || async {

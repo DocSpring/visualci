@@ -55,6 +55,7 @@ app reads is in `app/src/config.rs`, and the generated reference is
 | `VISUALCI_TRUSTED_PROXIES` | the cluster's pod networks |
 | `VISUALCI_RENDERER_TOKEN` | random, generated in the cluster (Secret `visualci-renderer-token`); the renderer reads the same variable |
 | `VISUALCI_MCP_CONCURRENCY` | optional, 8 by default: MCP tool calls one web process runs at once. A call that finds no free slot within 3 seconds is answered busy without starting, and a read-only call still running at its 25-second deadline is stopped, so this times the heaviest call bounds what MCP calls take of a web pod's memory (5 Dec 2026: retried calls OOM-killed both web pods; the build page isn't covered). The admin endpoint has 2 slots of its own, so staff tools still answer when these are full |
+| `VISUALCI_COMPARE_CONCURRENCY` | optional, 2 by default: `POST /api/v1/builds/{pid}/compare` requests one web process runs at once (each downloads and diffs files in the request). One that finds no free slot within 5 seconds gets a 429, which the CLI retries |
 | `VISUALCI_METRICS_TOKEN` | random, generated in the cluster (Secret `visualci-metrics-token`); never given to the renderers. Without it, metrics refuse every request |
 | `VISUALCI_S3_ENDPOINT` | `https://<account>.r2.cloudflarestorage.com` (DocSpring Products account) |
 | `VISUALCI_S3_BUCKET` | `visualci` |

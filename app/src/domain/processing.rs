@@ -874,6 +874,7 @@ async fn fill_image_fingerprints(
     snapshots: &mut [Snapshot],
     missing: &[String],
     store: &BlobStore,
+    concurrency: usize,
 ) -> laravel::Result<()> {
     let needs = |s: &Snapshot| {
         s.kind == "image"
@@ -902,7 +903,7 @@ async fn fill_image_fingerprints(
     }
     // New files are downloaded a few at a time and decoded off the runtime's threads (incident, 4 Dec 2026: one at a
     // time on the runtime, a new project's first build held the only worker for minutes).
-    for (sha, info) in super::blobs::image_infos(unread, store).await? {
+    for (sha, info) in super::blobs::image_infos_at(unread, store, concurrency).await? {
         found.insert(sha, info.map(|(fp, _, _)| fp));
     }
     let mut rows: Vec<(i64, String)> = Vec::new();
@@ -1103,7 +1104,8 @@ async fn confirm(cx: &Steps<'_>) -> laravel::Result<Option<Confirmed>> {
         .collect();
     let started = std::time::Instant::now();
     let missing = super::blobs::confirm_uploads(cx.store, &needed).await?;
-    fill_image_fingerprints(&mut snapshots, &missing, cx.store).await?;
+    let concurrency = laravel::config().section::<crate::config::Processing>().fingerprint_concurrency;
+    fill_image_fingerprints(&mut snapshots, &missing, cx.store, concurrency).await?;
     let fingerprints_ms = started.elapsed().as_millis();
 
     let mut waiting = false;
@@ -2021,6 +2023,10 @@ pub async fn close_for_ended_run(
 ///
 /// # Errors
 /// `Ok(Err(message))` when the organization is out of credits; `Err` on a database or storage error.
+/// Files [`compare_now`] downloads at a time to fingerprint them: it runs in the web process, where each file in flight
+/// is held whole.
+const WEB_FINGERPRINT_CONCURRENCY: usize = 2;
+
 pub async fn compare_now(
     build: &Build,
     store: &BlobStore,
@@ -2053,7 +2059,8 @@ pub async fn compare_now(
     let needed: Vec<String> =
         snapshots.iter().filter(|s| s.render_id.is_none()).filter_map(|s| s.source_blob.clone()).collect();
     let missing = super::blobs::confirm_uploads(store, &needed).await?;
-    fill_image_fingerprints(&mut snapshots, &missing, store).await?;
+    // In the web process: a couple of files in flight, not a worker's eight (sc-10076).
+    fill_image_fingerprints(&mut snapshots, &missing, store, WEB_FINGERPRINT_CONCURRENCY).await?;
     let (resolved, _) = baselines::resolve(build, &project).await?;
     let mut out = Vec::with_capacity(snapshots.len());
     for mut snapshot in snapshots {
