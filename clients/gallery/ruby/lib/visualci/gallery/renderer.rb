@@ -62,11 +62,12 @@ module VisualCI
                  keys.map { |k| %(<button type="button" data-vg-set="#{k}" aria-pressed="false">#{label.call(k)}</button>) }.join +
                  '</div>'
         end
-        list = "#{@id}-#{place}-#{d['key']}"
+        # "--" can't occur in a slug or a key, so these ids never meet another.
+        list = "#{@id}-#{place}--#{d['key']}"
         %(<div class="vg-combo" data-vg-dim="#{d['key']}">) +
           %(<button type="button" class="vg-combo-button" role="combobox" aria-label="#{name}" aria-haspopup="listbox" aria-expanded="false" aria-controls="#{list}">#{label.call(current)}</button>) +
           %(<ul class="vg-combo-list" role="listbox" id="#{list}" aria-label="#{name}" hidden>) +
-          keys.map { |k| %(<li role="option" id="#{list}-#{k}" data-vg-set="#{k}" aria-selected="false">#{label.call(k)}</li>) }.join +
+          keys.map { |k| %(<li role="option" id="#{list}--#{k}" data-vg-set="#{k}" aria-selected="false">#{label.call(k)}</li>) }.join +
           '</ul></div>'
       end
 
@@ -126,9 +127,10 @@ module VisualCI
         end
       end
 
-      # A card's combination for a choice: its own first value of each "first" dimension it lacks the chosen one of.
+      # A card's combination for a choice: its own first value of each dimension (but a "hide" one, where the card is
+      # off) it lacks the chosen one of. A strip's card can lack an "error" dimension's value its group doesn't have.
       def card_combo(sc, choice)
-        lacks = ->(d) { d['missing'] == 'first' && sc['variants'].none? { |v| v['values'][d['key']] == choice[d['key']] } }
+        lacks = ->(d) { d['missing'] != 'hide' && sc['variants'].none? { |v| v['values'][d['key']] == choice[d['key']] } }
         out = @dims.to_h { |d| [d['key'], lacks.call(d) ? sc['variants'][0]['values'][d['key']] : choice[d['key']]] }
         # The card's first value must also go with the rest of the combination: take it from a variant that has the
         # rest.
@@ -165,7 +167,7 @@ module VisualCI
         shown = lambda do |i|
           next(holds.call(i, combo) ? '' : nil) unless follows
 
-          marks = %w[light dark].select { |t| holds.call(i, combo.merge('theme' => t)) }
+          marks = %w[light dark].select { |t| holds.call(i, card_combo(sc, choice.merge('theme' => t))) }
           marks.empty? ? nil : marks.join(' ')
         end
         %(<li class="vg-card" data-vg-screen="#{esc(sc['key'])}") +

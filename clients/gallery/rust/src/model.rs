@@ -640,7 +640,8 @@ fn check_dimensions(list: &Value) -> bool {
     let mut value_keys: HashSet<String> = HashSet::new();
     let value_key = |k: Option<&Value>| -> Option<String> {
         let k = k?.as_str()?;
-        (KEY.is_match(k) && !digits(k) && k != "2x").then(|| k.to_string())
+        // Not only digits (a width), and not ending in "2x" (a name's last "2x" marks a high-density copy).
+        (KEY.is_match(k) && !digits(k) && k != "2x" && !k.ends_with("-2x")).then(|| k.to_string())
     };
     for d in list {
         let Some(m) = d.as_object() else { return false };

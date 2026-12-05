@@ -25,14 +25,15 @@ def _dim_switch(d: dict[str, Any], keys: list[str], place: str, current: str, gi
             + "".join(f'<button type="button" data-vg-set="{k}" aria-pressed="false">{labels[k]}</button>' for k in keys)
             + "</div>"
         )
-    lst = f"{gid}-{place}-{d['key']}"
+    # "--" can't occur in a slug or a key, so these ids never meet another.
+    lst = f"{gid}-{place}--{d['key']}"
     return (
         f'<div class="vg-combo" data-vg-dim="{d["key"]}">'
         f'<button type="button" class="vg-combo-button" role="combobox" aria-label="{name}" aria-haspopup="listbox"'
         f' aria-expanded="false" aria-controls="{lst}">{labels[current]}</button>'
         f'<ul class="vg-combo-list" role="listbox" id="{lst}" aria-label="{name}" hidden>'
         + "".join(
-            f'<li role="option" id="{lst}-{k}" data-vg-set="{k}" aria-selected="false">{labels[k]}</li>' for k in keys
+            f'<li role="option" id="{lst}--{k}" data-vg-set="{k}" aria-selected="false">{labels[k]}</li>' for k in keys
         )
         + "</ul></div>"
     )
@@ -64,7 +65,8 @@ def _combo_of(model: dict[str, Any], values: Choice) -> str:
 
 
 def _card_combo(model: dict[str, Any], sc: dict[str, Any], choice: Choice) -> Choice:
-    """A card's combination for a choice: its own first value of each "first" dimension it lacks the chosen one of."""
+    """A card's combination for a choice: its own first value of each dimension (but a "hide" one, where the card is
+    off) it lacks the chosen one of. A strip's card can lack an "error" dimension's value its group doesn't have."""
     variants = sc["variants"]
 
     def has(d: dict[str, Any]) -> bool:
@@ -72,10 +74,10 @@ def _card_combo(model: dict[str, Any], sc: dict[str, Any], choice: Choice) -> Ch
 
     out: Choice = {}
     for d in model["dimensions"]:
-        out[d["key"]] = variants[0]["values"][d["key"]] if not has(d) and d["missing"] == "first" else choice[d["key"]]
+        out[d["key"]] = variants[0]["values"][d["key"]] if not has(d) and d["missing"] != "hide" else choice[d["key"]]
     # The card's first value must also go with the rest of the combination: take it from a variant that has the rest.
     for d in model["dimensions"]:
-        if d["missing"] != "first" or has(d):
+        if d["missing"] == "hide" or has(d):
             continue
         match = next(
             (
@@ -141,7 +143,7 @@ def _card(
     def shown(i: list[dict[str, Any]]) -> str | None:
         if not follows:
             return "" if holds(i, combo) else None
-        marks = [t for t in ("light", "dark") if holds(i, {**combo, "theme": t})]
+        marks = [t for t in ("light", "dark") if holds(i, _card_combo(model, sc, {**choice, "theme": t}))]
         return " ".join(marks) if marks else None
 
     return (

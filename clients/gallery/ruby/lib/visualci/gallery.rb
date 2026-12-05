@@ -342,7 +342,8 @@ module VisualCI
       list = list.map { |d| dimension_entry(d) }
       keys = {}
       value_keys = {}
-      value_key = ->(k) { k.is_a?(String) && KEY.match?(k) && !DIGITS.match?(k) && k != '2x' }
+      # Not only digits (a width), and not ending in "2x" (a name's last "2x" marks a high-density copy).
+      value_key = ->(k) { k.is_a?(String) && KEY.match?(k) && !DIGITS.match?(k) && !/(\A|-)2x\z/.match?(k) }
       list.each do |d|
         return false unless d.is_a?(Hash) && d.keys.all? { |k| %w[key label missing values].include?(k) }
         return false unless d['key'].is_a?(String) && KEY.match?(d['key']) && !keys[d['key']]

@@ -38,6 +38,7 @@ MISSING = ("error", "hide", "first")
 _EXTENSION = re.compile(r"\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])\Z")
 _KEY = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 _DIGITS = re.compile(r"[0-9]+")
+_ENDS_2X = re.compile(r"(?:^|-)2x\Z")
 _ABSOLUTE = re.compile(r"[hH][tT][tT][pP][sS]?://[^\x00-\x20\x7f]+")
 _CONTROL = re.compile(r"[\x00-\x20\x7f]")
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
@@ -302,7 +303,8 @@ def _check_manifest(manifest: Any) -> None:
 
 
 def _is_value_key(k: Any) -> bool:
-    return isinstance(k, str) and bool(_KEY.fullmatch(k)) and not _DIGITS.fullmatch(k) and k != "2x"
+    """Not only digits (a width), and not ending in "2x" (a name's last "2x" marks a high-density copy)."""
+    return isinstance(k, str) and bool(_KEY.fullmatch(k)) and not _DIGITS.fullmatch(k) and not _ENDS_2X.search(k)
 
 
 def _is_dimensions(items: Any) -> bool:

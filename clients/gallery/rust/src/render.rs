@@ -36,11 +36,12 @@ fn dim_switch(d: &Dimension, keys: &[String], place: &str, current: &str, id: &s
             .collect();
         return format!(r#"<div class="vg-seg" role="group" aria-label="{name}" data-vg-dim="{key}">{buttons}</div>"#);
     }
-    let list = format!("{id}-{place}-{key}");
+    // "--" can't occur in a slug or a key, so these ids never meet another.
+    let list = format!("{id}-{place}--{key}");
     let options: String = keys
         .iter()
         .map(|k| {
-            format!(r#"<li role="option" id="{list}-{k}" data-vg-set="{k}" aria-selected="false">{}</li>"#, label(k))
+            format!(r#"<li role="option" id="{list}--{k}" data-vg-set="{k}" aria-selected="false">{}</li>"#, label(k))
         })
         .collect();
     format!(
@@ -85,7 +86,8 @@ fn values_of(model: &Model, v: &Variant) -> Choice {
     model.dimensions.iter().map(|d| v.values[&d.key].clone()).collect()
 }
 
-/// A card's combination for a choice: its own first value of each "first" dimension it lacks the chosen one of.
+/// A card's combination for a choice: its own first value of each dimension (but a "hide" one, where the card is off)
+/// it lacks the chosen one of. A strip's card can lack an "error" dimension's value its group doesn't have.
 fn card_combo(model: &Model, sc: &Screen, choice: &Choice) -> Choice {
     let dims = &model.dimensions;
     let has = |i: usize| sc.variants.iter().any(|v| v.values[&dims[i].key] == choice[i]);
@@ -93,7 +95,7 @@ fn card_combo(model: &Model, sc: &Screen, choice: &Choice) -> Choice {
         .iter()
         .enumerate()
         .map(|(i, d)| {
-            if !has(i) && d.missing == Missing::First {
+            if !has(i) && d.missing != Missing::Hide {
                 sc.variants[0].values[&d.key].clone()
             } else {
                 choice[i].clone()
@@ -102,7 +104,7 @@ fn card_combo(model: &Model, sc: &Screen, choice: &Choice) -> Choice {
         .collect();
     // The card's first value must also go with the rest of the combination: take it from a variant that has the rest.
     for (i, d) in dims.iter().enumerate() {
-        if d.missing != Missing::First || has(i) {
+        if d.missing == Missing::Hide || has(i) {
             continue;
         }
         let found = sc
@@ -158,9 +160,9 @@ fn card(
         let marks: Vec<&str> = ["light", "dark"]
             .into_iter()
             .filter(|t| {
-                let mut c = combo.clone();
+                let mut c = choice.clone();
                 c[theme_at] = t.to_string();
-                holds(i, &c)
+                holds(i, &card_combo(model, sc, &c))
             })
             .collect();
         (!marks.is_empty()).then(|| marks.join(" "))
