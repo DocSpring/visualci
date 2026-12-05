@@ -141,7 +141,7 @@ Install an exact version, so an update is a change you make, and commit your loc
 npm install --save-exact visualci-gallery-vitepress@0.7.0
 ```
 
-From 0.6.0 it depends on `visualci-gallery` at exactly its own version, so a new release's markup, stylesheet and script arrive together when you upgrade `visualci-gallery-vitepress`. Upgrade that package, not `visualci-gallery` on its own: before 0.6.0, upgrading only the library left the component on its older copy, and new features such as the search box showed up unstyled. If your site also lists `visualci-gallery` itself, keep it at the same version.
+From 0.7.0 it depends on `visualci-gallery` at exactly its own version, so a new release's markup, stylesheet and script arrive together when you upgrade `visualci-gallery-vitepress`. Upgrade that package, not `visualci-gallery` on its own: before 0.7.0, upgrading only the library left the component on its older copy, and new features such as the search box showed up unstyled. If your site also lists `visualci-gallery` itself, keep it at the same version.
 
 ## A band on the homepage
 
