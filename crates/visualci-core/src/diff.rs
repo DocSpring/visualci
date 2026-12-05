@@ -126,55 +126,61 @@ pub fn diff_files(
     options: DiffOptions,
     mask: &crate::config::ImageMask,
 ) -> Result<(DiffResult, Option<Vec<u8>>), image::ImageError> {
-    let whole = || WHOLE_DECODES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let streamed = {
-        let _whole = (!Rows::streams(base) || !Rows::streams(head)).then(whole);
-        diff_streams(Rows::open(base)?, Rows::open(head)?, options, mask)
+    type Pass = Result<(DiffResult, Option<Vec<u8>>), Failed>;
+    let lock = || WHOLE_DECODES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let streamed = |stored: bool| -> Result<Pass, image::ImageError> {
+        let _whole = (!Rows::streams(base) || !Rows::streams(head)).then(lock);
+        Ok(diff_streams(Rows::open(base)?, Rows::open(head)?, options, mask, stored))
     };
-    match streamed {
-        Ok(done) => Ok(done),
-        // The streaming decoder gave up part-way through a file: decode both whole, as before, for the image crate's
-        // own answer (its pixels, or its error).
-        Err(Failed::Rows) => {
-            let _whole = whole();
-            diff_streams(Rows::decoded(base)?, Rows::decoded(head)?, options, mask).map_err(|e| match e {
-                Failed::Rows => image::ImageError::IoError(std::io::Error::other("a decoded image's rows failed")),
-                Failed::Encode(e) => image::ImageError::IoError(e),
-            })
+    let whole = |stored: bool| -> Result<Pass, image::ImageError> {
+        let _whole = lock();
+        Ok(diff_streams(Rows::decoded(base)?, Rows::decoded(head)?, options, mask, stored))
+    };
+    let (mut stored, mut decode_whole) = (false, false);
+    loop {
+        let pass = if decode_whole { whole(stored)? } else { streamed(stored)? };
+        match pass {
+            Ok(done) => return Ok(done),
+            // The overlay compresses worse than storing it: written again stored, as the image crate's encoder does.
+            Err(Failed::TooLarge) if !stored => stored = true,
+            // The streaming decoder gave up part-way through a file: decode both whole, as before, for the image
+            // crate's own answer (its pixels, or its error).
+            Err(Failed::Rows) if !decode_whole => decode_whole = true,
+            Err(Failed::Encode(e)) => return Err(image::ImageError::IoError(e)),
+            Err(e) => return Err(image::ImageError::IoError(std::io::Error::other(format!("{e:?}")))),
         }
-        Err(Failed::Encode(e)) => Err(image::ImageError::IoError(e)),
     }
 }
 
 #[derive(Debug)]
 enum Failed {
     Rows,
+    /// The overlay compresses worse than storing it ([`crate::overlay_png::TooLarge`]).
+    TooLarge,
     Encode(std::io::Error),
 }
 
+/// One pass over both files: the diff, and the overlay written as it goes (stored uncompressed when `stored`).
 fn diff_streams(
     base: Rows<'_>,
     head: Rows<'_>,
     options: DiffOptions,
     mask: &crate::config::ImageMask,
+    stored: bool,
 ) -> Result<(DiffResult, Option<Vec<u8>>), Failed> {
+    use crate::overlay_png::{OverlayPng, StoredOverlay};
     let (width, height) = (base.width().max(head.width()), base.height().max(head.height()));
     let masked = mask.resolve(width, height);
-    let mut png = Vec::new();
-    let mut encoder = png::Encoder::new(&mut png, width, height);
-    // The image crate's PNG encoder's settings (`PngEncoder::new`), which wrote the overlays before.
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Fast);
-    encoder.set_filter(png::Filter::Adaptive);
-    let encode = |e: png::EncodingError| Failed::Encode(std::io::Error::other(e));
-    let mut writer = encoder.write_header().map_err(encode)?;
-    let mut stream = writer.stream_writer_with_size(1 << 16).map_err(encode)?;
-    let result = diff_rows(&mut Window::new(base), &mut Window::new(head), options, &masked, |row| {
-        std::io::Write::write_all(&mut stream, row).map_err(Failed::Encode)
-    })?;
-    stream.finish().map_err(encode)?;
-    writer.finish().map_err(encode)?;
+    let (mut base, mut head) = (Window::new(base), Window::new(head));
+    let (result, png) = if stored {
+        let mut png = StoredOverlay::new(width, height).map_err(Failed::Encode)?;
+        let result = diff_rows(&mut base, &mut head, options, &masked, |row| png.row(row).map_err(Failed::Encode))?;
+        (result, png.finish().map_err(Failed::Encode)?)
+    } else {
+        let mut png = OverlayPng::new(width, height).map_err(Failed::Encode)?;
+        let result = diff_rows(&mut base, &mut head, options, &masked, |row| png.row(row).map_err(Failed::Encode))?;
+        (result, png.finish().map_err(Failed::Encode)?.map_err(|_| Failed::TooLarge)?)
+    };
     let identical = result.is_identical();
     Ok((result, (!identical).then_some(png)))
 }
@@ -842,7 +848,12 @@ mod tests {
                         assert_eq!(serde_json::to_string(&got).unwrap(), want_json, "{bw}x{bh} {o:?} {mask:?}");
                         assert_eq!(png.is_some(), !want.is_identical());
                         if let Some(png) = png {
-                            assert_eq!(decode(&png).as_raw(), want_overlay.as_raw(), "{bw}x{bh} {o:?} {mask:?}");
+                            // The same bytes the image crate's encoder wrote for the whole overlay before.
+                            let mut want_png = Vec::new();
+                            want_overlay
+                                .write_to(&mut std::io::Cursor::new(&mut want_png), image::ImageFormat::Png)
+                                .unwrap();
+                            assert!(png == want_png, "{bw}x{bh} {o:?} {mask:?}: the overlay's bytes differ");
                         }
                         cases += 1;
                     }

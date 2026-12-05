@@ -7,6 +7,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+crc32fast.workspace = true
+fdeflate.workspace = true
 globset.workspace = true
 hex.workspace = true
 image.workspace = true

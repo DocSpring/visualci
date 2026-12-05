@@ -5489,6 +5489,8 @@ dependencies = [
 name = "visualci-core"
 version = "0.2.30"
 dependencies = [
+ "crc32fast",
+ "fdeflate",
  "globset",
  "hex",
  "image",

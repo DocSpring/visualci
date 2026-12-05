@@ -77,6 +77,51 @@ fn compare(base: &[u8], head: &[u8], options: DiffOptions) -> (u64, usize) {
     (outcome.changed_pixels, overlay.map_or(0, |p| p.len()))
 }
 
+/// Each changed page of a `download_build` archive (unpacked in `dir`, with its manifest.json), compared in exact and
+/// browser mode with the page's masked areas: one JSON line each with the changed pixels, the regions, the overlay's
+/// SHA-256, and whether it's the overlay production stored (the archive's diff.png).
+fn replay(dir: &std::path::Path) {
+    use visualci_core::config::{ImageMask, Rect};
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();
+    for s in manifest["snapshots"].as_array().unwrap() {
+        for page in s["pages"].as_array().unwrap() {
+            let files: Vec<String> =
+                page["files"].as_array().unwrap().iter().map(|f| f.as_str().unwrap().to_string()).collect();
+            let find = |side: &str| files.iter().find(|f| f.ends_with(&format!("/{side}.png"))).map(|f| dir.join(f));
+            let (Some(base), Some(head)) = (find("base"), find("head")) else { continue };
+            let stored = find("diff").map(|d| visualci_core::sha256_hex(&std::fs::read(d).unwrap()));
+            let (base, head) = (std::fs::read(base).unwrap(), std::fs::read(head).unwrap());
+            let rects = page["masked"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|r| Rect {
+                    x: r["x"].as_u64().unwrap() as u32,
+                    y: r["y"].as_u64().unwrap() as u32,
+                    width: r["width"].as_u64().unwrap() as u32,
+                    height: r["height"].as_u64().unwrap() as u32,
+                })
+                .collect();
+            let mask = ImageMask { edges: vec![], rects };
+            for (mode, options) in [("exact", DiffOptions::EXACT), ("browser", DiffOptions::BROWSER)] {
+                let (r, overlay) = visualci_core::diff::diff_files(&base, &head, options, &mask).unwrap();
+                let sha = overlay.as_ref().map(|o| visualci_core::sha256_hex(o));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "snapshot": s["name"], "page": page["position"], "mode": mode,
+                        "canvas": format!("{}x{}", r.width, r.height), "size_changed": r.size_changed,
+                        "changed_pixels": r.changed_pixels, "anti_aliased": r.anti_aliased_pixels,
+                        "regions": r.regions, "fingerprint": r.fingerprint, "overlay_sha256": sha,
+                        "production_overlay": sha.is_some() && sha == stored,
+                    })
+                );
+            }
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -138,6 +183,7 @@ fn main() {
                 mib(&status("VmHWM:"))
             );
         }
+        Some("replay") => replay(std::path::Path::new(&args[1])),
         Some("same") => {
             let a = image::open(&args[1]).unwrap().to_rgba8();
             let b = image::open(&args[2]).unwrap().to_rgba8();
