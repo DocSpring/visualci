@@ -28,6 +28,7 @@ OPTION_NAMES = {
     "themeSwitch": "theme_switch",
     "seeAll": "see_all",
     "deepLinks": "deep_links",
+    "newBadges": "new_badges",
 }
 
 
@@ -182,6 +183,26 @@ class Helpers(unittest.TestCase):
         model = build_model({"groups": [{"name": "G", "items": [{**item, "bytes": 2000.0}]}]}, preload={"count": 10.0})
         self.assertEqual(2000, model["groups"][0]["screens"][0]["variants"][0]["bytes"])
         self.assertEqual({"fold": 250, "count": 10, "bytes": 50_000_000, "parallel": 4}, model["preload"])
+
+    def test_search_and_new_badges_bools_are_not_numbers(self):
+        manifest = {"groups": [{"name": "G", "items": [{"name": "a", "url": "https://x/a.png", "width": 10, "height": 10}]}]}
+        # True means always (search) and 30 days (new_badges), never the number 1.
+        self.assertTrue(build_model(manifest, search=True)["search"])
+        self.assertFalse(build_model(manifest, search=2)["search"])
+        self.assertTrue(build_model(manifest, search=1.0)["search"])
+        self.assertTrue(build_model(manifest, search=0)["search"])
+        self.assertFalse(build_model(manifest, search=False)["search"])
+        self.assertFalse(build_model(manifest)["search"])
+        self.assertFalse(build_model(manifest, search=True, layout="strip")["search"])
+        self.assertEqual(30, build_model(manifest, new_badges=True)["newBadges"])
+        self.assertIsNone(build_model(manifest, new_badges=False)["newBadges"])
+        model = build_model(manifest, new_badges=7.0)
+        self.assertEqual(7, model["newBadges"])
+        self.assertIsInstance(model["newBadges"], int)
+        with self.assertRaisesRegex(GalleryError, "zoom"):
+            build_model(manifest, zoom=1)
+        with self.assertRaisesRegex(GalleryError, "search"):
+            build_model(manifest, search=1.5)
 
 
 class Fetch(unittest.TestCase):

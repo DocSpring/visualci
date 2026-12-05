@@ -107,6 +107,13 @@ export interface Options {
   deepLinks?: boolean;
   /** The gallery's own words, for another language or another tone: any of TEXT_DEFAULTS' keys. */
   text?: Partial<Text> | null;
+  /** The search box over the grid, which filters cards by title and caption across tabs. A number (default 40): shown
+   * once the gallery has that many screens; true, always; false, never. The strip has none. */
+  search?: boolean | number;
+  /** Zoom in the full-size view: pinch, ctrl-wheel, double-click and the + and - keys, with no buttons. Default true. */
+  zoom?: boolean;
+  /** A New badge on screens whose picture changed in the last `days` days (true: 30). Default false. */
+  newBadges?: boolean | number;
 }
 
 /** The gallery's own words. `{title}` in `open` is the screen's title; `{link}` in `credit` is the link to
@@ -122,6 +129,9 @@ export interface Text {
   forward: string;
   credit: string;
   and: string;
+  search: string;
+  empty: string;
+  new: string;
 }
 export const TEXT_DEFAULTS: Text = {
   label: "Screenshots",
@@ -133,7 +143,14 @@ export const TEXT_DEFAULTS: Text = {
   forward: "Scroll forward",
   credit: "Screenshots by {link}",
   and: " and ",
+  search: "Search screens",
+  empty: "No screens match",
+  new: "New",
 };
+/** The search box's default threshold: shown once the gallery has this many screens. */
+export const SEARCH_FROM = 40;
+/** The New badge's default window, in days. */
+export const NEW_DAYS = 30;
 const TEXT_KEYS = Object.keys(TEXT_DEFAULTS) as (keyof Text)[];
 
 /** The preloader's limits: `fold` above-the-fold thumbnails always load; past them at most `count` images and
@@ -175,6 +192,8 @@ export interface Screen {
   key: string;
   title: string;
   caption: string | null;
+  /** The newest `since` of the manifest items it's made from (the last time one of its pictures changed), or null. */
+  since: string | null;
   variants: Variant[];
 }
 export interface Group {
@@ -199,6 +218,11 @@ export interface Model {
   preload: null | "off" | Required<PreloadCaps>;
   deepLinks: boolean;
   text: Text;
+  /** Whether the grid shows its search box. */
+  search: boolean;
+  zoom: boolean;
+  /** The New badge's window in days, or null: no badges. */
+  newBadges: number | null;
   dimensions: Dimension[];
   groups: Group[];
 }
@@ -504,6 +528,19 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
   const text = { ...TEXT_DEFAULTS };
   for (const k of TEXT_KEYS) text[k] = textOpt[k] ?? TEXT_DEFAULTS[k];
   const title = titleOpt === undefined ? text.label : titleOpt;
+  const searchOpt =
+    opt<boolean | number>(
+      o.search,
+      (v) => typeof v === "boolean" || (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= MAX_SIZE),
+      "search",
+    ) ?? SEARCH_FROM;
+  const zoom = opt<boolean>(o.zoom, (v) => typeof v === "boolean", "zoom") ?? true;
+  const newOpt =
+    opt<boolean | number>(
+      o.newBadges,
+      (v) => typeof v === "boolean" || (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 3650),
+      "newBadges",
+    ) ?? false;
   const slugs = new Set<string>();
 
   const groups: Group[] = [];
@@ -524,9 +561,14 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
       named[d.key] = keys.length > 0 ? keys : [d.values[0].key];
     }
     const screens = new Map<string, Map<string, Variant>>();
+    const sinces = new Map<string, string>();
     for (const { item, shot } of shots) {
       const variants = screens.get(shot.key) ?? new Map<string, Variant>();
       screens.set(shot.key, variants);
+      // Compared by code point: VisualCI writes every time in the same RFC 3339 form, in UTC.
+      const since = typeof item.since === "string" && item.since !== "" ? item.since : null;
+      const was = sinces.get(shot.key);
+      if (since !== null && (was === undefined || compare(since, was) > 0)) sinces.set(shot.key, since);
       const own = (d: Dimension) => Object.prototype.hasOwnProperty.call(shot.values, d.key);
       for (const values of combinations(dimensions, (d) => (own(d) ? [shot.values[d.key]] : named[d.key]))) {
         const vid = dimensions.map((d) => values[d.key]).join(".");
@@ -594,6 +636,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
           key,
           title: set?.title ?? humanize(key.split("/").slice(prefix)),
           caption: set?.caption ?? null,
+          since: sinces.get(key) ?? null,
           variants,
         };
       })
@@ -612,6 +655,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     });
   }
   if (groups.length === 0) fail("the gallery manifest has no screenshots to show");
+  const screenCount = groups.reduce((n, g) => n + g.screens.length, 0);
 
   // Named groups first; the rest keep the manifest's order (the sort is stable).
   const groupRank = rankBy(groupOrder);
@@ -629,6 +673,9 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     preload,
     deepLinks,
     text,
+    search: layout === "grid" && (searchOpt === true || (typeof searchOpt === "number" && screenCount >= searchOpt)),
+    zoom,
+    newBadges: newOpt === false ? null : newOpt === true ? NEW_DAYS : newOpt,
     dimensions: withShapes(dimensions, groups),
     groups,
   };

@@ -23,8 +23,14 @@
     "back": "Scroll back",
     "forward": "Scroll forward",
     "credit": "Screenshots by {link}",
-    "and": " and "
+    "and": " and ",
+    "search": "Search screens",
+    "empty": "No screens match",
+    "new": "New"
   },
+  "search": false,
+  "zoom": true,
+  "newBadges": null,
   "dimensions": [
     {
       "key": "theme",
@@ -86,6 +92,7 @@
           "key": "screenshots/app/billing",
           "title": "Billing",
           "caption": null,
+          "since": null,
           "variants": [
             {
               "values": {
@@ -155,6 +162,7 @@
           "key": "screenshots/app/usage",
           "title": "Usage",
           "caption": null,
+          "since": null,
           "variants": [
             {
               "values": {

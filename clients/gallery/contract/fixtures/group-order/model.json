@@ -18,8 +18,14 @@
     "back": "Scroll back",
     "forward": "Scroll forward",
     "credit": "Screenshots by {link}",
-    "and": " and "
+    "and": " and ",
+    "search": "Search screens",
+    "empty": "No screens match",
+    "new": "New"
   },
+  "search": false,
+  "zoom": true,
+  "newBadges": null,
   "dimensions": [
     {
       "key": "theme",
@@ -80,6 +86,7 @@
           "key": "ios/a",
           "title": "A",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -130,6 +137,7 @@
           "key": "a",
           "title": "A",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -180,6 +188,7 @@
           "key": "android/a",
           "title": "A",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {

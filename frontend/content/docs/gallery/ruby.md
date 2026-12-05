@@ -15,10 +15,10 @@ Add it to your Gemfile:
 
 <!-- example: clients/gallery/ruby/examples/rails/Gemfile#install -->
 ```ruby
-gem 'visualci-gallery', '~> 0.4.1'
+gem 'visualci-gallery', '~> 0.5.0'
 ```
 
-`~> 0.4.1` takes 0.4.x fixes and nothing newer, and `Gemfile.lock` holds the exact version you deployed. The script and stylesheet are inside the gem, so they're pinned with it: the HTML the gem renders and the script that hydrates it always come from the same release. Upgrade with `bundle update visualci-gallery`.
+`~> 0.5.0` takes 0.5.x fixes and nothing newer, and `Gemfile.lock` holds the exact version you deployed. The script and stylesheet are inside the gem, so they're pinned with it: the HTML the gem renders and the script that hydrates it always come from the same release. Upgrade with `bundle update visualci-gallery`.
 
 ## Rails
 
@@ -187,7 +187,7 @@ Without Rails, render the HTML yourself and serve the script and stylesheet from
 gem 'rack', '~> 3.1'
 gem 'rackup', '~> 2.2'
 gem 'webrick', '~> 1.9'
-gem 'visualci-gallery', '~> 0.4.1'
+gem 'visualci-gallery', '~> 0.5.0'
 ```
 
 A `config.ru`:
@@ -273,11 +273,11 @@ bundle exec rackup
 
 ## Options
 
-The helper and `render` take the [gallery options](/docs/gallery/options/#options) as keyword arguments, in snake case: `title`, `heading_level`, `id`, `screens`, `order`, `groups`, `group_order`, `credit`, `layout`, `theme_switch`, `see_all`, `preload`, `deep_links` and `text`. Hash keys inside them can be strings or symbols, and `groups`' `size` and `fit` take either too (`fit: :contain`). The [screenshots view](#the-page) above uses five of them.
+The helper and `render` take the [gallery options](/docs/gallery/options/#options) as keyword arguments, in snake case: `title`, `heading_level`, `id`, `screens`, `order`, `groups`, `group_order`, `credit`, `layout`, `theme_switch`, `see_all`, `preload`, `deep_links`, `text`, `search`, `zoom` and `new_badges`. Hash keys inside them can be strings or symbols, and `groups`' `size` and `fit` take either too (`fit: :contain`). The [screenshots view](#the-page) above uses five of them.
 
 After the page has loaded, the gallery preloads the images a reader is likely to look at next. `preload: false` turns that off, and `preload: { count: 200, bytes: 20_000_000 }` sets your own limits. It's on by default, and [Preloading](/docs/gallery/options/#preloading) says what it fetches and when.
 
-`deep_links: true` keeps the shown tab, the open screen and the chosen values in the page's URL, so a link opens them ([Deep links](/docs/gallery/options/#deep-links)). `text:` changes the gallery's own words, for another language or tone: `text: { label: 'Captures', open: 'Agrandir « {title} »', close: 'Fermer' }`. [Your own words](/docs/gallery/options/#your-own-words) lists every key.
+`deep_links: true` keeps the shown tab, the open screen and the chosen values in the page's URL, so a link opens them ([Deep links](/docs/gallery/options/#deep-links)). `text:` changes the gallery's own words, for another language or tone: `text: { label: 'Captures', open: 'Agrandir « {title} »', close: 'Fermer' }`. [Your own words](/docs/gallery/options/#your-own-words) lists every key. `search: false` takes away the search box a gallery of 40 screens or more gets, `zoom: false` turns off zooming in the full-size view, and `new_badges: 14` badges the screens that changed in the last 14 days ([Search](/docs/gallery/options/#search), [Zoom](/docs/gallery/options/#zoom), [New badges](/docs/gallery/options/#new-badges)).
 
 An option the gem can't use raises `VisualCI::Gallery::Error`, naming the option as the [options page](/docs/gallery/options/) spells it (`gallery option headingLevel is invalid`). Give each gallery its own `id:` when a page has more than one.
 

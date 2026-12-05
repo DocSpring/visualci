@@ -8,7 +8,7 @@ The `visualci-gallery` package renders a [public gallery](/docs/gallery/) on you
 It needs Python 3.10 or later and nothing beyond the standard library:
 
 ```sh
-pip install visualci-gallery==0.4.1
+pip install visualci-gallery==0.5.0
 ```
 
 It has two functions. `fetch(url)` reads a manifest and returns it parsed. `render(manifest, **options)` returns the gallery's HTML. Both raise `visualci_gallery.GalleryError` when something is wrong, and there's no fallback: fetch the manifest when you deploy or build, so a VisualCI outage fails the deploy instead of a page, then render from the copy you saved. Image URLs always serve the approved version, so a changed screenshot shows on your site without a deploy. A new screenshot, or one whose size changed, shows after the next one.
@@ -336,7 +336,7 @@ Its template, `templates/index.html`, links the copied files by relative path:
 
 ## Options
 
-`render` takes the gallery's options as keyword arguments, in snake case: `title`, `heading_level`, `id`, `screens`, `order`, `groups`, `group_order`, `credit`, `layout`, `theme_switch`, `see_all`, `preload`, `deep_links` and `text`. `None` is the same as leaving an option out, except for `title`, where it means no heading. The Django view's options give two screens a title and a caption, put four screens first, and show the Mac app's windows whole:
+`render` takes the gallery's options as keyword arguments, in snake case: `title`, `heading_level`, `id`, `screens`, `order`, `groups`, `group_order`, `credit`, `layout`, `theme_switch`, `see_all`, `preload`, `deep_links`, `text`, `search`, `zoom` and `new_badges`. `None` is the same as leaving an option out, except for `title`, where it means no heading. The Django view's options give two screens a title and a caption, put four screens first, and show the Mac app's windows whole:
 
 <!-- example: clients/gallery/python/examples/django/screenshots/views.py#options -->
 ```python
@@ -357,7 +357,7 @@ An option that's wrong (an unknown `layout`, an `id` that isn't a valid id) rais
 
 After the page has loaded, the gallery preloads the images a reader is likely to look at next. `preload=False` turns that off, and `preload={"count": 200, "bytes": 20_000_000}` sets your own limits. It's on by default, and [Preloading](/docs/gallery/options/#preloading) says what it fetches and when.
 
-`deep_links=True` puts what the reader is looking at in the page's URL (the tab, the open screen, the values), so a copied link opens the same view; [Deep links](/docs/gallery/options/#deep-links) has the details. `text` changes the gallery's own words, for a site in another language: `text={"close": "Fermer", "open": "Agrandir « {title} »"}`. [Your own words](/docs/gallery/options/#your-own-words) lists every key and its default.
+`deep_links=True` puts what the reader is looking at in the page's URL (the tab, the open screen, the values), so a copied link opens the same view; [Deep links](/docs/gallery/options/#deep-links) has the details. `text` changes the gallery's own words, for a site in another language: `text={"close": "Fermer", "open": "Agrandir « {title} »"}`. [Your own words](/docs/gallery/options/#your-own-words) lists every key and its default. `search=False` takes away the search box a gallery of 40 screens or more gets, `zoom=False` turns off zooming in the full-size view, and `new_badges=14` badges the screens that changed in the last 14 days ([Search](/docs/gallery/options/#search), [Zoom](/docs/gallery/options/#zoom), [New badges](/docs/gallery/options/#new-badges)).
 
 ## A band on the homepage
 
@@ -435,7 +435,7 @@ Don't call `fetch` in a view: a slow or unreachable VisualCI would hold the requ
 Pin the package in your requirements:
 
 ```text
-visualci-gallery==0.4.1
+visualci-gallery==0.5.0
 ```
 
 The script and stylesheet ship inside the package, so they're pinned with it: the script that hydrates the page is always the one made for the HTML the package rendered. Serve them from the package, as above, rather than from a CDN at another version. To upgrade, change the pin and redeploy.

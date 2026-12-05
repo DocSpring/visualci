@@ -45,9 +45,15 @@ has (the strip). */ -}}
   {{- end -}}
 {{- end -}}
 {{- if $model.deepLinks }}{{ $section = printf `%s data-vg-links` $section }}{{ end -}}
+{{- if not $model.zoom }}{{ $section = printf `%s data-vg-zoom="off"` $section }}{{ end -}}
+{{- with $model.newBadges }}{{ $section = printf `%s data-vg-new="%d"` $section . }}{{ end -}}
 {{- $out := slice (printf "%s>" $section) -}}
 {{- with $model.title }}{{ $out = $out | append (printf `<%s class="vg-title">%s</%s>` $h0 (partial "visualci-gallery/escape.html" .) $h0) }}{{ end -}}
 {{- if eq $model.title "" }}{{ $out = $out | append (printf `<%s class="vg-title"></%s>` $h0 $h0) }}{{ end -}}
+{{- if $model.search -}}
+  {{- $words := partial "visualci-gallery/escape.html" $model.text.search -}}
+  {{- $out = $out | append (printf `<div class="vg-search"><input type="search" class="vg-search-input" id="%s-search" aria-label="%s" placeholder="%s" autocomplete="off"></div>` $gid $words $words) -}}
+{{- end -}}
 
 {{- if eq $model.layout "strip" -}}
   {{- $out = $out | append (printf `<div class="vg-panel" id="%s-strip" data-vg-shape="%s">` $gid (index $shapes (index $choice "size"))) -}}
@@ -100,6 +106,7 @@ has (the strip). */ -}}
     {{- $out = $out | append "</ul>" -}}
     {{- $out = $out | append "</div>" -}}
   {{- end -}}
+  {{- if $model.search }}{{ $out = $out | append (printf `<p class="vg-empty" role="status" hidden>%s</p>` (partial "visualci-gallery/escape.html" $model.text.empty)) }}{{ end -}}
 {{- end -}}
 
 {{- with $model.seeAll -}}

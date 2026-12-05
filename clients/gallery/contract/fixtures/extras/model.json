@@ -1,0 +1,207 @@
+{
+  "layout": "grid",
+  "themeSwitch": true,
+  "seeAll": null,
+  "title": "Screenshots",
+  "label": "Screenshots",
+  "headingLevel": 2,
+  "id": "vg",
+  "credit": false,
+  "preload": null,
+  "deepLinks": false,
+  "text": {
+    "label": "Screenshots",
+    "open": "{title}: view full size",
+    "previous": "Previous screen",
+    "next": "Next screen",
+    "close": "Close",
+    "back": "Scroll back",
+    "forward": "Scroll forward",
+    "credit": "Screenshots by {link}",
+    "and": " and ",
+    "search": "Find a screen",
+    "empty": "Nothing found",
+    "new": "Fresh"
+  },
+  "search": true,
+  "zoom": false,
+  "newBadges": 14,
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "portrait"
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "app",
+      "title": "The app",
+      "slug": "app",
+      "fit": "cover",
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ]
+      },
+      "screens": [
+        {
+          "key": "billing",
+          "title": "Billing",
+          "caption": "Plans & invoices",
+          "since": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/billing-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/billing-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        },
+        {
+          "key": "home",
+          "title": "Home",
+          "caption": null,
+          "since": "2026-12-03T10:30:00+00:00",
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "phone",
+      "title": "On a phone",
+      "slug": "phone",
+      "fit": "cover",
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "phone"
+        ]
+      },
+      "screens": [
+        {
+          "key": "inbox",
+          "title": "Inbox",
+          "caption": null,
+          "since": "2026-10-02T09:00:00+00:00",
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/inbox-light-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/inbox-dark-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

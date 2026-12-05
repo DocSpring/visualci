@@ -153,14 +153,17 @@ def _card(
         marks = [t for t in ("light", "dark") if holds(i, _card_combo(model, sc, {**choice, "theme": t}))]
         return " ".join(marks) if marks else None
 
+    badge = model["newBadges"] is not None and sc["since"] is not None
     return (
         f'<li class="vg-card" data-vg-screen="{escape(sc["key"])}"'
         + (" data-vg-off" if _card_off(model, sc, choice) else "")
         + (' data-vg-fit="contain"' if fit == "contain" else "")
+        + (f' data-vg-since="{escape(sc["since"])}"' if badge else "")
         + ">"
         + f'<a class="vg-thumb" href="{escape(first[0]["url"])}" data-vg-open aria-label="{_fill(model["text"]["open"], "{title}", escape(sc["title"]))}">'
         + "".join(_image(model, g, sc["title"], i, shown(i)) for i in imgs)
         + "</a>"
+        + (f'<span class="vg-new" hidden>{escape(model["text"]["new"])}</span>' if badge else "")
         + f'<{heading} class="vg-card-title">{escape(sc["title"])}</{heading}>'
         + (f'<p class="vg-caption">{escape(sc["caption"])}</p>' if caption and sc["caption"] is not None else "")
         + "</li>"
@@ -254,6 +257,8 @@ def _grid(model: dict[str, Any], gid: str, choice: Choice, gh: str, ch: str, out
         out.extend(_card(model, g, sc, start, sc["variants"], ch, True, g["fit"]) for sc in g["screens"])
         out.append("</ul>")
         out.append("</div>")
+    if model["search"]:
+        out.append(f'<p class="vg-empty" role="status" hidden>{escape(model["text"]["empty"])}</p>')
 
 
 def _strip(model: dict[str, Any], gid: str, choice: Choice, ch: str, out: list[str]) -> None:
@@ -303,10 +308,18 @@ def render_model(model: dict[str, Any]) -> str:
         + ("" if model["themeSwitch"] else ' data-vg-theme-source="page"')
         + _preload_attr(model["preload"])
         + (" data-vg-links" if model["deepLinks"] else "")
+        + ("" if model["zoom"] else ' data-vg-zoom="off"')
+        + (f' data-vg-new="{model["newBadges"]}"' if model["newBadges"] is not None else "")
         + ">"
     )
     if model["title"] is not None:
         out.append(f'<{h(0)} class="vg-title">{escape(model["title"])}</{h(0)}>')
+    if model["search"]:
+        words = escape(model["text"]["search"])
+        out.append(
+            f'<div class="vg-search"><input type="search" class="vg-search-input" id="{gid}-search"'
+            f' aria-label="{words}" placeholder="{words}" autocomplete="off"></div>'
+        )
     if model["layout"] == "strip":
         _strip(model, gid, choice, h(below), out)
     else:

@@ -18,8 +18,14 @@
     "back": "Scroll back",
     "forward": "Scroll forward",
     "credit": "Screenshots by {link}",
-    "and": " and "
+    "and": " and ",
+    "search": "Search screens",
+    "empty": "No screens match",
+    "new": "New"
   },
+  "search": false,
+  "zoom": true,
+  "newBadges": null,
   "dimensions": [
     {
       "key": "theme",
@@ -80,6 +86,7 @@
           "key": "a/b/home",
           "title": "Home",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -130,6 +137,7 @@
           "key": "ios/home",
           "title": "Home",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -180,6 +188,7 @@
           "key": "web2/x",
           "title": "X",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -230,6 +239,7 @@
           "key": "x/١٤٤٠",
           "title": "X, ١٤٤٠",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -263,6 +273,7 @@
           "key": "y",
           "title": "Y",
           "caption": "",
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {

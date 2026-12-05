@@ -18,8 +18,14 @@
     "back": "Scroll back",
     "forward": "Scroll forward",
     "credit": "Screenshots by {link}",
-    "and": " and "
+    "and": " and ",
+    "search": "Search screens",
+    "empty": "No screens match",
+    "new": "New"
   },
+  "search": false,
+  "zoom": true,
+  "newBadges": null,
   "dimensions": [
     {
       "key": "theme",
@@ -132,6 +138,7 @@
           "key": "pricing",
           "title": "Pricing",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -307,6 +314,7 @@
           "key": "home",
           "title": "Home",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -818,6 +826,7 @@
           "key": "settings",
           "title": "Settings",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -930,6 +939,7 @@
           "key": "docs/start",
           "title": "Start",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {

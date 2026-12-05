@@ -80,11 +80,20 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
     {{- $s := newScratch -}}
     {{- $s.Set "variants" dict -}}
     {{- $s.Set "ids" dict -}}
+    {{- $s.Set "since" dict -}}
     {{- $screenKeys := slice -}}
     {{- range $shot := $shots -}}
       {{- $item := $shot.item -}}
       {{- $ids := index ($s.Get "ids") $shot.key -}}
       {{- if eq $ids nil }}{{ $ids = slice }}{{ $screenKeys = $screenKeys | append $shot.key }}{{ end -}}
+      {{- /* The screen's since: the greatest of its items', by code point (VisualCI writes every time in the same RFC
+      3339 form, in UTC); one that isn't a string, or is empty, doesn't count. Compared with a letter in front, as in
+      ordered.html. */ -}}
+      {{- $since := index $item "since" -}}
+      {{- if and (eq (printf "%T" $since) "string") (ne $since "") -}}
+        {{- $was := index ($s.Get "since") $shot.key -}}
+        {{- if or (eq $was nil) (gt (print "k" $since) (print "k" $was)) }}{{ $s.SetInMap "since" $shot.key $since }}{{ end -}}
+      {{- end -}}
       {{- $opts := dict -}}
       {{- range $d := $dims -}}
         {{- $given := index $shot.values $d.key -}}
@@ -187,7 +196,7 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
       {{- if eq $stitle nil }}{{ $stitle = partial "visualci-gallery/humanize.html" (after $prefix (split $sc.key "/")) }}{{ end -}}
       {{- $rank := len $order -}}
       {{- range $i, $k := $order }}{{ if and (eq $k $sc.key) (eq $rank (len $order)) }}{{ $rank = $i }}{{ end }}{{ end -}}
-      {{- $listed = $listed | append (dict "rank" $rank "key" $sc.key "item" (dict "key" $sc.key "title" $stitle "caption" (index $screen "caption") "variants" $sc.variants)) -}}
+      {{- $listed = $listed | append (dict "rank" $rank "key" $sc.key "item" (dict "key" $sc.key "title" $stitle "caption" (index $screen "caption") "since" (index ($s.Get "since") $sc.key) "variants" $sc.variants)) -}}
     {{- end -}}
     {{- $slugBase := partial "visualci-gallery/slugify.html" $g.name -}}
     {{- $slug := $slugBase -}}
@@ -262,6 +271,18 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
       {{- $words = $filled -}}
     {{- end -}}
     {{- if not $titleSet }}{{ $title = $words.label }}{{ end -}}
+    {{- /* The search box: the grid's, when the option is true or a number no greater than the gallery's screens
+    (absent or null: 40). */ -}}
+    {{- $searchOpt := index $o "search" -}}
+    {{- if eq $searchOpt nil }}{{ $searchOpt = 40 }}{{ end -}}
+    {{- $screenCount := 0 -}}
+    {{- range $built }}{{ $screenCount = add $screenCount (len .screens) }}{{ end -}}
+    {{- $search := false -}}
+    {{- if eq $layout "grid" -}}
+      {{- if eq $searchOpt true }}{{ $search = true }}{{ else if ne $searchOpt false }}{{ $search = ge $screenCount $searchOpt }}{{ end -}}
+    {{- end -}}
+    {{- $newBadges := index $o "newBadges" -}}
+    {{- if or (eq $newBadges nil) (eq $newBadges false) }}{{ $newBadges = index dict "none" }}{{ else if eq $newBadges true }}{{ $newBadges = 30 }}{{ else }}{{ $newBadges = int $newBadges }}{{ end -}}
     {{- $out = dict "model" (dict
       "layout" $layout
       "themeSwitch" (and (eq $layout "grid") (ne $switch false))
@@ -274,6 +295,9 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
       "preload" $preload
       "deepLinks" (eq (index $o "deepLinks") true)
       "text" $words
+      "search" $search
+      "zoom" (ne (index $o "zoom") false)
+      "newBadges" $newBadges
       "dimensions" $shaped
       "groups" $built) -}}
   {{- end -}}

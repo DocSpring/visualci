@@ -24,5 +24,6 @@
   "text": {
     "back": "Earlier",
     "forward": "Later"
-  }
+  },
+  "search": true
 }

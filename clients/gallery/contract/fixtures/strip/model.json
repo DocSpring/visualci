@@ -21,8 +21,14 @@
     "back": "Scroll back",
     "forward": "Scroll forward",
     "credit": "Screenshots by {link}",
-    "and": " and "
+    "and": " and ",
+    "search": "Search screens",
+    "empty": "No screens match",
+    "new": "New"
   },
+  "search": false,
+  "zoom": true,
+  "newBadges": null,
   "dimensions": [
     {
       "key": "theme",
@@ -84,6 +90,7 @@
           "key": "screenshots/signing",
           "title": "Signing",
           "caption": "Not shown in a strip",
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -117,6 +124,7 @@
           "key": "screenshots/data-requests",
           "title": "Data requests",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -150,6 +158,7 @@
           "key": "screenshots/html-editor",
           "title": "Html editor",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -183,6 +192,7 @@
           "key": "screenshots/pdf-editor",
           "title": "Pdf editor",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -216,6 +226,7 @@
           "key": "screenshots/settings",
           "title": "Settings",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -249,6 +260,7 @@
           "key": "screenshots/submissions",
           "title": "Submissions",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -282,6 +294,7 @@
           "key": "screenshots/templates",
           "title": "Templates",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -332,6 +345,7 @@
           "key": "ios/home",
           "title": "Home",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {

@@ -10,7 +10,8 @@ require_relative '../lib/visualci/gallery'
 class GalleryContractTest < Minitest::Test
   CONTRACT = File.expand_path('../../contract', __dir__)
   OPTION_NAMES = { 'headingLevel' => :heading_level, 'groupOrder' => :group_order, 'themeSwitch' => :theme_switch,
-                   'seeAll' => :see_all, 'deepLinks' => :deep_links }.freeze
+                   'seeAll' => :see_all, 'deepLinks' => :deep_links,
+                   'newBadges' => :new_badges }.freeze
 
   def self.options(json)
     json.to_h { |k, v| [OPTION_NAMES.fetch(k, k.to_sym), v] }
@@ -122,6 +123,18 @@ class GalleryOptionsTest < Minitest::Test
     html = VisualCI::Gallery.render(MANIFEST, text: { label: 'Captures', close: 'Fermer' }, deep_links: true)
     assert_includes html, 'aria-label="Fermer"'
     assert_includes html, ' data-vg-links>'
+  end
+
+  def test_search_zoom_and_new_badges
+    model = VisualCI::Gallery.model(MANIFEST)
+    assert_equal [false, true, nil], model.values_at('search', 'zoom', 'newBadges')
+    model = VisualCI::Gallery.model(MANIFEST, search: true, zoom: false, new_badges: true)
+    assert_equal [true, false, 30], model.values_at('search', 'zoom', 'newBadges')
+    refute VisualCI::Gallery.model(MANIFEST, search: true, layout: :strip)['search']
+    html = VisualCI::Gallery.render(MANIFEST, search: 1, zoom: false, new_badges: 7, text: { search: 'Chercher' })
+    assert_includes html, ' data-vg-zoom="off" data-vg-new="7">'
+    assert_includes html, 'placeholder="Chercher"'
+    assert_includes html, '<p class="vg-empty" role="status" hidden>No screens match</p>'
   end
 
   def test_parse_shot_and_titles

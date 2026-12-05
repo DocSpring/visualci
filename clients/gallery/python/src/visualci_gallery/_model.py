@@ -21,7 +21,14 @@ TEXT_DEFAULTS: dict[str, str] = {
     "forward": "Scroll forward",
     "credit": "Screenshots by {link}",
     "and": " and ",
+    "search": "Search screens",
+    "empty": "No screens match",
+    "new": "New",
 }
+# The search box's default threshold: shown once the gallery has this many screens.
+SEARCH_FROM = 40
+# The New badge's default window, in days.
+NEW_DAYS = 30
 SEE_ALL_TEXT = "See all screenshots"
 # The built-in dimensions (contract/SPEC.md, "Dimensions"): the `dimensions` option changes them and adds others.
 DEFAULT_DIMENSIONS: list[dict[str, Any]] = [
@@ -458,6 +465,9 @@ def build_model(
     preload: Any = None,
     deep_links: Any = None,
     text: Any = None,
+    search: Any = None,
+    zoom: Any = None,
+    new_badges: Any = None,
 ) -> dict[str, Any]:
     """The manifest as the gallery shows it (contract/SPEC.md), as a dict with the keys of the fixtures' model.json.
     Raises GalleryError when it or the options are invalid, or nothing in it can be shown."""
@@ -500,6 +510,13 @@ def build_model(
     words = {k: text_opt[k] if text_opt.get(k) is not None else d for k, d in TEXT_DEFAULTS.items()}
     if title is _UNSET:
         title = words["label"]
+    # A boolean, or a whole number in range: True is a boolean here, never the number 1.
+    search = _opt(search, lambda v: isinstance(v, bool) or (_integral(v) and 0 <= v <= MAX_SIZE), "search")
+    search = SEARCH_FROM if search is None else search
+    zoom = _opt(zoom, lambda v: isinstance(v, bool), "zoom")
+    zoom = True if zoom is None else zoom
+    new_badges = _opt(new_badges, lambda v: isinstance(v, bool) or (_integral(v) and 1 <= v <= 3650), "newBadges")
+    new_badges = False if new_badges is None else new_badges
     slugs: set[str] = set()
 
     def rank_of(v: dict[str, Any]) -> list[int]:
@@ -519,8 +536,13 @@ def build_model(
             keys = [v["key"] for v in d["values"] if any(shot["values"].get(d["key"]) == v["key"] for _, shot in shots)]
             named[d["key"]] = keys or [d["values"][0]["key"]]
         found: dict[str, dict[str, dict[str, Any]]] = {}
+        sinces: dict[str, str] = {}
         for item, shot in shots:
             variants = found.setdefault(shot["key"], {})
+            # Compared by code point (Python's str order): VisualCI writes every time in the same RFC 3339 form, in UTC.
+            since = item.get("since")
+            if isinstance(since, str) and since != "" and (shot["key"] not in sinces or since > sinces[shot["key"]]):
+                sinces[shot["key"]] = since
             given = shot["values"]
             for values in _combinations(dims, lambda d: [given[d["key"]]] if d["key"] in given else named[d["key"]]):
                 v = variants.setdefault(
@@ -589,6 +611,7 @@ def build_model(
                     "key": key,
                     "title": screen.get("title") if screen.get("title") is not None else humanize(key.split("/")[prefix:]),
                     "caption": screen.get("caption"),
+                    "since": sinces.get(key),
                     "variants": variants,
                 }
             )
@@ -615,6 +638,7 @@ def build_model(
         )
     if not built:
         _fail("the gallery manifest has no screenshots to show")
+    screen_count = sum(len(g["screens"]) for g in built)
 
     # Named groups first; the rest keep the manifest's order (the sort is stable).
     group_rank = _rank_by(group_order)
@@ -636,6 +660,9 @@ def build_model(
         "preload": _preload_model(preload),
         "deepLinks": deep_links,
         "text": words,
+        "search": layout == "grid" and (search is True or (search is not False and screen_count >= search)),
+        "zoom": zoom,
+        "newBadges": None if new_badges is False else NEW_DAYS if new_badges is True else int(new_badges),
         "dimensions": _with_shapes(dims, built),
         "groups": built,
     }

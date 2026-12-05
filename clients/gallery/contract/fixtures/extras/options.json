@@ -1,0 +1,7 @@
+{
+  "search": 3,
+  "zoom": false,
+  "newBadges": 14,
+  "screens": {"billing": {"caption": "Plans & invoices"}},
+  "text": {"search": "Find a screen", "empty": "Nothing found", "new": "Fresh"}
+}

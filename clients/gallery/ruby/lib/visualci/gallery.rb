@@ -29,9 +29,14 @@ module VisualCI
     TEXT_DEFAULTS = {
       'label' => 'Screenshots', 'open' => '{title}: view full size', 'previous' => 'Previous screen',
       'next' => 'Next screen', 'close' => 'Close', 'back' => 'Scroll back', 'forward' => 'Scroll forward',
-      'credit' => 'Screenshots by {link}', 'and' => ' and '
+      'credit' => 'Screenshots by {link}', 'and' => ' and ', 'search' => 'Search screens', 'empty' => 'No screens match',
+      'new' => 'New'
     }.freeze
     SEE_ALL_TEXT = 'See all screenshots'
+    # The search box's default threshold: shown once the gallery has this many screens (SPEC.md, "Options").
+    SEARCH_FROM = 40
+    # The New badge's default window, in days.
+    NEW_DAYS = 30
     # The largest width or height (SPEC.md, "Validation"): the density maths stays exact in every language.
     MAX_SIZE = 1_000_000
     # The largest size in bytes or preload cap: a whole number every language holds exactly.
@@ -101,7 +106,7 @@ module VisualCI
     # The model (SPEC.md, "The model") as a Hash with the same keys as the fixtures' model.json.
     def model(manifest, title: UNSET, heading_level: nil, id: nil, dimensions: nil, screens: nil, order: nil,
               groups: nil, group_order: nil, credit: nil, layout: nil, theme_switch: nil, see_all: nil, preload: nil,
-              deep_links: nil, text: nil)
+              deep_links: nil, text: nil, search: nil, zoom: nil, new_badges: nil)
       check_manifest(manifest)
       # Options in the contract's order (SPEC.md, "Validation"): the first problem is the error.
       level = opt(heading_level, 'headingLevel') { |v| integral?(v) }
@@ -121,9 +126,15 @@ module VisualCI
       preload = opt(preload, 'preload') { |v| preload?(v) }
       deep_links = opt(deep_links, 'deepLinks') { |v| boolean?(v) }
       text = text_model(opt(text, 'text') { |v| text?(v) })
+      search = opt(search, 'search') { |v| boolean?(v) || (integral?(v) && v >= 0 && v <= MAX_SIZE) }
+      search = SEARCH_FROM if search.nil?
+      zoom = opt(zoom, 'zoom') { |v| boolean?(v) }
+      new_badges = opt(new_badges, 'newBadges') { |v| boolean?(v) || (integral?(v) && v >= 1 && v <= 3650) }
       title = text['label'] if title.equal?(UNSET)
       built = build_groups(manifest, dims, screens_opt, groups_opt, order, group_order)
       raise Error, 'the gallery manifest has no screenshots to show' if built.empty?
+
+      screen_count = built.sum { |g| g['screens'].length }
 
       {
         'layout' => layout,
@@ -137,6 +148,12 @@ module VisualCI
         'preload' => preload_model(preload),
         'deepLinks' => deep_links.nil? ? false : deep_links,
         'text' => text,
+        'search' => layout == 'grid' && (search == true || (search != false && screen_count >= search)),
+        'zoom' => zoom.nil? ? true : zoom,
+        'newBadges' => if new_badges.nil? || new_badges == false then nil
+                       elsif new_badges == true then NEW_DAYS
+                       else new_badges.to_i
+                       end,
         'dimensions' => with_shapes(dims, built),
         'groups' => built
       }
@@ -243,8 +260,13 @@ module VisualCI
           [d['key'], keys.empty? ? [d['values'][0]['key']] : keys]
         end
         screens = {}
+        sinces = {}
         shots.each do |item, shot|
           variants = (screens[shot[:key]] ||= {})
+          # Compared by code point (UTF-8 bytes order the same way): VisualCI writes every time in one RFC 3339 form.
+          since = item['since'].is_a?(String) && item['since'] != '' ? item['since'] : nil
+          was = sinces[shot[:key]]
+          sinces[shot[:key]] = since if !since.nil? && (was.nil? || since > was)
           combinations(dims) { |d| shot[:values].key?(d['key']) ? [shot[:values][d['key']]] : named[d['key']] }.each do |values|
             vid = dims.map { |d| values[d['key']] }.join('.')
             v = (variants[vid] ||= { 'values' => values, 'url' => '', 'url2x' => nil, 'width' => 0, 'height' => 0,
@@ -296,7 +318,7 @@ module VisualCI
         list = kept.map do |key, variants|
           screen = screens_opt[key] || {}
           { 'key' => key, 'title' => screen['title'] || humanize(key.split('/', -1).drop(prefix)),
-            'caption' => screen['caption'], 'variants' => variants }
+            'caption' => screen['caption'], 'since' => sinces[key], 'variants' => variants }
         end
         list = list.each_with_index.sort_by { |sc, i| [rank(order, sc['key']), sc['key'], i] }.map(&:first)
         base = slugify(g['name'])

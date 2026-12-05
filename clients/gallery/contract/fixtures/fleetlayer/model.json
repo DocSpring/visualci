@@ -18,8 +18,14 @@
     "back": "Scroll back",
     "forward": "Scroll forward",
     "credit": "Screenshots by {link}",
-    "and": " and "
+    "and": " and ",
+    "search": "Search screens",
+    "empty": "No screens match",
+    "new": "New"
   },
+  "search": false,
+  "zoom": true,
+  "newBadges": null,
   "dimensions": [
     {
       "key": "theme",
@@ -81,6 +87,7 @@
           "key": "overview",
           "title": "Overview",
           "caption": "What needs you, every machine with its sessions, and the newest events.",
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -140,6 +147,7 @@
           "key": "access",
           "title": "Access",
           "caption": "Requests waiting for your approval.",
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -173,6 +181,7 @@
           "key": "logo",
           "title": "Logo",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -206,6 +215,7 @@
           "key": "pages-edit-preview",
           "title": "The preview",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -239,6 +249,7 @@
           "key": "status",
           "title": "Status",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -289,6 +300,7 @@
           "key": "ios/sessions",
           "title": "Sessions",
           "caption": "Every session on every machine.",
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -322,6 +334,7 @@
           "key": "ios/approval",
           "title": "Approval",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -372,6 +385,7 @@
           "key": "mac/approval",
           "title": "Approval",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {
@@ -405,6 +419,7 @@
           "key": "mac/proposal",
           "title": "Proposal",
           "caption": null,
+          "since": "2026-12-01T09:00:00+00:00",
           "variants": [
             {
               "values": {

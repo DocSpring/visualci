@@ -175,12 +175,19 @@ fn card(
     let off = if card_off(model, sc, choice) { " data-vg-off" } else { "" };
     let fit = if g.fit == "contain" { r#" data-vg-fit="contain""# } else { "" };
     let images: String = imgs.iter().map(|i| image(model, g, &sc.title, i, shown(i))).collect();
+    let (since, badge) = match (&model.new_badges, &sc.since) {
+        (Some(_), Some(s)) => (
+            format!(r#" data-vg-since="{}""#, escape(s)),
+            format!(r#"<span class="vg-new" hidden>{}</span>"#, escape(&model.text.new)),
+        ),
+        _ => (String::new(), String::new()),
+    };
     let caption = match (&sc.caption, caption) {
         (Some(c), true) => format!(r#"<p class="vg-caption">{}</p>"#, escape(c)),
         _ => String::new(),
     };
     format!(
-        r#"<li class="vg-card" data-vg-screen="{}"{off}{fit}><a class="vg-thumb" href="{}" data-vg-open aria-label="{}">{images}</a><{heading} class="vg-card-title">{}</{heading}>{caption}</li>"#,
+        r#"<li class="vg-card" data-vg-screen="{}"{off}{fit}{since}><a class="vg-thumb" href="{}" data-vg-open aria-label="{}">{images}</a>{badge}<{heading} class="vg-card-title">{}</{heading}>{caption}</li>"#,
         escape(&sc.key),
         escape(&first[0].url),
         fill(&model.text.open, "{title}", &escape(&sc.title)),
@@ -299,6 +306,9 @@ fn grid(model: &Model, id: &str, choice: &Choice, gh: &str, ch: &str, out: &mut 
         out.push("</ul>".into());
         out.push("</div>".into());
     }
+    if model.search {
+        out.push(format!(r#"<p class="vg-empty" role="status" hidden>{}</p>"#, escape(&model.text.empty)));
+    }
 }
 
 fn strip(model: &Model, id: &str, choice: &Choice, ch: &str, out: &mut Vec<String>) {
@@ -367,13 +377,21 @@ pub fn render_model(model: &Model) -> String {
         }
     };
     let links = if model.deep_links { " data-vg-links" } else { "" };
+    let zoom = if model.zoom { "" } else { r#" data-vg-zoom="off""# };
+    let new = model.new_badges.map_or(String::new(), |days| format!(r#" data-vg-new="{days}""#));
     out.push(format!(
-        r#"<section class="vg" data-vg data-vg-layout="{}" aria-label="{}" data-vg-dims="{dims}"{portrait}{source}{preload}{links}>"#,
+        r#"<section class="vg" data-vg data-vg-layout="{}" aria-label="{}" data-vg-dims="{dims}"{portrait}{source}{preload}{links}{zoom}{new}>"#,
         model.layout,
         escape(&model.label)
     ));
     if let Some(title) = &model.title {
         out.push(format!(r#"<{h} class="vg-title">{}</{h}>"#, escape(title), h = h(0)));
+    }
+    if model.search {
+        let words = escape(&model.text.search);
+        out.push(format!(
+            r#"<div class="vg-search"><input type="search" class="vg-search-input" id="{id}-search" aria-label="{words}" placeholder="{words}" autocomplete="off"></div>"#
+        ));
     }
     if model.layout == "strip" {
         strip(model, &id, &choice, &h(below), &mut out);

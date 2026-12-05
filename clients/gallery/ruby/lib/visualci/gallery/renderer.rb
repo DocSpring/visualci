@@ -19,8 +19,14 @@ module VisualCI
         out << %(<section class="vg" data-vg data-vg-layout="#{@m['layout']}" aria-label="#{esc(@m['label'])}" data-vg-dims="#{dims}") +
                (portrait.empty? ? '' : %( data-vg-portrait="#{portrait}")) +
                (@m['themeSwitch'] ? '' : ' data-vg-theme-source="page"') + preload_attr +
-               (@m['deepLinks'] ? ' data-vg-links' : '') + '>'
+               (@m['deepLinks'] ? ' data-vg-links' : '') +
+               (@m['zoom'] ? '' : ' data-vg-zoom="off"') +
+               (@m['newBadges'].nil? ? '' : %( data-vg-new="#{@m['newBadges']}")) + '>'
         out << "<#{h(0)} class=\"vg-title\">#{esc(@m['title'])}</#{h(0)}>" unless @m['title'].nil?
+        if @m['search']
+          words = esc(text('search'))
+          out << %(<div class="vg-search"><input type="search" class="vg-search-input" id="#{@id}-search" aria-label="#{words}" placeholder="#{words}" autocomplete="off"></div>)
+        end
         @m['layout'] == 'strip' ? strip(choice, out) : grid(choice, out)
         if (see = @m['seeAll'])
           out << %(<p class="vg-see-all"><a href="#{esc(see['href'])}">#{esc(see['text'])}</a></p>)
@@ -176,11 +182,14 @@ module VisualCI
           marks = %w[light dark].select { |t| holds.call(i, card_combo(sc, choice.merge('theme' => t))) }
           marks.empty? ? nil : marks.join(' ')
         end
+        badge = !@m['newBadges'].nil? && !sc['since'].nil?
         %(<li class="vg-card" data-vg-screen="#{esc(sc['key'])}") +
           (card_off?(sc, choice) ? ' data-vg-off' : '') +
-          (g['fit'] == 'contain' ? ' data-vg-fit="contain"' : '') + '>' +
+          (g['fit'] == 'contain' ? ' data-vg-fit="contain"' : '') +
+          (badge ? %( data-vg-since="#{esc(sc['since'])}") : '') + '>' +
           %(<a class="vg-thumb" href="#{esc(first[0]['url'])}" data-vg-open aria-label="#{fill(text('open'), '{title}', esc(sc['title']))}">) +
           imgs.map { |i| image(g, sc['title'], i, shown.call(i)) }.join + '</a>' +
+          (badge ? %(<span class="vg-new" hidden>#{esc(text('new'))}</span>) : '') +
           %(<#{heading} class="vg-card-title">#{esc(sc['title'])}</#{heading}>) +
           (caption && !sc['caption'].nil? ? %(<p class="vg-caption">#{esc(sc['caption'])}</p>) : '') +
           '</li>'
@@ -230,6 +239,7 @@ module VisualCI
           out << '</ul>'
           out << '</div>'
         end
+        out << %(<p class="vg-empty" role="status" hidden>#{esc(text('empty'))}</p>) if @m['search']
       end
 
       def strip(choice, out)
