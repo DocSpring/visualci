@@ -411,29 +411,44 @@ pub fn flips(versions: &[String]) -> bool {
     changes >= 3 && returned
 }
 
-/// A snapshot's content in each of these builds, by name and platform, as `(build id, version)` in build order. A
-/// version the comparison found the same as its baseline (unchanged, or changed only where ignore rules mask) counts
-/// as the baseline's version: two runs a few anti-aliased pixels apart are the same version, by the project's own
-/// threshold.
-async fn versions_in(builds: &[i64]) -> laravel::Result<HashMap<(String, String), Vec<(i64, String)>>> {
+/// The content of these snapshots (by name and platform) in each of these builds, as `(build id, version)` in build
+/// order: one row a build. A version the comparison found the same as its baseline (unchanged, or changed only where
+/// ignore rules mask) counts as the baseline's version: two runs a few anti-aliased pixels apart are the same version,
+/// by the project's own threshold.
+///
+/// The baseline is read from `snapshots`, never `effective_snapshots`: that view repeats a snapshot's id for every
+/// build that sources its group, so joining it on id gives one row for each of those builds (production, 6 Dec 2026:
+/// a group sourced across hundreds of builds ran the build page out of memory).
+///
+/// # Errors
+/// On a database error.
+pub async fn versions_in(
+    builds: &[i64],
+    keys: &std::collections::HashSet<(String, String)>,
+) -> laravel::Result<HashMap<(String, String), Vec<(i64, String)>>> {
     let mut out: HashMap<(String, String), Vec<(i64, String)>> = HashMap::new();
-    if builds.is_empty() {
+    if builds.is_empty() || keys.is_empty() {
         return Ok(out);
     }
+    let mut names: Vec<&str> = keys.iter().map(|(n, _)| n.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
     let rows = db::query!(
         "SELECT s.build_id, s.name, s.platform, \
            CASE WHEN s.state IN ('unchanged', 'ignored') AND b.source_fingerprint <> '' THEN b.source_fingerprint \
                 ELSE s.source_fingerprint END AS version \
-         FROM effective_snapshots s LEFT JOIN effective_snapshots b ON b.id = s.base_snapshot_id \
-         WHERE s.build_id IN ({...builds}) AND s.source_fingerprint <> '' AND s.state NOT IN ('removed', 'failed') \
+         FROM effective_snapshots s LEFT JOIN snapshots b ON b.id = s.base_snapshot_id \
+         WHERE s.build_id IN ({...builds}) AND s.name IN ({...names}) AND s.source_fingerprint <> '' \
+         AND s.state NOT IN ('removed', 'failed') \
          ORDER BY s.build_id"
     )
     .select()
     .await?;
     for r in rows {
-        out.entry((r.try_get("name")?, r.try_get("platform")?))
-            .or_default()
-            .push((r.try_get("build_id")?, r.try_get("version")?));
+        let key: (String, String) = (r.try_get("name")?, r.try_get("platform")?);
+        if keys.contains(&key) {
+            out.entry(key).or_default().push((r.try_get("build_id")?, r.try_get("version")?));
+        }
     }
     Ok(out)
 }
@@ -482,11 +497,22 @@ pub async fn flaky_in(build: &Build) -> laravel::Result<std::collections::HashSe
     .filter_map(|r| r.try_get("id").ok())
     .collect();
 
+    // Only this build's changes get the hint: an unchanged snapshot has nothing to review.
+    let mine: std::collections::HashSet<(String, String)> =
+        db::query!("SELECT name, platform FROM snapshots WHERE build_id = {id} AND state IN ('changed', 'added')")
+            .select()
+            .await?
+            .iter()
+            .filter_map(|r| Some((r.try_get("name").ok()?, r.try_get("platform").ok()?)))
+            .collect();
+    if mine.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
     let mut all: Vec<i64> = windows.iter().flatten().copied().chain(same_commit.iter().copied()).collect();
     all.push(id);
     all.sort_unstable();
     all.dedup();
-    let history = versions_in(&all).await?;
+    let history = versions_in(&all, &mine).await?;
 
     let mut flaky = std::collections::HashSet::new();
     for (key, seen) in history {

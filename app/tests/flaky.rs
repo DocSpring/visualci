@@ -169,3 +169,52 @@ async fn default_branch(app: Application) -> laravel::Result<()> {
     assert_eq!(flaky(&pr).await, ["web/a"], "web/b's change is the branch's own");
     Ok(())
 }
+
+/// Production, 6 Dec 2026: a group sourced by hundreds of later builds made the flaky query join one row for each of
+/// those builds (the `effective_snapshots` view repeats the source snapshot's id), and the build page ran out of
+/// memory. A snapshot's version is read once a build, however many builds source its baseline's group.
+#[laravel::test]
+async fn a_baseline_sourced_by_many_builds_is_read_once_a_build(app: Application) -> laravel::Result<()> {
+    Box::pin(sourced_many_times(app)).await
+}
+
+async fn sourced_many_times(app: Application) -> laravel::Result<()> {
+    let token = project_token().await?;
+    let files = [("stable/a", RED, 0), ("moving/a", RED, 0)];
+    let first = build(&app, &token, "main", "m0", &[], &files).await;
+    let mut parent = "m0".to_string();
+    // Builds that change only moving/: each one sources the stable/ group from the first build.
+    let mut ids = vec![first.id];
+    for i in 1..=12 {
+        let commit = format!("m{i}");
+        let rgb = if i % 2 == 0 { RED } else { BLUE };
+        let b = build(&app, &token, "main", &commit, &[&parent], &[("stable/a", RED, 0), ("moving/a", rgb, 0)]).await;
+        ids.push(b.id);
+        parent = commit;
+    }
+    // Now stable/a changes: its baseline is the first build's row, which every later build sources.
+    let changed = build(&app, &token, "main", "m13", &[&parent], &[("stable/a", GREEN, 0), ("moving/a", RED, 0)]).await;
+    assert_eq!(state(&changed, "stable/a").await, "changed");
+    ids.push(changed.id);
+    let changed_id = changed.id;
+    let repeats: i64 = db::query!(
+        "SELECT COUNT(*) FROM effective_snapshots WHERE id = \
+           (SELECT base_snapshot_id FROM snapshots WHERE build_id = {changed_id} AND name = 'stable/a')"
+    )
+    .scalar()
+    .await?
+    .unwrap_or(0);
+    assert!(repeats >= 5, "the view repeats the baseline's id for each build that sources it: {repeats}");
+    let keys = std::collections::HashSet::from([("stable/a".to_string(), "image".to_string())]);
+    let platform: String = db::query!("SELECT platform FROM snapshots WHERE name = 'stable/a' LIMIT 1")
+        .scalar()
+        .await?
+        .unwrap_or_default();
+    let keys: std::collections::HashSet<(String, String)> =
+        keys.into_iter().map(|(n, _)| (n, platform.clone())).collect();
+    let history = detail::versions_in(&ids, &keys).await?;
+    let seen = &history[&("stable/a".to_string(), platform)];
+    let builds: Vec<i64> = seen.iter().map(|(b, _)| *b).collect();
+    assert_eq!(builds, ids, "one row a build");
+    Ok(())
+}
