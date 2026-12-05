@@ -16,6 +16,7 @@ typos = "1.53.0"
 oxlint = "1.96.0"
 lychee = "0.24.2"
 "github:sbdchd/squawk" = "2.74.0"
+"github:Boshen/cargo-shear" = "1.14.1"
 
 [tasks.fix-typos]
 description = "Fix the spelling typos is sure of, in place (the pre-commit hook and CI only check)"

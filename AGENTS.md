@@ -32,6 +32,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   `@ts-expect-error`, `# noqa`, a zizmor ignore and the rest) is listed in `scripts/ci/suppressions.txt` with its
   reason, added in the change that adds it (`scripts/ci/check_suppressions.py`). Fix what a lint finds before you
   reach for a suppression.
+- **Unused code fails CI:** cargo-shear finds unused Rust dependencies in the three workspaces (`lint` job), and Knip
+  unused files and dependencies in `frontend/` (`knip.jsonc`, `clients` job; unused exports are reported only, for now).
+  Delete what they find; ignore something only in their config, with the reason beside it.
 - **Links are checked** by lychee (`lychee.toml`): CI's `clients` job checks every page, file and `#anchor` the built
   site links to, offline, so a broken internal link fails the build that makes it. The Audit workflow checks every link
   on the live site, outside ones included, each night. Exclude a link in `lychee.toml` only with the reason beside it.
