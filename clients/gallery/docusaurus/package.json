@@ -42,8 +42,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "visualci-gallery": "workspace:^",
-    "visualci-gallery-react": "workspace:^"
+    "visualci-gallery": "workspace:*",
+    "visualci-gallery-react": "workspace:*"
   },
   "devDependencies": {
     "@docusaurus/core": "^3.10.2",

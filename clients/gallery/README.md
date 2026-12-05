@@ -35,6 +35,9 @@ Every package ships the same version, because the server renderers' HTML must ma
    - change the pinned versions in the examples, their tests and `frontend/content/docs/gallery/` (`grep -rn` the old
      version);
    - add a changelog entry.
+
+   `pnpm test` starts with `scripts/check-versions.mjs`, which fails unless every package is at the same version and
+   each framework package depends on the gallery's packages with `workspace:*` (published as that exact version).
 2. After it merges, tag the merge commit `gallery-js-v<version>`, `gallery-ruby-v<version>`,
    `gallery-python-v<version>` and `gallery-rust-v<version>`. **Push the tags one at a time.** GitHub starts no
    workflow for a push of more than three tags. If one didn't start, run it on its tag:
