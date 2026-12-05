@@ -11,7 +11,7 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
      `get_snapshot`; `contact_sheet` for many screenshots), the way our customers' agents do.
   2. Approve changes the PR meant to make (`review`). Fix the code and push again for anything it didn't mean: a
      page that looks broken is a regression even when CI is green.
-  3. Merge with `gh pr merge --squash --delete-branch` once every check is green. If GitHub refuses because VisualCI
+  3. Merge with `gh pr merge --squash` once every check is green. If GitHub refuses because VisualCI
      is pending, that's the review you skipped. Never bypass the ruleset.
   (1 Dec 2026, unreviewed builds let a CSS break from three merges reach production.)
 - **Git hooks format your commits: install them once per clone** with `mise install && lefthook install` (the hooks
@@ -55,7 +55,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   command rebases onto `origin/main` and pushes if the PR is behind (`git rebase --abort` and exit on a conflict), then
   only holds the lock (`sleep`, within `--ttl`); it never polls GitHub. Your session does the rest, woken by
   Fleetlayer's messages: on a red result, `fleetlayer lease release <id>` at once; on green, merge with
-  `gh pr merge N --squash --delete-branch`, then release. There is no shared merge script: each session keeps its own.
+  `gh pr merge N --squash`, then release. There is no shared merge script: each session keeps its own.
+  Never `--delete-branch`: the repository deletes a merged branch itself ("Automatically delete head branches"), and
+  then GitHub moves a PR stacked on it onto `main`; a branch the client deletes closes that PR instead (5 Dec 2026,
+  #259 closed when #257 merged).
 
   ```sh
   fleetlayer lease run main-merge --payload '{"repo":"DocSpring/visualci"}' --reason "merge PR #N" --ttl 40m -- \
