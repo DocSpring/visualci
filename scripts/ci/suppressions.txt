@@ -38,7 +38,7 @@ crates/visualci-wasm/src/lib.rs #[allow(clippy::too_many_arguments) -- a wasm ex
 # Others
 clients/gallery/js/test/hydrate.test.ts @ts-expect-error -- deletes a DOM method to test the fallback for Safari before 15.4
 clients/gallery/ruby/lib/visualci/gallery/engine.rb rubocop:disable Rails/OutputSafety -- the gallery renderer escapes everything it outputs
-scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- the single-quoted bash -c and jq programs expand their $1/$2 in the child shell or jq, not here
-scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- the single-quoted bash -c and jq programs expand their $1/$2 in the child shell or jq, not here
-scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- the single-quoted bash -c and jq programs expand their $1/$2 in the child shell or jq, not here
+scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- single-quoted programs on purpose: bash -c scripts take their arguments as $1.., and the jq filter uses jq variables ($red), so nothing may expand here
+scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- single-quoted programs on purpose: bash -c scripts take their arguments as $1.., and the jq filter uses jq variables ($red), so nothing may expand here
+scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- single-quoted programs on purpose: bash -c scripts take their arguments as $1.., and the jq filter uses jq variables ($red), so nothing may expand here
 scripts/ci/test_migration_safety.py noqa: E402 -- the import has to follow the sys.path change that finds the module
