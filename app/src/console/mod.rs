@@ -1,4 +1,4 @@
-//! The schedule (`laravel schedule:run` every minute, in production a CronJob): the builds sweep every minute;
+//! The schedule (`laravel schedule:run` every minute, in production a CronJob): the builds and renders sweep every minute;
 //! retention, the groups check, the demo reset, the credit override reminders and the deleted projects' purge daily.
 //! Each run pushes its result to a heartbeat, so a task that failed or stopped running alerts; the purge is watched
 //! through `/status` instead (`oldest_deleted_project_unpurged_seconds`).
@@ -49,7 +49,15 @@ async fn sweep_builds() -> laravel::Result<()> {
         Ok(swept) => tracing::info!(?swept, "bundle uploads swept"),
         Err(e) => tracing::error!(error = %e, "sweeping bundle uploads failed"),
     }
-    let outcome = outcome.and_then(|_| bundles.map(|_| ()));
+    // Renders a renderer or a job left behind (5 Dec 2026, render 798): expired claims queued again or failed, deleted
+    // projects' renders failed, lost checks queued again. `/internal/renderer/metrics` reports what's past its budget
+    // (`visualci_renders_overdue`) whether this runs or not.
+    let renders = crate::domain::renders::sweep().await;
+    match &renders {
+        Ok(swept) => tracing::info!(?swept, "renders swept"),
+        Err(e) => tracing::error!(error = %e, "sweeping renders failed"),
+    }
+    let outcome = outcome.and_then(|_| bundles.map(|_| ())).and_then(|()| renders.map(|_| ()));
     heartbeat::push(heartbeat::Heartbeat::BuildsExpire, outcome.as_ref().map(|_| ()).map_err(ToString::to_string))
         .await;
     outcome.map(|_| ())
