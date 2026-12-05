@@ -538,10 +538,8 @@ await journey('sign-in-redirects-at-once-and-lists-after', async ({ page, shot }
   await stub(page, '/_stub/requests/clear')
   let asked = 0
   let answered = 0
-  // The callback itself, by its path: not another URL that mentions it (the authorize URL's redirect_uri)
-  const isCallback = (url) => new URL(url).pathname === '/auth/github/callback'
-  const onRequest = (r) => isCallback(r.url()) && (asked = Date.now())
-  const onResponse = (r) => isCallback(r.url()) && (answered = Date.now())
+  const onRequest = (r) => r.url().includes('/auth/github/callback') && (asked = Date.now())
+  const onResponse = (r) => r.url().includes('/auth/github/callback') && (answered = Date.now())
   page.on('request', onRequest)
   page.on('response', onResponse)
   await signInFromSite(page, shot, 'site-github-slow')
@@ -553,10 +551,15 @@ await journey('sign-in-redirects-at-once-and-lists-after', async ({ page, shot }
   // little more. The listing alone takes 8 s here, so a callback that waited for it fails either way
   expect(ms < 1500, `the sign-in callback took ${ms} ms`)
   const timed = await (await page.request.get(`${GITHUB}/_stub/timed`)).json()
-  // The server's calls only: the browser's own GET /login/oauth/authorize comes just before the callback, and on a busy
-  // runner its times can fall inside the window (5 Dec 2026, run 47531375940 counted it as a fourth call)
+  // The callback's calls are the stub's calls after the browser's own GET /login/oauth/authorize (which sends it to the
+  // callback) that finished before the callback answered: counted by order, not from `asked`. Both clocks are whole
+  // milliseconds and the browser's events reach this process late, so a window from `asked` both took in authorize
+  // (5 Dec 2026, run 47531375940: "4 GitHub calls") and could leave out the callback's first call
+  const from = timed.findLastIndex((c) => c.call === 'GET /login/oauth/authorize')
+  expect(from >= 0, 'the stub never saw the sign-in authorize request')
   const inCallback = timed
-    .filter((c) => c.call !== 'GET /login/oauth/authorize' && c.started >= asked && c.finished !== null && c.finished <= answered)
+    .slice(from + 1)
+    .filter((c) => c.finished !== null && c.finished <= answered)
     .map((c) => c.call)
   expect(inCallback.length <= 3, `the sign-in callback made ${inCallback.length} GitHub calls: ${inCallback.join(', ')}`)
 
