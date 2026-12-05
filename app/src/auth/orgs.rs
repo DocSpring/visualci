@@ -270,32 +270,39 @@ pub struct UpdateInput {
     project_comment_when_unchanged: Option<bool>,
 }
 
-/// Rename an organization's slug: its gallery URLs under the old slug are purged first (they redirect from now on).
+/// Rename an organization's slug. Its gallery URLs under both the old and the new slug are purged afterwards: the
+/// old ones redirect from now on, and the new ones may hold a redirect cached from an earlier rename the other way.
 /// 422 for a slug it refuses, 409 for one that's taken.
 ///
 /// # Errors
-/// Those, and database or queue errors.
+/// Those, and database errors.
 pub async fn rename(org_id: i64, slug: &str) -> laravel::Result<Organization> {
     let org = Organization::find_or_fail(org_id).await?;
-    let projects: Vec<i64> = db::query!(
-        "SELECT id FROM projects WHERE organization_id = {org_id} AND deleted_at IS NULL AND gallery_enabled"
-    )
-    .select()
-    .await?
-    .iter()
-    .map(|r| r.try_get("id"))
-    .collect::<Result<_, _>>()?;
-    match org.rename_slug(slug).await? {
-        Ok(renamed) => {
-            // Cloudflare keeps the old URLs' answers for a day: purged, they reach the origin and its redirect
-            for id in projects {
-                crate::domain::gallery::purge_old_slug(id, &org.slug).await?;
+    let old = org.slug.clone();
+    let renamed = match org.rename_slug(slug).await? {
+        Ok(renamed) => renamed,
+        Err(e) if e == crate::models::TAKEN => return Err(laravel::abort_with(409, e)),
+        Err(e) => return Err(laravel::abort_with(422, e)),
+    };
+    if renamed.slug != old {
+        let projects: Vec<i64> = db::query!(
+            "SELECT id FROM projects WHERE organization_id = {org_id} AND deleted_at IS NULL AND gallery_enabled"
+        )
+        .select()
+        .await?
+        .iter()
+        .map(|r| r.try_get("id"))
+        .collect::<Result<_, _>>()?;
+        for id in projects {
+            for under in [old.as_str(), renamed.slug.as_str()] {
+                // The rename stands either way: a purge that can't be queued leaves the cache to run out in a day
+                if let Err(e) = crate::domain::gallery::purge_old_slug(id, under).await {
+                    tracing::error!(project_id = id, slug = under, error = %e, "purging a renamed gallery failed");
+                }
             }
-            Ok(renamed)
         }
-        Err(e) if e == "that slug is taken" => Err(laravel::abort_with(409, e)),
-        Err(e) => Err(laravel::abort_with(422, e)),
     }
+    Ok(renamed)
 }
 
 /// `PATCH /api/ui/orgs/{org}` (admins): its slug, its name and the settings new projects start with; fields left out stay as
@@ -318,7 +325,8 @@ pub async fn update(
     if p.project_threshold.is_some_and(|t| !(0.0..=1.0).contains(&t)) {
         return Err(laravel::abort_with(422, "threshold must be between 0 and 1"));
     }
-    if let Some(new) = p.slug.as_deref().map(str::trim).filter(|s| *s != slug) {
+    let current = Organization::find_or_fail(org_id).await?.slug;
+    if let Some(new) = p.slug.as_deref().map(str::trim).filter(|s| *s != current) {
         rename(org_id, new).await?;
     }
     let (threshold, comment) = (p.project_threshold, p.project_comment_when_unchanged);

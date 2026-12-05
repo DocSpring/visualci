@@ -222,7 +222,18 @@ impl VisualCi {
                 let p = Project::find_or_fail(project_id).await.map_err(internal)?;
                 if let Some(arg) = arg {
                     let own = format!("{}/{}", Self::organization_of(&p).await?.slug, p.slug);
-                    if arg != own && arg != p.slug {
+                    // `org/project` with the organization's slug now or one it had before (resolved to it by id)
+                    let same = match arg.split_once('/') {
+                        Some((org, project)) => {
+                            project == p.slug
+                                && Organization::by_slug(org)
+                                    .await
+                                    .map_err(internal)?
+                                    .is_some_and(|o| o.id == p.organization_id)
+                        }
+                        None => arg == p.slug,
+                    };
+                    if !same {
                         return Ok(Err(format!("this project token is for {own}, not {arg}")));
                     }
                 }

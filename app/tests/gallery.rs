@@ -585,5 +585,8 @@ async fn renamed_gallery(app: Application) -> laravel::Result<()> {
     app.get(format!("/g/{new}/web/web/home.png")).await.assert_ok();
     // An organization that never had the slug: still a 404
     app.get("/g/nobody-had-this/web.json").await.assert_status(404);
+    // A project with no public gallery under the old slug: a 404 too, never a redirect
+    app.get(format!("/g/{old}/nothing.json")).await.assert_status(404);
+    app.get(format!("/g/{old}/nothing/web/home.png")).await.assert_status(404);
     Ok(())
 }

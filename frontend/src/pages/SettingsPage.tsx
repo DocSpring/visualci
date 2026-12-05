@@ -75,8 +75,10 @@ function General({ org, admin }: { org: Org; admin: boolean }) {
             )}
           </div>
         </Field>
+      </form>
+      <div className="settings-fields">
         {admin ? (
-          <Slug org={org} />
+          <Slug key={org.slug} org={org} />
         ) : (
           <div className="field">
             <span className="field-label">
@@ -91,7 +93,7 @@ function General({ org, admin }: { org: Org; admin: boolean }) {
             </div>
           </div>
         )}
-      </form>
+      </div>
     </section>
   )
 }

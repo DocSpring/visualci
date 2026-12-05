@@ -472,8 +472,9 @@ pub async fn purge_project(project_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Purge the URLs a project's gallery published under its organization's old slug, after a rename: Cloudflare would
-/// otherwise serve their old answers for a day instead of the redirect. Does nothing when purges aren't configured.
+/// Purge the URLs a project's gallery publishes, as they read under this organization slug: after a rename, for the old
+/// slug (Cloudflare would serve its old answers for a day instead of the redirect) and the new one (which may hold a
+/// redirect cached from an earlier rename the other way). Does nothing when purges aren't configured.
 ///
 /// # Errors
 /// On a database error, or when the job can't be queued.

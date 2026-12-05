@@ -43,14 +43,17 @@ pub async fn app_shell(
         let site = laravel::http::Redirect::to(format!("{}/", hosts.site())).status(307);
         return Ok(laravel::http::Response::new(site).with_header("cache-control", "no-store"));
     }
-    // An organization's page under a slug it had before a rename: the same page under its slug now
+    // An organization's page under a slug it had before a rename: the same page under its slug now, for its members
+    // and for an organization with a public project (others get the page as before, which says it isn't there, so a
+    // private organization's new slug doesn't leak). Temporary and never cached: a rename back must not loop.
     if let Some(first) = path.trim_start_matches('/').split('/').next().filter(|s| !s.is_empty())
         && let Some(slug) = crate::models::Organization::renamed_from(first).await?
+        && may_follow(&slug, auth.user().await?.as_ref()).await?
     {
         let rest = &path.trim_start_matches('/')[first.len()..];
         let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
-        let to = laravel::http::Redirect::to(format!("/{slug}{rest}{query}")).status(301);
-        return Ok(laravel::http::Response::new(to));
+        let to = laravel::http::Redirect::to(format!("/{slug}{rest}{query}")).status(302);
+        return Ok(laravel::http::Response::new(to).with_header("cache-control", "no-store"));
     }
     // The page the security policy was built from at boot; read now only when there was none then (a dev server)
     let html = match super::security::index_html() {
@@ -61,6 +64,20 @@ pub async fn app_shell(
     };
     let html = if configured { with_hosts(&html, &hosts) } else { html };
     Ok(laravel::http::Response::new(laravel::view::Html::raw(html)).with_header("cache-control", "no-cache"))
+}
+
+/// Whether a visitor may be sent to a renamed organization's new slug: a member, or anyone when it has a public
+/// project.
+async fn may_follow(slug: &str, user: Option<&crate::models::User>) -> laravel::Result<bool> {
+    let user_id = user.map(|u| u.id);
+    let found: Option<i64> = laravel::db::query!(
+        "SELECT 1::BIGINT FROM organizations o WHERE o.slug = {slug} AND ( \
+           EXISTS (SELECT 1 FROM memberships m WHERE m.organization_id = o.id AND m.user_id = {user_id}) \
+           OR EXISTS (SELECT 1 FROM projects p WHERE p.organization_id = o.id AND p.public AND p.deleted_at IS NULL))"
+    )
+    .scalar()
+    .await?;
+    Ok(found.is_some())
 }
 
 /// The page with the four hosts as meta tags after its `<meta charset>`, which the frontend reads
