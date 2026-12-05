@@ -487,6 +487,8 @@ jobs:
           scripts/journeys/run.sh
         env:
           CADDY_IMAGE: ghcr.io/docspring/visualci/mirror/caddy:2.11.9@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424
+          # free-port.sh asks whether a leftover Caddy's run has finished before it removes it
+          GH_TOKEN: ${{ github.token }}
           DATABASE_URL: postgres://loco:loco@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/visualci_journeys
       # The screenshots go up even when a journey failed: its last one shows where it stopped.
       - if: ${{ !cancelled() }}
