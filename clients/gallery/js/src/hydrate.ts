@@ -218,13 +218,13 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     for (const d of dims) out[d.key] = own[d.key].indexOf(choice[d.key]) !== -1 || own[d.key].length === 0 ? choice[d.key] : own[d.key][0];
     return out;
   }
-  /** A card's combination: its own first value of each "first" dimension it lacks the chosen one of. */
+  /** A card's combination: its own first value of each dimension (but a "hide" one) it lacks the chosen one of. */
   function cardCombo(card: HTMLElement, c: Choice): Choice {
     const own = values(card);
     const combos = imagesOf(card).flatMap((i) => combosOf(i).map(parse));
     const out: Choice = { ...c };
     for (const d of dims) {
-      if (d.missing !== "first" || own[d.key].indexOf(c[d.key]) !== -1) continue;
+      if (d.missing === "hide" || own[d.key].indexOf(c[d.key]) !== -1) continue;
       const match = combos.find((x) => dims.every((e) => e.key === d.key || x[e.key] === out[e.key]));
       out[d.key] = match ? match[d.key] : own[d.key][0];
     }
@@ -403,7 +403,14 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     if (preloader && !light()) {
       const list = cards();
       const i = list.indexOf(card);
-      if (i !== -1) preloader.jump(neighbours(list.map((c) => planCard(c, effective(panel() ?? c, choice))), i, theme(), hiDpi()).filter((n) => n.url !== ""), false);
+      if (i !== -1) {
+        // Only the cards either side are planned: a long tab's every card would cost a lot per step.
+        const p = panel();
+        const effPanel = p ? effective(p, choice) : eff;
+        const near = (j: number) => [1, 2, -1, -2].some((by) => (((i + by) % list.length) + list.length) % list.length === j);
+        const planned = list.map((c, j) => (near(j) ? planCard(c, effPanel) : {}));
+        preloader.jump(neighbours(planned, i, theme(), hiDpi()).filter((n) => n.url !== ""), false);
+      }
     }
   }
 
@@ -630,7 +637,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     const i = active ? opts.indexOf(active) : -1;
     if (!isOpen) {
       if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") openList(button);
-      else if (e.key === "ArrowUp") openList(button);
+      else if (e.key === "ArrowUp") openList(button, "first");
       else if (e.key === "Home") openList(button, "first");
       else if (e.key === "End") openList(button, "last");
       else return false;
@@ -662,6 +669,10 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     } else return false;
     return true;
   }
+  // A <button> clicks on Space's keyup in some browsers, which would toggle the list straight back.
+  const onKeyUp = (e: KeyboardEvent) => {
+    if (e.key === " " && (e.target as HTMLElement).classList?.contains("vg-combo-button")) e.preventDefault();
+  };
   const onOutside = (e: Event) => {
     if (openCombo && !openCombo.parentElement!.contains(e.target as Node)) closeCombo();
   };
@@ -723,6 +734,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     else addEventListener("load", onLoad, { once: true });
   }
   root.addEventListener("keydown", onKey);
+  root.addEventListener("keyup", onKeyUp);
   box.addEventListener("close", onClose);
   track?.addEventListener("scroll", edges, { passive: true });
   for (const img of all<HTMLImageElement>("img.vg-img")) watch(img);
@@ -747,6 +759,8 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     },
     close: () => box.close(),
     destroy: () => {
+      closeCombo();
+      if (box.open) box.close();
       unlock?.();
       root.removeEventListener("click", onClick);
       document.removeEventListener("pointerdown", onOutside);
@@ -757,6 +771,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
       preloader?.stop();
       preloader = null;
       root.removeEventListener("keydown", onKey);
+      root.removeEventListener("keyup", onKeyUp);
       box.removeEventListener("close", onClose);
       track?.removeEventListener("scroll", edges);
       observer?.disconnect();

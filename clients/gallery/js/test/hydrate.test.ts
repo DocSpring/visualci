@@ -443,18 +443,18 @@ describe("dimensions", () => {
     b.focus();
     key(b, "ArrowDown");
     expect(list().hidden).toBe(false);
-    expect(b.getAttribute("aria-activedescendant")).toBe("vg-panel-web-lang-en");
+    expect(b.getAttribute("aria-activedescendant")).toBe("vg-panel-web--lang--en");
     key(b, "ArrowDown");
     key(b, "ArrowDown");
-    expect(b.getAttribute("aria-activedescendant")).toBe("vg-panel-web-lang-de");
+    expect(b.getAttribute("aria-activedescendant")).toBe("vg-panel-web--lang--de");
     key(b, "Escape");
     expect(list().hidden).toBe(true);
     expect(href("pricing")).toMatch(/-en-1440\.png$/); // Escape chooses nothing
     key(b, "End");
-    expect(b.getAttribute("aria-activedescendant")).toBe("vg-panel-web-lang-ja");
+    expect(b.getAttribute("aria-activedescendant")).toBe("vg-panel-web--lang--ja");
     key(b, "Home");
     key(b, "f"); // typing goes to the option that starts with it
-    expect(b.getAttribute("aria-activedescendant")).toBe("vg-panel-web-lang-fr");
+    expect(b.getAttribute("aria-activedescendant")).toBe("vg-panel-web--lang--fr");
     key(b, "Enter");
     expect(list().hidden).toBe(true);
     expect(href("pricing")).toMatch(/pricing-light-fr-1440\.png$/);
@@ -484,5 +484,11 @@ describe("dimensions", () => {
     document.documentElement.setAttribute("data-theme", "high-contrast");
     expect(page("dimensions").root.dataset.vgTheme).toBe("high-contrast");
   });
-});
 
+  it("a strip's card shows the theme and value its group has, not a blank card", () => {
+    page("strip-themes");
+    const shown = (key: string) => q(`[data-vg-screen="${key}"] img[data-vg-shown=""]`).getAttribute("src");
+    expect(shown("mac/menu")).toMatch(/mac\/menu-dark\.png$/); // the strip is light; the Mac group is dark only
+    expect(shown("docs/start")).toMatch(/docs\/start-light-fr-1440\.png$/); // English chosen; Docs is French only
+  });
+});

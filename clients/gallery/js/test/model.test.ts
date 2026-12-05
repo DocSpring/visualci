@@ -24,6 +24,14 @@ describe("parseShot", () => {
     expect(parseShot(name)).toEqual(shot);
   });
 
+  it("takes a dimension keyed like an Object.prototype member", () => {
+    const dims = buildModel(
+      { groups: [{ name: "G", items: [{ name: "a", url: "https://x/a", width: 1, height: 1 }] }] },
+      { dimensions: [{ key: "constructor", values: [{ key: "one" }, { key: "two" }] }] },
+    ).dimensions;
+    expect(parseShot("a-two", dims)).toEqual({ key: "a", values: { constructor: "two" }, x2: false, cssWidth: null });
+  });
+
   it("peels the longest value key, a dimension at most once", () => {
     const dims = buildModel(
       { groups: [{ name: "G", items: [{ name: "a", url: "https://x/a", width: 1, height: 1 }] }] },

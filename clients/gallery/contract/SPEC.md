@@ -87,7 +87,7 @@ word for word, in every language. An invalid option's message names it in the co
   `^[a-z0-9]+(-[a-z0-9]+)*$`, no two entries share one; `label` is absent, null or a string; `missing` absent, null,
   `"error"`, `"hide"` or `"first"`; `values` absent or null (only for `theme` and `size`) or a non-empty array of
   objects with only `key`, `label` and `below`. A value's `key` matches the same pattern, isn't made only of digits and
-  isn't `2x`, and no two values of all the dimensions together share one; its `label` is absent, null or a string; its
+  doesn't end in `2x` (`2x` or `…-2x`), and no two values of all the dimensions together share one; its `label` is absent, null or a string; its
   `below` is absent, null or (in the `size` dimension only) a whole number from 1 to 1000000. The `size` dimension
   keeps at least one value with no `below`. A group's `size` option must be one of the `size` dimension's values.
 - Options: `title` absent, null or a string; `headingLevel` an integer (then clamped to 1–4); `id` matching
@@ -223,8 +223,9 @@ true; `"off"` when false; else the caps with every key filled in from the defaul
 - The starting choice `C`, one value per dimension: for the grid, the first group's first value of each; for the
   strip, the first value of each dimension, in its order, that any group has. A group starts at `C(g)`: `C`'s value
   of each dimension when the group has it, else the group's first.
-- A card's combination for a choice: the choice's value of each dimension, except each `first` dimension the card
-  has no variant of the chosen value in, which takes the value of the card's first variant. Then each of those, in the
+- A card's combination for a choice: the choice's value of each dimension, except each dimension other than a `hide`
+  one that the card has no variant of the chosen value in (a `first` dimension's, or in the strip an `error`
+  dimension's value the card's group doesn't have), which takes the value of the card's first variant. Then each of those, in the
   dimensions' order, takes instead the value of the card's first variant whose values match the combination's for
   every other dimension, when there is one. A card is **off** for a choice when some `hide` dimension's chosen
   value isn't among its variants'. A card's image for a choice is the one whose combinations include the card's
@@ -253,9 +254,9 @@ with these fragments (no newlines inside them):
     `<div class="vg-seg" role="group" aria-label="{dimension label}" data-vg-dim="{dimension key}">`, then for each
     value `<button type="button" data-vg-set="{value key}" aria-pressed="false">{value label}</button>`, then
     `</div>`;
-  - with four or more, a select-only combobox (WAI-ARIA APG), where `L` is `{id}-{place}-{dimension key}`:
+  - with four or more, a select-only combobox (WAI-ARIA APG), where `L` is `{id}-{place}--{dimension key}`:
     `<div class="vg-combo" data-vg-dim="{dimension key}"><button type="button" class="vg-combo-button" role="combobox" aria-label="{dimension label}" aria-haspopup="listbox" aria-expanded="false" aria-controls="{L}">{current's label}</button><ul class="vg-combo-list" role="listbox" id="{L}" aria-label="{dimension label}" hidden>`,
-    then for each value `<li role="option" id="{L}-{value key}" data-vg-set="{value key}" aria-selected="false">{value label}</li>`,
+    then for each value `<li role="option" id="{L}--{value key}" data-vg-set="{value key}" aria-selected="false">{value label}</li>`,
     then `</ul></div>`.
 - `SWITCHES(values, place, current)`: `SWITCH` for each dimension in order with two or more of `values`, except the
   theme when `themeSwitch` is false.
@@ -317,7 +318,8 @@ An image, for its variants (`v` the first of them):
 
 - `COMBOS`: each variant's values joined with `.`, in the dimensions' order; the variants' joined with a space.
 - `SHOWN`, the images shown before the script runs. When the group has both theme values `light` and `dark`: an image
-  that is the card's image for `choice` with its theme set to `light` gets `light`, for `dark` gets `dark`, for both
+  that is the card's image for `choice` with its theme set to `light` (the card's combination for that choice) gets
+  `light`, for `dark` gets `dark`, for both
   `light dark` (the CSS follows the page, Behaviour). Otherwise the card's image for `choice` gets the empty string.
   Other images have no `data-vg-shown`.
 - `ALT`: the screen's title, then for each dimension the group has two or more values of, `, ` and the labels of the
@@ -343,8 +345,8 @@ them. The card's link is the original.
   (`data-vg-theme-source="page"`) the gallery follows `<html data-theme>` as it changes. The section's
   `data-vg-theme` is the theme shown, once the script runs.
 - A switch sets its dimension's value. Segmented buttons are toggle buttons (`aria-pressed`). A combobox follows the
-  WAI-ARIA select-only combobox pattern: Enter, Space, Down or Up opens its list on the current value (Up on the
-  first, Down on the last); in the list, Up and Down move the active option (`aria-activedescendant`), Home and End go
+  WAI-ARIA select-only combobox pattern: Enter, Space or Down opens its list on the current value, Up on the first,
+  Home and End on the first and last; in the list, Up and Down move the active option (`aria-activedescendant`), Home and End go
   to the first and last, typing letters goes to the next option whose label starts with them, Enter or Space chooses
   it and closes, Escape closes without choosing, and Tab chooses it and moves on; a click on an option chooses it, a
   click outside closes. The button shows the chosen value's label, and the chosen option has `aria-selected="true"`.

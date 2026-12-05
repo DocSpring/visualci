@@ -1,0 +1,24 @@
+{
+  "layout": "strip",
+  "groups": {
+    "Mac": {
+      "size": "desktop"
+    }
+  },
+  "dimensions": [
+    {
+      "key": "lang",
+      "missing": "error",
+      "values": [
+        {
+          "key": "en",
+          "label": "English"
+        },
+        {
+          "key": "fr",
+          "label": "Français"
+        }
+      ]
+    }
+  ]
+}

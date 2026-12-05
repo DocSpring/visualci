@@ -232,7 +232,7 @@ export function parseShot(name: string, dimensions: Dimension[] = DEFAULT_DIMENS
     for (let n = tokens.length; n >= 1; n--) {
       const candidate = tokens.slice(tokens.length - n).join("-");
       const dim = owner.get(candidate);
-      if (dim !== undefined && !(dim in values)) {
+      if (dim !== undefined && !Object.prototype.hasOwnProperty.call(values, dim)) {
         values[dim] = candidate;
         tokens.splice(tokens.length - n, n);
         named = peeled = true;
@@ -255,7 +255,7 @@ export function parseShot(name: string, dimensions: Dimension[] = DEFAULT_DIMENS
 /** A shot's size: the one its name gives, else the one its CSS width falls under, else the group's, else by the
  * image's shape. */
 function sizeOf(shot: Shot, sizes: DimensionValue[], width: number, height: number, groupSize: string | undefined): string {
-  if (shot.values.size !== undefined) return shot.values.size;
+  if (Object.prototype.hasOwnProperty.call(shot.values, "size")) return shot.values.size;
   const open = sizes.find((v) => v.below === null)!.key;
   const bounded = sizes.filter((v) => v.below !== null).sort((a, b) => a.below! - b.below!);
   if (shot.cssWidth !== null) return bounded.find((v) => shot.cssWidth! < v.below!)?.key ?? open;
@@ -451,7 +451,8 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     for (const { item, shot } of shots) {
       const variants = screens.get(shot.key) ?? new Map<string, Variant>();
       screens.set(shot.key, variants);
-      for (const values of combinations(dimensions, (d) => (shot.values[d.key] !== undefined ? [shot.values[d.key]] : named[d.key]))) {
+      const own = (d: Dimension) => Object.prototype.hasOwnProperty.call(shot.values, d.key);
+      for (const values of combinations(dimensions, (d) => (own(d) ? [shot.values[d.key]] : named[d.key]))) {
         const vid = dimensions.map((d) => values[d.key]).join(".");
         const v =
           variants.get(vid) ??
@@ -581,7 +582,8 @@ function checkDimensions(list: unknown): boolean {
   if (!Array.isArray(list)) return false;
   const keys = new Set<string>();
   const valueKeys = new Set<string>();
-  const valueKey = (k: unknown) => isString(k) && KEY.test(k as string) && !DIGITS.test(k as string) && k !== "2x";
+  // Not only digits (a width), and not ending in "2x" (a name's last "2x" marks a high-density copy).
+  const valueKey = (k: unknown) => isString(k) && KEY.test(k as string) && !DIGITS.test(k as string) && !/(^|-)2x$/.test(k as string);
   for (const d of list) {
     if (!isObject(d) || !Object.keys(d).every((k) => ["key", "label", "missing", "values"].includes(k))) return false;
     if (!isString(d.key) || !KEY.test(d.key as string) || keys.has(d.key as string)) return false;

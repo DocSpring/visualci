@@ -26,12 +26,13 @@ function dimSwitch(d: Dimension, keys: string[], place: string, current: string,
       "</div>"
     );
   }
-  const list = `${id}-${place}-${d.key}`;
+  // "--" can't occur in a slug or a key, so these ids never meet another.
+  const list = `${id}-${place}--${d.key}`;
   return (
     `<div class="vg-combo" data-vg-dim="${d.key}">` +
     `<button type="button" class="vg-combo-button" role="combobox" aria-label="${name}" aria-haspopup="listbox" aria-expanded="false" aria-controls="${list}">${label(current)}</button>` +
     `<ul class="vg-combo-list" role="listbox" id="${list}" aria-label="${name}" hidden>` +
-    keys.map((k) => `<li role="option" id="${list}-${k}" data-vg-set="${k}" aria-selected="false">${label(k)}</li>`).join("") +
+    keys.map((k) => `<li role="option" id="${list}--${k}" data-vg-set="${k}" aria-selected="false">${label(k)}</li>`).join("") +
     "</ul></div>"
   );
 }
@@ -57,16 +58,17 @@ function bytesAttrs(v: Variant): string {
 
 const comboOf = (model: Model, values: Choice) => model.dimensions.map((d) => values[d.key]).join(".");
 
-/** A card's combination for a choice: its own first value of each "first" dimension it lacks the chosen one of. */
+/** A card's combination for a choice: its own first value of each dimension (but a "hide" one, where the card is
+ * off) it lacks the chosen one of. A strip's card can lack an "error" dimension's value its group doesn't have. */
 function cardCombo(model: Model, sc: Screen, choice: Choice): Choice {
   const out: Choice = {};
   for (const d of model.dimensions) {
     const has = sc.variants.some((v) => v.values[d.key] === choice[d.key]);
-    out[d.key] = !has && d.missing === "first" ? sc.variants[0].values[d.key] : choice[d.key];
+    out[d.key] = !has && d.missing !== "hide" ? sc.variants[0].values[d.key] : choice[d.key];
   }
   // The card's first value must also go with the rest of the combination: take it from a variant that has the rest.
   for (const d of model.dimensions) {
-    if (d.missing !== "first" || sc.variants.some((v) => v.values[d.key] === choice[d.key])) continue;
+    if (d.missing === "hide" || sc.variants.some((v) => v.values[d.key] === choice[d.key])) continue;
     const match = sc.variants.find((v) => model.dimensions.every((e) => e.key === d.key || v.values[e.key] === out[e.key]));
     if (match) out[d.key] = match.values[d.key];
   }
@@ -98,7 +100,7 @@ function card(model: Model, g: Group, sc: Screen, choice: Choice, variants: Vari
   const follows = themes.includes("light") && themes.includes("dark");
   const shown = (i: Img): string | null => {
     if (!follows) return holds(i, combo) ? "" : null;
-    const marks = ["light", "dark"].filter((t) => holds(i, { ...combo, theme: t }));
+    const marks = ["light", "dark"].filter((t) => holds(i, cardCombo(model, sc, { ...choice, theme: t })));
     return marks.length > 0 ? marks.join(" ") : null;
   };
   return (
