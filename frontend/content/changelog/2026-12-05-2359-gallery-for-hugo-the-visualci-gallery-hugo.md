@@ -1,0 +1,1 @@
+**Gallery for Hugo:** the `visualci-gallery` Hugo module, a shortcode for any page and a partial for layouts. It renders the gallery into the page when the site builds, publishes the gallery's script and stylesheet with your site, and fails the build when the manifest can't be read. [Gallery in Hugo](/docs/gallery/hugo/)

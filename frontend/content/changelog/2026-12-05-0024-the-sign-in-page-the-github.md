@@ -1,0 +1,1 @@
+The sign-in page, the GitHub App setup pages ("Finding your GitHub repositories…" and the rest), the waitlist page and the 404 on VisualCI's other hosts are a card in the app's look, light and dark, with a progress bar while VisualCI lists your repositories.

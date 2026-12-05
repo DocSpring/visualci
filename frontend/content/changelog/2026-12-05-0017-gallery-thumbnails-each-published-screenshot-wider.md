@@ -1,0 +1,1 @@
+**Gallery thumbnails:** each published screenshot wider than 640 px gets a 640 px WebP thumbnail at a stable URL beside it (`<name>.thumb.webp`), and the manifest lists it with each screenshot's size in bytes, so a page can show small cards and preload by size. [Gallery](/docs/gallery/)

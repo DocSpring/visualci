@@ -11,7 +11,13 @@
 // plugin. The repository's root holds each agent's marketplace (.claude-plugin/ and .cursor-plugin/marketplace.json,
 // pointing at plugin/) and the Gemini CLI extension (gemini-extension.json, GEMINI.md, and skills, a link to
 // plugin/skills), which installs from the root. This script writes the Cursor and Gemini files from the Claude
-// plugin's manifest so their names, descriptions and versions never drift. `npx skills add DocSpring/visualci` reads
+// plugin's manifest so their names and descriptions never drift.
+//
+// No manifest carries a version, so no pull request bumps one (two pull requests that each bumped it always
+// conflicted). Claude Code then versions the plugin by its commit, so every commit to main is a new version, which
+// auto-update or `claude plugin update` installs; a version that stayed the same would keep users on their cached copy. Cursor's version is optional.
+// Gemini CLI wants one in gemini-extension.json, but an extension installed from git updates on the repository's
+// latest commit whatever it says, so it stays GEMINI_VERSION. `npx skills add DocSpring/visualci` reads
 // the skills, scripts/site.mjs publishes them at visualci.com/.well-known/agent-skills/, and the MCP server's
 // get_skill tool embeds them.
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -22,6 +28,9 @@ import { SITE, absoluteLinks, markdownPath, pageSlugs, readPage, root } from './
 const PLACEHOLDER_TEST = (text) => text.search(PLACEHOLDER) >= 0
 
 const PLUGIN = 'plugin'
+// Gemini CLI's extension version, which never changes (see above).
+const GEMINI_VERSION = '0.1.72'
+const omit = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key))
 export const skillsDir = join(root, '..', PLUGIN, 'skills')
 const MAIN = 'visualci'
 
@@ -77,6 +86,7 @@ const repoRoot = join(root, '..')
  * plugin. */
 export async function generatePluginFiles() {
   const claude = JSON.parse(await readFile(join(repoRoot, PLUGIN, '.claude-plugin/plugin.json'), 'utf8'))
+  if ('version' in claude) throw new Error(`${PLUGIN}/.claude-plugin/plugin.json has a version: take it out, Claude Code versions the plugin by its commit (no pull request bumps it)`)
   const market = JSON.parse(await readFile(join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'))
   const mcp = JSON.parse(await readFile(join(repoRoot, PLUGIN, '.mcp.json'), 'utf8')).mcpServers
   const json = (v) => `${JSON.stringify(v, null, 2)}\n`
@@ -86,14 +96,13 @@ export async function generatePluginFiles() {
   // Claude Code's marketplace, which `claude plugin marketplace add DocSpring/visualci` reads: one plugin, plugin/.
   files.set(
     '.claude-plugin/marketplace.json',
-    json({ ...market, plugins: [{ ...market.plugins[0], name: claude.name, version: claude.version, description: claude.description, source: `./${PLUGIN}` }] }),
+    json({ ...market, plugins: [{ ...omit(market.plugins[0], 'version'), name: claude.name, description: claude.description, source: `./${PLUGIN}` }] }),
   )
   files.set(
     `${PLUGIN}/.cursor-plugin/plugin.json`,
     json({
       name: claude.name,
       displayName: claude.displayName,
-      version: claude.version,
       description: claude.description,
       author: { name: claude.author.name },
       publisher: claude.author.name,
@@ -124,7 +133,7 @@ export async function generatePluginFiles() {
     'gemini-extension.json',
     json({
       name: claude.name,
-      version: claude.version,
+      version: GEMINI_VERSION,
       description: claude.description,
       mcpServers: remote,
       contextFileName: 'GEMINI.md',

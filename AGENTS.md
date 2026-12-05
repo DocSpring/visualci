@@ -46,15 +46,20 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   poll, `gh run view <id> --json status,conclusion` every few minutes with a timeout, never `gh run watch` with its
   default 3-second interval (it also fetches the jobs each time). `gh pr checks --watch --interval 60` is fine.
 - A change people using VisualCI can see (a feature, a fix they'd notice, a CLI release, a setting, a price) gets a
-  changelog entry in the same PR: a line under today's New Zealand date in `frontend/content/changelog.md`, newest day
-  first (`scripts/changelog.mjs` checks the order). Internal work (tests, CI, refactors, staff tools) doesn't.
+  changelog entry in the same PR: its own file in `frontend/content/changelog/`, which
+  `node scripts/changelog-entry.mjs <slug> "<text>"` (in `frontend`) names with New Zealand's date and time. The build
+  assembles the days (`scripts/changelog.mjs`), so entries from parallel PRs never conflict; don't edit
+  `frontend/content/changelog.md`, which holds only the intro. CI fails a PR whose new entry is dated before
+  yesterday: rename it to today's date and time before it merges. Internal work (tests, CI, refactors, staff tools)
+  doesn't get one.
 - No backwards compatibility before launch. There are no old setups to keep working: rename, change formats and
   drop old behaviour outright, with no redirects, aliases, fallbacks or shims for the old way (Nathan, 1 Dec 2026).
 - `plugin/skills/` is generated from the docs pages with `skill:` front matter. After editing such a page, run
   `node scripts/skills.mjs` in `frontend` and commit `plugin/` and the files it writes; CI fails when they differ.
-  Bump the version in `plugin/.claude-plugin/plugin.json` when a skill changes (the script copies it to the
-  marketplaces and the Cursor and Gemini manifests). `plugin/` may hold only Markdown, text, JSON, YAML and images:
-  the Claude plugin directory refuses anything else from an unverified organization.
+  The plugin has no version to bump: Claude Code versions it by its commit, so every commit to main is a new
+  version (installed plugins pick it up with auto-update or `claude plugin update`), and `--check` fails when
+  `plugin.json` gets a version back. `plugin/` may hold only Markdown, text,
+  JSON, YAML and images: the Claude plugin directory refuses anything else from an unverified organization.
 - A change to the CLI (crates/visualci-cli or crates/visualci-core) bumps the workspace version in Cargo.toml and
   Cargo.lock's visualci-* entries, and the version defaults in clients/github-action/action.yml and
   clients/circleci-orb/orb.yml. CI's `cli-version` job fails without them; once CI passes on main, the release

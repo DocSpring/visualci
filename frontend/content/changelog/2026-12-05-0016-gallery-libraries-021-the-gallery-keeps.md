@@ -1,0 +1,1 @@
+**Gallery libraries 0.2.1:** the gallery keeps its layout under docs themes' heavier article styles (Material for MkDocs, VitePress), and works in sites whose bundler transpiles dependencies loosely (Docusaurus, for one), where a spread of a Map dropped the gallery from the page. Every package carries the Apache-2.0 licence text. [Gallery options](/docs/gallery/options/#theming)

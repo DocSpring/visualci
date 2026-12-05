@@ -1,17 +1,25 @@
-// The changelog (content/changelog.md), for scripts/prerender.mjs: /changelog/ lists what changed for people using
-// VisualCI, newest day first, with its Markdown copy at /changelog.md and an Atom feed at /changelog/feed.xml.
+// The changelog, for scripts/prerender.mjs: /changelog/ lists what changed for people using VisualCI, newest day
+// first, with its Markdown copy at /changelog.md and an Atom feed at /changelog/feed.xml.
 //
-// The file has front matter (title, description), an intro paragraph, then one section per day: `## 2026-12-05`
-// (a New Zealand date, like the blog's), each a list of changes. Days must be newest first, each once, each with at
-// least one entry; a day that breaks that fails the build, so a mistake never ships.
-import { execFileSync } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+// content/changelog.md holds the front matter (title, description) and the intro. Each change is its own file in
+// content/changelog/, named `<day>-<HHMM>-<slug>.md` with the New Zealand date and time it was written
+// (`2026-12-05-1430-sign-ups-open.md`; `node scripts/changelog-entry.mjs <slug>` makes one), and holds the entry's
+// Markdown, without the list dash. The build groups them by day, newest day first and a day's newest entry first (two
+// written in the same minute: by slug, Z to A), so two pull requests never touch the same line. A file that breaks
+// the naming fails the build, so a mistake never ships. A day's feed <updated> is its newest entry's time. CI fails a
+// pull request whose new entry is dated before yesterday (`changelog-entry.mjs --check-new`), so an entry that waited
+// in a pull request moves to the day it merges. A blank line inside an entry makes that day's list loose (every item
+// a paragraph), as in any Markdown list.
+import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { SITE, root } from './docs-source.mjs'
 import { formatDate } from './blog.mjs'
 
 export const changelogFile = join(root, 'content/changelog.md')
+export const changelogDir = join(root, 'content/changelog')
 const DAY = /^\d{4}-\d{2}-\d{2}$/
+export const PLACEHOLDER = 'What changed, for the people using VisualCI, with a link to its docs.'
+export const ENTRY = /^(\d{4}-\d{2}-\d{2})-([01]\d|2[0-3])([0-5]\d)-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 
 /** The UTC offset New Zealand had at the start of a day (`+13:00` in summer, `+12:00` in winter). Clocks change at 2
  * or 3 a.m., so midnight is always unambiguous. */
@@ -25,7 +33,8 @@ export function nzOffset(day) {
   throw new Error(`no New Zealand offset for ${day}`)
 }
 
-export function parseChangelog(source) {
+/** The changelog from its header file's text and its entries (`{ name, text }`, a file name and its contents). */
+export function parseChangelog(source, entries) {
   const file = 'content/changelog.md'
   const match = source.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
   if (!match) throw new Error(`${file} has no front matter`)
@@ -35,42 +44,37 @@ export function parseChangelog(source) {
     if (kv) meta[kv[1]] = kv[2].replace(/^"(.*)"$/, '$1')
   }
   for (const key of ['title', 'description']) if (!meta[key]) throw new Error(`${file} has no ${key}`)
-  const [intro, ...sections] = match[2].split(/^## /m)
-  const days = sections.map((section) => {
-    const [heading, ...rest] = section.split('\n')
-    const day = heading.trim()
-    if (!DAY.test(day) || Number.isNaN(Date.parse(day)) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) throw new Error(`${file}: a day's heading is its date (## 2026-12-05), not "## ${day}"`)
-    const body = rest.join('\n').trim()
-    if (!/^- /m.test(body)) throw new Error(`${file}: ${day} has no entries`)
+  if (/^## /m.test(match[2])) throw new Error(`${file} holds only the intro: each change is a file in content/changelog/`)
+  const byDay = new Map()
+  for (const { name, text } of entries) {
+    const where = `content/changelog/${name}`
+    const m = name.match(ENTRY)
+    if (!m) throw new Error(`${where}: an entry is named <day>-<HHMM>-<slug>.md (2026-12-05-1430-sign-ups-open.md)`)
+    const day = m[1]
+    if (!DAY.test(day) || Number.isNaN(Date.parse(day)) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) throw new Error(`${where}: ${day} isn't a date`)
+    const body = text.trim()
+    if (!body) throw new Error(`${where} is empty`)
+    if (/^([-*+] |\d+[.)] |#)/.test(body)) throw new Error(`${where}: write the entry's text alone, with no list dash or heading`)
+    if (body === PLACEHOLDER) throw new Error(`${where} still holds the placeholder: write what changed`)
+    if (!byDay.has(day)) byDay.set(day, [])
+    byDay.get(day).push({ name, body, time: `${day}T${m[2]}:${m[3]}:00${nzOffset(day)}` })
+  }
+  if (!byDay.size) throw new Error('content/changelog/ has no entries')
+  const days = [...byDay.keys()].sort().reverse().map((day) => {
+    const list = byDay.get(day).sort((a, b) => (a.name < b.name ? 1 : -1))
     const date = `${day}T00:00:00${nzOffset(day)}`
-    return { day, body, date, updated: date }
+    return { day, body: list.map((e) => `- ${e.body.replace(/\n/g, '\n  ')}`).join('\n'), date, updated: list[0].time }
   })
-  if (!days.length) throw new Error(`${file} has no days`)
-  for (let i = 1; i < days.length; i++) {
-    if (days[i].day >= days[i - 1].day) throw new Error(`${file}: days go newest first, each once (${days[i].day} follows ${days[i - 1].day})`)
-  }
-  return { title: meta.title, description: meta.description, intro: intro.trim(), days, updated: days[0].date }
+  return { title: meta.title, description: meta.description, intro: match[2].trim(), days, updated: days[0].updated }
 }
 
-/** The changelog, with `updated`: when the file last changed in git, so a line added later in the day updates the
- * feed (feed readers look at <updated>). Without git history (a shallow checkout that doesn't reach it), midnight of
- * the newest day. */
+/** The changelog, from content/changelog.md and the entries in content/changelog/. */
 export async function loadChangelog() {
-  const log = parseChangelog(await readFile(changelogFile, 'utf8'))
-  let committed = ''
-  try {
-    committed = execFileSync('git', ['log', '-1', '--format=%cI', '--', changelogFile], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-  } catch {
-    // not a git checkout
-  }
-  return withUpdated(log, committed)
-}
-
-/** Set `updated` on the log and its newest day: the later of `committed` (an ISO time) and the newest day's start. */
-export function withUpdated(log, committed) {
-  const newest = log.days[0]
-  const updated = committed && Date.parse(committed) > Date.parse(newest.date) ? committed : newest.date
-  return { ...log, updated, days: [{ ...newest, updated }, ...log.days.slice(1)] }
+  const files = (await readdir(changelogDir, { withFileTypes: true })).filter((f) => !f.name.startsWith('.'))
+  const other = files.find((f) => !f.isFile())
+  if (other) throw new Error(`content/changelog/${other.name}: the folder holds only entry files`)
+  const entries = await Promise.all(files.map(async ({ name }) => ({ name, text: await readFile(join(changelogDir, name), 'utf8') })))
+  return parseChangelog(await readFile(changelogFile, 'utf8'), entries)
 }
 
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')

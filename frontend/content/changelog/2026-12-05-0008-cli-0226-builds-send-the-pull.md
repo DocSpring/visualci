@@ -1,0 +1,1 @@
+**CLI 0.2.26:** builds send the pull request's base branch from every CI provider, so a pull request into a release branch compares with what that branch approved (`VISUALCI_BASE_BRANCH` overrides it). API calls try again through a deploy's 502, 503 or 504.

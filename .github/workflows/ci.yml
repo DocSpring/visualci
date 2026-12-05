@@ -606,6 +606,19 @@ jobs:
       # The Rust guide's Loco app (its own project, so loco-rs stays out of the crate's build).
       - run: cargo test --locked && cargo clippy --locked --all-targets -- -D warnings
         working-directory: clients/gallery/rust/examples/loco
+      # A changelog entry the pull request adds is dated today or yesterday (New Zealand), so one that waited in the
+      # pull request moves to the day it merges (scripts/changelog-entry.mjs). The checkout is the merge commit, so
+      # its diff from the base is the pull request's change.
+      - if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          # (Not when the base has no entry files yet: the change that moved the changelog into them.)
+          if git cat-file -e "$BASE:frontend/content/changelog" 2>/dev/null; then
+            git diff -z --name-only --diff-filter=A "$BASE" HEAD -- content/changelog | xargs -0 node scripts/changelog-entry.mjs --check-new
+          fi
+        working-directory: frontend
       # The production site: with the Plausible snippets (analytics.ts) and, required, the WebAssembly.
       - run: pnpm install --frozen-lockfile && VISUALCI_ANALYTICS=1 VISUALCI_REQUIRE_WASM=1 pnpm build
         working-directory: frontend

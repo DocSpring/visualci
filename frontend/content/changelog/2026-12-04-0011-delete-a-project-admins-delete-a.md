@@ -1,0 +1,1 @@
+**Delete a project:** admins delete a project at the bottom of its Settings tab. It disappears at once, open pull requests' VisualCI checks complete as neutral so they can merge, and it's deleted for good 7 days later. [Access](/docs/reference/access/)
