@@ -54,6 +54,52 @@ def _is_size(v: Any) -> bool:
     return _integral(v) and 0 < v <= MAX_SIZE
 
 
+# The largest size in bytes or preload cap: a whole number every language holds exactly.
+MAX_CAP = 1_000_000_000_000
+# The preloader's caps when the site sets none (contract/SPEC.md, "Options").
+PRELOAD_DEFAULTS = {"fold": 250, "count": 500, "bytes": 50_000_000, "parallel": 4}
+
+
+def _is_bytes(v: Any) -> bool:
+    """A size in bytes: a whole number from 0 to 10^12."""
+    return _integral(v) and 0 <= v <= MAX_CAP
+
+
+def _is_thumb(t: Any) -> bool:
+    return (
+        isinstance(t, dict)
+        and isinstance(t.get("url"), str)
+        and bool(_ABSOLUTE.fullmatch(t["url"]))
+        and _is_size(t.get("width"))
+        and _is_size(t.get("height"))
+        and (t.get("bytes") is None or _is_bytes(t["bytes"]))
+    )
+
+
+def _is_preload(v: Any) -> bool:
+    """True, False, or {fold, count, bytes, parallel}, each None or a whole number in range."""
+    if isinstance(v, bool):
+        return True
+    return isinstance(v, dict) and all(
+        k in PRELOAD_DEFAULTS
+        and (x is None or (_integral(x) and (1 if k == "parallel" else 0) <= x <= (8 if k == "parallel" else MAX_CAP)))
+        for k, x in v.items()
+    )
+
+
+def _preload_model(v: Any) -> Any:
+    """None: preloading with the defaults. "off": none. Else every cap, filled in from the defaults."""
+    if v is None or v is True:
+        return None
+    if v is False:
+        return "off"
+    return {k: int(v[k]) if v.get(k) is not None else d for k, d in PRELOAD_DEFAULTS.items()}
+
+
+def _bytes_or_none(v: Any) -> int | None:
+    return int(v) if v is not None else None
+
+
 def parse_shot(name: str, width: int, height: int, size: str | None = None) -> dict[str, Any]:
     """How a manifest name pairs: `<screen>-<theme>[-<width>][-2x]`, or `<screen>/<width>-<theme>[-2x]`. A name in
     neither shape is a screen of its own, in both themes. Under 768 wide is a phone; with no width, a portrait image
@@ -185,6 +231,10 @@ def _check_manifest(manifest: Any) -> None:
                 _fail(f"{where} ({item['name']}): its url isn't an http(s) URL")
             if not _is_size(item.get("width")) or not _is_size(item.get("height")):
                 _fail(f"{where} ({item['name']}): its width and height aren't whole numbers from 1 to {MAX_SIZE}")
+            if item.get("bytes") is not None and not _is_bytes(item["bytes"]):
+                _fail(f"{where} ({item['name']}): its bytes isn't a whole number")
+            if item.get("thumb") is not None and not _is_thumb(item["thumb"]):
+                _fail(f"{where} ({item['name']}): its thumb needs an http(s) url, a width and a height")
 
 
 _UNSET: Any = object()
@@ -204,6 +254,7 @@ def build_model(
     layout: Any = None,
     theme_switch: Any = None,
     see_all: Any = None,
+    preload: Any = None,
 ) -> dict[str, Any]:
     """The manifest as the gallery shows it (contract/SPEC.md), as a dict with the keys of the fixtures' model.json.
     Raises GalleryError when it or the options are invalid, or nothing in it can be shown."""
@@ -229,6 +280,7 @@ def build_model(
         and (v.get("text") is None or isinstance(v["text"], str)),
         "seeAll",
     )
+    preload = _opt(preload, _is_preload, "preload")
     slugs: set[str] = set()
 
     built: list[dict[str, Any]] = []
@@ -242,11 +294,22 @@ def build_model(
             for theme in [shot["theme"]] if shot["theme"] else THEMES:
                 v = variants.setdefault(
                     f"{shot['size']}-{theme}",
-                    {"size": shot["size"], "theme": theme, "url": "", "url2x": None, "width": 0, "height": 0},
+                    {
+                        "size": shot["size"],
+                        "theme": theme,
+                        "url": "",
+                        "url2x": None,
+                        "width": 0,
+                        "height": 0,
+                        "bytes": None,
+                        "bytes2x": None,
+                        "thumb": None,
+                    },
                 )
                 if shot["x2"]:
                     if v["url2x"] is None:
                         v["url2x"] = item["url"]
+                        v["bytes2x"] = _bytes_or_none(item.get("bytes"))
                 elif v["url"] == "":
                     # An image wider than the width its name gives was taken at a higher density: shown at the
                     # name's width, its height rounded half up in integers (the same in every language).
@@ -255,6 +318,18 @@ def build_model(
                         v.update(url=item["url"], width=cw, height=(2 * h * cw + w) // (2 * w))
                     else:
                         v.update(url=item["url"], width=w, height=h)
+                    t = item.get("thumb")
+                    v["bytes"] = _bytes_or_none(item.get("bytes"))
+                    v["thumb"] = (
+                        {
+                            "url": t["url"],
+                            "width": int(t["width"]),
+                            "height": int(t["height"]),
+                            "bytes": _bytes_or_none(t.get("bytes")),
+                        }
+                        if t is not None
+                        else None
+                    )
         # The screens that have something to show; titles are made from these keys only.
         kept = []
         for key, variants in found.items():
@@ -329,5 +404,6 @@ def build_model(
         "headingLevel": heading,
         "id": gid,
         "credit": credit,
+        "preload": _preload_model(preload),
         "groups": built,
     }

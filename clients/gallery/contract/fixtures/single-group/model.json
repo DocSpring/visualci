@@ -7,6 +7,7 @@
   "headingLevel": 1,
   "id": "tour",
   "credit": false,
+  "preload": null,
   "groups": [
     {
       "name": "Web",
@@ -28,7 +29,10 @@
               "url": "https://app.visualci.com/g/acme/web/home-light-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -36,7 +40,10 @@
               "url": "https://app.visualci.com/g/acme/web/home-dark-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         },
@@ -51,7 +58,10 @@
               "url": "https://app.visualci.com/g/acme/web/settings_page-light-1440.webp",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -59,7 +69,10 @@
               "url": "https://app.visualci.com/g/acme/web/settings_page-dark-1440.webp",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         }

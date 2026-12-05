@@ -1,0 +1,82 @@
+{
+  "layout": "grid",
+  "themeSwitch": true,
+  "seeAll": null,
+  "title": "Screenshots",
+  "label": "Screenshots",
+  "headingLevel": 2,
+  "id": "vg",
+  "credit": true,
+  "preload": "off",
+  "groups": [
+    {
+      "name": "Web",
+      "title": "Web",
+      "slug": "web",
+      "fit": "cover",
+      "sizes": [
+        "desktop"
+      ],
+      "screens": [
+        {
+          "key": "home",
+          "title": "Home",
+          "caption": null,
+          "variants": [
+            {
+              "size": "desktop",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/home-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/home-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        },
+        {
+          "key": "settings_page",
+          "title": "Settings page",
+          "caption": null,
+          "variants": [
+            {
+              "size": "desktop",
+              "theme": "light",
+              "url": "https://app.visualci.com/g/acme/web/settings_page-light-1440.webp",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "size": "desktop",
+              "theme": "dark",
+              "url": "https://app.visualci.com/g/acme/web/settings_page-dark-1440.webp",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

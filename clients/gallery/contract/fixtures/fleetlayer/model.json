@@ -7,6 +7,7 @@
   "headingLevel": 2,
   "id": "vg",
   "credit": true,
+  "preload": null,
   "groups": [
     {
       "name": "Web",
@@ -29,7 +30,10 @@
               "url": "https://app.visualci.com/g/acme/web/overview-light-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -37,7 +41,10 @@
               "url": "https://app.visualci.com/g/acme/web/overview-dark-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "phone",
@@ -45,7 +52,10 @@
               "url": "https://app.visualci.com/g/acme/web/overview-light-390.png",
               "url2x": null,
               "width": 390,
-              "height": 844
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "phone",
@@ -53,7 +63,10 @@
               "url": "https://app.visualci.com/g/acme/web/overview-dark-390.png",
               "url2x": null,
               "width": 390,
-              "height": 844
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         },
@@ -68,7 +81,10 @@
               "url": "https://app.visualci.com/g/acme/web/access-light-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 1252
+              "height": 1252,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -76,7 +92,10 @@
               "url": "https://app.visualci.com/g/acme/web/access-dark-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 1252
+              "height": 1252,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         },
@@ -91,7 +110,10 @@
               "url": "https://app.visualci.com/g/acme/web/logo.png",
               "url2x": null,
               "width": 1200,
-              "height": 630
+              "height": 630,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -99,7 +121,10 @@
               "url": "https://app.visualci.com/g/acme/web/logo.png",
               "url2x": null,
               "width": 1200,
-              "height": 630
+              "height": 630,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         },
@@ -114,7 +139,10 @@
               "url": "https://app.visualci.com/g/acme/web/pages-edit-preview-light-390.png",
               "url2x": null,
               "width": 390,
-              "height": 844
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "phone",
@@ -122,7 +150,10 @@
               "url": "https://app.visualci.com/g/acme/web/pages-edit-preview-dark-390.png",
               "url2x": null,
               "width": 390,
-              "height": 844
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         },
@@ -137,7 +168,10 @@
               "url": "https://app.visualci.com/g/acme/web/status-light-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -145,7 +179,10 @@
               "url": "https://app.visualci.com/g/acme/web/status-dark-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         }
@@ -171,7 +208,10 @@
               "url": "https://app.visualci.com/g/acme/web/ios/sessions-light.png",
               "url2x": null,
               "width": 1206,
-              "height": 2622
+              "height": 2622,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "phone",
@@ -179,7 +219,10 @@
               "url": "https://app.visualci.com/g/acme/web/ios/sessions-dark.png",
               "url2x": null,
               "width": 1206,
-              "height": 2622
+              "height": 2622,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         },
@@ -194,7 +237,10 @@
               "url": "https://app.visualci.com/g/acme/web/ios/approval-light.png",
               "url2x": null,
               "width": 1206,
-              "height": 2622
+              "height": 2622,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "phone",
@@ -202,7 +248,10 @@
               "url": "https://app.visualci.com/g/acme/web/ios/approval-dark.png",
               "url2x": null,
               "width": 1206,
-              "height": 2622
+              "height": 2622,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         }
@@ -228,7 +277,10 @@
               "url": "https://app.visualci.com/g/acme/web/mac/approval-light.png",
               "url2x": null,
               "width": 920,
-              "height": 752
+              "height": 752,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -236,7 +288,10 @@
               "url": "https://app.visualci.com/g/acme/web/mac/approval-dark.png",
               "url2x": null,
               "width": 920,
-              "height": 752
+              "height": 752,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         },
@@ -251,7 +306,10 @@
               "url": "https://app.visualci.com/g/acme/web/mac/proposal-light.png",
               "url2x": null,
               "width": 920,
-              "height": 992
+              "height": 992,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -259,7 +317,10 @@
               "url": "https://app.visualci.com/g/acme/web/mac/proposal-dark.png",
               "url2x": null,
               "width": 920,
-              "height": 992
+              "height": 992,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         }

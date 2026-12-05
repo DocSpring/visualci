@@ -67,6 +67,13 @@ class GalleryOptionsTest < Minitest::Test
     assert_includes html, '<a href="/all">See all screenshots</a>'
   end
 
+  def test_preload_symbol_keys
+    model = VisualCI::Gallery.model(MANIFEST, preload: { count: 100, parallel: 2 })
+    assert_equal({ 'fold' => 250, 'count' => 100, 'bytes' => 50_000_000, 'parallel' => 2 }, model['preload'])
+    assert_nil VisualCI::Gallery.model(MANIFEST, preload: true)['preload']
+    assert_equal 'off', VisualCI::Gallery.model(MANIFEST, preload: false)['preload']
+  end
+
   def test_parse_shot_and_titles
     assert_equal({ key: 'shots/app/billing', theme: 'dark', size: 'desktop', x2: true, css_width: 1440 },
                  VisualCI::Gallery.parse_shot('shots/app/billing/1440-dark-2x', 2880, 1800))

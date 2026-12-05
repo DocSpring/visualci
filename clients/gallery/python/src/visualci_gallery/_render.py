@@ -31,13 +31,33 @@ def _size_switch(sizes: list[str], extra: str = "") -> str:
     return f'<div class="vg-seg{extra}" role="group" aria-label="Screen size">{buttons}</div>'
 
 
+def _bytes_attrs(v: dict[str, Any]) -> str:
+    """The sizes the preloader caps by, where the manifest gives them: of the card's image (src), of the full-size one
+    when the card shows a thumbnail, and of the 2x copy."""
+    thumb = v["thumb"]
+    shown = thumb["bytes"] if thumb else v["bytes"]
+    return (
+        (f' data-vg-bytes="{shown}"' if shown is not None else "")
+        + (f' data-vg-full-bytes="{v["bytes"]}"' if thumb and v["bytes"] is not None else "")
+        + (f' data-vg-2x-bytes="{v["bytes2x"]}"' if v["url2x"] and v["bytes2x"] is not None else "")
+    )
+
+
 def _image(title: str, v: dict[str, Any], themes: list[str]) -> str:
     alt = f"{title}, {SIZE_LABEL[v['size']].lower()}, {' and '.join(themes)}"
+    thumb = v["thumb"]
+    src = thumb["url"] if thumb else v["url"]
     return (
-        f'<img class="vg-img" data-vg-size="{v["size"]}" data-vg-theme="{" ".join(themes)}" src="{escape(v["url"])}"'
+        f'<img class="vg-img" data-vg-size="{v["size"]}" data-vg-theme="{" ".join(themes)}" src="{escape(src)}"'
+        + (f' data-src-full="{escape(v["url"])}"' if thumb else "")
         + (f' data-src-2x="{escape(v["url2x"])}"' if v["url2x"] else "")
+        + _bytes_attrs(v)
         + f' width="{v["width"]}" height="{v["height"]}" alt="{escape(alt)}" loading="lazy" decoding="async">'
     )
+
+
+def _thumb_url(v: dict[str, Any]) -> str | None:
+    return v["thumb"]["url"] if v["thumb"] else None
 
 
 def _card(sc: dict[str, Any], sizes: list[str], heading: str, caption: bool, fit: str) -> str:
@@ -51,7 +71,7 @@ def _card(sc: dict[str, Any], sizes: list[str], heading: str, caption: bool, fit
         shown.append(size)
         first = first or at[0]
         # Every size has both themes (the model refuses a screen without); the same image for both is shown once.
-        if at[0]["url"] == at[1]["url"] and at[0]["url2x"] == at[1]["url2x"]:
+        if at[0]["url"] == at[1]["url"] and at[0]["url2x"] == at[1]["url2x"] and _thumb_url(at[0]) == _thumb_url(at[1]):
             imgs.append(_image(sc["title"], at[0], ["light", "dark"]))
         else:
             imgs.extend(_image(sc["title"], v, [v["theme"]]) for v in at)
@@ -121,6 +141,15 @@ def _strip(model: dict[str, Any], gid: str, ch: str, out: list[str]) -> None:
     out.append("</div>")
 
 
+def _preload_attr(p: Any) -> str:
+    """Preloading with the defaults needs no attribute; off, or with caps of the site's own, says so."""
+    if p is None:
+        return ""
+    if p == "off":
+        return ' data-vg-preload="off"'
+    return f' data-vg-preload="fold={p["fold"]} count={p["count"]} bytes={p["bytes"]} parallel={p["parallel"]}"'
+
+
 def render_model(model: dict[str, Any]) -> str:
     """The gallery's markup: one line per block, no indentation, "\\n" after each line."""
     gid = escape(model["id"])
@@ -136,6 +165,7 @@ def render_model(model: dict[str, Any]) -> str:
     out.append(
         f'<section class="vg" data-vg data-vg-layout="{model["layout"]}" aria-label="{escape(model["label"])}" data-vg-size="{size}"'
         + ("" if model["themeSwitch"] else ' data-vg-theme-source="page"')
+        + _preload_attr(model["preload"])
         + ">"
     )
     if model["title"] is not None:

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::Error;
@@ -36,6 +36,52 @@ pub struct Variant {
     pub url2x: Option<String>,
     pub width: u64,
     pub height: u64,
+    /// Bytes of `url` and `url2x`, when the manifest gives them.
+    pub bytes: Option<u64>,
+    pub bytes2x: Option<u64>,
+    /// The cards' small copy, when the manifest gives one; the full-size view shows `url`.
+    pub thumb: Option<Thumb>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Thumb {
+    pub url: String,
+    pub width: u64,
+    pub height: u64,
+    pub bytes: Option<u64>,
+}
+
+/// The preloader's limits: `fold` above-the-fold thumbnails always load; past them at most `count` images and `bytes`
+/// bytes; `parallel` requests at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PreloadCaps {
+    pub fold: u64,
+    pub count: u64,
+    pub bytes: u64,
+    pub parallel: u64,
+}
+
+impl Default for PreloadCaps {
+    /// The caps when the site sets none (contract/SPEC.md, "Options").
+    fn default() -> Self {
+        PreloadCaps { fold: 250, count: 500, bytes: 50_000_000, parallel: 4 }
+    }
+}
+
+/// Predictive preloading other than the default (the model's `preload`: `"off"`, or the caps, every one filled in).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Preload {
+    Off,
+    Caps(PreloadCaps),
+}
+
+impl Serialize for Preload {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Preload::Off => serializer.serialize_str("off"),
+            Preload::Caps(caps) => caps.serialize(serializer),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -74,6 +120,8 @@ pub struct Model {
     pub heading_level: u8,
     pub id: String,
     pub credit: bool,
+    /// None: preloading with the defaults.
+    pub preload: Option<Preload>,
     pub groups: Vec<Group>,
 }
 
@@ -209,6 +257,64 @@ fn size_of(v: Option<&Value>) -> Option<u64> {
     (n > 0.0 && n <= MAX_SIZE as f64).then_some(n as u64)
 }
 
+/// The largest size in bytes or preload cap: a whole number every language holds exactly.
+const MAX_CAP: u64 = 1_000_000_000_000;
+
+/// A whole number from `min` to `max`.
+fn whole_in(v: &Value, min: u64, max: u64) -> Option<u64> {
+    let n = integral(v)?;
+    (n >= min as f64 && n <= max as f64).then_some(n as u64)
+}
+
+/// An optional size in bytes: Ok(None) when absent or null, Err(()) when it isn't a whole number from 0 to 10^12.
+fn bytes_of(v: Option<&Value>) -> Result<Option<u64>, ()> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => whole_in(v, 0, MAX_CAP).map(Some).ok_or(()),
+    }
+}
+
+/// A manifest item's thumb, when it has a valid one; Err(()) when it has one that isn't.
+fn thumb_of(v: Option<&Value>) -> Result<Option<Thumb>, ()> {
+    let t = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(t) => t,
+    };
+    let url = t.get("url").and_then(Value::as_str).filter(|u| t.is_object() && ABSOLUTE.is_match(u)).ok_or(())?;
+    let (width, height) = (size_of(t.get("width")).ok_or(())?, size_of(t.get("height")).ok_or(())?);
+    Ok(Some(Thumb { url: url.into(), width, height, bytes: bytes_of(t.get("bytes"))? }))
+}
+
+/// The preload option: true, false, or an object with only fold, count and bytes (null or 0..10^12) and parallel
+/// (null or 1..8).
+fn preload_valid(v: &Value) -> bool {
+    v.is_boolean()
+        || v.as_object().is_some_and(|m| {
+            m.iter().all(|(k, x)| match k.as_str() {
+                "fold" | "count" | "bytes" => x.is_null() || whole_in(x, 0, MAX_CAP).is_some(),
+                "parallel" => x.is_null() || whole_in(x, 1, 8).is_some(),
+                _ => false,
+            })
+        })
+}
+
+fn preload_model(v: Option<&Value>) -> Option<Preload> {
+    match v? {
+        Value::Bool(true) => None,
+        Value::Bool(false) => Some(Preload::Off),
+        v => {
+            let d = PreloadCaps::default();
+            let cap = |k: &str, d: u64| v.get(k).and_then(integral).map_or(d, |n| n as u64);
+            Some(Preload::Caps(PreloadCaps {
+                fold: cap("fold", d.fold),
+                count: cap("count", d.count),
+                bytes: cap("bytes", d.bytes),
+                parallel: cap("parallel", d.parallel),
+            }))
+        }
+    }
+}
+
 /// The manifest's shape (contract/SPEC.md, "Validation"): anything else is refused.
 fn check_manifest(manifest: &Value) -> Result<(), Error> {
     let Some(groups) = manifest.get("groups").filter(|_| manifest.is_object()).and_then(Value::as_array) else {
@@ -238,6 +344,12 @@ fn check_manifest(manifest: &Value) -> Result<(), Error> {
                 return fail(format!(
                     "{place} ({iname}): its width and height aren't whole numbers from 1 to {MAX_SIZE}"
                 ));
+            }
+            if bytes_of(item.get("bytes")).is_err() {
+                return fail(format!("{place} ({iname}): its bytes isn't a whole number"));
+            }
+            if thumb_of(item.get("thumb")).is_err() {
+                return fail(format!("{place} ({iname}): its thumb needs an http(s) url, a width and a height"));
             }
         }
     }
@@ -308,6 +420,22 @@ impl Options {
     }
     pub fn see_all(self, href: &str, text: Option<&str>) -> Self {
         self.set("seeAll", serde_json::json!({ "href": href, "text": text }))
+    }
+    /// Predictive preloading of the images a reader is likely to look at next: on by default, `false` turns it off.
+    pub fn preload(self, on: bool) -> Self {
+        self.set("preload", on.into())
+    }
+    /// Preloading with caps of the site's own: `fold` above-the-fold thumbnails always load, past them at most `count`
+    /// images and `bytes` bytes, `parallel` requests at once (1 to 8). `None` keeps a cap's default (250, 500,
+    /// 50000000, 4).
+    pub fn preload_caps(
+        self,
+        fold: Option<u64>,
+        count: Option<u64>,
+        bytes: Option<u64>,
+        parallel: Option<u64>,
+    ) -> Self {
+        self.set("preload", serde_json::json!({ "fold": fold, "count": count, "bytes": bytes, "parallel": parallel }))
     }
 
     /// An option's value, with null meaning absent; `check` false is an error.
@@ -392,6 +520,7 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
             && v.get("href").and_then(Value::as_str).is_some_and(safe_href)
             && matches!(v.get("text"), None | Some(Value::Null) | Some(Value::String(_)))
     })?;
+    let preload = preload_model(options.get("preload", preload_valid)?);
 
     let mut slugs = HashSet::new();
     let mut groups: Vec<Group> = Vec::new();
@@ -424,6 +553,9 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
                             url2x: None,
                             width: 0,
                             height: 0,
+                            bytes: None,
+                            bytes2x: None,
+                            thumb: None,
                         });
                         variants.len() - 1
                     }
@@ -432,6 +564,7 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
                 if shot.x2 {
                     if v.url2x.is_none() {
                         v.url2x = Some(url.into());
+                        v.bytes2x = bytes_of(item.get("bytes")).unwrap();
                     }
                 } else if v.url.is_empty() {
                     // An image wider than the width its name gives was taken at a higher density: shown at the
@@ -443,6 +576,8 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
                         }
                         _ => (v.url, v.width, v.height) = (url.into(), w, h),
                     }
+                    v.bytes = bytes_of(item.get("bytes")).unwrap();
+                    v.thumb = thumb_of(item.get("thumb")).unwrap();
                 }
             }
         }
@@ -527,6 +662,7 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
         heading_level,
         id,
         credit,
+        preload,
         groups,
     })
 }

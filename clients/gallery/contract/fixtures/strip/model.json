@@ -10,6 +10,7 @@
   "headingLevel": 2,
   "id": "vg",
   "credit": false,
+  "preload": null,
   "groups": [
     {
       "name": "Web",
@@ -32,7 +33,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/signing-light-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 901
+              "height": 901,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -40,7 +44,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/signing-dark-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 901
+              "height": 901,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         },
@@ -55,7 +62,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/data-requests-light-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -63,7 +73,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/data-requests-dark-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         },
@@ -78,7 +91,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/html-editor-light-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -86,7 +102,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/html-editor-dark-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         },
@@ -101,7 +120,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/pdf-editor-light-390.png",
               "url2x": null,
               "width": 390,
-              "height": 844
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "phone",
@@ -109,7 +131,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/pdf-editor-dark-390.png",
               "url2x": null,
               "width": 390,
-              "height": 844
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         },
@@ -124,7 +149,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/settings-light-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -132,7 +160,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/settings-dark-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         },
@@ -147,7 +178,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/submissions-light-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -155,7 +189,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/submissions-dark-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         },
@@ -170,7 +207,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/templates-light-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -178,7 +218,10 @@
               "url": "https://app.visualci.com/g/acme/web/screenshots/templates-dark-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         }
@@ -204,7 +247,10 @@
               "url": "https://app.visualci.com/g/acme/web/ios/home-light.png",
               "url2x": null,
               "width": 1206,
-              "height": 2622
+              "height": 2622,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "phone",
@@ -212,7 +258,10 @@
               "url": "https://app.visualci.com/g/acme/web/ios/home-dark.png",
               "url2x": null,
               "width": 1206,
-              "height": 2622
+              "height": 2622,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         }

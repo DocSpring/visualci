@@ -5,7 +5,21 @@
 //
 // Every attribute it reads or sets starts with data-vg-, so a site's own [data-theme] rules never reach the gallery.
 
-import type { Size, Theme } from "./model.js";
+import type { PreloadCaps, Size, Theme } from "./model.js";
+import {
+  DEFAULT_CAPS,
+  Preloader,
+  estimateBytes,
+  neighbours,
+  plan,
+  tabItems,
+  type Caps,
+  type Env,
+  type PlanCard,
+  type PlanImage,
+  type PlanTab,
+  type Timing,
+} from "./preload.js";
 
 export interface Gallery {
   /** The gallery's element (the contract's `section.vg`). */
@@ -19,7 +33,100 @@ export interface Gallery {
   destroy(): void;
 }
 
+export interface HydrateOptions {
+  /** Over the markup's data-vg-preload: false turns preloading off, an object sets its caps. */
+  preload?: boolean | PreloadCaps;
+  /** The loader, idle callback and timing source, for tests. */
+  env?: Env;
+}
+
 const hydrated = new WeakMap<HTMLElement, Gallery>();
+
+/** The caps from the options, else the markup (none: the defaults; "off": null). */
+function preloadCaps(root: HTMLElement, option: boolean | PreloadCaps | undefined): Caps | null {
+  if (option === false) return null;
+  if (typeof option === "object" && option !== null) return sane({ ...DEFAULT_CAPS, ...definedOnly(option) });
+  if (option === true) return { ...DEFAULT_CAPS };
+  const attr = root.getAttribute("data-vg-preload");
+  if (attr === null) return { ...DEFAULT_CAPS };
+  if (attr === "off") return null;
+  const caps: Caps = { ...DEFAULT_CAPS };
+  for (const pair of attr.split(" ")) {
+    const [k, v] = pair.split("=");
+    if (k in caps && /^\d+$/.test(v ?? "")) caps[k as keyof Caps] = Number(v);
+  }
+  return sane(caps);
+}
+
+/** At least one request at once and at most 8, as buildModel enforces, so nothing can stall the reader's own
+ * requests. */
+function sane(caps: Caps): Caps {
+  return { ...caps, parallel: Math.min(Math.max(Math.floor(caps.parallel) || 1, 1), 8) };
+}
+
+function definedOnly(o: PreloadCaps): Partial<Caps> {
+  const out: Partial<Caps> = {};
+  for (const [k, v] of Object.entries(o)) if (typeof v === "number") out[k as keyof Caps] = v;
+  return out;
+}
+
+/** Save-Data, a 2G connection or prefers-reduced-data: only the shown tab's thumbnails. Chromium alone reports the
+ * connection, so the preloader also measures its own requests (Preloader.slow). */
+function lowData(): boolean {
+  const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  if (c?.saveData || /(^|-)2g$/.test(c?.effectiveType ?? "")) return true;
+  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-data: reduce)").matches;
+}
+
+/** The browser side of the preloader: an Image per request at low or high fetch priority, idle callbacks, and each
+ * request's timing (Resource Timing for its bytes where the server allows, else the request's own clock). */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+function browserEnv(): Env {
+  const clock = new Map<string, { start: number; end: number }>();
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  return {
+    load(url, high) {
+      const img = new Image();
+      img.decoding = "async";
+      (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = high ? "high" : "low";
+      let settle: (ok: boolean) => void = () => {};
+      const done = new Promise<boolean>((resolve) => (settle = resolve));
+      const start = now();
+      img.onload = () => {
+        clock.set(url, { start, end: now() });
+        settle(true);
+      };
+      img.onerror = () => settle(false);
+      img.src = url;
+      const cancel = () => {
+        clearTimeout(timer);
+        img.onload = img.onerror = null;
+        img.removeAttribute("src");
+        settle(false);
+      };
+      // A server that never answers doesn't hold a slot for good.
+      const timer = setTimeout(cancel, REQUEST_TIMEOUT_MS);
+      done.then(() => clearTimeout(timer));
+      return { done, cancel };
+    },
+    later: (fn, ms) => void setTimeout(fn, ms),
+    idle(fn) {
+      if (typeof requestIdleCallback === "function") requestIdleCallback(() => fn(), { timeout: 2000 });
+      else setTimeout(fn, 50);
+    },
+    timing(url): Timing | null {
+      const own = clock.get(url);
+      clock.delete(url);
+      const entries = typeof performance !== "undefined" && performance.getEntriesByName ? performance.getEntriesByName(url) : [];
+      const e = entries[entries.length - 1] as PerformanceResourceTiming | undefined;
+      // Only this request's own entry: a memory-cache hit records none, and the page's earlier entry for the same
+      // URL would date the request back to page load.
+      if (e && e.responseEnd > 0 && (!own || e.startTime >= own.start - 1)) return { start: e.startTime, end: e.responseEnd, bytes: e.encodedBodySize > 0 ? e.encodedBodySize : null };
+      return own ? { ...own, bytes: null } : null;
+    },
+  };
+}
 
 function pageTheme(): Theme {
   const set = document.documentElement.getAttribute("data-theme");
@@ -59,7 +166,7 @@ export function hydratedGallery(root: HTMLElement): Gallery | undefined {
 
 /** Hydrates a gallery's markup: `el` is the contract's `section.vg`, or an element holding one. Hydrating twice
  * returns the first. */
-export function hydrate(el: HTMLElement): Gallery {
+export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery {
   const found = el.matches("[data-vg]") ? el : el.querySelector<HTMLElement>("[data-vg]");
   if (!found) throw new Error("hydrate: no gallery markup ([data-vg]) in this element");
   const root: HTMLElement = found;
@@ -90,7 +197,8 @@ export function hydrate(el: HTMLElement): Gallery {
   function sync() {
     // Each card links to the image it shows, so a middle click or a browser without <dialog> opens that one.
     for (const card of all(".vg-card")) {
-      const src = shownIn(card)?.getAttribute("src");
+      const img = shownIn(card);
+      const src = img?.getAttribute("data-src-full") ?? img?.getAttribute("src");
       const link = card.querySelector<HTMLAnchorElement>("a.vg-thumb");
       if (link && src) link.setAttribute("href", src);
     }
@@ -103,6 +211,7 @@ export function hydrate(el: HTMLElement): Gallery {
       b.setAttribute("aria-pressed", String(b.getAttribute(`data-vg-set-${key}`) === value));
     }
     sync();
+    if (!selecting) replan();
   }
 
   // The size the reader chose (phone to begin with on a narrow screen). A tab without it shows the size it has,
@@ -113,7 +222,10 @@ export function hydrate(el: HTMLElement): Gallery {
     set("size", sizes.length === 0 || sizes.indexOf(chosen) !== -1 ? chosen : sizes[0]);
   }
 
+  let selecting = false;
   function select(tab: HTMLButtonElement, focus = false) {
+    const changed = tab.getAttribute("aria-selected") !== "true";
+    selecting = true;
     for (const t of tabs) {
       const on = t === tab;
       t.setAttribute("aria-selected", String(on));
@@ -123,6 +235,14 @@ export function hydrate(el: HTMLElement): Gallery {
     }
     if (focus) tab.focus();
     fit();
+    selecting = false;
+    // A tab the reader opened loads first, at high priority: its fold, then the rest. Then the queue is planned
+    // again from the new tab.
+    if (preloader && changed) {
+      const t = planTabs();
+      preloader.jump(tabItems(t.tabs[t.current], theme() as Theme), true);
+    }
+    replan();
   }
 
   /** The cards the full-size view steps through: the shown panel's, at the gallery's size. */
@@ -159,7 +279,8 @@ export function hydrate(el: HTMLElement): Gallery {
     view.replaceChildren();
     if (shown instanceof HTMLImageElement) {
       const big = document.createElement("img");
-      const src = shown.getAttribute("src") ?? "";
+      // The original, not the card's thumbnail.
+      const src = shown.getAttribute("data-src-full") ?? shown.getAttribute("src") ?? "";
       big.alt = shown.alt;
       // The image's own size from the markup (its .width is the thumbnail's rendered width).
       big.setAttribute("width", shown.getAttribute("width") ?? "");
@@ -177,6 +298,12 @@ export function hydrate(el: HTMLElement): Gallery {
       view.append(shown.cloneNode(true));
     }
     view.scrollTop = 0;
+    // The screens either side, in the order the reader is likely to step.
+    if (preloader && !light()) {
+      const list = cards();
+      const i = list.indexOf(card);
+      if (i !== -1) preloader.jump(neighbours(list.map(planCard), i, theme() as Theme, hiDpi()).filter((n) => n.url !== ""), false);
+    }
   }
 
   function open(card: HTMLElement) {
@@ -224,6 +351,107 @@ export function hydrate(el: HTMLElement): Gallery {
     if (prev) prev.disabled = track.scrollLeft <= 1;
     if (next) next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 1;
   }
+
+  // --- Preloading (preload.ts): the plan comes from the markup as it stands. ---
+  const caps = preloadCaps(root, options.preload);
+  let preloader: Preloader | null = null;
+  const hiDpi = () => (typeof devicePixelRatio === "number" ? devicePixelRatio : 1) > 1;
+  const num = (img: Element, name: string) => {
+    const v = img.getAttribute(name);
+    return v !== null && /^\d+$/.test(v) ? Number(v) : null;
+  };
+  function planImage(img: Element): PlanImage {
+    const width = Number(img.getAttribute("width")) || 1;
+    const height = Number(img.getAttribute("height")) || 1;
+    const behind = img.getAttribute("data-src-full");
+    const x2 = img.getAttribute("data-src-2x");
+    // What the full-size view loads: the 2x copy on a high-density screen, else the original behind a thumbnail,
+    // else nothing more (the card's image is the full one).
+    const use2x = hiDpi() && x2 !== null;
+    const tw = Math.min(width, 640);
+    return {
+      url: img.getAttribute("src") ?? "",
+      full: use2x ? x2 : behind,
+      width,
+      height,
+      bytes: num(img, "data-vg-bytes") ?? (behind ? estimateBytes(tw, Math.round((height * tw) / width)) : estimateBytes(width, height)),
+      fullBytes: use2x
+        ? num(img, "data-vg-2x-bytes") ?? estimateBytes(width * 2, height * 2)
+        : num(img, "data-vg-full-bytes") ?? estimateBytes(width, height),
+    };
+  }
+  const planCardAt = (card: HTMLElement, sz: string): PlanCard | null => {
+    const imgs = toArray(card.querySelectorAll<HTMLElement>(`img.vg-img[data-vg-size="${sz}"]`));
+    const light = imgs.find((i) => listOf(i.getAttribute("data-vg-theme")).indexOf("light") !== -1);
+    const dark = imgs.find((i) => listOf(i.getAttribute("data-vg-theme")).indexOf("dark") !== -1);
+    return light && dark ? { light: planImage(light), dark: planImage(dark) } : null;
+  };
+  const planCard = (card: HTMLElement) => planCardAt(card, size()) ?? { light: blank, dark: blank };
+  const blank: PlanImage = { url: "", full: null, width: 1, height: 1, bytes: 0, fullBytes: 0 };
+  /** The cards above the fold: in the viewport now. Other tabs can't be measured while hidden, so they're estimated
+   * from the shown one (a phone card is about half as wide as a desktop one). */
+  function planTabs(): { tabs: PlanTab[]; current: number } {
+    const panels = tabs.length ? tabs.map(panelOf) : all(".vg-panel");
+    const shown = panel();
+    const current = Math.max(0, panels.indexOf(shown));
+    const sizeOf = (p: HTMLElement | null) => {
+      const sizes = sizesOf(p);
+      return sizes.length === 0 || sizes.indexOf(chosen) !== -1 ? chosen : sizes[0];
+    };
+    const shownSize = size();
+    let fold = 0;
+    const tabsOut = panels.map((p, i) => {
+      const sz = i === current ? shownSize : sizeOf(p);
+      const els = p ? toArray(p.querySelectorAll<HTMLElement>(".vg-card")).filter((c) => sizesOf(c).indexOf(sz as Size) !== -1) : [];
+      // Cards whose image failed (replaced by its description) have nothing to load.
+      const pairs = els.map((el) => ({ el, card: planCardAt(el, sz) })).filter((x): x is { el: HTMLElement; card: PlanCard } => x.card !== null);
+      if (i === current) {
+        fold = pairs.filter(({ el }) => {
+          const r = el.getBoundingClientRect();
+          return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+        }).length;
+      }
+      return { sz, cards: pairs.map((x) => x.card) };
+    });
+    const out = tabsOut.map((t, i) => {
+      const f = i === current ? fold : t.sz === shownSize ? fold : t.sz === "phone" ? fold * 2 : Math.ceil(fold / 2);
+      return { cards: t.cards, fold: Math.min(f, t.cards.length) };
+    });
+    return { tabs: out, current };
+  }
+  /** Save-Data, 2G, reduced data or a slow measured rate: the shown tab's thumbnails, and nothing else predicted. */
+  const light = () => lowData() || !!preloader?.slow;
+  function replan() {
+    if (!preloader || !caps) return;
+    const t = planTabs();
+    preloader.setPlan(
+      plan({
+        tabs: t.tabs,
+        current: t.current,
+        theme: theme() as Theme,
+        caps,
+        mode: light() ? "light" : "full",
+        hiDpi: hiDpi(),
+        done: preloader.loaded(),
+        spent: preloader.spent,
+      }),
+    );
+  }
+  const onIntent = (e: Event) => {
+    const tab = (e.target as Element).closest?.<HTMLButtonElement>('[role="tab"]');
+    if (!preloader || light() || !tab || !root.contains(tab) || tab.getAttribute("aria-selected") === "true") return;
+    const t = planTabs();
+    const i = tabs.indexOf(tab);
+    if (i !== -1 && t.tabs[i]) preloader.hint(tabItems(t.tabs[i], theme() as Theme, true));
+  };
+  let destroyed = false;
+  const env = options.env ?? browserEnv();
+  const start = () => {
+    if (destroyed || !caps || preloader) return;
+    preloader = new Preloader(env, caps, () => replan());
+    replan();
+  };
+  const onLoad = () => env.idle(start);
 
   const onClick = (e: MouseEvent) => {
     const target = e.target as Element;
@@ -288,6 +516,13 @@ export function hydrate(el: HTMLElement): Gallery {
   if (track && resize) resize.observe(track);
 
   root.addEventListener("click", onClick);
+  if (caps) {
+    root.addEventListener("pointerover", onIntent);
+    root.addEventListener("focusin", onIntent);
+    // After the page has loaded, in idle time: preloading never competes with the page itself.
+    if (document.readyState === "complete") onLoad();
+    else addEventListener("load", onLoad, { once: true });
+  }
   root.addEventListener("keydown", onKey);
   box.addEventListener("close", onClose);
   track?.addEventListener("scroll", edges, { passive: true });
@@ -318,6 +553,12 @@ export function hydrate(el: HTMLElement): Gallery {
     destroy: () => {
       unlock?.();
       root.removeEventListener("click", onClick);
+      root.removeEventListener("pointerover", onIntent);
+      root.removeEventListener("focusin", onIntent);
+      removeEventListener("load", onLoad);
+      destroyed = true;
+      preloader?.stop();
+      preloader = null;
       root.removeEventListener("keydown", onKey);
       box.removeEventListener("close", onClose);
       track?.removeEventListener("scroll", edges);

@@ -71,6 +71,8 @@ import Layout from "../layouts/Layout.astro";
 
 A screen's key is its screenshots' name without the theme and width: `overview-light-1440` and `overview-dark-390` are the screen `overview`. Groups go by the names in `visualci.yml`'s `gallery` section. `title={null}` leaves the heading out, for a page that has its own. Give each gallery on a page its own `id`.
 
+After the page has loaded, the gallery preloads the images a reader is likely to look at next. `preload={false}` turns that off, and `preload={{ count: 200, bytes: 20_000_000 }}` sets your own limits. It's on by default, and [Preloading](/docs/gallery/options/#preloading) says what it fetches and when.
+
 The component also takes `timeout` (milliseconds for each try, default 20000), `attempts` (default 3) and `fetch` (one to use in place of the global `fetch`). [Gallery options](/docs/gallery/options/) describes every option, and how screenshot names pair into screens.
 
 ## Theming

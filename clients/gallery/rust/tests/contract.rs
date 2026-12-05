@@ -90,6 +90,19 @@ fn builder_matches_json_options() {
 }
 
 #[test]
+fn preload_builder_matches_json_options() {
+    let manifest = read(&contract().join("fixtures/thumbs/manifest.json"));
+    let from_json = Options::from_json(&read(&contract().join("fixtures/thumbs/options.json"))).unwrap();
+    let built = Options::default().preload_caps(None, Some(100), Some(20_000_000), None);
+    assert_eq!(render(&manifest, &from_json).unwrap(), render(&manifest, &built).unwrap());
+    let manifest = read(&contract().join("fixtures/preload-off/manifest.json"));
+    let from_json = Options::from_json(&read(&contract().join("fixtures/preload-off/options.json"))).unwrap();
+    assert_eq!(render(&manifest, &from_json).unwrap(), render(&manifest, &Options::default().preload(false)).unwrap());
+    let invalid = Options::default().preload_caps(None, None, None, Some(9));
+    assert!(matches!(render(&manifest, &invalid), Err(Error::Invalid(m)) if m == "gallery option preload is invalid"));
+}
+
+#[test]
 fn gallery_displays_its_html() {
     let dir = contract().join("fixtures/single-group");
     let options = Options::from_json(&read(&dir.join("options.json"))).unwrap();

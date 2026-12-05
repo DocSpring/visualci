@@ -32,12 +32,25 @@ function sizeSwitch(sizes: Size[], extra = ""): string {
   );
 }
 
+/** The sizes the preloader caps by, where the manifest gives them: of the card's image (`src`), of the full-size one
+ * when the card shows a thumbnail, and of the 2x copy. */
+function bytesAttrs(v: Variant): string {
+  const shown = v.thumb ? v.thumb.bytes : v.bytes;
+  return (
+    (shown !== null ? ` data-vg-bytes="${shown}"` : "") +
+    (v.thumb && v.bytes !== null ? ` data-vg-full-bytes="${v.bytes}"` : "") +
+    (v.url2x && v.bytes2x !== null ? ` data-vg-2x-bytes="${v.bytes2x}"` : "")
+  );
+}
+
 /** An image, shown for `themes`, which its alt text names. */
 function image(title: string, v: Variant, themes: Theme[]): string {
   const alt = `${title}, ${SIZE_LABEL[v.size].toLowerCase()}, ${themes.join(" and ")}`;
   return (
-    `<img class="vg-img" data-vg-size="${v.size}" data-vg-theme="${themes.join(" ")}" src="${escapeHtml(v.url)}"` +
+    `<img class="vg-img" data-vg-size="${v.size}" data-vg-theme="${themes.join(" ")}" src="${escapeHtml(v.thumb ? v.thumb.url : v.url)}"` +
+    (v.thumb ? ` data-src-full="${escapeHtml(v.url)}"` : "") +
     (v.url2x ? ` data-src-2x="${escapeHtml(v.url2x)}"` : "") +
+    bytesAttrs(v) +
     ` width="${v.width}" height="${v.height}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">`
   );
 }
@@ -54,7 +67,7 @@ function card(sc: Screen, sizes: Size[], heading: string, caption: boolean, fit:
     shown.push(size);
     first ??= at[0];
     // Every size has both themes (the model refuses a screen without); the same image for both is shown once.
-    if (at[0].url === at[1].url && at[0].url2x === at[1].url2x) {
+    if (at[0].url === at[1].url && at[0].url2x === at[1].url2x && at[0].thumb?.url === at[1].thumb?.url) {
       imgs.push(image(sc.title, at[0], ["light", "dark"]));
     } else for (const v of at) imgs.push(image(sc.title, v, [v.theme]));
   }
@@ -71,6 +84,13 @@ function card(sc: Screen, sizes: Size[], heading: string, caption: boolean, fit:
   );
 }
 
+/** Preloading with the defaults needs no attribute; off, or with caps of the site's own, says so. */
+function preloadAttr(p: Model["preload"]): string {
+  if (p === null) return "";
+  if (p === "off") return ' data-vg-preload="off"';
+  return ` data-vg-preload="fold=${p.fold} count=${p.count} bytes=${p.bytes} parallel=${p.parallel}"`;
+}
+
 /** The gallery's markup: one line per block, no indentation, "\n" after each line. */
 export function render(model: Model): string {
   const id = escapeHtml(model.id);
@@ -83,6 +103,7 @@ export function render(model: Model): string {
   out.push(
     `<section class="vg" data-vg data-vg-layout="${model.layout}" aria-label="${escapeHtml(model.label)}" data-vg-size="${size}"` +
       (model.themeSwitch ? "" : ' data-vg-theme-source="page"') +
+      preloadAttr(model.preload) +
       ">",
   );
   if (model.title !== null) out.push(`<${h(0)} class="vg-title">${escapeHtml(model.title)}</${h(0)}>`);

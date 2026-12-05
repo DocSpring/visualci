@@ -53,7 +53,7 @@ describe("cdn/index.html: a script tag and mount(), no build step", () => {
   // The page's two jsDelivr URLs are served from dist/, as the published package would serve them.
   class Cdn extends ResourceLoader {
     fetch(url: string) {
-      const file = /^https:\/\/cdn\.jsdelivr\.net\/npm\/visualci-gallery@0\.1\.0\/dist\/([\w.-]+)$/.exec(url)?.[1];
+      const file = /^https:\/\/cdn\.jsdelivr\.net\/npm\/visualci-gallery@0\.2\.0\/dist\/([\w.-]+)$/.exec(url)?.[1];
       return file ? Promise.resolve(readFileSync(join(dist, file))) : null;
     }
   }
@@ -85,7 +85,7 @@ describe("cdn/index.html: a script tag and mount(), no build step", () => {
     expect(doc.querySelector('[data-vg-screen="overview"] .vg-caption')!.textContent).toBe("Everything at a glance.");
     // The page's stylesheet is the published one.
     expect(doc.querySelector('link[rel="stylesheet"]')!.getAttribute("href")).toBe(
-      "https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.css",
+      "https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.css",
     );
     expect(existsSync(join(dist, "gallery.css"))).toBe(true);
     // Hydrated: the theme buttons work.

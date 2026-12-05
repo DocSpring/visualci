@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hydrate, load, mount } from "../src/index.js";
+import type { Env } from "../src/preload.js";
 
 const fixtures = join(import.meta.dirname, "../../contract/fixtures");
 const golden = (name: string) => readFileSync(join(fixtures, name, "gallery.html"), "utf8");
@@ -302,5 +303,115 @@ describe("load and mount", () => {
       mount(q("#g"), { manifest: "https://x/m.json", attempts: 1, fetch: async () => new Response("", { status: 500 }) }),
     ).rejects.toThrow();
     expect(q("#g").textContent).toBe("The screenshots couldn't be loaded.");
+  });
+});
+
+/** A loader that records what was asked for and never finishes, with idle callbacks run at once. */
+function recorder() {
+  const asked: { url: string; high: boolean }[] = [];
+  const env: Env = {
+    load(url, high) {
+      asked.push({ url, high });
+      return { done: new Promise<boolean>(() => {}), cancel() {} };
+    },
+    idle: (fn) => fn(),
+    timing: () => null,
+    later: () => {},
+  };
+  const short = (u: string) => u.replace("https://app.visualci.com/g/acme/web/screenshots/app/", "");
+  return { env, asked, urls: () => asked.map((a) => short(a.url)) };
+}
+/** `preload: "markup"` leaves it to the markup's data-vg-preload. */
+function preloadPage(name: string, preload: object | boolean | "markup" = { parallel: 100 }) {
+  document.body.innerHTML = `<main>${golden(name)}</main>`;
+  const r = recorder();
+  const opts = preload === "markup" ? {} : { preload: preload as never };
+  const g = hydrate(document.querySelector("main")!, { ...opts, env: r.env });
+  return { g, ...r };
+}
+
+describe("preloading", () => {
+  beforeEach(() => {
+    // Every card in the viewport, so every shown card is above the fold.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: 100, left: 0, right: 100 } as DOMRect);
+    vi.stubGlobal("devicePixelRatio", 1);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("starts once the page has loaded: the shown tab's thumbnails, the other tab's, then the other theme", () => {
+    const { urls, asked } = preloadPage("visualci");
+    expect(urls().slice(0, 5)).toEqual([
+      "account/1440-light.png", "billing/free/1440-light.png", "build_detail/1440-light.png",
+      "account/390-light.png", // the phone tab has one screen
+      "account/1440-dark.png",
+    ]);
+    expect(urls()).toContain("account/1440-dark.png");
+    expect(asked.every((a) => !a.high)).toBe(true);
+  });
+
+  it("is off with data-vg-preload=\"off\", or with preload: false", () => {
+    expect(preloadPage("preload-off", "markup").asked).toEqual([]);
+    expect(preloadPage("visualci", false).asked).toEqual([]);
+  });
+
+  it("follows the markup's caps", () => {
+    // fold=250 count=100 bytes=20000000 parallel=4: four at once.
+    const { asked } = preloadPage("thumbs", "markup");
+    expect(asked).toHaveLength(4);
+  });
+
+  it("with Save-Data, takes only the shown tab's thumbnails", () => {
+    vi.stubGlobal("navigator", { ...navigator, connection: { saveData: true } });
+    const { urls } = preloadPage("visualci");
+    expect(urls()).toEqual(["account/1440-light.png", "billing/free/1440-light.png", "build_detail/1440-light.png"]);
+  });
+
+  it("a tab the reader opens jumps ahead at high priority", () => {
+    const { asked } = preloadPage("visualci", { parallel: 100, count: 0, fold: 1 });
+    asked.length = 0;
+    click(q("#vg-tab-phone"));
+    // The phone tab's own thumbnails were already loading; what's new comes at high priority.
+    expect(asked.every((a) => a.high)).toBe(true);
+  });
+
+  it("the full-size view asks for the screens either side, the next first", () => {
+    const { g, asked, urls } = preloadPage("visualci", { parallel: 100, count: 0, fold: 0 });
+    asked.length = 0;
+    g.open("screenshots/app/billing/free");
+    expect(urls()).toEqual(["build_detail/1440-light.png", "account/1440-light.png"]);
+  });
+
+  it("with thumbnails: cards show them, the full-size view and the link show the original, preloading uses real bytes", () => {
+    const { g, urls } = preloadPage("thumbs", { parallel: 100 });
+    const img = q<HTMLImageElement>('#vg-panel-app .vg-card img[data-vg-theme="light"]');
+    expect(img.getAttribute("src")).toMatch(/billing\/1440-light\.thumb\.webp$/);
+    expect(q("#vg-panel-app .vg-card a").getAttribute("href")).toMatch(/billing\/1440-light\.png$/);
+    expect(urls().slice(0, 2)).toEqual(["billing/1440-light.thumb.webp", "usage/1440-light.thumb.webp"]);
+    // Full-size images come last, the originals behind the thumbnails.
+    expect(urls()).toContain("billing/1440-light.png");
+    g.open("screenshots/app/billing");
+    expect(q<HTMLImageElement>(".vg-box-view img").getAttribute("src")).toMatch(/billing\/1440-light\.png$/);
+  });
+
+  it("with Save-Data, the full-size view and hovering a tab preload nothing more", () => {
+    vi.stubGlobal("navigator", { ...navigator, connection: { saveData: true } });
+    const { g, asked } = preloadPage("visualci");
+    asked.length = 0;
+    q("#vg-tab-phone").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    g.open("screenshots/app/billing/free");
+    expect(asked).toEqual([]);
+  });
+
+  it("hovering a tab doesn't cancel the tab the reader just opened", () => {
+    const { asked } = preloadPage("visualci", { parallel: 100, count: 0, fold: 0 });
+    click(q("#vg-tab-phone"));
+    const opened = asked.length;
+    q("#vg-tab-app").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    expect(asked.length).toBeGreaterThanOrEqual(opened);
+  });
+
+  it("a parallel cap of 0 is raised to 1, so the reader's own requests still run", () => {
+    const { asked } = preloadPage("visualci", { parallel: 0 });
+    expect(asked).toHaveLength(1);
   });
 });

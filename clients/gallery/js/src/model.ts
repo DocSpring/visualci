@@ -22,6 +22,10 @@ export interface ManifestItem {
   platform?: string;
   sha256?: string;
   since?: string;
+  /** The image's size in bytes, when the server gives it. */
+  bytes?: number;
+  /** A small copy for the cards (VisualCI serves a 640 px WebP), when the server gives one. */
+  thumb?: { url: string; width: number; height: number; bytes?: number };
 }
 
 export interface ScreenOptions {
@@ -66,7 +70,23 @@ export interface Options {
   themeSwitch?: boolean;
   /** A link under the gallery, such as the strip's link to the full page. */
   seeAll?: { href: string; text?: string } | null;
+  /** Predictive preloading of the images a reader is likely to look at next. Default true; false turns it off; an
+   * object sets its own caps (the rest keep their defaults). */
+  preload?: boolean | PreloadCaps;
 }
+
+/** The preloader's limits: `fold` above-the-fold thumbnails always load; past them at most `count` images and
+ * `bytes` bytes; `parallel` requests at once. */
+export interface PreloadCaps {
+  fold?: number;
+  count?: number;
+  bytes?: number;
+  parallel?: number;
+}
+export const PRELOAD_DEFAULTS = { fold: 250, count: 500, bytes: 50_000_000, parallel: 4 };
+const PRELOAD_KEYS = ["fold", "count", "bytes", "parallel"] as const;
+/** The largest cap, so every language holds it exactly. */
+const MAX_CAP = 1_000_000_000_000;
 
 export type Layout = "grid" | "strip";
 
@@ -77,6 +97,18 @@ export interface Variant {
   url2x: string | null;
   width: number;
   height: number;
+  /** Bytes of `url` and `url2x`, when the manifest gives them. */
+  bytes: number | null;
+  bytes2x: number | null;
+  /** The cards' small copy, when the manifest gives one; the full-size view shows `url`. */
+  thumb: Thumb | null;
+}
+
+export interface Thumb {
+  url: string;
+  width: number;
+  height: number;
+  bytes: number | null;
 }
 export interface Screen {
   key: string;
@@ -101,6 +133,8 @@ export interface Model {
   headingLevel: number;
   id: string;
   credit: boolean;
+  /** null: preloading with the defaults. "off": none. Else the caps, every one filled in. */
+  preload: null | "off" | Required<PreloadCaps>;
   groups: Group[];
 }
 
@@ -216,6 +250,8 @@ function opt<T>(value: T | null | undefined, check: (v: T) => boolean, what: str
   return value;
 }
 const isString = (v: unknown) => typeof v === "string";
+/** A size in bytes: a whole number up to 10^12, exact in every language. */
+const isBytes = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1_000_000_000_000;
 const isStrings = (v: unknown) => Array.isArray(v) && v.every(isString);
 const isTexts = (keys: string[]) => (v: unknown) =>
   isObject(v) &&
@@ -235,6 +271,20 @@ function checkManifest(manifest: unknown): asserts manifest is Manifest {
       if (!isObject(item) || typeof item.name !== "string" || item.name === "") fail(`${where} has no name`);
       if (typeof item.url !== "string" || !ABSOLUTE.test(item.url)) fail(`${where} (${item.name}): its url isn't an http(s) URL`);
       if (!isSize(item.width) || !isSize(item.height)) fail(`${where} (${item.name}): its width and height aren't whole numbers from 1 to 1000000`);
+      if (item.bytes !== undefined && item.bytes !== null && !isBytes(item.bytes)) fail(`${where} (${item.name}): its bytes isn't a whole number`);
+      const t = item.thumb;
+      if (t !== undefined && t !== null) {
+        if (
+          !isObject(t) ||
+          typeof t.url !== "string" ||
+          !ABSOLUTE.test(t.url) ||
+          !isSize(t.width) ||
+          !isSize(t.height) ||
+          (t.bytes !== undefined && t.bytes !== null && !isBytes(t.bytes))
+        ) {
+          fail(`${where} (${item.name}): its thumb needs an http(s) url, a width and a height`);
+        }
+      }
     });
   });
 }
@@ -277,6 +327,30 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     (v) => isObject(v) && isString(v.href) && safeHref(v.href) && (v.text === undefined || v.text === null || isString(v.text)),
     "seeAll",
   );
+  const preloadOpt = opt<boolean | PreloadCaps>(
+    o.preload,
+    (v) =>
+      typeof v === "boolean" ||
+      (isObject(v) &&
+        Object.entries(v).every(
+          ([k, x]) =>
+            (PRELOAD_KEYS as readonly string[]).includes(k) &&
+            (x === null ||
+              (typeof x === "number" && Number.isInteger(x) && x >= (k === "parallel" ? 1 : 0) && x <= (k === "parallel" ? 8 : MAX_CAP))),
+        )),
+    "preload",
+  );
+  const preload: Model["preload"] =
+    preloadOpt === undefined || preloadOpt === true
+      ? null
+      : preloadOpt === false
+        ? "off"
+        : {
+            fold: (preloadOpt as PreloadCaps).fold ?? PRELOAD_DEFAULTS.fold,
+            count: (preloadOpt as PreloadCaps).count ?? PRELOAD_DEFAULTS.count,
+            bytes: (preloadOpt as PreloadCaps).bytes ?? PRELOAD_DEFAULTS.bytes,
+            parallel: (preloadOpt as PreloadCaps).parallel ?? PRELOAD_DEFAULTS.parallel,
+          };
   const slugs = new Set<string>();
 
   const groups: Group[] = [];
@@ -289,16 +363,31 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
       screens.set(shot.key, variants);
       for (const theme of shot.theme ? [shot.theme] : THEMES) {
         const vid = `${shot.size}-${theme}`;
-        const v = variants.get(vid) ?? { size: shot.size, theme, url: "", url2x: null, width: 0, height: 0 };
+        const v = variants.get(vid) ?? {
+          size: shot.size,
+          theme,
+          url: "",
+          url2x: null,
+          width: 0,
+          height: 0,
+          bytes: null,
+          bytes2x: null,
+          thumb: null,
+        } as Variant;
         if (shot.x2) {
-          if (v.url2x === null) v.url2x = item.url;
+          if (v.url2x === null) {
+            v.url2x = item.url;
+            v.bytes2x = item.bytes ?? null;
+          }
         } else if (v.url === "") {
           // An image wider than the width its name gives was taken at a higher density: shown at the name's width,
           // its height rounded half up in integers (the same in every language).
           const scaled = shot.cssWidth !== null && item.width > shot.cssWidth;
           const width = scaled ? shot.cssWidth! : item.width;
           const height = scaled ? Math.floor((2 * item.height * shot.cssWidth! + item.width) / (2 * item.width)) : item.height;
-          Object.assign(v, { url: item.url, width, height });
+          const t = item.thumb;
+          const thumb = t ? { url: t.url, width: t.width, height: t.height, bytes: t.bytes ?? null } : null;
+          Object.assign(v, { url: item.url, width, height, bytes: item.bytes ?? null, thumb });
         }
         variants.set(vid, v);
       }
@@ -362,6 +451,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     headingLevel,
     id,
     credit,
+    preload,
     groups,
   };
 }

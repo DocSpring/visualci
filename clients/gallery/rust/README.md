@@ -39,7 +39,17 @@ which sets `window.VisualCIGallery`), then
 ## Options
 
 `Options::default()` and its setters (`title`, `heading_level`, `id`, `screen`, `order`, `group`, `group_order`,
-`credit`, `layout`, `theme_switch`, `see_all`), or `Options::from_json` with the contract's JSON names.
+`credit`, `layout`, `theme_switch`, `see_all`, `preload`, `preload_caps`), or `Options::from_json` with the contract's
+JSON names.
+
+Predictive preloading is on by default. `.preload(false)` turns it off; `.preload_caps(fold, count, bytes, parallel)`
+sets its caps, each an `Option<u64>` where `None` keeps the default (250, 500, 50000000, 4):
+
+```rust
+use visualci_gallery::Options;
+
+let options = Options::default().preload_caps(None, Some(100), Some(20_000_000), None);
+```
 
 ## Development
 

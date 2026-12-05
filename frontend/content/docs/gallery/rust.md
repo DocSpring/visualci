@@ -14,7 +14,7 @@ Add the crate with the features you need:
 <!-- example: clients/gallery/rust/examples/loco/Cargo.toml#dependencies -->
 
 ```toml
-visualci-gallery = { version = "=0.1.0", features = ["askama", "fetch"] }
+visualci-gallery = { version = "=0.2.0", features = ["askama", "fetch"] }
 askama = "0.16"
 ```
 
@@ -26,8 +26,8 @@ Without features you get `Gallery::new` (a parsed manifest) and `Gallery::from_j
 The crate doesn't ship the stylesheet and the script. Your page links them from the `visualci-gallery` npm package, at the same version:
 
 ```text
-https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.css
-https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.iife.js
+https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.css
+https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.iife.js
 ```
 
 After the script, call `VisualCIGallery.hydrate` on each gallery. Every example below does.
@@ -55,10 +55,10 @@ pub fn page(manifest_url: &str) -> Result<String, Error> {
 <head>
 <meta charset="utf-8">
 <title>Screenshots</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.css">
 </head>
 <body>
-{gallery}<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.iife.js"></script>
+{gallery}<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.iife.js"></script>
 <script>document.querySelectorAll("[data-vg]").forEach(function (el) {{ VisualCIGallery.hydrate(el); }});</script>
 </body>
 </html>
@@ -95,7 +95,7 @@ With the `askama` feature, a `Gallery` is safe HTML to Askama, so the template w
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Screenshots</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.css">
 <style>
   .vg {
     --vg-accent: #2563eb;
@@ -110,7 +110,7 @@ With the `askama` feature, a `Gallery` is safe HTML to Askama, so the template w
 <main>
 {{ gallery }}
 </main>
-<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.iife.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.iife.js"></script>
 <script>document.querySelectorAll("[data-vg]").forEach(function (el) { VisualCIGallery.hydrate(el); });</script>
 </body>
 </html>
@@ -320,7 +320,9 @@ pub fn options() -> Options {
 }
 ```
 
-The setters are `title`, `heading_level`, `id`, `screen` (a screen's title and caption, by key), `order`, `group` (a group's title, size and fit, by name), `group_order`, `credit`, `layout`, `theme_switch` and `see_all`. `title(None)` leaves out the heading. `Options::from_json` takes the same options as a `&serde_json::Value` object, with the names the JS library uses (`headingLevel`, `themeSwitch`). [Gallery options](/docs/gallery/options/) says what each one does.
+The setters are `title`, `heading_level`, `id`, `screen` (a screen's title and caption, by key), `order`, `group` (a group's title, size and fit, by name), `group_order`, `credit`, `layout`, `theme_switch`, `see_all`, `preload` and `preload_caps`. `title(None)` leaves out the heading. `Options::from_json` takes the same options as a `&serde_json::Value` object, with the names the JS library uses (`headingLevel`, `themeSwitch`). [Gallery options](/docs/gallery/options/) says what each one does.
+
+After the page has loaded, the gallery preloads the images a reader is likely to look at next. `.preload(false)` turns that off, and `.preload_caps(None, Some(200), Some(20_000_000), None)` sets your own limits (fold, count, bytes and requests at once; `None` keeps a default). It's on by default, and [Preloading](/docs/gallery/options/#preloading) says what it fetches and when.
 
 An invalid option (an `id` that isn't a valid id, a `layout` other than `"grid"` or `"strip"`) is an error when the gallery renders, `Error::Invalid` with a message that names it. In the examples above that's at build time or at boot, never in a request.
 
@@ -371,7 +373,7 @@ pub fn band_options() -> Options {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.css">
 </head>
 <body>
 <main>
@@ -379,7 +381,7 @@ pub fn band_options() -> Options {
 <p>Everything your team needs, in one place.</p>
 {{ band }}
 </main>
-<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.iife.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.iife.js"></script>
 <script>document.querySelectorAll("[data-vg]").forEach(function (el) { VisualCIGallery.hydrate(el); });</script>
 </body>
 </html>
@@ -393,9 +395,9 @@ To show the band and the full gallery on the same page, give one of them its own
 
 ## Versions
 
-The script hydrates the HTML the crate renders, so use the same version of both: the crate at `=0.1.0` and the stylesheet and script at `visualci-gallery@0.1.0`. Upgrade them in the same change. To serve the files yourself instead of from jsDelivr, copy them from the npm package:
+The script hydrates the HTML the crate renders, so use the same version of both: the crate at `=0.1.0` and the stylesheet and script at `visualci-gallery@0.2.0`. Upgrade them in the same change. To serve the files yourself instead of from jsDelivr, copy them from the npm package:
 
 ```sh
-npm pack visualci-gallery@0.1.0
+npm pack visualci-gallery@0.2.0
 tar -xzf visualci-gallery-0.1.0.tgz package/dist/gallery.css package/dist/gallery.iife.js
 ```

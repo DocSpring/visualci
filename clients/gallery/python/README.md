@@ -40,7 +40,9 @@ the HTML safe with `markupsafe.Markup(html)`. The stylesheet is styled through `
 
 Keyword arguments, the contract's options in Python spelling: `title` (default "Screenshots"; `None` for no heading),
 `heading_level`, `id`, `screens`, `order`, `groups` (such as `{"Mac approver": {"size": "desktop", "fit": "contain"}}`
-for an app's windows), `group_order`, `credit`, `layout` (`"grid"` or `"strip"`), `theme_switch`, `see_all`.
+for an app's windows), `group_order`, `credit`, `layout` (`"grid"` or `"strip"`), `theme_switch`, `see_all`,
+`preload` (`False` turns predictive preloading off; `{"count": 100, "bytes": 20_000_000}` sets its caps, any of
+`fold`, `count`, `bytes` and `parallel`, the rest keeping their defaults).
 
 ## Development
 
