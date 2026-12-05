@@ -612,7 +612,10 @@ pub async fn local_notes(ids: &[i64]) -> laravel::Result<HashMap<i64, String>> {
 }
 
 /// Where a snapshot's new version was already approved: the same name and platform, the same content (its
-/// fingerprint), approved in a review on another branch. A hint for the reviewer: it approves nothing.
+/// fingerprint), approved in a review in another build of the suite, on another branch or on this one (an earlier run
+/// before a rebase), and not rejected since in a later build of that branch. A hint for the reviewer: it approves
+/// nothing. On its own branch a CI build carries such an approval itself when the reviewer saw exactly that change
+/// (`super::carried_approvals`); the hint covers the rest.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct ApprovedElsewhere {
     pub branch: String,
@@ -626,7 +629,8 @@ pub struct ApprovedElsewhere {
 }
 
 /// For a build's changed and added snapshots, and those that passed by matching an approval elsewhere, the newest
-/// matching approval on another branch, by snapshot id. Changes are always the build's own rows.
+/// matching approval in another build of the suite (any branch, this one included), by snapshot id. Changes are always
+/// the build's own rows.
 ///
 /// # Errors
 /// On a database error.
@@ -638,7 +642,7 @@ pub async fn approved_elsewhere(build_id: i64) -> laravel::Result<HashMap<i64, A
          JOIN builds b ON b.id = s.build_id \
          JOIN baselines bl ON bl.project_id = b.project_id AND bl.build_name = b.name AND bl.name = s.name \
            AND bl.platform = s.platform \
-           AND bl.approval = 'review' AND bl.branch <> b.branch AND bl.snapshot_id IS NOT NULL \
+           AND bl.approval = 'review' AND bl.build_id <> b.id AND bl.snapshot_id IS NOT NULL \
          JOIN snapshots s2 ON s2.id = bl.snapshot_id AND s2.source_fingerprint = s.source_fingerprint \
            AND s.source_fingerprint <> '' \
          JOIN builds b2 ON b2.id = bl.build_id \
@@ -646,6 +650,14 @@ pub async fn approved_elsewhere(build_id: i64) -> laravel::Result<HashMap<i64, A
          LEFT JOIN reviews r ON r.id = bl.review_id \
          WHERE s.build_id = {build_id} AND (s.state IN ('changed', 'added') \
            OR EXISTS (SELECT 1 FROM snapshot_pages p WHERE p.snapshot_id = s.id AND p.state = 'variant')) \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM snapshots s3 JOIN builds b3 ON b3.id = s3.build_id \
+               JOIN reviews r3 ON r3.build_id = b3.id AND r3.action = 'reject' \
+                 AND r3.snapshot_ids @> jsonb_build_array(s3.id) \
+             WHERE b3.project_id = b.project_id AND b3.name = b.name AND b3.branch = bl.branch \
+               AND s3.name = s.name AND s3.platform = s.platform \
+               AND s3.source_fingerprint = s.source_fingerprint AND s3.review = 'rejected' \
+               AND r3.created_at > bl.created_at) \
          ORDER BY s.id, bl.created_at DESC"
     )
     .select()

@@ -262,6 +262,20 @@ the same way as a screenshot: a change keeps the GitHub check pending instead of
      again, and a later approval on the base branch wins. Installation events keep projects' installations current.
      This is the only way a pull request's approvals reach its base branch: a build never takes approvals from a
      branch outside its history.
+  4. **Carried approvals** (`domain::carried_approvals`, in the conclusion's transaction): a rebase moves the anchor to
+     a newer default-branch build, so the branch's earlier approvals stop counting as rows "since" the anchor, and its
+     added snapshots would wait for the same review again (DocSpring PR #1487). A CI build carries an earlier build's
+     approval on the same branch, suite and environment when the reviewer saw exactly this: an added snapshot with the
+     same content (fingerprint), or a changed one whose content and base's content are both the approved change's.
+     The row has approval `carried`, the original approver and `review_id`; the snapshot reads approved, and a build
+     whose every change carried concludes approved, and its check says "approved earlier on this branch by …". Only
+     an approval that still stands carries: it's still the branch's newest approved version of that snapshot (a later
+     row with other content means the branch moved on, and going back is a regression to review: review of #289), it
+     wasn't withdrawn (its rows are gone; a carried row needs its original review's row), and nobody rejected that
+     content on the branch after it was approved (by the reviews' times, so an older pending build rejected later counts). Rejections don't carry; neither does
+     anything on a snapshot with an open comment thread, or in a build with a failed snapshot. Other branches'
+     approvals stay a hint (`approved_elsewhere`). A changed page whose image is the branch's newest approved one
+     already passes in comparison (the exact-match pass below), whatever its base.
 - **A pull request compares with its base branch.** A pull request into a release branch, a stacked pull request, or
   a fork whose default branch differs compares with what its base branch approved (the merge-base's approved build when
   the history reaches it, else the base branch's newest approved build), not the default branch's baseline; the

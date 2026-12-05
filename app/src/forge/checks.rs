@@ -134,6 +134,10 @@ async fn own_check(build: &Build, project: &Project, org: &Organization) -> lara
             summary.push_str(&format!(" {note}"));
         }
     }
+    // Changes approved by carrying an approval from an earlier build of the branch (after a rebase)
+    if let Some(carried) = crate::domain::carried_approvals::summary(build.id).await? {
+        summary.push_str(&format!("\n\n{carried}"));
+    }
     // What changed, from the comparison
     if let Some(line) = crate::domain::summary::summary_line(build).await? {
         summary = format!("{line}\n\n{summary}");
