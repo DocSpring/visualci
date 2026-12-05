@@ -21,7 +21,9 @@
     "and": " et ",
     "search": "Search screens",
     "empty": "No screens match",
-    "new": "New"
+    "new": "New",
+    "version": "Version",
+    "latest": "Latest"
   },
   "search": false,
   "zoom": true,
@@ -203,5 +205,6 @@
         }
       ]
     }
-  ]
+  ],
+  "versions": null
 }

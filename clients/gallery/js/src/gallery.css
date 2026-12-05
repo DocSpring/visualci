@@ -338,6 +338,22 @@
 .vg[data-vg] .vg-search {
   margin-bottom: var(--vg-gap);
 }
+/* The Version switch: the same buttons or combobox as a dimension's, over the whole gallery. */
+.vg[data-vg] .vg-versions {
+  display: flex;
+  margin-bottom: var(--vg-gap);
+}
+/* While another version's manifest loads, the gallery stays put and dims a little; one that couldn't be read leaves
+ * it as it was. */
+.vg[data-vg][data-vg-loading] > :not(.vg-versions, .vg-title) {
+  opacity: 0.6;
+  transition: opacity 0.2s 0.15s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vg[data-vg][data-vg-loading] > :not(.vg-versions, .vg-title) {
+    transition: none;
+  }
+}
 .vg[data-vg] .vg-search-input {
   box-sizing: border-box;
   width: min(100%, 20rem);

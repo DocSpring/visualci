@@ -44,6 +44,41 @@ function dimSwitch(d: Dimension, keys: string[], place: string, current: string,
   );
 }
 
+/** The Version switch: Latest, then each reported version, the one shown chosen in the markup. */
+function versionSwitch(model: Model, id: string): string {
+  const v = model.versions!;
+  const all = [{ key: "latest", label: model.text.latest, manifest: v.latest }].concat(v.list);
+  const name = escapeHtml(model.text.version);
+  const attrs = (x: { key: string; manifest: string }) =>
+    `data-vg-set="${x.key}" data-vg-manifest="${escapeHtml(x.manifest)}"`;
+  if (all.length <= 3) {
+    return (
+      `<div class="vg-seg" role="group" aria-label="${name}" data-vg-dim="@version">` +
+      all
+        .map(
+          (x) =>
+            `<button type="button" ${attrs(x)} aria-pressed="${x.key === v.current}">${escapeHtml(x.label)}</button>`,
+        )
+        .join("") +
+      "</div>"
+    );
+  }
+  const list = `${id}-version`;
+  const current = all.find((x) => x.key === v.current)!;
+  return (
+    '<div class="vg-combo" data-vg-dim="@version">' +
+    `<button type="button" class="vg-combo-button" role="combobox" aria-label="${name}" aria-haspopup="listbox" aria-expanded="false" aria-controls="${list}">${escapeHtml(current.label)}</button>` +
+    `<ul class="vg-combo-list" role="listbox" id="${list}" aria-label="${name}" hidden>` +
+    all
+      .map(
+        (x) =>
+          `<li role="option" id="${list}--${x.key}" ${attrs(x)} aria-selected="${x.key === v.current}">${escapeHtml(x.label)}</li>`,
+      )
+      .join("") +
+    "</ul></div>"
+  );
+}
+
 /** A switch for each dimension with two or more of `values` (not the theme's without its switch). */
 function switches(model: Model, values: Record<string, string[]>, place: string, current: Choice, id: string): string {
   return model.dimensions
@@ -224,6 +259,11 @@ export function render(model: Model): string {
       ">",
   );
   if (model.title !== null) out.push(`<${h(0)} class="vg-title">${escapeHtml(model.title)}</${h(0)}>`);
+  if (model.versions) {
+    out.push(
+      `<div class="vg-versions" data-vg-options="${escapeHtml(model.versions.options)}">${versionSwitch(model, id)}</div>`,
+    );
+  }
   if (model.search) {
     const words = escapeHtml(model.text.search);
     out.push(

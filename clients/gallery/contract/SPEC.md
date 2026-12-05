@@ -18,6 +18,10 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
    `bytes` is the image's size; `thumb` is a small copy for the cards, `{url, width, height, bytes?}` (VisualCI serves
    a 640 px WebP of each published shot wider than that). Both are optional: a manifest without them shows the
    originals in the cards and the preloader estimates sizes.
+   A project that reports releases (https://visualci.com/docs/gallery/versions/) lists them in `versions`, newest
+   first: `[{key, label, released_at, manifest}]`, `manifest` being that version's own manifest
+   (`…/<project>@<key>.json`, the same shape). A version's manifest also has `version: {key, label, released_at}`.
+   Only each listed version's `key`, `label` and `manifest`, and `version.key`, are read.
 2. **Options**, JSON-shaped, every field optional:
 
    | Option | Default | Meaning |
@@ -40,6 +44,7 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
    | `search` | `40` | The grid's search box, which filters the cards by title and caption across tabs (Search). A number: shown once the gallery has that many screens (in every group); `true`, always; `false`, never. The strip never has one. |
    | `zoom` | `true` | Zoom in the full-size view, by gestures and keys only (Zoom). `false` turns it off. |
    | `newBadges` | `false` | A New badge on each screen whose picture changed in the last so many days (New badges): `true` for 30, or a whole number of days from 1 to 3650. |
+   | `versions` | `false` | The Version switch, when the manifest lists versions (Versions): `true` shows it. The grid only. |
 
    An option set to `null` is the same as leaving it out, except `title`, where `null` means no heading. An empty
    string is kept as it is. Each language takes them in its own spelling (`heading_level`, `group_order`, `theme_switch`, `see_all` in Ruby,
@@ -64,6 +69,8 @@ keeps its default:
 | `search` | `Search screens` | The search box's accessible name and placeholder. |
 | `empty` | `No screens match` | What the grid says when no screen matches the search. |
 | `new` | `New` | The New badge. |
+| `version` | `Version` | The Version switch's accessible name. |
+| `latest` | `Latest` | The Version switch's value for the gallery as it is now (the main manifest). |
 
 The words of the dimensions' switches are their labels (`dimensions`); the see-all link's is `seeAll.text`.
 
@@ -109,6 +116,10 @@ word for word, in every language. An invalid option's message names it in the co
 - An item's `bytes`, when present and not null, is a whole number from 0 to 10^12; its `thumb`, when present and not
   null, is an object with a `url` as below, a `width` and `height` as above, and a `bytes` that's absent, null or a
   whole number from 0 to 10^12.
+- `versions`, when present and not null, is an array of objects, each with a `key` matching
+  `^[a-z0-9]+(-[a-z0-9]+)*$` that isn't `latest` and no other entry has, a non-empty string `label`, and a `manifest`
+  that's an absolute URL as below ending in `@{key}.json`. `version`, when present and not null, is an object whose
+  `key` is absent, null or a string. Else the error is `the gallery manifest's versions are invalid` (checked after the groups and their items).
 - An item's `url` must be an absolute http or https URL: it starts with `http://` or `https://` (scheme in any case)
   and has no character from U+0000 to U+0020 or U+007F anywhere (browsers drop those, so `java\tscript:` would
   still run).
@@ -127,11 +138,11 @@ word for word, in every language. An invalid option's message names it in the co
   absent, null or a string; `preload` a boolean or an object with only `fold`, `count` and `bytes` (null or a whole
   number from 0 to 10^12) and `parallel` (null or a whole number from 1 to 8); `deepLinks` a boolean; `text` an object
   with only the keys of Text, each null or a string; `search` a boolean or a whole number from 0 to 1000000; `zoom` a
-  boolean; `newBadges` a boolean or a whole number from 1 to 3650. `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
+  boolean; `newBadges` a boolean or a whole number from 1 to 3650; `versions` a boolean. `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
   U+0000 to U+0020 or U+007F, and not starting with a scheme (`^[A-Za-z][A-Za-z0-9+.-]*:`).
 - The manifest is checked first, then the options in this order, and the first problem is the error: `headingLevel`,
   `title`, `id`, `dimensions`, `screens`, `groups`, `order`, `groupOrder`, `credit`, `themeSwitch`, `layout`, `seeAll`, `preload`, `deepLinks`, `text`, `search`,
-  `zoom`, `newBadges`.
+  `zoom`, `newBadges`, `versions`.
 - Other fields, in the manifest or the options, are ignored.
 
 ## Reading the manifest
@@ -143,6 +154,14 @@ word for word, in every language. An invalid option's message names it in the co
 - Retries (the JS library tries 3 times, 20 s each, by default) are the renderer's choice. A manifest that was read
   but has nothing to show fails at once.
 - `errors/*.json` are manifests every renderer must refuse, with the message in `errors/*.message`.
+- **Pinning a version.** A renderer that fetches the manifest takes a `ref` beside the manifest's URL: a version's
+  label or key, for a page that always shows that release (versioned docs). It reads that version's manifest in
+  place of the main one: the URL with `@{KEY}` put before its final `.json`, where `KEY` is the ref with ASCII
+  letters lower-cased, each run of characters other than `a`–`z` and `0`–`9` replaced by one `-`, and a `-` at
+  either end removed (the server's own rule, so `v1.0.0+build.5` is `v1-0-0-build-5`). A `ref` that isn't a string,
+  or whose `KEY` is empty or `latest`, or a URL that doesn't end in `.json`, is refused before anything is fetched:
+  `gallery option ref is invalid`. Absent or null, the main manifest. `refs.json` lists cases: `{manifest, ref, url}`
+  or `{manifest, ref, error}`.
 
 ## The model
 
@@ -153,12 +172,13 @@ order below, a newline at the end). Renderers in other languages compare it as d
 ```
 {layout, themeSwitch, seeAll: {href, text} | null, title: string | null, label, headingLevel, id, credit,
  preload: null | "off" | {fold, count, bytes, parallel}, deepLinks,
- text: {label, open, previous, next, close, back, forward, credit, and, search, empty, new},
+ text: {label, open, previous, next, close, back, forward, credit, and, search, empty, new, version, latest},
  search: boolean, zoom: boolean, newBadges: number | null,
  dimensions: [{key, label, missing, values: [{key, label, below | null, shape: "landscape" | "portrait" | null}]}],
  groups: [{name, title, slug, fit, values: {"<dimension key>": ["<value key>", …], …}, screens: [{key, title,
    caption | null, since | null, variants: [{values: {"<dimension key>": "<value key>", …}, url, url2x | null, width, height,
-     bytes | null, bytes2x | null, thumb: {url, width, height, bytes | null} | null}]}]}]}
+     bytes | null, bytes2x | null, thumb: {url, width, height, bytes | null} | null}]}]}],
+ versions: null | {current, latest, options, list: [{key, label, manifest}]}}
 ```
 
 `dimensions` are the resolved list (Dimensions, above), in order, every field filled in. A size value's `shape` is
@@ -253,6 +273,19 @@ is `grid` and the option is true, or a number no greater than the number of scre
 40); else false. `zoom` is the option, true when absent or null. `newBadges` is null when the option is absent, null
 or false; 30 when true; else the number.
 
+`versions` is null unless the option is true, the layout is `grid` and the manifest's `versions` has at least one
+entry. Then:
+
+- `list`: the manifest's versions, in its order, each `{key, label, manifest}`.
+- `current`: `version.key` when it's a string that's the key of a listed version, else `"latest"`.
+- `latest`: the main manifest's URL, the first listed version's `manifest` with its final `@{key}.json` replaced by
+  `.json`.
+- `options`: the options, for the browser to build another version's gallery the same way (Versions, below), as JSON
+  with no white space: an object of the options of the table above that are present and not null (`title` kept when
+  it's null), each as given; the keys of every object, at every level, sorted by code point; strings with `"`, `\`
+  and U+0000 to U+001F escaped (as `\"`, `\\`, `\b`, `\t`, `\n`, `\f`, `\r`, else `\u00` and two lower-case
+  hex digits) and nothing else; numbers as integers (every number an option takes is whole).
+
 ## The markup
 
 `fixtures/<name>/gallery.html` is the exact output: every renderer produces it byte for byte. The JS library's
@@ -283,6 +316,7 @@ or false; 30 when true; else the number.
 ```
 <section class="vg" data-vg data-vg-layout="{layout}" aria-label="{label}" data-vg-dims="{DIMS}"[ data-vg-portrait="{PORTRAIT}" when not empty][ data-vg-theme-source="page" when !themeSwitch][ data-vg-preload="off" when preload is "off"][ data-vg-preload="fold={fold} count={count} bytes={bytes} parallel={parallel}" when preload has caps][ data-vg-links when deepLinks][ data-vg-zoom="off" when !zoom][ data-vg-new="{newBadges}" when newBadges]>
 [<h(0) class="vg-title">{title}</h(0)>                                 when title isn't null]
+[<div class="vg-versions" data-vg-options="{versions.options}">{VERSION SWITCH}</div>   when versions]
 [<div class="vg-search"><input type="search" class="vg-search-input" id="{id}-search" aria-label="{TEXT(search)}" placeholder="{TEXT(search)}" autocomplete="off"></div>   when search]
 … the grid's or the strip's lines …
 [<p class="vg-see-all"><a href="{seeAll.href}">{seeAll.text}</a></p>    when seeAll]
@@ -306,6 +340,18 @@ with these fragments (no newlines inside them):
     `<div class="vg-combo" data-vg-dim="{dimension key}"><button type="button" class="vg-combo-button" role="combobox" aria-label="{dimension label}" aria-haspopup="listbox" aria-expanded="false" aria-controls="{L}">{current's label}</button><ul class="vg-combo-list" role="listbox" id="{L}" aria-label="{dimension label}" hidden>`,
     then for each value `<li role="option" id="{L}--{value key}" data-vg-set="{value key}" aria-selected="false">{value label}</li>`,
     then `</ul></div>`.
+- `VERSION SWITCH`: a switch whose values are Latest (`{key: "latest", label: text.latest, manifest:
+  versions.latest}`) and then the listed versions, each value's attributes `data-vg-set="{key}"
+  data-vg-manifest="{manifest}"`, and the current value (`versions.current`) chosen in the markup:
+  - with two or three values: `<div class="vg-seg" role="group" aria-label="{TEXT(version)}" data-vg-dim="@version">`,
+    then for each value `<button type="button" data-vg-set="{key}" data-vg-manifest="{manifest}" aria-pressed="{true
+    for the current value, else false}">{label}</button>`, then `</div>`;
+  - with four or more, where `L` is `{id}-version`:
+    `<div class="vg-combo" data-vg-dim="@version"><button type="button" class="vg-combo-button" role="combobox" aria-label="{TEXT(version)}" aria-haspopup="listbox" aria-expanded="false" aria-controls="{L}">{the current value's label}</button><ul class="vg-combo-list" role="listbox" id="{L}" aria-label="{TEXT(version)}" hidden>`,
+    then for each value `<li role="option" id="{L}--{key}" data-vg-set="{key}" data-vg-manifest="{manifest}" aria-selected="{true for the current value, else false}">{label}</li>`,
+    then `</ul></div>`.
+
+  Labels and URLs are escaped. `@version` can't be a dimension's key, so the switch never meets a dimension's.
 - `SWITCHES(values, place, current)`: `SWITCH` for each dimension in order with two or more of `values`, except the
   theme when `themeSwitch` is false.
 - `BOX SWITCHES`: for the grid, `SWITCHES` of every value any group has, in each dimension's order, at `box`, current
@@ -523,11 +569,24 @@ With `data-vg-new="{days}"`, each card's `.vg-new` badge shows when its `data-vg
 that many days ago, by the reader's clock. It's decided in the browser, so a page built long ago never calls an old
 screen new. `since` changes whenever a screen's picture does, so a restyle that changes every screen marks them all.
 
+### Versions
+
+With a `.vg-versions` switch (the `versions` option), choosing a version reads its manifest (the value's
+`data-vg-manifest`; Latest's is the main manifest) in the browser, builds the gallery from it with the options in
+`data-vg-options`, and puts it in place of the gallery's contents (the section stays the same element), then hydrates
+it again: the tab with the same slug is shown when there is one, the chosen values are kept where the version has
+them, and the search box keeps its words. The full-size view closes. While the manifest loads the section has
+`data-vg-loading`; when it can't be read or shows nothing, the gallery stays as it was, the switch shows the version
+it shows, and the section gets `data-vg-version-error` until the next choice. A manifest read once is kept for the
+page's life, so going back is instant. Every version's switch lists the same versions, so the reader can go on to
+any other.
+
 ### Deep links
 
 With `data-vg-links` (the `deepLinks` option), the page's URL hash names what the gallery shows:
-`#{id}[/{tab slug}][/{screen key}][?{dimension key}={value key}&…]`, each part percent-encoded (a screen key keeps its
-`/`). The tab is there when the gallery has tabs; the screen while the full-size view is open; the values for every
+`#{id}[@{version key}][/{tab slug}][/{screen key}][?{dimension key}={value key}&…]`, each part percent-encoded (a
+screen key keeps its `/`). The version is there while the gallery shows a version other than the one its markup was
+rendered with (`latest` for Latest, on a page pinned to a version). The tab is there when the gallery has tabs; the screen while the full-size view is open; the values for every
 dimension the gallery has two or more values of, in the dimensions' order, except the theme when the gallery follows
 the page (`#vg/iphone/ios/approval?theme=dark&size=phone`).
 
@@ -536,7 +595,9 @@ the page (`#vg/iphone/ios/approval?theme=dark&size=phone`).
   changed.
 - **Read** on load and on `hashchange`, when the hash's first part is the gallery's `id` (another gallery's, or a
   heading's, is left alone): its values are chosen, its tab is shown, and its screen opened in the full-size view
-  (closed when the hash names none). A tab, screen, dimension or value the gallery doesn't have is ignored, as is
+  (closed when the hash names none). A version the switch lists that isn't the one shown is loaded first (Versions),
+  then the rest applied to it; a hash with no version, on a gallery showing another version than its markup's, goes
+  back to the markup's. A version, tab, screen, dimension or value the gallery doesn't have is ignored, as is
   a screen that's off for the choice. On load, a hash that names the gallery but no screen scrolls the gallery into
   view.
 

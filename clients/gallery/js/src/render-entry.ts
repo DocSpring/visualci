@@ -1,9 +1,11 @@
 // The server-safe half of the library: the model and the markup, with no DOM code, for rendering at build time.
-export { buildModel, parseShot, humanize, slugify, TEXT_DEFAULTS } from "./model.js";
+export { buildModel, optionsJson, parseShot, humanize, slugify, TEXT_DEFAULTS } from "./model.js";
 export type {
   Manifest,
   ManifestGroup,
   ManifestItem,
+  ManifestVersion,
+  Versions,
   Model,
   Group,
   Screen,
@@ -14,4 +16,4 @@ export type {
 } from "./model.js";
 export { render, escapeHtml } from "./render.js";
 export { screenshot, screenshotMarkdown, type ScreenshotOptions } from "./screenshot.js";
-export { load, loadManifest, type LoadOptions, type ManifestSource } from "./load.js";
+export { load, loadManifest, manifestUrl, type LoadOptions, type ManifestSource } from "./load.js";
