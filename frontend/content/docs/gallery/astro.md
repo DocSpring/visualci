@@ -8,7 +8,7 @@ The `visualci-astro-gallery` component reads a [public gallery](/docs/gallery/)'
 It needs Astro 5 or later (tested with Astro 7), and brings the [JS library](/docs/gallery/js/) with it:
 
 ```sh
-npm install visualci-astro-gallery@0.7.0
+npm install visualci-astro-gallery@0.7.1
 ```
 
 The component needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/astro/examples/site), which VisualCI's tests build with `astro build`.
@@ -173,7 +173,7 @@ The component tries three times, 20 seconds each, then fails the build with an e
 Install an exact version, so an update to the component is a change you make, and commit your lockfile:
 
 ```sh
-npm install --save-exact visualci-astro-gallery@0.7.0
+npm install --save-exact visualci-astro-gallery@0.7.1
 ```
 
 The component takes its markup, stylesheet and script from `visualci-gallery`, so the HTML and the script that hydrates it always come from one copy of the library. From 0.6.0 it depends on `visualci-gallery` at exactly its own version, so a new release's markup, stylesheet and script arrive together when you upgrade `visualci-astro-gallery`. Upgrade that package, not `visualci-gallery` on its own: before 0.6.0, upgrading only the library left the component on its older copy, and new features such as the search box showed up unstyled. If your site also lists `visualci-gallery` itself, keep it at the same version.
