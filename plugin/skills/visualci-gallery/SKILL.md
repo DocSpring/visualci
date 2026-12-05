@@ -31,6 +31,8 @@ A gallery library turns the manifest into a screenshots page: a tab for each gro
 
 They all render the same HTML, take the same [options](https://visualci.com/docs/gallery/options.md), and take your site's look through CSS variables. A page built at deploy time fails its build when the manifest can't be read, so it never ships without its screenshots.
 
+For one screenshot in a page or a README, in the reader's light or dark mode, see [One screenshot](https://visualci.com/docs/gallery/screenshot.md).
+
 To set one up from a prompt, an agent with VisualCI's MCP server loads the `visualci-gallery` skill with `get_skill`, or reads this page's Markdown copy.
 
 The steps, for any stack:

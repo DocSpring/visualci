@@ -46,6 +46,7 @@ nav:
   - screenshots.md
   - tour.md
   - app.md
+  - overview.md
 ```
 
 It takes `timeout` (seconds for each try, default 20) and `attempts` (default 3): `- visualci-gallery: {timeout: 30}`.

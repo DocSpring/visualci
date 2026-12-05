@@ -131,7 +131,7 @@ The gallery follows VitePress's own light and dark toggle.
 
 ## When the manifest can't be read
 
-The plugin tries three times, 20 seconds each, then fails the build with an error that names the URL. It also fails when the manifest has nothing to show, and a page fails when an option is invalid. The site you have keeps serving its last build until VisualCI answers again.
+The plugin tries three times, 20 seconds each, then fails the build with an error that names the URL. A page fails when its gallery has nothing to show or an option is invalid. The site you have keeps serving its last build until VisualCI answers again.
 
 ## Pinning the version
 
