@@ -29,6 +29,13 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   with a `statement` and an `expired_at` at most six months out. A new dependency licence goes into `deny.toml`'s
   allow list only after a look (no copyleft in the CLI or the images). In `deny.toml`, ignores and licences nothing
   uses any more fail the job: remove them.
+- **Images are linted and scanned.** hadolint checks the Dockerfiles (`.hadolint.yaml`), and Trivy scans the built
+  images in CI's images job: fixable HIGH/CRITICAL vulnerabilities and forbidden licences fail a pull request (on main
+  they only report, and the Audit workflow scans the live app image daily). The Dockerfiles' `FROM` lines keep plain
+  tags: CI replaces each with the digest-pinned mirror copy (`build-contexts`, `.github/mirror.txt`), whose digests
+  are linux/amd64 only, so pinning them in `FROM` would break local builds on arm64. The app's runtime stage takes
+  Debian's security updates on every build. Editing `docker/renderer.Dockerfile` rebuilds the renderer (fresh
+  packages, which can move pixels): bump `docker/renderer.version` and check renders when you do.
 - **Hold the merge lock from the final rebase to the merge.** A PR must be up to date with `main` before it merges,
   so a merge by one agent sends every other agent's PR back through CI. Take Fleetlayer's lock, one per repository,
   around the last rebase, the CI run and the merge, in one script, and only for one PR at a time:
