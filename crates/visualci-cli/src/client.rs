@@ -15,6 +15,10 @@ pub const DEFAULT_API_URL: &str = "https://api.visualci.com";
 const BATCH: usize = 500;
 /// At most this many uploads to storage at once: more makes the store refuse writes (429) sooner.
 const UPLOADS: usize = 8;
+/// A batch needing more new files than this sends them as one bundle (sc-8868): one PUT instead of hundreds.
+const BUNDLE_MIN_FILES: usize = 200;
+/// A batch whose new files come to more than this uploads them one by one, as a bundle is built in memory.
+const BUNDLE_MAX_BYTES: usize = 1024 * 1024 * 1024;
 
 static VERBOSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -365,6 +369,12 @@ impl Client {
             uploaded += uploads.len();
             let upload_bytes: usize = uploads.iter().map(|(_, _, b, _)| b.len()).sum();
             let count = uploads.len();
+            if count > BUNDLE_MIN_FILES && upload_bytes <= BUNDLE_MAX_BYTES {
+                let files: Vec<&[u8]> = uploads.iter().map(|(_, _, b, _)| b.as_slice()).collect();
+                timed(|| format!("uploaded {count} files as one bundle"), || self.send_bundle(build_id, &files))
+                    .with_context(|| format!("uploading {count} files as a bundle"))?;
+                continue;
+            }
             timed(
                 || format!("uploaded {count} files, {} KB", upload_bytes / 1024),
                 || {
@@ -390,6 +400,30 @@ impl Client {
             )?;
         }
         Ok((snapshots.len(), uploaded))
+    }
+
+    /// Send these files as one bundle (sc-8868): a tar.zst of each file named by its SHA-256, declared with each one's
+    /// hash and size, PUT to the one URL the server signs for exactly its size, then completed. The server checks every
+    /// file against its hash before storing any, and the build waits for it once finalized.
+    fn send_bundle(&self, build_id: &str, files: &[&[u8]]) -> Result<()> {
+        let mut writer = visualci_core::bundle::Writer::new(Vec::new())?;
+        let mut declared = Vec::with_capacity(files.len());
+        for bytes in files {
+            let sha256 = visualci_core::sha256_hex(bytes);
+            writer.add(&sha256, bytes)?;
+            declared.push(json!({ "sha256": sha256, "size": bytes.len() }));
+        }
+        let bundle = writer.finish()?;
+        let answer = self.post(
+            &format!("/api/v1/builds/{build_id}/bundles"),
+            &json!({ "files": declared, "compressed_size": bundle.len() }),
+        )?;
+        let (Some(id), Some(url)) = (answer["id"].as_str(), answer["upload_url"].as_str()) else {
+            bail!("the server's answer to a bundle has no id or upload_url: {answer}");
+        };
+        self.put_blob(url, "application/zstd", &bundle).context("uploading the bundle")?;
+        self.post(&format!("/api/v1/builds/{build_id}/bundles/{id}/complete"), &json!({}))?;
+        Ok(())
     }
 
     /// Upload one file to its storage URL. The store limits how fast one client may write (R2 answers 429, 3 Dec
@@ -1304,7 +1338,19 @@ mod tests {
     /// every snapshot, as the server does for each whose file it lacks (identical files get the same URL), and each
     /// `PUT` to the store is answered with the next status in `statuses` (then 200). Counts the PUTs.
     fn server_and_store(statuses: Vec<u16>) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        server_and_store_with(statuses, false).0
+    }
+
+    /// [`server_and_store`], whose server takes bundles (`bundles`; otherwise a bundle request fails the test).
+    /// Also returns the last bundle PUT to the store.
+    #[allow(clippy::type_complexity)]
+    fn server_and_store_with(
+        statuses: Vec<u16>,
+        bundles: bool,
+    ) -> ((String, std::sync::Arc<std::sync::atomic::AtomicUsize>), std::sync::Arc<std::sync::Mutex<Vec<u8>>>) {
         use std::io::{BufRead, BufReader, Read};
+        let last_bundle = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = last_bundle.clone();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let puts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1312,7 +1358,7 @@ mod tests {
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let mut stream = stream.unwrap();
-                let (count, base, statuses) = (count.clone(), base.clone(), statuses.clone());
+                let (count, base, statuses, kept) = (count.clone(), base.clone(), statuses.clone(), kept.clone());
                 std::thread::spawn(move || {
                     let mut reader = BufReader::new(stream.try_clone().unwrap());
                     let mut first = String::new();
@@ -1330,6 +1376,26 @@ mod tests {
                     }
                     let mut body = vec![0; length];
                     reader.read_exact(&mut body).unwrap();
+                    let respond = |stream: &mut std::net::TcpStream, status: u16, body: &str| {
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                    };
+                    if first.starts_with("POST /api/v1/builds/b1/bundles/bu1/complete ") {
+                        return respond(&mut stream, 200, r#"{"id":"bu1","state":"uploaded"}"#);
+                    }
+                    if first.starts_with("POST /api/v1/builds/b1/bundles ") {
+                        assert!(bundles, "this test's server takes no bundles");
+                        let request: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                        assert!(request["compressed_size"].as_u64().unwrap() > 0, "{request}");
+                        let answer = json!({ "id": "bu1", "upload_url": format!("{base}/bundles/bu1") });
+                        return respond(&mut stream, 200, &answer.to_string());
+                    }
+                    if first.starts_with("PUT /bundles/") {
+                        *kept.lock().unwrap() = body.clone();
+                    }
                     if first.starts_with("PUT ") {
                         let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                         let status = statuses.get(n).copied().unwrap_or(200);
@@ -1362,7 +1428,7 @@ mod tests {
                 });
             }
         });
-        (url, puts)
+        ((url, puts), last_bundle)
     }
 
     /// `count` text files with the same content, as snapshots.
@@ -1395,6 +1461,36 @@ mod tests {
         let (registered, uploaded) = api_client(&url).add_snapshots("b1", &identical_files(&dir, 20)).unwrap();
         assert_eq!((registered, uploaded), (20, 1));
         assert_eq!(puts.load(std::sync::atomic::Ordering::SeqCst), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `count` text files, each with its own content, as snapshots.
+    fn distinct_files(dir: &std::path::Path, count: usize) -> Vec<Snapshot> {
+        let snapshots = identical_files(dir, count);
+        for (i, s) in snapshots.iter().enumerate() {
+            std::fs::write(&s.path, format!("file {i}\n")).unwrap();
+        }
+        snapshots
+    }
+
+    #[test]
+    fn many_new_files_go_as_one_bundle_named_by_their_hashes() {
+        let dir = std::env::temp_dir().join(format!("visualci-bundle-{}", std::process::id()));
+        let ((url, puts), bundle) = server_and_store_with(Vec::new(), true);
+        let count = BUNDLE_MIN_FILES + 1;
+        let (registered, uploaded) = api_client(&url).add_snapshots("b1", &distinct_files(&dir, count)).unwrap();
+        assert_eq!((registered, uploaded), (count, count));
+        assert_eq!(puts.load(std::sync::atomic::Ordering::SeqCst), 1, "one PUT for the bundle");
+        let mut names = Vec::new();
+        let limits =
+            visualci_core::bundle::Limits { max_entries: count, max_entry_bytes: 1 << 20, max_total_bytes: 1 << 24 };
+        visualci_core::bundle::for_each_file::<()>(bundle.lock().unwrap().as_slice(), limits, |name, bytes| {
+            assert_eq!(name, visualci_core::sha256_hex(&bytes), "named by its hash");
+            names.push(name.to_string());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(names.len(), count);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -26,6 +26,7 @@ mod baselines;
 mod billing;
 mod billing_branches;
 mod branches;
+mod bundle_uploads;
 mod credit_overrides;
 mod credits;
 mod demo;

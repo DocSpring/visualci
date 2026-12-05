@@ -68,8 +68,9 @@ serde_json = "1"
 # Names the field at fault when a visualci.yml doesn't parse (build_settings::parse_config)
 serde_path_to_error = "0.1"
 sha2 = "0.10"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "signal", "sync", "time"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+bytes = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rusty-s3 = "0.12"
 globset = "0.4"
@@ -88,9 +89,13 @@ regex = "1"
 envschema = { path = "../crates/envschema" }
 # VisualCI's own crates, shared with the CLI.
 visualci-core = { path = "../crates/visualci-core", features = ["bundle"] }
+tempfile.workspace = true
 snapshot-diff = { path = "../crates/snapshot-diff" }
 
 [dev-dependencies]
+# Hand-made bundles in tests/bundle_uploads.rs: links, bad paths, a zstd bomb
+tar.workspace = true
+zstd.workspace = true
 # Sentry's test transport (tests/sentry.rs)
 sentry = { version = "0.49", default-features = false, features = ["test"] }
 regex = "1"

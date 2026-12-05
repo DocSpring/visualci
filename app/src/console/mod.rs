@@ -42,6 +42,14 @@ async fn sweep_builds() -> laravel::Result<()> {
         Ok(swept) => tracing::info!(?swept, "builds swept"),
         Err(e) => tracing::error!(error = %e, "sweeping builds failed"),
     }
+    // Bundle uploads too (sc-8868): a lost dispatch, an unpacking that stopped, and old objects.
+    let store = crate::storage::BlobStore::current().await.ok();
+    let bundles = crate::domain::bundles::sweep(store.as_ref()).await;
+    match &bundles {
+        Ok(swept) => tracing::info!(?swept, "bundle uploads swept"),
+        Err(e) => tracing::error!(error = %e, "sweeping bundle uploads failed"),
+    }
+    let outcome = outcome.and_then(|_| bundles.map(|_| ()));
     heartbeat::push(heartbeat::Heartbeat::BuildsExpire, outcome.as_ref().map(|_| ()).map_err(ToString::to_string))
         .await;
     outcome.map(|_| ())

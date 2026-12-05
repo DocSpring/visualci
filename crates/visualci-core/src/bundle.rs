@@ -19,7 +19,27 @@ pub enum Error {
     UnsafePath(String),
     #[error("{path} is {size} bytes, more than the {max} a bundle entry may be")]
     EntryTooLarge { path: String, size: u64, max: u64 },
+    #[error("{path} isn't a regular file (tar entry type {kind:?}): a bundle holds only files")]
+    NotAFile { path: String, kind: char },
+    #[error("the bundle has more than {max} entries")]
+    TooManyEntries { max: usize },
+    #[error("the bundle unpacks to more than {max} bytes")]
+    TooLarge { max: u64 },
 }
+
+/// Limits on an untrusted bundle (a client's upload), checked as it's read, before an entry's bytes are: its entries
+/// counted, each one's size, and their total, so a small archive that unpacks to far more (a zstd bomb) stops at the
+/// limit rather than filling memory or disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    pub max_entries: usize,
+    pub max_entry_bytes: u64,
+    pub max_total_bytes: u64,
+}
+
+/// The largest zstd window a bundle may use (2^27 bytes, 128 MiB, zstd's own default limit), so a frame can't make
+/// the decoder allocate more.
+const WINDOW_LOG_MAX: u32 = 27;
 
 /// Writes a bundle to `W`, one entry at a time.
 pub struct Writer<W: Write> {
@@ -127,6 +147,56 @@ pub fn for_each_entry<E>(
     Ok(())
 }
 
+/// Read an untrusted bundle's files one at a time, as [`for_each_entry`] does, but strictly: every entry must be a
+/// regular file with a safe relative path. A directory, a link, a device, and the tar extensions that carry long names
+/// or extra headers (GNU `L`/`K`, pax `x`/`g`, whose payloads tar would otherwise read whole into memory first) stop it
+/// with [`Error::NotAFile`]. So do the [`Limits`]: more than `max_entries` entries, one larger than `max_entry_bytes`,
+/// or more than `max_total_bytes` in all, each refused from the entry's header before its bytes are read. An error from
+/// `f` comes back as `Err(Ok(e))`, the bundle's own as `Err(Err(_))`.
+///
+/// # Errors
+/// As above.
+pub fn for_each_file<E>(
+    input: impl Read,
+    limits: Limits,
+    mut f: impl FnMut(&str, Vec<u8>) -> Result<(), E>,
+) -> Result<(), Result<E, Error>> {
+    let mut decoder = zstd::Decoder::new(input).map_err(|e| Err(e.into()))?;
+    decoder.window_log_max(WINDOW_LOG_MAX).map_err(|e| Err(e.into()))?;
+    let mut archive = tar::Archive::new(decoder);
+    let entries = archive.entries().map_err(|e| Err(e.into()))?.raw(true);
+    let (mut count, mut total) = (0usize, 0u64);
+    for entry in entries {
+        let mut entry = entry.map_err(|e| Err(e.into()))?;
+        count += 1;
+        if count > limits.max_entries {
+            return Err(Err(Error::TooManyEntries { max: limits.max_entries }));
+        }
+        let shown = String::from_utf8_lossy(&entry.path_bytes()).into_owned();
+        let kind = entry.header().entry_type();
+        if kind != tar::EntryType::Regular {
+            return Err(Err(Error::NotAFile { path: shown, kind: char::from(kind.as_byte()) }));
+        }
+        let relative = safe_path(&shown).map_err(Err)?;
+        let path = relative.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        let size = entry.size();
+        if size > limits.max_entry_bytes {
+            return Err(Err(Error::EntryTooLarge { path, size, max: limits.max_entry_bytes }));
+        }
+        total = total.saturating_add(size);
+        if total > limits.max_total_bytes {
+            return Err(Err(Error::TooLarge { max: limits.max_total_bytes }));
+        }
+        let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
+        (&mut entry).take(size).read_to_end(&mut bytes).map_err(|e| Err(e.into()))?;
+        if bytes.len() as u64 != size {
+            return Err(Err(Error::Io(io::Error::new(io::ErrorKind::UnexpectedEof, format!("{path} ends early")))));
+        }
+        f(&path, bytes).map_err(Ok)?;
+    }
+    Ok(())
+}
+
 /// The path as a relative path of normal parts, or an error.
 fn safe_path(path: &str) -> Result<PathBuf, Error> {
     let p = Path::new(path);
@@ -179,6 +249,99 @@ mod tests {
         assert!(matches!(err, Err(Error::EntryTooLarge { ref path, size: 6, max: 4 }) if path == "two.png"), "{err:?}");
         let stopped = for_each_entry(bytes.as_slice(), 100, |_, _| Err("stop")).unwrap_err();
         assert!(matches!(stopped, Ok("stop")));
+    }
+
+    const ROOMY: Limits = Limits { max_entries: 100, max_entry_bytes: 1 << 20, max_total_bytes: 1 << 24 };
+
+    /// A tar.zst of one hand-made entry: any type and name, so the tests can build what `Writer` refuses to.
+    fn raw_bundle(kind: tar::EntryType, name: &[u8], data: &[u8]) -> Vec<u8> {
+        let mut tar = tar::Builder::new(zstd::Encoder::new(Vec::new(), LEVEL).unwrap());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(data.len() as u64);
+        header.set_entry_type(kind);
+        header.as_gnu_mut().unwrap().name[..name.len()].copy_from_slice(name);
+        header.set_cksum();
+        tar.append(&header, data).unwrap();
+        tar.into_inner().unwrap().finish().unwrap()
+    }
+
+    fn read_all(bytes: &[u8], limits: Limits) -> Result<Vec<(String, Vec<u8>)>, Error> {
+        let mut seen = Vec::new();
+        for_each_file::<()>(bytes, limits, |path, b| {
+            seen.push((path.to_string(), b));
+            Ok(())
+        })
+        .map_err(|e| e.expect_err("f never fails"))?;
+        Ok(seen)
+    }
+
+    #[test]
+    fn strict_reading_gives_each_file() {
+        let mut w = Writer::new(Vec::new()).unwrap();
+        w.add("one", b"one").unwrap();
+        w.add("two", b"twotwo").unwrap();
+        let bytes = w.finish().unwrap();
+        let seen = read_all(&bytes, ROOMY).unwrap();
+        assert_eq!(seen, vec![("one".to_string(), b"one".to_vec()), ("two".to_string(), b"twotwo".to_vec())]);
+    }
+
+    #[test]
+    fn strict_reading_refuses_anything_but_regular_files() {
+        for (kind, letter) in [
+            (tar::EntryType::Symlink, '2'),
+            (tar::EntryType::Link, '1'),
+            (tar::EntryType::Directory, '5'),
+            (tar::EntryType::Char, '3'),
+            (tar::EntryType::Block, '4'),
+            (tar::EntryType::Fifo, '6'),
+            (tar::EntryType::GNULongName, 'L'),
+            (tar::EntryType::XHeader, 'x'),
+            (tar::EntryType::XGlobalHeader, 'g'),
+        ] {
+            let bytes = raw_bundle(kind, b"x\0", b"");
+            let err = read_all(&bytes, ROOMY).unwrap_err();
+            assert!(matches!(err, Error::NotAFile { kind: k, .. } if k == letter), "{letter}: {err:?}");
+        }
+    }
+
+    #[test]
+    fn strict_reading_refuses_unsafe_paths() {
+        for bad in [&b"../x\0"[..], b"/etc/passwd\0", b"a/../../x\0"] {
+            let err = read_all(&raw_bundle(tar::EntryType::Regular, bad, b"x"), ROOMY).unwrap_err();
+            assert!(matches!(err, Error::UnsafePath(_)), "{err:?}");
+        }
+    }
+
+    #[test]
+    fn strict_reading_stops_at_its_limits() {
+        let mut w = Writer::new(Vec::new()).unwrap();
+        for i in 0..5 {
+            w.add(&format!("f{i}"), &[0u8; 1000]).unwrap();
+        }
+        let bytes = w.finish().unwrap();
+        let few = Limits { max_entries: 4, ..ROOMY };
+        assert!(matches!(read_all(&bytes, few), Err(Error::TooManyEntries { max: 4 })));
+        let small = Limits { max_entry_bytes: 999, ..ROOMY };
+        assert!(matches!(read_all(&bytes, small), Err(Error::EntryTooLarge { size: 1000, max: 999, .. })));
+        let total = Limits { max_total_bytes: 4999, ..ROOMY };
+        assert!(matches!(read_all(&bytes, total), Err(Error::TooLarge { max: 4999 })));
+        assert_eq!(read_all(&bytes, Limits { max_total_bytes: 5000, ..ROOMY }).unwrap().len(), 5);
+    }
+
+    #[test]
+    fn a_zstd_bomb_stops_at_the_total_without_unpacking_it() {
+        // 256 MiB of zeros compresses to a few KiB; the header's size is refused before any of it is read.
+        let mut tar = tar::Builder::new(zstd::Encoder::new(Vec::new(), LEVEL).unwrap());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(1 << 28);
+        header.set_entry_type(tar::EntryType::Regular);
+        header.set_path("bomb").unwrap();
+        header.set_cksum();
+        tar.append(&header, io::repeat(0).take(1 << 28)).unwrap();
+        let bytes = tar.into_inner().unwrap().finish().unwrap();
+        assert!(bytes.len() < 1 << 20, "{} bytes compressed", bytes.len());
+        let limits = Limits { max_entry_bytes: 1 << 29, ..ROOMY };
+        assert!(matches!(read_all(&bytes, limits), Err(Error::TooLarge { .. })));
     }
 
     #[test]
