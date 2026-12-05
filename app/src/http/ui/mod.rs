@@ -113,7 +113,7 @@ fn need(role: Role, needed: Role, what: &str) -> Result<()> {
 }
 
 async fn organization(slug: &str) -> Result<Organization> {
-    Organization::query().filter(Organization::slug.eq(slug)).first().await?.ok_or_else(UiError::not_found)
+    Organization::by_slug(slug).await?.ok_or_else(UiError::not_found)
 }
 
 async fn role_of(organization_id: i64, user_id: i64) -> Result<Option<Role>> {

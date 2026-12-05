@@ -557,3 +557,36 @@ async fn laptop_gallery(app: Application) -> laravel::Result<()> {
     assert!(refused.text().contains("local builds use local or local-<name>"), "{}", refused.text());
     Ok(())
 }
+
+/// After the organization's slug changes, its old gallery URLs redirect to the new ones for good, so pages that embed
+/// them keep working.
+#[laravel::test]
+async fn a_renamed_organizations_old_gallery_urls_redirect(app: Application) -> laravel::Result<()> {
+    Box::pin(renamed_gallery(app)).await
+}
+
+async fn renamed_gallery(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "A", "main", &[], &[("web/home", RED)]).await;
+    let (old, new) = (w.org.slug.clone(), format!("{}-hq", w.org.slug));
+    app::auth::orgs::rename(w.org.id, &new).await?;
+
+    let m = app.get(format!("/g/{old}/web.json")).await;
+    m.assert_status(301);
+    assert!(header(&m, "location").ends_with(&format!("/g/{new}/web.json")), "{}", header(&m, "location"));
+    assert_eq!(header(&m, "access-control-allow-origin"), "*");
+    let i = app.get(format!("/g/{old}/web/web/home.png")).await;
+    i.assert_status(301);
+    assert!(header(&i, "location").ends_with(&format!("/g/{new}/web/web/home.png")), "{}", header(&i, "location"));
+
+    let m = app.get(format!("/g/{new}/web.json")).await;
+    m.assert_ok();
+    assert_eq!(m.json()["project"], format!("{new}/web"));
+    app.get(format!("/g/{new}/web/web/home.png")).await.assert_ok();
+    // An organization that never had the slug: still a 404
+    app.get("/g/nobody-had-this/web.json").await.assert_status(404);
+    // A project with no public gallery under the old slug: a 404 too, never a redirect
+    app.get(format!("/g/{old}/nothing.json")).await.assert_status(404);
+    app.get(format!("/g/{old}/nothing/web/home.png")).await.assert_status(404);
+    Ok(())
+}

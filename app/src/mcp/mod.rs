@@ -222,7 +222,18 @@ impl VisualCi {
                 let p = Project::find_or_fail(project_id).await.map_err(internal)?;
                 if let Some(arg) = arg {
                     let own = format!("{}/{}", Self::organization_of(&p).await?.slug, p.slug);
-                    if arg != own && arg != p.slug {
+                    // `org/project` with the organization's slug now or one it had before (resolved to it by id)
+                    let same = match arg.split_once('/') {
+                        Some((org, project)) => {
+                            project == p.slug
+                                && Organization::by_slug(org)
+                                    .await
+                                    .map_err(internal)?
+                                    .is_some_and(|o| o.id == p.organization_id)
+                        }
+                        None => arg == p.slug,
+                    };
+                    if !same {
                         return Ok(Err(format!("this project token is for {own}, not {arg}")));
                     }
                 }
@@ -309,8 +320,7 @@ impl VisualCi {
     ) -> Result<Result<(Organization, String), String>, ErrorData> {
         let Some(principal) = principal_of(rc) else { return Ok(Err("missing token".into())) };
         let not_found = || Err(format!("no organization {slug} that this token can see"));
-        let Some(org) = Organization::query().filter(Organization::slug.eq(slug)).first().await.map_err(internal)?
-        else {
+        let Some(org) = Organization::by_slug(slug).await.map_err(internal)? else {
             return Ok(not_found());
         };
         match principal {
@@ -847,9 +857,7 @@ impl VisualCi {
             Err(e) if e.status().as_u16() == 409 => return Ok(tool_error(format!("the slug {} is taken", args.slug))),
             Err(e) => return Ok(tool_error(refusal(e)?)),
         };
-        let org = Organization::query()
-            .filter(Organization::slug.eq(slug.as_str()))
-            .first()
+        let org = Organization::by_slug(&slug)
             .await
             .map_err(internal)?
             .ok_or_else(|| internal("the new organization wasn't saved"))?;

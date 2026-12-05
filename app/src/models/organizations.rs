@@ -40,6 +40,12 @@ pub struct Organization {
     pub team_ends_at: Option<Timestamp>,
 }
 
+/// How many old slugs an organization keeps (each stays reserved for it, so renames are capped).
+pub const MAX_PREVIOUS_SLUGS: i64 = 5;
+
+/// Why a rename was refused when another organization has, or had, the slug.
+pub const TAKEN: &str = "that slug is taken";
+
 /// Paths an organization's slug can't take.
 pub const RESERVED_SLUGS: &[&str] = &[
     "account",
@@ -47,17 +53,27 @@ pub const RESERVED_SLUGS: &[&str] = &[
     "assets",
     "auth",
     "billing",
+    "blog",
+    "changelog",
+    "claim",
     "cli",
     "device",
     "docs",
     "g",
     "github",
+    "login",
+    "logout",
     "mcp",
+    "metrics",
     "new",
+    "oauth",
+    "pricing",
+    "renders",
     "settings",
     "repositories",
     "staff",
     "status",
+    "v1",
     "visualci",
     "webhooks",
 ];
@@ -103,8 +119,7 @@ impl Organization {
         let base = slug_from(login.as_deref().unwrap_or_else(|| user.email.split('@').next().unwrap_or("")));
         for n in 1..=100 {
             let slug = if n == 1 { base.clone() } else { format!("{base}-{n}") };
-            let taken = Self::query().filter(Self::slug.eq(slug.as_str())).exists().await?;
-            if taken {
+            if Self::slug_taken(&slug).await? {
                 continue;
             }
             let name = user.name.clone();
@@ -137,5 +152,131 @@ impl Organization {
             }
         }
         Err(laravel::Error::msg("no free organization slug"))
+    }
+    /// The organization with this slug, or the one that had it before a rename (`previous_organization_slugs`): an
+    /// old project name (`old/project`) and an old address keep reaching it.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn by_slug(slug: &str) -> laravel::Result<Option<Self>> {
+        if let Some(org) = Self::query().filter(Self::slug.eq(slug)).first().await? {
+            return Ok(Some(org));
+        }
+        let id: Option<i64> =
+            laravel::db::query!("SELECT organization_id FROM previous_organization_slugs WHERE slug = {slug}")
+                .scalar()
+                .await?;
+        match id {
+            Some(id) => Self::find(id).await,
+            None => Ok(None),
+        }
+    }
+
+    /// The slug an organization has now, when `slug` is one it had before: where an old address redirects.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn renamed_from(slug: &str) -> laravel::Result<Option<String>> {
+        if !valid_slug(slug) {
+            return Ok(None);
+        }
+        laravel::db::query!(
+            "SELECT o.slug FROM previous_organization_slugs p JOIN organizations o ON o.id = p.organization_id \
+             WHERE p.slug = {slug} AND NOT EXISTS (SELECT 1 FROM organizations c WHERE c.slug = {slug})"
+        )
+        .scalar()
+        .await
+    }
+
+    /// Whether an organization has the slug, or had it before a rename (an old slug keeps redirecting, so nobody else
+    /// may take it).
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn slug_taken(slug: &str) -> laravel::Result<bool> {
+        let found: Option<i64> = laravel::db::query!(
+            "SELECT 1::BIGINT WHERE EXISTS (SELECT 1 FROM organizations WHERE slug = {slug}) \
+               OR EXISTS (SELECT 1 FROM previous_organization_slugs WHERE slug = {slug})"
+        )
+        .scalar()
+        .await?;
+        Ok(found.is_some())
+    }
+
+    /// Rename the organization's slug. The old one is kept in `previous_organization_slugs`, so its addresses,
+    /// project names and gallery URLs keep working; renaming back to a slug it had before takes that one out.
+    /// `Ok(Err(message))` when the slug isn't valid or another organization has it (or had it).
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn rename_slug(&self, slug: &str) -> laravel::Result<Result<Self, String>> {
+        if !valid_slug(slug) {
+            return Ok(Err(
+                "slugs use lowercase letters, digits and dashes, and can't be a reserved word such as account or api"
+                    .to_string(),
+            ));
+        }
+        let id = self.id;
+        let theirs: Option<i64> = laravel::db::query!(
+            "SELECT 1::BIGINT WHERE EXISTS (SELECT 1 FROM organizations WHERE slug = {slug} AND id <> {id}) \
+               OR EXISTS (SELECT 1 FROM previous_organization_slugs WHERE slug = {slug} AND organization_id <> {id})"
+        )
+        .scalar()
+        .await?;
+        if theirs.is_some() {
+            return Ok(Err(TAKEN.to_string()));
+        }
+        let renamed = laravel::db::transaction(async |tx| {
+            // The slug it has now, read under a lock: two renames at once each record the slug they really replaced
+            let old: String = laravel::db::query!(tx, "SELECT slug FROM organizations WHERE id = {id} FOR UPDATE")
+                .scalar()
+                .await?
+                .ok_or_else(|| laravel::Error::msg("the organization is gone"))?;
+            if old == slug {
+                return Ok(Ok(old));
+            }
+            let kept: Option<i64> = laravel::db::query!(
+                tx,
+                "SELECT count(*) FROM previous_organization_slugs WHERE organization_id = {id} AND slug <> {slug}"
+            )
+            .scalar()
+            .await?;
+            if kept.unwrap_or(0) >= MAX_PREVIOUS_SLUGS {
+                return Ok(Err(format!(
+                    "this organization has changed its slug {MAX_PREVIOUS_SLUGS} times, and each old slug stays \
+                     reserved for it; contact support@visualci.com to change it again"
+                )));
+            }
+            laravel::db::query!(
+                tx,
+                "DELETE FROM previous_organization_slugs WHERE slug = {slug} AND organization_id = {id}"
+            )
+            .delete()
+            .await?;
+            // A slug that became reserved since it was taken isn't kept: its path belongs to the app now
+            if valid_slug(&old) {
+                laravel::db::query!(
+                    tx,
+                    "INSERT INTO previous_organization_slugs (slug, organization_id) VALUES ({old}, {id})"
+                )
+                .insert()
+                .await?;
+            }
+            laravel::db::query!(tx, "UPDATE organizations SET slug = {slug}, updated_at = now() WHERE id = {id}")
+                .update()
+                .await?;
+            Ok(Ok(old))
+        })
+        .await;
+        let old = match renamed {
+            Ok(Ok(old)) => old,
+            Ok(Err(refused)) => return Ok(Err(refused)),
+            Err(e) if laravel::db::is_unique_violation(&e) => return Ok(Err(TAKEN.to_string())),
+            Err(e) => return Err(e),
+        };
+        if old != slug {
+            tracing::info!(organization_id = id, from = old, to = slug, "organization slug renamed");
+        }
+        Ok(Ok(Self::find_or_fail(id).await?))
     }
 }

@@ -1716,6 +1716,11 @@ tr.row-clickable button,
   min-width: 0;
 }
 
+/* General's slug sits outside the display-name form (its own Change button): keep the fields' spacing between them. */
+.settings-fields + .settings-fields {
+  margin-top: var(--space-5);
+}
+
 /* A fieldset that only groups (and disables) its fields. */
 .settings-plain {
   margin: 0;

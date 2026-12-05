@@ -75,20 +75,71 @@ function General({ org, admin }: { org: Org; admin: boolean }) {
             )}
           </div>
         </Field>
-        <div className="field">
-          <span className="field-label">
-            <span id="org-slug-label">Slug</span>
-            <Help label="About the slug">Part of every address and project name: {org.slug}/project. It can’t be changed.</Help>
-          </span>
-          <div className="input-row">
-            <code className="mono settings-value" aria-labelledby="org-slug-label">
-              {org.slug}
-            </code>
-            <CopyButton text={org.slug} />
-          </div>
-        </div>
       </form>
+      <div className="settings-fields">
+        {admin ? (
+          <Slug key={org.slug} org={org} />
+        ) : (
+          <div className="field">
+            <span className="field-label">
+              <span id="org-slug-label">Slug</span>
+              <Help label="About the slug">Part of every address and project name: {org.slug}/project.</Help>
+            </span>
+            <div className="input-row">
+              <code className="mono settings-value" aria-labelledby="org-slug-label">
+                {org.slug}
+              </code>
+              <CopyButton text={org.slug} />
+            </div>
+          </div>
+        )}
+      </div>
     </section>
+  )
+}
+
+/** The slug, for admins to change. The old one keeps working: its pages and galleries redirect here. */
+function Slug({ org }: { org: Org }) {
+  const update = useUpdateOrg(org.slug)
+  const navigate = useNavigate()
+  const [slug, setSlug] = useState(org.slug)
+  const next = slug.trim()
+  const dirty = next !== org.slug
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        update.mutate({ slug: next }, { onSuccess: () => navigate({ to: '/$org/settings', params: { org: next } }) })
+      }}
+    >
+      <Field
+        label="Slug"
+        hint={
+          <>
+            Part of every address and project name: {org.slug}/project. The old slug keeps working after a change: its
+            pages and gallery URLs redirect to the new one, and the CLI, API and MCP accept project names with either.
+          </>
+        }
+        htmlFor="org-slug"
+        error={update.isError ? errorMessage(update.error) : null}
+      >
+        <div className="input-row">
+          <input
+            id="org-slug"
+            className="input mono"
+            required
+            maxLength={60}
+            pattern="[a-z0-9-]+"
+            value={slug}
+            onChange={(e) => setSlug(e.target.value.toLowerCase())}
+          />
+          <CopyButton text={org.slug} />
+          <Button type="submit" disabled={!dirty || !next} loading={update.isPending}>
+            Change
+          </Button>
+        </div>
+      </Field>
+    </form>
   )
 }
 

@@ -20,10 +20,10 @@ Tailwind's typography plugin (`.prose`) underlines links. Buttons made from link
 
 ## The replay
 
-Our fork ([visualci-com/daisyui](https://github.com/visualci-com/daisyui)) builds daisyUI from the commit with its own build script, compiles two small test pages with Tailwind (a page of prose with links and buttons, and a page of components), and screenshots each in the light and dark themes. That's four screenshots per build. For each commit we pushed its parent as a baseline and opened a pull request with the commit on top.
+Our fork ([visualcihq/daisyui](https://github.com/visualcihq/daisyui)) builds daisyUI from the commit with its own build script, compiles two small test pages with Tailwind (a page of prose with links and buttons, and a page of components), and screenshots each in the light and dark themes. That's four screenshots per build. For each commit we pushed its parent as a baseline and opened a pull request with the commit on top.
 
-- **bbc8991, [build #12](https://app.visualci.com/visualci-com/daisyui/builds/12):** 2 of 4 screenshots changed, the prose page in both themes. The diff marks new underlines under `a.btn` and `a.btn-outline`, and a few pixels along the top edges of three buttons from the rewrite. The components page didn't change: the rest of the rewrite was visually identical, so the reviewer sees only these changes.
-- **c1e1e11, [build #14](https://app.visualci.com/visualci-com/daisyui/builds/14):** again only the prose page changed, in both themes. The diff shows the fix working (`a.btn` and `a.btn-outline` lose their underlines) and what else it did: both ordinary links in the text lose theirs, and `a.btn-link` gains one. A one-line fix, and its whole effect is marked on one screenshot.
+- **bbc8991, [build #12](https://app.visualci.com/visualcihq/daisyui/builds/12):** 2 of 4 screenshots changed, the prose page in both themes. The diff marks new underlines under `a.btn` and `a.btn-outline`, and a few pixels along the top edges of three buttons from the rewrite. The components page didn't change: the rest of the rewrite was visually identical, so the reviewer sees only these changes.
+- **c1e1e11, [build #14](https://app.visualci.com/visualcihq/daisyui/builds/14):** again only the prose page changed, in both themes. The diff shows the fix working (`a.btn` and `a.btn-outline` lose their underlines) and what else it did: both ordinary links in the text lose theirs, and `a.btn-link` gains one. A one-line fix, and its whole effect is marked on one screenshot.
 
 We rejected both, with the reason on each build. Upstream, the first one shipped in 16 releases and the second in 2.
 

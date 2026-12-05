@@ -1339,3 +1339,27 @@ async fn delete_project_takes_an_admin_and_the_projects_full_name(app: Applicati
         .assert_status(401);
     Ok(())
 }
+
+/// After the organization's slug changes, a project token still answers to its project's old name (resolved to the
+/// same organization by id), and still refuses another organization's project.
+#[laravel::test]
+async fn a_project_token_answers_to_its_projects_old_name(app: Application) -> laravel::Result<()> {
+    let f = fixture().await?;
+    let new = format!("{}-hq", f.org);
+    app::auth::orgs::rename(f.organization_id, &new).await?;
+    let get = |project: String| {
+        app.post("/mcp")
+            .header("authorization", format!("Bearer {}", f.project_token))
+            .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": "get_project", "arguments": { "project": project } } }))
+            .header("accept", "application/json, text/event-stream")
+    };
+    for name in [format!("{}/pdfs", f.org), format!("{new}/pdfs")] {
+        let r = get(name.clone()).await;
+        r.assert_ok();
+        assert_eq!(r.json()["result"]["isError"].as_bool(), Some(false), "{name}: {}", r.text());
+    }
+    let r = get(format!("{}/shots", f.org)).await;
+    assert_eq!(r.json()["result"]["isError"].as_bool(), Some(true), "{}", r.text());
+    Ok(())
+}

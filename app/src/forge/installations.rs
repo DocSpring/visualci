@@ -563,7 +563,7 @@ async fn create_for_account(user: &User, login: &str, name: &str) -> laravel::Re
     let mut candidates = vec![base.clone(), format!("{base}-github")];
     candidates.extend((2..=20).map(|n| format!("{base}-github-{n}")));
     for slug in candidates.into_iter().filter(|s| valid_slug(s)) {
-        if Organization::query().filter(Organization::slug.eq(slug.as_str())).exists().await? {
+        if Organization::slug_taken(&slug).await? {
             continue;
         }
         let user_id = user.id;

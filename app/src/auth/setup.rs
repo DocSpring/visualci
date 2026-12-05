@@ -109,7 +109,8 @@ pub async fn update(
     let user_id = user.id;
     let row = db::query!(
         "SELECT o.id, m.role FROM organizations o \
-         LEFT JOIN memberships m ON m.organization_id = o.id AND m.user_id = {user_id} WHERE o.slug = {org}"
+         LEFT JOIN memberships m ON m.organization_id = o.id AND m.user_id = {user_id} WHERE o.id IN (SELECT id FROM organizations WHERE slug = {org} UNION ALL \
+           SELECT organization_id FROM previous_organization_slugs WHERE slug = {org})"
     )
     .select_one()
     .await?

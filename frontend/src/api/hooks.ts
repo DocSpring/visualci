@@ -484,15 +484,22 @@ export function useUpdateSetup(org: string) {
   })
 }
 
-export type OrgChange = { name?: string; project_threshold?: number; project_comment_when_unchanged?: boolean }
+export type OrgChange = {
+  name?: string
+  slug?: string
+  project_threshold?: number
+  project_comment_when_unchanged?: boolean
+}
 
-/** Rename the organization, or change the settings new projects start with (admins). */
+/** Rename the organization or change its slug, or change the settings new projects start with (admins). */
 export function useUpdateOrg(org: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (change: OrgChange) => patch(orgPath(org), change),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.org(org) })
+    onSuccess: (_, change) => {
+      // A new slug: what was read under the old one is stale (it still answers, through the old slug's redirect)
+      if (change.slug && change.slug !== org) qc.removeQueries({ queryKey: keys.org(org) })
+      else qc.invalidateQueries({ queryKey: keys.org(org) })
       qc.invalidateQueries({ queryKey: keys.me })
     },
   })
