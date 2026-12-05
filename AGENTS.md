@@ -109,6 +109,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   anything main's code still names. This is deploy safety, not backwards compatibility: the old column still goes, one
   release later. (4 Dec 2026, a dropped organizations column failed every request for ~20 s, a new user's first build
   among them.)
+- Migrations run in file-name order and the database records each by name. Name a new one
+  `YYYY_MM_DD_HHMMSS_snake_case.rs` with a timestamp after every migration on main, and never rename or delete one that
+  is on main. If another branch's migration merged first with a later timestamp, rename yours to a newer one before
+  merging. scripts/ci/check_migrations.sh checks all three in the same job.
 - The server connects with sqlx's prepared-statement cache off (`config::without_statement_cache`): a migration that
   adds a column makes Postgres refuse an old pod's cached `SELECT table.*` ("cached plan must not change result type").
   Keep it off. `tests/rollouts.rs` fails if it comes back on. (4 Dec 2026, #178's rollout.)
