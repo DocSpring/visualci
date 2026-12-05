@@ -40,7 +40,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 COPY app/ app/
 # app/src/skills.rs embeds the skills
-COPY skills/ skills/
+COPY plugin/skills/ plugin/skills/
 ARG BUILD_SHA=dev
 ENV BUILD_SHA=${BUILD_SHA}
 RUN cargo build --release --locked -p visualci-app --bin visualci-app

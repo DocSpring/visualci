@@ -1,9 +1,9 @@
-//! VisualCI's agent skills (skills/ at the repository's root, generated from the docs pages by
+//! VisualCI's agent skills (plugin/skills/, generated from the docs pages by
 //! frontend/scripts/skills.mjs), embedded at build time for the MCP server's `get_skill`.
 
 use include_dir::{Dir, include_dir};
 
-static SKILLS: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../skills");
+static SKILLS: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../plugin/skills");
 /// The skills' contents hash (build.rs): reading it makes them part of this crate's compile key, so an edited skill
 /// rebuilds it.
 const _SKILLS_HASH: &str = env!("VISUALCI_SKILLS_HASH");

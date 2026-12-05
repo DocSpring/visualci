@@ -1,15 +1,19 @@
-// VisualCI's agent skills (skills/<name>/SKILL.md at the repository's root), generated from the docs pages that have a
+// VisualCI's agent skills (plugin/skills/<name>/SKILL.md), generated from the docs pages that have a
 // `skill` and `skill_description` in their front matter, so a skill always says what its page says. The `visualci`
 // skill also lists every other skill, so an agent that loads it finds the right one.
 //
-//   node scripts/skills.mjs           write skills/
-//   node scripts/skills.mjs --check   fail when skills/ isn't what the pages generate (CI runs this)
+//   node scripts/skills.mjs           write plugin/skills/ and the plugin files
+//   node scripts/skills.mjs --check   fail when they aren't what the pages generate (CI runs this)
 //
-// The repository's root is also the plugin for each agent that installs from a repository, all with the same skills/
-// and MCP server: Claude Code (.claude-plugin/ and .mcp.json, the source), and Cursor (.cursor-plugin/) and Gemini CLI
-// (gemini-extension.json, GEMINI.md), which this script writes from the Claude plugin's manifest so their names,
-// descriptions and versions never drift. `npx skills add DocSpring/visualci` reads skills/, scripts/site.mjs publishes
-// them at visualci.com/.well-known/agent-skills/, and the MCP server's get_skill tool embeds them.
+// plugin/ is the plugin for each agent that installs from a repository, all with the same skills and MCP server:
+// Claude Code (plugin/.claude-plugin/plugin.json and plugin/.mcp.json, the source) and Cursor (plugin/.cursor-plugin/).
+// It holds only Markdown, JSON and an image, as the Claude plugin directory requires of an unverified organization's
+// plugin. The repository's root holds each agent's marketplace (.claude-plugin/ and .cursor-plugin/marketplace.json,
+// pointing at plugin/) and the Gemini CLI extension (gemini-extension.json, GEMINI.md, and skills, a link to
+// plugin/skills), which installs from the root. This script writes the Cursor and Gemini files from the Claude
+// plugin's manifest so their names, descriptions and versions never drift. `npx skills add DocSpring/visualci` reads
+// the skills, scripts/site.mjs publishes them at visualci.com/.well-known/agent-skills/, and the MCP server's
+// get_skill tool embeds them.
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { LINUX_TARBALL, PLACEHOLDER, fillCliVersion } from './cli-version.mjs'
@@ -17,7 +21,8 @@ import { SITE, absoluteLinks, markdownPath, pageSlugs, readPage, root } from './
 
 const PLACEHOLDER_TEST = (text) => text.search(PLACEHOLDER) >= 0
 
-export const skillsDir = join(root, '../skills')
+const PLUGIN = 'plugin'
+export const skillsDir = join(root, '..', PLUGIN, 'skills')
 const MAIN = 'visualci'
 
 /** Every skill, by name: its SKILL.md, from its docs page. */
@@ -67,17 +72,23 @@ export async function generateSkills() {
 
 const repoRoot = join(root, '..')
 
-/** The Cursor plugin and the Gemini CLI extension, by path from the repository's root, from the Claude plugin. */
+/** The marketplaces, the Cursor plugin and the Gemini CLI extension, by path from the repository's root, from the Claude
+ * plugin. */
 export async function generatePluginFiles() {
-  const claude = JSON.parse(await readFile(join(repoRoot, '.claude-plugin/plugin.json'), 'utf8'))
+  const claude = JSON.parse(await readFile(join(repoRoot, PLUGIN, '.claude-plugin/plugin.json'), 'utf8'))
   const market = JSON.parse(await readFile(join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'))
-  const mcp = JSON.parse(await readFile(join(repoRoot, '.mcp.json'), 'utf8')).mcpServers
+  const mcp = JSON.parse(await readFile(join(repoRoot, PLUGIN, '.mcp.json'), 'utf8')).mcpServers
   const json = (v) => `${JSON.stringify(v, null, 2)}\n`
   const servers = (key) => Object.fromEntries(Object.entries(mcp).map(([name, s]) => [name, { [key]: s.url }]))
   const remote = Object.fromEntries(Object.entries(mcp).map(([name, s]) => [name, { type: 'http', url: s.url }]))
   const files = new Map()
+  // Claude Code's marketplace, which `claude plugin marketplace add DocSpring/visualci` reads: one plugin, plugin/.
   files.set(
-    '.cursor-plugin/plugin.json',
+    '.claude-plugin/marketplace.json',
+    json({ ...market, plugins: [{ ...market.plugins[0], name: claude.name, version: claude.version, description: claude.description, source: `./${PLUGIN}` }] }),
+  )
+  files.set(
+    `${PLUGIN}/.cursor-plugin/plugin.json`,
     json({
       name: claude.name,
       displayName: claude.displayName,
@@ -90,7 +101,7 @@ export async function generatePluginFiles() {
       license: claude.license,
       keywords: claude.keywords,
       category: 'developer-tools',
-      logo: 'frontend/public/favicon.svg',
+      logo: './logo.svg',
       skills: './skills/',
       mcpServers: './.cursor-plugin/mcp.json',
     }),
@@ -102,11 +113,12 @@ export async function generatePluginFiles() {
       name: market.name,
       owner: { name: market.owner.name },
       metadata: { description: market.description },
-      plugins: [{ name: claude.name, source: './', description: claude.description }],
+      plugins: [{ name: claude.name, source: `./${PLUGIN}`, description: claude.description }],
     }),
   )
   // Cursor infers the transport from `url`; Gemini CLI takes Claude's shape (`type: http` and `url`).
-  files.set('.cursor-plugin/mcp.json', json({ mcpServers: servers('url') }))
+  files.set(`${PLUGIN}/.cursor-plugin/mcp.json`, json({ mcpServers: servers('url') }))
+  files.set(`${PLUGIN}/logo.svg`, await readFile(join(root, 'public/favicon.svg'), 'utf8'))
   files.set(
     'gemini-extension.json',
     json({
@@ -120,7 +132,7 @@ export async function generatePluginFiles() {
   files.set(
     'GEMINI.md',
     [
-      `<!-- Generated by frontend/scripts/skills.mjs from .claude-plugin/plugin.json. -->`,
+      `<!-- Generated by frontend/scripts/skills.mjs from plugin/.claude-plugin/plugin.json. -->`,
       `# VisualCI`,
       `${claude.description}`,
       `The \`${Object.keys(mcp)[0]}\` MCP server lists builds, shows what changed and approves or rejects it. Sign in with \`/mcp auth ${Object.keys(mcp)[0]}\`.`,
@@ -151,12 +163,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
     if (stale.length || differ.length) {
       console.error(
-        `skills/ or the plugins are out of date (${[...differ.map((n) => `${n} differs`), ...stale.map((n) => `${n} has no page`)].join(', ')}). ` +
-          'Run node scripts/skills.mjs in frontend and commit skills/ and the plugin files.',
+        `plugin/skills/ or the plugin files are out of date (${[...differ.map((n) => `${n} differs`), ...stale.map((n) => `${n} has no page`)].join(', ')}). ` +
+          'Run node scripts/skills.mjs in frontend and commit plugin/ and the plugin files.',
       )
       process.exit(1)
     }
-    console.log(`skills/: ${skills.size} skills, all generated from their docs pages; the Cursor and Gemini plugins match`)
+    console.log(`plugin/skills/: ${skills.size} skills, all generated from their docs pages; the marketplaces and the Cursor and Gemini plugins match`)
   } else {
     for (const name of current.keys()) if (!skills.has(name)) await rm(join(skillsDir, name), { recursive: true })
     for (const [name, text] of skills) {
@@ -167,6 +179,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       await mkdir(join(repoRoot, path, '..'), { recursive: true })
       await writeFile(join(repoRoot, path), text)
     }
-    console.log(`wrote skills/: ${skills.size} skills, and the Cursor and Gemini plugins`)
+    console.log(`wrote plugin/skills/: ${skills.size} skills, the marketplaces, and the Cursor and Gemini plugins`)
   }
 }

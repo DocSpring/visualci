@@ -249,7 +249,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      # skills/ is generated from the docs pages: fail when someone edited one without the other.
+      # plugin/skills/ is generated from the docs pages: fail when someone edited one without the other.
       - run: node scripts/skills.mjs --check
         working-directory: frontend
       - run: pnpm install --frozen-lockfile && pnpm build

@@ -1,17 +1,23 @@
 {
   "name": "visualci",
   "description": "VisualCI's plugin: its MCP server and agent skills.",
-  "owner": { "name": "DocSpring", "url": "https://visualci.com" },
+  "owner": {
+    "name": "DocSpring",
+    "url": "https://visualci.com"
+  },
   "plugins": [
     {
       "name": "visualci",
-      "version": "0.1.63",
+      "version": "0.1.64",
       "description": "Visual regression and snapshot review for PDFs, screenshots, JSON, HTML and text: VisualCI's MCP server and its skills for each CI provider and test tool.",
-      "author": { "name": "DocSpring", "url": "https://visualci.com" },
+      "author": {
+        "name": "DocSpring",
+        "url": "https://visualci.com"
+      },
       "homepage": "https://visualci.com/docs/skills/",
       "repository": "https://github.com/DocSpring/visualci",
       "license": "Apache-2.0",
-      "source": "./",
+      "source": "./plugin",
       "category": "development"
     }
   ]
