@@ -8,7 +8,7 @@
   {{- range $x := $d.values -}}
     {{- range $.variants }}{{ if eq (index .values $d.key) $x.key }}{{ $labels = $labels | append $x.label }}{{ break }}{{ end }}{{ end -}}
   {{- end -}}
-  {{- $parts = $parts | append (delimit $labels " and ") -}}
+  {{- $parts = $parts | append (delimit $labels $.model.text.and) -}}
 {{- end -}}
 {{- $thumb := $v.thumb -}}
 {{- $out := printf `<img class="vg-img" data-vg-for="%s"` (delimit .ids " ") -}}

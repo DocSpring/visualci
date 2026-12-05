@@ -4,7 +4,7 @@ invalid one's message, or "". .o is the options. */ -}}
 {{- $sizeKeys := slice -}}
 {{- range .dims }}{{ if eq .key "size" }}{{ range .values }}{{ $sizeKeys = $sizeKeys | append .key }}{{ end }}{{ end }}{{ end -}}
 {{- $bad := "" -}}
-{{- range $name := slice "screens" "groups" "order" "groupOrder" "credit" "themeSwitch" "layout" "seeAll" "preload" -}}
+{{- range $name := slice "screens" "groups" "order" "groupOrder" "credit" "themeSwitch" "layout" "seeAll" "preload" "deepLinks" "text" -}}
   {{- $v := index $o $name -}}
   {{- if eq $v nil }}{{ continue }}{{ end -}}
   {{- $kind := partial "visualci-gallery/kind.html" $v -}}
@@ -33,8 +33,16 @@ invalid one's message, or "". .o is the options. */ -}}
   {{- else if in (slice "order" "groupOrder") $name -}}
     {{- $ok = eq $kind "list" -}}
     {{- if $ok }}{{ range $v }}{{ if ne (printf "%T" .) "string" }}{{ $ok = false }}{{ end }}{{ end }}{{ end -}}
-  {{- else if in (slice "credit" "themeSwitch") $name -}}
+  {{- else if in (slice "credit" "themeSwitch" "deepLinks") $name -}}
     {{- $ok = eq $kind "bool" -}}
+  {{- else if eq $name "text" -}}
+    {{- $ok = eq $kind "map" -}}
+    {{- $keys := partial "visualci-gallery/text-defaults.html" -}}
+    {{- if $ok -}}
+      {{- range $k, $x := $v -}}
+        {{- if not (and (isset $keys $k) (in (slice "null" "string") (partial "visualci-gallery/kind.html" $x))) }}{{ $ok = false }}{{ break }}{{ end -}}
+      {{- end -}}
+    {{- end -}}
   {{- else if eq $name "layout" -}}
     {{- $ok = and (eq $kind "string") (in (slice "grid" "strip") $v) -}}
   {{- else if eq $name "seeAll" -}}

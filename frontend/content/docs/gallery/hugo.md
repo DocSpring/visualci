@@ -8,7 +8,7 @@ The `visualci-gallery` Hugo module puts a [public gallery](/docs/gallery/) in a 
 It needs Hugo 0.146 or later, and Go for Hugo Modules. Add the module to your site (`hugo mod init` first if your site isn't a Hugo module yet):
 
 ```sh
-hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.3.0
+hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.4.0
 ```
 
 A gallery needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/hugo/examples/site), which VisualCI's tests build with `hugo` and check in a browser.
@@ -47,7 +47,7 @@ Use `{{< >}}`, not `{{% %}}`, so Markdown leaves the gallery's HTML alone. Each 
 
 ## Options
 
-Options go inside the shortcode as YAML, in the gallery's own spelling (`headingLevel`, `groupOrder`, `themeSwitch`, `seeAll`). On this page the gallery gets a heading, and two screens get a title and a caption. `order` puts two screens first. The Mac approver group gets a new title and shows its windows whole, and the iPhone tab comes first:
+Options go inside the shortcode as YAML, in the gallery's own spelling (`headingLevel`, `groupOrder`, `themeSwitch`, `seeAll`, `deepLinks`). On this page the gallery gets a heading, and two screens get a title and a caption. `order` puts two screens first. The Mac approver group gets a new title and shows its windows whole, and the iPhone tab comes first:
 
 <!-- example: clients/gallery/hugo/examples/site/content/tour.md -->
 ```md
@@ -69,7 +69,7 @@ groupOrder: [iPhone, Web]
 {{< /visualci-gallery >}}
 ```
 
-An option with a plain value can be a parameter instead: `{{< visualci-gallery manifest="…" layout="strip" credit=true />}}`. Giving an option both ways fails the build. A screen's key is its screenshots' name without the theme and width: `overview-light-1440` and `overview-dark-390` are the screen `overview`. Groups go by the names in `visualci.yml`'s `gallery` section. `title: null` leaves the gallery's heading out, under the page's own. Quote a screen key or group name that YAML would read as something else: `"on"`, `"no"`, `"2024"`. Give each gallery on a page its own `id`. [Gallery options](/docs/gallery/options/) describes every option, and how screenshot names pair into screens.
+An option with a plain value can be a parameter instead: `{{< visualci-gallery manifest="…" layout="strip" credit=true />}}`. Giving an option both ways fails the build. A screen's key is its screenshots' name without the theme and width: `overview-light-1440` and `overview-dark-390` are the screen `overview`. Groups go by the names in `visualci.yml`'s `gallery` section. `title: null` leaves the gallery's heading out, under the page's own. Quote a screen key or group name that YAML would read as something else: `"on"`, `"no"`, `"2024"`. Give each gallery on a page its own `id`. `deepLinks: true` puts the open tab and screen in the page's URL ([Deep links](/docs/gallery/options/#deep-links)), and `text` changes the gallery's words, for another language ([Your own words](/docs/gallery/options/#your-own-words)). [Gallery options](/docs/gallery/options/) describes every option, and how screenshot names pair into screens.
 
 ## In a layout
 
@@ -138,5 +138,5 @@ Hugo keeps what it downloads in its cache, so the module reads each manifest und
 `hugo mod get` writes the version to your site's `go.mod`, so an update is a change you make:
 
 ```sh
-hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.3.0
+hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.4.0
 ```

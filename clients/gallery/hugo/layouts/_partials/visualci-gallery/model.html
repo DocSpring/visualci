@@ -5,7 +5,8 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
 {{- $o := .options | default dict -}}
 {{- $err := partial "visualci-gallery/check-manifest.html" $m -}}
 {{- $heading := 2 -}}
-{{- $title := "Screenshots" -}}
+{{- $title := "" -}}
+{{- $titleSet := false -}}
 {{- $gid := "vg" -}}
 {{- $dims := slice -}}
 {{- if not $err -}}
@@ -19,6 +20,7 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
   {{- end -}}
 {{- end -}}
 {{- if and (not $err) (isset $o "title") -}}
+  {{- $titleSet = true -}}
   {{- $t := index $o "title" -}}
   {{- if eq $t nil }}{{ $title = index dict "none" }}{{ else if eq (printf "%T" $t) "string" }}{{ $title = $t }}{{ else }}{{ $err = "gallery option title is invalid" }}{{ end -}}
 {{- end -}}
@@ -248,16 +250,30 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
     {{- $layout := index $o "layout" | default "grid" -}}
     {{- $switch := index $o "themeSwitch" -}}
     {{- $credit := index $o "credit" -}}
+    {{- /* The gallery's own words (Text): the defaults, with the text option's non-null strings over them. */ -}}
+    {{- $words := partial "visualci-gallery/text-defaults.html" -}}
+    {{- with index $o "text" -}}
+      {{- $given := . -}}
+      {{- $filled := dict -}}
+      {{- range $k, $d := $words -}}
+        {{- $x := index $given $k -}}
+        {{- $filled = merge $filled (dict $k (cond (ne $x nil) $x $d)) -}}
+      {{- end -}}
+      {{- $words = $filled -}}
+    {{- end -}}
+    {{- if not $titleSet }}{{ $title = $words.label }}{{ end -}}
     {{- $out = dict "model" (dict
       "layout" $layout
       "themeSwitch" (and (eq $layout "grid") (ne $switch false))
       "seeAll" $seeAll
       "title" $title
-      "label" (cond (eq $title nil) "Screenshots" $title)
+      "label" (cond (eq $title nil) $words.label $title)
       "headingLevel" $heading
       "id" $gid
       "credit" (eq $credit true)
       "preload" $preload
+      "deepLinks" (eq (index $o "deepLinks") true)
+      "text" $words
       "dimensions" $shaped
       "groups" $built) -}}
   {{- end -}}
