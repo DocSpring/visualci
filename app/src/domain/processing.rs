@@ -688,11 +688,22 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
             removed.push(key.clone());
         }
     }
+    // A subset build's skipped snapshots that the branch's previous build changed or added without an approval carry
+    // that version, compared with the baseline, rather than the baseline itself: it still needs a review (sc-9763).
+    let unreviewed = super::reruns::unreviewed_carry(&build, &seen, &carry).await?;
+    let from_branch = unreviewed.as_ref().map(|u| &u.rows);
+    for key in from_branch.into_iter().flat_map(HashMap::keys) {
+        if !base_snapshots.contains_key(key) {
+            carried.entry(grouping.key(&key.0)).or_default().push(key.clone());
+        }
+    }
+    let branch_groups: HashSet<String> =
+        from_branch.into_iter().flat_map(HashMap::keys).map(|k| grouping.key(&k.0)).collect();
     // A carried group the build sent nothing of, whose baselines one earlier build holds exactly, is read from that
     // build: no rows are written for it (docs/design-storage.md).
     let mut candidates = BTreeMap::new();
     for (group, keys) in &carried {
-        if sent_keys.contains(group) || build.mode != "ci" {
+        if sent_keys.contains(group) || build.mode != "ci" || branch_groups.contains(group) {
             continue;
         }
         let bases: Vec<&Snapshot> = keys.iter().filter_map(|k| base_snapshots.get(k)).collect();
@@ -712,9 +723,13 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
             continue;
         }
         for key in keys {
-            let Some(base) = base_snapshots.get(key) else { continue };
-            Box::pin(carry_forward(&build, &settings, store, base)).await?;
+            let base = base_snapshots.get(key);
+            let Some(source) = from_branch.and_then(|rows| rows.get(key)).or(base) else { continue };
+            Box::pin(carry_forward(&build, &settings, store, source, base)).await?;
         }
+    }
+    if let Some(unreviewed) = &unreviewed {
+        super::reruns::keep_rejections(id, unreviewed).await?;
     }
     for (name, platform) in &removed {
         let Some(base) = base_snapshots.get(&(name.clone(), platform.clone())) else { continue };
@@ -737,6 +752,9 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     // The file's settings: a loosening ci_mode it can't use, ignore rules that matched nothing, and whether they hide
     // more than the base build's (then the build gets a "visualci.yml" item to review).
     let mut warnings = settings.config_warnings();
+    if let Some(u) = &unreviewed {
+        warnings.push(super::reruns::unreviewed_carry_warning(u.rows.len(), u.number));
+    }
     let names: Vec<String> = super::snapshots::of_build(id).await?.into_iter().map(|s| s.name).collect();
     if settings.scoped_rules().0 == Source::File {
         for rule in settings.unmatched_rules(names.iter().map(String::as_str)) {
@@ -840,29 +858,31 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     concluded
 }
 
-/// Carry a base snapshot forward into a build as its own row, compared with the base (unchanged).
+/// Carry a snapshot the build didn't send into it as its own row, compared with its base: the base itself (unchanged),
+/// or the branch's previous build's unapproved version of it (changed, or added when there's no base).
 async fn carry_forward(
     build: &Build,
     settings: &BuildSettings<'_>,
     store: &BlobStore,
-    base: &Snapshot,
+    source: &Snapshot,
+    base: Option<&Snapshot>,
 ) -> laravel::Result<()> {
     let (id, pid) = (build.id, laravel::str::uuid7());
-    let group_key = groups::grouping(build.group_depth).key(&base.name);
+    let group_key = groups::grouping(build.group_depth).key(&source.name);
     let (name, platform, kind, format, fingerprint, blob, render_id, engine, rules, environment, threshold, aa, meta) = (
-        &base.name,
-        &base.platform,
-        &base.kind,
-        &base.format,
-        &base.source_fingerprint,
-        &base.source_blob,
-        base.render_id,
-        &base.engine,
-        &base.ignore_rules,
-        &base.environment,
-        base.threshold,
-        base.ignore_anti_aliasing,
-        &base.meta,
+        &source.name,
+        &source.platform,
+        &source.kind,
+        &source.format,
+        &source.source_fingerprint,
+        &source.source_blob,
+        source.render_id,
+        &source.engine,
+        &source.ignore_rules,
+        &source.environment,
+        source.threshold,
+        source.ignore_anti_aliasing,
+        &source.meta,
     );
     // A second run of this processing (the job retried after a run that stopped part-way) finds the row there
     // already: it compares it again only when that run stopped before comparing it.
@@ -884,7 +904,7 @@ async fn carry_forward(
     if inserted == 0 && !(carried.carried_forward && carried.state == "pending") {
         return Ok(());
     }
-    if let Err(e) = compare(&mut carried, store, settings, Some(base)).await {
+    if let Err(e) = compare(&mut carried, store, settings, base).await {
         tracing::warn!(build = id, snapshot = carried.id, error = %e, "carrying a snapshot forward failed");
         mark_failed(&mut carried, &format!("comparison failed: {e}")).await?;
     }
@@ -938,8 +958,11 @@ async fn conclude(
     // the default branch only when its pull request merges (`baselines::record_merge`). A local run's changes always
     // wait for review: approving one sets the baseline for its branch and environment.
     let first_on_default = build.mode == "ci" && !has_base && build.branch == default_branch;
+    // A carried change the branch's previous build had rejected keeps its rejection (`reruns::keep_rejections`).
+    let rejected = all.iter().any(|s| s.carried_forward && is_change(s) && s.review.as_deref() == Some("rejected"));
     let review_state = match conclusion {
         "failed" => "none",
+        _ if rejected => "rejected",
         "unchanged" => "auto_approved",
         _ if first_on_default => "auto_approved",
         _ => "pending",

@@ -90,11 +90,21 @@ pub async fn check_for(build: &Build, project: &Project, org: &Organization) -> 
     let mut check = Box::pin(own_check(shown, project, org)).await?;
     if let Some(earlier) = &earlier {
         check.title = format!("{} (build #{})", check.title, earlier.number).chars().take(120).collect();
-        check.summary = format!(
-            "No snapshots were sent in build #{} (a rerun of failed jobs?). Build #{} already covers this commit, so \
-             this check shows its result.\n\n{}",
-            build.number, earlier.number, check.summary
-        );
+        let why = if earlier.commit_sha == build.commit_sha {
+            format!(
+                "No snapshots were sent in build #{} (a rerun of failed jobs?). Build #{} already covers this commit, \
+                 so this check shows its result.",
+                build.number, earlier.number
+            )
+        } else {
+            format!(
+                "No snapshots were sent in build #{} on purpose (its inputs unchanged?), and build #{}, this branch's \
+                 last build of the suite, isn't approved, so this check shows its result. Review build #{} (or send \
+                 this suite's snapshots again).",
+                build.number, earlier.number, earlier.number
+            )
+        };
+        check.summary = format!("{why}\n\n{}", check.summary);
     }
     check.name = check_name(&build.name);
     check.head_sha.clone_from(&build.commit_sha);

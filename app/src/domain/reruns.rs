@@ -23,13 +23,28 @@
 //! and errors), the same visualci.yml, the same base branch and the same subset and shards, one build with a pull
 //! request and the other without, within the hour, with no settings change or other approval in between
 //! ([`twin`]). Anything else, and it's compared as usual.
+//!
+//! A CI build that skipped work on purpose mustn't pass on a baseline that leaves out its branch's unreviewed changes
+//! (sc-9763). A CI that skips a suite's jobs when their inputs match a run that passed finishes that suite's subset
+//! build empty on purpose (`--allow-empty`, or an `empty_reason`), and such a build would carry the approved baseline
+//! forward and pass. When no build of its commit covers it (above), it follows the branch's newest earlier build of
+//! the suite and environment, whatever its commit, if that build's result isn't settled-good ([`behind`]): still
+//! processing, waiting for review, rejected or failed. It waits, is rejected or fails with it, and turns green when
+//! that build is approved. A subset build that sent some groups and skipped others carries, for each skipped snapshot
+//! the branch's previous build changed or added without an approval, that build's version instead of the baseline
+//! ([`unreviewed_carry`]): it's compared with the baseline and waits for a review here, and a rejected one stays
+//! rejected.
+
+use std::collections::{HashMap, HashSet};
 
 use laravel::db;
 use laravel::model::update;
 
 use super::builds::EMPTY_BUILD;
+use super::groups::Carry;
 use super::processing;
-use crate::models::Build;
+use super::snapshots::is_config_item;
+use crate::models::{Build, Snapshot};
 
 /// The warning on a build that was sent no snapshots and follows an earlier one.
 #[must_use]
@@ -37,6 +52,29 @@ pub fn covered_warning(number: i32) -> String {
     format!(
         "No snapshots were sent in this run; build #{number} already covers this commit (a rerun of failed jobs?), so \
          this build shows its result."
+    )
+}
+
+/// The warning on a build that was finished empty on purpose and follows the branch's earlier build of its suite,
+/// whose changes aren't approved.
+#[must_use]
+pub fn behind_warning(number: i32) -> String {
+    format!(
+        "No snapshots were sent in this run on purpose (its inputs unchanged?), but build #{number}, this branch's \
+         last build of the suite, isn't approved (waiting for review, rejected or failed), so this build shows its \
+         result rather than passing on the old baseline. Review build #{number}, or send this suite's snapshots again."
+    )
+}
+
+/// The warning on a subset build that carries the branch's previous build's unapproved changes for the snapshots it
+/// didn't send.
+#[must_use]
+pub fn unreviewed_carry_warning(count: usize, number: i32) -> String {
+    let (snapshots, were) = if count == 1 { ("snapshot", "was") } else { ("snapshots", "were") };
+    format!(
+        "{count} {snapshots} this run didn't send {were} changed in build #{number}, this branch's last build of the \
+         suite, and not approved, so this build carries that version and compares it with the baseline: review it \
+         here (a rejected change stays rejected)."
     )
 }
 
@@ -159,6 +197,109 @@ fn run_ended_pattern() -> String {
     format!("{start} %")
 }
 
+/// The branch's newest earlier CI build of the build's project, suite and environment that was finalized (processing,
+/// completed or failed), whatever its commit; the build it follows, when it follows one.
+async fn previous_on_branch(build: &Build, states: &[&str]) -> laravel::Result<Option<Build>> {
+    let (id, project_id, name, environment, branch) =
+        (build.id, build.project_id, build.name.as_str(), build.environment.as_str(), build.branch.as_str());
+    let states: Vec<String> = states.iter().map(ToString::to_string).collect();
+    let found: Option<Build> = db::query!(
+        "SELECT * FROM builds WHERE project_id = {project_id} AND name = {name} AND environment = {environment} \
+           AND branch = {branch} AND mode = 'ci' AND id < {id} AND state IN ({...states}) \
+         ORDER BY id DESC LIMIT 1"
+    )
+    .select_one_as()
+    .await?;
+    match found {
+        Some(Build { covered_by_build_id: Some(root), .. }) => Build::find(root).await,
+        other => Ok(other),
+    }
+}
+
+/// The earlier build a CI build finished empty on purpose follows, when no build of its commit covers it: a subset
+/// build with `allow_empty` (or an `empty_reason`) that was sent no snapshots and matched no groups (a matched group's
+/// contents are its baseline's, so carrying the baseline is right). It follows the branch's newest earlier finalized
+/// build of the suite and environment ([`previous_on_branch`], whatever its commit, the default branch's included),
+/// unless that build's result is settled-good: completed and unchanged, approved or auto-approved, or superseded or
+/// closed (a later review covered its changes, or its pull request was closed). Anything else (still processing,
+/// waiting for review, rejected or failed) and carrying the approved baseline forward would pass a change nobody
+/// approved.
+///
+/// # Errors
+/// On a database error.
+pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
+    if build.mode != "ci" || !build.subset || !build.allow_empty || build.covered_by_build_id.is_some() {
+        return Ok(None);
+    }
+    if !matches!(super::groups::carry(build).await?, Carry::Nothing) || sent(build.id).await? > 0 {
+        return Ok(None);
+    }
+    let Some(earlier) = previous_on_branch(build, &["processing", "completed", "failed"]).await? else {
+        return Ok(None);
+    };
+    let unsettled = match earlier.state.as_str() {
+        "completed" => {
+            earlier.conclusion.as_deref() == Some("failed")
+                || matches!(earlier.review_state.as_str(), "pending" | "rejected")
+        }
+        _ => true,
+    };
+    Ok(unsettled.then_some(earlier))
+}
+
+/// What a CI subset build carries instead of the baseline for the snapshots it didn't send (sc-9763).
+pub struct UnreviewedCarry {
+    /// The branch's previous build those versions are from.
+    pub number: i32,
+    /// By (name, platform): the previous build's row, to carry and compare with the baseline.
+    pub rows: HashMap<(String, String), Snapshot>,
+}
+
+/// For a CI subset build, the snapshots it didn't send (nor carries as a matched group, whose contents are its
+/// baseline's) that the branch's previous build of the suite and environment (its newest earlier completed build, or
+/// the build that one follows) changed or added without an approval, rejected ones included: that build's rows, to
+/// carry instead of the baseline. `None` when there are none.
+///
+/// # Errors
+/// On a database error.
+pub async fn unreviewed_carry(
+    build: &Build,
+    seen: &HashSet<(String, String)>,
+    carry: &Carry,
+) -> laravel::Result<Option<UnreviewedCarry>> {
+    if build.mode != "ci" || !build.subset {
+        return Ok(None);
+    }
+    let Some(previous) = previous_on_branch(build, &["completed"]).await? else { return Ok(None) };
+    let rows: HashMap<(String, String), Snapshot> = super::snapshots::of_build(previous.id)
+        .await?
+        .into_iter()
+        .filter(|s| matches!(s.state.as_str(), "changed" | "added") && !is_config_item(s))
+        .filter(|s| s.review.as_deref() != Some("approved"))
+        .filter(|s| !carry.covers(&s.name))
+        .map(|s| ((s.name.clone(), s.platform.clone()), s))
+        .filter(|(key, _)| !seen.contains(key))
+        .collect();
+    Ok((!rows.is_empty()).then_some(UnreviewedCarry { number: previous.number, rows }))
+}
+
+/// The carried rows whose previous version was rejected stay rejected while they're still a change.
+///
+/// # Errors
+/// On a database error.
+pub async fn keep_rejections(build_id: i64, carried: &UnreviewedCarry) -> laravel::Result<()> {
+    for (name, platform) in carried.rows.iter().filter(|(_, s)| s.review.as_deref() == Some("rejected")).map(|(k, _)| k)
+    {
+        db::query!(
+            "UPDATE snapshots SET review = 'rejected', updated_at = now() WHERE build_id = {build_id} \
+               AND name = {name} AND platform = {platform} AND carried_forward AND state IN ('changed', 'added')"
+        )
+        .update()
+        .await?;
+    }
+    Ok(())
+}
+
 /// When an empty CI build is finalized and no finalized build covers its commit, but an [`unfinished`] one does: it
 /// follows that build, which is finalized with [`adopted_warning`] and queued. Called on finalizing, before the empty
 /// build is processed, so [`follow`] finds it following and the two are processed one after the other.
@@ -189,7 +330,7 @@ pub async fn adopt(build: &Build) -> laravel::Result<()> {
         return Ok(());
     }
     let mut me = build.clone();
-    let warnings = with_warning(&me, earlier.number, true);
+    let warnings = with_warning(&me, &earlier, true);
     update!(me { covered_by_build_id: Some(earlier.id), warnings }).await?;
     tracing::info!(
         build_id = id,
@@ -269,14 +410,18 @@ pub async fn follow(build: &Build) -> laravel::Result<Option<bool>> {
     let empty = sent(build.id).await? == 0;
     let earlier = match build.covered_by_build_id {
         Some(id) => Build::find(id).await?,
-        None if empty => covering(build).await?,
+        // Same commit first ([`covering`]; [`adopt`] set `covered_by_build_id` on finalizing), then the branch.
+        None if empty => match covering(build).await? {
+            Some(earlier) => Some(earlier),
+            None => behind(build).await?,
+        },
         None => twin(build).await?,
     };
     let Some(earlier) = earlier else { return Ok(None) };
     if !matches!(earlier.state.as_str(), "completed" | "failed") {
         if build.covered_by_build_id.is_none() {
             let mut build = build.clone();
-            let warnings = with_warning(&build, earlier.number, empty);
+            let warnings = with_warning(&build, &earlier, empty);
             update!(build { covered_by_build_id: Some(earlier.id), warnings }).await?;
         }
         return Ok(Some(false));
@@ -285,9 +430,19 @@ pub async fn follow(build: &Build) -> laravel::Result<Option<bool>> {
     Ok(Some(true))
 }
 
-fn with_warning(build: &Build, number: i32, empty: bool) -> serde_json::Value {
+/// The build's warnings with the one that says which build it follows and why: the same snapshots ([`twin_warning`]),
+/// none on the same commit ([`covered_warning`]), or none on purpose behind the branch's earlier build
+/// ([`behind_warning`]).
+fn with_warning(build: &Build, earlier: &Build, empty: bool) -> serde_json::Value {
     let mut warnings: Vec<String> = serde_json::from_value(build.warnings.clone()).unwrap_or_default();
-    let warning = if empty { covered_warning(number) } else { twin_warning(number) };
+    let number = earlier.number;
+    let warning = if !empty {
+        twin_warning(number)
+    } else if earlier.commit_sha == build.commit_sha {
+        covered_warning(number)
+    } else {
+        behind_warning(number)
+    };
     if !warnings.contains(&warning) {
         warnings.push(warning);
     }
@@ -317,7 +472,7 @@ pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
         });
         let superseded_by_build_id = earlier.superseded_by_build_id;
         let covered_by_build_id = Some(earlier.id);
-        let warnings = with_warning(&build, earlier.number, sent(build.id).await? == 0);
+        let warnings = with_warning(&build, earlier, sent(build.id).await? == 0);
         let unchanged = build.state == "completed"
             && build.conclusion == conclusion
             && build.review_state == review_state
@@ -375,7 +530,8 @@ pub async fn update_followers(build_id: i64) -> laravel::Result<usize> {
 #[must_use]
 pub fn not_reviewable(number: i32) -> String {
     format!(
-        "This build shows the result of build #{number}, which already compared the same commit (this run sent no \
-         snapshots, or the same ones). Review build #{number} instead."
+        "This build shows the result of build #{number} (this run sent no snapshots, or the same ones): it already \
+         compared this commit, or it's this branch's last build of the suite and isn't approved yet. Review build \
+         #{number} instead."
     )
 }
