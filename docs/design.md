@@ -191,7 +191,8 @@ run 1 in all; changed groups' snapshots are charged as usual. A group can be sen
   old worker refused as unknown during a deploy), fails one still `verifying` an hour after its report, and fails a
   deleted project's renders ("its project was deleted"; claims skip them). A project restored within its 7 days finds
   those renders failed: its next build queues them again (`find_or_queue` takes a failed render back while it has
-  attempts left, and a deleted project's failure used none), while its builds that were waiting concluded failed.
+  attempts left: the failure itself uses none, though a claim before it used one), while its builds that were waiting
+  concluded failed.
   `/internal/renderer/metrics` reports `visualci_renders_overdue` and `visualci_builds_processing_overdue`, which stay
   at 0 while the sweeps run; deleted projects are left out of them and of `/status`. (5 Dec 2026: a 144-page report
   checked every image in the request, ran past the web server's 30 s limit, and the render stayed `rendering`.)

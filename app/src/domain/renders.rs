@@ -316,8 +316,9 @@ pub async fn accept(
 /// Finish a render whose report was accepted ([`accept`]): check its page images are PNGs it uploaded
 /// ([`check_images`]), then record its pages, or fail it saying what's wrong, and process again the builds waiting on
 /// it. The run holds the render first (`finishing_until`, [`FINISH_LEASE_SECONDS`]): a second run (the sweep's, a
-/// retry) while one is working does nothing, and a run that fails lets go so the retry can start at once. Nothing for a
-/// render that isn't `verifying` (finished, or failed by the sweep). Returns the render it finished.
+/// retry) while one is working does nothing, and a run that fails lets go so the retry can start at once. For a render
+/// already `done` or `failed` it only wakes the builds waiting on it (a run that wrote the outcome may have failed
+/// before it woke them). Returns the render it finished.
 ///
 /// # Errors
 /// On a database, storage or queue error (the job tries again).
@@ -330,7 +331,16 @@ pub async fn finish(render_id: i64, store: &crate::storage::BlobStore) -> larave
     )
     .select_one_as()
     .await?;
-    let Some(render) = held else { return Ok(None) };
+    let Some(render) = held else {
+        // Finished already: a run that wrote the outcome may have stopped before waking the builds waiting on it, so
+        // this one wakes them (processing a build that isn't waiting does nothing).
+        if let Some(render) = Render::find(render_id).await?
+            && matches!(render.state.as_str(), "done" | "failed")
+        {
+            wake_waiting(&render).await?;
+        }
+        return Ok(None);
+    };
     let outcome = finish_held(render, store).await;
     if outcome.is_err() {
         // Best effort: the lease runs out by itself.
@@ -360,9 +370,9 @@ async fn finish_held(render: Render, store: &crate::storage::BlobStore) -> larav
             }
         }
     };
+    let Some(finished) = finished else { return Ok(None) };
     // The proofs go only once the render's outcome is written: a run that stopped part-way leaves them for the next.
     delete_proofs(store, render.id, &proofs).await;
-    let Some(finished) = finished else { return Ok(None) };
     wake_waiting(&finished).await?;
     Ok(Some(finished))
 }
@@ -382,6 +392,23 @@ pub async fn fail_unverified(render_id: i64, why: &str) -> laravel::Result<()> {
 async fn fail_unverified_quietly(render_id: i64, why: &str) -> laravel::Result<Option<Render>> {
     let Some(render) = Render::find(render_id).await? else { return Ok(None) };
     fail(&render, Guard::Verifying, &format!("the page images couldn't be checked: {why}")).await
+}
+
+/// Fail a render still `verifying` [`VERIFY_GIVE_UP_SECONDS`] after its report, unless a run holds it now: the hold is
+/// part of the write's condition, so a run that took it meanwhile finishes it instead.
+async fn give_up_unverified(render_id: i64) -> laravel::Result<Option<Render>> {
+    let give_up = VERIFY_GIVE_UP_SECONDS;
+    let error = "the page images couldn't be checked: the check didn't finish within an hour";
+    db::query!(
+        "UPDATE renders SET state = 'failed', error = {error}, completed_at = now(), updated_at = now(), \
+           render_ms = (EXTRACT(EPOCH FROM (now() - claimed_at)) * 1000)::BIGINT, report = NULL, finishing_until = NULL \
+         WHERE id = {render_id} AND state = 'verifying' \
+           AND COALESCE(reported_at, updated_at) < now() - make_interval(secs => {give_up}) \
+           AND (finishing_until IS NULL OR finishing_until < now()) \
+         RETURNING *"
+    )
+    .select_one_as()
+    .await
 }
 
 /// The report's page images this render uploaded to proof keys (already stored, perhaps by another tenant).
@@ -596,7 +623,7 @@ pub async fn sweep() -> laravel::Result<Swept> {
     .await?;
     let mut unverified = Vec::new();
     for id in &stale {
-        if let Some(failed) = fail_unverified_quietly(*id, "the check didn't finish within an hour").await? {
+        if let Some(failed) = give_up_unverified(*id).await? {
             unverified.push(failed);
         }
     }

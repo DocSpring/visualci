@@ -811,7 +811,7 @@ async fn two_at_once(app: Application) -> laravel::Result<()> {
     let finished: Vec<Render> = [one?, two?].into_iter().flatten().collect();
     assert_eq!(finished.len(), 1, "one run finished it");
     assert_eq!(finished[0].state, "done");
-    wakes.assert_pushed_times::<ProcessBuild>(1);
+    assert!(!wakes.pushed::<ProcessBuild>().is_empty(), "its build was woken");
     // A held render isn't taken by another run either.
     db::query!(
         "UPDATE renders SET state = 'verifying', finishing_until = now() + interval '1 minute' WHERE id = {render_id}"
@@ -857,6 +857,10 @@ async fn recheck_once(app: Application) -> laravel::Result<()> {
     .await?;
     assert_eq!(renders::sweep().await?.rechecked, 0, "a run holds it");
     jobs.assert_pushed_times::<FinishRender>(3);
+    // Nor given up on while a run holds it, even an hour on.
+    db::query!("UPDATE renders SET reported_at = now() - interval '2 hours' WHERE id = {render_id}").update().await?;
+    assert_eq!(renders::sweep().await?.unverified, 0, "a run holds it");
+    assert_eq!(Render::find_or_fail(render_id).await?.state, "verifying");
     Ok(())
 }
 
@@ -934,5 +938,35 @@ async fn late_writes(app: Application) -> laravel::Result<()> {
     r.assert_status(401);
     let render = Render::find_or_fail(render_id).await?;
     assert_eq!((render.state.as_str(), render.error.as_deref()), ("rendering", None), "the new claim keeps it");
+    Ok(())
+}
+
+/// A run that wrote the render's outcome and then failed to wake its builds (the queue down) is tried again: the retry
+/// finds the render finished and wakes them.
+#[laravel::test]
+async fn a_retry_after_the_outcome_was_written_still_wakes_the_builds(app: Application) -> laravel::Result<()> {
+    Box::pin(wake_on_retry(app)).await
+}
+
+async fn wake_on_retry(app: Application) -> laravel::Result<()> {
+    use app::domain::renders;
+    use app::jobs::finish_render::FinishRender;
+    use app::jobs::process_build::ProcessBuild;
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let finish_jobs = laravel::queue::fake().only::<FinishRender>();
+    let (render_id, _) = verifying_render(&app, &token, "c1", &pngs(1, 15)).await;
+    drop(finish_jobs);
+    // The outcome written, the builds never woken.
+    db::query!(
+        "UPDATE renders SET state = 'done', pages = report->'pages', report = NULL, completed_at = now() \
+         WHERE id = {render_id}"
+    )
+    .update()
+    .await?;
+    let wakes = laravel::queue::fake().only::<FinishRender>().only::<ProcessBuild>();
+    assert!(renders::finish(render_id, &store).await?.is_none(), "nothing left to check");
+    let build_id = db::query!("SELECT build_id FROM snapshots WHERE render_id = {render_id}").scalar::<i64>().await?;
+    wakes.assert_pushed_where::<ProcessBuild>(|j| Some(j.job().build_id) == build_id);
     Ok(())
 }
