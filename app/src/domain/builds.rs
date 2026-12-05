@@ -372,13 +372,19 @@ pub async fn finalize_shard(build: Build, shard: Option<i32>, allow_empty: bool)
         )
         .update()
         .await?;
-        db::query!(
+        let finalized = db::query!(
             "UPDATE builds SET state = 'processing', finalized_at = now(), updated_at = now() \
              WHERE id = {id} AND state = 'receiving' AND jsonb_array_length(shards_finalized) >= shard_total"
         )
         .update()
         .await?;
-        Build::find_or_fail(id).await
+        let build = Build::find_or_fail(id).await?;
+        // An empty rerun whose suite's earlier build was never finalized finalizes and follows that build.
+        if finalized > 0 {
+            super::reruns::adopt(&build).await?;
+            return Build::find_or_fail(id).await;
+        }
+        Ok(build)
     }
     .await;
     result.or_else(server)

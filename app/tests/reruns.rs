@@ -323,3 +323,54 @@ async fn a_second_run_that_sent_the_same_snapshots_follows_the_first(app: Applic
     assert_eq!(build(4).await?.covered_by_build_id, None);
     Ok(())
 }
+
+/// The first workflow's pdf jobs sent their snapshots, then another job failed and the finalizing job never ran: the
+/// pdf build is still receiving. The rerun of the failed jobs carries the pdf jobs over without running them, so its pdf
+/// build is empty: it finalizes the unfinished build and follows it (DocSpring PR #1482, builds 144 and 153).
+#[laravel::test]
+async fn an_empty_rerun_finalizes_the_unfinished_build_of_its_commit(app: Application) -> laravel::Result<()> {
+    Box::pin(adopting(app)).await
+}
+
+async fn adopting(app: Application) -> laravel::Result<()> {
+    use app::domain::reruns::adopted_warning;
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let pdf = |commit, nonce| Run { name: "pdf", commit, branch: "main", nonce };
+
+    // #1: sent, never finalized, quiet for 6 minutes. #2: the rerun, empty.
+    send(&app, &token, &pdf("c1", "workflow-1-pdf"), &[("invoice.png", RED), ("receipt.png", BLUE)]).await;
+    quiet(build(1).await?.id).await?;
+    let rerun = run(&app, &token, &pdf("c1", "workflow-2-pdf"), &[]).await;
+    let first = build(1).await?;
+    assert_eq!(first.state, "completed", "{first:?}");
+    let first_warnings: Vec<String> = serde_json::from_value(first.warnings.clone()).unwrap_or_default();
+    assert!(first_warnings.contains(&adopted_warning(2)), "{first_warnings:?}");
+    assert_eq!(app::domain::snapshots::of_build(first.id).await?.len(), 2);
+    assert_eq!(rerun["state"], "completed", "{rerun}");
+    assert_eq!(rerun["passed"], true, "{rerun}");
+    assert_eq!(rerun["error"], Value::Null, "{rerun}");
+    assert!(warnings(&rerun).contains(&covered_warning(1)), "{rerun}");
+    assert_eq!(build(2).await?.covered_by_build_id, Some(first.id));
+    assert_eq!(check(2).await?.1, check(1).await?.1);
+
+    // #3 sent a minute ago (a workflow still uploading): an empty #4 doesn't cut it short, and fails as empty.
+    send(&app, &token, &pdf("c2", "workflow-3-pdf"), &[("invoice.png", RED)]).await;
+    let empty = run(&app, &token, &pdf("c2", "workflow-4-pdf"), &[]).await;
+    assert_eq!(empty["error"], EMPTY_BUILD, "{empty}");
+    assert_eq!(build(3).await?.state, "receiving");
+    assert_eq!(build(4).await?.covered_by_build_id, None);
+    Ok(())
+}
+
+/// Nothing has arrived for this build for 6 minutes.
+async fn quiet(id: i64) -> laravel::Result<()> {
+    db::query!(
+        "UPDATE builds SET updated_at = now() - interval '6 minutes', created_at = now() - interval '7 minutes' \
+         WHERE id = {id}"
+    )
+    .update()
+    .await?;
+    db::query!("UPDATE snapshots SET updated_at = now() - interval '6 minutes' WHERE build_id = {id}").update().await?;
+    Ok(())
+}
