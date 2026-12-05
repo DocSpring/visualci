@@ -184,9 +184,14 @@ fn decode_image(sha256: &str, bytes: &[u8]) -> Result<ImageInfo, String> {
 /// [`decode_image`] off the async runtime's threads, so a large image (or hundreds of them) never stalls the other
 /// work on the runtime, such as the processing lock's heartbeat.
 async fn decode(sha256: String, bytes: Vec<u8>) -> Result<ImageInfo, String> {
-    tokio::task::spawn_blocking(move || decode_image(&sha256, &bytes))
-        .await
-        .map_err(|e| format!("decoding the image stopped: {e}"))?
+    // An MCP call's slot goes with the work (crate::mcp::slot_for_blocking).
+    let held = crate::mcp::slot_for_blocking();
+    tokio::task::spawn_blocking(move || {
+        let _held = held;
+        decode_image(&sha256, &bytes)
+    })
+    .await
+    .map_err(|e| format!("decoding the image stopped: {e}"))?
 }
 
 /// Fingerprint image files: up to `concurrency` downloads (`fetch`) at a time, in the calling task, each file decoded

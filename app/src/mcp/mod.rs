@@ -140,6 +140,21 @@ fn tool_slots() -> &'static std::sync::Arc<tokio::sync::Semaphore> {
     &SLOTS
 }
 
+/// The admin endpoint's own slots: two, apart from [`tool_slots`], so staff can still use the ops tools when ordinary
+/// calls have taken every slot, which is when they're needed.
+fn admin_slots() -> &'static std::sync::Arc<tokio::sync::Semaphore> {
+    static SLOTS: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
+        std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(2)));
+    &SLOTS
+}
+
+/// Which slots a call takes: an ordinary tool's, or the admin endpoint's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Slots {
+    Tools,
+    Admin,
+}
+
 /// How long a busy answer asks the client to wait before calling again: long enough for most calls to end, so a
 /// retrying agent backs off instead of adding to the queue.
 pub const BUSY_RETRY_SECS: u64 = 15;
@@ -154,11 +169,16 @@ pub const SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 pub(crate) async fn within_deadline(
     name: &str,
     started: std::time::Instant,
+    slots: Slots,
     past: PastDeadline,
     call: impl std::future::Future<Output = Result<rmcp::model::CallToolResponse, ErrorData>> + Send + 'static,
 ) -> Result<rmcp::model::CallToolResponse, ErrorData> {
     let limit = (started + TOOL_DEADLINE).saturating_duration_since(std::time::Instant::now());
-    within(tool_slots(), limit, name, past, call).await
+    let pool = match slots {
+        Slots::Tools => tool_slots(),
+        Slots::Admin => admin_slots(),
+    };
+    within(pool, limit, name, past, call).await
 }
 
 async fn within(
@@ -181,15 +201,17 @@ async fn within(
     // A call that finishes after its answer was sent logs its error itself: nobody else sees it. The slot is freed
     // when the call ends or is stopped, not when the answer is sent.
     let tool = name.to_owned();
-    let call = async move {
-        let _slot = slot;
-        let result = call.await;
-        if let Err(e) = &result {
-            tracing::warn!(tool, error = %e.message, "an MCP tool call failed");
-        }
-        result
-    }
-    .instrument(tracing::Span::current());
+    let slot = std::sync::Arc::new(slot);
+    let call = HELD_SLOT
+        .scope(slot.clone(), async move {
+            let _slot = slot;
+            let result = call.await;
+            if let Err(e) = &result {
+                tracing::warn!(tool, error = %e.message, "an MCP tool call failed");
+            }
+            result
+        })
+        .instrument(tracing::Span::current());
     let mut task = tokio::spawn(call);
     match tokio::time::timeout(limit, &mut task).await {
         Ok(Ok(result)) => return result,
@@ -221,6 +243,19 @@ async fn within(
         }
     };
     Ok(rmcp::model::CallToolResponse::Complete(tool_error(message)))
+}
+
+tokio::task_local! {
+    /// The slot of the MCP tool call this task runs, for [`slot_for_blocking`].
+    static HELD_SLOT: std::sync::Arc<tokio::sync::OwnedSemaphorePermit>;
+}
+
+/// The running MCP tool call's slot, if this is one, to move into a `spawn_blocking` closure: stopping the call at its
+/// deadline can't stop work already on a blocking thread (a decode, a diff), so the closure holds the slot until that
+/// work really ends, and the slots go on bounding what runs at once. Outside a tool call (a job, the API), `None`.
+#[must_use]
+pub fn slot_for_blocking() -> Option<std::sync::Arc<tokio::sync::OwnedSemaphorePermit>> {
+    HELD_SLOT.try_with(std::sync::Arc::clone).ok()
 }
 
 /// MCP tool calls answered "busy" because every slot was taken: `visualci_mcp_tool_busy_total` in the metrics.
@@ -2412,7 +2447,7 @@ impl ServerHandler for VisualCi {
             this.tool_router.call(rmcp::handler::server::tool::ToolCallContext::new(&this, request, rc)).await
         };
         let result = match in_app {
-            Some(c) => within_deadline(&name, started, past, c.scope(call)).await,
+            Some(c) => within_deadline(&name, started, Slots::Tools, past, c.scope(call)).await,
             None => Err(internal("no Laravel context for this MCP request")),
         };
         explain_arguments(tool.as_ref(), result)
@@ -2825,6 +2860,33 @@ mod deadline_tests {
         assert_eq!(pool.available_permits(), 1, "its slot is free again");
     }
 
+    /// A stopped call's work on a blocking thread keeps the call's slot until it ends: stopping the task can't stop it.
+    #[test]
+    fn a_stopped_calls_blocking_work_keeps_its_slot_until_it_ends() {
+        let pool = slots(1);
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_time().build().expect("a runtime");
+        let (error, _) = text(rt.block_on(async {
+            let call = async {
+                let held = slot_for_blocking();
+                assert!(held.is_some(), "a tool call has a slot to hand on");
+                tokio::task::spawn_blocking(move || {
+                    let _held = held;
+                    std::thread::sleep(std::time::Duration::from_millis(600));
+                })
+                .await
+                .ok();
+                Ok(rmcp::model::CallToolResponse::Complete(structured(json!({ "late": true }))))
+            };
+            within(&pool, std::time::Duration::from_millis(50), "get_snapshot", PastDeadline::Stop, call).await
+        }));
+        assert_eq!(error, Some(true), "stopped at its deadline");
+        assert_eq!(pool.available_permits(), 0, "the blocking work still holds the slot");
+        std::thread::sleep(std::time::Duration::from_millis(900));
+        assert_eq!(pool.available_permits(), 1, "freed when the blocking work ended");
+        assert!(slot_for_blocking().is_none(), "no slot outside a tool call");
+        rt.shutdown_background();
+    }
+
     /// Read-only tools are stopped at the deadline; tools that write, unknown tools and download_build (which writes a
     /// row and queues a job) finish.
     #[test]
@@ -2933,8 +2995,8 @@ mod deadline_tests {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             Ok(rmcp::model::CallToolResponse::Complete(structured(json!({ "ok": true }))))
         };
-        let answer =
-            run(within_deadline("upload_snapshots", long_ago, PastDeadline::Finish, quick)).expect("an answer");
+        let answer = run(within_deadline("upload_snapshots", long_ago, Slots::Tools, PastDeadline::Finish, quick))
+            .expect("an answer");
         let rmcp::model::CallToolResponse::Complete(result) = answer else { panic!("a complete answer") };
         assert_eq!(result.is_error, Some(true), "no time left after a 25 second upload");
     }

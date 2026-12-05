@@ -837,8 +837,8 @@ impl ServerHandler for VisualCiAdmin {
                 }
             }
         });
-        // Admin calls change things and are audited: they finish.
-        super::within_deadline(&label, started, super::PastDeadline::Finish, call).await
+        // Admin calls change things and are audited: they finish, in the admin endpoint's own slots.
+        super::within_deadline(&label, started, super::Slots::Admin, super::PastDeadline::Finish, call).await
     }
 }
 

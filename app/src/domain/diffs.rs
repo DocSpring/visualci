@@ -83,13 +83,18 @@ pub async fn find_or_compute(
     let (base_bytes, head_bytes) = (store.get(base_image).await?, store.get(head_image).await?);
     let mask = mask.clone();
     // Read a row at a time, so a tall full-page screenshot costs a few rows of memory (VISUALCI-PROD-SERVER-6).
+    // An MCP call's slot goes with the work, so a call stopped at its deadline stays counted until the diff ends.
+    let held = crate::mcp::slot_for_blocking();
     let (outcome, overlay_png) = laravel::task::spawn_blocking(move || {
+        let _held = held;
         visualci_core::diff::diff_files(&base_bytes, &head_bytes, options, &mask).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| laravel::Error::msg(e.to_string()))?
     .map_err(|e| laravel::Error::msg(format!("diffing {base_image} and {head_image}: {e}")))?;
 
+    // A call stopped here (an MCP read past its deadline) leaves the overlay's blob with no diff row naming it:
+    // retention deletes blobs nothing has named for a day (retention::prune), so nothing is kept for good.
     let overlay_blob = match overlay_png {
         Some(png) => Some(super::blobs::put(store, png, "image/png").await?.sha256),
         None => None,
