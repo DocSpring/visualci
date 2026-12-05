@@ -333,17 +333,25 @@
   display: none;
 }
 /* Before the script runs: the page's <html data-theme> when it's set, else the reader's setting. */
-:root[data-theme="light"] .vg:not([data-vg-theme]) .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="light"]),
-:root[data-theme="dark"] .vg:not([data-vg-theme]) .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="dark"]) {
+:root[data-theme="light"]
+  .vg:not([data-vg-theme])
+  .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="light"]),
+:root[data-theme="dark"]
+  .vg:not([data-vg-theme])
+  .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="dark"]) {
   display: none;
 }
 @media not all and (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]):not([data-theme="dark"]) .vg:not([data-vg-theme]) .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="light"]) {
+  :root:not([data-theme="light"]):not([data-theme="dark"])
+    .vg:not([data-vg-theme])
+    .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="light"]) {
     display: none;
   }
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]):not([data-theme="dark"]) .vg:not([data-vg-theme]) .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="dark"]) {
+  :root:not([data-theme="light"]):not([data-theme="dark"])
+    .vg:not([data-vg-theme])
+    .vg-img[data-vg-shown]:not([data-vg-shown=""]):not([data-vg-shown~="dark"]) {
     display: none;
   }
 }

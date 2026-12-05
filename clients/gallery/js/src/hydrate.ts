@@ -121,11 +121,13 @@ function browserEnv(): Env {
     timing(url): Timing | null {
       const own = clock.get(url);
       clock.delete(url);
-      const entries = typeof performance !== "undefined" && performance.getEntriesByName ? performance.getEntriesByName(url) : [];
+      const entries =
+        typeof performance !== "undefined" && performance.getEntriesByName ? performance.getEntriesByName(url) : [];
       const e = entries[entries.length - 1] as PerformanceResourceTiming | undefined;
       // Only this request's own entry: a memory-cache hit records none, and the page's earlier entry for the same
       // URL would date the request back to page load.
-      if (e && e.responseEnd > 0 && (!own || e.startTime >= own.start - 1)) return { start: e.startTime, end: e.responseEnd, bytes: e.encodedBodySize > 0 ? e.encodedBodySize : null };
+      if (e && e.responseEnd > 0 && (!own || e.startTime >= own.start - 1))
+        return { start: e.startTime, end: e.responseEnd, bytes: e.encodedBodySize > 0 ? e.encodedBodySize : null };
       return own ? { ...own, bytes: null } : null;
     },
   };
@@ -215,7 +217,8 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
   function effective(el: Element, choice: Choice): Choice {
     const own = values(el);
     const out: Choice = {};
-    for (const d of dims) out[d.key] = own[d.key].indexOf(choice[d.key]) !== -1 || own[d.key].length === 0 ? choice[d.key] : own[d.key][0];
+    for (const d of dims)
+      out[d.key] = own[d.key].indexOf(choice[d.key]) !== -1 || own[d.key].length === 0 ? choice[d.key] : own[d.key][0];
     return out;
   }
   /** A card's combination: its own first value of each dimension (but a "hide" one) it lacks the chosen one of. */
@@ -230,7 +233,8 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     }
     return out;
   }
-  const isOff = (card: HTMLElement, c: Choice) => dims.some((d) => d.missing === "hide" && values(card)[d.key].indexOf(c[d.key]) === -1);
+  const isOff = (card: HTMLElement, c: Choice) =>
+    dims.some((d) => d.missing === "hide" && values(card)[d.key].indexOf(c[d.key]) === -1);
   const imageFor = (card: HTMLElement, c: Choice) => {
     const want = comboOf(cardCombo(card, c));
     return imagesOf(card).find((i) => combosOf(i).indexOf(want) !== -1) ?? null;
@@ -260,9 +264,12 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
   }
 
   const panel = () => root.querySelector<HTMLElement>(".vg-panel:not([hidden])");
-  const panelOf = (t: HTMLButtonElement) => all(".vg-panel").find((p) => p.id === t.getAttribute("aria-controls")) ?? null;
+  const panelOf = (t: HTMLButtonElement) =>
+    all(".vg-panel").find((p) => p.id === t.getAttribute("aria-controls")) ?? null;
   const cardOf = (key: string, within: HTMLElement) =>
-    toArray(within.querySelectorAll<HTMLElement>("[data-vg-screen]")).find((c) => c.getAttribute("data-vg-screen") === key) ?? null;
+    toArray(within.querySelectorAll<HTMLElement>("[data-vg-screen]")).find(
+      (c) => c.getAttribute("data-vg-screen") === key,
+    ) ?? null;
   const theme = () => {
     const p = panel();
     return p ? effective(p, choice).theme : choice.theme;
@@ -305,7 +312,8 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
         const link = card.querySelector<HTMLAnchorElement>("a.vg-thumb");
         if (link && src) link.setAttribute("href", src);
       }
-      for (const sw of toArray(p.querySelectorAll<HTMLElement>(".vg-bar [data-vg-dim]"))) showSwitch(sw, eff[sw.getAttribute("data-vg-dim")!], null);
+      for (const sw of toArray(p.querySelectorAll<HTMLElement>(".vg-bar [data-vg-dim]")))
+        showSwitch(sw, eff[sw.getAttribute("data-vg-dim")!], null);
     }
     // The shown tab's theme and size, for a site's own CSS and scripts.
     root.setAttribute("data-vg-theme", theme());
@@ -407,9 +415,13 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
         // Only the cards either side are planned: a long tab's every card would cost a lot per step.
         const p = panel();
         const effPanel = p ? effective(p, choice) : eff;
-        const near = (j: number) => [1, 2, -1, -2].some((by) => (((i + by) % list.length) + list.length) % list.length === j);
+        const near = (j: number) =>
+          [1, 2, -1, -2].some((by) => (((i + by) % list.length) + list.length) % list.length === j);
         const planned = list.map((c, j) => (near(j) ? planCard(c, effPanel) : {}));
-        preloader.jump(neighbours(planned, i, theme(), hiDpi()).filter((n) => n.url !== ""), false);
+        preloader.jump(
+          neighbours(planned, i, theme(), hiDpi()).filter((n) => n.url !== ""),
+          false,
+        );
       }
     }
   }
@@ -479,10 +491,12 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
       full: use2x ? x2 : behind,
       width,
       height,
-      bytes: num(img, "data-vg-bytes") ?? (behind ? estimateBytes(tw, Math.round((height * tw) / width)) : estimateBytes(width, height)),
+      bytes:
+        num(img, "data-vg-bytes") ??
+        (behind ? estimateBytes(tw, Math.round((height * tw) / width)) : estimateBytes(width, height)),
       fullBytes: use2x
-        ? num(img, "data-vg-2x-bytes") ?? estimateBytes(width * 2, height * 2)
-        : num(img, "data-vg-full-bytes") ?? estimateBytes(width, height),
+        ? (num(img, "data-vg-2x-bytes") ?? estimateBytes(width * 2, height * 2))
+        : (num(img, "data-vg-full-bytes") ?? estimateBytes(width, height)),
     };
   }
   /** A card's images for its tab's values, one per theme it has. */
@@ -519,7 +533,8 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
       return { shape: shapeOf(eff.size), cards: pairs.map((x) => x.card) };
     });
     const out = tabsOut.map((t, i) => {
-      const f = i === current || t.shape === shownShape ? fold : t.shape === "portrait" ? fold * 2 : Math.ceil(fold / 2);
+      const f =
+        i === current || t.shape === shownShape ? fold : t.shape === "portrait" ? fold * 2 : Math.ceil(fold / 2);
       return { cards: t.cards, fold: Math.min(f, t.cards.length) };
     });
     return { tabs: out, current };
@@ -593,7 +608,8 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
   let typed = "";
   let typedAt = 0;
   const listOf2 = (button: Element) => button.parentElement!.querySelector<HTMLElement>(".vg-combo-list")!;
-  const optionsOf = (button: Element) => toArray(listOf2(button).querySelectorAll<HTMLElement>('[role="option"]')).filter((o) => !o.hidden);
+  const optionsOf = (button: Element) =>
+    toArray(listOf2(button).querySelectorAll<HTMLElement>('[role="option"]')).filter((o) => !o.hidden);
   function activate(button: HTMLElement, option: HTMLElement | undefined) {
     if (!option) return;
     for (const o of optionsOf(button)) o.classList.toggle("vg-active", o === option);
@@ -609,7 +625,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     openCombo = button;
     const opts = optionsOf(button);
     const chosenOpt = opts.find((o) => o.getAttribute("aria-selected") === "true");
-    activate(button, at === "first" ? opts[0] : at === "last" ? opts[opts.length - 1] : chosenOpt ?? opts[0]);
+    activate(button, at === "first" ? opts[0] : at === "last" ? opts[opts.length - 1] : (chosenOpt ?? opts[0]));
   }
   function closeCombo() {
     if (!openCombo) return;
@@ -665,7 +681,10 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
       typedAt = now;
       const from = typed.length === 1 ? i + 1 : Math.max(i, 0);
       const order = opts.slice(from).concat(opts.slice(0, from));
-      activate(button, order.find((o) => (o.textContent ?? "").toLowerCase().startsWith(typed)));
+      activate(
+        button,
+        order.find((o) => (o.textContent ?? "").toLowerCase().startsWith(typed)),
+      );
     } else return false;
     return true;
   }
@@ -694,7 +713,15 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     if (target.getAttribute("role") !== "tab") return;
     const i = tabs.indexOf(target as HTMLButtonElement);
     const next =
-      e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null;
+      e.key === "ArrowRight"
+        ? i + 1
+        : e.key === "ArrowLeft"
+          ? i - 1
+          : e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? tabs.length - 1
+              : null;
     if (next === null || i === -1) return;
     e.preventDefault();
     select(tabs[(next + tabs.length) % tabs.length], true);

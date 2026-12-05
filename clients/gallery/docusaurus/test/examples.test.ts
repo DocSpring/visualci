@@ -41,9 +41,15 @@ const markup = (options: Options) =>
 describe("examples/site", () => {
   it("docs/screenshots.mdx: the gallery is in the page's HTML, with the stylesheet", () => {
     expect(page("docs/screenshots")).toContain(
-      markup({ title: null, screens: { overview: { title: "Overview", caption: "Everything at a glance." } }, order: ["overview"] }),
+      markup({
+        title: null,
+        screens: { overview: { title: "Overview", caption: "Everything at a glance." } },
+        order: ["overview"],
+      }),
     );
-    const css = readdirSync(join(dist, "assets/css")).map((f) => readFileSync(join(dist, "assets/css", f), "utf8")).join("");
+    const css = readdirSync(join(dist, "assets/css"))
+      .map((f) => readFileSync(join(dist, "assets/css", f), "utf8"))
+      .join("");
     expect(css).toContain(".vg-grid");
     expect(css).toContain("--vg-accent:var(--ifm-color-primary)");
   });
@@ -65,7 +71,9 @@ describe("examples/site", () => {
   });
 
   it("src/pages/index.tsx: a strip for the homepage, with a link to every screenshot", () => {
-    expect(page("")).toContain(markup({ layout: "strip", title: null, credit: false, seeAll: { href: "/docs/screenshots" } }));
+    expect(page("")).toContain(
+      markup({ layout: "strip", title: null, credit: false, seeAll: { href: "/docs/screenshots" } }),
+    );
   });
 
   it("docs/app.mdx: with themeSwitch={false} the gallery follows Docusaurus's toggle", () => {
@@ -80,7 +88,9 @@ describe("examples/site", () => {
       error = e as Error;
     }
     expect(error).toBeDefined();
-    expect(`${error!.stdout}${error!.stderr}`).toContain(`The screenshots gallery couldn't read ${MANIFEST_URL}: HTTP 503`);
+    expect(`${error!.stdout}${error!.stderr}`).toContain(
+      `The screenshots gallery couldn't read ${MANIFEST_URL}: HTTP 503`,
+    );
     expect(existsSync(join(failed, "docs/screenshots/index.html"))).toBe(false);
   }, 180_000);
 });

@@ -32,7 +32,9 @@ function dimSwitch(d: Dimension, keys: string[], place: string, current: string,
     `<div class="vg-combo" data-vg-dim="${d.key}">` +
     `<button type="button" class="vg-combo-button" role="combobox" aria-label="${name}" aria-haspopup="listbox" aria-expanded="false" aria-controls="${list}">${label(current)}</button>` +
     `<ul class="vg-combo-list" role="listbox" id="${list}" aria-label="${name}" hidden>` +
-    keys.map((k) => `<li role="option" id="${list}--${k}" data-vg-set="${k}" aria-selected="false">${label(k)}</li>`).join("") +
+    keys
+      .map((k) => `<li role="option" id="${list}--${k}" data-vg-set="${k}" aria-selected="false">${label(k)}</li>`)
+      .join("") +
     "</ul></div>"
   );
 }
@@ -69,7 +71,9 @@ function cardCombo(model: Model, sc: Screen, choice: Choice): Choice {
   // The card's first value must also go with the rest of the combination: take it from a variant that has the rest.
   for (const d of model.dimensions) {
     if (d.missing === "hide" || sc.variants.some((v) => v.values[d.key] === choice[d.key])) continue;
-    const match = sc.variants.find((v) => model.dimensions.every((e) => e.key === d.key || v.values[e.key] === out[e.key]));
+    const match = sc.variants.find((v) =>
+      model.dimensions.every((e) => e.key === d.key || v.values[e.key] === out[e.key]),
+    );
     if (match) out[d.key] = match.values[d.key];
   }
   return out;
@@ -77,7 +81,9 @@ function cardCombo(model: Model, sc: Screen, choice: Choice): Choice {
 
 /** Off for a choice: some "hide" dimension's chosen value isn't among the card's. */
 function cardOff(model: Model, sc: Screen, choice: Choice): boolean {
-  return model.dimensions.some((d) => d.missing === "hide" && !sc.variants.some((v) => v.values[d.key] === choice[d.key]));
+  return model.dimensions.some(
+    (d) => d.missing === "hide" && !sc.variants.some((v) => v.values[d.key] === choice[d.key]),
+  );
 }
 
 interface Img {
@@ -86,10 +92,22 @@ interface Img {
 
 /** One card: a link to its image for the choice (which hydrate() turns into the full-size view), the images, its
  * title and caption. */
-function card(model: Model, g: Group, sc: Screen, choice: Choice, variants: Variant[], heading: string, caption: boolean, fit: Fit): string {
+function card(
+  model: Model,
+  g: Group,
+  sc: Screen,
+  choice: Choice,
+  variants: Variant[],
+  heading: string,
+  caption: boolean,
+  fit: Fit,
+): string {
   const imgs: Img[] = [];
   for (const v of variants) {
-    const same = imgs.find((i) => i.variants[0].url === v.url && i.variants[0].url2x === v.url2x && i.variants[0].thumb?.url === v.thumb?.url);
+    const same = imgs.find(
+      (i) =>
+        i.variants[0].url === v.url && i.variants[0].url2x === v.url2x && i.variants[0].thumb?.url === v.thumb?.url,
+    );
     if (same) same.variants.push(v);
     else imgs.push({ variants: [v] });
   }
@@ -164,7 +182,8 @@ function startChoice(model: Model): Choice {
 /** A group's start: the choice's value of each dimension when the group has it, else the group's first. */
 function groupChoice(model: Model, g: Group, choice: Choice): Choice {
   const out: Choice = {};
-  for (const d of model.dimensions) out[d.key] = g.values[d.key].includes(choice[d.key]) ? choice[d.key] : g.values[d.key][0];
+  for (const d of model.dimensions)
+    out[d.key] = g.values[d.key].includes(choice[d.key]) ? choice[d.key] : g.values[d.key][0];
   return out;
 }
 
@@ -197,7 +216,9 @@ export function render(model: Model): string {
   else grid(model, id, choice, h(below), h(below + 1), out);
 
   if (model.seeAll) {
-    out.push(`<p class="vg-see-all"><a href="${escapeHtml(model.seeAll.href)}">${escapeHtml(model.seeAll.text)}</a></p>`);
+    out.push(
+      `<p class="vg-see-all"><a href="${escapeHtml(model.seeAll.href)}">${escapeHtml(model.seeAll.text)}</a></p>`,
+    );
   }
   if (model.credit) {
     out.push('<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>');
@@ -272,7 +293,9 @@ function strip(model: Model, id: string, choice: Choice, ch: string, out: string
     for (const sc of g.screens) {
       if (cardOff(model, sc, choice)) continue;
       const combo = cardCombo(model, sc, choice);
-      const variants = sc.variants.filter((v) => model.dimensions.every((d) => d.key === "theme" || v.values[d.key] === combo[d.key]));
+      const variants = sc.variants.filter((v) =>
+        model.dimensions.every((d) => d.key === "theme" || v.values[d.key] === combo[d.key]),
+      );
       out.push(card(model, g, sc, choice, variants, ch, false, g.fit));
     }
   }

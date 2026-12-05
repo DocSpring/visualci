@@ -7,7 +7,10 @@ import { visualciGallery, type PluginOptions } from "../src/index.js";
 
 const MANIFEST = "https://app.visualci.com/g/acme/web.json";
 const body = readFileSync(join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json"), "utf8");
-const serve = (text: string, status = 200) => async () => new Response(text, { status });
+const serve =
+  (text: string, status = 200) =>
+  async () =>
+    new Response(text, { status });
 type Hook = (this: unknown, ...args: unknown[]) => unknown;
 const call = (p: ReturnType<typeof visualciGallery>, hook: "buildStart" | "resolveId" | "load", ...args: unknown[]) =>
   (p[hook] as Hook).call({}, ...args);
@@ -19,7 +22,9 @@ describe("visualci-gallery-vitepress", () => {
     await call(p, "buildStart");
     const id = call(p, "resolveId", "virtual:visualci-gallery") as string;
     const code = (await call(p, "load", id)) as string;
-    expect(JSON.parse(code.replace(/^export default |;$/g, ""))).toEqual({ manifests: { [MANIFEST]: JSON.parse(body) } });
+    expect(JSON.parse(code.replace(/^export default |;$/g, ""))).toEqual({
+      manifests: { [MANIFEST]: JSON.parse(body) },
+    });
     expect(fetches).toBe(1);
     expect(await call(p, "load", "/other.js")).toBeUndefined();
   });

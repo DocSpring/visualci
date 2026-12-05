@@ -78,7 +78,9 @@ describe("cdn/index.html: a script tag and mount(), no build step", () => {
   it("renders and hydrates the gallery from the manifest", async () => {
     const fetch = stubFetch();
     const { doc, errors } = open(fetch);
-    await vi.waitFor(() => expect(doc.querySelector<HTMLElement>("#screenshots > section.vg")?.dataset.vgTheme).toBe("light"));
+    await vi.waitFor(() =>
+      expect(doc.querySelector<HTMLElement>("#screenshots > section.vg")?.dataset.vgTheme).toBe("light"),
+    );
     expect(errors).toEqual([]);
     expect(fetch).toHaveBeenCalledOnce();
     const cards = [...doc.querySelectorAll<HTMLElement>("#vg-panel-web .vg-card")].map((c) => c.dataset.vgScreen);
@@ -86,12 +88,10 @@ describe("cdn/index.html: a script tag and mount(), no build step", () => {
     expect(doc.querySelector('[data-vg-screen="overview"] .vg-card-title')!.textContent).toBe("Overview");
     expect(doc.querySelector('[data-vg-screen="overview"] .vg-caption')!.textContent).toBe("Everything at a glance.");
     // The page's stylesheet is the published one.
-    expect(doc.querySelector('link[rel="stylesheet"]')!.getAttribute("href")).toBe(
-      `${CDN}gallery.css`,
-    );
+    expect(doc.querySelector('link[rel="stylesheet"]')!.getAttribute("href")).toBe(`${CDN}gallery.css`);
     expect(existsSync(join(dist, "gallery.css"))).toBe(true);
     // Hydrated: the theme buttons work.
-    doc.querySelector<HTMLElement>('#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]')!.click();
+    doc.querySelector<HTMLElement>("#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]")!.click();
     expect(doc.querySelector<HTMLElement>("section.vg")!.dataset.vgTheme).toBe("dark");
   });
 
@@ -99,7 +99,11 @@ describe("cdn/index.html: a script tag and mount(), no build step", () => {
     const { dom, doc } = open(stubFetch());
     await vi.waitFor(() => expect(doc.querySelector("section.vg")).not.toBeNull());
     const el = doc.getElementById("screenshots")!;
-    const failing = dom.window.VisualCIGallery.mount(el, { manifest: MANIFEST_URL, attempts: 1, fetch: stubFetch(503) });
+    const failing = dom.window.VisualCIGallery.mount(el, {
+      manifest: MANIFEST_URL,
+      attempts: 1,
+      fetch: stubFetch(503),
+    });
     await expect(failing).rejects.toThrow(`The screenshots gallery couldn't read ${MANIFEST_URL}: HTTP 503`);
     expect(el.innerHTML).toBe('<p class="vg-error">The screenshots couldn\'t be loaded.</p>');
   });
@@ -128,9 +132,11 @@ describe("bundler: npm, import and mount()", () => {
       screens: { overview: { title: "Overview", caption: "Everything at a glance." } },
       order: ["overview"],
     });
-    expect(qa("#vg-panel-web .vg-card").map((c) => c.dataset.vgScreen)).toEqual(model.groups[0].screens.map((s) => s.key));
+    expect(qa("#vg-panel-web .vg-card").map((c) => c.dataset.vgScreen)).toEqual(
+      model.groups[0].screens.map((s) => s.key),
+    );
     expect(q('[data-vg-screen="overview"] .vg-caption').textContent).toBe("Everything at a glance.");
-    q('#vg-panel-web [data-vg-dim=size] [data-vg-set=phone]').click();
+    q("#vg-panel-web [data-vg-dim=size] [data-vg-set=phone]").click();
     expect(q("section.vg").dataset.vgSize).toBe("phone");
   });
 
@@ -140,7 +146,11 @@ describe("bundler: npm, import and mount()", () => {
     await hydrated();
     expect(q("h2.vg-title").textContent).toBe("See it in action");
     expect(qa('[role="tab"]').map((t) => t.textContent)).toEqual(["iPhone", "Web", "Mac approver"]);
-    expect(qa("#vg-panel-web .vg-card").slice(0, 2).map((c) => c.dataset.vgScreen)).toEqual(["overview", "access"]);
+    expect(
+      qa("#vg-panel-web .vg-card")
+        .slice(0, 2)
+        .map((c) => c.dataset.vgScreen),
+    ).toEqual(["overview", "access"]);
     expect(q('[data-vg-screen="ios/sessions"] .vg-card-title').textContent).toBe("Sessions");
     expect(q("#vg-panel-mac-approver .vg-group-title").textContent).toBe("On the Mac");
     expect(qa("#vg-panel-mac-approver .vg-card").every((c) => c.dataset.vgFit === "contain")).toBe(true);
@@ -167,7 +177,11 @@ describe("bundler: npm, import and mount()", () => {
     expect(root.dataset.vgLayout).toBe("strip");
     expect(root.querySelector(".vg-title")).toBeNull();
     expect(root.querySelector(".vg-credit")).toBeNull();
-    expect(qa(".vg-track .vg-card").slice(0, 2).map((c) => c.dataset.vgScreen)).toEqual(["overview", "access"]);
+    expect(
+      qa(".vg-track .vg-card")
+        .slice(0, 2)
+        .map((c) => c.dataset.vgScreen),
+    ).toEqual(["overview", "access"]);
     const seeAll = q<HTMLAnchorElement>(".vg-see-all a");
     expect([seeAll.getAttribute("href"), seeAll.textContent]).toEqual(["/screenshots/", "See all screenshots"]);
   });
@@ -190,7 +204,8 @@ describe("prerender: render() when the site builds, hydrate() in the browser", (
   beforeEach(() => {
     // A site's folder with the example's files, and the two packages it installs from npm: this package and esbuild.
     site = mkdtempSync(join(tmpdir(), "vg-prerender-"));
-    for (const file of ["build.mjs", "client.ts", "src"]) cpSync(join(examples, "prerender", file), join(site, file), { recursive: true });
+    for (const file of ["build.mjs", "client.ts", "src"])
+      cpSync(join(examples, "prerender", file), join(site, file), { recursive: true });
     mkdirSync(join(site, "node_modules"));
     symlinkSync(pkg, join(site, "node_modules/visualci-gallery"), "dir");
     symlinkSync(realpathSync(join(pkg, "node_modules/esbuild")), join(site, "node_modules/esbuild"), "dir");
@@ -209,13 +224,19 @@ describe("prerender: render() when the site builds, hydrate() in the browser", (
     build();
     const page = readFileSync(join(site, "dist/screenshots.html"), "utf8");
     // The page with render() of the same manifest and options in place of the placeholder.
-    const options = { screens: { overview: { title: "Overview", caption: "Everything at a glance." } }, order: ["overview"] };
+    const options = {
+      screens: { overview: { title: "Overview", caption: "Everything at a glance." } },
+      order: ["overview"],
+    };
     const template = readFileSync(join(examples, "prerender/src/screenshots.html"), "utf8");
-    expect(page).toBe(template.replace("<!-- gallery -->", render(buildModel(JSON.parse(manifestJson) as Manifest, options))));
+    expect(page).toBe(
+      template.replace("<!-- gallery -->", render(buildModel(JSON.parse(manifestJson) as Manifest, options))),
+    );
     // The files the page links, served from dist/: the bundle of client.ts, and the gallery's stylesheet it imports.
     const dom = new JSDOM(page, { url: "https://acme.example/screenshots.html", runScripts: "outside-only" });
     const doc = dom.window.document;
-    const served = (url: string) => readFileSync(join(site, "dist", new URL(url, dom.window.location.href).pathname), "utf8");
+    const served = (url: string) =>
+      readFileSync(join(site, "dist", new URL(url, dom.window.location.href).pathname), "utf8");
     expect(served(doc.querySelector('link[rel="stylesheet"]')!.getAttribute("href")!)).toContain(".vg-card");
     const script = doc.querySelector<HTMLScriptElement>('script[type="module"]')!;
     expect(doc.querySelector('[data-vg-screen="overview"] .vg-caption')!.textContent).toBe("Everything at a glance.");
@@ -225,7 +246,7 @@ describe("prerender: render() when the site builds, hydrate() in the browser", (
     dom.window.eval(served(script.getAttribute("src")!));
     const root = doc.querySelector<HTMLElement>("section.vg")!;
     expect(root.dataset.vgTheme).toBe("light");
-    doc.querySelector<HTMLElement>('#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]')!.click();
+    doc.querySelector<HTMLElement>("#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]")!.click();
     expect(root.dataset.vgTheme).toBe("dark");
   }, 30_000);
 
@@ -244,7 +265,9 @@ describe("prerender: render() when the site builds, hydrate() in the browser", (
 
 describe("theme/site.css", () => {
   it("sets only variables the default stylesheet has", () => {
-    const defaults = new Set(readFileSync(join(import.meta.dirname, "../src/gallery.css"), "utf8").match(/--vg-[\w-]+(?=:)/g));
+    const defaults = new Set(
+      readFileSync(join(import.meta.dirname, "../src/gallery.css"), "utf8").match(/--vg-[\w-]+(?=:)/g),
+    );
     const set = readFileSync(join(examples, "theme/site.css"), "utf8").match(/--vg-[\w-]+(?=:)/g)!;
     expect(set.length).toBeGreaterThan(5);
     expect(set.filter((v) => !defaults.has(v))).toEqual([]);

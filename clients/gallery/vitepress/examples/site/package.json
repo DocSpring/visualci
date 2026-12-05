@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "visualci-gallery-vitepress": "workspace:^",
     "vitepress": "^1.6.4",
-    "vue": "^3.5.47",
-    "visualci-gallery-vitepress": "workspace:^"
+    "vue": "^3.5.47"
   }
 }

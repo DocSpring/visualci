@@ -2,15 +2,19 @@
   "name": "visualci-gallery",
   "version": "0.3.0",
   "description": "A screenshots page from VisualCI's public gallery: render it into an empty element, or hydrate markup a server rendered.",
-  "license": "Apache-2.0",
   "homepage": "https://visualci.com/docs/gallery/",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DocSpring/visualci.git",
     "directory": "clients/gallery/js"
   },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "type": "module",
-  "packageManager": "pnpm@10.12.4",
   "sideEffects": [
     "*.css"
   ],
@@ -26,11 +30,6 @@
     "./gallery.css": "./dist/gallery.css",
     "./iife": "./dist/gallery.iife.js"
   },
-  "files": [
-    "dist",
-    "README.md",
-    "LICENSE"
-  ],
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/gallery.css dist/ && node scripts/iife.mjs",
     "typecheck": "tsc --noEmit",
@@ -44,5 +43,6 @@
     "jsdom": "^27.4.0",
     "typescript": "^5",
     "vitest": "^4.1.12"
-  }
+  },
+  "packageManager": "pnpm@10.12.4"
 }

@@ -87,7 +87,9 @@ describe("examples/next", () => {
       error = e as Error;
     }
     expect(error).toBeDefined();
-    expect(`${error!.stdout}${error!.stderr}`).toContain(`The screenshots gallery couldn't read ${MANIFEST_URL}: HTTP 503`);
+    expect(`${error!.stdout}${error!.stderr}`).toContain(
+      `The screenshots gallery couldn't read ${MANIFEST_URL}: HTTP 503`,
+    );
     expect(existsSync(join(failed, "server/app/screenshots.html"))).toBe(false);
   }, 180_000);
 });

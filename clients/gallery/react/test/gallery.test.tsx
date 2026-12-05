@@ -11,7 +11,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Gallery, GalleryMarkup } from "../src/index.js";
 
 const fixtures = join(import.meta.dirname, "../../contract/fixtures");
-const serve = (body: string, status = 200) => async () => new Response(body, { status });
+const serve =
+  (body: string, status = 200) =>
+  async () =>
+    new Response(body, { status });
 const MANIFEST = "https://app.visualci.com/g/acme/web.json";
 
 Object.assign(globalThis, {
@@ -70,12 +73,12 @@ describe("GalleryMarkup", () => {
 
     const section = container.querySelector<HTMLElement>("section.vg")!;
     expect(section.dataset.vgTheme).toBe("light");
-    section.querySelector<HTMLButtonElement>('[data-vg-dim=theme] [data-vg-set=dark]')!.click();
+    section.querySelector<HTMLButtonElement>("[data-vg-dim=theme] [data-vg-set=dark]")!.click();
     expect(section.dataset.vgTheme).toBe("dark");
 
     await act(async () => root.unmount());
     // The listeners went with the component: a click on a detached gallery changes nothing.
-    section.querySelector<HTMLButtonElement>('[data-vg-dim=theme] [data-vg-set=light]')!.click();
+    section.querySelector<HTMLButtonElement>("[data-vg-dim=theme] [data-vg-set=light]")!.click();
     expect(section.dataset.vgTheme).toBe("dark");
   });
 });

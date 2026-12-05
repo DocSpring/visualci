@@ -2,15 +2,26 @@
   "name": "visualci-gallery-react",
   "version": "0.3.0",
   "description": "React components for a screenshots page from VisualCI's public gallery: rendered on the server (Next.js app router, or any React that renders to HTML), hydrated by visualci-gallery.",
-  "license": "Apache-2.0",
+  "keywords": [
+    "gallery",
+    "nextjs",
+    "react",
+    "screenshots",
+    "visualci"
+  ],
   "homepage": "https://visualci.com/docs/gallery/react/",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DocSpring/visualci.git",
     "directory": "clients/gallery/react"
   },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "type": "module",
-  "packageManager": "pnpm@10.12.4",
   "sideEffects": false,
   "exports": {
     ".": {
@@ -22,25 +33,10 @@
       "default": "./dist/gallery-markup.js"
     }
   },
-  "files": [
-    "dist",
-    "README.md",
-    "LICENSE"
-  ],
-  "keywords": [
-    "react",
-    "nextjs",
-    "screenshots",
-    "gallery",
-    "visualci"
-  ],
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
-  },
-  "peerDependencies": {
-    "react": ">=18"
   },
   "dependencies": {
     "visualci-gallery": "workspace:^"
@@ -54,5 +50,9 @@
     "react-dom": "^19.3.1",
     "typescript": "^5",
     "vitest": "^4.1.12"
-  }
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "packageManager": "pnpm@10.12.4"
 }

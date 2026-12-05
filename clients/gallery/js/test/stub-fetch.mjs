@@ -9,5 +9,7 @@ globalThis.fetch = async (input, init) => {
   if (!url.startsWith("https://app.visualci.com/g/")) return real(input, init);
   const status = Number(process.env.GALLERY_STUB_STATUS || 200);
   if (status !== 200) return new Response("unavailable", { status });
-  return new Response(readFileSync(process.env.GALLERY_STUB_MANIFEST), { headers: { "content-type": "application/json" } });
+  return new Response(readFileSync(process.env.GALLERY_STUB_MANIFEST), {
+    headers: { "content-type": "application/json" },
+  });
 };

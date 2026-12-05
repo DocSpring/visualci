@@ -36,7 +36,11 @@ async function read(url: string, options: PluginOptions): Promise<Manifest> {
     attempts: options.attempts,
     fetch: async (input, init) => {
       const res = await get(input, init);
-      if (res.ok) manifest = (await res.clone().json().catch(() => undefined)) as Manifest | undefined;
+      if (res.ok)
+        manifest = (await res
+          .clone()
+          .json()
+          .catch(() => undefined)) as Manifest | undefined;
       return res;
     },
   });

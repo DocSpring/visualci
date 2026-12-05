@@ -17,14 +17,19 @@ describe("golden fixtures", () => {
   for (const name of names) {
     it(name, () => {
       const dir = join(fixtures, name);
-      const model = buildModel(read(join(dir, "manifest.json")) as Manifest, read(join(dir, "options.json")) as Options);
+      const model = buildModel(
+        read(join(dir, "manifest.json")) as Manifest,
+        read(join(dir, "options.json")) as Options,
+      );
       const html = render(model);
       const modelJson = JSON.stringify(model, null, 2) + "\n";
       if (update) {
         writeFileSync(join(dir, "model.json"), modelJson);
         writeFileSync(join(dir, "gallery.html"), html);
       }
-      expect(existsSync(join(dir, "model.json")), `${name}/model.json is missing: run UPDATE_GOLDEN=1 pnpm test`).toBe(true);
+      expect(existsSync(join(dir, "model.json")), `${name}/model.json is missing: run UPDATE_GOLDEN=1 pnpm test`).toBe(
+        true,
+      );
       expect(modelJson).toBe(readFileSync(join(dir, "model.json"), "utf8"));
       expect(html).toBe(readFileSync(join(dir, "gallery.html"), "utf8"));
     });
@@ -48,14 +53,18 @@ function refuses(dir: string, name: string, run: () => unknown) {
 describe("options every renderer refuses (with the visualci fixture's manifest)", () => {
   const dir = join(contract, "option-errors");
   const manifest = read(join(fixtures, "visualci", "manifest.json")) as Manifest;
-  for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
+  for (const name of readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .sort()) {
     it(name, () => refuses(dir, name, () => buildModel(manifest, read(join(dir, name)) as Options)));
   }
 });
 
 describe("manifests that can't be shown", () => {
   const dir = join(contract, "errors");
-  for (const name of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
+  for (const name of readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .sort()) {
     it(name, () => refuses(dir, name, () => buildModel(read(join(dir, name)) as Manifest, {})));
   }
 });
