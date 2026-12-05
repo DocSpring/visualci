@@ -7,6 +7,7 @@ What changed in VisualCI for the people and agents using it, newest first. Dates
 
 ## 2026-12-05
 
+- **CLI 0.2.28:** a batch of more than 200 new files goes up as one bundle, a single compressed upload, instead of a request per file. VisualCI checks every file in it against its SHA-256 before storing any. [API](/docs/reference/api/)
 - **Sign-ups are open.** Anyone can sign in with GitHub and start a project, with no waitlist.
 - **CLI 0.2.27:** a snapshot that fails to generate is reported under its own name, instead of as a general failure.
 - **CLI 0.2.26:** builds send the pull request's base branch from every CI provider, so a pull request into a release branch compares with what that branch approved (`VISUALCI_BASE_BRANCH` overrides it). API calls try again through a deploy's 502, 503 or 504.
