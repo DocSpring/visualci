@@ -764,7 +764,11 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   double-entry ledger (reuse the design from DocSpring's billing).
 - Charged: renders (per page or snapshot, by renderer: Chromium costs more than a rasterizer), diffs
   and storage over the included amount. Free: hash hits, unchanged snapshots and the API calls themselves. So the
-  pitch is "you pay when something changed", which the hash-first design makes affordable.
+  pitch is "you pay when something changed", which the hash-first design makes affordable. A PDF drawn again only
+  because VisualCI's renderer version changed is free too (`renders.renderer_update`, sc-10019): a head PDF the project
+  already had drawn by an older version with the same engine and DPI (`processing::queue_render`), and a base redrawn
+  to match its head (`redraw_as`). The credit history lists those pages as "renderer update, not charged". A new or
+  changed PDF, and a redraw for the project's own engine or DPI change, are charged.
 - A free monthly allowance for small and open-source projects. Prices to be set once real render costs on the
   cluster are measured.
 - Stripe (VisualCI's own account; `app/src/billing/`): Team ($29/month) and the credit pack ($15) are Products

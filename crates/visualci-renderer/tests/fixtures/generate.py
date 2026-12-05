@@ -11,6 +11,8 @@ the same on every run, and scripts/ci/renderer-fixtures.sh says what each must d
   tools write it), in blue at 14 pt. Drawn with the fallback font, keeping the size and colour, and a warning.
 - page_2_fails.pdf: two pages; page 2 paints a shading of an unknown type (99). Page 1 draws, page 2 comes out blank
   with a warning, and the document keeps both pages.
+- no_page_draws.pdf: one page, painting the same unknown shading. No page draws, so the render fails, as permanent,
+  rather than passing as a blank document.
 """
 
 from pathlib import Path
@@ -104,11 +106,22 @@ def page_2_fails() -> bytes:
     ])
 
 
+def no_page_draws() -> bytes:
+    return pdf([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Contents 4 0 R /Resources << /Shading << /S1 5 0 R >> >> >>",
+        stream(b"/S1 sh"),
+        b"<< /ShadingType 99 /ColorSpace /DeviceRGB >>",
+    ])
+
+
 FIXTURES = {
     "annots_indirect_array.pdf": annots_indirect_array,
     "form_field_kids.pdf": form_field_kids,
     "da_missing_font.pdf": da_missing_font,
     "page_2_fails.pdf": page_2_fails,
+    "no_page_draws.pdf": no_page_draws,
 }
 
 if __name__ == "__main__":

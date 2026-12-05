@@ -941,7 +941,27 @@ async fn queue_render(project_id: i64, renderer: &str, snapshot: &mut Snapshot) 
         update!(snapshot { source_fingerprint }).await?;
     }
     let key = if snapshot.source_fingerprint.is_empty() { blob.clone() } else { snapshot.source_fingerprint.clone() };
-    super::renders::find_or_queue(project_id, &key, renderer, &blob, Some(snapshot.build_id)).await
+    let renderer_update = drawn_by_an_older_renderer(project_id, &key, renderer).await?;
+    super::renders::find_or_queue_as(project_id, &key, renderer, &blob, Some(snapshot.build_id), renderer_update).await
+}
+
+/// Whether the project already has this PDF drawn under the same engine and DPI by another renderer version: drawing
+/// it again under `renderer` is then only a renderer update, which isn't charged. A new or changed PDF has no such
+/// render (its fingerprint differs), so it's charged as always.
+///
+/// # Errors
+/// On a database error.
+async fn drawn_by_an_older_renderer(project_id: i64, fingerprint: &str, renderer: &str) -> laravel::Result<bool> {
+    let drawn = Render::query()
+        .filter(
+            Render::project_id.eq(project_id)
+                & Render::source_fingerprint.eq(fingerprint)
+                & Render::state.eq("done")
+                & Render::renderer.ne(renderer),
+        )
+        .get()
+        .await?;
+    Ok(drawn.iter().any(|r| super::projects::only_version_differs(&r.renderer, renderer)))
 }
 
 /// Once a document's render is done: a PDF sent without a fingerprint takes the one the renderer reported for its

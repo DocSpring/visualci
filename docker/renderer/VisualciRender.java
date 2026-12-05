@@ -123,7 +123,10 @@ public final class VisualciRender {
             }
             PDFRenderer renderer = new PDFRenderer(document);
             renderer.setSubsamplingAllowed(false);
-            for (int i = 0; i < document.getNumberOfPages(); i++) {
+            int pages = document.getNumberOfPages();
+            List<String> blank = new ArrayList<>();
+            Throwable firstFailure = null;
+            for (int i = 0; i < pages; i++) {
                 BufferedImage image;
                 try {
                     image = renderer.renderImageWithDPI(i, dpi, ImageType.RGB);
@@ -131,11 +134,19 @@ public final class VisualciRender {
                     if (outOfMemory(e)) {
                         throw new OutOfMemoryError(describe(e));
                     }
+                    if (firstFailure == null) {
+                        firstFailure = e;
+                    }
                     image = blankPage(document.getPage(i), dpi);
-                    warn("page " + (i + 1) + " couldn't be drawn: " + describe(e));
+                    blank.add("page " + (i + 1) + " couldn't be drawn: " + describe(e));
                 }
                 write(image, prefix + "-" + (i + 1) + "." + format, dpi, quality);
             }
+            if (pages > 0 && blank.size() == pages) {
+                // Nothing drew: a document of blank pages would pass as drawn. It's the PDF's own failure.
+                throw new IOException("no page could be drawn: " + describe(firstFailure), firstFailure);
+            }
+            blank.forEach(VisualciRender::warn);
         }
     }
 

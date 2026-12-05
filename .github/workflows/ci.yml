@@ -182,9 +182,17 @@ jobs:
       - run: oxlint --deny-warnings .
       - run: scripts/ci/shellcheck.sh
       - run: hadolint docker/app.Dockerfile docker/renderer.Dockerfile
-      # Every PDF in the repository is on .pdf-allowlist with its bytes: the repository is public (sc-10019).
+      # Every PDF in the repository, and every PDF any of this push's or pull request's commits adds (even one a later
+      # commit deletes), is on .pdf-allowlist with its bytes: the repository is public (sc-10019).
       - run: python3 -m unittest scripts/ci/test_pdf_allowlist.py
-      - run: python3 scripts/ci/pdf_allowlist.py
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            python3 scripts/ci/pdf_allowlist.py --commits "$BASE"
+          else
+            python3 scripts/ci/pdf_allowlist.py
+          fi
       # The online audits only on pull requests: a new advisory against a pinned action shouldn't turn main red, which
       # holds back the CLI release (release.yml waits for a green CI on main) with no code change.
       - run: if [ "$EVENT" = pull_request ]; then zizmor --no-progress .; else zizmor --no-progress --offline .; fi
