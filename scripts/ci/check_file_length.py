@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 CODE = re.compile(r"\.(rs|ts|tsx|js|mjs|cjs|jsx|py|rb|sh|astro|vue|svelte|css|scss)$")
-LONGER = re.compile(r"(^|/)(tests?|spec|e2e)/|[._-](test|spec)\.[a-z]+$|_test\.[a-z]+$|^app/database/migrations/")
+LONGER = re.compile(r"(^|/)(tests?|spec|e2e)/|[._-](test|spec)\.[a-z]+$|_test\.[a-z]+$|(^|/)test_[^/]+\.py$|^app/database/migrations/")
 LIMIT, LONGER_LIMIT = 500, 1000
 CAPS = "scripts/ci/file_lengths.txt"
 
@@ -45,7 +45,8 @@ def main(args):
         cap = max(limit(path), caps.get(path, 0))
         if lines > cap:
             how = f"its cap in {CAPS}" if path in caps else "the limit"
-            failed.append(f"{path}: {lines} lines, over {how} ({cap}). Split it (never raise the cap).")
+            hint = "" if path in caps else f" (A capped file you renamed: move its line in {CAPS} to the new path.)"
+            failed.append(f"{path}: {lines} lines, over {how} ({cap}). Split it (never raise the cap).{hint}")
         elif path in caps and lines <= limit(path):
             failed.append(f"{path}: {lines} lines, within the limit now: delete its line in {CAPS}.")
     if not args:

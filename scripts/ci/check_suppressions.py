@@ -17,29 +17,36 @@ import sys
 
 LIST = "scripts/ci/suppressions.txt"
 SKIP = re.compile(r"\.(md|txt|png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf|svg|lock)$|^scripts/ci/(check_suppressions\.py|suppressions\.txt)$")
+RULES = r"(?: (?!--)[\w/@-]+(?:, ?[\w/@-]+)*)?"
 PATTERNS = [
     r"#!?\[(?:allow|expect)\([^)]*\)",
+    r"#!?\[cfg_attr\([^]]*?\b(?:allow|expect)\([^)]*\)",
     r"@ts-(?:ignore|expect-error|nocheck)",
-    r"(?:eslint|oxlint)-disable(?:-next-line|-line)?(?: [\w/@,-]+)?",
-    r"biome-ignore(?: [\w/]+)?",
-    r"# noqa(?:: ?[A-Z]+\d+(?:, ?[A-Z]+\d+)*)?",
-    r"# type: ignore(?:\[[\w-]+\])?",
-    r"# pragma: no cover",
-    r"rubocop:disable [\w/,]+",
+    r"(?:eslint|oxlint)-disable(?:-next-line|-line)?" + RULES,
+    r"biome-ignore" + RULES,
+    r"(?:ruff: )?noqa(?:: ?[A-Z]+\d+(?:, ?[A-Z]+\d+)*)?",
+    r"type: ignore(?:\[[\w-]+\])?",
+    r"pyright: ignore(?:\[[\w-]+\])?",
+    r"pylint: disable=[\w,-]+",
+    r"pragma: no cover",
+    r"\bnosec\b",
+    r"(?:rubocop|standard):(?:disable|todo) [\w/,]+",
     r"shellcheck disable=[\w,]+",
-    r"zizmor: ignore\[[\w-]+\]",
+    r"zizmor: ignore\[[\w, -]+\]",
     r"hadolint ignore=[\w,]+",
+    r"--ignore DL\d{4}",
     r"nosemgrep",
     r"(?:gitleaks|betterleaks):allow",
 ]
-FOUND = re.compile("|".join(f"(?:{p})" for p in PATTERNS))
+# Case-insensitive: `# NOQA` silences as well as `# noqa`.
+FOUND = re.compile("|".join(f"(?:{p})" for p in PATTERNS), re.I)
 
 
 def main():
     os.chdir(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
     allowed = collections.Counter()
     for line in open(LIST):
-        line = line.split(" -- ", 1)[0].strip()
+        line = line.rsplit(" -- ", 1)[0].strip()
         if line and not line.startswith("#"):
             path, found = line.split(" ", 1)
             allowed[(path, found)] += 1
