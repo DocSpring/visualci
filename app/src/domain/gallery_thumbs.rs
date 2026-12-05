@@ -3,7 +3,8 @@
 //! screenshots get one, never other snapshots.
 //!
 //! [`sync`] makes the missing ones and deletes those whose screenshot left the gallery (or all of them, once the gallery
-//! is off). It runs in the background ([`crate::jobs::gallery_thumbs`]): after a default-branch CI build changes, when
+//! is off), a few at a time and for a limited time per run ([`BUDGET`]): a gallery's first sync can have dozens to make,
+//! and the job queues itself again for the rest. It runs in the background ([`crate::jobs::gallery_thumbs`]): after a default-branch CI build changes, when
 //! the gallery is turned off, and when a manifest or thumbnail request finds one missing ([`request`]). Each is a blob
 //! that a `gallery_thumbnails` row keeps: retention and project deletion leave a blob a row names alone, and deleting
 //! the row here deletes the blob.
@@ -15,6 +16,16 @@ use laravel::db;
 use super::gallery::{self, THUMB_WIDTH};
 use crate::models::Project;
 use crate::storage::BlobStore;
+
+/// How long one [`sync`] starts new thumbnails for. Each takes a download, a decode, a resize, an encode and an upload
+/// (a second or more on a busy worker), so a gallery's first sync, with dozens to make, is split across runs: the
+/// job queues itself again while [`Synced::more`] says some are left (VISUALCI-PROD-SERVER-5: 48 in one run passed
+/// the job's 1-minute timeout three times).
+pub const BUDGET: std::time::Duration = std::time::Duration::from_secs(40);
+
+/// How many thumbnails one [`sync`] makes at a time: the downloads and uploads overlap, and the decoding and encoding
+/// share the blocking pool with the rest of the worker.
+const CONCURRENCY: usize = 4;
 
 /// WebP quality for thumbnails: small, and still sharp for a card.
 const QUALITY: f32 = 80.0;
@@ -60,16 +71,26 @@ pub struct Synced {
     pub made: usize,
     pub deleted: usize,
     pub urls: Vec<String>,
+    /// Missing thumbnails this sync didn't start before its budget ran out, after it recorded at least one: the next
+    /// sync makes them. A sync whose every thumbnail failed says none are left, so a job never queues itself again
+    /// for a failure that repeats; it fails and retries as before.
+    pub more: bool,
 }
 
 /// Make the thumbnails a project's published screenshots are missing, and delete those it no longer publishes.
-/// Deletions come first, and one screenshot that fails doesn't stop the others: a screenshot none can be made of (too
+/// Thumbnails are made [`CONCURRENCY`] at a time, and new ones are started only until `budget` has passed (at least
+/// one always is, so each sync makes progress); [`Synced::more`] says some are left for the next sync. Each thumbnail
+/// is recorded as it's made, so a sync that stops part-way loses nothing. Deletions come first, and one screenshot
+/// that fails doesn't stop the others: a screenshot none can be made of (too
 /// tall for WebP, or not an image) gets a row saying so, so it isn't tried again, and one that failed for a passing
 /// reason (the store) is tried by the next sync.
 ///
 /// # Errors
 /// On a database error, or after the others are done, the first passing failure (so the job tries again).
-pub async fn sync(project: &Project) -> laravel::Result<Synced> {
+pub async fn sync(project: &Project, budget: std::time::Duration) -> laravel::Result<Synced> {
+    use futures_util::StreamExt as _;
+
+    let deadline = std::time::Instant::now() + budget;
     let published = gallery::published(project).await?;
     let have = gallery::thumbs(project.id).await?;
     let wanted: HashMap<&str, &gallery::Item> =
@@ -92,23 +113,41 @@ pub async fn sync(project: &Project) -> laravel::Result<Synced> {
         delete_blobs(thumbs.into_iter().collect()).await?;
     }
 
-    let missing: Vec<&gallery::Item> = wanted.values().filter(|i| !have.contains_key(&i.sha256)).copied().collect();
+    let mut missing: Vec<&gallery::Item> = wanted.values().filter(|i| !have.contains_key(&i.sha256)).copied().collect();
+    // In the gallery's order, so the cards a visitor sees first get theirs first.
+    missing.sort_by(|a, b| a.path.cmp(&b.path));
     let mut failed: Option<laravel::Error> = None;
     if !missing.is_empty() {
         let store = BlobStore::current().await?;
-        for item in missing {
-            match make_one(&store, project_id, item).await {
+        let store = &store;
+        let total = missing.len();
+        let mut queue = missing.into_iter().cloned();
+        let mut running = futures_util::stream::FuturesUnordered::new();
+        let (mut started, mut recorded) = (0, 0);
+        loop {
+            while running.len() < CONCURRENCY && (started == 0 || std::time::Instant::now() < deadline) {
+                let Some(item) = queue.next() else { break };
+                started += 1;
+                running.push(async move {
+                    let result = make_one(store, project_id, &item).await;
+                    (item, result)
+                });
+            }
+            let Some((item, result)) = running.next().await else { break };
+            match result {
                 Ok(true) => {
+                    recorded += 1;
                     out.made += 1;
                     changed.push(item.thumb_path());
                 }
-                Ok(false) => {}
+                Ok(false) => recorded += 1,
                 Err(e) => {
                     tracing::warn!(project_id, sha256 = item.sha256, error = %e, "gallery thumbnail failed; tried again later");
                     failed.get_or_insert(e);
                 }
             }
         }
+        out.more = started < total && recorded > 0;
     }
 
     if out.made + out.deleted > 0 {
@@ -118,7 +157,7 @@ pub async fn sync(project: &Project) -> laravel::Result<Synced> {
         out.urls.extend(changed.iter().map(|p| gallery::item_url(&app_url, &org.slug, &project.slug, p)));
     }
     match failed {
-        Some(e) if out.urls.is_empty() => Err(e),
+        Some(e) if out.urls.is_empty() && !out.more => Err(e),
         // What was made still gets purged; the next sync (the next build, or a request) tries the rest.
         _ => Ok(out),
     }

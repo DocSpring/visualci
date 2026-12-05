@@ -15,6 +15,7 @@ pub mod live;
 pub mod mcp;
 pub mod models;
 pub mod notify;
+pub mod reporting;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
 pub mod skills;
@@ -40,12 +41,10 @@ fn sentry_options() -> sentry::ClientOptions {
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
-        // Every failure Laravel logs at error level goes to Sentry too, when SENTRY_DSN is set
+        // Every failure Laravel logs at error level goes to Sentry too, when SENTRY_DSN is set, naming the queued job
+        // it came from (reporting.rs)
         .with_logging(|logging, _| {
-            use tracing_subscriber::Layer;
-            logging.layer(
-                sentry::integrations::tracing::layer().with_filter(tracing_subscriber::filter::LevelFilter::ERROR),
-            );
+            logging.layer(reporting::layer());
         })
         .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_providers(|providers| {
