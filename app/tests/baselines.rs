@@ -744,6 +744,30 @@ async fn same_fingerprint(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Main's last build changed the home page and waits for a review; a pull request changed it again, was approved and
+/// merged. The merge commit's build that skipped its jobs takes the pull request's head (the baseline its approval
+/// made), not main's stale unreviewed version: nothing to review there (#279 with #280).
+#[laravel::test]
+async fn a_merged_approval_stands_over_mains_unreviewed_change(app: Application) -> laravel::Result<()> {
+    Box::pin(merged_over_unreviewed(app)).await
+}
+
+async fn merged_over_unreviewed(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    w.build(&app, "m1", "main", &["m0"], &[("web/home", RED), ("web/about", RED)]).await;
+    let m2 = w.build(&app, "m2", "main", &["m1", "m0"], &[("web/home", GREEN), ("web/about", RED)]).await;
+    assert_eq!(m2.review_state, "pending");
+    let f1 = w
+        .build_into(&app, "f1", "feature", "main", &["m2", "m1", "m0"], &[("web/home", BLUE), ("web/about", RED)])
+        .await;
+    w.approve(f1).await;
+    baselines::record_merge(w.project.id, "feature", "main", "s1", Some("f1")).await?;
+    let merged = w.skipped(&app, "s1", "main", &["m2", "m1", "m0"]).await;
+    assert!(states(&merged).await?.iter().all(|(_, state)| state == "unchanged"), "{:?}", states(&merged).await?);
+    assert!(!warnings(&merged).iter().any(|w| w.contains("and not approved")), "{:?}", warnings(&merged));
+    Ok(())
+}
+
 /// Several pull requests merged at one commit (a merge queue): each brings its own unreviewed changes, each one's
 /// approvals become the base branch's, and where two disagree on a snapshot the build says so.
 #[laravel::test]
@@ -873,10 +897,8 @@ async fn partly_skipped(app: Application) -> laravel::Result<()> {
     assert_eq!(states(&merged).await?, vec![("A".into(), "changed".into()), ("B".into(), "unchanged".into())]);
     assert_eq!(merged.review_state, "pending");
 
-    // Had the last commit reverted A (sent, unchanged) while skipping B, the merge holds no change. In a project of
-    // its own: main above still has the first merge's unreviewed change, which its next build would carry (#280).
-    let w = world().await?;
-    w.jest(&app, "m1", "main", None, &["m0"], &[("A", "a"), ("B", "b")]).await;
+    // Had the last commit reverted A (sent, unchanged) while skipping B, the merge holds no change: the pull request's
+    // head stands for A, not main's unreviewed change to it from the merge above (#280).
     w.jest(&app, "g1", "revert", Some("main"), &["m1", "m0"], &[("A", "a2"), ("B", "b")]).await;
     w.jest(&app, "g2", "revert", Some("main"), &["g1", "m1", "m0"], &[("A", "a")]).await;
     baselines::record_merge(w.project.id, "revert", "main", "s2", Some("g2")).await?;

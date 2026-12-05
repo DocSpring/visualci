@@ -436,6 +436,10 @@ struct FromMerges {
     waiting: bool,
     /// It waited that long in vain and took an earlier build's versions: it waits for a review whatever they are.
     hold: bool,
+    /// Every snapshot a merged pull request's build said something about (changed, removed, unchanged, approved or
+    /// failed): there the pull request's head stands, and the branch's own unreviewed version of it doesn't carry
+    /// (`reruns::unreviewed_carry`).
+    touched: HashSet<Key>,
 }
 
 /// How long a CI build at a merge commit waits for a merged pull request's build at its head commit to finish before
@@ -561,6 +565,7 @@ async fn from_merges(
             if sent.contains(&key) || carry.covers(&key.0) {
                 continue;
             }
+            out.touched.insert(key.clone());
             // The build that sent this version (or compared it), which the build's warnings name.
             let source = match out.builds.iter().find(|b| b.id == theirs.build_id) {
                 Some(b) => b.clone(),
@@ -947,7 +952,12 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     }
     // A subset build's skipped snapshots that the branch's previous build changed or added without an approval carry
     // that version, compared with the baseline, rather than the baseline itself: it still needs a review (sc-9763).
-    let unreviewed = super::reruns::unreviewed_carry(&build, &seen, &carry).await?;
+    let mut unreviewed = super::reruns::unreviewed_carry(&build, &seen, &carry).await?;
+    // At a merge commit, what a merged pull request's build covered stands as the pull request's head left it (even
+    // when that's the baseline its approval made), not as the branch's older unreviewed version, nor its rejection.
+    if let Some(u) = unreviewed.as_mut() {
+        u.rows.retain(|key, _| !merge.touched.contains(key));
+    }
     let from_branch = unreviewed.as_ref().map(|u| &u.rows);
     for (key, row) in from_branch.into_iter().flatten() {
         if row.state == "removed" {

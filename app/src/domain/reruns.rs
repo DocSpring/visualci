@@ -262,18 +262,6 @@ pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
     if !matches!(super::groups::carry(build).await?, Carry::Nothing) || sent(build.id).await? > 0 {
         return Ok(None);
     }
-    // At a merge commit (#279) the merged pull requests' builds say what changed: processing takes their snapshots
-    // (waiting for a head build still running), and `unreviewed_carry` brings in this branch's own unapproved ones.
-    let (project_id, branch, commit) = (build.project_id, build.branch.as_str(), build.commit_sha.as_str());
-    let merged: Option<i32> = db::query!(
-        "SELECT 1 FROM merges WHERE project_id = {project_id} AND base_branch = {branch} AND merge_commit = {commit} \
-         LIMIT 1"
-    )
-    .scalar()
-    .await?;
-    if merged.is_some() {
-        return Ok(None);
-    }
     let Some(earlier) = Box::pin(branch_previous(build)).await? else { return Ok(None) };
     let earlier = Box::pin(superseder(earlier)).await?;
     let unsettled = match earlier.state.as_str() {
@@ -283,7 +271,21 @@ pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
         }
         _ => true,
     };
-    Ok(unsettled.then_some(earlier))
+    if !unsettled {
+        return Ok(None);
+    }
+    // At a merge commit (#279) the merged pull requests' builds say what changed: processing takes their snapshots
+    // (waiting for a head build still running), and `unreviewed_carry` brings in this branch's own unapproved ones.
+    // Only a failed earlier build still shows here: nothing else would.
+    let failed = earlier.state == "failed" || earlier.conclusion.as_deref() == Some("failed");
+    let (project_id, branch, commit) = (build.project_id, build.branch.as_str(), build.commit_sha.as_str());
+    let merged: Option<i32> = db::query!(
+        "SELECT 1 FROM merges WHERE project_id = {project_id} AND base_branch = {branch} AND merge_commit = {commit} \
+         LIMIT 1"
+    )
+    .scalar()
+    .await?;
+    Ok((failed || merged.is_none()).then_some(earlier))
 }
 
 /// The build whose review stands for this one: a superseded build's superseding build (or the build that one follows),
