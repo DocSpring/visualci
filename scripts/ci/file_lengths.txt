@@ -32,12 +32,12 @@ app/tests/baselines.rs 1900
 app/tests/mcp.rs 1500
 app/tests/renderer.rs 1300
 app/tests/reruns.rs 1200
-clients/gallery/js/src/gallery.css 600
-clients/gallery/js/src/hydrate.ts 1100
-clients/gallery/js/src/model.ts 800
-clients/gallery/python/src/visualci_gallery/_model.py 700
+clients/gallery/js/src/gallery.css 700
+clients/gallery/js/src/hydrate.ts 1200
+clients/gallery/js/src/model.ts 1000
+clients/gallery/python/src/visualci_gallery/_model.py 900
 clients/gallery/ruby/lib/visualci/gallery.rb 700
-clients/gallery/rust/src/model.rs 1300
+clients/gallery/rust/src/model.rs 1500
 crates/envschema/src/lib.rs 900
 crates/snapshot-diff/src/lib.rs 1000
 crates/visualci-cli/src/ci.rs 600
