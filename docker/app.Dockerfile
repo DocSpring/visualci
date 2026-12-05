@@ -16,6 +16,9 @@ ENV VISUALCI_SKIP_WASM=1
 # The CLI release the add-to-CI snippets install (frontend/scripts/cli-version.mjs); CI passes the newest release.
 ARG VISUALCI_CLI_VERSION=
 ENV VISUALCI_CLI_VERSION=${VISUALCI_CLI_VERSION}
+# And its checksum, which the snippets check the download against
+ARG VISUALCI_CLI_SHA256=
+ENV VISUALCI_CLI_SHA256=${VISUALCI_CLI_SHA256}
 RUN if [ -f pnpm-lock.yaml ]; then pnpm build; else npm run build; fi
 
 # cargo-chef: the dependencies build in a layer of their own, rebuilt only when a Cargo.toml or Cargo.lock changes.

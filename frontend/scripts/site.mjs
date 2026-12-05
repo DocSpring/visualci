@@ -3,6 +3,7 @@
 // install.sh, favicons and the built assets come as they are; the app's index.html stays out (the app is
 // app.visualci.com, served by the Rust server).
 import { buildHosts } from './hosts.mjs'
+import { releaseSha256 } from './cli-version.mjs'
 import { createHash } from 'node:crypto'
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
@@ -143,15 +144,27 @@ if (!landing.includes(`${appHost}/auth/github`)) problems.push(`the landing page
 // The CLI release the docs pin is filled in at build time (scripts/cli-version.mjs): every page says the same one,
 // and no `{{cli_version}}` is left in a page or its Markdown copy (the app fills in its copies when it shows them).
 const pins = new Set()
+const shas = new Set()
 for (const f of [...files].filter((f) => /\.(md|html|txt)$/.test(f))) {
   const text = await readFile(join(out, f), 'utf8')
   if (text.includes('{{cli_version}}')) problems.push(`${f} still says {{cli_version}}`)
+  if (text.includes('{{cli_sha256}}')) problems.push(`${f} still says {{cli_sha256}}`)
+  for (const m of text.matchAll(/echo "([0-9a-f]{64})  visualci\.tar\.gz"/g)) shas.add(m[1])
   if (!f.endsWith('.md')) continue
   for (const m of text.matchAll(/VISUALCI_VERSION=v?([0-9][0-9.]*[0-9])/g)) pins.add(m[1])
   // VisualCI's GitHub Action, pinned to a release tag of this repository.
   for (const m of text.matchAll(/DocSpring\/visualci\/clients\/github-action@v([0-9][0-9.]*[0-9])/g)) pins.add(m[1])
 }
 if (pins.size > 1) problems.push(`the docs pin more than one CLI release (${[...pins].join(', ')}): use {{cli_version}}`)
+// The checksum the CI snippets check (`{{cli_sha256}}`) is the pinned release's own: a wrong one would fail every
+// customer's CI at the install step.
+if (shas.size > 1) problems.push(`the docs pin more than one CLI checksum (${[...shas].join(', ')}): use {{cli_sha256}}`)
+if (shas.size === 1 && pins.size === 1) {
+  const [version] = pins
+  const { sha, reason } = await releaseSha256(version)
+  if (!sha) problems.push(`couldn't check the docs' CLI checksum against release ${version}: ${reason}`)
+  else if (!shas.has(sha)) problems.push(`the docs' CLI checksum ${[...shas][0]} isn't release ${version}'s (${sha})`)
+}
 // Production builds (VISUALCI_ANALYTICS=1, analytics.ts) carry the marketing site's Plausible script on every page but
 // the plain 404, and never the app's.
 if (process.env.VISUALCI_ANALYTICS === '1') {

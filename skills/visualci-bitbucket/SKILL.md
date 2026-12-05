@@ -10,7 +10,7 @@ metadata:
 
 # Bitbucket Pipelines
 
-Replace x.y.z below with the newest release of the VisualCI CLI: https://github.com/DocSpring/visualci/releases/latest
+Replace x.y.z below with the newest release of the VisualCI CLI (https://github.com/DocSpring/visualci/releases/latest), and <sha256> with the checksum in that release's visualci-x86_64-unknown-linux-musl.tar.gz.sha256. The snippet checks the download against it before anything runs.
 
 Add `VISUALCI_TOKEN` (a project token) as a secured repository variable. The CLI reads the commit from `BITBUCKET_COMMIT`, the branch from `BITBUCKET_BRANCH` and the pull request from `BITBUCKET_PR_ID`.
 
@@ -21,7 +21,9 @@ pipelines:
         name: Test
         image: node:24
         script:
-          - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=x.y.z VISUALCI_INSTALL_DIR=/usr/local/bin sh
+          - curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/vx.y.z/visualci-x86_64-unknown-linux-musl.tar.gz
+          - echo "<sha256>  visualci.tar.gz" | sha256sum -c
+          - mkdir -p /usr/local/bin && tar xzf visualci.tar.gz --strip-components=1 -C /usr/local/bin visualci-x86_64-unknown-linux-musl/visualci
           - export VISUALCI_BUILD_ID=$(visualci build create)
           - npm test -- -u # write snapshots instead of failing; see the snapshot guides
           - visualci upload --from auto src tests

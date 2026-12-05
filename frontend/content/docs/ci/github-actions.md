@@ -182,7 +182,9 @@ jobs:
               - 'templates/**'
       - name: Install VisualCI
         run: |
-          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION={{cli_version}} VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
+          curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/v{{cli_version}}/visualci-x86_64-unknown-linux-musl.tar.gz
+          echo "{{cli_sha256}}  visualci.tar.gz" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP" && tar xzf visualci.tar.gz --strip-components=1 -C "$RUNNER_TEMP" visualci-x86_64-unknown-linux-musl/visualci
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Start a VisualCI build
         # A skipped run sends nothing: --subset carries every snapshot forward.
@@ -226,7 +228,9 @@ jobs:
           fetch-depth: 0
       - name: Install VisualCI
         run: |
-          curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION={{cli_version}} VISUALCI_INSTALL_DIR="$RUNNER_TEMP" sh
+          curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/v{{cli_version}}/visualci-x86_64-unknown-linux-musl.tar.gz
+          echo "{{cli_sha256}}  visualci.tar.gz" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP" && tar xzf visualci.tar.gz --strip-components=1 -C "$RUNNER_TEMP" visualci-x86_64-unknown-linux-musl/visualci
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Start a VisualCI build
         run: echo "VISUALCI_BUILD_ID=$(visualci build create)" >> "$GITHUB_ENV"

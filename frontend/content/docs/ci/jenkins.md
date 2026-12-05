@@ -16,7 +16,11 @@ pipeline {
   stages {
     stage('Test') {
       steps {
-        sh 'curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION={{cli_version}} VISUALCI_INSTALL_DIR="$WORKSPACE/bin" sh'
+        sh '''
+          curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/v{{cli_version}}/visualci-x86_64-unknown-linux-musl.tar.gz
+          echo "{{cli_sha256}}  visualci.tar.gz" | sha256sum -c
+          mkdir -p "$WORKSPACE/bin" && tar xzf visualci.tar.gz --strip-components=1 -C "$WORKSPACE/bin" visualci-x86_64-unknown-linux-musl/visualci
+        '''
         sh '''
           export PATH="$WORKSPACE/bin:$PATH"
           export VISUALCI_BUILD_ID=$(visualci build create)

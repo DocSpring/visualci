@@ -36,8 +36,8 @@ more pixels than anti-aliasing does.
 Run the suite twice on the same commit and compare the files. Each file that differs has something on this list:
 
 ```sh
-npx playwright test && mv screenshots run1
-npx playwright test && mv screenshots run2
+npx --no-install playwright test && mv screenshots run1
+npx --no-install playwright test && mv screenshots run2
 diff <(cd run1 && find . -name '*.png' | sort | xargs sha256sum) \
      <(cd run2 && find . -name '*.png' | sort | xargs sha256sum)
 ```
@@ -252,7 +252,7 @@ module.exports = defineConfig({
 })
 ```
 
-Run it with the timezone pinned, since Cypress's browser uses the machine's: `TZ=UTC npx cypress run --browser chrome`.
+Run it with the timezone pinned, since Cypress's browser uses the machine's: `TZ=UTC npx --no-install cypress run --browser chrome`.
 
 In `cypress/support/e2e.js`, pin the clock, seed `Math.random` and block third parties before every test (change
 `localhost` to the app's host):
@@ -321,13 +321,15 @@ if (navigator.webdriver) {
 }
 ```
 
-Run it against a static build, in the pinned image, with the timezone set, then upload:
+Run it against a static build, in the pinned image, with the timezone set, then upload. The helpers are pinned dev
+dependencies, and `npx --no-install` runs only what the project installed:
 
 ```sh
-npx storybook build --quiet
-npx concurrently -k -s first \
-  "npx http-server storybook-static --port 6006 --silent" \
-  "npx wait-on tcp:6006 && TZ=UTC npx test-storybook --url http://127.0.0.1:6006"
+npm install --save-dev concurrently@10.1.0 http-server@14.1.1 wait-on@9.5.1
+npx --no-install storybook build --quiet
+npx --no-install concurrently -k -s first \
+  "npx --no-install http-server storybook-static --port 6006 --silent" \
+  "npx --no-install wait-on tcp:6006 && TZ=UTC npx --no-install test-storybook --url http://127.0.0.1:6006"
 visualci upload --platform chromium-linux --threshold 0.1 screenshots
 ```
 

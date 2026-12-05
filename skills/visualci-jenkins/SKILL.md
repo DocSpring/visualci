@@ -10,7 +10,7 @@ metadata:
 
 # Jenkins
 
-Replace x.y.z below with the newest release of the VisualCI CLI: https://github.com/DocSpring/visualci/releases/latest
+Replace x.y.z below with the newest release of the VisualCI CLI (https://github.com/DocSpring/visualci/releases/latest), and <sha256> with the checksum in that release's visualci-x86_64-unknown-linux-musl.tar.gz.sha256. The snippet checks the download against it before anything runs.
 
 Store a project token as a **Secret text** credential, say `visualci-token`. The CLI reads the commit from `GIT_COMMIT`, the branch from `CHANGE_BRANCH`, `BRANCH_NAME` or `GIT_BRANCH`, and the pull request from `CHANGE_ID`.
 
@@ -23,7 +23,11 @@ pipeline {
   stages {
     stage('Test') {
       steps {
-        sh 'curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=x.y.z VISUALCI_INSTALL_DIR="$WORKSPACE/bin" sh'
+        sh '''
+          curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/vx.y.z/visualci-x86_64-unknown-linux-musl.tar.gz
+          echo "<sha256>  visualci.tar.gz" | sha256sum -c
+          mkdir -p "$WORKSPACE/bin" && tar xzf visualci.tar.gz --strip-components=1 -C "$WORKSPACE/bin" visualci-x86_64-unknown-linux-musl/visualci
+        '''
         sh '''
           export PATH="$WORKSPACE/bin:$PATH"
           export VISUALCI_BUILD_ID=$(visualci build create)

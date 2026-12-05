@@ -655,7 +655,10 @@ jobs:
           echo "renderer=$(cat docker/renderer.version)" >>"$GITHUB_OUTPUT"
           # The CLI release the app's add-to-CI snippets install (frontend/scripts/cli-version.mjs): a build arg, so a
           # new release rebuilds the cached frontend layer
-          echo "cli=$(gh api repos/DocSpring/visualci/releases/latest --jq .tag_name)" >>"$GITHUB_OUTPUT"
+          cli=$(gh api repos/DocSpring/visualci/releases/latest --jq .tag_name)
+          echo "cli=$cli" >>"$GITHUB_OUTPUT"
+          # Its checksum, which the snippets check the download against
+          echo "cli_sha256=$(gh release download "$cli" -R DocSpring/visualci -p visualci-x86_64-unknown-linux-musl.tar.gz.sha256 -O - | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           name: release-bins
@@ -688,6 +691,7 @@ jobs:
             RENDERER_VERSION=${{ steps.version.outputs.renderer }}
             VISUALCI_ANALYTICS=1
             VISUALCI_CLI_VERSION=${{ steps.version.outputs.cli }}
+            VISUALCI_CLI_SHA256=${{ steps.version.outputs.cli_sha256 }}
           tags: ghcr.io/docspring/visualci-app:${{ github.sha }}
           cache-from: ${{ env.S3_CACHE }},name=visualci-app
           cache-to: ${{ env.PUSH == 'true' && format('{0},name=visualci-app,mode=max,ignore-error=true', env.S3_CACHE) || '' }}

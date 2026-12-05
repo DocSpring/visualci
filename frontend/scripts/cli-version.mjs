@@ -8,7 +8,53 @@ import { join } from 'node:path'
 import { root } from './docs-source.mjs'
 
 export const PLACEHOLDER = /\{\{cli_version\}\}/g
-export const fillCliVersion = (text, version) => text.replace(PLACEHOLDER, version)
+// `{{cli_sha256}}`: the SHA-256 of that release's Linux x86_64 download, which the CI snippets check before running
+// anything (`sha256sum -c`), so a pinned snippet installs exactly the build someone reviewed.
+export const SHA256_PLACEHOLDER = /\{\{cli_sha256\}\}/g
+export const LINUX_TARBALL = 'visualci-x86_64-unknown-linux-musl.tar.gz'
+export const fillCliVersion = (text, version, sha256) =>
+  text.replace(PLACEHOLDER, version).replace(SHA256_PLACEHOLDER, sha256)
+
+let cachedSha
+
+/** The SHA-256 of the newest release's Linux x86_64 download, from the `.sha256` file published with it.
+ * VISUALCI_CLI_SHA256 overrides it. In CI, or with VISUALCI_CLI_VERSION set, the build fails when GitHub can't say; elsewhere it's 64 zeros, with a
+ * warning. */
+export function latestCliSha256() {
+  cachedSha ??= resolveSha()
+  return cachedSha
+}
+
+/** The SHA-256 of `version`'s Linux x86_64 download, or why it couldn't be read. */
+export async function releaseSha256(version) {
+  const url = `https://github.com/DocSpring/visualci/releases/download/v${version}/${LINUX_TARBALL}.sha256`
+  let reason = ''
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(15000) })
+      if (response.ok) {
+        const sha = (await response.text()).trim().split(/\s+/)[0]
+        if (/^[0-9a-f]{64}$/.test(sha)) return { sha }
+        reason = `${url} doesn't hold a SHA-256`
+        break
+      }
+      reason = `${url}: HTTP ${response.status}`
+    } catch (e) {
+      reason = `${url}: ${e.message}`
+    }
+  }
+  return { reason }
+}
+
+async function resolveSha() {
+  if (process.env.VISUALCI_CLI_SHA256) return process.env.VISUALCI_CLI_SHA256
+  const version = await latestCliVersion()
+  const { sha, reason } = await releaseSha256(version)
+  if (sha) return sha
+  if (process.env.CI || process.env.VISUALCI_CLI_VERSION) throw new Error(`couldn't read CLI ${version}'s checksum for the docs (${reason}); set VISUALCI_CLI_SHA256`)
+  console.warn(`couldn't read CLI ${version}'s checksum (${reason}): the docs say 64 zeros`)
+  return '0'.repeat(64)
+}
 
 let cached
 

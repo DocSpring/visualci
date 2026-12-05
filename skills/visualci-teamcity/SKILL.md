@@ -10,7 +10,7 @@ metadata:
 
 # TeamCity
 
-Replace x.y.z below with the newest release of the VisualCI CLI: https://github.com/DocSpring/visualci/releases/latest
+Replace x.y.z below with the newest release of the VisualCI CLI (https://github.com/DocSpring/visualci/releases/latest), and <sha256> with the checksum in that release's visualci-x86_64-unknown-linux-musl.tar.gz.sha256. The snippet checks the download against it before anything runs.
 
 The CLI doesn't read TeamCity's parameters by itself: pass them as environment variables. Add a password parameter `env.VISUALCI_TOKEN` with a project token, and these to the build configuration:
 
@@ -23,7 +23,9 @@ The CLI doesn't read TeamCity's parameters by itself: pass them as environment v
 Then a command-line step:
 
 ```sh
-curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION=x.y.z VISUALCI_INSTALL_DIR="$PWD/bin" sh
+curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/vx.y.z/visualci-x86_64-unknown-linux-musl.tar.gz
+echo "<sha256>  visualci.tar.gz" | sha256sum -c
+mkdir -p "$PWD/bin" && tar xzf visualci.tar.gz --strip-components=1 -C "$PWD/bin" visualci-x86_64-unknown-linux-musl/visualci
 export PATH="$PWD/bin:$PATH"
 export VISUALCI_BUILD_ID=$(visualci build create)
 npm test -- -u   # write snapshots instead of failing; see the snapshot guides

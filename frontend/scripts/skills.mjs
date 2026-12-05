@@ -12,7 +12,7 @@
 // them at visualci.com/.well-known/agent-skills/, and the MCP server's get_skill tool embeds them.
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { PLACEHOLDER, fillCliVersion } from './cli-version.mjs'
+import { LINUX_TARBALL, PLACEHOLDER, fillCliVersion } from './cli-version.mjs'
 import { SITE, absoluteLinks, markdownPath, pageSlugs, readPage, root } from './docs-source.mjs'
 
 const PLACEHOLDER_TEST = (text) => text.search(PLACEHOLDER) >= 0
@@ -44,9 +44,13 @@ export async function generateSkills() {
       `<!-- Generated from frontend/content/docs/${page.slug}.md by frontend/scripts/skills.mjs. Edit the page. -->`,
       `# ${page.title}`,
       ...(PLACEHOLDER_TEST(page.body)
-        ? ['Replace x.y.z below with the newest release of the VisualCI CLI: https://github.com/DocSpring/visualci/releases/latest']
+        ? [
+            'Replace x.y.z below with the newest release of the VisualCI CLI (https://github.com/DocSpring/visualci/releases/latest), ' +
+              `and <sha256> with the checksum in that release's ${LINUX_TARBALL}.sha256. The snippet checks the download ` +
+              'against it before anything runs.',
+          ]
         : []),
-      absoluteLinks(fillCliVersion(page.body, 'x.y.z')),
+      absoluteLinks(fillCliVersion(page.body, 'x.y.z', '<sha256>')),
     ]
     if (page.skill.name === MAIN) {
       parts.push(

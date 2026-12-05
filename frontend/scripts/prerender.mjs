@@ -11,16 +11,17 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Marked } from 'marked'
-import { fillCliVersion, latestCliVersion } from './cli-version.mjs'
+import { fillCliVersion, latestCliSha256, latestCliVersion } from './cli-version.mjs'
 import { SITE, absoluteLinks, pageSlugs, parsePage, readPage as readSource, root } from './docs-source.mjs'
 
 // Every page with the CLI release filled in (scripts/cli-version.mjs).
 const cliVersion = await latestCliVersion()
+const cliSha256 = await latestCliSha256()
 const readPage = async (slug) => {
   const page = await readSource(slug)
-  return { ...page, body: fillCliVersion(page.body, cliVersion) }
+  return { ...page, body: fillCliVersion(page.body, cliVersion, cliSha256) }
 }
-console.log(`the docs install CLI ${cliVersion}`)
+console.log(`the docs install CLI ${cliVersion} (Linux x86_64 SHA-256 ${cliSha256})`)
 import { buildHosts, hostsMeta } from './hosts.mjs'
 import { changelogFeed, changelogHtml, changelogMarkdown, loadChangelog } from './changelog.mjs'
 import { atomFeed, blogDir, copyPostFiles, indexHtml, indexMarkdown, loadPosts, postJsonLd, postMarkdown, postMetaHtml, postOgLine, postPath } from './blog.mjs'
@@ -465,7 +466,7 @@ async function publicTextFiles(dir, base = dir) {
 }
 for (const file of await publicTextFiles(join(root, 'public'))) {
   const text = await readFile(join(dist, file), 'utf8')
-  if (text.search(/\{\{cli_version\}\}/) >= 0) await writeFile(join(dist, file), fillCliVersion(text, cliVersion))
+  if (text.search(/\{\{cli_(version|sha256)\}\}/) >= 0) await writeFile(join(dist, file), fillCliVersion(text, cliVersion, cliSha256))
 }
 
 await rm(join(root, 'dist-ssr'), { recursive: true, force: true })

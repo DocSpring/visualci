@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { analytics } from './analytics'
-import { latestCliVersion } from './scripts/cli-version.mjs'
+import { latestCliSha256, latestCliVersion } from './scripts/cli-version.mjs'
 import { hasBlog } from './scripts/has-blog.mjs'
 import { buildHosts } from './scripts/hosts.mjs'
 
@@ -23,6 +23,7 @@ export default defineConfig(async ({ mode, isSsrBuild }) => {
       __VISUALCI_HOSTS__: JSON.stringify(buildHosts(env)),
       // The CLI release the docs' snippets install (scripts/cli-version.mjs), for the add-to-CI step's copies of them
       __VISUALCI_CLI_VERSION__: JSON.stringify(await latestCliVersion()),
+      __VISUALCI_CLI_SHA256__: JSON.stringify(await latestCliSha256()),
     },
     // Three pages: the app (index.html), the landing page (landing.html) and the docs template (docs.html), which
     // scripts/prerender.mjs fills with server-rendered HTML. The SSR build (`vite build --ssr`) has one entry for each
