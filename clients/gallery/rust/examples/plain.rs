@@ -21,10 +21,10 @@ pub fn page(manifest_url: &str) -> Result<String, Error> {
 <head>
 <meta charset="utf-8">
 <title>Screenshots</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.4.0/dist/gallery.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.4.1/dist/gallery.css">
 </head>
 <body>
-{gallery}<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.4.0/dist/gallery.iife.js"></script>
+{gallery}<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.4.1/dist/gallery.iife.js"></script>
 <script>document.querySelectorAll("[data-vg]").forEach(function (el) {{ VisualCIGallery.hydrate(el); }});</script>
 </body>
 </html>
