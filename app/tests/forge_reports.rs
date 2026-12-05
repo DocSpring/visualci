@@ -553,9 +553,9 @@ async fn a_comment_the_pull_request_cant_take_fails_once(_app: Application) -> l
     let build = linked_build(counts(1, 2)).await?;
     let github = client::fake()
         .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
-        .with("api.github.com/repos/acme/web/issues/5/comments?*", json!([]))
+        .with("api.github.com/repositories/42/issues/5/comments?*", json!([]))
         .with(
-            "api.github.com/repos/acme/web/issues/5/comments",
+            "api.github.com/repositories/42/issues/5/comments",
             client::response()
                 .status(422)
                 .json(json!({ "message": "Unable to create comment because issue is locked." })),
