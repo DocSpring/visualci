@@ -537,12 +537,15 @@ punctuation character (`!` to `/`, `:` to `@`, `[` to `` ` ``, `{` to `~`) gets 
   to the first and last, typing letters goes to the next option whose label starts with them, Enter or Space chooses
   it and closes, Escape closes without choosing, and Tab chooses it and moves on; a click on an option chooses it, a
   click outside closes. The button shows the chosen value's label, and the chosen option has `aria-selected="true"`.
-- Tabs follow the WAI-ARIA tabs pattern: one panel at a time, arrow keys, Home and End, roving tabindex.
+- Tabs follow the WAI-ARIA tabs pattern: one panel at a time, arrow keys, Home and End, roving tabindex. The keys
+  move only through the tabs the search leaves.
 - A card is a link to the image it shows, so it works without the script, with a modified or middle click, and in a
   browser without `<dialog>`. Otherwise a click opens the full-size view: a modal `<dialog>` with the same switches
   (only the values the open screen has; a switch left with one value is hidden), previous and next (buttons and
   arrow keys) through the cards the tab shows, Escape or a click on the backdrop
-  to close, and focus back on the card. The view shows the original (`data-src-full`, else `src`), with a
+  to close, and focus back on the card. The view (`.vg-box-view`) takes focus (`tabindex="0"`), since it scrolls, and
+  the title has `aria-live="polite"`, so a screen reader reads each screen's title as previous and next change it.
+  The view shows the original (`data-src-full`, else `src`), with a
 `data-src-2x` copy as its 2x source. One screen's worth fits the view whole with no
   scroll: a card with `data-vg-fit="contain"`, an image of a portrait size at most 2.4 times as tall as it is wide,
   or of a landscape size at most 0.8 times as tall as it is wide (the view and the dialog get `data-vg-fit`). A taller full-page capture scrolls
@@ -556,7 +559,8 @@ punctuation character (`!` to `/`, `:` to `@`, `[` to `` ` ``, `{` to `~`) gets 
 With a `.vg-search-input` (the `search` option), every word typed (split on white space) must appear in a card's title
 or caption, ignoring case and accents (Unicode NFD with the combining marks dropped). A card that doesn't match gets
 `data-vg-unmatched` and isn't shown, a tab none of whose shown cards match is hidden, and when the shown tab is hidden
-the first tab with a match is shown. When no tab has a match, `.vg-empty` shows. Previous and next step only through
+the first tab with a match is shown. When no tab has a match, `.vg-empty` shows, its words put back a moment later
+so a screen reader announces them (a status that was hidden has nothing to announce). Previous and next step only through
 the cards that match. An empty box shows everything again; the switches keep filtering what they did.
 
 ### Zoom
@@ -565,7 +569,8 @@ Unless the section has `data-vg-zoom="off"`, the full-size view's image zooms fr
 wheel with ctrl or cmd held (a trackpad's pinch), two fingers on a touch screen, a double-click on the image (2 times,
 or back to 1), and `+` (or `=`), `-` and `0` while the view has focus. The point under the pointer stays where it
 is. The image grows in the layout and the view scrolls, so a finger or the wheel pans it, and a mouse drags it while
-zoomed (the view gets `data-vg-zoomed`). Zoom is instant, so there's no motion to reduce. Another screen, or closing
+zoomed (the view gets `data-vg-zoomed`). Zoomed in, the arrow keys pan the image instead of stepping to another
+screen; `0` goes back to 1. Zoom is instant, so there's no motion to reduce. Another screen, or closing
 the view, starts at 1 again.
 
 ### New badges
@@ -582,7 +587,7 @@ With a `.vg-versions` switch (the `versions` option), choosing a version reads i
 `data-vg-options`, and puts it in place of the gallery's contents (the section stays the same element), then hydrates
 it again: the tab with the same slug is shown when there is one, the chosen values are kept where the version has
 them, and the search box keeps its words. The full-size view closes. While the manifest loads the section has
-`data-vg-loading`; when it can't be read or shows nothing, the gallery stays as it was, the switch shows the version
+`data-vg-loading` and `aria-busy="true"`; when it can't be read or shows nothing, the gallery stays as it was, the switch shows the version
 it shows, and the section gets `data-vg-version-error` until the next choice. A manifest read once is kept for the
 page's life, so going back is instant. Every version's switch lists the same versions, so the reader can go on to
 any other.

@@ -499,6 +499,8 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
   // the empty state shows.
   const searchBox = root.querySelector<HTMLInputElement>(".vg-search-input");
   const empty = root.querySelector<HTMLElement>(".vg-empty");
+  const emptyText = empty?.textContent ?? "";
+  let emptyTimer: ReturnType<typeof setTimeout> | undefined;
   const fold = (text: string) =>
     text
       .toLowerCase()
@@ -530,7 +532,17 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     }
     // The shown tab has no match: the first that has one.
     if (!shown && first) select(first);
-    if (empty) empty.hidden = any || words.length === 0;
+    if (empty) {
+      const hide = any || words.length === 0;
+      // A status that was hidden isn't in the accessibility tree, so showing it alone announces nothing: its words go
+      // in a moment after it shows.
+      if (!hide && empty.hidden) {
+        empty.textContent = "";
+        clearTimeout(emptyTimer);
+        emptyTimer = setTimeout(() => (empty.textContent = emptyText), 100);
+      }
+      empty.hidden = hide;
+    }
   }
   const onSearch = () => filter();
 
@@ -631,6 +643,22 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     if (pointers.size < 2) pinch = null;
     if (pointers.size === 0) drag = null;
   };
+  /** Zoomed in, the arrow keys pan the image (0 or - goes back to stepping through the screens). */
+  function panKey(e: KeyboardEvent): boolean {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const by = Math.round(Math.max(view.clientWidth, view.clientHeight) * 0.1) || 40;
+    const move: Record<string, [number, number]> = {
+      ArrowLeft: [-by, 0],
+      ArrowRight: [by, 0],
+      ArrowUp: [0, -by],
+      ArrowDown: [0, by],
+    };
+    const m = move[e.key];
+    if (!m) return false;
+    view.scrollLeft += m[0];
+    view.scrollTop += m[1];
+    return true;
+  }
   function zoomKey(e: KeyboardEvent): boolean {
     if (!zoomable || e.ctrlKey || e.metaKey || e.altKey) return false;
     if (e.key === "+" || e.key === "=") zoomTo(scale * 1.25);
@@ -726,6 +754,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     if (!url || !json || key === shownVersion) return;
     wanted = key;
     root.setAttribute("data-vg-loading", "");
+    root.setAttribute("aria-busy", "true");
     root.removeAttribute("data-vg-version-error");
     let read = manifests.get(url);
     if (!read) {
@@ -759,6 +788,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
       .catch(() => {
         if (destroyed || wanted !== key) return;
         root.removeAttribute("data-vg-loading");
+        root.removeAttribute("aria-busy");
         root.setAttribute("data-vg-version-error", "");
       });
   }
@@ -1008,13 +1038,16 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
       return;
     }
     if (box.open && box.contains(target)) {
-      if (e.key === "ArrowRight") step(1);
+      if (scale > 1 && panKey(e)) e.preventDefault();
+      else if (e.key === "ArrowRight") step(1);
       else if (e.key === "ArrowLeft") step(-1);
       else if (zoomKey(e)) e.preventDefault();
       return;
     }
     if (target.getAttribute("role") !== "tab") return;
-    const i = tabs.indexOf(target as HTMLButtonElement);
+    // Only the tabs the search leaves: a hidden one has nothing to show.
+    const shownTabs = tabs.filter((t) => !t.hidden);
+    const i = shownTabs.indexOf(target as HTMLButtonElement);
     const next =
       e.key === "ArrowRight"
         ? i + 1
@@ -1023,11 +1056,11 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
           : e.key === "Home"
             ? 0
             : e.key === "End"
-              ? tabs.length - 1
+              ? shownTabs.length - 1
               : null;
     if (next === null || i === -1) return;
     e.preventDefault();
-    select(tabs[(next + tabs.length) % tabs.length], true);
+    select(shownTabs[(next + shownTabs.length) % shownTabs.length], true);
   };
   const onClose = () => {
     closeCombo();
@@ -1083,6 +1116,10 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     view.addEventListener("pointercancel", onUp);
   }
   for (const img of all<HTMLImageElement>("img.vg-img")) watch(img);
+  // The view scrolls (a full-page capture, a zoomed image), so a keyboard can reach it; and the title, which names the
+  // dialog, is read out when previous or next changes it.
+  if (!view.hasAttribute("tabindex")) view.tabIndex = 0;
+  boxTitle.setAttribute("aria-live", "polite");
 
   if (carry) {
     // The version's gallery as the reader left the last one: the same tab, the values it has, the same search.
@@ -1138,6 +1175,7 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
       root.removeEventListener("focusin", onIntent);
       removeEventListener("load", onLoad);
       destroyed = true;
+      clearTimeout(emptyTimer);
       preloader?.stop();
       preloader = null;
       root.removeEventListener("keydown", onKey);

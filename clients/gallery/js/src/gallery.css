@@ -13,6 +13,8 @@
   --vg-paper: Canvas;
   --vg-paper-2: color-mix(in srgb, currentColor 5%, Canvas);
   --vg-rule: color-mix(in srgb, currentColor 16%, transparent);
+  /* The ring round a pressed switch button: 3:1 against the switch, so the state shows without colour. */
+  --vg-pressed-ring: color-mix(in srgb, currentColor 55%, transparent);
   --vg-accent: LinkText;
   --vg-radius-sm: 4px;
   --vg-radius-md: 8px;
@@ -157,7 +159,7 @@
 .vg-seg button[aria-pressed="true"] {
   background: var(--vg-paper);
   color: var(--vg-ink);
-  box-shadow: 0 0 0 var(--vg-rule-width) var(--vg-rule);
+  box-shadow: 0 0 0 var(--vg-rule-width) var(--vg-pressed-ring);
 }
 .vg-icon {
   font-size: 1.25rem;
@@ -244,6 +246,7 @@
 .vg-thumb:focus-visible,
 .vg-new:focus-visible,
 .vg-tabs [role="tab"]:focus-visible,
+.vg-box-view:focus-visible,
 .vg-credit a:focus-visible,
 .vg-see-all a:focus-visible {
   outline: 2px solid var(--vg-accent);
@@ -389,7 +392,8 @@
   position: absolute;
   top: 0.5rem;
   left: 0.5rem;
-  padding: 0.125rem 0.5rem;
+  /* At least 24px tall, a touch target's minimum (WCAG 2.5.8) when it links to the change. */
+  padding: 0.25rem 0.625rem;
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.5;
@@ -601,5 +605,34 @@
 @media (prefers-reduced-motion: reduce) {
   .vg-thumb {
     transition: none;
+  }
+}
+
+/* Forced colours (Windows High Contrast): the browser drops backgrounds and shadows, so what's chosen is marked in
+   the system's own colours instead. */
+@media (forced-colors: active) {
+  .vg-seg button[aria-pressed="true"],
+  .vg[data-vg] .vg-combo-list [role="option"][aria-selected="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  /* The browser would draw every tab's transparent underline in the text colour. */
+  .vg-tabs [role="tab"] {
+    forced-color-adjust: none;
+    color: CanvasText;
+    background: Canvas;
+    border-bottom-color: Canvas;
+  }
+  .vg-tabs [role="tab"][aria-selected="true"] {
+    border-bottom: 3px solid Highlight;
+  }
+  .vg[data-vg] .vg-new {
+    border: 1px solid CanvasText;
+    color: CanvasText;
+    background: Canvas;
+  }
+  .vg[data-vg] a.vg-new {
+    color: LinkText;
   }
 }

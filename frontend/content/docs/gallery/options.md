@@ -189,8 +189,8 @@ Every attribute the gallery reads or sets starts with `data-vg-`, so your site's
 The JS library's `hydrate()` (the Astro component and the server libraries include the call) adds:
 
 - One choice of each dimension's value for the whole gallery. On a screen narrower than 48rem it starts at the phone size. A tab without the chosen value shows its own first, and the next tab is back at the chosen one.
-- Tabs that follow the WAI-ARIA tabs pattern: arrow keys, Home and End.
-- The full-size view, a native `<dialog>`: the same switches (only the values the screen has), previous and next (buttons and arrow keys), Escape or a click outside to close, and focus back on the card. A shot of one screen (a desktop or phone screen, or a window in a `fit: "contain"` group) fits the view whole; a full-page capture scrolls inside it. The page behind it doesn't scroll.
+- Tabs that follow the WAI-ARIA tabs pattern: arrow keys, Home and End, past the tabs a search hides.
+- The full-size view, a native `<dialog>`: the same switches (only the values the screen has), previous and next (buttons and arrow keys), Escape or a click outside to close, and focus back on the card. A screen reader hears each screen's title as previous and next change it. A shot of one screen (a desktop or phone screen, or a window in a `fit: "contain"` group) fits the view whole; a full-page capture scrolls inside it. The page behind it doesn't scroll.
 - An image that can't load shows its description in its place.
 
 ## Deep links
@@ -215,7 +215,8 @@ screens, `true` on every gallery and `false` on none.
 
 In the full-size view a reader can zoom into a tall or detailed capture, up to 8 times: pinch on a trackpad or touch
 screen, scroll with ctrl or cmd held, double-click the image (and again to go back), or press `+`, `-` and `0`. The
-point under the pointer stays put. Zoomed in, the image scrolls inside the view, and a mouse can drag it. The next
+point under the pointer stays put. Zoomed in, the image scrolls inside the view, a mouse can drag it, and the arrow
+keys pan it (`0` goes back, and the arrow keys step through the screens again). The next
 screen starts unzoomed. There are no buttons for it, so nothing changes on screen; `"zoom": false` turns it off.
 
 ## New badges
