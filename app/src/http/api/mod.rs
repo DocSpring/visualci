@@ -195,7 +195,7 @@ impl<S: Send + Sync> FromRequestParts<S> for ApiProject {
 /// # Errors
 /// On a database error.
 pub async fn project_by_slugs(org: &str, slug: &str) -> laravel::Result<Option<Project>> {
-    let Some(organization) = Organization::query().filter(Organization::slug.eq(org)).first().await? else {
+    let Some(organization) = Organization::by_slug(org).await? else {
         return Ok(None);
     };
     Project::live().filter(Project::organization_id.eq(organization.id) & Project::slug.eq(slug)).first().await

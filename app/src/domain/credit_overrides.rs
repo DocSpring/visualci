@@ -155,7 +155,7 @@ fn reason_ok(reason: &str) -> Result<String, String> {
 }
 
 async fn find_org(slug: &str) -> laravel::Result<Option<Organization>> {
-    Organization::query().filter(Organization::slug.eq(slug)).first().await
+    Organization::by_slug(slug).await
 }
 
 /// Set an organization's override (replacing any it had), recording who, the allowance before and after and the

@@ -26,7 +26,7 @@ None of the renderer's test documents uses a fallback font list with text in sev
 
 ## The replay
 
-We forked react-pdf ([visualci-com/react-pdf](https://github.com/visualci-com/react-pdf)) and added four documents:
+We forked react-pdf ([visualcihq/react-pdf](https://github.com/visualcihq/react-pdf)) and added four documents:
 
 - **An Arabic tax invoice.** Noto Sans Arabic and Noto Sans, as Fontsource serves them, with the invoice number, date, quantities, amounts, discount and VAT written as JSX would write them.
 - **An English invoice** for the same customer, with the customer's name in Arabic.
@@ -35,7 +35,7 @@ We forked react-pdf ([visualci-com/react-pdf](https://github.com/visualci-com/re
 
 On every push, a GitHub Actions job builds react-pdf from the commit, renders the four documents and sends the PDFs to VisualCI. We pushed 6dc0901's parent as a baseline, then opened a pull request with 6dc0901 on top.
 
-VisualCI's build for that pull request, [build #2](https://app.visualci.com/visualci-com/react-pdf/builds/2), changed **one of the four documents**: the Arabic invoice. The diff marks seven places on its single page:
+VisualCI's build for that pull request, [build #2](https://app.visualci.com/visualcihq/react-pdf/builds/2), changed **one of the four documents**: the Arabic invoice. The diff marks seven places on its single page:
 
 - the date, `4/12/2026`, now reads `4` followed by eight boxes;
 - the `×` after each of the four quantities is a box;

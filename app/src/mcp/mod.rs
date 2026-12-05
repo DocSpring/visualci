@@ -309,8 +309,7 @@ impl VisualCi {
     ) -> Result<Result<(Organization, String), String>, ErrorData> {
         let Some(principal) = principal_of(rc) else { return Ok(Err("missing token".into())) };
         let not_found = || Err(format!("no organization {slug} that this token can see"));
-        let Some(org) = Organization::query().filter(Organization::slug.eq(slug)).first().await.map_err(internal)?
-        else {
+        let Some(org) = Organization::by_slug(slug).await.map_err(internal)? else {
             return Ok(not_found());
         };
         match principal {
@@ -847,9 +846,7 @@ impl VisualCi {
             Err(e) if e.status().as_u16() == 409 => return Ok(tool_error(format!("the slug {} is taken", args.slug))),
             Err(e) => return Ok(tool_error(refusal(e)?)),
         };
-        let org = Organization::query()
-            .filter(Organization::slug.eq(slug.as_str()))
-            .first()
+        let org = Organization::by_slug(&slug)
             .await
             .map_err(internal)?
             .ok_or_else(|| internal("the new organization wasn't saved"))?;

@@ -90,6 +90,10 @@ pub async fn create_org(user: &User, slug: &str, name: &str) -> laravel::Result<
     if let Err(e) = may_create(user, &p.name).await? {
         return Err(laravel::abort_with(422, e));
     }
+    // A slug another organization had before still redirects to it
+    if Organization::slug_taken(&p.slug).await? {
+        return Err(laravel::abort_with(409, "that slug is taken"));
+    }
     let (slug, name, user_id) = (p.slug, p.name.trim().to_string(), user.id);
     let created = db::transaction(async |tx| {
         let org: Option<i64> = db::query!(
@@ -119,8 +123,7 @@ pub async fn create_org(user: &User, slug: &str, name: &str) -> laravel::Result<
 
 /// `GET /api/ui/org-exists/{slug}`: whether an organization has the slug, for the new-organization form.
 pub async fn exists(Params(slug): Params<String>) -> laravel::Result<Json<Value>> {
-    let found: Option<i64> = db::query!("SELECT id FROM organizations WHERE slug = {slug}").scalar().await?;
-    Ok(Json(json!({ "exists": found.is_some() })))
+    Ok(Json(json!({ "exists": Organization::slug_taken(&slug).await? })))
 }
 
 /// A build as the organization's page lists it: its project's newest.
@@ -258,13 +261,44 @@ async fn installations(org_id: i64) -> laravel::Result<Vec<Value>> {
 pub struct UpdateInput {
     /// The organization's display name.
     name: Option<String>,
+    /// A new slug (admins). The old one keeps working: pages and galleries redirect to the new one, and the API,
+    /// MCP and CLI accept project names with either.
+    slug: Option<String>,
     /// The diff threshold a new project starts with, 0 to 1.
     project_threshold: Option<f64>,
     /// Whether a new project comments on pull requests whose builds are unchanged.
     project_comment_when_unchanged: Option<bool>,
 }
 
-/// `PATCH /api/ui/orgs/{org}` (admins): its name and the settings new projects start with; fields left out stay as
+/// Rename an organization's slug: its gallery URLs under the old slug are purged first (they redirect from now on).
+/// 422 for a slug it refuses, 409 for one that's taken.
+///
+/// # Errors
+/// Those, and database or queue errors.
+pub async fn rename(org_id: i64, slug: &str) -> laravel::Result<Organization> {
+    let org = Organization::find_or_fail(org_id).await?;
+    let projects: Vec<i64> = db::query!(
+        "SELECT id FROM projects WHERE organization_id = {org_id} AND deleted_at IS NULL AND gallery_enabled"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|r| r.try_get("id"))
+    .collect::<Result<_, _>>()?;
+    match org.rename_slug(slug).await? {
+        Ok(renamed) => {
+            // Cloudflare keeps the old URLs' answers for a day: purged, they reach the origin and its redirect
+            for id in projects {
+                crate::domain::gallery::purge_old_slug(id, &org.slug).await?;
+            }
+            Ok(renamed)
+        }
+        Err(e) if e == "that slug is taken" => Err(laravel::abort_with(409, e)),
+        Err(e) => Err(laravel::abort_with(422, e)),
+    }
+}
+
+/// `PATCH /api/ui/orgs/{org}` (admins): its slug, its name and the settings new projects start with; fields left out stay as
 /// they are. Existing projects keep their own settings.
 pub async fn update(
     Authenticated(user): Authenticated<User>,
@@ -283,6 +317,9 @@ pub async fn update(
     }
     if p.project_threshold.is_some_and(|t| !(0.0..=1.0).contains(&t)) {
         return Err(laravel::abort_with(422, "threshold must be between 0 and 1"));
+    }
+    if let Some(new) = p.slug.as_deref().map(str::trim).filter(|s| *s != slug) {
+        rename(org_id, new).await?;
     }
     let (threshold, comment) = (p.project_threshold, p.project_comment_when_unchanged);
     db::query!(

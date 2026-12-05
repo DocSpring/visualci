@@ -133,3 +133,52 @@ async fn members_leave_but_not_their_own_organization_forge_access_or_as_the_las
     app.get("/api/ui/orgs/bobs").acting_as(&bob).await.assert_ok().assert_json_path("personal", true);
     Ok(())
 }
+
+/// An admin changes the slug. The old one keeps working: pages redirect, the API and project names accept it, and no
+/// other organization can take it. Renaming back takes it out of the old slugs.
+#[laravel::test]
+async fn admins_change_the_slug_and_the_old_one_keeps_working(app: Application) -> laravel::Result<()> {
+    let ada = person("Ada", "ada@example.com").await?;
+    let bob = person("Bob", "bob@example.com").await?;
+    let org = fixtures::organization("acme").await?;
+    let other = fixtures::organization("other").await?;
+    fixtures::member(&org, &ada, "admin").await?;
+    fixtures::member(&org, &bob, "member").await?;
+    fixtures::member(&other, &ada, "admin").await?;
+    fixtures::project(&org, "web").await?;
+    let patch = |path: &str, user: &User, body: serde_json::Value| {
+        app.patch(path).acting_as(user).header("sec-fetch-site", "same-origin").json(body)
+    };
+
+    patch("/api/ui/orgs/acme", &bob, json!({ "slug": "acme-hq" })).await.assert_status(403);
+    patch("/api/ui/orgs/acme", &ada, json!({ "slug": "Not A Slug" })).await.assert_status(422);
+    patch("/api/ui/orgs/acme", &ada, json!({ "slug": "api" })).await.assert_status(422);
+    patch("/api/ui/orgs/acme", &ada, json!({ "slug": "other" })).await.assert_status(409);
+    patch("/api/ui/orgs/acme", &ada, json!({ "slug": "acme-hq" }))
+        .await
+        .assert_ok()
+        .assert_json_path("slug", "acme-hq");
+
+    // The old slug still reaches it: the API answers with the new slug, and pages redirect
+    app.get("/api/ui/orgs/acme").acting_as(&bob).await.assert_ok().assert_json_path("slug", "acme-hq");
+    let page = app.get("/acme/web/builds?page=2").acting_as(&bob).await;
+    page.assert_status(301);
+    assert_eq!(page.header("location").unwrap_or_default(), "/acme-hq/web/builds?page=2");
+    assert_eq!(app::models::Organization::by_slug("acme").await?.map(|o| o.id), Some(org.id));
+
+    // Nobody else takes the old slug, by creating an organization or renaming one
+    app.post("/api/ui/orgs")
+        .acting_as(&ada)
+        .header("sec-fetch-site", "same-origin")
+        .json(json!({ "slug": "acme", "name": "Acme 2" }))
+        .await
+        .assert_status(409);
+    app.get("/api/ui/org-exists/acme").acting_as(&ada).await.assert_ok().assert_json_path("exists", true);
+    patch("/api/ui/orgs/other", &ada, json!({ "slug": "acme" })).await.assert_status(409);
+
+    // Renaming back: the slug is its own again, and the other one now redirects
+    patch("/api/ui/orgs/acme-hq", &ada, json!({ "slug": "acme" })).await.assert_ok().assert_json_path("slug", "acme");
+    assert_eq!(app::models::Organization::renamed_from("acme").await?, None);
+    assert_eq!(app::models::Organization::renamed_from("acme-hq").await?.as_deref(), Some("acme"));
+    Ok(())
+}

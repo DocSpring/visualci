@@ -258,7 +258,7 @@ fn json_rows(rows: &[laravel::db::AnyRow]) -> Result<Vec<Value>, ErrorData> {
 }
 
 async fn org_by_slug(slug: &str) -> Result<Option<Organization>, ErrorData> {
-    Organization::query().filter(Organization::slug.eq(slug)).first().await.map_err(internal)
+    Organization::by_slug(slug).await.map_err(internal)
 }
 
 #[tool_router]

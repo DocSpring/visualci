@@ -484,9 +484,14 @@ export function useUpdateSetup(org: string) {
   })
 }
 
-export type OrgChange = { name?: string; project_threshold?: number; project_comment_when_unchanged?: boolean }
+export type OrgChange = {
+  name?: string
+  slug?: string
+  project_threshold?: number
+  project_comment_when_unchanged?: boolean
+}
 
-/** Rename the organization, or change the settings new projects start with (admins). */
+/** Rename the organization or change its slug, or change the settings new projects start with (admins). */
 export function useUpdateOrg(org: string) {
   const qc = useQueryClient()
   return useMutation({

@@ -82,6 +82,18 @@ fn guard(request: &Request) -> Option<Response> {
     None
 }
 
+/// A permanent redirect to the same gallery URL under the organization's new slug, when `org` is one it had before
+/// a rename. Cached like a gallery answer, so a page that still embeds the old URL costs the origin one request a day.
+async fn moved(org: &str, to: impl Fn(&str, &str) -> String) -> laravel::Result<Option<Response>> {
+    let Some(slug) = crate::models::Organization::renamed_from(org).await? else { return Ok(None) };
+    let to = to(crate::http::api::builds::app_url().trim_end_matches('/'), &slug);
+    let mut r = StatusCode::MOVED_PERMANENTLY.into_response();
+    let h = r.headers_mut();
+    h.insert(header::LOCATION, HeaderValue::from_str(&to).map_err(|e| laravel::Error::msg(e.to_string()))?);
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
+    Ok(Some(public(r)))
+}
+
 /// `/g/<org>/<project>.json`
 pub async fn manifest(Params((org, file)): Params<(String, String)>, request: Request) -> Response {
     if let Some(r) = guard(&request) {
@@ -106,7 +118,11 @@ pub async fn manifest(Params((org, file)): Params<(String, String)>, request: Re
             r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
             public(r)
         }
-        Ok(_) => status(StatusCode::NOT_FOUND, "no public gallery"),
+        Ok(_) => match moved(&org, |app, org| gallery::manifest_url(app, org, slug)).await {
+            Ok(Some(r)) => r,
+            Ok(None) => status(StatusCode::NOT_FOUND, "no public gallery"),
+            Err(e) => server(&e),
+        },
         Err(e) => server(&e),
     }
 }
@@ -124,6 +140,9 @@ pub async fn image(Params((org, slug, path)): Params<(String, String, String)>, 
 
 async fn serve(org: &str, slug: &str, path: &str, if_none_match: Option<&str>) -> laravel::Result<Response> {
     let Some((_, project)) = gallery::project_by_slugs(org, slug).await? else {
+        if let Some(r) = moved(org, |app, org| gallery::item_url(app, org, slug, path)).await? {
+            return Ok(r);
+        }
         return Ok(status(StatusCode::NOT_FOUND, "not found"));
     };
     let published = gallery::published(&project).await?;

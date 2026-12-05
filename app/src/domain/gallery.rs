@@ -472,6 +472,27 @@ pub async fn purge_project(project_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Purge the URLs a project's gallery published under its organization's old slug, after a rename: Cloudflare would
+/// otherwise serve their old answers for a day instead of the redirect. Does nothing when purges aren't configured.
+///
+/// # Errors
+/// On a database error, or when the job can't be queued.
+pub async fn purge_old_slug(project_id: i64, old_slug: &str) -> laravel::Result<()> {
+    if crate::jobs::purge_gallery::configured().is_none() {
+        return Ok(());
+    }
+    let project = Project::find_or_fail(project_id).await?;
+    let published = published(&project).await?;
+    if published.items.is_empty() {
+        return Ok(());
+    }
+    let app_url = crate::http::api::builds::app_url();
+    let mut urls = vec![manifest_url(&app_url, old_slug, &project.slug)];
+    urls.extend(published.urls(&app_url, old_slug, &project.slug));
+    crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: None, urls }.dispatch().await?;
+    Ok(())
+}
+
 /// Every URL a project publishes now: what to purge before its gallery is turned off.
 ///
 /// # Errors

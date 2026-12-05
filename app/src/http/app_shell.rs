@@ -43,6 +43,15 @@ pub async fn app_shell(
         let site = laravel::http::Redirect::to(format!("{}/", hosts.site())).status(307);
         return Ok(laravel::http::Response::new(site).with_header("cache-control", "no-store"));
     }
+    // An organization's page under a slug it had before a rename: the same page under its slug now
+    if let Some(first) = path.trim_start_matches('/').split('/').next().filter(|s| !s.is_empty())
+        && let Some(slug) = crate::models::Organization::renamed_from(first).await?
+    {
+        let rest = &path.trim_start_matches('/')[first.len()..];
+        let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
+        let to = laravel::http::Redirect::to(format!("/{slug}{rest}{query}")).status(301);
+        return Ok(laravel::http::Response::new(to));
+    }
     // The page the security policy was built from at boot; read now only when there was none then (a dev server)
     let html = match super::security::index_html() {
         Some(html) => html.to_string(),

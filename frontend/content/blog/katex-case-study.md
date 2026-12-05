@@ -22,14 +22,14 @@ The commit's author did look at screenshots: six of them changed, and the new ve
 
 ## The replay
 
-Our fork ([visualci-com/KaTeX](https://github.com/visualci-com/KaTeX)) has one page of ten formulas, written the way people write them:
+Our fork ([visualcihq/KaTeX](https://github.com/visualcihq/KaTeX)) has one page of ten formulas, written the way people write them:
 
 - five with a font command around a fraction (a bold Jacobian entry, sans-serif units, a roman d/dt, a bold ½mv² and a bold continued fraction), plus the reported example;
 - four without (the quadratic formula, Bayes' theorem, nested `\tfrac`s and a binomial sum) as a control.
 
 A GitHub Actions job builds KaTeX from the commit, renders the page in Chromium and sends the screenshot to VisualCI. We pushed ef51f18's parent as a baseline and opened a pull request with ef51f18 on top.
 
-VisualCI's build for that pull request, [build #2](https://app.visualci.com/visualci-com/katex/builds/2), marked **seven regions, all in the font-command rows**. The Jacobian, the units, the d/dt and the inner fractions of the continued fraction have all gone back to math italic, and the ½ in ½mv² is no longer bold. In the reported example, the `\dfrac`s lost their font and the `\frac`s kept theirs. The four control formulas didn't change by a pixel. We rejected the build.
+VisualCI's build for that pull request, [build #2](https://app.visualci.com/visualcihq/katex/builds/2), marked **seven regions, all in the font-command rows**. The Jacobian, the units, the d/dt and the inner fractions of the continued fraction have all gone back to math italic, and the ½ in ½mv² is no longer bold. In the reported example, the `\dfrac`s lost their font and the `\frac`s kept theirs. The four control formulas didn't change by a pixel. We rejected the build.
 
 ![Before ef51f18: the font-command rows in bold, sans-serif and roman](katex-build2-formulas-base.png)
 

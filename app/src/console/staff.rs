@@ -17,11 +17,7 @@ fn refuse(message: impl Into<String>) -> laravel::Error {
 }
 
 async fn organization(slug: &str) -> laravel::Result<Organization> {
-    Organization::query()
-        .filter(Organization::slug.eq(slug))
-        .first()
-        .await?
-        .ok_or_else(|| refuse(format!("no organization {slug}")))
+    Organization::by_slug(slug).await?.ok_or_else(|| refuse(format!("no organization {slug}")))
 }
 
 /// The configured Stripe key, or why there's none.

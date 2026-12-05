@@ -38,9 +38,9 @@ The 14 are the seven designs with a running header or footer (invoice, quote, pa
 
 ## The replay
 
-Our fork, [visualci-com/WeasyPrint](https://github.com/visualci-com/WeasyPrint), has a GitHub Actions job that installs WeasyPrint from the commit, renders the 8 samples and the 34 designs, and sends the PDFs to VisualCI. We pushed the commit just before f3d5cba as the baseline, then opened a pull request with f3d5cba on top.
+Our fork, [visualcihq/WeasyPrint](https://github.com/visualcihq/WeasyPrint), has a GitHub Actions job that installs WeasyPrint from the commit, renders the 8 samples and the 34 designs, and sends the PDFs to VisualCI. We pushed the commit just before f3d5cba as the baseline, then opened a pull request with f3d5cba on top.
 
-VisualCI's build for that pull request, [build #6](https://app.visualci.com/visualci-com/weasyprint/builds/6), compared it with the baseline:
+VisualCI's build for that pull request, [build #6](https://app.visualci.com/visualcihq/weasyprint/builds/6), compared it with the baseline:
 
 - **14 PDFs removed**: the seven header-and-footer designs, with both data sets.
 - **14 error snapshots added**, each naming the document and the `AttributeError`.
@@ -54,7 +54,7 @@ Most rendering changes in a layout engine are on purpose, and the reviewer still
 
 On 20 July 2026, [148bc04](https://github.com/Kozea/WeasyPrint/commit/148bc049) ("Fix break point value used to break lines") fixed soft hyphens that went missing at some font sizes. It deletes two lines in `text/line_break.py`, and it shipped in v70.0. We replayed it the same way, as a pull request in the fork on top of its parent.
 
-VisualCI's build for it, [build #9](https://app.visualci.com/visualci-com/weasyprint/builds/9), changed one of the 42 documents: the classical-style book. With the new line breaks, it reflows from 34 pages to 32. The build lists 26 changed pages and 224 lines that moved from one page to another, each with its text, so the reviewer sees everything a two-line fix touched. We approved it, because it's the change the commit meant to make. The other 41 were unchanged. (At this July commit the 14 header-and-footer documents still crash, so they were error snapshots on both sides.)
+VisualCI's build for it, [build #9](https://app.visualci.com/visualcihq/weasyprint/builds/9), changed one of the 42 documents: the classical-style book. With the new line breaks, it reflows from 34 pages to 32. The build lists 26 changed pages and 224 lines that moved from one page to another, each with its text, so the reviewer sees everything a two-line fix touched. We approved it, because it's the change the commit meant to make. The other 41 were unchanged. (At this July commit the 14 header-and-footer documents still crash, so they were error snapshots on both sides.)
 
 ![Page 23 of the classical-style book before and after 148bc04, and the difference in red](linebreak-p23.png)
 
@@ -62,8 +62,8 @@ The release replay found two more intended changes: v67.0 rebalanced the two-col
 
 ## Try it on your documents
 
-If your project renders PDFs, it's one CI step: render your documents to a folder and upload it. See [PDFs](/docs/pdfs/) and [GitHub Actions](/docs/ci/github-actions/). The 17 DocSpring designs used here are free to use under the MIT licence: get them from [DocSpring/docspring-html-designs](https://github.com/DocSpring/docspring-html-designs), or in our fork at [visualci/docspring-designs](https://github.com/visualci-com/WeasyPrint/tree/visualci-setup/visualci/docspring-designs).
+If your project renders PDFs, it's one CI step: render your documents to a folder and upload it. See [PDFs](/docs/pdfs/) and [GitHub Actions](/docs/ci/github-actions/). The 17 DocSpring designs used here are free to use under the MIT licence: get them from [DocSpring/docspring-html-designs](https://github.com/DocSpring/docspring-html-designs), or in our fork at [visualci/docspring-designs](https://github.com/visualcihq/WeasyPrint/tree/visualci-setup/visualci/docspring-designs).
 
-<!-- Sources: fork https://github.com/visualci-com/WeasyPrint (PR #1, branches replay/f3d5cba-base and replay/f3d5cba;
+<!-- Sources: fork https://github.com/visualcihq/WeasyPrint (PR #1, branches replay/f3d5cba-base and replay/f3d5cba;
      PR #2 for 148bc04); VisualCI builds #3 (baseline) and #6, #8 (baseline) and #9; release dates from
      https://github.com/Kozea/WeasyPrint/releases; bisect: git bisect run over upstream commits rendering 01-invoice. -->

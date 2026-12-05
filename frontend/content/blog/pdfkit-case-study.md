@@ -16,7 +16,7 @@ It went out in v0.19.0 the same day. It was reported quickly, and [b5b2547](http
 
 ## The replay
 
-We forked PDFKit ([visualci-com/pdfkit](https://github.com/visualci-com/pdfkit)) and added three small documents:
+We forked PDFKit ([visualcihq/pdfkit](https://github.com/visualcihq/pdfkit)) and added three small documents:
 
 - **a colour photo-style JPEG** (four coloured bands and a circle) under a blue heading;
 - **PDFKit's own test JPEGs** on one page: four of the photos its tests already use;
@@ -24,7 +24,7 @@ We forked PDFKit ([visualci-com/pdfkit](https://github.com/visualci-com/pdfkit))
 
 A GitHub Actions job builds PDFKit from the commit, renders the three PDFs and sends them to VisualCI. We pushed 38dd435's parent as a baseline and opened a pull request with 38dd435 on top.
 
-VisualCI's build for that pull request, [build #4](https://app.visualci.com/visualci-com/pdfkit/builds/4), changed **two of the three documents**: both with JPEGs. On the page of PDFKit's own test images, every photo has gone grey and looks zoomed in and striped, because three channels of data are being drawn as one. The building, the bee, the waterfall and the living room are each unrecognisable. The control didn't change. We rejected the build.
+VisualCI's build for that pull request, [build #4](https://app.visualci.com/visualcihq/pdfkit/builds/4), changed **two of the three documents**: both with JPEGs. On the page of PDFKit's own test images, every photo has gone grey and looks zoomed in and striped, because three channels of data are being drawn as one. The building, the bee, the waterfall and the living room are each unrecognisable. The control didn't change. We rejected the build.
 
 ![PDFKit's own test JPEGs before 38dd435](pdfkit-build4-test-images-base.png)
 

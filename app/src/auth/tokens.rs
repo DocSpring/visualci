@@ -115,7 +115,8 @@ async fn admin_project(user: &User, org: &str, project: &str, action: &str) -> l
     let row = db::query!(
         "SELECT p.id, p.organization_id, p.slug, m.role FROM projects p JOIN organizations o ON o.id = p.organization_id \
          LEFT JOIN memberships m ON m.organization_id = o.id AND m.user_id = {user_id} \
-         WHERE o.slug = {org} AND p.slug = {project} AND p.deleted_at IS NULL"
+         WHERE o.id IN (SELECT id FROM organizations WHERE slug = {org} UNION ALL \
+           SELECT organization_id FROM previous_organization_slugs WHERE slug = {org}) AND p.slug = {project} AND p.deleted_at IS NULL"
     )
     .select_one()
     .await?

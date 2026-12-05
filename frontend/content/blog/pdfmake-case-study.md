@@ -24,9 +24,9 @@ The bug is in pdfmake's own `tables` example, on pages 3, 9 and 10. While it was
 
 ## The replay
 
-In our fork ([visualci-com/pdfmake](https://github.com/visualci-com/pdfmake)), a GitHub Actions job builds pdfmake from the commit, runs every example, and sends the PDFs to VisualCI. We pushed d4aed28's parent as the baseline and opened a pull request with d4aed28 on top.
+In our fork ([visualcihq/pdfmake](https://github.com/visualcihq/pdfmake)), a GitHub Actions job builds pdfmake from the commit, runs every example, and sends the PDFs to VisualCI. We pushed d4aed28's parent as the baseline and opened a pull request with d4aed28 on top.
 
-VisualCI's build for that pull request, [build #3](https://app.visualci.com/visualci-com/pdfmake/builds/3):
+VisualCI's build for that pull request, [build #3](https://app.visualci.com/visualcihq/pdfmake/builds/3):
 
 - **`tables.pdf` changed, on pages 3, 9 and 10**, with each changed region marked. On pages 3 and 10 the text diff also shows the extra line the broken layout adds.
 - **`snaking_columns.pdf` added**: the commit's own new example, which is the feature working.
@@ -46,4 +46,4 @@ pdfmake already had everything but the comparison: the examples, a script per do
 
 If your project writes PDFs in its tests or examples, that's your test suite. See [PDFs](/docs/pdfs/) and [GitHub Actions](/docs/ci/github-actions/).
 
-<!-- Sources: fork https://github.com/visualci-com/pdfmake (PR #1); VisualCI builds #1 (baseline) and #3; release tags 0.3.5 to 0.3.9; committed tables.pdf at c443710, e9d4b6c and 2927f32. -->
+<!-- Sources: fork https://github.com/visualcihq/pdfmake (PR #1); VisualCI builds #1 (baseline) and #3; release tags 0.3.5 to 0.3.9; committed tables.pdf at c443710, e9d4b6c and 2927f32. -->
