@@ -38,10 +38,15 @@ pre-commit:
     zizmor:
       glob: "{.github/workflows/*,.github/actions/**/*,.github/zizmor.yml,clients/github-action/action.yml}"
       run: zizmor --offline --no-progress .
-    # The Dockerfiles (.hadolint.yaml). The renderer's two ignores wait for its next rebuild (ci.yml's security job).
+    # The Dockerfiles (.hadolint.yaml).
     hadolint:
       glob: "docker/*Dockerfile"
-      run: hadolint docker/app.Dockerfile && hadolint --ignore DL3003 --ignore DL4006 docker/renderer.Dockerfile
+      run: hadolint docker/app.Dockerfile docker/renderer.Dockerfile
+    # PDFs not on .pdf-allowlist (path, SHA-256, provenance): the repository is public, so a PDF is committed only once
+    # someone has checked it's synthetic or a free blank template (sc-10019). It checks the whole index, so a PDF
+    # under any name is caught.
+    pdf-allowlist:
+      run: python3 scripts/ci/pdf_allowlist.py
     # Secrets in the staged changes (.betterleaks.toml allows the made-up ones).
     betterleaks:
       run: betterleaks git --pre-commit --staged --no-banner --config .betterleaks.toml .

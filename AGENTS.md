@@ -36,8 +36,11 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   they only report, and the Audit workflow scans the live app image daily). The Dockerfiles' `FROM` lines keep plain
   tags: CI replaces each with the digest-pinned mirror copy (`build-contexts`, `.github/mirror.txt`), whose digests
   are linux/amd64 only, so pinning them in `FROM` would break local builds on arm64. The app's runtime stage takes
-  Debian's security updates on every build. Editing `docker/renderer.Dockerfile` rebuilds the renderer (fresh
-  packages, which can move pixels): bump `docker/renderer.version` and check renders when you do.
+  Debian's security updates on every build. The renderer doesn't: its packages (fonts, MuPDF, Java and their
+  libraries) come from snapshot.debian.org at `DEBIAN_SNAPSHOT` in `docker/renderer.Dockerfile`, so a rebuild installs
+  the same versions and can't move pixels by itself (sc-10019). Moving that date, or editing anything that changes how
+  a page is drawn (`docker/renderer/`, PDFBox's version), means a `docker/renderer.version` bump, which redraws every
+  customer's PDFs (their bases too): compare the old and new images' PNGs byte for byte on real PDFs first.
 - **Merge only with `scripts/agents/merge-pr.sh <pr>`**, run in the background from the PR's checkout; its header
   gives the steps and exit codes. Run `scripts/agents/merge-pr.sh <pr> --go` when the pushed commit's `VisualCI` check
   run or `CI` workflow run completes, whichever comes last. A PR must be up to date with `main` to merge, so each merge

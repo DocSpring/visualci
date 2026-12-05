@@ -65,9 +65,26 @@ pub async fn find_or_queue(
     source_blob: &str,
     made_by: Option<i64>,
 ) -> laravel::Result<Render> {
+    find_or_queue_as(project_id, fingerprint, renderer, source_blob, made_by, false).await
+}
+
+/// [`find_or_queue`], saying whether the render it queues (or queues again) is a renderer update: a base's PDF drawn
+/// again only because VisualCI's renderer version changed, whose pages `made_by` isn't charged for. A render that
+/// already exists keeps what it was.
+///
+/// # Errors
+/// On a database error.
+pub async fn find_or_queue_as(
+    project_id: i64,
+    fingerprint: &str,
+    renderer: &str,
+    source_blob: &str,
+    made_by: Option<i64>,
+    renderer_update: bool,
+) -> laravel::Result<Render> {
     db::query!(
-        "INSERT INTO renders (project_id, source_fingerprint, renderer, source_blob, made_by_build_id) \
-         VALUES ({project_id}, {fingerprint}, {renderer}, {source_blob}, {made_by}) \
+        "INSERT INTO renders (project_id, source_fingerprint, renderer, source_blob, made_by_build_id, renderer_update) \
+         VALUES ({project_id}, {fingerprint}, {renderer}, {source_blob}, {made_by}, {renderer_update}) \
          ON CONFLICT (project_id, source_fingerprint, renderer) DO UPDATE SET used_at = now() \
          WHERE renders.used_at IS NULL OR renders.used_at < now() - interval '1 hour'"
     )
@@ -87,7 +104,12 @@ pub async fn find_or_queue(
         update!(render { state: "queued", source_blob }).await?;
         // The build that queues it again pays for its pages: the one whose attempt failed was charged without them.
         let id = render.id;
-        db::query!("UPDATE renders SET made_by_build_id = {made_by} WHERE id = {id}").update().await?;
+        db::query!(
+            "UPDATE renders SET made_by_build_id = {made_by}, renderer_update = {renderer_update} WHERE id = {id}"
+        )
+        .update()
+        .await?;
+        render.renderer_update = renderer_update;
     }
     Ok(render)
 }
@@ -167,6 +189,7 @@ pub async fn complete(
     mut render: Render,
     pages: &[RenderPage],
     document_fingerprint: Option<&str>,
+    warnings: &[String],
 ) -> laravel::Result<Render> {
     if let Some(fingerprint) = document_fingerprint {
         record_document_fingerprint(&mut render, fingerprint).await?;
@@ -189,20 +212,72 @@ pub async fn complete(
     let pages = serde_json::to_value(stored).unwrap_or_default();
     let now = laravel::now().timestamp();
     let render_ms = render.claimed_at.map(|claimed| now.as_millisecond() - claimed.as_millisecond());
-    update!(render { state: "done", pages, error: None, completed_at: Some(now), render_ms }).await?;
+    let warning = warning_of(warnings);
+    update!(render { state: "done", pages, error: None, completed_at: Some(now), render_ms, warning }).await?;
     Ok(render)
+}
+
+/// The most warnings a render keeps, and the most characters each may have.
+const MAX_WARNINGS: usize = 20;
+const MAX_WARNING_CHARS: usize = 500;
+
+/// Warnings as `renders.warning` keeps them: one a line, each trimmed to one line and a length, `None` for none.
+fn warning_of(warnings: &[String]) -> Option<String> {
+    let lines: Vec<String> = warnings
+        .iter()
+        .map(|w| w.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_WARNING_CHARS).collect::<String>())
+        .filter(|w| !w.is_empty())
+        .take(MAX_WARNINGS)
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// The warnings of the renders among `render_ids` that have one, by render id: shown with the snapshots they drew.
+///
+/// # Errors
+/// On a database error.
+pub async fn warnings(render_ids: &[i64]) -> laravel::Result<std::collections::HashMap<i64, String>> {
+    let mut out = std::collections::HashMap::new();
+    for chunk in render_ids.chunks(10_000) {
+        let rows = db::query!("SELECT id, warning FROM renders WHERE id IN ({...chunk}) AND warning IS NOT NULL")
+            .select()
+            .await?;
+        for row in rows {
+            if let (Ok(id), Ok(warning)) = (row.try_get::<i64>("id"), row.try_get::<String>("warning")) {
+                out.insert(id, warning);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Record a failure. The render is drawn again by the next build that needs it, up to [`MAX_ATTEMPTS`].
 ///
 /// # Errors
 /// On a database error.
-pub async fn fail(mut render: Render, error: &str) -> laravel::Result<Render> {
+pub async fn fail(render: Render, error: &str) -> laravel::Result<Render> {
+    let attempts = render.attempts;
+    fail_with_attempts(render, error, attempts).await
+}
+
+/// Fail the render and set its attempts, in one update.
+async fn fail_with_attempts(mut render: Render, error: &str, attempts: i32) -> laravel::Result<Render> {
     let now = laravel::now().timestamp();
     let render_ms = render.claimed_at.map(|claimed| now.as_millisecond() - claimed.as_millisecond());
     let error = Some(error.chars().take(4000).collect::<String>());
-    update!(render { state: "failed", error, completed_at: Some(now), render_ms }).await?;
+    update!(render { state: "failed", error, completed_at: Some(now), render_ms, attempts }).await?;
     Ok(render)
+}
+
+/// Record a failure no other attempt would get past (the renderer found the PDF itself can't be read or drawn): its
+/// attempts are used up, so later builds needing the PDF fail at once instead of drawing it again. A new renderer
+/// version draws it afresh (its own render).
+///
+/// # Errors
+/// On a database error.
+pub async fn fail_permanently(render: Render, error: &str) -> laravel::Result<Render> {
+    let attempts = render.attempts.max(MAX_ATTEMPTS);
+    fail_with_attempts(render, error, attempts).await
 }
 
 /// The error a render gets when its claims ran out: every attempt was claimed and none finished.

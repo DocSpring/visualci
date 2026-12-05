@@ -169,7 +169,17 @@ run 1 in all; changed groups' snapshots are charged as usual. A group can be sen
 - `pdf-raster`: PDFBox (DocSpring's current choice, 140 dpi) and mutool, and later pdfium, each pinned in an image
   with fonts. A project picks its engine and dpi, so DocSpring can keep PDFBox at 140 dpi and its 179 `ci` baselines
   carry over unchanged. Each page's text comes out alongside (PDFBox or mutool text extraction) and is stored as a text
-  blob.
+  blob. PDFBox runs through VisualCI's own rasterizer (docker/renderer/VisualciRender.java): `pdfbox render`'s drawing
+  and options, but a form whose fields' appearances can't be refreshed (a missing or unusable `/DA`) is drawn anyway,
+  field by field with Helvetica in place of the font its `/DA` names (keeping the size and colour), and a page PDFBox
+  can't draw comes out blank at the page's size while the other pages draw. Either way the render keeps a warning
+  (`renders.warning`, one line each) that get_build, get_snapshot and the review UI show with the snapshot (sc-10019).
+- A render failure is permanent when the PDF itself can't be read or drawn (PDFBox's parse and render errors, MuPDF's
+  errors, no pages, over the pixel budget): the renderer says so, the render's attempts are used up, and later builds
+  sending the PDF fail its snapshot at once. Timeouts, out-of-memory, a full disk or a page that couldn't be written,
+  killed engines and storage or API errors are transient, and the next build that needs the PDF draws it again, up to three attempts. A renderer version bump draws
+  every PDF afresh, permanent failures included. CI draws `crates/visualci-renderer/tests/fixtures` with the image
+  (scripts/ci/renderer-fixtures.sh).
 - `chromium`: headless Chromium, pinned, run with **no network**. Every resource comes from the snapshot bundle, so
   hostile snapshots can't reach anything, and pages can't vary by network timing. Waits for fonts, then captures full
   page or viewport.
@@ -754,7 +764,11 @@ DocSpring's own ops agents (triage, support) work on customers' issues through a
   double-entry ledger (reuse the design from DocSpring's billing).
 - Charged: renders (per page or snapshot, by renderer: Chromium costs more than a rasterizer), diffs
   and storage over the included amount. Free: hash hits, unchanged snapshots and the API calls themselves. So the
-  pitch is "you pay when something changed", which the hash-first design makes affordable.
+  pitch is "you pay when something changed", which the hash-first design makes affordable. A PDF drawn again only
+  because VisualCI's renderer version changed is free too (`renders.renderer_update`, sc-10019): a head PDF the project
+  already had drawn by an older version with the same engine and DPI (`processing::queue_render`), and a base redrawn
+  to match its head (`redraw_as`). The credit history lists those pages as "renderer update, not charged". A new or
+  changed PDF, and a redraw for the project's own engine or DPI change, are charged.
 - A free monthly allowance for small and open-source projects. Prices to be set once real render costs on the
   cluster are measured.
 - Stripe (VisualCI's own account; `app/src/billing/`): Team ($29/month) and the credit pack ($15) are Products

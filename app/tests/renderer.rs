@@ -81,6 +81,13 @@ async fn waiting_build(app: &Application, token: &str, commit: &str) -> String {
 /// A build waiting on its PDF's render; `pdf` names the PDF's text (two builds sending the same one share its render),
 /// else it's the build's own.
 async fn waiting_build_of(app: &Application, token: &str, commit: &str, pdf: Option<&str>) -> String {
+    let (id, finalized) = send_build(app, token, commit, pdf).await;
+    assert_eq!(finalized["state"], "processing", "waiting for its render");
+    id
+}
+
+/// A build on main with one PDF (as [`waiting_build_of`]), finalized: its id and the finalize answer.
+async fn send_build(app: &Application, token: &str, commit: &str, pdf: Option<&str>) -> (String, Value) {
     let auth = format!("Bearer {token}");
     let build = app
         .post("/api/v1/builds")
@@ -106,9 +113,9 @@ async fn waiting_build_of(app: &Application, token: &str, commit: &str, pdf: Opt
     if let Some(url) = registered["snapshots"][0]["upload_url"].as_str() {
         put(url, pdf, "application/pdf").await;
     }
-    let waiting = app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await.json().clone();
-    assert_eq!(waiting["state"], "processing", "waiting for its render");
-    id
+    let finalized =
+        app.post(format!("/api/v1/builds/{id}/finalize")).header("authorization", &auth).await.json().clone();
+    (id, finalized)
 }
 
 /// Claim the next render: its id and the claim's token.
@@ -443,5 +450,267 @@ async fn completion_checked(app: Application) -> laravel::Result<()> {
         .json(json!({ "files": files }))
         .await;
     refused(&r, "5,001 uploads");
+    Ok(())
+}
+
+/// Call an MCP tool with a project token: its answer's first text block, parsed as JSON.
+async fn mcp(app: &Application, token: &str, tool: &str, args: Value) -> Value {
+    let response = app
+        .post("/mcp")
+        .header("authorization", format!("Bearer {token}"))
+        .json(
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } }),
+        )
+        .header("accept", "application/json, text/event-stream")
+        .await;
+    response.assert_ok();
+    let body = response.json().clone();
+    let result = &body["result"];
+    if !result["structuredContent"].is_null() {
+        return result["structuredContent"].clone();
+    }
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap_or_default())
+        .unwrap_or_else(|e| panic!("{tool}: {e}: {body}"))
+}
+
+/// A PDF the renderer finds it can't read or draw fails the same way on every attempt (sc-10019): reported as
+/// permanent, its render is never handed out again, and a later build sending the PDF fails its snapshot at once. A
+/// transient failure (a timeout) is drawn again by the next build that needs it.
+#[laravel::test]
+async fn a_permanent_render_failure_is_not_drawn_again(app: Application) -> laravel::Result<()> {
+    Box::pin(permanent_failure(app)).await
+}
+
+async fn permanent_failure(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let fail = async |render_id: i64, claim: &str, body: Value| {
+        let r = app
+            .post(format!("/internal/renderer/renders/{render_id}/complete"))
+            .header("authorization", RENDERER)
+            .header("x-render-token", claim)
+            .json(body)
+            .await;
+        r.assert_ok();
+        assert_eq!(r.json()["state"], "failed");
+    };
+
+    // Transient: the next build sending the PDF queues it again, and a renderer draws it again.
+    waiting_build_of(&app, &token, "t1", Some("slow")).await;
+    let (slow, claim_token) = claim(&app).await;
+    fail(slow, &claim_token, json!({ "error": "timed out after 300s" })).await;
+    let (_, again) = send_build(&app, &token, "t2", Some("slow")).await;
+    assert_eq!(again["state"], "processing", "a transient failure is drawn again: {again}");
+    let (claimed, claim_token) = claim(&app).await;
+    assert_eq!(claimed, slow, "the same render, claimed again");
+    fail(claimed, &claim_token, json!({ "error": "timed out after 300s" })).await;
+
+    // Permanent: failed at once, with its attempts used up.
+    let error = "pdfbox-render failed (exit status: 4): IOException: Error: End-of-File, expected line at offset 25";
+    waiting_build_of(&app, &token, "p1", Some("broken")).await;
+    let (broken, claim_token) = claim(&app).await;
+    fail(broken, &claim_token, json!({ "error": error, "permanent": true })).await;
+    let render = Render::find_or_fail(broken).await?;
+    assert_eq!(render.attempts, app::domain::renders::MAX_ATTEMPTS, "its attempts are used up");
+    let first = Build::query().filter(Build::commit_sha.eq("p1")).first().await?.unwrap();
+    assert_ne!(first.state, "processing", "its build stopped waiting");
+    let snapshot = Snapshot::query().filter(Snapshot::build_id.eq(first.id)).first().await?.unwrap();
+    assert_eq!(snapshot.state, "failed");
+    assert_eq!(snapshot.error.as_deref(), Some(format!("rendering failed: {error}").as_str()));
+
+    // A later build sending the same PDF isn't queued: its snapshot fails at once with the same reason.
+    let (_, later) = send_build(&app, &token, "p2", Some("broken")).await;
+    assert_ne!(later["state"], "processing", "nothing to wait for: {later}");
+    let next = app
+        .post("/internal/renderer/claim")
+        .header("authorization", RENDERER)
+        .json(json!({ "renderer_version": "1" }))
+        .await;
+    assert_eq!(next.json()["job"], Value::Null, "the broken PDF isn't handed out again");
+    let second = Build::query().filter(Build::commit_sha.eq("p2")).first().await?.unwrap();
+    let snapshot = Snapshot::query().filter(Snapshot::build_id.eq(second.id)).first().await?.unwrap();
+    assert_eq!(snapshot.error.as_deref(), Some(format!("rendering failed: {error}").as_str()));
+    Ok(())
+}
+
+/// A PDF the renderer drew anyway, not quite as written (form fields without a usable default appearance, sc-10019):
+/// its warnings are kept on the render and shown with the snapshot, in get_build and get_snapshot.
+#[laravel::test]
+async fn a_render_drawn_with_warnings_shows_them_on_its_snapshot(app: Application) -> laravel::Result<()> {
+    Box::pin(drawn_with_warnings(app)).await
+}
+
+async fn drawn_with_warnings(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    waiting_build(&app, &token, "w1").await;
+    let (render_id, claim_token) = claim(&app).await;
+    let page_png = png();
+    let sha = visualci_core::sha256_hex(&page_png);
+    let urls = uploads(&app, render_id, &claim_token, &[&page_png]).await;
+    put(urls[&sha].as_str().unwrap(), page_png.clone(), "image/png").await;
+    let warning =
+        "62 form fields drawn with a fallback default appearance (Helvetica): missing default appearance (/DA)";
+    let r = app
+        .post(format!("/internal/renderer/renders/{render_id}/complete"))
+        .header("authorization", RENDERER)
+        .header("x-render-token", &claim_token)
+        .json(json!({ "pages": [page(&page_png, "Form")], "warnings": [warning, "  ", "a second\nwarning"] }))
+        .await;
+    r.assert_ok();
+    assert_eq!(r.json()["state"], "done");
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!(render.warning.as_deref(), Some(format!("{warning}\na second warning").as_str()), "one a line");
+
+    let build = mcp(&app, &token, "get_build", json!({ "build": 1 })).await;
+    let item = build["snapshots"].as_array().and_then(|s| s.first()).cloned().unwrap_or_default();
+    assert_eq!(item["state"], "added", "drawn, not failed: {build}");
+    assert_eq!(item["warning"].as_str(), render.warning.as_deref(), "{build}");
+    let snapshot = mcp(&app, &token, "get_snapshot", json!({ "build": 1, "name": "invoice" })).await;
+    assert_eq!(snapshot["warning"].as_str(), render.warning.as_deref(), "{snapshot}");
+    Ok(())
+}
+
+/// Draw the next claimed render with `pages` pages (each its own PNG) and complete it: its id.
+async fn draw_next(app: &Application, pages: usize, seed: u8) -> i64 {
+    let (render_id, claim_token) = claim(app).await;
+    let pngs: Vec<Vec<u8>> = (0..pages).map(|i| png_of([seed, u8::try_from(i).unwrap(), 30, 255])).collect();
+    let refs: Vec<&[u8]> = pngs.iter().map(Vec::as_slice).collect();
+    let urls = uploads(app, render_id, &claim_token, &refs).await;
+    for png in &pngs {
+        if let Some(url) = urls[visualci_core::sha256_hex(png)].as_str() {
+            put(url, png.clone(), "image/png").await;
+        }
+    }
+    let listed: Vec<Value> = pngs.iter().map(|p| page(p, "")).collect();
+    complete(app, render_id, &claim_token, json!(listed)).await.assert_ok();
+    render_id
+}
+
+/// What build `commit` was charged, and the references of its credit transactions.
+async fn charged(commit: &str) -> laravel::Result<(Value, String)> {
+    let build = Build::query().filter(Build::commit_sha.eq(commit)).first().await?.unwrap();
+    assert_eq!(build.state, "completed", "build {commit}");
+    let id = build.id;
+    let references: Vec<String> = db::query!("SELECT reference FROM credit_transactions WHERE build_id = {id}")
+        .select()
+        .await?
+        .iter()
+        .map(|r| r.try_get::<Option<String>>("reference").unwrap().unwrap_or_default())
+        .collect();
+    Ok((build.charged, references.join("; ")))
+}
+
+/// A base drawn again only because VisualCI's renderer version changed (the same engine and DPI) costs the build
+/// nothing, and its credit history says so; the head's own pages are charged as usual. A base drawn again because the
+/// project's own settings changed (here its DPI) is charged like any page (sc-10019).
+#[laravel::test]
+async fn a_base_redrawn_for_a_renderer_update_is_free_but_a_settings_change_is_charged(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(renderer_update_free(app)).await
+}
+
+async fn renderer_update_free(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    // Each case in a project of its own: a baseline drawn on main, then a build whose head changed.
+    for (case, old_key, free) in [("u", "pdfbox/140dpi/0", true), ("s", "pdfbox/72dpi/1", false)] {
+        let token = project_token().await?;
+        let (first, commit) = (format!("{case}1"), format!("{case}2"));
+        waiting_build_of(&app, &token, &first, Some(&format!("{case} base"))).await;
+        draw_next(&app, 2, 1).await;
+        assert_eq!(
+            Build::query().filter(Build::commit_sha.eq(first.as_str())).first().await?.unwrap().state,
+            "completed"
+        );
+        // The baseline was drawn by an older renderer (version 0), or with other settings (72 dpi): the base is drawn
+        // again the way the head is.
+        db::query!("UPDATE renders SET renderer = {old_key} WHERE state = 'done' AND renderer = 'pdfbox/140dpi/1'")
+            .update()
+            .await?;
+        let commit = commit.as_str();
+        waiting_build_of(&app, &token, commit, Some(&format!("{case} head"))).await;
+        // The head's render is queued first (1 page), then the base's (2 pages).
+        let head = draw_next(&app, 1, 10).await;
+        let base = draw_next(&app, 2, 20).await;
+        assert_eq!(Render::find_or_fail(head).await?.renderer, "pdfbox/140dpi/1");
+        assert!(!Render::find_or_fail(head).await?.renderer_update, "the head's own render is never free");
+        assert_eq!(Render::find_or_fail(base).await?.renderer_update, free, "{case}");
+        let (charged, references) = charged(commit).await?;
+        let build_id = Build::query().filter(Build::commit_sha.eq(commit)).first().await?.unwrap().id;
+        let spent: i64 =
+            db::query!("SELECT COALESCE(-SUM(amount), 0)::BIGINT FROM credit_transactions WHERE build_id = {build_id}")
+                .scalar()
+                .await?
+                .unwrap_or(0);
+        let charged_pages = if free { 1 } else { 3 };
+        let expected =
+            app::domain::processing::Usage { snapshot_checks: 1, rendered_pages: charged_pages, ..Default::default() };
+        assert_eq!(spent, expected.credits(), "{commit}: {references}");
+        assert_eq!(charged["rendered_pages"], charged_pages, "{charged}");
+        if free {
+            assert_eq!(charged["renderer_update_pages"], 2, "{charged}");
+            assert!(references.contains("2 pages redrawn (renderer update, not charged)"), "{references}");
+        } else {
+            assert_eq!(charged["renderer_update_pages"], 0, "{charged}");
+            assert!(!references.contains("renderer update"), "{references}");
+        }
+    }
+    Ok(())
+}
+
+/// After a renderer version bump, a PDF that didn't change is drawn again for free, head and base alike: they share one
+/// render, marked a renderer update because the project had the same PDF drawn by the older version. The build pays
+/// only its snapshot check, and its credit history lists the pages as not charged, in a line of 0 credits. The same PDF
+/// under the project's own new settings (another DPI) is charged (sc-10019).
+#[laravel::test]
+async fn an_unchanged_pdf_drawn_again_after_a_renderer_update_is_free(app: Application) -> laravel::Result<()> {
+    Box::pin(unchanged_pdf_free(app)).await
+}
+
+async fn unchanged_pdf_free(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    // Each case in a project of its own: the same PDF on main twice, its first render under an older key.
+    for (case, old_key, free) in [("n", "pdfbox/140dpi/0", true), ("d", "pdfbox/72dpi/1", false)] {
+        let token = project_token().await?;
+        let (first, commit, name) = (format!("{case}1"), format!("{case}2"), format!("{case} same"));
+        waiting_build_of(&app, &token, &first, Some(&name)).await;
+        draw_next(&app, 2, 1).await;
+        // The baseline was drawn by an older renderer (version 0), or with other settings (72 dpi).
+        let sha = visualci_core::sha256_hex(format!("%PDF-1.4 renderer test {name}").as_bytes());
+        db::query!("UPDATE renders SET renderer = {old_key} WHERE state = 'done' AND source_blob = {sha}")
+            .update()
+            .await?;
+        let commit = commit.as_str();
+        waiting_build_of(&app, &token, commit, Some(&name)).await;
+        // One render under the head's key, for head and base both.
+        let render = draw_next(&app, 2, 1).await;
+        let render = Render::find_or_fail(render).await?;
+        assert_eq!(render.renderer, "pdfbox/140dpi/1");
+        assert_eq!(render.renderer_update, free, "{case}: free only when just the renderer version changed");
+        let (charged, references) = charged(commit).await?;
+        let (charged_pages, free_pages) = if free { (0, 2) } else { (2, 0) };
+        assert_eq!(charged["rendered_pages"], charged_pages, "{charged}");
+        assert_eq!(charged["renderer_update_pages"], free_pages, "{charged}");
+        let build_id = Build::query().filter(Build::commit_sha.eq(commit)).first().await?.unwrap().id;
+        let rows = db::query!("SELECT amount, reference FROM credit_transactions WHERE build_id = {build_id}")
+            .select()
+            .await?;
+        let lines: Vec<(i64, String)> = rows
+            .iter()
+            .map(|r| {
+                let reference = r.try_get::<Option<String>>("reference").unwrap().unwrap_or_default();
+                (r.try_get::<i64>("amount").unwrap(), reference)
+            })
+            .collect();
+        let spent: i64 = -lines.iter().map(|(a, _)| a).sum::<i64>();
+        let expected =
+            app::domain::processing::Usage { snapshot_checks: 1, rendered_pages: charged_pages, ..Default::default() };
+        assert_eq!(spent, expected.credits(), "{commit}: {references}");
+        let free_line = lines
+            .iter()
+            .any(|(amount, r)| *amount == 0 && r.contains("2 pages redrawn (renderer update, not charged)"));
+        assert_eq!(free_line, free, "{commit}: a 0-credit line for the free pages: {lines:?}");
+    }
     Ok(())
 }
