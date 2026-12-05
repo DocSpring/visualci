@@ -39,7 +39,7 @@ page.
 
 `title` (default "Screenshots"; `null` for no heading), `headingLevel` (2), `id` ("vg", for two galleries on one
 page), `screens` (`{key: {title, caption}}`), `order` (screen keys), `groups` (`{name: {title, size, fit}}`: `size` for shots whose names give no width, `fit: "contain"` to show a group whole, such as an app's windows), `groupOrder`,
-`credit` (true), `layout` ("grid", or "strip": one row that scrolls sideways), `themeSwitch` (true; false follows
+`credit` (false: true adds a "Screenshots by VisualCI" line), `layout` ("grid", or "strip": one row that scrolls sideways), `themeSwitch` (true; false follows
 `<html data-theme>`), `seeAll` (`{href, text}`), `preload` (true: preloads the images a reader is likely to look at
 next; false turns it off; `{fold, count, bytes, parallel}` sets its caps, the rest keeping their defaults 250, 500,
 50000000, 4). `load` and `mount` also take `manifest`, `timeout`, `attempts` and

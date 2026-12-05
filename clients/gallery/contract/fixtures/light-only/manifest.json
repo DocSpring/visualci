@@ -1,0 +1,64 @@
+{
+  "project": "acme/redmine",
+  "groups": [
+    {
+      "name": "Redmine",
+      "items": [
+        {
+          "name": "issues/1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/redmine/issues/1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "s-issues-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "issues/390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/redmine/issues/390.png",
+          "width": 780,
+          "height": 1688,
+          "sha256": "s-issues-390",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "projects/1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/redmine/projects/1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "s-projects-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "projects/390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/redmine/projects/390.png",
+          "width": 780,
+          "height": 1688,
+          "sha256": "s-projects-390",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "wiki/1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/redmine/wiki/1440.png",
+          "width": 2880,
+          "height": 1800,
+          "sha256": "s-wiki-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "wiki/390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/redmine/wiki/390.png",
+          "width": 780,
+          "height": 1688,
+          "sha256": "s-wiki-390",
+          "since": "2026-12-01T09:00:00+00:00"
+        }
+      ]
+    }
+  ]
+}

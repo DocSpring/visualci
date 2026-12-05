@@ -90,6 +90,54 @@ fn builder_matches_json_options() {
 }
 
 #[test]
+fn dimension_builder_matches_json_options() {
+    let dir = contract().join("fixtures/dimensions");
+    let manifest = read(&dir.join("manifest.json"));
+    let from_json = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+    let built = Options::default()
+        .dimension(
+            "theme",
+            None,
+            None,
+            &[
+                ("light", Some("Light"), None),
+                ("dark", Some("Dark"), None),
+                ("high-contrast", Some("High contrast"), None),
+            ],
+        )
+        .dimension(
+            "size",
+            None,
+            None,
+            &[
+                ("desktop", Some("Desktop"), None),
+                ("tablet", Some("Tablet"), Some(1024)),
+                ("phone", Some("Phone"), Some(768)),
+            ],
+        )
+        .dimension(
+            "lang",
+            Some("Language"),
+            None,
+            &[
+                ("en", Some("English"), None),
+                ("fr", Some("Français"), None),
+                ("de", Some("Deutsch"), None),
+                ("ja", Some("日本語"), None),
+            ],
+        )
+        .order(&["pricing", "home"]);
+    assert_eq!(render(&manifest, &from_json).unwrap(), render(&manifest, &built).unwrap());
+    // A new dimension needs values; a group's size must be one of the size dimension's.
+    let invalid = Options::default().dimension("lang", None, None, &[]);
+    assert!(
+        matches!(render(&manifest, &invalid), Err(Error::Invalid(m)) if m == "gallery option dimensions is invalid")
+    );
+    let invalid = Options::default().group("Web", None, Some("tablet"), None);
+    assert!(matches!(render(&manifest, &invalid), Err(Error::Invalid(m)) if m == "gallery option groups is invalid"));
+}
+
+#[test]
 fn preload_builder_matches_json_options() {
     let manifest = read(&contract().join("fixtures/thumbs/manifest.json"));
     let from_json = Options::from_json(&read(&contract().join("fixtures/thumbs/options.json"))).unwrap();

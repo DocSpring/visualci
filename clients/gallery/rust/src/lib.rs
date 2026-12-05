@@ -1,6 +1,6 @@
 //! A screenshots page from a VisualCI [public gallery](https://visualci.com/docs/gallery/) manifest, rendered in Rust
 //! as the gallery contract's markup: byte for byte what the `visualci-gallery` JS library renders, so its script
-//! hydrates it (tabs, light and dark, desktop and phone, the full-size view).
+//! hydrates it (tabs, light and dark, desktop and phone and any dimension a site adds, the full-size view).
 //!
 //! ```no_run
 //! # fn main() -> Result<(), visualci_gallery::Error> {
@@ -25,8 +25,9 @@ mod render;
 use std::fmt;
 
 pub use model::{
-    DEFAULT_TITLE, Group, Model, Options, Preload, PreloadCaps, SEE_ALL_TEXT, Screen, SeeAll, Shot, Thumb, Variant,
-    build_model, humanize, parse_shot, slugify,
+    DEFAULT_TITLE, Dimension, DimensionValue, Group, Missing, Model, Options, Preload, PreloadCaps, SEE_ALL_TEXT,
+    Screen, SeeAll, Shape, Shot, Thumb, Values, Variant, build_model, default_dimensions, humanize, parse_shot,
+    slugify,
 };
 pub use render::{escape, render_model};
 

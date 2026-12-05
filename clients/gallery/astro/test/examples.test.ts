@@ -81,7 +81,7 @@ describe("examples/site", () => {
 
     await open("screenshots");
     expect(q("section.vg").dataset.vgTheme).toBe("light");
-    q('#vg-panel-web [data-vg-set-theme="dark"]').click();
+    q('#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]').click();
     expect(q("section.vg").dataset.vgTheme).toBe("dark");
   });
 
@@ -110,7 +110,7 @@ describe("examples/site", () => {
     await open("app");
     const root = q("section.vg");
     expect(root.dataset.vgThemeSource).toBe("page");
-    expect(qa("[data-vg-set-theme]")).toEqual([]);
+    expect(qa("[data-vg-dim=theme]")).toEqual([]);
     expect(root.dataset.vgTheme).toBe("light");
     q("#theme-toggle").click();
     await vi.waitFor(() => expect(root.dataset.vgTheme).toBe("dark"));

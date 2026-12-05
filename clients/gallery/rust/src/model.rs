@@ -1,7 +1,7 @@
 //! The gallery's model from a VisualCI public gallery manifest (contract/SPEC.md): a line-for-line port of the JS
 //! library's model.ts, so every renderer gives the same model and markup.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -12,26 +12,25 @@ use crate::Error;
 
 pub const DEFAULT_TITLE: &str = "Screenshots";
 pub const SEE_ALL_TEXT: &str = "See all screenshots";
-const SIZES: [&str; 2] = ["desktop", "phone"];
-const THEMES: [&str; 2] = ["light", "dark"];
 
 // Whole-string matches (\A…\z), ASCII digits only and "any character" including line breaks, so every language's
 // regex engine agrees (contract/SPEC.md, "A shot's name").
 static EXTENSION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])\z").unwrap());
-static WIDTH_THEME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A([0-9]+)-(light|dark)(-2x)?\z").unwrap());
-static SCREEN_THEME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A((?s:.)+?)-(light|dark)(?:-([0-9]+))?(-2x)?\z").unwrap());
+static KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[a-z0-9]+(-[a-z0-9]+)*\z").unwrap());
 static ABSOLUTE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[hH][tT][tT][pP][sS]?://[^\x00-\x20\x7f]+\z").unwrap());
 static CONTROL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\x00-\x20\x7f]").unwrap());
 static SCHEME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Za-z][A-Za-z0-9+.-]*:").unwrap());
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Za-z][A-Za-z0-9_-]*\z").unwrap());
 
+/// A dimension's value key per dimension key (`{"theme": "dark", "size": "phone"}`).
+pub type Values = BTreeMap<String, String>;
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Variant {
-    pub size: String,
-    pub theme: String,
+    /// A value key per dimension.
+    pub values: Values,
     pub url: String,
     pub url2x: Option<String>,
     pub width: u64,
@@ -84,6 +83,91 @@ impl Serialize for Preload {
     }
 }
 
+/// What a card does with no shot for the chosen value (contract/SPEC.md, "Dimensions"): `Error`, every screen needs
+/// every value; `Hide`, the card isn't shown; `First`, it shows its own first value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Missing {
+    Error,
+    Hide,
+    First,
+}
+
+impl Missing {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Missing::Error => "error",
+            Missing::Hide => "hide",
+            Missing::First => "first",
+        }
+    }
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "error" => Some(Missing::Error),
+            "hide" => Some(Missing::Hide),
+            "first" => Some(Missing::First),
+            _ => None,
+        }
+    }
+}
+
+/// The shape of most of a size value's images.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shape {
+    Landscape,
+    Portrait,
+}
+
+impl Shape {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Shape::Landscape => "landscape",
+            Shape::Portrait => "portrait",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DimensionValue {
+    pub key: String,
+    pub label: String,
+    pub below: Option<u64>,
+    /// Size values only: the shape of most of their images.
+    pub shape: Option<Shape>,
+}
+
+/// A way a screen's shots differ (contract/SPEC.md, "Dimensions"): `theme` and `size` are built in, a site adds others.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Dimension {
+    pub key: String,
+    pub label: String,
+    pub missing: Missing,
+    pub values: Vec<DimensionValue>,
+}
+
+fn value(key: &str, label: &str, below: Option<u64>) -> DimensionValue {
+    DimensionValue { key: key.into(), label: label.into(), below, shape: None }
+}
+
+/// The built-in dimensions: the theme (light, dark) and the size (desktop, phone below 768).
+pub fn default_dimensions() -> Vec<Dimension> {
+    vec![
+        Dimension {
+            key: "theme".into(),
+            label: "Theme".into(),
+            missing: Missing::Error,
+            values: vec![value("light", "Light", None), value("dark", "Dark", None)],
+        },
+        Dimension {
+            key: "size".into(),
+            label: "Screen size".into(),
+            missing: Missing::Hide,
+            values: vec![value("desktop", "Desktop", None), value("phone", "Phone", Some(768))],
+        },
+    ]
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Screen {
     pub key: String,
@@ -98,7 +182,8 @@ pub struct Group {
     pub title: String,
     pub slug: String,
     pub fit: String,
-    pub sizes: Vec<String>,
+    /// The value keys the group has, per dimension, in each dimension's order.
+    pub values: BTreeMap<String, Vec<String>>,
     pub screens: Vec<Screen>,
 }
 
@@ -122,60 +207,103 @@ pub struct Model {
     pub credit: bool,
     /// None: preloading with the defaults.
     pub preload: Option<Preload>,
+    pub dimensions: Vec<Dimension>,
     pub groups: Vec<Group>,
 }
 
 /// How a manifest name pairs (contract/SPEC.md, "A shot's name").
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shot {
-    /// The screen's key: the name without its theme, width and 2x parts.
+    /// The screen's key: the name without its values, width and 2x.
     pub key: String,
-    /// None when the name says nothing: the shot stands for both themes.
-    pub theme: Option<String>,
-    pub size: String,
+    /// The value the name gives, by dimension key; a dimension it gives none of stands for every value.
+    pub values: Values,
     pub x2: bool,
     /// The CSS width the name gives (`-1440`).
     pub css_width: Option<u64>,
 }
 
-/// `<screen>-<theme>[-<width>][-2x]`, or `<screen>/<width>-<theme>[-2x]`. A name in neither shape is a screen of its
-/// own, in both themes. Under 768 wide is a phone; with no width, a portrait image is a phone and a landscape one a
-/// desktop, unless `size` says.
-pub fn parse_shot(name: &str, width: u64, height: u64, size: Option<&str>) -> Shot {
-    let stripped = EXTENSION.replace(name, "");
-    let mut parts: Vec<&str> = stripped.split('/').collect();
+fn digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Trailing `-`-separated tokens that are value keys of `dimensions`, a CSS width and `2x` are peeled off the end, and
+/// the rest is the screen's key (contract/SPEC.md, "A shot's name").
+pub fn parse_shot(name: &str, dimensions: &[Dimension]) -> Shot {
+    let base = EXTENSION.replace(name, "").into_owned();
+    let mut parts: Vec<&str> = base.split('/').collect();
     let last = parts.pop().unwrap_or("");
     let folder = parts.join("/");
-    // A width too long for u64 is still a desktop's (JS compares the number, which is huge).
-    let sized = |w: Option<&str>| -> String {
-        match w {
-            Some(w) => if w.parse::<u64>().is_ok_and(|n| n < 768) { "phone" } else { "desktop" }.to_string(),
-            None => {
-                size.map(str::to_string).unwrap_or_else(|| if height > width { "phone" } else { "desktop" }.to_string())
+    let owner: HashMap<&str, &str> =
+        dimensions.iter().flat_map(|d| d.values.iter().map(move |v| (v.key.as_str(), d.key.as_str()))).collect();
+    let mut tokens: Vec<&str> = last.split('-').collect();
+    let mut x2 = false;
+    if tokens.last() == Some(&"2x") {
+        tokens.pop();
+        x2 = true;
+    }
+    let mut values = Values::new();
+    let mut css_width: Option<u64> = None;
+    let mut named = false;
+    loop {
+        let mut peeled = false;
+        for n in (1..=tokens.len()).rev() {
+            let candidate = tokens[tokens.len() - n..].join("-");
+            if let Some(dim) = owner.get(candidate.as_str())
+                && !values.contains_key(*dim)
+            {
+                values.insert(dim.to_string(), candidate);
+                tokens.truncate(tokens.len() - n);
+                named = true;
+                peeled = true;
+                break;
             }
         }
-    };
-    let css = |w: Option<&str>| w.and_then(|w| w.parse::<u64>().ok());
-
-    if !folder.is_empty() {
-        if let Some(m) = WIDTH_THEME.captures(last) {
-            let w = m.get(1).map(|x| x.as_str());
-            return Shot {
-                key: folder,
-                theme: Some(m[2].to_string()),
-                size: sized(w),
-                x2: m.get(3).is_some(),
-                css_width: css(w),
-            };
+        if peeled {
+            continue;
         }
+        if css_width.is_none()
+            && let Some(t) = tokens.last().filter(|t| digits(t))
+        {
+            // A width too long for u64 is as wide as any (JS holds the huge number).
+            css_width = Some(t.parse::<u64>().unwrap_or(u64::MAX));
+            tokens.pop();
+            continue;
+        }
+        break;
     }
-    if let Some(m) = SCREEN_THEME.captures(last) {
-        let key = if folder.is_empty() { m[1].to_string() } else { format!("{folder}/{}", &m[1]) };
-        let w = m.get(3).map(|x| x.as_str());
-        return Shot { key, theme: Some(m[2].to_string()), size: sized(w), x2: m.get(4).is_some(), css_width: css(w) };
+    // `<screen>/<width>` (the last part only a width, under a folder) pairs by its folder.
+    let width_only = css_width.is_some() && tokens.is_empty() && !folder.is_empty();
+    if (!named && !width_only) || (tokens.is_empty() && folder.is_empty()) {
+        return Shot { key: base, values: Values::new(), x2: false, css_width: None };
     }
-    let key = if folder.is_empty() { last.to_string() } else { format!("{folder}/{last}") };
-    Shot { key, theme: None, size: sized(None), x2: false, css_width: None }
+    let rest = tokens.join("-");
+    let key = if tokens.is_empty() {
+        folder
+    } else if folder.is_empty() {
+        rest
+    } else {
+        format!("{folder}/{rest}")
+    };
+    Shot { key, values, x2, css_width }
+}
+
+/// A shot's size: the one its name gives, else the one its CSS width falls under, else the group's, else by the
+/// image's shape.
+fn size_of_shot(shot: &Shot, sizes: &[DimensionValue], width: u64, height: u64, group_size: Option<&str>) -> String {
+    if let Some(s) = shot.values.get("size") {
+        return s.clone();
+    }
+    let open = &sizes.iter().find(|v| v.below.is_none()).expect("a size with no below").key;
+    let mut bounded: Vec<&DimensionValue> = sizes.iter().filter(|v| v.below.is_some()).collect();
+    bounded.sort_by_key(|v| v.below);
+    if let Some(cw) = shot.css_width {
+        return bounded.iter().find(|v| cw < v.below.unwrap()).map_or(open, |v| &v.key).clone();
+    }
+    if let Some(g) = group_size {
+        return g.to_string();
+    }
+    if height > width && !bounded.is_empty() { bounded[0].key.clone() } else { open.clone() }
 }
 
 /// `["billing", "free"]` → "Billing, free".
@@ -396,12 +524,36 @@ impl Options {
     pub fn order<S: AsRef<str>>(self, keys: &[S]) -> Self {
         self.set("order", keys.iter().map(|k| Value::String(k.as_ref().into())).collect())
     }
-    /// A group's title, the size of its shots whose names give no width, and how its images fit their cards
-    /// (`"cover"` or `"contain"`).
+    /// A group's title, the size of its shots whose names give none (a value of the `size` dimension: `"desktop"` or
+    /// `"phone"` by default), and how its images fit their cards (`"cover"` or `"contain"`).
     pub fn group(mut self, name: &str, title: Option<&str>, size: Option<&str>, fit: Option<&str>) -> Self {
         let groups = self.raw.entry("groups").or_insert_with(|| Value::Object(Map::new()));
         if let Value::Object(m) = groups {
             m.insert(name.into(), serde_json::json!({ "title": title, "size": size, "fit": fit }));
+        }
+        self
+    }
+    /// A dimension (contract/SPEC.md, "Dimensions"): `theme` or `size` changes the built-in one, any other key adds
+    /// one after them, in the order of the calls. `missing` is `"error"`, `"hide"` or `"first"`; `values` are
+    /// `(key, label, below)`, where `below` is only for sizes. `None` or an empty `values` keeps the built-in one's
+    /// (a new dimension needs values).
+    pub fn dimension(
+        mut self,
+        key: &str,
+        label: Option<&str>,
+        missing: Option<&str>,
+        values: &[(&str, Option<&str>, Option<u64>)],
+    ) -> Self {
+        let mut entry = serde_json::json!({ "key": key, "label": label, "missing": missing });
+        if !values.is_empty() {
+            entry["values"] = values
+                .iter()
+                .map(|(k, label, below)| serde_json::json!({ "key": k, "label": label, "below": below }))
+                .collect();
+        }
+        let list = self.raw.entry("dimensions").or_insert_with(|| Value::Array(Vec::new()));
+        if let Value::Array(a) = list {
+            a.push(entry);
         }
         self
     }
@@ -460,20 +612,200 @@ fn texts(keys: &'static [&'static str]) -> impl Fn(&Value) -> bool {
     }
 }
 
-fn group_options(v: &Value) -> bool {
-    v.as_object().is_some_and(|m| {
-        m.values().all(|entry| {
-            entry.as_object().is_some_and(|e| {
-                e.iter().all(|(k, x)| match (k.as_str(), x) {
-                    ("title" | "size" | "fit", Value::Null) => true,
-                    ("title", Value::String(_)) => true,
-                    ("size", Value::String(s)) => SIZES.contains(&s.as_str()),
-                    ("fit", Value::String(f)) => f == "cover" || f == "contain",
-                    _ => false,
+fn group_options(sizes: &[DimensionValue]) -> impl Fn(&Value) -> bool {
+    move |v| {
+        v.as_object().is_some_and(|m| {
+            m.values().all(|entry| {
+                entry.as_object().is_some_and(|e| {
+                    e.iter().all(|(k, x)| match (k.as_str(), x) {
+                        ("title" | "size" | "fit", Value::Null) => true,
+                        ("title", Value::String(_)) => true,
+                        ("size", Value::String(s)) => sizes.iter().any(|v| &v.key == s),
+                        ("fit", Value::String(f)) => f == "cover" || f == "contain",
+                        _ => false,
+                    })
                 })
             })
         })
-    })
+    }
+}
+
+/// Absent, null or a string.
+fn text_or_null(v: Option<&Value>) -> bool {
+    matches!(v, None | Some(Value::Null) | Some(Value::String(_)))
+}
+
+/// The `dimensions` option's shape (contract/SPEC.md, "Validation").
+fn check_dimensions(list: &Value) -> bool {
+    let Some(list) = list.as_array() else { return false };
+    let mut keys: HashSet<&str> = HashSet::new();
+    let mut value_keys: HashSet<String> = HashSet::new();
+    let value_key = |k: Option<&Value>| -> Option<String> {
+        let k = k?.as_str()?;
+        // Not only digits (a width), and not ending in "2x" (a name's last "2x" marks a high-density copy).
+        (KEY.is_match(k) && !digits(k) && k != "2x" && !k.ends_with("-2x")).then(|| k.to_string())
+    };
+    for d in list {
+        let Some(m) = d.as_object() else { return false };
+        if !m.keys().all(|k| matches!(k.as_str(), "key" | "label" | "missing" | "values")) {
+            return false;
+        }
+        let Some(key) = m.get("key").and_then(Value::as_str).filter(|k| KEY.is_match(k) && !keys.contains(k)) else {
+            return false;
+        };
+        keys.insert(key);
+        let built_in = key == "theme" || key == "size";
+        if !text_or_null(m.get("label")) {
+            return false;
+        }
+        match m.get("missing") {
+            None | Some(Value::Null) => {}
+            Some(x) if x.as_str().and_then(Missing::parse).is_some() => {}
+            Some(_) => return false,
+        }
+        let values = match m.get("values") {
+            None | Some(Value::Null) => {
+                if !built_in {
+                    return false;
+                }
+                continue;
+            }
+            Some(Value::Array(a)) if !a.is_empty() => a,
+            Some(_) => return false,
+        };
+        for v in values {
+            let Some(vm) = v.as_object() else { return false };
+            if !vm.keys().all(|k| matches!(k.as_str(), "key" | "label" | "below")) {
+                return false;
+            }
+            let Some(vk) = value_key(vm.get("key")).filter(|k| !value_keys.contains(k)) else { return false };
+            value_keys.insert(vk);
+            if !text_or_null(vm.get("label")) {
+                return false;
+            }
+            match vm.get("below") {
+                None | Some(Value::Null) => {}
+                Some(b) if key == "size" && size_of(Some(b)).is_some() => {}
+                Some(_) => return false,
+            }
+        }
+        if key == "size" && !values.iter().any(|v| matches!(v.get("below"), None | Some(Value::Null))) {
+            return false;
+        }
+    }
+    // The built-in values a dimension doesn't replace still count.
+    for d in default_dimensions() {
+        if list.iter().any(|x| {
+            x.get("key").and_then(Value::as_str) == Some(&d.key) && x.get("values").is_some_and(Value::is_array)
+        }) {
+            continue;
+        }
+        for v in d.values {
+            if !value_keys.insert(v.key) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The built-in dimensions with the option's changes, then the option's own (already checked).
+fn resolve_dimensions(list: Option<&Value>) -> Vec<Dimension> {
+    let given: &[Value] = list.and_then(Value::as_array).map_or(&[], Vec::as_slice);
+    let resolve = |d: &Value, base: Option<&Dimension>| -> Dimension {
+        let key = d["key"].as_str().unwrap().to_string();
+        let label = d.get("label").and_then(Value::as_str).map(str::to_string);
+        let missing = d.get("missing").and_then(Value::as_str).and_then(Missing::parse);
+        let values = match d.get("values").and_then(Value::as_array) {
+            Some(vs) => vs
+                .iter()
+                .map(|v| {
+                    let vk = v["key"].as_str().unwrap();
+                    DimensionValue {
+                        key: vk.into(),
+                        label: v.get("label").and_then(Value::as_str).unwrap_or(vk).into(),
+                        below: v.get("below").and_then(|b| size_of(Some(b))),
+                        shape: None,
+                    }
+                })
+                .collect(),
+            None => base.unwrap().values.clone(),
+        };
+        Dimension {
+            label: label.or_else(|| base.map(|b| b.label.clone())).unwrap_or_else(|| key.clone()),
+            missing: missing.or(base.map(|b| b.missing)).unwrap_or(Missing::First),
+            key,
+            values,
+        }
+    };
+    let defaults = default_dimensions();
+    let mut out: Vec<Dimension> = defaults
+        .iter()
+        .map(|base| match given.iter().find(|x| x["key"].as_str() == Some(&base.key)) {
+            Some(d) => resolve(d, Some(base)),
+            None => base.clone(),
+        })
+        .collect();
+    for d in given {
+        if !defaults.iter().any(|base| d["key"].as_str() == Some(&base.key)) {
+            out.push(resolve(d, None));
+        }
+    }
+    out
+}
+
+/// Every combination of one value per dimension, the first dimension varying slowest, each in the order given.
+fn combinations(dimensions: &[Dimension], values_for: impl Fn(&Dimension) -> Vec<String>) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = vec![Vec::new()];
+    for d in dimensions {
+        let vs = values_for(d);
+        out = out
+            .into_iter()
+            .flat_map(|c| {
+                vs.iter().map(move |k| {
+                    let mut c = c.clone();
+                    c.push(k.clone());
+                    c
+                })
+            })
+            .collect();
+    }
+    out
+}
+
+/// A variant's value keys in the dimensions' order.
+fn keys_of<'a>(dimensions: &[Dimension], values: &'a Values) -> Vec<&'a str> {
+    dimensions.iter().map(|d| values[&d.key].as_str()).collect()
+}
+
+/// The value keys some of `variants` have, per dimension, in each dimension's order.
+fn values_of(dimensions: &[Dimension], variants: &[&Variant]) -> BTreeMap<String, Vec<String>> {
+    dimensions
+        .iter()
+        .map(|d| {
+            let keys = d
+                .values
+                .iter()
+                .filter(|v| variants.iter().any(|x| x.values[&d.key] == v.key))
+                .map(|v| v.key.clone())
+                .collect();
+            (d.key.clone(), keys)
+        })
+        .collect()
+}
+
+/// Each size value's shape: portrait when more of its variants are taller than wide than aren't.
+fn with_shapes(mut dimensions: Vec<Dimension>, groups: &[Group]) -> Vec<Dimension> {
+    let variants: Vec<&Variant> =
+        groups.iter().flat_map(|g| g.screens.iter().flat_map(|sc| sc.variants.iter())).collect();
+    for d in dimensions.iter_mut().filter(|d| d.key == "size") {
+        for v in &mut d.values {
+            let at: Vec<&&Variant> = variants.iter().filter(|x| x.values["size"] == v.key).collect();
+            let tall = at.iter().filter(|x| x.height > x.width).count();
+            v.shape = Some(if tall > at.len() - tall { Shape::Portrait } else { Shape::Landscape });
+        }
+    }
+    dimensions
 }
 
 fn strings(v: &Value) -> bool {
@@ -504,11 +836,13 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
         .and_then(Value::as_str)
         .unwrap_or("vg")
         .to_string();
+    let dimensions = resolve_dimensions(options.get("dimensions", check_dimensions)?);
+    let size_values = dimensions.iter().find(|d| d.key == "size").unwrap().values.clone();
     let screens_opt = options.get("screens", texts(&["title", "caption"]))?;
-    let groups_opt = options.get("groups", group_options)?;
+    let groups_opt = options.get("groups", group_options(&size_values))?;
     let order = string_list(options.get("order", strings)?);
     let group_order = string_list(options.get("groupOrder", strings)?);
-    let credit = options.get("credit", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(true);
+    let credit = options.get("credit", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(false);
     let switch = options.get("themeSwitch", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(true);
     let layout = options
         .get("layout", |v| matches!(v.as_str(), Some("grid" | "strip")))?
@@ -521,46 +855,79 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
             && matches!(v.get("text"), None | Some(Value::Null) | Some(Value::String(_)))
     })?;
     let preload = preload_model(options.get("preload", preload_valid)?);
+    let rank_of = |v: &Variant| -> Vec<usize> {
+        dimensions.iter().map(|d| d.values.iter().position(|x| x.key == v.values[&d.key]).unwrap()).collect()
+    };
 
     let mut slugs = HashSet::new();
     let mut groups: Vec<Group> = Vec::new();
     for g in manifest["groups"].as_array().unwrap() {
         let gname = g["name"].as_str().unwrap();
         let size_opt = text_of(groups_opt, gname, "size");
-        // Screens in the manifest's order, each with its variants in the order they were first filed.
-        let mut keys: Vec<String> = Vec::new();
-        let mut found: HashMap<String, Vec<Variant>> = HashMap::new();
-        for item in g["items"].as_array().unwrap() {
+        let items = g["items"].as_array().unwrap();
+        let shots: Vec<Shot> = items
+            .iter()
+            .map(|item| {
+                let (w, h) = (size_of(item.get("width")).unwrap(), size_of(item.get("height")).unwrap());
+                let mut shot = parse_shot(item["name"].as_str().unwrap(), &dimensions);
+                let size = size_of_shot(&shot, &size_values, w, h, size_opt);
+                shot.values.insert("size".into(), size);
+                shot
+            })
+            .collect();
+        // The group's values of each dimension: those its items name, else the dimension's first.
+        let named: HashMap<&str, Vec<String>> = dimensions
+            .iter()
+            .map(|d| {
+                let keys: Vec<String> = d
+                    .values
+                    .iter()
+                    .filter(|v| shots.iter().any(|s| s.values.get(&d.key) == Some(&v.key)))
+                    .map(|v| v.key.clone())
+                    .collect();
+                (d.key.as_str(), if keys.is_empty() { vec![d.values[0].key.clone()] } else { keys })
+            })
+            .collect();
+        // Screens in the order their key first appears, each with its variants in the order they were first filed.
+        let mut screens: Vec<(String, Vec<(String, Variant)>)> = Vec::new();
+        for (item, shot) in items.iter().zip(&shots) {
             let (w, h) = (size_of(item.get("width")).unwrap(), size_of(item.get("height")).unwrap());
             let url = item["url"].as_str().unwrap();
-            let shot = parse_shot(item["name"].as_str().unwrap(), w, h, size_opt);
-            let variants = found.entry(shot.key.clone()).or_insert_with(|| {
-                keys.push(shot.key.clone());
-                Vec::new()
-            });
-            let themes: Vec<&str> = match &shot.theme {
-                Some(t) => vec![t.as_str()],
-                None => THEMES.to_vec(),
+            let at = match screens.iter().position(|(k, _)| *k == shot.key) {
+                Some(i) => i,
+                None => {
+                    screens.push((shot.key.clone(), Vec::new()));
+                    screens.len() - 1
+                }
             };
-            for theme in themes {
-                let at = match variants.iter().position(|v| v.size == shot.size && v.theme == theme) {
+            let variants = &mut screens[at].1;
+            let combos = combinations(&dimensions, |d| match shot.values.get(&d.key) {
+                Some(v) => vec![v.clone()],
+                None => named[d.key.as_str()].clone(),
+            });
+            for combo in combos {
+                let vid = combo.join(".");
+                let i = match variants.iter().position(|(id, _)| *id == vid) {
                     Some(i) => i,
                     None => {
-                        variants.push(Variant {
-                            size: shot.size.clone(),
-                            theme: theme.into(),
-                            url: String::new(),
-                            url2x: None,
-                            width: 0,
-                            height: 0,
-                            bytes: None,
-                            bytes2x: None,
-                            thumb: None,
-                        });
+                        let values = dimensions.iter().map(|d| d.key.clone()).zip(combo).collect();
+                        variants.push((
+                            vid,
+                            Variant {
+                                values,
+                                url: String::new(),
+                                url2x: None,
+                                width: 0,
+                                height: 0,
+                                bytes: None,
+                                bytes2x: None,
+                                thumb: None,
+                            },
+                        ));
                         variants.len() - 1
                     }
                 };
-                let v = &mut variants[at];
+                let v = &mut variants[i].1;
                 if shot.x2 {
                     if v.url2x.is_none() {
                         v.url2x = Some(url.into());
@@ -582,30 +949,35 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
             }
         }
         // The screens that have something to show; titles are made from these keys only.
-        let mut kept: Vec<(String, Vec<Variant>)> = Vec::new();
-        for key in keys {
-            let mut variants: Vec<Variant> =
-                found.remove(&key).unwrap().into_iter().filter(|v| !v.url.is_empty()).collect();
-            variants
-                .sort_by_key(|v| (SIZES.iter().position(|s| *s == v.size), THEMES.iter().position(|t| *t == v.theme)));
-            if !variants.is_empty() {
-                kept.push((key, variants));
-            }
+        let kept: Vec<(String, Vec<Variant>)> = screens
+            .into_iter()
+            .filter_map(|(key, variants)| {
+                let mut variants: Vec<Variant> =
+                    variants.into_iter().map(|(_, v)| v).filter(|v| !v.url.is_empty()).collect();
+                variants.sort_by_key(|v| rank_of(v));
+                (!variants.is_empty()).then_some((key, variants))
+            })
+            .collect();
+        if kept.is_empty() {
+            continue;
         }
-        // A screen shows both themes at each of its sizes: one theme's image never stands in for the other's.
+        let values = values_of(&dimensions, &kept.iter().flat_map(|(_, vs)| vs.iter()).collect::<Vec<_>>());
+        // Every combination a screen should have: the group's values of each "error" dimension, the screen's own of
+        // the rest. One theme's picture never stands in for another's.
         for (key, variants) in &kept {
-            for v in variants {
-                if !variants.iter().any(|o| o.size == v.size && o.theme != v.theme) {
-                    let other = if v.theme == "light" { "dark" } else { "light" };
+            let own = values_of(&dimensions, &variants.iter().collect::<Vec<_>>());
+            let have: HashSet<String> = variants.iter().map(|v| keys_of(&dimensions, &v.values).join(".")).collect();
+            let wanted = combinations(&dimensions, |d| {
+                if d.missing == Missing::Error { values[&d.key].clone() } else { own[&d.key].clone() }
+            });
+            for combo in wanted {
+                if !have.contains(&combo.join(".")) {
                     return fail(format!(
-                        "gallery screen {key} in group {gname} has a {} {} screenshot but no {other} one",
-                        v.theme, v.size
+                        "gallery screen {key} in group {gname} has no {} screenshot",
+                        combo.join(" ")
                     ));
                 }
             }
-        }
-        if kept.is_empty() {
-            continue;
         }
         let prefix = common_folder(&kept.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>());
         let mut list: Vec<Screen> = kept
@@ -636,13 +1008,8 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
             .or_else(|| g.get("title").and_then(Value::as_str))
             .unwrap_or(gname)
             .to_string();
-        let sizes = SIZES
-            .iter()
-            .filter(|s| list.iter().any(|sc| sc.variants.iter().any(|v| v.size == **s)))
-            .map(|s| s.to_string())
-            .collect();
         let fit = text_of(groups_opt, gname, "fit").unwrap_or("cover").to_string();
-        groups.push(Group { name: gname.into(), title, slug, fit, sizes, screens: list });
+        groups.push(Group { name: gname.into(), title, slug, fit, values, screens: list });
     }
     if groups.is_empty() {
         return fail("the gallery manifest has no screenshots to show");
@@ -663,6 +1030,84 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
         id,
         credit,
         preload,
+        dimensions: with_shapes(dimensions, &groups),
         groups,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn shot(key: &str, values: &[(&str, &str)], x2: bool, css_width: Option<u64>) -> Shot {
+        let values = values.iter().map(|(d, v)| (d.to_string(), v.to_string())).collect();
+        Shot { key: key.into(), values, x2, css_width }
+    }
+
+    #[test]
+    fn parses_shot_names() {
+        let dims = default_dimensions();
+        let cases = [
+            ("overview-dark-1440", shot("overview", &[("theme", "dark")], false, Some(1440))),
+            ("ios/usage-light.png", shot("ios/usage", &[("theme", "light")], false, None)),
+            ("shots/app/billing/1440-dark-2x", shot("shots/app/billing", &[("theme", "dark")], true, Some(1440))),
+            ("dark-mode-light", shot("dark-mode", &[("theme", "light")], false, None)),
+            // Values and the width in any order, and a size by name.
+            ("home-1440-light", shot("home", &[("theme", "light")], false, Some(1440))),
+            ("home-phone-dark", shot("home", &[("theme", "dark"), ("size", "phone")], false, None)),
+            ("shots/home/phone-light", shot("shots/home", &[("theme", "light"), ("size", "phone")], false, None)),
+            // `<screen>/<width>`: a theme-less app's sizes pair by folder.
+            ("issues/1440", shot("issues", &[], false, Some(1440))),
+            ("issues/390-2x", shot("issues", &[], true, Some(390))),
+            // A width alone after other words, or a name that is only values, is a screen of its own.
+            ("overview-1440", shot("overview-1440", &[], false, None)),
+            ("light", shot("light", &[], false, None)),
+            ("1440-dark", shot("1440-dark", &[], false, None)),
+            ("a-1440-2x", shot("a-1440-2x", &[], false, None)),
+            (
+                "x/\u{661}\u{664}\u{664}\u{660}-light",
+                shot("x/\u{661}\u{664}\u{664}\u{660}", &[("theme", "light")], false, None),
+            ),
+            ("a-light-1440\n", shot("a-light-1440\n", &[], false, None)),
+        ];
+        for (name, want) in cases {
+            assert_eq!(parse_shot(name, &dims), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn peels_the_longest_value_key_a_dimension_at_most_once() {
+        let manifest =
+            json!({"groups": [{"name": "G", "items": [{"name": "a", "url": "https://x/a", "width": 1, "height": 1}]}]});
+        let options = Options::from_json(&json!({"dimensions": [
+            {"key": "theme", "values": [{"key": "light"}, {"key": "dark"}, {"key": "high-contrast"}]},
+            {"key": "lang", "values": [{"key": "en"}, {"key": "fr"}]}
+        ]}))
+        .unwrap();
+        let dims = build_model(&manifest, &options).unwrap().dimensions;
+        assert_eq!(
+            parse_shot("pricing-high-contrast-fr", &dims),
+            shot("pricing", &[("theme", "high-contrast"), ("lang", "fr")], false, None)
+        );
+        assert_eq!(parse_shot("dark-light", &dims), shot("dark", &[("theme", "light")], false, None));
+    }
+
+    #[test]
+    fn resolves_dimensions() {
+        let manifest =
+            json!({"groups": [{"name": "G", "items": [{"name": "a", "url": "https://x/a", "width": 1, "height": 1}]}]});
+        let options = Options::default().dimension("size", Some("Device"), None, &[]).dimension(
+            "plan",
+            None,
+            None,
+            &[("free", None, None), ("pro", Some("Pro"), None)],
+        );
+        let dims = build_model(&manifest, &options).unwrap().dimensions;
+        let keys: Vec<&str> = dims.iter().map(|d| d.key.as_str()).collect();
+        assert_eq!(keys, ["theme", "size", "plan"]);
+        assert_eq!((dims[1].label.as_str(), dims[1].missing, dims[1].values.len()), ("Device", Missing::Hide, 2));
+        assert_eq!((dims[2].label.as_str(), dims[2].missing), ("plan", Missing::First));
+        assert_eq!((dims[2].values[0].label.as_str(), dims[2].values[1].label.as_str()), ("free", "Pro"));
+    }
 }

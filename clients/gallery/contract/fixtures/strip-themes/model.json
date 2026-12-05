@@ -1,0 +1,222 @@
+{
+  "layout": "strip",
+  "themeSwitch": false,
+  "seeAll": null,
+  "title": "Screenshots",
+  "label": "Screenshots",
+  "headingLevel": 2,
+  "id": "vg",
+  "credit": false,
+  "preload": null,
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "landscape"
+        }
+      ]
+    },
+    {
+      "key": "lang",
+      "label": "lang",
+      "missing": "error",
+      "values": [
+        {
+          "key": "en",
+          "label": "English",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "fr",
+          "label": "Français",
+          "below": null,
+          "shape": null
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "Web",
+      "title": "Web",
+      "slug": "web",
+      "fit": "cover",
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ],
+        "lang": [
+          "en"
+        ]
+      },
+      "screens": [
+        {
+          "key": "home",
+          "title": "Home",
+          "caption": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/app/home-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/app/home-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Mac",
+      "title": "Mac",
+      "slug": "mac",
+      "fit": "cover",
+      "values": {
+        "theme": [
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ],
+        "lang": [
+          "en"
+        ]
+      },
+      "screens": [
+        {
+          "key": "mac/menu",
+          "title": "Menu",
+          "caption": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/app/mac/menu-dark.png",
+              "url2x": null,
+              "width": 840,
+              "height": 520,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Docs",
+      "title": "Docs",
+      "slug": "docs",
+      "fit": "cover",
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ],
+        "lang": [
+          "fr"
+        ]
+      },
+      "screens": [
+        {
+          "key": "docs/start",
+          "title": "Start",
+          "caption": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/app/docs/start-light-fr-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/app/docs/start-dark-fr-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

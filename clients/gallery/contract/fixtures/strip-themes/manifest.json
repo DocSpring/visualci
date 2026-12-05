@@ -1,0 +1,65 @@
+{
+  "project": "acme/app",
+  "groups": [
+    {
+      "name": "Web",
+      "items": [
+        {
+          "name": "home-light-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/app/home-light-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "s-home-light-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home-dark-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/app/home-dark-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "s-home-dark-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        }
+      ]
+    },
+    {
+      "name": "Mac",
+      "items": [
+        {
+          "name": "mac/menu-dark",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/app/mac/menu-dark.png",
+          "width": 840,
+          "height": 520,
+          "sha256": "s-mac/menu-dark",
+          "since": "2026-12-01T09:00:00+00:00"
+        }
+      ]
+    },
+    {
+      "name": "Docs",
+      "items": [
+        {
+          "name": "docs/start-light-fr-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/app/docs/start-light-fr-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "s-docs/start-light-fr-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "docs/start-dark-fr-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/app/docs/start-dark-fr-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "s-docs/start-dark-fr-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        }
+      ]
+    }
+  ]
+}

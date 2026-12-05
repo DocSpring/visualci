@@ -9,17 +9,63 @@
   "label": "Screens",
   "headingLevel": 2,
   "id": "vg",
-  "credit": true,
+  "credit": false,
   "preload": null,
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "portrait"
+        }
+      ]
+    }
+  ],
   "groups": [
     {
       "name": "App",
       "title": "The web app",
       "slug": "app",
       "fit": "cover",
-      "sizes": [
-        "desktop"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ]
+      },
       "screens": [
         {
           "key": "screenshots/app/account",
@@ -27,8 +73,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/screenshots/app/account/1440-light.png",
               "url2x": "https://app.visualci.com/g/acme/web/screenshots/app/account/1440-light-2x.png",
               "width": 1440,
@@ -38,8 +86,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/screenshots/app/account/1440-dark.png",
               "url2x": "https://app.visualci.com/g/acme/web/screenshots/app/account/1440-dark-2x.png",
               "width": 1440,
@@ -56,8 +106,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/free/1440-light.png",
               "url2x": null,
               "width": 1440,
@@ -67,8 +119,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/free/1440-dark.png",
               "url2x": null,
               "width": 1440,
@@ -85,8 +139,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/screenshots/app/build_detail/1440-light.png",
               "url2x": null,
               "width": 1440,
@@ -96,8 +152,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/screenshots/app/build_detail/1440-dark.png",
               "url2x": null,
               "width": 1440,
@@ -115,9 +173,15 @@
       "title": "The web app on a phone",
       "slug": "phone",
       "fit": "cover",
-      "sizes": [
-        "phone"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "phone"
+        ]
+      },
       "screens": [
         {
           "key": "screenshots/app/account",
@@ -125,8 +189,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "phone",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/screenshots/app/account/390-light.png",
               "url2x": null,
               "width": 390,
@@ -136,8 +202,10 @@
               "thumb": null
             },
             {
-              "size": "phone",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/screenshots/app/account/390-dark.png",
               "url2x": "https://app.visualci.com/g/acme/web/screenshots/app/account/390-dark-2x.png",
               "width": 390,

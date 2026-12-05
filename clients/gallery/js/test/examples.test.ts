@@ -91,7 +91,7 @@ describe("cdn/index.html: a script tag and mount(), no build step", () => {
     );
     expect(existsSync(join(dist, "gallery.css"))).toBe(true);
     // Hydrated: the theme buttons work.
-    doc.querySelector<HTMLElement>('#vg-panel-web [data-vg-set-theme="dark"]')!.click();
+    doc.querySelector<HTMLElement>('#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]')!.click();
     expect(doc.querySelector<HTMLElement>("section.vg")!.dataset.vgTheme).toBe("dark");
   });
 
@@ -130,7 +130,7 @@ describe("bundler: npm, import and mount()", () => {
     });
     expect(qa("#vg-panel-web .vg-card").map((c) => c.dataset.vgScreen)).toEqual(model.groups[0].screens.map((s) => s.key));
     expect(q('[data-vg-screen="overview"] .vg-caption').textContent).toBe("Everything at a glance.");
-    q('#vg-panel-web [data-vg-set-size="phone"]').click();
+    q('#vg-panel-web [data-vg-dim=size] [data-vg-set=phone]').click();
     expect(q("section.vg").dataset.vgSize).toBe("phone");
   });
 
@@ -151,7 +151,7 @@ describe("bundler: npm, import and mount()", () => {
     await run("bundler/follow-page.ts");
     await hydrated();
     expect(q("section.vg").dataset.vgThemeSource).toBe("page");
-    expect(qa("[data-vg-set-theme]")).toEqual([]);
+    expect(qa("[data-vg-dim=theme]")).toEqual([]);
     expect(q("section.vg").dataset.vgTheme).toBe("light");
     q("#theme-toggle").click();
     await vi.waitFor(() => expect(q("section.vg").dataset.vgTheme).toBe("dark"));
@@ -225,7 +225,7 @@ describe("prerender: render() when the site builds, hydrate() in the browser", (
     dom.window.eval(served(script.getAttribute("src")!));
     const root = doc.querySelector<HTMLElement>("section.vg")!;
     expect(root.dataset.vgTheme).toBe("light");
-    doc.querySelector<HTMLElement>('#vg-panel-web [data-vg-set-theme="dark"]')!.click();
+    doc.querySelector<HTMLElement>('#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]')!.click();
     expect(root.dataset.vgTheme).toBe("dark");
   }, 30_000);
 

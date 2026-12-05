@@ -23,19 +23,47 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
    | `title` | `"Screenshots"` | The gallery's heading and accessible name. `null`: no heading, the name stays "Screenshots". |
    | `headingLevel` | `2` | The heading's level, clamped to 1–4 (truncated to an integer). |
    | `id` | `"vg"` | The prefix of every id in the markup. |
+   | `dimensions` | `[]` | The ways a screen's shots differ, over the two built in (Dimensions, below): `[{key, label?, missing?, values?: [{key, label?, below?}]}]`. |
    | `screens` | `{}` | `{"<screen key>": {title?, caption?}}`. |
    | `order` | `[]` | Screen keys in the order they show. |
-   | `groups` | `{}` | `{"<group name>": {title?, size?, fit?}}`: a title over the manifest's; `size` (`"desktop"` or `"phone"`), the size of the group's shots whose names give no width, over the image's shape; `fit`, `"cover"` (the default: the image fills its card, cropped at the bottom) or `"contain"` (shown whole and centred, for a Mac app's windows). |
+   | `groups` | `{}` | `{"<group name>": {title?, size?, fit?}}`: a title over the manifest's; `size` (a value of the `size` dimension: `"desktop"` or `"phone"` by default), the size of the group's shots whose names give none, over the image's shape; `fit`, `"cover"` (the default: the image fills its card, cropped at the bottom) or `"contain"` (shown whole and centred, for a Mac app's windows). |
    | `groupOrder` | `[]` | Group names in the order they show. |
-   | `credit` | `true` | The "Screenshots by VisualCI" line; false leaves it out. |
+   | `credit` | `false` | The "Screenshots by VisualCI" line; true adds it. |
    | `layout` | `"grid"` | `"grid"` or `"strip"`. |
-   | `themeSwitch` | `true` | Light and Dark buttons. Always false for the strip. |
+   | `themeSwitch` | `true` | The theme's switch. Always false for the strip. Without it the gallery follows the page. |
    | `seeAll` | `null` | `{href, text?}`: a link under the gallery; `text` defaults to "See all screenshots". |
    | `preload` | `true` | Predictive preloading (Behaviour). `false` turns it off; `{fold?, count?, bytes?, parallel?}` sets its caps, the rest keeping their defaults (250, 500, 50000000, 4). |
 
    An option set to `null` is the same as leaving it out, except `title`, where `null` means no heading. An empty
    string is kept as it is. Each language takes them in its own spelling (`heading_level`, `group_order`, `theme_switch`, `see_all` in Ruby,
    Python and Rust) with the same meaning.
+
+### Dimensions
+
+A dimension is one way a screen's shots differ: its theme, its size, or one a site adds (a language, a plan). Each has
+a `key`, a `label` (the switch's accessible name), what a card does when it has no shot for the chosen value
+(`missing`), and its `values`, each a `key`, a `label` (the switch's text) and, for sizes, `below`. Two are built in,
+in this order:
+
+| key | label | missing | values |
+| --- | --- | --- | --- |
+| `theme` | `Theme` | `error` | `light` "Light", `dark` "Dark" |
+| `size` | `Screen size` | `hide` | `desktop` "Desktop", `phone` "Phone" with `below` 768 |
+
+The `dimensions` option changes them and adds others. An entry whose `key` is `theme` or `size` sets those of its
+fields that aren't absent or null (`values` replaces the whole list); an entry with another key is a new dimension,
+after the built-in ones in the option's order, with `label` defaulting to its key, `missing` to `first`, and `values`
+required. A value's `label` defaults to its key.
+
+- `missing`: `error`, every screen of a group must have a shot for every value of the dimension the group names
+  (a theme's picture never stands in for another theme's); `hide`, a card with no shot for the value isn't shown
+  while it's chosen (a desktop-only screen when Phone is chosen); `first`, the card shows its own first value (a
+  screen not translated yet shows its first language).
+- `below` (the `size` dimension only): a shot whose name gives a CSS width under it has that size (the smallest
+  `below` that's over the width wins); a width no `below` is over has the first size with no `below`.
+
+The theme is special in one way: before the script runs, and without its switch, the gallery follows the page's
+`<html data-theme>`, else the reader's setting, between the values `light` and `dark` (Behaviour).
 
 ## Validation
 
@@ -55,16 +83,23 @@ word for word, in every language. An invalid option's message names it in the co
 - An item's `url` must be an absolute http or https URL: it starts with `http://` or `https://` (scheme in any case)
   and has no character from U+0000 to U+0020 or U+007F anywhere (browsers drop those, so `java\tscript:` would
   still run).
+- `dimensions`: an array of objects with only `key`, `label`, `missing` and `values`. `key` matches
+  `^[a-z0-9]+(-[a-z0-9]+)*$`, no two entries share one; `label` is absent, null or a string; `missing` absent, null,
+  `"error"`, `"hide"` or `"first"`; `values` absent or null (only for `theme` and `size`) or a non-empty array of
+  objects with only `key`, `label` and `below`. A value's `key` matches the same pattern, isn't made only of digits and
+  doesn't end in `2x` (`2x` or `…-2x`), and no two values of all the dimensions together share one; its `label` is absent, null or a string; its
+  `below` is absent, null or (in the `size` dimension only) a whole number from 1 to 1000000. The `size` dimension
+  keeps at least one value with no `below`. A group's `size` option must be one of the `size` dimension's values.
 - Options: `title` absent, null or a string; `headingLevel` an integer (then clamped to 1–4); `id` matching
   `^[A-Za-z][A-Za-z0-9_-]*$`; `screens` an object whose values are objects with only `title` and `caption`, each null
-  or a string; `groups` the same with only `title` (null or a string), `size` (null, `"desktop"` or `"phone"`) and
+  or a string; `groups` the same with only `title` (null or a string), `size` (null or a string, a size value as above) and
   `fit` (null, `"cover"` or `"contain"`); `order` and `groupOrder` arrays of strings; `credit` and
   `themeSwitch` booleans; `layout` `"grid"` or `"strip"`; `seeAll` an object with a string `href` and a `text` that's
   absent, null or a string; `preload` a boolean or an object with only `fold`, `count` and `bytes` (null or a whole
   number from 0 to 10^12) and `parallel` (null or a whole number from 1 to 8). `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
   U+0000 to U+0020 or U+007F, and not starting with a scheme (`^[A-Za-z][A-Za-z0-9+.-]*:`).
 - The manifest is checked first, then the options in this order, and the first problem is the error: `headingLevel`,
-  `title`, `id`, `screens`, `groups`, `order`, `groupOrder`, `credit`, `themeSwitch`, `layout`, `seeAll`, `preload`.
+  `title`, `id`, `dimensions`, `screens`, `groups`, `order`, `groupOrder`, `credit`, `themeSwitch`, `layout`, `seeAll`, `preload`.
 - Other fields, in the manifest or the options, are ignored.
 
 ## Reading the manifest
@@ -86,50 +121,67 @@ order below, a newline at the end). Renderers in other languages compare it as d
 ```
 {layout, themeSwitch, seeAll: {href, text} | null, title: string | null, label, headingLevel, id, credit,
  preload: null | "off" | {fold, count, bytes, parallel},
- groups: [{name, title, slug, fit, sizes: ["desktop"?, "phone"?], screens: [{key, title, caption | null,
-   variants: [{size, theme, url, url2x | null, width, height, bytes | null, bytes2x | null,
-     thumb: {url, width, height, bytes | null} | null}]}]}]}
+ dimensions: [{key, label, missing, values: [{key, label, below | null, shape: "landscape" | "portrait" | null}]}],
+ groups: [{name, title, slug, fit, values: {"<dimension key>": ["<value key>", …], …}, screens: [{key, title,
+   caption | null, variants: [{values: {"<dimension key>": "<value key>", …}, url, url2x | null, width, height,
+     bytes | null, bytes2x | null, thumb: {url, width, height, bytes | null} | null}]}]}]}
 ```
+
+`dimensions` are the resolved list (Dimensions, above), in order, every field filled in. A size value's `shape` is
+`portrait` when more of the variants at that size (in every group) are taller than wide (`height > width`) than
+aren't, else `landscape`; other dimensions' values have `shape` null. A group's and a variant's `values` have a key
+per dimension, in the dimensions' order; a group's lists are in the dimension's value order.
 
 ### A shot's name
 
 Strip a trailing `.png`, `.jpg`, `.jpeg` or `.webp` (ASCII letters in any case). Split it on `/`: the last part is
-`last`, the parts before it joined with `/` are `folder` (possibly empty). Then, in this order, where each pattern
-must match the whole of `last` (JS `^…$` without the m flag; Ruby `\A…\z`; Python `re.fullmatch`), `[0-9]` means
-ASCII digits only, and `.` means any character at all, line breaks included:
+`last`, the parts before it joined with `/` are `folder` (possibly empty). Split `last` on `-` into tokens.
 
-1. `last` matches `([0-9]+)-(light|dark)(-2x)?` and `folder` isn't empty: the screen key is `folder`, the CSS width
-   is the number, the theme the word, 2x when the suffix is there. (`screenshots/app/billing/1440-dark-2x`)
-2. `last` matches `(.+?)-(light|dark)(?:-([0-9]+))?(-2x)?` (the first group lazy): the key is `folder/` (when there
-   is a folder) followed by the first group; the theme, CSS width (when present) and 2x as above.
-   (`ios/usage-light`, `overview-dark-1440`, `pages-edit-changed-light-390`)
-3. Otherwise the key is the whole name without its extension, with no theme (it stands for both), no CSS width, not
-   2x.
+1. A last token `2x` makes the shot a high-density copy (2x); drop it.
+2. Peel tokens off the end, as long as one of these matches, trying them in this order:
+   - the longest run of trailing tokens that, joined with `-`, is the key of a value of a dimension this name hasn't
+     named yet: the shot has that value (`high-contrast` peels as one value when one is defined);
+   - a token made only of ASCII digits, when the name hasn't given a width yet: the CSS width (its value: leading
+     zeros don't count, so `0390` is 390).
+3. When nothing peeled was a value (only a width, or nothing), or every token peeled and `folder` is empty, the
+   peeling is undone (the 2x too): the key is the whole name without its extension, with no values and no width.
+   The exception is a `last` that was only a width (and perhaps `2x`) under a `folder`: that width counts, so a
+   theme-less app's `<screen>/<width>` shots pair into one screen per folder.
+4. Otherwise, when tokens are left, the key is `folder/` (when there is a folder) followed by them joined with `-`;
+   when none are left, the key is `folder`.
 
-Size: with a CSS width (the number's value: leading zeros don't count, so `0390` is 390), under 768 is `phone`, else
-`desktop`. Without one, the group's `size` option when set, else an image taller than it is wide (`height > width`)
-is `phone`, else `desktop`.
+So `screenshots/app/billing/1440-dark-2x` is screen `screenshots/app/billing`, dark, CSS width 1440, 2x;
+`ios/usage-light` is `ios/usage`, light; `pages-edit-changed-light-390` is `pages-edit-changed`, light, 390;
+`issues/1440` and `issues/390` are screen `issues` at CSS widths 1440 and 390 (light, the theme's first value);
+`overview-1440` and `light` are screens of those names, with no values.
+
+Size: a value the name gives; else, with a CSS width, the size it falls under (`below`); else the group's `size`
+option when set; else, for an image taller than it is wide (`height > width`), the size value with the smallest
+`below`, and otherwise the first size value with no `below`.
 
 ### Pairing
 
-For each manifest group, in order, for each item, in order:
+For each manifest group, in order:
 
-- The item is filed under its screen key and, for its theme (both `light` and `dark` when it has none), the variant
-  `<size>-<theme>`.
-- A 2x item sets the variant's `url2x` and `bytes2x` (its `bytes`, else null), unless `url2x` is already set.
-- Any other item sets the variant's `url`, `width`, `height`, `bytes` (else null) and `thumb` (`{url, width, height,
-  bytes}` from the item's, `bytes` null when absent; else null), unless they are already set (the first wins, so the
-  same name on a second platform is ignored). When the name gives a CSS width `W` and the image is wider than `W`,
-  it was taken at a higher density: `width` is `W` and `height` is
-  `floor((2 * height * W + width) / (2 * width))` in integers (half rounds up). Otherwise both are the image's.
+- A group's values for a dimension are those its items name (2x copies included, items that only have a 2x copy
+  too), in the dimension's order; the size's are the sizes its items have. A group whose items name none of a
+  dimension's values has that dimension's first value.
+- For each item, in order, its combinations are every combination, one value per dimension, of the value its name
+  gives, or every one of the group's values for a dimension it gives none of (a name with no theme stands for both
+  themes). The item is filed under its screen key and each of its combinations:
+  - A 2x item sets the variant's `url2x` and `bytes2x` (its `bytes`, else null), unless `url2x` is already set.
+  - Any other item sets the variant's `url`, `width`, `height`, `bytes` (else null) and `thumb` (`{url, width,
+    height, bytes}` from the item's, `bytes` null when absent; else null), unless they are already set (the first
+    wins, so the same name on a second platform is ignored). When the name gives a CSS width `W` and the image is
+    wider than `W`, it was taken at a higher density: `width` is `W` and `height` is
+    `floor((2 * height * W + width) / (2 * width))` in integers (half rounds up). Otherwise both are the image's.
 - A variant with no `url` (only a 2x copy) is dropped; a screen with no variants is dropped.
-- Every size a kept screen has must have both themes, checked once the variants are sorted (below): screens in the
-  order their key first appears in the group, each screen's variants desktop before phone, then light before dark, so
-  the first broken pair is the same in every language. A screen with a light shot at a size but no dark one (or the
-  reverse) is an error naming the screen, its group, the size and the missing theme
-  (`gallery screen status in group Web has a light desktop screenshot but no dark one`): one theme's image never
-  stands in for the other's. A shot whose name gives no theme counts as both.
-- Variants sort `desktop` before `phone`, then `light` before `dark`.
+- Variants sort by their values, the first dimension first, each in its dimension's value order.
+- Every kept screen must have a variant for each combination of: for each `error` dimension, every value any kept
+  variant of the group has; for each other dimension, every value the screen's variants have. Screens are checked in the order their
+  key first appears in the group, and each screen's combinations in the variants' order, so the first missing one is
+  the same in every language. A missing combination is an error naming the screen, its group and the combination's
+  value keys in the dimensions' order (`gallery screen status in group Web has no dark desktop screenshot`).
 
 ### Screens
 
@@ -149,7 +201,7 @@ For each manifest group, in order, for each item, in order:
 - `slug`: the name lower-cased (ASCII letters only: `A`–`Z` to `a`–`z`), each run of anything other than `a`–`z` and
   `0`–`9` replaced by `-`, leading and trailing `-` removed; `group` when nothing is left. A slug already taken by
   an earlier group (in manifest order) gets `-2`, `-3`, … appended to the base slug until it's free.
-- `sizes`: `desktop` and `phone`, in that order, each when any of its screens has a variant at that size.
+- `values`: the group's values for each dimension (Pairing), from its kept screens' variants.
 - **Order:** names in `options.groupOrder` first, in that order (groups with the same name keep their manifest
   order); then the rest, in the manifest's order.
 
@@ -171,17 +223,27 @@ true; `"off"` when false; else the caps with every key filled in from the defaul
 - The output is lines joined with `\n`, ending with `\n`. No indentation. Each line below is one line of output; a
   line in brackets is present only when its condition holds.
 - `h(n)` is the heading element `h<min(headingLevel + n, 6)>`. `B` is 0 when `title` is null, else 1.
-- The section's starting size `S`: for the grid, the first group's first size; for the strip, `desktop` when any
-  group has a desktop variant, else `phone`.
+- The starting choice `C`, one value per dimension: for the grid, the first group's first value of each; for the
+  strip, the first value of each dimension, in its order, that any group has. A group starts at `C(g)`: `C`'s value
+  of each dimension when the group has it, else the group's first.
+- A card's combination for a choice: the choice's value of each dimension, except each dimension other than a `hide`
+  one that the card has no variant of the chosen value in (a `first` dimension's, or in the strip an `error`
+  dimension's value the card's group doesn't have), which takes the value of the card's first variant. Then each of those, in the
+  dimensions' order, takes instead the value of the card's first variant whose values match the combination's for
+  every other dimension, when there is one. A card is **off** for a choice when some `hide` dimension's chosen
+  value isn't among its variants'. A card's image for a choice is the one whose combinations include the card's
+  combination.
+- `DIMS`: for each dimension, `{key}:{missing}:{value keys joined with ","}`, joined with a space. `PORTRAIT`: the
+  size values whose shape is `portrait`, joined with a space.
 
 ```
-<section class="vg" data-vg data-vg-layout="{layout}" aria-label="{label}" data-vg-size="{S}"[ data-vg-theme-source="page" when !themeSwitch][ data-vg-preload="off" when preload is "off"][ data-vg-preload="fold={fold} count={count} bytes={bytes} parallel={parallel}" when preload has caps]>
+<section class="vg" data-vg data-vg-layout="{layout}" aria-label="{label}" data-vg-dims="{DIMS}"[ data-vg-portrait="{PORTRAIT}" when not empty][ data-vg-theme-source="page" when !themeSwitch][ data-vg-preload="off" when preload is "off"][ data-vg-preload="fold={fold} count={count} bytes={bytes} parallel={parallel}" when preload has caps]>
 [<h(0) class="vg-title">{title}</h(0)>                                 when title isn't null]
 … the grid's or the strip's lines …
 [<p class="vg-see-all"><a href="{seeAll.href}">{seeAll.text}</a></p>    when seeAll]
 [<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>   when credit]
 <dialog class="vg-box" aria-labelledby="{id}-box-title">
-<div class="vg-box-bar"><h(B) class="vg-box-title" id="{id}-box-title"></h(B)><div class="vg-controls">{THEMES if themeSwitch}{SIZES(desktop phone, " vg-box-sizes") if grid}{STEP(-1)}{STEP(1)}</div>{CLOSE}</div>
+<div class="vg-box-bar"><h(B) class="vg-box-title" id="{id}-box-title"></h(B)><div class="vg-controls">{BOX SWITCHES}{STEP(-1)}{STEP(1)}</div>{CLOSE}</div>
 <div class="vg-box-view"></div>
 </dialog>
 </section>
@@ -189,9 +251,20 @@ true; `"off"` when false; else the caps with every key filled in from the defaul
 
 with these fragments (no newlines inside them):
 
-- `THEMES`: `<div class="vg-seg" role="group" aria-label="Theme"><button type="button" data-vg-set-theme="light" aria-pressed="false">Light</button><button type="button" data-vg-set-theme="dark" aria-pressed="false">Dark</button></div>`
-- `SIZES(sizes, extra)`: `<div class="vg-seg{extra}" role="group" aria-label="Screen size">` then for each size
-  `<button type="button" data-vg-set-size="{size}" aria-pressed="false">{Desktop|Phone}</button>`, then `</div>`.
+- `SWITCH(dimension, values, place, current)`, for a dimension with two or more `values`, `place` naming where it is
+  (`panel-{slug}` or `box`) and `current` the value shown first:
+  - with two or three values, segmented buttons:
+    `<div class="vg-seg" role="group" aria-label="{dimension label}" data-vg-dim="{dimension key}">`, then for each
+    value `<button type="button" data-vg-set="{value key}" aria-pressed="false">{value label}</button>`, then
+    `</div>`;
+  - with four or more, a select-only combobox (WAI-ARIA APG), where `L` is `{id}-{place}--{dimension key}`:
+    `<div class="vg-combo" data-vg-dim="{dimension key}"><button type="button" class="vg-combo-button" role="combobox" aria-label="{dimension label}" aria-haspopup="listbox" aria-expanded="false" aria-controls="{L}">{current's label}</button><ul class="vg-combo-list" role="listbox" id="{L}" aria-label="{dimension label}" hidden>`,
+    then for each value `<li role="option" id="{L}--{value key}" data-vg-set="{value key}" aria-selected="false">{value label}</li>`,
+    then `</ul></div>`.
+- `SWITCHES(values, place, current)`: `SWITCH` for each dimension in order with two or more of `values`, except the
+  theme when `themeSwitch` is false.
+- `BOX SWITCHES`: for the grid, `SWITCHES` of every value any group has, in each dimension's order, at `box`, current
+  each dimension's first of them; for the strip, nothing.
 - `STEP(-1)`: `<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button>`;
   `STEP(1)`: the same with `1`, `Next screen` and `›`; `CLOSE`:
   `<button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button>`.
@@ -209,23 +282,23 @@ With more than one group, the tabs:
 Then for each group, `i` its index:
 
 ```
-<div class="vg-panel" id="{id}-panel-{slug}" data-vg-sizes="{sizes joined with a space}"[ role="tabpanel" aria-labelledby="{id}-tab-{slug}" with tabs][ hidden when i > 0]>
-<div class="vg-bar"><h(B) class="vg-group-title">{group title}</h(B)>[<div class="vg-controls">{THEMES if themeSwitch}{SIZES(sizes, "") if two sizes}</div> when either]</div>
+<div class="vg-panel" id="{id}-panel-{slug}" data-vg-shape="{the shape of C(g)'s size}"[ role="tabpanel" aria-labelledby="{id}-tab-{slug}" with tabs][ hidden when i > 0]>
+<div class="vg-bar"><h(B) class="vg-group-title">{group title}</h(B)>[<div class="vg-controls">{SWITCHES(the group's values, panel-{slug}, C(g))}</div> when not empty]</div>
 <ul class="vg-grid">
-{CARD(screen, group sizes, h(B + 1), with caption)}   (one line per screen)
+{CARD(screen, C(g), every variant, h(B + 1), with caption)}   (one line per screen)
 </ul>
 </div>
 ```
 
 ### The strip
 
-Every screen of every group, in order, that has a variant at size `S`, in one row:
+Every screen of every group, in order, that isn't off for `C`, in one row:
 
 ```
-<div class="vg-panel" id="{id}-strip" data-vg-sizes="{S}">
+<div class="vg-panel" id="{id}-strip" data-vg-shape="{the shape of C's size}">
 <div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="Scroll back">‹</button>
 <ul class="vg-grid vg-track">
-{CARD(screen, [S], h(B), without caption)}   (one line per screen)
+{CARD(screen, C, the variants whose values are the card's combination for C but for the theme, h(B), without caption)}   (one line per screen)
 </ul>
 <button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="Scroll forward">›</button></div>
 </div>
@@ -233,44 +306,62 @@ Every screen of every group, in order, that has a variant at size `S`, in one ro
 
 ### A card
 
-`CARD(screen, sizes, heading, caption?)`: for each size in `sizes` at which the screen has variants (`shown`, in
-order), the images: one image for both themes (`light dark`) when the size's two variants have the same `url`,
-`url2x` and thumb `url`; else one image per variant, for its theme. `first` is the first variant of the first shown size.
+`CARD(screen, choice, variants, heading, caption?)`: the images, one for each set of the given variants with the same
+`url`, `url2x` and thumb `url`, in the order of each set's first variant; `first` is the card's image for `choice`.
 
 ```
-<li class="vg-card" data-vg-screen="{key}" data-vg-sizes="{shown joined with a space}"[ data-vg-fit="contain" when the group's fit is contain]><a class="vg-thumb" href="{first.url}" data-vg-open aria-label="{title}: view full size">{IMAGES}</a><heading class="vg-card-title">{title}</heading>[<p class="vg-caption">{caption}</p> when wanted and not null]</li>
+<li class="vg-card" data-vg-screen="{key}"[ data-vg-off when off for choice][ data-vg-fit="contain" when the group's fit is contain]><a class="vg-thumb" href="{first's url}" data-vg-open aria-label="{title}: view full size">{IMAGES}</a><heading class="vg-card-title">{title}</heading>[<p class="vg-caption">{caption}</p> when wanted and not null]</li>
 ```
 
-An image, for a variant and the themes it's shown in (`light`, `dark`, or `light dark`):
+An image, for its variants (`v` the first of them):
 
 ```
-<img class="vg-img" data-vg-size="{size}" data-vg-theme="{themes, joined with a space}" src="{thumb.url, else url}"[ data-src-full="{url}" when thumb][ data-src-2x="{url2x}"][ data-vg-bytes="{thumb.bytes when thumb, else bytes}" when not null][ data-vg-full-bytes="{bytes}" when thumb and bytes isn't null][ data-vg-2x-bytes="{bytes2x}" when url2x and bytes2x isn't null] width="{width}" height="{height}" alt="{title}, {desktop|phone}, {themes, joined with " and "}" loading="lazy" decoding="async">
+<img class="vg-img" data-vg-for="{COMBOS}"[ data-vg-shown="{SHOWN}"] src="{v.thumb.url, else v.url}"[ data-src-full="{v.url}" when thumb][ data-src-2x="{v.url2x}"][ data-vg-bytes="{v.thumb.bytes when thumb, else v.bytes}" when not null][ data-vg-full-bytes="{v.bytes}" when thumb and v.bytes isn't null][ data-vg-2x-bytes="{v.bytes2x}" when url2x and v.bytes2x isn't null] width="{v.width}" height="{v.height}" alt="{ALT}" loading="lazy" decoding="async">
 ```
+
+- `COMBOS`: each variant's values joined with `.`, in the dimensions' order; the variants' joined with a space.
+- `SHOWN`, the images shown before the script runs. When the group has both theme values `light` and `dark`: an image
+  that is the card's image for `choice` with its theme set to `light` (the card's combination for that choice) gets
+  `light`, for `dark` gets `dark`, for both
+  `light dark` (the CSS follows the page, Behaviour). Otherwise the card's image for `choice` gets the empty string.
+  Other images have no `data-vg-shown`.
+- `ALT`: the screen's title, then for each dimension the group has two or more values of, `, ` and the labels of the
+  image's values of it (in the dimension's order) joined with ` and ` (`Billing, Light and Dark, Desktop`).
 
 `width` and `height` stay the original's: a thumbnail has the same shape, and the full-size view and its fit rule use
-them. The card's link (`first.url`) is the original.
+them. The card's link is the original.
 
 ## Behaviour
 
 `hydrate(el)` (the JS library) works from the markup alone:
 
-- The gallery's theme and size are attributes on the section (`data-vg-theme`, `data-vg-size`), and the CSS shows
-  only the matching image in each card, and only the cards with a variant at that size. Every attribute is
-  `data-vg-*`, so a site's own `[data-theme]` rules don't reach the gallery. Before the script runs, the theme
-  follows `<html data-theme>` when it's set, else the reader's setting, and the size is `S`.
-- Theme: `<html data-theme="light|dark">` when set, else `prefers-color-scheme`. With the Light and Dark buttons the
-  reader then chooses; without them (`data-vg-theme-source="page"`) the gallery follows `<html data-theme>` as it
-  changes.
-- Size: phone on a screen narrower than 48rem, else desktop. A tab without the chosen size shows the size it has,
-  without changing the choice.
+- The gallery has one choice: a value for each dimension, for every tab and the full-size view. A tab shows, for each
+  dimension, the chosen value when the group has it, else its first, without changing the choice. Each card shows its
+  image for the tab's values (A card), and a card that is off for them isn't shown; the switches show the tab's
+  values. The script marks what is shown (`data-vg-shown=""` on images, `data-vg-off` on cards, the panel's
+  `data-vg-shape`) and the CSS shows only that. Every attribute is `data-vg-*`, so a site's own `[data-theme]` rules
+  don't reach the gallery.
+- The first choice: `C` (The markup), except two. The theme is `<html data-theme>` when it names one of the gallery's
+  themes, else `light` or `dark` by `prefers-color-scheme` when the gallery has that theme. The size, on a screen
+  narrower than 48rem, is the last portrait size the gallery has (sizes go from the widest down). Before the script runs the CSS does the same for
+  the theme, between `light` and `dark` (`data-vg-shown`). With a theme switch the reader then chooses; without one
+  (`data-vg-theme-source="page"`) the gallery follows `<html data-theme>` as it changes. The section's
+  `data-vg-theme` is the theme shown, once the script runs.
+- A switch sets its dimension's value. Segmented buttons are toggle buttons (`aria-pressed`). A combobox follows the
+  WAI-ARIA select-only combobox pattern: Enter, Space or Down opens its list on the current value, Up on the first,
+  Home and End on the first and last; in the list, Up and Down move the active option (`aria-activedescendant`), Home and End go
+  to the first and last, typing letters goes to the next option whose label starts with them, Enter or Space chooses
+  it and closes, Escape closes without choosing, and Tab chooses it and moves on; a click on an option chooses it, a
+  click outside closes. The button shows the chosen value's label, and the chosen option has `aria-selected="true"`.
 - Tabs follow the WAI-ARIA tabs pattern: one panel at a time, arrow keys, Home and End, roving tabindex.
 - A card is a link to the image it shows, so it works without the script, with a modified or middle click, and in a
   browser without `<dialog>`. Otherwise a click opens the full-size view: a modal `<dialog>` with the same switches
-  (only the sizes the open screen has), previous and next (buttons and arrow keys) through the cards shown at that size, Escape or a click on the backdrop
+  (only the values the open screen has; a switch left with one value is hidden), previous and next (buttons and
+  arrow keys) through the cards the tab shows, Escape or a click on the backdrop
   to close, and focus back on the card. The view shows the original (`data-src-full`, else `src`), with a
 `data-src-2x` copy as its 2x source. One screen's worth fits the view whole with no
-  scroll: a card with `data-vg-fit="contain"`, a phone image at most 2.4 times as tall as it is wide, or a desktop
-  image at most 0.8 times as tall as it is wide (the view and the dialog get `data-vg-fit`). A taller full-page capture scrolls
+  scroll: a card with `data-vg-fit="contain"`, an image of a portrait size at most 2.4 times as tall as it is wide,
+  or of a landscape size at most 0.8 times as tall as it is wide (the view and the dialog get `data-vg-fit`). A taller full-page capture scrolls
   inside the view. While the view is open the page behind it doesn't scroll.
 - The strip's buttons scroll it by most of its width (instantly with reduced motion) and are disabled at its ends,
   checked again when its width changes.
@@ -283,11 +374,12 @@ reader is likely to look at next. It starts after the page's load event, in idle
 most `parallel` requests at once at low fetch priority, so it never competes with the page.
 
 - **The order**, thumbnails (the cards' `src`) before full-size images at every stage: the shown tab's cards above the
-  fold (in the viewport), in the shown theme; the rest of the shown tab; the cards above the fold of every other tab,
-  from the next one on (hidden tabs can't be measured: their fold is estimated from the shown tab's, a phone card
-  being half as wide as a desktop one); the rest of each other tab, one at a time; the same again in the other theme;
+  fold (in the viewport), each card's image for the tab's values; the rest of the shown tab; the cards above the fold of every other tab,
+  from the next one on (hidden tabs can't be measured: their fold is estimated from the shown tab's, a portrait card
+  being half as wide as a landscape one); the rest of each other tab, one at a time; the same again for each other
+  theme the gallery has, in order;
   then the full-size images (`data-src-full`, or `data-src-2x` on a high-density screen) in the same order. An image
-  shown in both themes is fetched once.
+  shown for more than one theme is fetched once.
 - **The caps**: up to `fold` of the shown tab's above-the-fold thumbnails always load. Past them, the queue stops at
   `count` images or `bytes` bytes (`data-vg-*bytes` where the manifest gives them, else an estimate of 0.1 bytes a
   pixel). What the reader does is never capped.

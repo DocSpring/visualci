@@ -53,8 +53,8 @@ describe("hydrate", () => {
     const g = page("fleetlayer");
     expect(g.root.dataset.vgTheme).toBe("dark");
     expect(g.root.dataset.vgSize).toBe("desktop");
-    expect(pressed("#vg-panel-web [data-vg-set-theme]")).toEqual(["Dark"]);
-    expect(pressed("#vg-panel-web [data-vg-set-size]")).toEqual(["Desktop"]);
+    expect(pressed("#vg-panel-web [data-vg-dim=theme] [data-vg-set]")).toEqual(["Dark"]);
+    expect(pressed("#vg-panel-web [data-vg-dim=size] [data-vg-set]")).toEqual(["Desktop"]);
   });
 
   it("starts at phone size on a narrow screen", () => {
@@ -64,14 +64,14 @@ describe("hydrate", () => {
 
   it("switches theme and size for every card, and each card links to the image it shows", () => {
     const g = page("fleetlayer");
-    click(q('#vg-panel-web [data-vg-set-theme="dark"]'));
+    click(q('#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]'));
     expect(g.root.dataset.vgTheme).toBe("dark");
     expect(q('[data-vg-screen="overview"] a').getAttribute("href")).toMatch(/overview-dark-1440\.png$/);
-    click(q('#vg-panel-web [data-vg-set-size="phone"]'));
+    click(q('#vg-panel-web [data-vg-dim=size] [data-vg-set=phone]'));
     expect(g.root.dataset.vgSize).toBe("phone");
     expect(q('[data-vg-screen="overview"] a').getAttribute("href")).toMatch(/overview-dark-390\.png$/);
     // A shot whose name gives no theme stands for both.
-    click(q('#vg-panel-web [data-vg-set-size="desktop"]'));
+    click(q('#vg-panel-web [data-vg-dim=size] [data-vg-set=desktop]'));
     expect(q('[data-vg-screen="logo"] a').getAttribute("href")).toMatch(/logo\.png$/);
   });
 
@@ -113,7 +113,7 @@ describe("hydrate", () => {
     expect(q(".vg-box-title").textContent).toBe("Status");
     click(q('.vg-box [data-vg-step="1"]'));
     expect(q(".vg-box-title").textContent).toBe("Overview");
-    click(q('.vg-box [data-vg-set-theme="dark"]'));
+    click(q('.vg-box [data-vg-dim=theme] [data-vg-set=dark]'));
     expect(q<HTMLImageElement>(".vg-box-view img").getAttribute("src")).toMatch(/overview-dark-1440\.png$/);
     click(q(".vg-box [data-vg-close]"));
     expect(box.open).toBe(false);
@@ -123,13 +123,13 @@ describe("hydrate", () => {
   it("offers only the sizes the open screen has, and steps on from a screen outside the list", () => {
     const g = page("fleetlayer");
     click(q('[data-vg-screen="access"] a'));
-    const phone = q('.vg-box [data-vg-set-size="phone"]');
-    expect(q(".vg-box-sizes").hidden).toBe(true); // Access is desktop only
-    g.open("pages-edit-preview"); // phone only: the gallery switches to phone to show it
-    expect(g.root.dataset.vgSize).toBe("phone");
+    const phone = q('.vg-box [data-vg-dim=size] [data-vg-set=phone]');
+    expect(q('.vg-box [data-vg-dim=size]').hidden).toBe(true); // Access is desktop only
+    g.open("pages-edit-preview"); // phone only: the view shows its phone shot, and the choice stays desktop
+    expect(g.root.dataset.vgSize).toBe("desktop");
     expect(q<HTMLImageElement>(".vg-box-view img").getAttribute("src")).toMatch(/pages-edit-preview-light-390\.png$/);
     g.open("overview");
-    expect(q(".vg-box-sizes").hidden).toBe(false);
+    expect(q('.vg-box [data-vg-dim=size]').hidden).toBe(false);
     expect(phone.hidden).toBe(false);
   });
 
@@ -194,14 +194,15 @@ describe("hydrate", () => {
     const img = q<HTMLImageElement>('[data-vg-screen="overview"] img');
     img.dispatchEvent(new Event("error"));
     const missing = q('[data-vg-screen="overview"] .vg-missing');
-    expect(missing.textContent).toBe("Overview, desktop, light");
-    expect(missing.getAttribute("data-vg-size")).toBe("desktop");
+    expect(missing.textContent).toBe("Overview, Light, Desktop");
+    expect(missing.getAttribute("data-vg-for")).toBe("light.desktop");
+    expect(missing.hasAttribute("data-vg-shown")).toBe(true);
   });
 
   it("destroy removes its listeners", () => {
     const g = page("fleetlayer");
     g.destroy();
-    click(q('#vg-panel-web [data-vg-set-theme="dark"]'));
+    click(q('#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]'));
     expect(g.root.dataset.vgTheme).toBe("light");
   });
 
@@ -224,7 +225,7 @@ describe("hydrate", () => {
   it("follows the page's theme when it has no theme buttons", async () => {
     document.documentElement.dataset.theme = "dark";
     const g = page("page-theme");
-    expect(qa("[data-vg-set-theme]")).toHaveLength(0);
+    expect(qa("[data-vg-dim=theme] [data-vg-set]")).toHaveLength(0);
     expect(g.root.dataset.vgTheme).toBe("dark");
     document.documentElement.dataset.theme = "light";
     await new Promise((r) => setTimeout(r, 0)); // the MutationObserver's callback
@@ -255,7 +256,7 @@ describe("hydrate", () => {
     expect(scrollBy).toHaveBeenCalledOnce();
     click(q('[data-vg-screen="screenshots/signing"] a'));
     expect(q(".vg-box-title").textContent).toBe("Signing");
-    expect(qa(".vg-box [data-vg-set-size]")).toHaveLength(0);
+    expect(qa(".vg-box [data-vg-dim=size] [data-vg-set]")).toHaveLength(0);
   });
 });
 
@@ -383,7 +384,7 @@ describe("preloading", () => {
 
   it("with thumbnails: cards show them, the full-size view and the link show the original, preloading uses real bytes", () => {
     const { g, urls } = preloadPage("thumbs", { parallel: 100 });
-    const img = q<HTMLImageElement>('#vg-panel-app .vg-card img[data-vg-theme="light"]');
+    const img = q<HTMLImageElement>('#vg-panel-app .vg-card img[data-vg-for~="light.desktop"]');
     expect(img.getAttribute("src")).toMatch(/billing\/1440-light\.thumb\.webp$/);
     expect(q("#vg-panel-app .vg-card a").getAttribute("href")).toMatch(/billing\/1440-light\.png$/);
     expect(urls().slice(0, 2)).toEqual(["billing/1440-light.thumb.webp", "usage/1440-light.thumb.webp"]);
@@ -413,5 +414,81 @@ describe("preloading", () => {
   it("a parallel cap of 0 is raised to 1, so the reader's own requests still run", () => {
     const { asked } = preloadPage("visualci", { parallel: 0 });
     expect(asked).toHaveLength(1);
+  });
+});
+
+describe("dimensions", () => {
+  const combo = () => q<HTMLButtonElement>("#vg-panel-web .vg-combo-button");
+  const list = () => q("#vg-panel-web .vg-combo-list");
+  const href = (key: string) => q(`#vg-panel-web [data-vg-screen="${key}"] a`).getAttribute("href");
+
+  it("switches a site's own dimension, and a card without the value shows its first", () => {
+    page("dimensions");
+    expect(href("pricing")).toMatch(/pricing-light-en-1440\.png$/);
+    click(combo());
+    expect(list().hidden).toBe(false);
+    expect(combo().getAttribute("aria-expanded")).toBe("true");
+    click(q('#vg-panel-web [role="option"][data-vg-set=ja]'));
+    expect(list().hidden).toBe(true);
+    expect(combo().textContent).toBe("日本語");
+    expect(q('#vg-panel-web [role="option"][data-vg-set=ja]').getAttribute("aria-selected")).toBe("true");
+    expect(href("pricing")).toMatch(/pricing-light-ja-1440\.png$/);
+    expect(href("settings")).toMatch(/settings-en-1440\.png$/); // no Japanese: its first language
+    expect(href("home")).toMatch(/home\/light-1440\.png$/); // no language: every one
+  });
+
+  it("follows the select-only combobox pattern from the keyboard", () => {
+    page("dimensions");
+    const b = combo();
+    b.focus();
+    key(b, "ArrowDown");
+    expect(list().hidden).toBe(false);
+    expect(b.getAttribute("aria-activedescendant")).toBe("vg-panel-web--lang--en");
+    key(b, "ArrowDown");
+    key(b, "ArrowDown");
+    expect(b.getAttribute("aria-activedescendant")).toBe("vg-panel-web--lang--de");
+    key(b, "Escape");
+    expect(list().hidden).toBe(true);
+    expect(href("pricing")).toMatch(/-en-1440\.png$/); // Escape chooses nothing
+    key(b, "End");
+    expect(b.getAttribute("aria-activedescendant")).toBe("vg-panel-web--lang--ja");
+    key(b, "Home");
+    key(b, "f"); // typing goes to the option that starts with it
+    expect(b.getAttribute("aria-activedescendant")).toBe("vg-panel-web--lang--fr");
+    key(b, "Enter");
+    expect(list().hidden).toBe(true);
+    expect(href("pricing")).toMatch(/pricing-light-fr-1440\.png$/);
+  });
+
+  it("hides a card without the chosen size, a third theme included", () => {
+    page("dimensions");
+    click(q("#vg-panel-web [data-vg-dim=theme] [data-vg-set=high-contrast]"));
+    expect(href("home")).toMatch(/home\/high-contrast-1440\.png$/);
+    click(q("#vg-panel-web [data-vg-dim=size] [data-vg-set=tablet]"));
+    expect(q('#vg-panel-web [data-vg-screen="pricing"]').hasAttribute("data-vg-off")).toBe(true);
+    expect(q("#vg-panel-web").getAttribute("data-vg-shape")).toBe("portrait");
+    expect(href("home")).toMatch(/home\/high-contrast-820\.png$/);
+    // The Docs tab has only light and dark and only desktop: it shows its own first, keeping the choice.
+    click(qa('[role="tab"]')[1]);
+    expect(q('#vg-panel-docs [data-vg-screen="docs/start"] a').getAttribute("href")).toMatch(/docs\/start\/light-en-1440\.png$/);
+    click(qa('[role="tab"]')[0]);
+    expect(href("home")).toMatch(/home\/high-contrast-820\.png$/);
+  });
+
+  it("starts at the last portrait size on a narrow screen", () => {
+    media["(max-width: 47.99rem)"] = true;
+    expect(page("dimensions").root.dataset.vgSize).toBe("phone");
+  });
+
+  it("follows a page theme the gallery has, beyond light and dark", () => {
+    document.documentElement.setAttribute("data-theme", "high-contrast");
+    expect(page("dimensions").root.dataset.vgTheme).toBe("high-contrast");
+  });
+
+  it("a strip's card shows the theme and value its group has, not a blank card", () => {
+    page("strip-themes");
+    const shown = (key: string) => q(`[data-vg-screen="${key}"] img[data-vg-shown=""]`).getAttribute("src");
+    expect(shown("mac/menu")).toMatch(/mac\/menu-dark\.png$/); // the strip is light; the Mac group is dark only
+    expect(shown("docs/start")).toMatch(/docs\/start-light-fr-1440\.png$/); // English chosen; Docs is French only
   });
 });

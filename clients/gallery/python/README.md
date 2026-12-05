@@ -57,7 +57,9 @@ MkDocs guide](https://visualci.com/docs/gallery/mkdocs/) has the rest.
 ## Options
 
 Keyword arguments, the contract's options in Python spelling: `title` (default "Screenshots"; `None` for no heading),
-`heading_level`, `id`, `screens`, `order`, `groups` (such as `{"Mac approver": {"size": "desktop", "fit": "contain"}}`
+`heading_level`, `id`, `dimensions` (the ways a screen's shots differ, over the built-in theme and size: such as
+`[{"key": "lang", "label": "Language", "values": [{"key": "en", "label": "English"}, {"key": "fr"}]}]`, so
+`home-dark-fr` is the dark French shot of `home`), `screens`, `order`, `groups` (such as `{"Mac approver": {"size": "desktop", "fit": "contain"}}`
 for an app's windows), `group_order`, `credit`, `layout` (`"grid"` or `"strip"`), `theme_switch`, `see_all`,
 `preload` (`False` turns predictive preloading off; `{"count": 100, "bytes": 20_000_000}` sets its caps, any of
 `fold`, `count`, `bytes` and `parallel`, the rest keeping their defaults).

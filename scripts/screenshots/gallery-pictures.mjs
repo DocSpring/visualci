@@ -5,7 +5,7 @@
  * screen's name written on it. */
 export function picture(url, sizes) {
   const name = decodeURIComponent(new URL(url).pathname.split('/').slice(4).join('/')).replace(/\.[a-z]+$/, '')
-  const dark = /-dark(-|$)|\/\d+-dark/.test(name)
+  const dark = /(^|[-/])dark(-|$)/.test(name)
   const [w, h] = sizes.get(url) ?? [1440, 900]
   const bg = dark ? '#16181d' : '#f6f7f9'
   const panel = dark ? '#23262d' : '#ffffff'

@@ -6,17 +6,21 @@ module VisualCI
     class Renderer
       def initialize(model)
         @m = model
+        @dims = model['dimensions']
         @id = Gallery.escape(model['id'])
         @below = model['title'].nil? ? 0 : 1
       end
 
       def call
         out = []
-        size = @m['layout'] == 'strip' ? strip_size : @m['groups'][0]['sizes'][0]
-        out << %(<section class="vg" data-vg data-vg-layout="#{@m['layout']}" aria-label="#{esc(@m['label'])}" ) +
-               %(data-vg-size="#{size}"#{@m['themeSwitch'] ? '' : ' data-vg-theme-source="page"'}#{preload_attr}>)
+        choice = start_choice
+        dims = @dims.map { |d| "#{d['key']}:#{d['missing']}:#{d['values'].map { |v| v['key'] }.join(',')}" }.join(' ')
+        portrait = size_dimension['values'].select { |v| v['shape'] == 'portrait' }.map { |v| v['key'] }.join(' ')
+        out << %(<section class="vg" data-vg data-vg-layout="#{@m['layout']}" aria-label="#{esc(@m['label'])}" data-vg-dims="#{dims}") +
+               (portrait.empty? ? '' : %( data-vg-portrait="#{portrait}")) +
+               (@m['themeSwitch'] ? '' : ' data-vg-theme-source="page"') + preload_attr + '>'
         out << "<#{h(0)} class=\"vg-title\">#{esc(@m['title'])}</#{h(0)}>" unless @m['title'].nil?
-        @m['layout'] == 'strip' ? strip(out) : grid(out)
+        @m['layout'] == 'strip' ? strip(choice, out) : grid(choice, out)
         if (see = @m['seeAll'])
           out << %(<p class="vg-see-all"><a href="#{esc(see['href'])}">#{esc(see['text'])}</a></p>)
         end
@@ -25,9 +29,7 @@ module VisualCI
         end
         out << %(<dialog class="vg-box" aria-labelledby="#{@id}-box-title">)
         out << %(<div class="vg-box-bar"><#{h(@below)} class="vg-box-title" id="#{@id}-box-title"></#{h(@below)}>) +
-               '<div class="vg-controls">' +
-               (@m['themeSwitch'] ? themes : '') +
-               (@m['layout'] == 'grid' ? sizes(%w[desktop phone], ' vg-box-sizes') : '') +
+               '<div class="vg-controls">' + box_switches +
                '<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button>' \
                '<button type="button" class="vg-icon" data-vg-step="1" aria-label="Next screen">›</button>' \
                '</div>' \
@@ -45,17 +47,44 @@ module VisualCI
 
       def h(offset) = "h#{[@m['headingLevel'] + offset, 6].min}"
 
-      def themes
-        '<div class="vg-seg" role="group" aria-label="Theme">' \
-          '<button type="button" data-vg-set-theme="light" aria-pressed="false">Light</button>' \
-          '<button type="button" data-vg-set-theme="dark" aria-pressed="false">Dark</button>' \
-          '</div>'
+      def size_dimension = @dims.find { |d| d['key'] == 'size' }
+
+      def shape_of(size) = size_dimension['values'].find { |v| v['key'] == size }['shape'] || 'landscape'
+
+      def combo_of(values) = @dims.map { |d| values[d['key']] }.join('.')
+
+      # A dimension's switch: segmented buttons for two or three values, a select-only combobox for more.
+      def dim_switch(d, keys, place, current)
+        label = ->(k) { esc(d['values'].find { |v| v['key'] == k }['label']) }
+        name = esc(d['label'])
+        if keys.length <= 3
+          return %(<div class="vg-seg" role="group" aria-label="#{name}" data-vg-dim="#{d['key']}">) +
+                 keys.map { |k| %(<button type="button" data-vg-set="#{k}" aria-pressed="false">#{label.call(k)}</button>) }.join +
+                 '</div>'
+        end
+        # "--" can't occur in a slug or a key, so these ids never meet another.
+        list = "#{@id}-#{place}--#{d['key']}"
+        %(<div class="vg-combo" data-vg-dim="#{d['key']}">) +
+          %(<button type="button" class="vg-combo-button" role="combobox" aria-label="#{name}" aria-haspopup="listbox" aria-expanded="false" aria-controls="#{list}">#{label.call(current)}</button>) +
+          %(<ul class="vg-combo-list" role="listbox" id="#{list}" aria-label="#{name}" hidden>) +
+          keys.map { |k| %(<li role="option" id="#{list}--#{k}" data-vg-set="#{k}" aria-selected="false">#{label.call(k)}</li>) }.join +
+          '</ul></div>'
       end
 
-      def sizes(list, extra = '')
-        %(<div class="vg-seg#{extra}" role="group" aria-label="Screen size">) +
-          list.map { |s| %(<button type="button" data-vg-set-size="#{s}" aria-pressed="false">#{SIZE_LABEL[s]}</button>) }.join +
-          '</div>'
+      # A switch for each dimension with two or more of `values` (not the theme's without its switch).
+      def switches(values, place, current)
+        @dims.select { |d| values[d['key']].length > 1 && (d['key'] != 'theme' || @m['themeSwitch']) }
+             .map { |d| dim_switch(d, values[d['key']], place, current[d['key']]) }.join
+      end
+
+      # The full-size view's switches (the grid's): every value any group has.
+      def box_switches
+        return '' unless @m['layout'] == 'grid'
+
+        all = @dims.to_h do |d|
+          [d['key'], d['values'].map { |v| v['key'] }.select { |k| @m['groups'].any? { |g| g['values'][d['key']].include?(k) } }]
+        end
+        switches(all, 'box', all.transform_values(&:first))
       end
 
       # Preloading with the defaults needs no attribute; off, or with caps of the site's own, says so.
@@ -77,44 +106,101 @@ module VisualCI
           (v['url2x'] && !v['bytes2x'].nil? ? %( data-vg-2x-bytes="#{v['bytes2x']}") : '')
       end
 
-      def image(title, v, themes)
-        alt = "#{title}, #{SIZE_LABEL[v['size']].downcase}, #{themes.join(' and ')}"
-        thumb = v['thumb']
-        %(<img class="vg-img" data-vg-size="#{v['size']}" data-vg-theme="#{themes.join(' ')}" src="#{esc(thumb ? thumb['url'] : v['url'])}") +
-          (thumb ? %( data-src-full="#{esc(v['url'])}") : '') +
-          (v['url2x'] ? %( data-src-2x="#{esc(v['url2x'])}") : '') +
-          bytes_attrs(v) +
-          %( width="#{v['width']}" height="#{v['height']}" alt="#{esc(alt)}" loading="lazy" decoding="async">)
+      # The starting choice: the first group's first value of each dimension (the grid), or the first value any group
+      # has (the strip).
+      def start_choice
+        @dims.to_h do |d|
+          [d['key'],
+           if @m['layout'] == 'strip'
+             d['values'].find { |v| @m['groups'].any? { |g| g['values'][d['key']].include?(v['key']) } }['key']
+           else
+             @m['groups'][0]['values'][d['key']][0]
+           end]
+        end
       end
 
-      def card(sc, sizes, heading, caption, fit)
-        imgs = []
-        shown = []
-        first = nil
-        sizes.each do |size|
-          at = sc['variants'].select { |v| v['size'] == size }
-          next if at.empty?
-
-          shown << size
-          first ||= at[0]
-          # Every size has both themes (the model refuses a screen without); the same image for both is shown once.
-          if at[0]['url'] == at[1]['url'] && at[0]['url2x'] == at[1]['url2x'] &&
-             at[0]['thumb']&.dig('url') == at[1]['thumb']&.dig('url')
-            imgs << image(sc['title'], at[0], %w[light dark])
-          else
-            at.each { |v| imgs << image(sc['title'], v, [v['theme']]) }
-          end
+      # A group's start: the choice's value of each dimension when the group has it, else the group's first.
+      def group_choice(g, choice)
+        @dims.to_h do |d|
+          have = g['values'][d['key']]
+          [d['key'], have.include?(choice[d['key']]) ? choice[d['key']] : have[0]]
         end
-        %(<li class="vg-card" data-vg-screen="#{esc(sc['key'])}" data-vg-sizes="#{shown.join(' ')}") +
-          (fit == 'contain' ? ' data-vg-fit="contain"' : '') + '>' +
-          %(<a class="vg-thumb" href="#{esc(first['url'])}" data-vg-open aria-label="#{esc(sc['title'])}: view full size">) +
-          imgs.join + '</a>' +
+      end
+
+      # A card's combination for a choice: its own first value of each dimension (but a "hide" one, where the card is
+      # off) it lacks the chosen one of. A strip's card can lack an "error" dimension's value its group doesn't have.
+      def card_combo(sc, choice)
+        lacks = ->(d) { d['missing'] != 'hide' && sc['variants'].none? { |v| v['values'][d['key']] == choice[d['key']] } }
+        out = @dims.to_h { |d| [d['key'], lacks.call(d) ? sc['variants'][0]['values'][d['key']] : choice[d['key']]] }
+        # The card's first value must also go with the rest of the combination: take it from a variant that has the
+        # rest.
+        @dims.each do |d|
+          next unless lacks.call(d)
+
+          match = sc['variants'].find { |v| @dims.all? { |e| e['key'] == d['key'] || v['values'][e['key']] == out[e['key']] } }
+          out[d['key']] = match['values'][d['key']] if match
+        end
+        out
+      end
+
+      # Off for a choice: some "hide" dimension's chosen value isn't among the card's.
+      def card_off?(sc, choice)
+        @dims.any? { |d| d['missing'] == 'hide' && sc['variants'].none? { |v| v['values'][d['key']] == choice[d['key']] } }
+      end
+
+      # One card: a link to its image for the choice (which hydrate() turns into the full-size view), the images, its
+      # title and caption.
+      def card(g, sc, choice, variants, heading, caption)
+        imgs = []
+        variants.each do |v|
+          same = imgs.find do |i|
+            f = i[0]
+            f['url'] == v['url'] && f['url2x'] == v['url2x'] && f['thumb']&.dig('url') == v['thumb']&.dig('url')
+          end
+          same ? same << v : imgs << [v]
+        end
+        combo = card_combo(sc, choice)
+        holds = ->(i, c) { i.any? { |v| combo_of(v['values']) == combo_of(c) } }
+        first = imgs.find { |i| holds.call(i, combo) } || imgs[0]
+        themes = g['values']['theme']
+        follows = themes.include?('light') && themes.include?('dark')
+        shown = lambda do |i|
+          next(holds.call(i, combo) ? '' : nil) unless follows
+
+          marks = %w[light dark].select { |t| holds.call(i, card_combo(sc, choice.merge('theme' => t))) }
+          marks.empty? ? nil : marks.join(' ')
+        end
+        %(<li class="vg-card" data-vg-screen="#{esc(sc['key'])}") +
+          (card_off?(sc, choice) ? ' data-vg-off' : '') +
+          (g['fit'] == 'contain' ? ' data-vg-fit="contain"' : '') + '>' +
+          %(<a class="vg-thumb" href="#{esc(first[0]['url'])}" data-vg-open aria-label="#{esc(sc['title'])}: view full size">) +
+          imgs.map { |i| image(g, sc['title'], i, shown.call(i)) }.join + '</a>' +
           %(<#{heading} class="vg-card-title">#{esc(sc['title'])}</#{heading}>) +
           (caption && !sc['caption'].nil? ? %(<p class="vg-caption">#{esc(sc['caption'])}</p>) : '') +
           '</li>'
       end
 
-      def grid(out)
+      # An image, for the combinations its variants are; its alt text names the values that differ within the group.
+      def image(g, title, variants, shown)
+        v = variants[0]
+        parts = [title]
+        @dims.each do |d|
+          next if g['values'][d['key']].length < 2
+
+          parts << d['values'].select { |x| variants.any? { |w| w['values'][d['key']] == x['key'] } }
+                              .map { |x| x['label'] }.join(' and ')
+        end
+        thumb = v['thumb']
+        %(<img class="vg-img" data-vg-for="#{variants.map { |w| combo_of(w['values']) }.join(' ')}") +
+          (shown.nil? ? '' : %( data-vg-shown="#{shown}")) +
+          %( src="#{esc(thumb ? thumb['url'] : v['url'])}") +
+          (thumb ? %( data-src-full="#{esc(v['url'])}") : '') +
+          (v['url2x'] ? %( data-src-2x="#{esc(v['url2x'])}") : '') +
+          bytes_attrs(v) +
+          %( width="#{v['width']}" height="#{v['height']}" alt="#{esc(parts.join(', '))}" loading="lazy" decoding="async">)
+      end
+
+      def grid(choice, out)
         groups = @m['groups']
         tabs = groups.length > 1
         if tabs
@@ -126,31 +212,31 @@ module VisualCI
           out << '</div>'
         end
         groups.each_with_index do |g, i|
-          out << %(<div class="vg-panel" id="#{@id}-panel-#{g['slug']}" data-vg-sizes="#{g['sizes'].join(' ')}") +
+          start = group_choice(g, choice)
+          out << %(<div class="vg-panel" id="#{@id}-panel-#{g['slug']}" data-vg-shape="#{shape_of(start['size'])}") +
                  (tabs ? %( role="tabpanel" aria-labelledby="#{@id}-tab-#{g['slug']}") : '') +
                  (i.positive? ? ' hidden' : '') + '>'
-          controls = (@m['themeSwitch'] ? themes : '') + (g['sizes'].length > 1 ? sizes(g['sizes']) : '')
+          controls = switches(g['values'], "panel-#{g['slug']}", start)
           out << %(<div class="vg-bar"><#{h(@below)} class="vg-group-title">#{esc(g['title'])}</#{h(@below)}>) +
                  (controls.empty? ? '' : %(<div class="vg-controls">#{controls}</div>)) + '</div>'
           out << '<ul class="vg-grid">'
-          g['screens'].each { |sc| out << card(sc, g['sizes'], h(@below + 1), true, g['fit']) }
+          g['screens'].each { |sc| out << card(g, sc, start, sc['variants'], h(@below + 1), true) }
           out << '</ul>'
           out << '</div>'
         end
       end
 
-      def strip_size
-        @m['groups'].any? { |g| g['sizes'].include?('desktop') } ? 'desktop' : 'phone'
-      end
-
-      def strip(out)
-        size = strip_size
-        out << %(<div class="vg-panel" id="#{@id}-strip" data-vg-sizes="#{size}">)
+      def strip(choice, out)
+        out << %(<div class="vg-panel" id="#{@id}-strip" data-vg-shape="#{shape_of(choice['size'])}">)
         out << '<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="Scroll back">‹</button>'
         out << '<ul class="vg-grid vg-track">'
         @m['groups'].each do |g|
           g['screens'].each do |sc|
-            out << card(sc, [size], h(@below), false, g['fit']) if sc['variants'].any? { |v| v['size'] == size }
+            next if card_off?(sc, choice)
+
+            combo = card_combo(sc, choice)
+            variants = sc['variants'].select { |v| @dims.all? { |d| d['key'] == 'theme' || v['values'][d['key']] == combo[d['key']] } }
+            out << card(g, sc, choice, variants, h(@below), false)
           end
         end
         out << '</ul>'

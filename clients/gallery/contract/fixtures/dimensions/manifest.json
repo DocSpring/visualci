@@ -1,0 +1,259 @@
+{
+  "project": "acme/web",
+  "groups": [
+    {
+      "name": "Web",
+      "items": [
+        {
+          "name": "pricing-light-en-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/pricing-light-en-1440.png",
+          "width": 1440,
+          "height": 1100,
+          "sha256": "s-pricing-light-en-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "pricing-dark-en-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/pricing-dark-en-1440.png",
+          "width": 1440,
+          "height": 1100,
+          "sha256": "s-pricing-dark-en-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "pricing-high-contrast-en-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/pricing-high-contrast-en-1440.png",
+          "width": 1440,
+          "height": 1100,
+          "sha256": "s-pricing-high-contrast-en-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "pricing-light-fr-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/pricing-light-fr-1440.png",
+          "width": 1440,
+          "height": 1100,
+          "sha256": "s-pricing-light-fr-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "pricing-dark-fr-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/pricing-dark-fr-1440.png",
+          "width": 1440,
+          "height": 1100,
+          "sha256": "s-pricing-dark-fr-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "pricing-high-contrast-fr-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/pricing-high-contrast-fr-1440.png",
+          "width": 1440,
+          "height": 1100,
+          "sha256": "s-pricing-high-contrast-fr-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "pricing-light-de-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/pricing-light-de-1440.png",
+          "width": 1440,
+          "height": 1100,
+          "sha256": "s-pricing-light-de-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "pricing-dark-de-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/pricing-dark-de-1440.png",
+          "width": 1440,
+          "height": 1100,
+          "sha256": "s-pricing-dark-de-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "pricing-high-contrast-de-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/pricing-high-contrast-de-1440.png",
+          "width": 1440,
+          "height": 1100,
+          "sha256": "s-pricing-high-contrast-de-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "pricing-light-ja-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/pricing-light-ja-1440.png",
+          "width": 1440,
+          "height": 1100,
+          "sha256": "s-pricing-light-ja-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "pricing-dark-ja-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/pricing-dark-ja-1440.png",
+          "width": 1440,
+          "height": 1100,
+          "sha256": "s-pricing-dark-ja-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "pricing-high-contrast-ja-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/pricing-high-contrast-ja-1440.png",
+          "width": 1440,
+          "height": 1100,
+          "sha256": "s-pricing-high-contrast-ja-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home/light-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home/light-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "s-home/light-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home/light-820",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home/light-820.png",
+          "width": 820,
+          "height": 1180,
+          "sha256": "s-home/light-820",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home/light-390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home/light-390.png",
+          "width": 390,
+          "height": 844,
+          "sha256": "s-home/light-390",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home/dark-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home/dark-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "s-home/dark-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home/dark-820",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home/dark-820.png",
+          "width": 820,
+          "height": 1180,
+          "sha256": "s-home/dark-820",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home/dark-390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home/dark-390.png",
+          "width": 390,
+          "height": 844,
+          "sha256": "s-home/dark-390",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home/high-contrast-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home/high-contrast-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "s-home/high-contrast-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home/high-contrast-820",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home/high-contrast-820.png",
+          "width": 820,
+          "height": 1180,
+          "sha256": "s-home/high-contrast-820",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home/high-contrast-390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home/high-contrast-390.png",
+          "width": 390,
+          "height": 844,
+          "sha256": "s-home/high-contrast-390",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "settings-en-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/settings-en-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "s-settings-en-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "settings-fr-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/settings-fr-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "s-settings-fr-1440",
+          "since": "2026-12-01T09:00:00+00:00"
+        }
+      ]
+    },
+    {
+      "name": "Docs",
+      "title": "The docs",
+      "items": [
+        {
+          "name": "docs/start/light-en-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/docs/start/light-en-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "x",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "docs/start/dark-en-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/docs/start/dark-en-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "x",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "docs/start/light-de-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/docs/start/light-de-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "x",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "docs/start/dark-de-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/docs/start/dark-de-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "x",
+          "since": "2026-12-01T09:00:00+00:00"
+        }
+      ]
+    }
+  ]
+}

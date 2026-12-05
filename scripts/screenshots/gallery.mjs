@@ -55,6 +55,9 @@ const VIEWS = [
   { name: 'grid-phone-tab', fixture: 'fleetlayer', act: (p) => p.click('[role="tab"] >> nth=1') },
   { name: 'titled', fixture: 'visualci' },
   { name: 'strip', fixture: 'strip' },
+  // A site's own dimensions: three themes and sizes as buttons, four languages as a combobox, its list open.
+  { name: 'dimensions', fixture: 'dimensions' },
+  { name: 'dimensions-combo', fixture: 'dimensions', act: (p) => p.click('#vg-panel-web .vg-combo-button'), viewport: true },
   // One screen's worth (a desktop or phone screen, a window) fits the full-size view whole; a full page scrolls in it.
   { name: 'lightbox', fixture: 'fleetlayer', act: (p) => p.click('[data-vg-screen="overview"] a'), viewport: true, fits: true },
   { name: 'lightbox-page', fixture: 'fleetlayer', act: (p) => openScreen(p, 'access'), viewport: true, fits: false },
@@ -80,7 +83,7 @@ async function checkCascade(browser, css) {
     )
     const [accent, themes] = await p.evaluate(() => [
       getComputedStyle(document.querySelector('.vg-tabs [role="tab"][aria-selected="true"]')).borderBottomColor,
-      [...new Set([...document.querySelectorAll('.vg-img')].filter((i) => getComputedStyle(i).display !== 'none').map((i) => i.dataset.vgTheme))],
+      [...new Set([...document.querySelectorAll('.vg-img')].filter((i) => getComputedStyle(i).display !== 'none').map((i) => i.dataset.vgShown))],
     ])
     await ctx.close()
     const want = page ?? system
@@ -143,8 +146,8 @@ async function main() {
                 roomW: box.clientWidth - pad,
                 roomH: box.clientHeight - pad,
                 natural: Number(img.getAttribute('width')),
-                // The view caps a phone shot at 390 px wide (gallery.css).
-                cap: box.getAttribute('data-vg-size') === 'phone' ? 390 : Infinity,
+                // The view caps a portrait shot at 390 px wide (gallery.css).
+                cap: box.getAttribute('data-vg-shape') === 'portrait' ? 390 : Infinity,
                 scrolls: box.scrollHeight > box.clientHeight + 1,
                 pageScrolls: getComputedStyle(document.documentElement).overflow !== 'hidden',
               }
