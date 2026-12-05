@@ -1,0 +1,20 @@
+# lychee (links), run by CI's clients job over the built site (offline: every page, file and #anchor the site links
+# to, its own https://visualci.com/ links included) and nightly by the Audit workflow over the live site (every link,
+# outside ones too). mise.toml pins it. Exclude a link here only with the reason beside it.
+include_fragments = "full"
+# Pages are folders with an index.html (/docs/agents/ is docs/agents/index.html).
+index_files = ["index.html"]
+no_progress = true
+max_concurrency = 8
+exclude = [
+  # Sign-in pages and API endpoints answer only signed-in or API requests. The app's public pages (galleries, the
+  # demo) are still checked.
+  '^https://app\.visualci\.com/(auth|api|oauth)/',
+  '^https://(api|mcp)\.visualci\.com',
+]
+remap = [
+  # GitHub builds a repository page's #readme anchor in JavaScript, so it's never in the HTML lychee reads.
+  '^(https://github\.com/[^#]+)#readme$ $1',
+  # The Markdown copies (for agents) link anchors by their HTML pages' ids, which a Markdown heading doesn't have.
+  '^(https://visualci\.com/[^#]+\.md)#.*$ $1',
+]
