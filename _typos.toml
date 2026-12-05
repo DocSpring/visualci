@@ -1,0 +1,31 @@
+# typos (spelling), run by the pre-commit hook (`typos -w` fixes what it's sure of) and CI's security job. Allow a
+# word here only with the reason beside it.
+
+[default]
+extend-ignore-re = [
+  # Misspelled on purpose: tests and docs that check an unknown setting or field is caught (envschema's "did you
+  # mean", visualci.yml's unknown fields).
+  "APP_S3_REGOIN",
+  "APP_WAITLSIT",
+  "MYAPP_DATABSE_POOL",
+  "\"?thresold\"?",
+]
+
+[default.extend-identifiers]
+# The plural of PNG, which typos splits into PN + Gs.
+PNGs = "PNGs"
+# A PDF dictionary key (/DecodeParms).
+DecodeParms = "DecodeParms"
+
+[default.extend-words]
+# Postgres's block range index.
+brin = "brin"
+# PDF's /FlateDecode compression.
+flate = "flate"
+# Test text: "café" with the accent escaped.
+caf = "caf"
+# A correct spelling too.
+unparseable = "unparseable"
+# Possessives in Rust identifiers (a branch's builds, each repository's collaborators).
+branchs = "branchs"
+repositorys = "repositorys"

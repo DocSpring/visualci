@@ -4,7 +4,9 @@
 # Formatters fix what they find and stage the result (stage_fixed). CI has no format gate: formatting is never a
 # reason for a red build (Nathan, 5 Dec 2026, sc-9611).
 pre-commit:
-  parallel: true
+  # One at a time: rustfmt and typos both rewrite staged files (and stage them), and two fixers on one file at once
+  # would lose an edit. The whole hook takes a few seconds.
+  parallel: false
   commands:
     # Each file through stdin: given a path, rustfmt also formats (and must parse) every module file it declares, so
     # a half-written unstaged module would be rewritten or would refuse the commit. `cat >` keeps the file's mode.
@@ -12,6 +14,16 @@ pre-commit:
       glob: "*.rs"
       run: for f in {staged_files}; do rustfmt --emit stdout <"$f" >"$f.fmt" && cat "$f.fmt" >"$f"; s=$?; rm -f "$f.fmt"; [ $s = 0 ] || exit 1; done
       stage_fixed: true
+    # Spelling: fixes what it's sure of and stages it; anything else fails until fixed or allowed in _typos.toml.
+    typos:
+      run: typos -w {staged_files}
+      stage_fixed: true
+    oxlint:
+      glob: "*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}"
+      run: oxlint --deny-warnings {staged_files}
+    shellcheck:
+      glob: "{*.sh,scripts/*,scripts/**/*,**/bin/*}"
+      run: scripts/ci/shellcheck.sh
     # The workflows and actions: actionlint (with shellcheck on their scripts) and zizmor (.github/zizmor.yml).
     actionlint:
       glob: ".github/workflows/*.{yml,yaml}"
