@@ -75,9 +75,9 @@ pub fn behind_warning(number: i32) -> String {
 pub fn unreviewed_carry_warning(count: usize, number: i32) -> String {
     let (snapshots, were) = if count == 1 { ("snapshot", "was") } else { ("snapshots", "were") };
     format!(
-        "{count} {snapshots} this run didn't send {were} changed in build #{number}, this branch's last build of the \
-         suite, and not approved, so this build carries that version and compares it with the baseline: review it \
-         here (a rejected change stays rejected)."
+        "{count} {snapshots} this run didn't send {were} changed, added or removed in build #{number}, this branch's \
+         last build of the suite, and not approved, so this build carries that change and compares it with the \
+         baseline: review it here (a rejected change stays rejected)."
     )
 }
 
@@ -219,15 +219,39 @@ async fn previous_on_branch(build: &Build, states: &[&str]) -> laravel::Result<O
     }
 }
 
+/// The branch's previous build of the build's suite: its newest earlier CI build of the same project, suite, environment
+/// and branch, whatever its commit, that was finalized (processing, completed or failed) or, still receiving or failed
+/// before it was finalized, was sent snapshots (one sent nothing has nothing to review); the build it follows, when it
+/// follows one.
+async fn branch_previous(build: &Build) -> laravel::Result<Option<Build>> {
+    let (id, project_id, name, environment, branch) =
+        (build.id, build.project_id, build.name.as_str(), build.environment.as_str(), build.branch.as_str());
+    let found: Option<Build> = db::query!(
+        "SELECT b.* FROM builds b WHERE b.project_id = {project_id} AND b.name = {name} \
+           AND b.environment = {environment} AND b.branch = {branch} AND b.mode = 'ci' AND b.id < {id} \
+           AND (b.state IN ('processing', 'completed') OR (b.state = 'failed' AND b.finalized_at IS NOT NULL) \
+             OR (b.state IN ('receiving', 'failed') \
+               AND EXISTS (SELECT 1 FROM snapshots s WHERE s.build_id = b.id AND NOT s.carried_forward \
+                 AND s.state <> 'removed' AND s.platform <> 'visualci'))) \
+         ORDER BY b.id DESC LIMIT 1"
+    )
+    .select_one_as()
+    .await?;
+    match found {
+        Some(Build { covered_by_build_id: Some(root), .. }) => Build::find(root).await,
+        other => Ok(other),
+    }
+}
+
 /// The earlier build a CI build finished empty on purpose follows, when no build of its commit covers it: a subset
 /// build with `allow_empty` (or an `empty_reason`) that was sent no snapshots and matched no groups (a matched group's
 /// contents are its baseline's, so carrying the baseline is right). It follows the branch's newest earlier finalized
-/// build of the suite and environment ([`previous_on_branch`], whatever its commit, the default branch's included),
+/// build of the suite and environment ([`branch_previous`], whatever its commit, the default branch's included),
 /// unless that build's result is settled-good: completed and unchanged, approved or auto-approved, or closed (its pull
 /// request was closed). A superseded build stands for the build whose review superseded it ([`superseder`]): only a
 /// superseding approval is settled-good; a rejection, or a superseding build still waiting, is followed. Anything else
-/// (still processing, waiting for review, rejected or failed) and carrying the approved baseline forward would pass a
-/// change nobody approved.
+/// (still processing, waiting for review, rejected or failed, or left unfinished with snapshots in it: it waits while
+/// [`adopt_on_branch`] finalizes it) and carrying the approved baseline forward would pass a change nobody approved.
 ///
 /// # Errors
 /// On a database error.
@@ -238,10 +262,8 @@ pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
     if !matches!(super::groups::carry(build).await?, Carry::Nothing) || sent(build.id).await? > 0 {
         return Ok(None);
     }
-    let Some(earlier) = previous_on_branch(build, &["processing", "completed", "failed"]).await? else {
-        return Ok(None);
-    };
-    let earlier = superseder(earlier).await?;
+    let Some(earlier) = Box::pin(branch_previous(build)).await? else { return Ok(None) };
+    let earlier = Box::pin(superseder(earlier)).await?;
     let unsettled = match earlier.state.as_str() {
         "completed" => {
             earlier.conclusion.as_deref() == Some("failed")
@@ -283,13 +305,14 @@ pub const WAIT_FOR_PREVIOUS_MINUTES: i32 = 30;
 pub fn unfinished_previous_warning(number: i32) -> String {
     format!(
         "Build #{number}, this branch's last build of the suite, was still being compared after \
-         {WAIT_FOR_PREVIOUS_MINUTES} minutes, so VisualCI couldn't tell whether the snapshots this run didn't send \
+         {WAIT_FOR_PREVIOUS_MINUTES} minutes (or never finalized), so VisualCI couldn't tell whether the snapshots this run didn't send \
          have unreviewed changes there: this build waits for a review instead of passing on the old baseline."
     )
 }
 
 /// Whether a CI subset build should wait, processing, for the branch's previous build of its suite (or the build that
-/// one follows), which is still processing: its rows say which skipped snapshots carry an unreviewed change. Only for
+/// one follows), which hasn't concluded ([`unfinished_previous`]): its rows say which skipped snapshots carry an
+/// unreviewed change. Only for
 /// [`WAIT_FOR_PREVIOUS_MINUTES`] after the build was finalized. The previous build's conclusion wakes it
 /// ([`wake_waiting`]); the sweep restarts it too.
 ///
@@ -310,13 +333,20 @@ pub async fn waits_for_previous(build: &Build) -> laravel::Result<bool> {
     Ok(recent == Some(true))
 }
 
-/// The branch's previous build of a CI subset build's suite (or the build it follows), when it's still processing.
+/// The branch's previous build of a CI subset build's suite ([`branch_previous`]), when it hasn't concluded: still
+/// processing, still receiving, or failed before it was finalized with snapshots in it (until [`adopt_on_branch`]
+/// finalizes it).
 async fn unfinished_previous(build: &Build) -> laravel::Result<Option<Build>> {
     if build.mode != "ci" || !build.subset {
         return Ok(None);
     }
-    let previous = previous_on_branch(build, &["processing", "completed"]).await?;
-    Ok(previous.filter(|p| p.state == "processing"))
+    let Some(previous) = branch_previous(build).await? else { return Ok(None) };
+    let unfinished = match previous.state.as_str() {
+        "processing" | "receiving" => true,
+        "failed" => previous.finalized_at.is_none(),
+        _ => false,
+    };
+    Ok(unfinished.then_some(previous))
 }
 
 /// A build concluded: the later CI subset builds of its suite, environment and branch that are still processing
@@ -337,17 +367,26 @@ pub async fn wake_waiting(build_id: i64) -> laravel::Result<usize> {
     )
     .select_as()
     .await?;
-    for waiting in &waiting {
-        crate::jobs::process_build::ProcessBuild { build_id: *waiting }.dispatch().await?;
+    let mut woken = 0;
+    for waiting in waiting {
+        // A run holding it now (the one that finalized this build) goes on to process it.
+        if processing::is_running(waiting).await?
+            || laravel::cache::get::<bool>(&adopting_key(waiting)).await?.is_some()
+        {
+            continue;
+        }
+        Box::pin(crate::jobs::process_build::ProcessBuild { build_id: waiting }.dispatch().into_future()).await?;
+        woken += 1;
     }
-    Ok(waiting.len())
+    Ok(woken)
 }
 
 /// What a CI subset build carries instead of the baseline for the snapshots it didn't send (sc-9763).
 pub struct UnreviewedCarry {
     /// The branch's previous build those versions are from.
     pub number: i32,
-    /// By (name, platform): the previous build's row, to carry and compare with the baseline.
+    /// By (name, platform): the previous build's row, to carry and compare with the baseline (a `removed` one is
+    /// removed here too).
     pub rows: HashMap<(String, String), Snapshot>,
     /// The branch's newer previous build, still processing after [`WAIT_FOR_PREVIOUS_MINUTES`]: what it changed isn't
     /// known, so the build waits for a review ([`unfinished_previous_warning`]), never approved on its own.
@@ -356,8 +395,8 @@ pub struct UnreviewedCarry {
 
 /// For a CI subset build, the snapshots it didn't send (nor carries as a matched group, whose contents are its
 /// baseline's) that the branch's previous build of the suite and environment (its newest earlier completed build, or
-/// the build that one follows) changed or added without an approval, rejected ones included: that build's rows, to
-/// carry instead of the baseline. When the newest previous build is still processing (the build stopped waiting for
+/// the build that one follows) changed, added or removed without an approval, rejected ones included: that build's
+/// rows, to carry (or remove) instead of carrying the baseline. A previous build superseded by an approval has none. When the newest previous build is still processing (the build stopped waiting for
 /// it, [`waits_for_previous`]), the rows are the newest completed one's, and `unfinished` names it. `None` when there
 /// are none and nothing is unfinished.
 ///
@@ -375,10 +414,15 @@ pub async fn unreviewed_carry(
     let Some(previous) = previous_on_branch(build, &["completed"]).await? else {
         return Ok(unfinished.map(|_| UnreviewedCarry { number: 0, rows: HashMap::new(), unfinished }));
     };
+    // Superseded by an approval: a later review covered its changes, and the baseline stands.
+    let settled = superseder(previous.clone()).await?;
+    if settled.id != previous.id && matches!(settled.review_state.as_str(), "approved" | "auto_approved") {
+        return Ok(unfinished.map(|_| UnreviewedCarry { number: previous.number, rows: HashMap::new(), unfinished }));
+    }
     let rows: HashMap<(String, String), Snapshot> = super::snapshots::of_build(previous.id)
         .await?
         .into_iter()
-        .filter(|s| matches!(s.state.as_str(), "changed" | "added") && !is_config_item(s))
+        .filter(|s| matches!(s.state.as_str(), "changed" | "added" | "removed") && !is_config_item(s))
         .filter(|s| s.review.as_deref() != Some("approved"))
         .filter(|s| !carry.covers(&s.name))
         .map(|s| ((s.name.clone(), s.platform.clone()), s))
@@ -397,7 +441,8 @@ pub async fn keep_rejections(build_id: i64, carried: &UnreviewedCarry) -> larave
     {
         db::query!(
             "UPDATE snapshots SET review = 'rejected', updated_at = now() WHERE build_id = {build_id} \
-               AND name = {name} AND platform = {platform} AND carried_forward AND state IN ('changed', 'added')"
+               AND name = {name} AND platform = {platform} AND (carried_forward OR state = 'removed') \
+               AND state IN ('changed', 'added', 'removed')"
         )
         .update()
         .await?;
@@ -406,21 +451,43 @@ pub async fn keep_rejections(build_id: i64, carried: &UnreviewedCarry) -> larave
 }
 
 /// When an empty CI build is finalized and no finalized build covers its commit, but an [`unfinished`] one does: it
-/// follows that build, which is finalized with [`adopted_warning`] and queued. Called on finalizing, before the empty
-/// build is processed, so [`follow`] finds it following and the two are processed one after the other.
+/// follows that build, which is finalized with [`adopted_warning`]. Otherwise the branch's unfinished build, if any
+/// ([`adopt_on_branch`]). Called on finalizing, before the build is processed: returns the build it finalized, for the
+/// caller to [`start`] before it processes this one, so [`follow`] finds it following and the two are processed one
+/// after the other.
 ///
 /// # Errors
 /// On a database or queue error.
-pub async fn adopt(build: &Build) -> laravel::Result<()> {
+pub async fn adopt(build: &Build) -> laravel::Result<Option<i64>> {
     if build.mode != "ci" || build.state != "processing" || build.covered_by_build_id.is_some() {
-        return Ok(());
+        return Ok(None);
     }
     if sent(build.id).await? > 0 || covering(build).await?.is_some() {
-        return Ok(());
+        // Not a rerun of this commit: the branch's unfinished build, if any (sc-9763).
+        return Box::pin(adopt_on_branch(build)).await;
     }
-    let Some(earlier) = unfinished(build).await? else { return Ok(()) };
-    // A failed build is reopened: its error, conclusion and review state are processing's to set again.
-    let (id, state, warning) = (earlier.id, earlier.state.as_str(), adopted_warning(build.number));
+    let Some(earlier) = unfinished(build).await? else { return Box::pin(adopt_on_branch(build)).await };
+    if !Box::pin(claim(&earlier, &adopted_warning(build.number))).await? {
+        // Finalized, expired or adopted meanwhile: processing decides what the empty build does.
+        return Ok(None);
+    }
+    let mut me = build.clone();
+    let warnings = with_warning(&me, &earlier, true);
+    update!(me { covered_by_build_id: Some(earlier.id), warnings }).await?;
+    tracing::info!(
+        build_id = earlier.id,
+        by = build.id,
+        from = earlier.state.as_str(),
+        "an empty rerun finalized the unfinished build of its commit"
+    );
+    Ok(Some(earlier.id))
+}
+
+/// Finalize an unfinished build for a later one, with `warning`: one still receiving is finalized, one that failed
+/// unfinished is reopened (its error, conclusion and review state are processing's to set again). Only while it's as
+/// `earlier` says, follows no build and was never finalized. Returns whether it was.
+async fn claim(earlier: &Build, warning: &str) -> laravel::Result<bool> {
+    let (id, state) = (earlier.id, earlier.state.as_str());
     let finalized = db::query!(
         "UPDATE builds SET state = 'processing', finalized_at = now(), updated_at = now(), \
            error = NULL, error_code = NULL, conclusion = NULL, review_state = 'none', completed_at = NULL, \
@@ -430,27 +497,126 @@ pub async fn adopt(build: &Build) -> laravel::Result<()> {
     )
     .select()
     .await?;
-    if finalized.is_empty() {
-        // Finalized, expired or adopted meanwhile: processing decides what the empty build does.
-        return Ok(());
+    Ok(!finalized.is_empty())
+}
+
+/// Process a build [`adopt`] or [`adopt_on_branch`] finalized for build `by`, unless its organization is out of
+/// credits. Its conclusion doesn't run `by` from within (a synchronous queue: [`wake_waiting`] skips it meanwhile):
+/// the caller processes `by` next.
+///
+/// # Errors
+/// On a database, cache or queue error.
+pub async fn start(by: i64, id: i64) -> laravel::Result<()> {
+    if Box::pin(ready(by, id)).await? {
+        Box::pin(crate::jobs::process_build::ProcessBuild { build_id: id }.dispatch().into_future()).await?;
     }
-    let mut me = build.clone();
-    let warnings = with_warning(&me, &earlier, true);
-    update!(me { covered_by_build_id: Some(earlier.id), warnings }).await?;
-    tracing::info!(
-        build_id = id,
-        by = build.id,
-        from = state,
-        "an empty rerun finalized the unfinished build of its commit"
-    );
-    // Within a request (finalizing through the API or MCP): never wait on Stripe for an automatic reload (sc-9146).
+    started(by).await
+}
+
+/// [`start`] in two halves, for a caller that queues the build itself (a request handler, so a synchronous queue
+/// processes it no deeper than the build it finalized): whether to queue `id` now (out of credits, it's stopped
+/// instead), and `by` is marked as finalizing it. Call [`started`] after queueing.
+///
+/// # Errors
+/// On a database, cache or queue error.
+pub async fn ready(by: i64, id: i64) -> laravel::Result<bool> {
+    use laravel::time::ToSpan;
+    laravel::cache::put(&adopting_key(by), true, 10.minutes()).await?;
+    // Possibly within a request (finalizing through the API or MCP): never wait on Stripe for an automatic reload
+    // (sc-9146).
     let earlier = processing::stop_if_out_of_credits_without_reloading(Build::find_or_fail(id).await?).await?;
     if earlier.state == "processing" {
-        crate::jobs::process_build::ProcessBuild { build_id: id }.dispatch().await?;
-    } else {
-        crate::events::BuildChanged { build_id: id }.dispatch().await?;
+        return Ok(true);
     }
+    Box::pin(crate::events::BuildChanged { build_id: id }.dispatch().into_future()).await?;
+    Ok(false)
+}
+
+/// The end of [`start`]: `by` is no longer finalizing another build.
+///
+/// # Errors
+/// On a cache error.
+pub async fn started(by: i64) -> laravel::Result<()> {
+    laravel::cache::forget(&adopting_key(by)).await?;
     Ok(())
+}
+
+/// The warning on an unfinished branch build that a later skipped build of the branch finalized ([`adopt_on_branch`]).
+#[must_use]
+pub fn adopted_on_branch_warning(number: i32) -> String {
+    format!(
+        "{ADOPTED_PREFIX}{number}: this run's jobs sent their snapshots but the job that finalizes never ran (a \
+         failed job before it?), and build #{number}, a later run on this branch that skipped this suite, stands on \
+         its review."
+    )
+}
+
+/// Whether a build was left unfinished with snapshots in it, so a later build may finalize it: it follows no build,
+/// was sent at least one snapshot, and either is still receiving with nothing arriving for [`ADOPT_AFTER_MINUTES`] (no
+/// snapshot or bundle upload, and no bundle still being sent or unpacked), or failed only because it was never
+/// finalized ([`processing::ABANDONED`], [`processing::run_ended_error`]). [`unfinished`]'s test, for one build.
+async fn adoptable(build_id: i64) -> laravel::Result<bool> {
+    let (id, minutes, abandoned, run_ended) =
+        (build_id, ADOPT_AFTER_MINUTES, processing::ABANDONED, run_ended_pattern());
+    let found: Option<bool> = db::query!(
+        "SELECT EXISTS (SELECT 1 FROM builds b WHERE b.id = {id} AND b.mode = 'ci' AND b.covered_by_build_id IS NULL \
+           AND EXISTS (SELECT 1 FROM snapshots s WHERE s.build_id = b.id AND NOT s.carried_forward \
+             AND s.state <> 'removed' AND s.platform <> 'visualci') \
+           AND ((b.state = 'receiving' \
+               AND NOT EXISTS (SELECT 1 FROM bundle_uploads u WHERE u.build_id = b.id \
+                 AND u.state IN ('pending', 'uploaded', 'unpacking')) \
+               AND GREATEST(b.updated_at, \
+                 COALESCE((SELECT MAX(s.updated_at) FROM snapshots s WHERE s.build_id = b.id), b.created_at), \
+                 COALESCE((SELECT MAX(u.updated_at) FROM bundle_uploads u WHERE u.build_id = b.id), b.created_at)) \
+                 < now() - make_interval(mins => {minutes})) \
+             OR (b.state = 'failed' AND b.finalized_at IS NULL \
+               AND (b.error = {abandoned} OR b.error LIKE {run_ended}))))"
+    )
+    .scalar()
+    .await?;
+    Ok(found == Some(true))
+}
+
+/// Before a CI subset build is processed: when the branch's previous build of its suite ([`branch_previous`]) was
+/// left unfinished with snapshots in it ([`adoptable`]: quiet while receiving, or failed because it was never
+/// finalized), finalize it and process it, so this build can stand on its result ([`behind`], [`waits_for_previous`])
+/// rather than pass on a baseline that leaves its snapshots out. Its snapshots are an earlier commit's, but this build
+/// skipped those jobs because their inputs hadn't changed since. A build of its own commit keeps priority: one that
+/// already follows another build, or an empty one an earlier build of its commit covers, is left alone. Called on
+/// finalizing ([`adopt`]), and before each processing run outside the build's lock (`processing::run`), for a build
+/// that waited while that build was still receiving. Returns the build it finalized, for the caller to [`start`].
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn adopt_on_branch(build: &Build) -> laravel::Result<Option<i64>> {
+    if build.mode != "ci" || !build.subset || build.state != "processing" {
+        return Ok(None);
+    }
+    let Some(previous) = Box::pin(branch_previous(build)).await? else { return Ok(None) };
+    if build.covered_by_build_id.is_some_and(|id| id != previous.id) {
+        return Ok(None);
+    }
+    if build.covered_by_build_id.is_none() && sent(build.id).await? == 0 && covering(build).await?.is_some() {
+        return Ok(None);
+    }
+    if !matches!(previous.state.as_str(), "receiving" | "failed") || !adoptable(previous.id).await? {
+        return Ok(None);
+    }
+    if !Box::pin(claim(&previous, &adopted_on_branch_warning(build.number))).await? {
+        return Ok(None);
+    }
+    tracing::info!(
+        build_id = previous.id,
+        by = build.id,
+        from = previous.state.as_str(),
+        "a skipped build finalized the unfinished build of its branch"
+    );
+    Ok(Some(previous.id))
+}
+
+/// Set while a build is finalizing the branch's unfinished build ([`adopt_on_branch`]).
+fn adopting_key(build_id: i64) -> String {
+    format!("builds.adopting-on-branch:{build_id}")
 }
 
 /// The earlier build this CI build is the other half of, when a workflow runs on both `push` and `pull_request`: the
@@ -518,7 +684,7 @@ pub async fn follow(build: &Build) -> laravel::Result<Option<bool>> {
         // Same commit first ([`covering`]; [`adopt`] set `covered_by_build_id` on finalizing), then the branch.
         None if empty => match covering(build).await? {
             Some(earlier) => Some(earlier),
-            None => behind(build).await?,
+            None => Box::pin(behind(build)).await?,
         },
         None => twin(build).await?,
     };
@@ -555,16 +721,24 @@ fn with_warning(build: &Build, earlier: &Build, empty: bool) -> serde_json::Valu
 }
 
 /// Give the build the earlier build's result: completed, with its conclusion, review state and superseding build (a
-/// failed earlier build fails it). Under the build's advisory lock; only a build still processing, or one that already
+/// failed earlier build fails it). A superseded earlier build gives the result of the build that superseded it
+/// ([`superseder`]), which the build follows from then on. Under the build's advisory lock; only a build still processing, or one that already
 /// follows `earlier`. Returns whether anything changed.
 ///
 /// # Errors
 /// On a database error.
 pub async fn mirror(build_id: i64, earlier: &Build) -> laravel::Result<bool> {
+    // A superseded build stands for the review that superseded it: the follower follows that build from now on, so
+    // only a superseding approval passes it (a neutral "Superseded" check would pass a gate).
+    let followed = earlier.id;
+    let resolved = Box::pin(superseder(earlier.clone())).await?;
+    let earlier = &resolved;
     Box::pin(db::transaction(async |_| {
         super::processing::lock(build_id).await?;
         let mut build = Build::find_or_fail(build_id).await?;
-        let follows = build.state == "processing" || build.covered_by_build_id == Some(earlier.id);
+        let follows = build.state == "processing"
+            || build.covered_by_build_id == Some(followed)
+            || build.covered_by_build_id == Some(earlier.id);
         if !follows || build.mode != "ci" {
             return Ok(false);
         }
@@ -621,9 +795,25 @@ pub async fn update_followers(build_id: i64) -> laravel::Result<usize> {
     if !matches!(earlier.state.as_str(), "completed" | "failed") {
         return Ok(0);
     }
+    // Given up on before it was finalized (no finalizing job ran): its failure isn't a result. The followers still
+    // processing run again, and finalize it ([`adopt_on_branch`]) rather than fail with it.
+    if earlier.state == "failed" && earlier.finalized_at.is_none() && Box::pin(adoptable(earlier.id)).await? {
+        let waiting: Vec<i64> = db::query!(
+            "SELECT id FROM builds WHERE covered_by_build_id = {id} AND state = 'processing' AND subset ORDER BY id"
+        )
+        .select_as()
+        .await?;
+        if !waiting.is_empty() {
+            for follower in &waiting {
+                Box::pin(crate::jobs::process_build::ProcessBuild { build_id: *follower }.dispatch().into_future())
+                    .await?;
+            }
+            return Ok(0);
+        }
+    }
     let mut changed = 0;
     for follower in followers {
-        if mirror(follower, &earlier).await? {
+        if Box::pin(mirror(follower, &earlier)).await? {
             changed += 1;
             crate::events::BuildChanged { build_id: follower }.dispatch().await?;
         }

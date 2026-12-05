@@ -769,10 +769,7 @@ async fn partial_subset(app: Application) -> laravel::Result<()> {
     review(6, "approve").await?;
     let partial = subset(&app, &token, &on("approved", "p2", "w7"), &[(receipt, BLUE)]).await;
     assert_eq!((&partial["conclusion"], &partial["passed"]), (&json!("unchanged"), &json!(true)), "{partial}");
-    assert!(
-        !warnings(&partial).iter().any(|w| w.contains("this branch's last build of the suite, and not approved")),
-        "{partial}"
-    );
+    assert!(!warnings(&partial).iter().any(|w| w.contains("last build of the suite, and not approved")), "{partial}");
     Ok(())
 }
 
@@ -904,5 +901,167 @@ async fn partial_subset_waits(app: Application) -> laravel::Result<()> {
     assert!(warnings(&held).contains(&unfinished_previous_warning(5)), "{held}");
     let (status, conclusion, title) = check(6).await?;
     assert_eq!((status.as_str(), conclusion), ("in_progress", None), "{title}");
+    Ok(())
+}
+
+/// The branch's previous build was sent its snapshots but never finalized (another job failed before the finalizing
+/// one), and the next push skips the suite. The skipped build mustn't pass on the older baseline: it finalizes that
+/// build (quiet) or reopens it (given up on), and stands on its review; while it's still receiving, it waits. A partial
+/// subset build carries from it once it's finalized.
+#[laravel::test]
+async fn a_skipped_build_finalizes_and_follows_the_branchs_unfinished_build(app: Application) -> laravel::Result<()> {
+    Box::pin(behind_unfinished(app)).await
+}
+
+async fn behind_unfinished(app: Application) -> laravel::Result<()> {
+    use app::domain::reruns::{adopted_on_branch_warning, unreviewed_carry_warning};
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let on = |branch, commit, nonce| Run { name: "pdf", commit, branch, nonce };
+    main_baseline(&app, &token).await;
+    let pending = |build: &Value| (build["state"].clone(), build["review_state"].clone());
+    let waiting = (json!("completed"), json!("pending"));
+
+    // Quiet: #2 sent, never finalized. #3 skips: it finalizes #2 and follows it, waiting for its review.
+    send(&app, &token, &on("feature", "f1", "w2"), &[("invoice.png", BLUE)]).await;
+    quiet(build(2).await?.id).await?;
+    let skipped = skip(&app, &token, &on("feature", "f2", "w3")).await;
+    let adopted = build(2).await?;
+    assert_eq!((adopted.state.as_str(), adopted.review_state.as_str()), ("completed", "pending"), "{adopted:?}");
+    let adopted_warnings: Vec<String> = serde_json::from_value(adopted.warnings.clone()).unwrap_or_default();
+    assert!(adopted_warnings.contains(&adopted_on_branch_warning(3)), "{adopted_warnings:?}");
+    assert_eq!(pending(&skipped), waiting, "{skipped}");
+    assert_eq!(build(3).await?.covered_by_build_id, Some(adopted.id));
+    let (status, conclusion, title) = check(3).await?;
+    assert_eq!((status.as_str(), conclusion), ("in_progress", None), "{title}");
+
+    // Still receiving: #5 waits, processing. Once #4 is quiet, #5's next run finalizes it and follows it.
+    send(&app, &token, &on("active", "a1", "w4"), &[("invoice.png", BLUE)]).await;
+    let skipped = skip(&app, &token, &on("active", "a2", "w5")).await;
+    assert_eq!(skipped["state"], "processing", "{skipped}");
+    assert_eq!(build(4).await?.state, "receiving");
+    let (status, _, title) = check(5).await?;
+    assert_eq!(status, "in_progress", "{title}");
+    quiet(build(4).await?.id).await?;
+    let store = app::storage::BlobStore::current().await?;
+    let renderer = app::http::api::builds::renderer_version();
+    app::domain::processing::run(build(5).await?.id, &store, &renderer).await?;
+    assert_eq!(build(4).await?.state, "completed");
+    let skipped = fetch(&app, &token, &skipped["id"]).await;
+    assert_eq!(pending(&skipped), waiting, "{skipped}");
+    assert_eq!(build(5).await?.covered_by_build_id, Some(build(4).await?.id));
+
+    // Given up on at the hour: #7 reopens #6 and follows it, rather than failing with "Nothing arrived".
+    send(&app, &token, &on("gone", "g1", "w6"), &[("invoice.png", BLUE)]).await;
+    let id = build(6).await?.id;
+    db::query!(
+        "UPDATE builds SET updated_at = now() - interval '61 minutes', created_at = now() - interval '62 minutes' \
+         WHERE id = {id}"
+    )
+    .update()
+    .await?;
+    db::query!("UPDATE snapshots SET updated_at = now() - interval '61 minutes' WHERE build_id = {id}")
+        .update()
+        .await?;
+    app::domain::processing::expire_abandoned(Some(build(6).await?.project_id)).await?;
+    assert_eq!(build(6).await?.state, "failed");
+    let skipped = skip(&app, &token, &on("gone", "g2", "w7")).await;
+    assert_eq!(build(6).await?.state, "completed");
+    assert_eq!(pending(&skipped), waiting, "{skipped}");
+    assert_eq!(skipped["error"], Value::Null, "{skipped}");
+    assert_eq!(build(7).await?.covered_by_build_id, Some(id));
+
+    // A partial subset build behind an unfinished build: it finalizes it, then carries its unreviewed invoice.
+    let (invoice, receipt) = ("invoices/a/invoice.png", "receipts/a/receipt.png");
+    let docs = |branch, commit, nonce| Run { name: "docs", commit, branch, nonce };
+    run(&app, &token, &docs("main", "c1", "w8"), &[(invoice, RED), (receipt, RED)]).await;
+    send(&app, &token, &docs("feature", "f1", "w9"), &[(invoice, BLUE), (receipt, RED)]).await;
+    quiet(build(9).await?.id).await?;
+    let partial = subset(&app, &token, &docs("feature", "f2", "w10"), &[(receipt, RED)]).await;
+    let partial = fetch(&app, &token, &partial["id"]).await;
+    assert_eq!(build(9).await?.state, "completed");
+    assert_eq!(
+        (&partial["state"], &partial["conclusion"], &partial["review_state"]),
+        (&json!("completed"), &json!("changes"), &json!("pending")),
+        "{partial}"
+    );
+    assert!(warnings(&partial).contains(&unreviewed_carry_warning(1, 9)), "{partial}");
+    Ok(())
+}
+
+/// A skipped build already follows the branch's pending build when a pull request's review supersedes that build: it
+/// follows the superseding build from then on. A rejection keeps it rejected (never a neutral "Superseded" check), and
+/// only an approval passes it.
+#[laravel::test]
+async fn a_follower_of_a_build_superseded_later_follows_the_superseding_build(app: Application) -> laravel::Result<()> {
+    Box::pin(follower_superseded_later(app)).await
+}
+
+async fn follower_superseded_later(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    main_baseline(&app, &token).await;
+    let pdf = |branch, commit, nonce| Run { name: "pdf", commit, branch, nonce };
+
+    // #2 main pending; #3 skips and follows it; then #4, a PR build on top of c2, is rejected and supersedes #2.
+    run(&app, &token, &pdf("main", "c2", "w2"), &[("invoice.png", BLUE)]).await;
+    let skipped = skip(&app, &token, &pdf("main", "c3", "w3")).await;
+    assert_eq!(skipped["review_state"], "pending", "{skipped}");
+    assert_eq!(build(3).await?.covered_by_build_id, Some(build(2).await?.id));
+    run(&app, &token, &pdf("feature", "f1", "w4"), &[("invoice.png", BLUE)]).await;
+    review(4, "reject").await?;
+    supersede(4, "c2").await?;
+    assert_eq!(build(2).await?.review_state, "superseded");
+    let skipped = fetch(&app, &token, &skipped["id"]).await;
+    assert_eq!((&skipped["review_state"], &skipped["passed"]), (&json!("rejected"), &json!(false)), "{skipped}");
+    assert_eq!(build(3).await?.covered_by_build_id, Some(build(4).await?.id));
+    let (status, conclusion, title) = check(3).await?;
+    assert_eq!((status.as_str(), conclusion.as_deref()), ("completed", Some("failure")), "{title}");
+
+    // The same order with an approval: the follower passes.
+    let browser = |branch, commit, nonce| Run { name: "browser", commit, branch, nonce };
+    run(&app, &token, &browser("main", "c1", "w5"), &[("home.png", RED)]).await;
+    run(&app, &token, &browser("main", "c2", "w6"), &[("home.png", BLUE)]).await;
+    let skipped = skip(&app, &token, &browser("main", "c3", "w7")).await;
+    assert_eq!(build(7).await?.covered_by_build_id, Some(build(6).await?.id));
+    run(&app, &token, &browser("feature", "f1", "w8"), &[("home.png", BLUE)]).await;
+    review(8, "approve").await?;
+    supersede(8, "c2").await?;
+    let skipped = fetch(&app, &token, &skipped["id"]).await;
+    assert_eq!((&skipped["review_state"], &skipped["passed"]), (&json!("approved"), &json!(true)), "{skipped}");
+    let (status, conclusion, title) = check(7).await?;
+    assert_eq!((status.as_str(), conclusion.as_deref()), ("completed", Some("success")), "{title}");
+    Ok(())
+}
+
+/// The branch's previous build removed a snapshot, and the removal isn't approved: a partial subset build that skipped
+/// it shows it removed too, waiting for a review, rather than carrying the baseline as unchanged.
+#[laravel::test]
+async fn a_partial_subset_build_keeps_the_branchs_unreviewed_removal(app: Application) -> laravel::Result<()> {
+    Box::pin(partial_subset_removal(app)).await
+}
+
+async fn partial_subset_removal(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let (invoice, receipt) = ("invoices/a/invoice.png", "receipts/a/receipt.png");
+    let on = |branch, commit, nonce| Run { name: "pdf", commit, branch, nonce };
+    run(&app, &token, &on("main", "c1", "w1"), &[(invoice, RED), (receipt, RED)]).await;
+
+    // #2 sends everything but the invoice: removed, waiting for review. #3 sends only the receipts group.
+    let removing = run(&app, &token, &on("feature", "f1", "w2"), &[(receipt, RED)]).await;
+    assert_eq!(removing["review_state"], "pending", "{removing}");
+    let partial = subset(&app, &token, &on("feature", "f2", "w3"), &[(receipt, RED)]).await;
+    assert_eq!((&partial["conclusion"], &partial["review_state"]), (&json!("changes"), &json!("pending")), "{partial}");
+    let rows = app::domain::snapshots::of_build(build(3).await?.id).await?;
+    let state = |name: &str| rows.iter().find(|s| s.name == name).map(|s| s.state.clone());
+    assert_eq!((state(invoice).as_deref(), state(receipt).as_deref()), (Some("removed"), Some("unchanged")));
+    let (status, conclusion, title) = check(3).await?;
+    assert_eq!((status.as_str(), conclusion), ("in_progress", None), "{title}");
+
+    // Rejected there (#3, the branch's last build), it stays rejected here.
+    review(3, "reject").await?;
+    let partial = subset(&app, &token, &on("feature", "f3", "w4"), &[(receipt, RED)]).await;
+    assert_eq!(partial["review_state"], "rejected", "{partial}");
     Ok(())
 }

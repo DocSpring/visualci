@@ -132,6 +132,14 @@ fn processing_lock_name(build_id: i64) -> String {
     format!("builds.process:{build_id}")
 }
 
+/// Whether a run holds the build now ([`exclusive`]).
+///
+/// # Errors
+/// On a cache error.
+pub async fn is_running(build_id: i64) -> laravel::Result<bool> {
+    processing_lock(build_id)?.is_locked().await
+}
+
 /// A build's processing lock, to see whether a run holds it.
 fn processing_lock(build_id: i64) -> laravel::Result<laravel::cache::Lock> {
     use laravel::time::ToSpan;
@@ -204,6 +212,11 @@ pub async fn run(build_id: i64, store: &BlobStore, renderer_version: &str) -> la
     if build.state == "failed" {
         drop_unneeded_renders(id).await?;
         return finished(id, build.project_id).await;
+    }
+    // A subset build whose branch's previous build of the suite went quiet while this one waited finalizes it now
+    // (sc-9763), outside the build's lock: that build's processing may run at once, and its result reaches this one.
+    if let Some(adopted) = Box::pin(super::reruns::adopt_on_branch(&build)).await? {
+        Box::pin(super::reruns::start(id, adopted)).await?;
     }
     let work = move || async move {
         let build = Build::find_or_fail(id).await?;
@@ -697,11 +710,20 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     // that version, compared with the baseline, rather than the baseline itself: it still needs a review (sc-9763).
     let unreviewed = super::reruns::unreviewed_carry(&build, &seen, &carry).await?;
     let from_branch = unreviewed.as_ref().map(|u| &u.rows);
-    for key in from_branch.into_iter().flat_map(HashMap::keys) {
-        if !base_snapshots.contains_key(key) {
+    for (key, row) in from_branch.into_iter().flatten() {
+        if row.state == "removed" {
+            // Removed there without an approval: removed here too, not carried.
+            for keys in carried.values_mut() {
+                keys.retain(|k| k != key);
+            }
+            if base_snapshots.contains_key(key) && !removed.contains(key) {
+                removed.push(key.clone());
+            }
+        } else if !base_snapshots.contains_key(key) {
             carried.entry(grouping.key(&key.0)).or_default().push(key.clone());
         }
     }
+    carried.retain(|_, keys| !keys.is_empty());
     let branch_groups: HashSet<String> =
         from_branch.into_iter().flat_map(HashMap::keys).map(|k| grouping.key(&k.0)).collect();
     // A carried group the build sent nothing of, whose baselines one earlier build holds exactly, is read from that
@@ -729,12 +751,10 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
         }
         for key in keys {
             let base = base_snapshots.get(key);
-            let Some(source) = from_branch.and_then(|rows| rows.get(key)).or(base) else { continue };
+            let theirs = from_branch.and_then(|rows| rows.get(key)).filter(|s| s.state != "removed");
+            let Some(source) = theirs.or(base) else { continue };
             Box::pin(carry_forward(&build, &settings, store, source, base)).await?;
         }
-    }
-    if let Some(unreviewed) = &unreviewed {
-        super::reruns::keep_rejections(id, unreviewed).await?;
     }
     for (name, platform) in &removed {
         let Some(base) = base_snapshots.get(&(name.clone(), platform.clone())) else { continue };
@@ -752,6 +772,11 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
         )
         .insert()
         .await?;
+    }
+
+    // A change the branch's previous build had rejected stays rejected, carried or removed.
+    if let Some(unreviewed) = &unreviewed {
+        super::reruns::keep_rejections(id, unreviewed).await?;
     }
 
     // The file's settings: a loosening ci_mode it can't use, ignore rules that matched nothing, and whether they hide
@@ -970,8 +995,9 @@ async fn conclude(
     // the default branch only when its pull request merges (`baselines::record_merge`). A local run's changes always
     // wait for review: approving one sets the baseline for its branch and environment.
     let first_on_default = build.mode == "ci" && !has_base && build.branch == default_branch;
-    // A carried change the branch's previous build had rejected keeps its rejection (`reruns::keep_rejections`).
-    let rejected = all.iter().any(|s| s.carried_forward && is_change(s) && s.review.as_deref() == Some("rejected"));
+    // A carried (or removed) change the branch's previous build had rejected keeps its rejection
+    // (`reruns::keep_rejections`): nothing else in a build being concluded has been reviewed.
+    let rejected = all.iter().any(|s| is_change(s) && s.review.as_deref() == Some("rejected"));
     let review_state = match conclusion {
         "failed" => "none",
         _ if rejected => "rejected",
