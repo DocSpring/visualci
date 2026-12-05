@@ -37,4 +37,7 @@ pub struct Render {
     pub verify_checked_at: Option<Timestamp>,
     /// Until when a `renders.finish` run holds it.
     pub finishing_until: Option<Timestamp>,
+    /// What the renderer drew differently from the PDF as written, one warning a line (a form field drawn with a
+    /// fallback appearance); `None` for a render without any.
+    pub warning: Option<String>,
 }

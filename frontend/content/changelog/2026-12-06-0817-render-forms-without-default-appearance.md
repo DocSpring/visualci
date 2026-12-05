@@ -1,0 +1,1 @@
+Form PDFs whose fields have no usable default appearance (/DA) now render instead of failing the snapshot: the fields are drawn with a fallback font, and the snapshot shows a warning in the review page, get_build and get_snapshot. PDFs that can't be read at all now fail at once with the reason, without retries.

@@ -211,6 +211,13 @@ struct CompleteParams {
     /// The PDF's fingerprint, as the renderer computed it from the file (sc-8999). Older renderers don't send it.
     #[serde(default)]
     document_fingerprint: Option<String>,
+    /// With `error`: the renderer found the PDF itself can't be read or drawn, so another attempt would fail the same
+    /// way (sc-10019). The render isn't drawn again.
+    #[serde(default)]
+    permanent: bool,
+    /// With `pages`: what the renderer drew differently from the PDF as written (sc-10019).
+    #[serde(default)]
+    warnings: Vec<String>,
 }
 
 /// `POST /internal/renderer/renders/{id}/complete`: the render's pages (their images uploaded first), or its error.
@@ -255,11 +262,18 @@ pub async fn complete(Params(id): Params<i64>, headers: HeaderMap, body: axum::b
         }
         let state = if params.error.is_some() || params.pages.is_empty() {
             let error = params.error.as_deref().unwrap_or("the renderer produced no pages");
-            let Some(failed) = renders::fail(&render, guard, error).await? else { return Ok(Lost) };
+            // A PDF that can't be read fails the same way every time: its attempts are used up (sc-10019).
+            let failed = if params.permanent && params.error.is_some() {
+                renders::fail_permanently(&render, guard, error).await?
+            } else {
+                renders::fail(&render, guard, error).await?
+            };
+            let Some(failed) = failed else { return Ok(Lost) };
             renders::wake_waiting(&failed).await?;
             failed.state
         } else {
-            if renders::accept(&render, &params.pages, params.document_fingerprint.as_deref()).await?.is_none() {
+            let fingerprint = params.document_fingerprint.as_deref();
+            if renders::accept(&render, &params.pages, fingerprint, &params.warnings).await?.is_none() {
                 return Ok(Lost);
             }
             // `verifying` while the job checks the images; already finished where jobs run inline (tests).

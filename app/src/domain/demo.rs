@@ -492,7 +492,7 @@ impl Seeder<'_> {
                 let render =
                     super::renders::find_or_queue(project.id, &fingerprint, &renderer_key, &blob.sha256, None).await?;
                 if render.state != "done" {
-                    super::renders::complete(render, &rendered, None).await?;
+                    super::renders::complete(render, &rendered, None, &[]).await?;
                 }
                 params(name, "document", fingerprint, blob.sha256, blob.size, "application/pdf")
             }

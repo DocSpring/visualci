@@ -183,13 +183,17 @@ pub enum Guard<'a> {
     Claim(&'a str),
 }
 
-/// The render's final state, written only while `guard` holds. Returns it, or `None` when the render moved on.
+/// The render's final state, written only while `guard` holds: with its warnings (`None` for a failure), and its
+/// attempts raised to `min_attempts` (a failure no other attempt would get past). Returns it, or `None` when the render
+/// moved on.
 async fn finalize(
     render: &Render,
     guard: Guard<'_>,
     state: &str,
     pages: Option<serde_json::Value>,
     error: Option<String>,
+    warning: Option<String>,
+    min_attempts: i32,
 ) -> laravel::Result<Option<Render>> {
     let now = laravel::now().timestamp();
     let render_ms = render.claimed_at.map(|claimed| now.as_millisecond() - claimed.as_millisecond());
@@ -201,7 +205,8 @@ async fn finalize(
     };
     db::query!(
         "UPDATE renders SET state = {state}, pages = COALESCE({pages}, pages), error = {error}, completed_at = {now}, \
-           render_ms = {render_ms}, report = NULL, finishing_until = NULL, updated_at = {now} \
+           render_ms = {render_ms}, warning = {warning}, attempts = GREATEST(attempts, {min_attempts}), report = NULL, \
+           finishing_until = NULL, updated_at = {now} \
          WHERE id = {id} AND ({any} OR ({verifying} AND state = 'verifying') \
            OR (state = 'rendering' AND claim_token_hash = {claim})) \
          RETURNING *"
@@ -220,9 +225,10 @@ pub async fn complete(
     render: Render,
     pages: &[RenderPage],
     document_fingerprint: Option<&str>,
+    warnings: &[String],
 ) -> laravel::Result<Render> {
     let stored = store_texts(pages).await?;
-    record(render, Guard::Any, stored, document_fingerprint)
+    record(render, Guard::Any, stored, document_fingerprint, warning_of(warnings))
         .await?
         .ok_or_else(|| laravel::Error::msg("the render wasn't saved"))
 }
@@ -235,19 +241,21 @@ async fn store_texts(pages: &[RenderPage]) -> laravel::Result<Vec<RenderPage>> {
     Ok(pages.iter().zip(shas).map(|(p, text_sha)| RenderPage { text_sha, text: String::new(), ..p.clone() }).collect())
 }
 
-/// The render is done, while `guard` holds: its pages (their texts already stored), and each page image's size.
+/// The render is done, while `guard` holds: its pages (their texts already stored), its warnings, and each page image's
+/// size.
 async fn record(
     mut render: Render,
     guard: Guard<'_>,
     stored: Vec<RenderPage>,
     document_fingerprint: Option<&str>,
+    warning: Option<String>,
 ) -> laravel::Result<Option<Render>> {
     if let Some(fingerprint) = document_fingerprint {
         record_document_fingerprint(&mut render, fingerprint).await?;
     }
     record_image_sizes(&stored).await?;
     let pages = serde_json::to_value(stored).unwrap_or_default();
-    finalize(&render, guard, "done", Some(pages), None).await
+    finalize(&render, guard, "done", Some(pages), None, warning, 0).await
 }
 
 /// Each page image's size, as the renderer measured it, where its blob doesn't have one yet: get_snapshot and the build
@@ -279,10 +287,13 @@ pub struct Report {
     /// The pages, their texts already in `texts` (`text_sha`).
     pub pages: Vec<RenderPage>,
     pub document_fingerprint: Option<String>,
+    /// What the renderer drew differently from the PDF as written, as `renders.warning` keeps them (sc-10019).
+    #[serde(default)]
+    pub warning: Option<String>,
 }
 
 /// Accept a renderer's report (its pages already checked by [`validate_pages`]): the texts go to `texts` and the pages
-/// to `renders.report`, the render moves to `verifying` (`reported_at`), and `jobs::finish_render` checks the page
+/// and warnings to `renders.report`, the render moves to `verifying` (`reported_at`), and `jobs::finish_render` checks the page
 /// images and finishes it ([`finish`]). A few statements whatever the page count, and nothing from the blob store, so the
 /// renderer's request answers at once (5 Dec 2026: checking a 144-page render's images in the request ran past the web
 /// server's 30 s limit). `None` when the render is no longer this claim's (claimed again meanwhile).
@@ -293,11 +304,16 @@ pub async fn accept(
     render: &Render,
     pages: &[RenderPage],
     document_fingerprint: Option<&str>,
+    warnings: &[String],
 ) -> laravel::Result<Option<Render>> {
     let stored = store_texts(pages).await?;
-    let report =
-        serde_json::to_value(Report { pages: stored, document_fingerprint: document_fingerprint.map(str::to_string) })
-            .map_err(|e| laravel::Error::msg(format!("the report couldn't be stored: {e}")))?;
+    let report = Report {
+        pages: stored,
+        document_fingerprint: document_fingerprint.map(str::to_string),
+        warning: warning_of(warnings),
+    };
+    let report = serde_json::to_value(report)
+        .map_err(|e| laravel::Error::msg(format!("the report couldn't be stored: {e}")))?;
     let (id, hash) = (render.id, render.claim_token_hash.clone());
     let accepted: Option<Render> = db::query!(
         "UPDATE renders SET state = 'verifying', report = {report}, reported_at = now(), verify_checked_at = NULL, \
@@ -365,7 +381,9 @@ async fn finish_held(render: Render, store: &crate::storage::BlobStore) -> larav
                 Some(problem) => (fail(&render, Guard::Verifying, &problem).await?, proofs),
                 None => {
                     let fingerprint = report.document_fingerprint.clone();
-                    (record(render.clone(), Guard::Verifying, report.pages, fingerprint.as_deref()).await?, proofs)
+                    let recorded =
+                        record(render.clone(), Guard::Verifying, report.pages, fingerprint.as_deref(), report.warning);
+                    (recorded.await?, proofs)
                 }
             }
         }
@@ -494,6 +512,40 @@ pub async fn check_images(
     Ok(None)
 }
 
+/// The most warnings a render keeps, and the most characters each may have.
+const MAX_WARNINGS: usize = 20;
+const MAX_WARNING_CHARS: usize = 500;
+
+/// Warnings as `renders.warning` keeps them: one a line, each trimmed to one line and a length, `None` for none.
+fn warning_of(warnings: &[String]) -> Option<String> {
+    let lines: Vec<String> = warnings
+        .iter()
+        .map(|w| w.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_WARNING_CHARS).collect::<String>())
+        .filter(|w| !w.is_empty())
+        .take(MAX_WARNINGS)
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// The warnings of the renders among `render_ids` that have one, by render id: shown with the snapshots they drew.
+///
+/// # Errors
+/// On a database error.
+pub async fn warnings(render_ids: &[i64]) -> laravel::Result<std::collections::HashMap<i64, String>> {
+    let mut out = std::collections::HashMap::new();
+    for chunk in render_ids.chunks(10_000) {
+        let rows = db::query!("SELECT id, warning FROM renders WHERE id IN ({...chunk}) AND warning IS NOT NULL")
+            .select()
+            .await?;
+        for row in rows {
+            if let (Ok(id), Ok(warning)) = (row.try_get::<i64>("id"), row.try_get::<String>("warning")) {
+                out.insert(id, warning);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Record a failure, while `guard` holds. The render is drawn again by the next build that needs it, up to
 /// [`MAX_ATTEMPTS`]. `None` when the render moved on (and nothing changed).
 ///
@@ -501,7 +553,18 @@ pub async fn check_images(
 /// On a database error.
 pub async fn fail(render: &Render, guard: Guard<'_>, error: &str) -> laravel::Result<Option<Render>> {
     let error = Some(error.chars().take(4000).collect::<String>());
-    finalize(render, guard, "failed", None, error).await
+    finalize(render, guard, "failed", None, error, None, 0).await
+}
+
+/// Record a failure no other attempt would get past (the renderer found the PDF itself can't be read or drawn): its
+/// attempts are used up, so later builds needing the PDF fail at once instead of drawing it again. A new renderer
+/// version draws it afresh (its own render).
+///
+/// # Errors
+/// On a database error.
+pub async fn fail_permanently(render: &Render, guard: Guard<'_>, error: &str) -> laravel::Result<Option<Render>> {
+    let error = Some(error.chars().take(4000).collect::<String>());
+    finalize(render, guard, "failed", None, error, None, MAX_ATTEMPTS).await
 }
 
 /// The error a render gets when its claims ran out: every attempt was claimed and none finished.
