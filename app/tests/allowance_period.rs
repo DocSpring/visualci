@@ -65,7 +65,7 @@ async fn subscribe(app: &Application, org: i64) {
     post(
         app,
         json!({ "type": "checkout.session.completed", "created": now, "data": { "object": {
-            "mode": "subscription", "subscription": "sub_1", "customer": "cus_1",
+            "mode": "subscription", "payment_status": "paid", "subscription": "sub_1", "customer": "cus_1",
             "metadata": { "organization_id": org.to_string() } } } }),
     )
     .await
@@ -245,5 +245,26 @@ async fn a_gallerys_charges_on_the_billing_day_all_count_in_the_new_period(app: 
         (april["credits_this_month"].as_i64(), april["renews_at"].as_str()),
         (Some(40), Some("2027-05-10T00:00:00Z"))
     );
+    Ok(())
+}
+
+/// The open source pool is a calendar month's on every plan ("1,000,000 credits a month … on any plan"): moving to
+/// Team mid-month doesn't start a second pool, as Team's own allowance starts again (sc-9146).
+#[laravel::test(app = stripe)]
+async fn the_open_source_pool_counts_the_calendar_month_across_a_move_to_team(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    app.travel_to(at("2027-03-05T09:00:00Z"));
+    let when = laravel::now().timestamp();
+    db::query!(
+        "INSERT INTO credit_transactions (organization_id, amount, balance_after, kind, open_source_credits, created_at) \
+         VALUES ({org}, -400000, 0, 'build', 400000, {when})"
+    )
+    .insert()
+    .await?;
+    app.travel_to(at("2027-03-10T12:00:00Z"));
+    subscribe(&app, org).await;
+    assert_eq!(credits::pool_used_this_month(org).await?, 400_000, "the pool used on Free still counts");
+    app.travel_to(at("2027-04-01T00:00:00Z"));
+    assert_eq!(credits::pool_used_this_month(org).await?, 0, "a new pool on the 1st, mid-period for Team");
     Ok(())
 }

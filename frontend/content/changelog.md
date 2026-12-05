@@ -7,6 +7,7 @@ What changed in VisualCI for the people and agents using it, newest first. Dates
 
 ## 2026-12-05
 
+- Team starts once its first payment succeeds: a Checkout paid by a method that settles later, such as a bank debit, moves the organization to Team when the payment goes through. The open source credits renew on the 1st on every plan, so moving to Team mid-month keeps the month's open source credits. A failed-payment notice that Stripe delivers after the invoice was paid no longer shows. [Credits](/docs/reference/credits/)
 - **Sign-ups are open.** Anyone can sign in with GitHub and start a project, with no waitlist.
 - **CLI 0.2.27:** a snapshot that fails to generate is reported under its own name, instead of as a general failure.
 - **CLI 0.2.26:** builds send the pull request's base branch from every CI provider, so a pull request into a release branch compares with what that branch approved (`VISUALCI_BASE_BRANCH` overrides it). API calls try again through a deploy's 502, 503 or 504.

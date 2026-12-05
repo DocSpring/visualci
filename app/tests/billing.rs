@@ -64,7 +64,7 @@ async fn subscriptions_move_the_plan_and_older_events_change_nothing(app: Applic
     post(
         &app,
         json!({ "type": "checkout.session.completed", "created": 100, "data": { "object": {
-        "mode": "subscription", "subscription": "sub_1", "customer": "cus_1", "metadata": meta } } }),
+        "mode": "subscription", "payment_status": "paid", "subscription": "sub_1", "customer": "cus_1", "metadata": meta } } }),
     )
     .await
     .assert_ok();
@@ -341,7 +341,7 @@ async fn a_plan_change_records_its_email_with_the_change(app: Application) -> la
     let org = org().await?;
     db::query!("UPDATE organizations SET billing_email = 'billing@example.com' WHERE id = {org}").update().await?;
     let event = json!({ "type": "checkout.session.completed", "created": 100, "data": { "object": {
-        "mode": "subscription", "subscription": "sub_1", "customer": "cus_1",
+        "mode": "subscription", "payment_status": "paid", "subscription": "sub_1", "customer": "cus_1",
         "metadata": { "organization_id": org.to_string() } } } });
     post(&app, event.clone()).await.assert_ok();
     post(&app, event).await.assert_ok();
@@ -578,5 +578,46 @@ async fn a_late_failed_payment_event_for_a_settled_invoice_changes_nothing(app: 
     post(&app, failed("in_open", "INV-3")).await.assert_ok();
     assert!(problem(org).await?.unwrap_or_default().contains("INV-3"));
     assert_eq!(paused().await?, Some(true));
+    Ok(())
+}
+
+/// A subscription's Checkout that hasn't been paid yet (a bank debit that settles later) doesn't move the organization to
+/// Team: its payment succeeding does. An unpaid one that fails would otherwise give a month's allowance for nothing, again
+/// with each new Checkout (sc-9146).
+#[laravel::test(app = stripe)]
+async fn team_starts_when_the_first_payment_succeeds_not_when_checkout_ends(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let session = |kind: &str, status: &str, created: i64| {
+        json!({ "type": kind, "created": created, "data": { "object": {
+            "id": "cs_sub", "mode": "subscription", "payment_status": status, "subscription": "sub_1", "customer": "cus_1",
+            "metadata": { "organization_id": org.to_string() } } } })
+    };
+    let plan = || async { db::query!("SELECT plan FROM organizations WHERE id = {org}").scalar::<String>().await };
+    post(&app, session("checkout.session.completed", "unpaid", 100))
+        .await
+        .assert_ok()
+        .assert_json_path("ignored", "not paid");
+    assert_eq!(plan().await?.as_deref(), Some("free"));
+    post(&app, session("checkout.session.async_payment_succeeded", "paid", 200)).await.assert_ok();
+    assert_eq!(plan().await?.as_deref(), Some("team"));
+    Ok(())
+}
+
+/// Staff organizations aren't billed: a subscription event for their customer leaves the plan as it is (sc-9146).
+#[laravel::test(app = stripe)]
+async fn subscription_events_leave_a_staff_organization_staff(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    db::query!("UPDATE organizations SET plan = 'staff', stripe_customer_id = 'cus_1' WHERE id = {org}")
+        .update()
+        .await?;
+    post(
+        &app,
+        json!({ "type": "customer.subscription.deleted", "created": 100, "data": { "object": {
+            "id": "sub_1", "customer": "cus_1", "status": "canceled" } } }),
+    )
+    .await
+    .assert_ok();
+    let plan = db::query!("SELECT plan FROM organizations WHERE id = {org}").scalar::<String>().await?;
+    assert_eq!(plan.as_deref(), Some("staff"));
     Ok(())
 }

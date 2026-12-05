@@ -1,6 +1,7 @@
 //! Stripe's webhook (`POST /webhooks/stripe`), ported from today's server. Every event is safe to receive twice.
 //!
-//! - `checkout.session.completed`: a subscription moves the organization to Team; a paid pack adds its credits.
+//! - `checkout.session.completed`: a paid subscription moves the organization to Team (an unpaid one waits for
+//!   `async_payment_succeeded`); a paid pack adds its credits.
 //! - `checkout.session.async_payment_succeeded`: a pack paid by a method that settles later (a bank debit) adds its
 //!   credits then.
 //! - `customer.subscription.updated`: active keeps it on Team; past due or unpaid shows a billing problem.
@@ -60,7 +61,14 @@ pub async fn handle(
     };
     let created = event["created"].as_i64().unwrap_or_default();
     match kind {
-        "checkout.session.completed" if object["mode"] == "subscription" => {
+        "checkout.session.completed" | "checkout.session.async_payment_succeeded"
+            if object["mode"] == "subscription" =>
+        {
+            // Team starts once the first payment is in: a bank debit completes Checkout unpaid, and one that then fails
+            // would otherwise give a month's allowance for nothing, again with each new Checkout.
+            if !matches!(object["payment_status"].as_str(), Some("paid" | "no_payment_required")) {
+                return Ok(Json(json!({ "ignored": "not paid" })));
+            }
             let subscription = text(&object["subscription"]);
             match which_subscription(org_id, subscription.as_deref()).await? {
                 // A second checkout finished while the first is active (two tabs): keep the first, and say so
@@ -68,8 +76,17 @@ pub async fn handle(
                     record_payment_problem(org_id, TWO_SUBSCRIPTIONS).await?;
                 }
                 Which::Current => {
+                    // The subscription's own billing anchor, so Team's first period starts on the day Stripe bills
+                    // from, not when this event was stamped (a minute either side of midnight is another day).
+                    let anchor = match (key, subscription.as_deref()) {
+                        (Some(key), Some(id)) => {
+                            super::stripe::get(key, &format!("subscriptions/{id}"), &[]).await?["billing_cycle_anchor"]
+                                .as_i64()
+                        }
+                        _ => None,
+                    };
                     let change =
-                        Change::Plan { plan: TEAM.id, customer: text(&object["customer"]), subscription, anchor: None };
+                        Change::Plan { plan: TEAM.id, customer: text(&object["customer"]), subscription, anchor };
                     subscription_event(org_id, created, change).await?;
                 }
             }
@@ -272,6 +289,10 @@ async fn subscription_event(org_id: i64, created: i64, change: Change) -> larave
             return Ok(None);
         }
         let before: String = row.try_get("plan")?;
+        // Staff organizations aren't billed: their plan is set by hand, and no Stripe event changes it.
+        if before == crate::billing::STAFF.id && matches!(change, Change::Plan { .. }) {
+            return Ok(Some(0));
+        }
         db::query!(tx, "UPDATE organizations SET stripe_event_at = to_timestamp({created}) WHERE id = {org_id}")
             .update()
             .await?;

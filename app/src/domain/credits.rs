@@ -197,12 +197,13 @@ pub async fn used_this_month(organization_id: i64) -> laravel::Result<i64> {
     .unwrap_or(0))
 }
 
-/// Credits the organization's open source projects took from the pool this month.
+/// Credits the organization's open source projects took from the pool this month: a calendar month (UTC) on every
+/// plan, so moving to Team mid-month, which starts Team's own period, doesn't start a second pool (sc-9146).
 ///
 /// # Errors
 /// On a database error.
 pub async fn pool_used_this_month(organization_id: i64) -> laravel::Result<i64> {
-    let since = period(organization_id).await?.start;
+    let since = period_at(crate::billing::FREE.id, None, now()).start;
     Ok(db::query!(
         "SELECT (COALESCE(SUM(open_source_credits), 0))::BIGINT FROM credit_transactions \
          WHERE organization_id = {organization_id} AND created_at >= {since}"
