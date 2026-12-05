@@ -145,6 +145,17 @@ Required status check "VisualCI" is expected.
 "Expected" means the check hasn't arrived: CI is still running, or the VisualCI app isn't installed on the
 repository. "Pending" or "in progress" means the build is waiting for review. Review it over MCP, then merge again.
 
+### Changes from other pull requests
+
+Two flags in `get_build` mark changes a pull request's agent shouldn't judge as its own:
+
+- `on_main_unreviewed: true`: the default branch has the same change waiting for review in its newest build, and `inherited` counts these. Review them on the default branch's build, not the pull request's.
+- `matches`: two pull requests changed the same screen and merged separately, so the build shows a change made only of regions one of them approved (the same box, with the same old and new pixels). `review` with `only: "matching"` approves those snapshots in one call.
+
+### A pull request merged before its review
+
+If a pull request merges while its changes still wait for review (the check wasn't required, or someone bypassed it), those changes don't slip into the default branch's baseline. Its build on the merge commit takes what the pull request changed, added or removed without a review, as of its last commit, even when CI skipped the jobs on the merge commit because their inputs hadn't changed. Those changes then wait for review on the default branch's build. Snapshots the pull request didn't touch, and changes it approved, stay as the default branch has them.
+
 ## Keeping approval with people
 
 Some teams want agents to read builds and fix code, but leave approving changes to a person. For agents in CI,
@@ -218,7 +229,7 @@ failing in the repository instead of sending them.
 
 **Reviews**
 
-- `review`: approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only: "added"` or `"changed"`). Add a `note` saying why ("The new header, as the issue asked"): it shows in the build's reviews, `get_build` and the pull request comment. Every review says who made it and how: "Claude Code for Ada Lovelace" for an agent signed in as its person, "Ada Lovelace" in the web app, or "a project token (CI)", so an agent's approval never reads as the person's own. When two pull requests change the same screen and merge separately, the screen after both is one neither showed, so it shows as changed until someone reviews it. If the change is exactly another pull request's approved change (the same regions, from the same old pixels to the same new ones), `get_build` marks it `matches` ("matches PR #8's approved change"), and `only: "matching"` approves those in one call. On a pull request's build whose base is a default-branch build nobody has reviewed yet, the changes that are main's own unreviewed ones are marked `on_main_unreviewed`, and `get_build`'s `inherited` says how many and which build: review those on main's build, and the pull request's own changes here.
+- `review`: approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only: "added"` or `"changed"`), or only the changes a merged pull request already approved (`only: "matching"`, below). Add a `note` saying why ("The new header, as the issue asked"): it shows in the build's reviews, `get_build` and the pull request comment. Every review says who made it and how: "Claude Code for Ada Lovelace" for an agent signed in as its person, "Ada Lovelace" in the web app, or "a project token (CI)", so an agent's approval never reads as the person's own. When two pull requests change the same screen and merge separately, the screen after both is one neither showed, so it shows as changed until someone reviews it. If the change is exactly another pull request's approved change (the same regions, from the same old pixels to the same new ones), `get_build` marks it `matches` ("matches PR #8's approved change"), and `only: "matching"` approves those in one call. On a pull request's build whose base is a default-branch build nobody has reviewed yet, the changes that are main's own unreviewed ones are marked `on_main_unreviewed`, and `get_build`'s `inherited` says how many and which build: review those on main's build, and the pull request's own changes here.
 - `review_page`: accept one page as a variant, or ignore one exact change in later builds too.
 
 **Running a comparison**
