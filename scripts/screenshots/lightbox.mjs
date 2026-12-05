@@ -22,7 +22,7 @@ export async function checkLightbox(browser, base) {
   const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
   try {
     await ctx.route('https://app.visualci.com/g/**', async (route) => {
-      if (/-2x\.png$/.test(new URL(route.request().url()).pathname)) await new Promise((r) => setTimeout(r, SLOW_MS))
+      if (new URL(route.request().url()).pathname.endsWith('-2x.png')) await new Promise((r) => setTimeout(r, SLOW_MS))
       await route.fulfill({ status: 200, contentType: 'image/png', body: PNG }).catch(() => {})
     })
     const page = await ctx.newPage()
@@ -48,7 +48,7 @@ export async function checkLightbox(browser, base) {
     await page
       .waitForFunction(() => {
         const img = document.querySelector('dialog.vg-box .vg-box-view img')
-        return img && img.complete && /-2x\.png$/.test(img.currentSrc)
+        return img && img.complete && img.currentSrc.endsWith('-2x.png')
       }, null, { timeout: SLOW_MS + 5000 })
       .catch(async () => {
         throw new Error(`lightbox: opening "${first.title}": its image never showed (${JSON.stringify(await shown())})`)

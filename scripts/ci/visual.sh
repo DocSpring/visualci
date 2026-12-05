@@ -115,7 +115,7 @@ EOF
     rm -f "$out/site/visualci.schema.json"
   fi
   # The link-preview cards the prerender drew (scripts/og.mjs), so a broken card template shows up in review.
-  rm -rf "$out/og" && cp -r "$root/frontend/dist/og" "$out/og"
+  rm -rf "$out/og" && cp -R "$root/frontend/dist/og" "$out/og"
   # Component snapshots, written fresh: the baselines are on VisualCI.
   cd "$root/frontend"
   find src -name __snapshots__ -type d -prune -exec rm -rf {} +
