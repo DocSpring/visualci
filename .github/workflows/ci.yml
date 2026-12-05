@@ -152,6 +152,9 @@ jobs:
       # Migrations run before the rollout, so the release still serving must work with the new schema: a new migration
       # mustn't drop, rename or retype what main's code reads (4 Dec 2026: a dropped column failed requests for ~20 s).
       - run: python3 -m unittest scripts/ci/test_migration_safety.py
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: github:sbdchd/squawk
       # Migrations run in file-name order and are recorded by name, so one already on main is never renamed or edited,
       # and a new one sorts after all of main's (two branches that each add one: the second to merge takes a later
       # timestamp). With no base it can reach (a new branch, a force-push), only the names are checked.
@@ -164,6 +167,8 @@ jobs:
           else
             scripts/ci/check_migrations.sh "$BASE"
             python3 scripts/ci/migration_safety.py "$BASE"
+            # Postgres migration lint on the new ones' SQL (.squawk.toml): locks that block traffic, unsafe changes.
+            scripts/ci/squawk_migrations.sh "$BASE"
           fi
 
   # The CircleCI orb's scripts (clients/circleci-orb), rendered and linted: validating it with CircleCI needs a token.
