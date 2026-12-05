@@ -142,9 +142,9 @@ async function check(browser, name, base, sizes) {
   await page.goto(base + site.pages.gallery)
   await hydrated(page)
   const theme = () => page.getAttribute('section.vg', 'data-vg-theme')
-  await page.click('.vg-panel:not([hidden]) [data-vg-set-theme="dark"]')
+  await page.click('.vg-panel:not([hidden]) [data-vg-dim="theme"] [data-vg-set="dark"]')
   if ((await theme()) !== 'dark') fail('the Dark button did nothing')
-  await page.click('.vg-panel:not([hidden]) [data-vg-set-theme="light"]')
+  await page.click('.vg-panel:not([hidden]) [data-vg-dim="theme"] [data-vg-set="light"]')
   await page.click('.vg-panel:not([hidden]) .vg-card a.vg-thumb')
   await page.waitForSelector('dialog.vg-box[open]', { timeout: 5000 }).catch(() => fail("a card didn't open the full-size view"))
   await page.keyboard.press('Escape')
@@ -156,7 +156,7 @@ async function check(browser, name, base, sizes) {
   await page.waitForFunction(() => document.querySelector('section.vg')?.getAttribute('aria-label') === 'See it in action', null, { timeout: 15000 })
   await hydrated(page)
   if (!(await page.evaluate(() => window.__vgMarker))) fail('the link to the tour reloaded the page instead of navigating in it')
-  await page.click('.vg-panel:not([hidden]) [data-vg-set-theme="dark"]')
+  await page.click('.vg-panel:not([hidden]) [data-vg-dim="theme"] [data-vg-set="dark"]')
   if ((await theme()) !== 'dark') fail("the tour's gallery wasn't hydrated after a client-side navigation")
   // The site's own article styles mustn't break the grid: at 1440 px the first two cards sit side by side.
   const tops = await page.$$eval('.vg-panel:not([hidden]) .vg-card', (cards) => cards.slice(0, 2).map((c) => Math.round(c.getBoundingClientRect().top)))
@@ -191,7 +191,7 @@ async function shoot(browser, name, base, sizes, out) {
       await hydrated(page)
       // The site follows the reader's setting; the gallery, with its own switch, is set to match.
       await page.evaluate((t) => {
-        const button = document.querySelector(`.vg-panel:not([hidden]) [data-vg-set-theme="${t}"]`)
+        const button = document.querySelector(`.vg-panel:not([hidden]) [data-vg-dim="theme"] [data-vg-set="${t}"]`)
         if (button) button.click()
       }, theme)
       await page.evaluate(async () => {
