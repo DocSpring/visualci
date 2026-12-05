@@ -452,5 +452,13 @@ async fn metrics_text() -> laravel::Result<String> {
     for (tool, n) in crate::mcp::tool_timeouts() {
         out.push_str(&format!("visualci_mcp_tool_timeouts_total{{tool=\"{tool}\"}} {n}\n"));
     }
+    // This pod's own count too: calls answered busy because every MCP slot was taken (VISUALCI_MCP_CONCURRENCY).
+    out.push_str(
+        "# HELP visualci_mcp_tool_busy_total MCP tool calls answered busy (no free slot), since this process \
+         started.\n# TYPE visualci_mcp_tool_busy_total counter\n",
+    );
+    for (tool, n) in crate::mcp::tool_busy() {
+        out.push_str(&format!("visualci_mcp_tool_busy_total{{tool=\"{tool}\"}} {n}\n"));
+    }
     Ok(out)
 }

@@ -54,6 +54,7 @@ app reads is in `app/src/config.rs`, and the generated reference is
 | `OAUTH_ISSUER`, `OAUTH_AUTHORIZATION_ENDPOINT` | `https://mcp.visualci.com` and `https://app.visualci.com/oauth/authorize` (production refuses to boot without them) |
 | `VISUALCI_TRUSTED_PROXIES` | the cluster's pod networks |
 | `VISUALCI_RENDERER_TOKEN` | random, generated in the cluster (Secret `visualci-renderer-token`); the renderer reads the same variable |
+| `VISUALCI_MCP_CONCURRENCY` | optional, 8 by default: MCP tool calls one web process runs at once. A call that finds no free slot within 3 seconds is answered busy without starting, and a read-only call still running at its 25-second deadline is stopped, so this times the heaviest call bounds a web pod's memory (5 Dec 2026: retried calls OOM-killed both web pods) |
 | `VISUALCI_METRICS_TOKEN` | random, generated in the cluster (Secret `visualci-metrics-token`); never given to the renderers. Without it, metrics refuse every request |
 | `VISUALCI_S3_ENDPOINT` | `https://<account>.r2.cloudflarestorage.com` (DocSpring Products account) |
 | `VISUALCI_S3_BUCKET` | `visualci` |
@@ -189,7 +190,7 @@ Fields with no alert, and why:
     (`credits:override-reminders`, `CREDIT_OVERRIDES`, "VisualCI / Credit override reminders"): emails the admins of
     organizations whose credit override ends within a week, once per end date.
 - Render metrics: `/internal/renderer/metrics` (cluster-internal host, `VISUALCI_METRICS_TOKEN`; the renderer token is refused), Prometheus text, scraped by
-  the PodMonitor visualci-renders. Each web pod reports the same database's numbers: aggregate those with `max`, not `sum`. The exception is `visualci_mcp_tool_timeouts_total{tool}`, a per-process counter: aggregate it with `sum` (`increase()` handles the resets on each deploy); talira infra's VisualCIMcpToolTimeouts alerts when one tool's count rises by more than 3 in an hour.
+  the PodMonitor visualci-renders. Each web pod reports the same database's numbers: aggregate those with `max`, not `sum`. The exceptions are `visualci_mcp_tool_timeouts_total{tool}` and `visualci_mcp_tool_busy_total{tool}` (calls answered busy because every MCP slot was taken), per-process counters: aggregate them with `sum` (`increase()` handles the resets on each deploy); talira infra's VisualCIMcpToolTimeouts alerts when one tool's count rises by more than 3 in an hour.
 - What's deployed: `curl -s https://api.visualci.com/status` gives the app's `commit`,
   and `curl -s https://visualci.com/version.txt` the static site's.
 - Renderer liveness restarts a renderer that stopped polling.

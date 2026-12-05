@@ -837,7 +837,8 @@ impl ServerHandler for VisualCiAdmin {
                 }
             }
         });
-        super::within_deadline(&label, started, call).await
+        // Admin calls change things and are audited: they finish.
+        super::within_deadline(&label, started, super::PastDeadline::Finish, call).await
     }
 }
 
