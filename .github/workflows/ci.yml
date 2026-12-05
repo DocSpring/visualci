@@ -53,13 +53,12 @@ jobs:
           s3-access-key-id: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ github.ref == 'refs/heads/main' && secrets.KACHE_RW_SECRET_ACCESS_KEY || secrets.KACHE_RO_SECRET_ACCESS_KEY }}
       - run: rustup show active-toolchain || rustup toolchain install
-      - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # snapshot-diff goes on crates.io: it builds without its schemars feature too.
       - run: cargo clippy --locked -p snapshot-diff --no-default-features --all-targets -- -D warnings
 
   # The app (app/, Laravel Rust, the root workspace's visualci-app). Its tests also render every customer email as HTML
-  # and text for the visual job. fmt and clippy cover it in the lint job.
+  # and text for the visual job. clippy covers it in the lint job (formatting is the pre-commit hook's, lefthook.yml).
   app:
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     environment: ${{ github.ref == 'refs/heads/main' && 'kache-write' || '' }}

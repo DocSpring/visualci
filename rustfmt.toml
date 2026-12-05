@@ -1,2 +1,5 @@
+# The lefthook pre-commit hook runs rustfmt on the staged files, which reads this file but not Cargo.toml: it needs the
+# edition here.
+edition = "2024"
 max_width = 120
 use_small_heuristics = "Max"

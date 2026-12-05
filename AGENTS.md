@@ -14,6 +14,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   3. Merge with `gh pr merge --squash --delete-branch` once every check is green. If GitHub refuses because VisualCI
      is pending, that's the review you skipped. Never bypass the ruleset.
   (1 Dec 2026, unreviewed builds let a CSS break from three merges reach production.)
+- **Git hooks format your commits: install them once per clone** with `mise install && lefthook install` (the hooks
+  live in the clone's shared `.git/hooks`, so its worktrees all get them; `lefthook.yml` lists them). The pre-commit
+  hook runs the formatters on the staged files and stages what they change. CI has no format check (Nathan, 5 Dec
+  2026, sc-9611), so a commit made without the hooks lands unformatted: never commit with `--no-verify`.
 - **Hold the merge lock from the final rebase to the merge.** A PR must be up to date with `main` before it merges,
   so a merge by one agent sends every other agent's PR back through CI. Take Fleetlayer's lock, one per repository,
   around the last rebase, the CI run and the merge, in one script, and only for one PR at a time:
