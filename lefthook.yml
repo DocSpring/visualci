@@ -31,6 +31,10 @@ pre-commit:
       run: scripts/ci/check_file_length.py {staged_files}
     suppressions:
       run: scripts/ci/check_suppressions.py
+    # Squawk on staged migrations' SQL (.squawk.toml).
+    squawk:
+      glob: "app/database/migrations/*.rs"
+      run: scripts/ci/squawk_migrations.sh --files {staged_files}
     # The workflows and actions: actionlint (with shellcheck on their scripts) and zizmor (.github/zizmor.yml).
     actionlint:
       glob: ".github/workflows/*.{yml,yaml}"
