@@ -47,8 +47,8 @@ source credits renew on the 1st of each month (UTC) on every plan, even when Tea
 A project is open source when:
 
 - it's linked to a public repository on github.com with an OSI-approved licence. VisualCI takes the licence GitHub
-  names; when GitHub can't name it (it says NOASSERTION), VisualCI reads the licence file and matches its text against
-  the SPDX licence list. It checks when you link the repository, when GitHub says it changed, and once a day;
+  names; when GitHub can't name it (it says NOASSERTION), VisualCI reads the licence file, which counts when it's an
+  OSI-approved licence word for word apart from its copyright lines (a licence with changed terms doesn't). It checks when you link the repository, when GitHub says it changed, and once a day;
 - it's public on VisualCI (Public project, in its settings): anyone can see its builds.
 
 Nobody applies. The billing page shows the open source credits used this month, and the Usage tab shows each
