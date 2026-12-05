@@ -60,6 +60,20 @@ async fn processing_build() -> laravel::Result<app::models::Build> {
     app::models::Build::find_or_fail(id).await
 }
 
+/// A run whose worker dies (out of memory, SIGKILL): it took the build, and ran neither its end nor its mark's drop.
+async fn run_that_dies(build_id: i64) -> laravel::Result<i64> {
+    let (died, mark) = processing::note_run_start(build_id).await?;
+    std::mem::forget(mark);
+    Ok(died)
+}
+
+/// How many runs before the next one died, ending that next one cleanly.
+async fn died_before_next_run(build_id: i64) -> laravel::Result<i64> {
+    let (died, mark) = processing::note_run_start(build_id).await?;
+    mark.end(false).await?;
+    Ok(died)
+}
+
 /// VISUALCI-PROD-SERVER-6: a run killed for running out of memory leaves its mark, the next run that takes the build
 /// counts it, and once `processing::RUNS` runs have died the build fails saying why, rather than kill another worker.
 #[laravel::test]
@@ -68,41 +82,85 @@ async fn runs_that_die_are_counted_and_the_build_fails_saying_its_worker_ran_out
 ) -> laravel::Result<()> {
     let build = processing_build().await?;
     let id = build.id;
-    assert_eq!(processing::note_run_start(id).await?, 0, "the first run");
-    // It died (no `note_run_end`): the next run finds its mark, and so on.
-    assert_eq!(processing::note_run_start(id).await?, 1);
-    assert_eq!(processing::note_run_start(id).await?, 2);
+    assert_eq!(run_that_dies(id).await?, 0, "the first run");
+    // It died: the next run finds its mark, and so on.
+    assert_eq!(run_that_dies(id).await?, 1);
+    assert_eq!(run_that_dies(id).await?, 2);
     // The third died too: the next run (a retry, or the sweep's) fails the build instead of processing it.
     let store = app::testing::fixtures::blob_store().await?;
     processing::run(id, &store, "test").await?;
     let failed = app::models::Build::find_or_fail(id).await?;
     let want = format!("the worker ran out of memory (or was killed) processing build #{}, 3 times", build.number);
     assert_eq!((failed.state.as_str(), failed.error.as_deref()), ("failed", Some(want.as_str())));
-    assert_eq!(processing::note_run_start(id).await?, 0, "the count starts again");
+    assert_eq!(died_before_next_run(id).await?, 0, "the count starts again");
     Ok(())
 }
 
-/// The job's try past `processing::RUNS` (its last allowed by `tries`) fails the build and the job with the same error:
-/// the worker ran out of memory, not "attempted more than its tries allow".
+/// A run cut off by the job's timeout (its future dropped) or by a panic didn't die: its mark goes with it, and the
+/// next run doesn't count it.
 #[laravel::test]
-async fn a_retry_past_its_tries_fails_the_build_saying_its_worker_died(_app: Application) -> laravel::Result<()> {
+async fn a_run_cut_off_by_its_timeout_or_a_panic_is_not_counted_as_dying(_app: Application) -> laravel::Result<()> {
     let build = processing_build().await?;
     let id = build.id;
-    processing::note_run_start(id).await?;
-    processing::note_run_start(id).await?;
-    let error = processing::give_up(id).await?.expect("the build was processing");
-    assert_eq!(
-        error,
-        format!("the worker ran out of memory (or was killed) processing build #{}, 2 times", build.number)
-    );
+    // The job's timeout: the run's future is dropped mid-run.
+    let run = async {
+        let (_, _mark) = processing::note_run_start(id).await?;
+        std::future::pending::<()>().await;
+        Ok::<(), laravel::Error>(())
+    };
+    assert!(tokio::time::timeout(Duration::from_millis(200), run).await.is_err(), "the run timed out");
+    // The drop clears the mark in a task of its own.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(died_before_next_run(id).await?, 0, "a run that timed out");
+    // A panic: caught, as the queue catches a job's panic.
+    let context = laravel::context::Context::current().expect("the test's context");
+    let panicked = tokio::spawn(context.scope(async move {
+        let (_, _mark) = processing::note_run_start(id).await.expect("the run took the build");
+        panic!("the run panicked");
+    }))
+    .await;
+    assert!(panicked.is_err(), "the run panicked");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(died_before_next_run(id).await?, 0, "a run that panicked");
+    // A run that dies still counts.
+    run_that_dies(id).await?;
+    assert_eq!(died_before_next_run(id).await?, 1);
+    Ok(())
+}
+
+/// The job's try past `processing::RUNS` (its last allowed by `tries`), when runs died: it fails the build and the job
+/// with the same error, that the worker ran out of memory, not "attempted more than its tries allow".
+#[laravel::test]
+async fn a_retry_past_its_tries_fails_the_build_saying_its_worker_died(app: Application) -> laravel::Result<()> {
+    use app::jobs::process_build::ProcessBuild;
+    let build = processing_build().await?;
+    let id = build.id;
+    run_that_dies(id).await?;
+    run_that_dies(id).await?;
+    let result = app.job(ProcessBuild { build_id: id }).attempt(processing::RUNS + 1).await;
+    result.assert_failed();
+    let error = format!("the worker ran out of memory (or was killed) processing build #{}, 2 times", build.number);
+    assert_eq!(result.error().map(ToString::to_string), Some(error.clone()));
     let failed = app::models::Build::find_or_fail(id).await?;
     assert_eq!((failed.state.as_str(), failed.error.as_deref()), ("failed", Some(error.as_str())));
-    assert_eq!(processing::give_up(id).await?, None, "a build that isn't processing is left alone");
+    assert_eq!(processing::give_up(id).await?, processing::GaveUp::Nothing, "a build that isn't processing");
+    Ok(())
+}
 
-    // Tries that ended without dying (none left a mark) say only that.
-    let other = processing_build().await?;
-    let error = processing::give_up(other.id).await?.expect("processing");
-    assert_eq!(error, format!("processing build #{} didn't finish in its 3 tries", other.number));
+/// Tries that ran out without a worker dying (errors before a run took the build, such as the database being down)
+/// fail the job but leave the build processing for the sweep, as before the tries counted deaths.
+#[laravel::test]
+async fn a_retry_past_its_tries_without_deaths_leaves_the_build_for_the_sweep(app: Application) -> laravel::Result<()> {
+    use app::jobs::process_build::ProcessBuild;
+    let build = processing_build().await?;
+    let id = build.id;
+    died_before_next_run(id).await?;
+    let result = app.job(ProcessBuild { build_id: id }).attempt(processing::RUNS + 1).await;
+    result.assert_failed();
+    let error = result.error().map(ToString::to_string).unwrap_or_default();
+    assert!(error.contains("left processing for the sweep"), "{error}");
+    let left = app::models::Build::find_or_fail(id).await?;
+    assert_eq!((left.state.as_str(), left.error.as_deref()), ("processing", None));
     Ok(())
 }
 
@@ -111,11 +169,24 @@ async fn a_retry_past_its_tries_fails_the_build_saying_its_worker_died(_app: App
 async fn a_run_that_finishes_forgets_the_runs_that_died(_app: Application) -> laravel::Result<()> {
     let build = processing_build().await?;
     let id = build.id;
-    processing::note_run_start(id).await?;
+    run_that_dies(id).await?;
     let store = app::testing::fixtures::blob_store().await?;
     processing::run(id, &store, "test").await?;
     assert_ne!(app::models::Build::find_or_fail(id).await?.state, "processing", "an empty build concludes");
-    assert_eq!(processing::note_run_start(id).await?, 0);
+    assert_eq!(died_before_next_run(id).await?, 0);
+    Ok(())
+}
+
+/// The try past its tries waits for a dead run's hold to lapse, as a run does, rather than give up on the build at once.
+#[laravel::test]
+async fn giving_up_waits_for_a_dead_runs_hold_to_lapse(_app: Application) -> laravel::Result<()> {
+    let build = processing_build().await?;
+    let id = build.id;
+    run_that_dies(id).await?;
+    let dead = laravel::cache::lock(&format!("builds.process:{id}"), 2.seconds())?;
+    assert!(dead.acquire().await?, "the dead run's hold");
+    assert!(matches!(processing::give_up(id).await?, processing::GaveUp::Died(_)));
+    assert_eq!(app::models::Build::find_or_fail(id).await?.state, "failed");
     Ok(())
 }
 
@@ -124,9 +195,10 @@ async fn a_run_that_finishes_forgets_the_runs_that_died(_app: Application) -> la
 async fn giving_up_leaves_a_build_another_run_is_processing(_app: Application) -> laravel::Result<()> {
     let build = processing_build().await?;
     let id = build.id;
+    run_that_dies(id).await?;
     let live = laravel::cache::lock(&format!("builds.process:{id}"), 30.seconds())?;
     assert!(live.acquire().await?, "the live run took the build");
-    assert_eq!(processing::give_up(id).await?, None);
+    assert_eq!(processing::give_up(id).await?, processing::GaveUp::Nothing);
     assert_eq!(app::models::Build::find_or_fail(id).await?.state, "processing");
     Ok(())
 }

@@ -18,7 +18,7 @@
 
 use image::{Rgba, RgbaImage};
 
-use crate::image_hash::{Rows, WHOLE_DECODES};
+use crate::image_hash::{Rows, lock_whole_decodes};
 use serde::{Deserialize, Serialize};
 
 pub const ALGORITHM: &str = "vci-diff-1";
@@ -116,7 +116,7 @@ pub fn diff_masked(
 /// The images are read a row at a time ([`Rows`]) and the overlay written the same way, so a tall full-page screenshot
 /// costs a few rows of memory, not three full-size images and a PNG encoder's copy (VISUALCI-PROD-SERVER-6: a
 /// 2880x14000 pair took over 600 MB). Files that can't be read a row at a time are decoded whole, one comparison at a
-/// time in the process ([`WHOLE_DECODES`]). The result and the overlay's pixels are exactly [`diff_masked`]'s.
+/// time in the process ([`crate::image_hash::WHOLE_DECODES`]). The result and the overlay's pixels are exactly [`diff_masked`]'s.
 ///
 /// # Errors
 /// When a file isn't an image [`crate::image_hash::decode`] reads (its error), or the overlay can't be encoded.
@@ -127,13 +127,12 @@ pub fn diff_files(
     mask: &crate::config::ImageMask,
 ) -> Result<(DiffResult, Option<Vec<u8>>), image::ImageError> {
     type Pass = Result<(DiffResult, Option<Vec<u8>>), Failed>;
-    let lock = || WHOLE_DECODES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let streamed = |stored: bool| -> Result<Pass, image::ImageError> {
-        let _whole = (!Rows::streams(base) || !Rows::streams(head)).then(lock);
+        let _whole = (!Rows::streams(base) || !Rows::streams(head)).then(lock_whole_decodes);
         Ok(diff_streams(Rows::open(base)?, Rows::open(head)?, options, mask, stored))
     };
     let whole = |stored: bool| -> Result<Pass, image::ImageError> {
-        let _whole = lock();
+        let _whole = lock_whole_decodes();
         Ok(diff_streams(Rows::decoded(base)?, Rows::decoded(head)?, options, mask, stored))
     };
     let (mut stored, mut decode_whole) = (false, false);
@@ -881,6 +880,60 @@ mod tests {
             assert_eq!(got, want);
         }
         assert!(diff_files(b"not an image", &png, DiffOptions::EXACT, &Default::default()).is_err());
+    }
+
+    /// `img` as an interlaced (Adam7) RGBA PNG, which no encoder at hand writes.
+    fn interlaced_png_of(img: &RgbaImage) -> Vec<u8> {
+        const PASSES: [(u32, u32, u32, u32); 7] =
+            [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)];
+        let mut raw = Vec::new();
+        for (x0, y0, dx, dy) in PASSES {
+            if x0 >= img.width() || y0 >= img.height() {
+                continue;
+            }
+            for y in (y0..img.height()).step_by(dy as usize) {
+                raw.push(0);
+                for x in (x0..img.width()).step_by(dx as usize) {
+                    raw.extend_from_slice(&img.get_pixel(x, y).0);
+                }
+            }
+        }
+        let chunk = |out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]| {
+            out.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+            let start = out.len();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(data);
+            let crc = crc32fast::hash(&out[start..]);
+            out.extend_from_slice(&crc.to_be_bytes());
+        };
+        let mut header = Vec::new();
+        header.extend_from_slice(&img.width().to_be_bytes());
+        header.extend_from_slice(&img.height().to_be_bytes());
+        header.extend_from_slice(&[8, 6, 0, 0, 1]);
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        chunk(&mut out, b"IHDR", &header);
+        chunk(&mut out, b"IDAT", &fdeflate::compress_to_vec(&raw));
+        chunk(&mut out, b"IEND", &[]);
+        out
+    }
+
+    /// An interlaced PNG doesn't stream: it's decoded whole, and compares exactly as its plain twin.
+    #[test]
+    fn an_interlaced_png_compares_as_its_plain_twin() {
+        let (base, head) = (sample(37, 29, 3), sample(37, 29, 4));
+        let interlaced = interlaced_png_of(&base);
+        assert!(!Rows::streams(&interlaced));
+        assert_eq!(crate::image_hash::decode(&interlaced).unwrap().to_rgba8(), base, "the test's file is right");
+        let want = diff_files(&png_of(&base, false), &png_of(&head, false), DiffOptions::EXACT, &Default::default());
+        let got = diff_files(&interlaced, &png_of(&head, false), DiffOptions::EXACT, &Default::default());
+        let (want, got) = (want.unwrap(), got.unwrap());
+        assert!(!want.0.is_identical());
+        assert_eq!(serde_json::to_string(&got.0).unwrap(), serde_json::to_string(&want.0).unwrap());
+        assert_eq!(got.1, want.1);
+        assert_eq!(
+            crate::image_hash::info(&interlaced).unwrap(),
+            crate::image_hash::info(&png_of(&base, false)).unwrap()
+        );
     }
 
     #[test]

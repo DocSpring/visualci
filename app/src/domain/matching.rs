@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use laravel::db;
 use visualci_core::diff::{DiffResult, Region};
-use visualci_core::image_hash::{Rows, RowsFailed, WHOLE_DECODES};
+use visualci_core::image_hash::{Rows, RowsFailed, lock_whole_decodes};
 
 use crate::models::{Build, Diff, Snapshot, SnapshotPage};
 use crate::storage::BlobStore;
@@ -95,13 +95,15 @@ pub fn same_in_files(a: &[u8], b: &[u8], regions: &[Region]) -> bool {
         }
         Ok(true)
     };
+    // A file that won't stream is decoded whole by `Rows::open`.
+    let whole = (!Rows::streams(a) || !Rows::streams(b)).then(lock_whole_decodes);
     let (Ok(mut ra), Ok(mut rb)) = (Rows::open(a), Rows::open(b)) else { return false };
     match compare(&mut ra, &mut rb) {
         Ok(same) => same,
         // The streaming decoder gave up part-way through a file: decode both whole, as before.
         Err(RowsFailed) => {
             drop((ra, rb));
-            let _whole = WHOLE_DECODES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _whole = whole.unwrap_or_else(lock_whole_decodes);
             let (Ok(mut ra), Ok(mut rb)) = (Rows::decoded(a), Rows::decoded(b)) else { return false };
             compare(&mut ra, &mut rb).unwrap_or(false)
         }

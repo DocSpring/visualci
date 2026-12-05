@@ -54,6 +54,8 @@ pub fn info(bytes: &[u8]) -> Result<(String, u32, u32), image::ImageError> {
         rows.finish()?;
         Ok(hex::encode(h.finalize()))
     };
+    // A file that won't stream is decoded whole by `Rows::open`.
+    let whole = (!Rows::streams(bytes)).then(lock_whole_decodes);
     let mut rows = Rows::open(bytes)?;
     let (width, height) = (rows.width(), rows.height());
     let fingerprint = match hash(&mut rows) {
@@ -61,7 +63,7 @@ pub fn info(bytes: &[u8]) -> Result<(String, u32, u32), image::ImageError> {
         // A file the streaming decoder gave up on part-way: decoded whole, as before, for the decoder's own answer.
         Err(RowsFailed) => {
             drop(rows);
-            let _whole = WHOLE_DECODES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _whole = whole.unwrap_or_else(lock_whole_decodes);
             hash(&mut Rows::decoded(bytes)?).map_err(|_| unreachable_rows())?
         }
     };
@@ -70,8 +72,16 @@ pub fn info(bytes: &[u8]) -> Result<(String, u32, u32), image::ImageError> {
 
 /// One decode of a whole image at a time in the process: the files [`Rows`] can't read a row at a time (JPEG, WebP,
 /// 16-bit or interlaced PNG) take their full size in memory (a 2880x14000 page is 160 MB as RGBA), and several at once
-/// could pass the worker's memory limit (VISUALCI-PROD-SERVER-6). Held for the whole of the work on the image.
+/// could pass the worker's memory limit (VISUALCI-PROD-SERVER-6). Its users take it, for the whole of their work on the
+/// image, before opening a file that won't stream (`!`[`Rows::streams`]), before decoding whole a file the streaming
+/// decoder gave up on, and before decoding an image whole on purpose (the PR comment's overlay). Not reentrant: take it
+/// once.
 pub static WHOLE_DECODES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Take [`WHOLE_DECODES`] (a panic while holding it doesn't stop the next decode).
+pub fn lock_whole_decodes() -> std::sync::MutexGuard<'static, ()> {
+    WHOLE_DECODES.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// The streaming decoder failed part-way through a file: decode it whole instead ([`Rows::decoded`]), which gives the
 /// image crate's own answer (its pixels, or its error).

@@ -311,7 +311,7 @@ async fn make_images(
     let regions = result.regions;
     let rendered = tokio::task::spawn_blocking(move || {
         // It decodes the overlay whole: one whole-image decode at a time in the process (VISUALCI-PROD-SERVER-6).
-        let _whole = visualci_core::image_hash::WHOLE_DECODES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _whole = visualci_core::image_hash::lock_whole_decodes();
         super::comment_images::render(&shown, base.as_deref(), head.as_deref(), &regions)
     })
     .await

@@ -18,7 +18,8 @@ pub struct ProcessBuild {
 // the build failed itself and doesn't come back here. The first retry waits out a killed run's hold on the build
 // (`processing::HOLD_SECONDS`). The sweep re-runs builds stuck in processing as well. One try more than
 // `processing::RUNS`: a run killed on its last try (out of memory) leaves the next one to fail the build saying so
-// (`processing::give_up`), rather than the queue failing the job for its tries alone.
+// (`processing::give_up`), rather than the queue failing the job for its tries alone. Tries that ran out without a worker
+// dying leave the build for the sweep, as before.
 #[job(
     name = "builds.process",
     debounce_for = 3.seconds(),
@@ -34,8 +35,11 @@ impl ProcessBuild {
 
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
         if attempt.number() > processing::RUNS {
-            if let Some(error) = processing::give_up(self.build_id).await? {
-                attempt.fail(laravel::Error::msg(error));
+            match processing::give_up(self.build_id).await? {
+                processing::GaveUp::Died(error) | processing::GaveUp::Tries(error) => {
+                    attempt.fail(laravel::Error::msg(error));
+                }
+                processing::GaveUp::Nothing => {}
             }
             return Ok(());
         }
