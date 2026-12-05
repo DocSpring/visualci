@@ -399,6 +399,17 @@ pub fn sort_for_review(list: &mut [Snapshot], sizes: &HashMap<i64, ChangeSize>, 
 /// How many of a branch's newest builds the flaky hint looks at, on the build's own branch and on the default branch.
 pub const FLAKY_WINDOW: i64 = 8;
 
+/// Above this many changes in a build the flaky hint isn't worked out: a change that big is the change itself, not a
+/// few flaky screenshots, and reading every one of them across the windows would cost rows by the hundred thousand
+/// (and pass PostgreSQL's 65,535 parameters).
+pub const FLAKY_MAX_CHANGES: usize = 500;
+
+/// Whether the flaky hint is worked out for a build with this many changed or added snapshots.
+#[must_use]
+pub const fn hints_flaky(changes: usize) -> bool {
+    changes > 0 && changes <= FLAKY_MAX_CHANGES
+}
+
 /// How many other builds of the same commit the flaky hint compares with.
 const SAME_COMMIT_WINDOW: i64 = 20;
 
@@ -497,7 +508,8 @@ pub async fn flaky_in(build: &Build) -> laravel::Result<std::collections::HashSe
     .filter_map(|r| r.try_get("id").ok())
     .collect();
 
-    // Only this build's changes get the hint: an unchanged snapshot has nothing to review.
+    // Only this build's changes get the hint (an unchanged snapshot has nothing to review), and only up to
+    // [`FLAKY_MAX_CHANGES`] of them.
     let mine: std::collections::HashSet<(String, String)> =
         db::query!("SELECT name, platform FROM snapshots WHERE build_id = {id} AND state IN ('changed', 'added')")
             .select()
@@ -505,7 +517,7 @@ pub async fn flaky_in(build: &Build) -> laravel::Result<std::collections::HashSe
             .iter()
             .filter_map(|r| Some((r.try_get("name").ok()?, r.try_get("platform").ok()?)))
             .collect();
-    if mine.is_empty() {
+    if !hints_flaky(mine.len()) {
         return Ok(std::collections::HashSet::new());
     }
     let mut all: Vec<i64> = windows.iter().flatten().copied().chain(same_commit.iter().copied()).collect();
@@ -543,6 +555,13 @@ mod tests {
         assert!(!flips(&run("ABCD")));
         assert!(!flips(&run("ABA")));
         assert!(!flips(&run("AABBA")));
+    }
+
+    #[test]
+    fn a_build_that_changed_too_much_gets_no_flaky_hint() {
+        assert!(!hints_flaky(0), "nothing changed");
+        assert!(hints_flaky(1) && hints_flaky(FLAKY_MAX_CHANGES));
+        assert!(!hints_flaky(FLAKY_MAX_CHANGES + 1), "3,600 changes would read 133k rows");
     }
 
     #[test]
