@@ -1,0 +1,87 @@
+{{- $fails := slice -}}
+{{- $count := 0 -}}
+{{- range resources.Match "contract/fixtures/*/manifest.json" -}}
+  {{- $dir := path.Dir .Name -}}
+  {{- $name := path.Base $dir -}}
+  {{- $options := transform.Unmarshal (resources.Get (printf "%s/options.json" $dir)) -}}
+  {{- $r := partial "visualci-gallery/model.html" (dict "manifest" (transform.Unmarshal .) "options" $options) -}}
+  {{- $count = add $count 1 -}}
+  {{- with $r.error -}}
+    {{- $fails = $fails | append (printf "fixture %s: refused: %s" $name .) -}}
+  {{- else -}}
+    {{- $want := jsonify (transform.Unmarshal (resources.Get (printf "%s/model.json" $dir))) -}}
+    {{- $got := jsonify $r.model -}}
+    {{- if ne $want $got -}}
+      {{- $fails = $fails | append (printf "fixture %s: model differs\nwant %s\ngot  %s" $name $want $got) -}}
+    {{- end -}}
+    {{- $html := partial "visualci-gallery/render.html" $r.model -}}
+    {{- $wantHTML := (resources.Get (printf "%s/gallery.html" $dir)).Content -}}
+    {{- if ne $html $wantHTML -}}
+      {{- $fails = $fails | append (printf "fixture %s: gallery.html differs\n%s" $name (partial "first-difference.html" (dict "want" $wantHTML "got" $html))) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $visualci := transform.Unmarshal (resources.Get "contract/fixtures/visualci/manifest.json") -}}
+{{- range $kind := slice "errors" "option-errors" -}}
+  {{- range resources.Match (printf "contract/%s/*.json" $kind) -}}
+    {{- $json := transform.Unmarshal . -}}
+    {{- $args := cond (eq $kind "errors") (dict "manifest" $json "options" dict) (dict "manifest" $visualci "options" $json) -}}
+    {{- $r := partial "visualci-gallery/model.html" $args -}}
+    {{- $want := strings.TrimSuffix "\n" (resources.Get (replace .Name ".json" ".message")).Content -}}
+    {{- $count = add $count 1 -}}
+    {{- if ne $r.error $want -}}
+      {{- $fails = $fails | append (printf "%s: want %q, got %q" .Name $want (string $r.error)) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- /* The helpers, as the Python package's unit tests check them (assets/units.json). */ -}}
+{{- $units := transform.Unmarshal (resources.Get "units.json") -}}
+{{- range $units.shots -}}
+  {{- $count = add $count 1 -}}
+  {{- $got := jsonify (partial "visualci-gallery/parse-shot.html" (dict "name" .name "dims" (partial "visualci-gallery/resolve-dimensions.html" nil))) -}}
+  {{- if ne $got (jsonify .want) }}{{ $fails = $fails | append (printf "parse-shot %q: want %s, got %s" .name (jsonify .want) $got) }}{{ end -}}
+{{- end -}}
+{{- $peel := partial "visualci-gallery/model.html" (dict "manifest" (dict "groups" (slice (dict "name" "G" "items" (slice (dict "name" "a" "url" "https://x/a" "width" 1 "height" 1))))) "options" (dict "dimensions" $units.peel.dimensions)) -}}
+{{- range $units.peel.cases -}}
+  {{- $count = add $count 1 -}}
+  {{- $got := jsonify (partial "visualci-gallery/parse-shot.html" (dict "name" .name "dims" $peel.model.dimensions)) -}}
+  {{- if ne $got (jsonify .want) }}{{ $fails = $fails | append (printf "parse-shot %q: want %s, got %s" .name (jsonify .want) $got) }}{{ end -}}
+{{- end -}}
+{{- range $units.humanize -}}
+  {{- $count = add $count 1 -}}
+  {{- $got := partial "visualci-gallery/humanize.html" (index . 0) -}}
+  {{- if ne $got (index . 1) }}{{ $fails = $fails | append (printf "humanize %v: want %q, got %q" (index . 0) (index . 1) $got) }}{{ end -}}
+{{- end -}}
+{{- range $units.slugify -}}
+  {{- $count = add $count 1 -}}
+  {{- $got := partial "visualci-gallery/slugify.html" (index . 0) -}}
+  {{- if ne $got (index . 1) }}{{ $fails = $fails | append (printf "slugify %q: want %q, got %q" (index . 0) (index . 1) $got) }}{{ end -}}
+{{- end -}}
+{{- range $units.refused -}}
+  {{- $count = add $count 1 -}}
+  {{- $r := partial "visualci-gallery/model.html" (dict "manifest" .manifest "options" .options) -}}
+  {{- if ne $r.error .want }}{{ $fails = $fails | append (printf "refused: want %q, got %q" .want (string $r.error)) }}{{ end -}}
+{{- end -}}
+{{- range $units.accepted -}}
+  {{- $count = add $count 1 -}}
+  {{- $r := partial "visualci-gallery/model.html" (dict "manifest" .manifest "options" .options) -}}
+  {{- with $r.error }}{{ $fails = $fails | append (printf "accepted: refused with %q" .) }}{{ else -}}
+    {{- $v := index (index (index $r.model.groups 0).screens 0).variants 0 -}}
+    {{- $got := jsonify (dict "width" $v.width "bytes" $v.bytes "preload" $r.model.preload "headingLevel" $r.model.headingLevel) -}}
+    {{- if ne $got (jsonify .want) }}{{ $fails = $fails | append (printf "accepted: want %s, got %s" (jsonify .want) $got) }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- /* Screen keys that parse as numbers sort by code point too. */ -}}
+{{- $count = add $count 1 -}}
+{{- $r := partial "visualci-gallery/model.html" (dict "manifest" $units.screenOrder.manifest "options" dict) -}}
+{{- $keys := slice -}}
+{{- range (index $r.model.groups 0).screens }}{{ $keys = $keys | append .key }}{{ end -}}
+{{- if ne (jsonify $keys) (jsonify $units.screenOrder.want) }}{{ $fails = $fails | append (printf "screen order: want %s, got %s" (jsonify $units.screenOrder.want) (jsonify $keys)) }}{{ end -}}
+{{- /* The shortcode and partial refuse an option name the gallery doesn't have. */ -}}
+{{- range $units.names -}}
+  {{- $count = add $count 1 -}}
+  {{- $got := partial "visualci-gallery/check-names.html" .options -}}
+  {{- if ne $got .want }}{{ $fails = $fails | append (printf "names %v: want %q, got %q" .options .want $got) }}{{ end -}}
+{{- end -}}
+{{- range $fails }}{{ errorf "%s" . }}{{ end -}}
+{{- printf "%d checked, %d failed\n" $count (len $fails) -}}

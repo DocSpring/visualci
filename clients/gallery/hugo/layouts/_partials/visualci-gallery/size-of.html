@@ -1,0 +1,27 @@
+{{- /* A shot's size: the one its name gives, else the one its CSS width falls under (the smallest below over it), else
+the group's, else by the image's shape. .shot, .sizes, .width, .height, .group (the group's size option or nil). */ -}}
+{{- $out := index .shot.values "size" -}}
+{{- if not $out -}}
+  {{- $open := "" -}}
+  {{- $smallest := dict -}}
+  {{- $under := dict -}}
+  {{- $cw := .shot.cssWidth -}}
+  {{- range .sizes -}}
+    {{- if eq .below nil -}}
+      {{- if eq $open "" }}{{ $open = .key }}{{ end -}}
+    {{- else -}}
+      {{- if or (not $smallest) (lt .below $smallest.below) }}{{ $smallest = . }}{{ end -}}
+      {{- if and (ne $cw nil) (lt $cw .below) (or (not $under) (lt .below $under.below)) }}{{ $under = . }}{{ end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if ne $cw nil -}}
+    {{- $out = cond (ne (len $under) 0) (index $under "key") $open -}}
+  {{- else if ne .group nil -}}
+    {{- $out = .group -}}
+  {{- else if and (gt .height .width) (ne (len $smallest) 0) -}}
+    {{- $out = $smallest.key -}}
+  {{- else -}}
+    {{- $out = $open -}}
+  {{- end -}}
+{{- end -}}
+{{- return $out -}}

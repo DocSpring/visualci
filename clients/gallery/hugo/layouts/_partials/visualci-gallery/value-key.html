@@ -1,0 +1,7 @@
+{{- /* A value's key: lower-case words joined by hyphens, not only digits (a width), and not ending in "2x" (a name's last
+"2x" marks a high-density copy). */ -}}
+{{- $ok := false -}}
+{{- if eq (printf "%T" .) "string" -}}
+  {{- $ok = and (findRE `\A[a-z0-9]+(-[a-z0-9]+)*\z` . 1) (not (findRE `\A[0-9]+\z` . 1)) (not (findRE `(\A|-)2x\z` . 1)) -}}
+{{- end -}}
+{{- return not (not $ok) -}}

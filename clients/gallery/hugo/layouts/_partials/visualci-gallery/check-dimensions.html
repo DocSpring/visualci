@@ -1,0 +1,62 @@
+{{- /* Whether the dimensions option has its shape (contract/SPEC.md, "Validation"). */ -}}
+{{- $ok := eq (partial "visualci-gallery/kind.html" .) "list" -}}
+{{- $key := `\A[a-z0-9]+(-[a-z0-9]+)*\z` -}}
+{{- $keys := slice -}}
+{{- $valueKeys := slice -}}
+{{- if $ok -}}
+  {{- range $d := . -}}
+    {{- if ne (partial "visualci-gallery/kind.html" $d) "map" }}{{ $ok = false }}{{ break }}{{ end -}}
+    {{- range $k, $_ := $d -}}
+      {{- if not (in (slice "key" "label" "missing" "values") $k) }}{{ $ok = false }}{{ end -}}
+    {{- end -}}
+    {{- if not $ok }}{{ break }}{{ end -}}
+    {{- $k := index $d "key" -}}
+    {{- if or (ne (printf "%T" $k) "string") (not (findRE $key $k 1)) (in $keys $k) }}{{ $ok = false }}{{ break }}{{ end -}}
+    {{- $keys = $keys | append $k -}}
+    {{- $builtIn := in (slice "theme" "size") $k -}}
+    {{- if not (in (slice "null" "string") (partial "visualci-gallery/kind.html" (index $d "label"))) }}{{ $ok = false }}{{ break }}{{ end -}}
+    {{- $missing := index $d "missing" -}}
+    {{- if and (ne $missing nil) (not (and (eq (printf "%T" $missing) "string") (in (slice "error" "hide" "first") $missing))) }}{{ $ok = false }}{{ break }}{{ end -}}
+    {{- $values := index $d "values" -}}
+    {{- if eq $values nil -}}
+      {{- if not $builtIn }}{{ $ok = false }}{{ break }}{{ end -}}
+      {{- continue -}}
+    {{- end -}}
+    {{- if or (ne (partial "visualci-gallery/kind.html" $values) "list") (eq (len $values) 0) }}{{ $ok = false }}{{ break }}{{ end -}}
+    {{- $open := false -}}
+    {{- range $v := $values -}}
+      {{- if ne (partial "visualci-gallery/kind.html" $v) "map" }}{{ $ok = false }}{{ break }}{{ end -}}
+      {{- range $vk, $_ := $v -}}
+        {{- if not (in (slice "key" "label" "below") $vk) }}{{ $ok = false }}{{ end -}}
+      {{- end -}}
+      {{- if not $ok }}{{ break }}{{ end -}}
+      {{- $vkey := index $v "key" -}}
+      {{- if or (not (partial "visualci-gallery/value-key.html" $vkey)) (in $valueKeys $vkey) }}{{ $ok = false }}{{ break }}{{ end -}}
+      {{- $valueKeys = $valueKeys | append $vkey -}}
+      {{- if not (in (slice "null" "string") (partial "visualci-gallery/kind.html" (index $v "label"))) }}{{ $ok = false }}{{ break }}{{ end -}}
+      {{- $below := index $v "below" -}}
+      {{- if eq $below nil -}}
+        {{- $open = true -}}
+      {{- else if or (ne $k "size") (not (partial "visualci-gallery/size.html" $below)) -}}
+        {{- $ok = false }}{{ break -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if not $ok }}{{ break }}{{ end -}}
+    {{- if and (eq $k "size") (not $open) }}{{ $ok = false }}{{ break }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- /* The built-in values a dimension doesn't replace still count. */ -}}
+{{- if $ok -}}
+  {{- range $base := partialCached "visualci-gallery/default-dimensions.html" "" -}}
+    {{- $replaced := false -}}
+    {{- range $x := $ -}}
+      {{- if and (eq (index $x "key") $base.key) (eq (partial "visualci-gallery/kind.html" (index $x "values")) "list") }}{{ $replaced = true }}{{ end -}}
+    {{- end -}}
+    {{- if $replaced }}{{ continue }}{{ end -}}
+    {{- range $base.values -}}
+      {{- if in $valueKeys .key }}{{ $ok = false }}{{ end -}}
+      {{- $valueKeys = $valueKeys | append .key -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- return $ok -}}

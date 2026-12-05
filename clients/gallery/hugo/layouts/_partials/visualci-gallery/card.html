@@ -1,0 +1,66 @@
+{{- /* One card: a link to its image for the choice (which hydrate() turns into the full-size view), the images, its
+title and caption. .model, .group, .screen, .choice, .variants, .heading, .caption. */ -}}
+{{- $model := .model -}}
+{{- $sc := .screen -}}
+{{- $dims := $model.dimensions -}}
+{{- /* The images: one for each set of variants with the same url, url2x and thumb url. */ -}}
+{{- $imgs := slice -}}
+{{- range $v := .variants -}}
+  {{- $tu := "" -}}
+  {{- with $v.thumb }}{{ $tu = .url }}{{ end -}}
+  {{- $found := -1 -}}
+  {{- range $i, $img := $imgs -}}
+    {{- $w := index $img.vs 0 -}}
+    {{- $wu := "" -}}
+    {{- with $w.thumb }}{{ $wu = .url }}{{ end -}}
+    {{- if and (eq $w.url $v.url) (eq $w.url2x $v.url2x) (eq $wu $tu) }}{{ $found = $i }}{{ break }}{{ end -}}
+  {{- end -}}
+  {{- if ge $found 0 -}}
+    {{- $next := slice -}}
+    {{- range $i, $img := $imgs -}}
+      {{- if eq $i $found }}{{ $img = dict "vs" ($img.vs | append $v) }}{{ end -}}
+      {{- $next = $next | append $img -}}
+    {{- end -}}
+    {{- $imgs = $next -}}
+  {{- else -}}
+    {{- $imgs = $imgs | append (dict "vs" (slice $v)) -}}
+  {{- end -}}
+{{- end -}}
+{{- $combo := partial "visualci-gallery/card-combo.html" (dict "model" $model "screen" $sc "choice" .choice) -}}
+{{- $target := partial "visualci-gallery/combo-id.html" (dict "dims" $dims "values" $combo) -}}
+{{- $first := index $imgs 0 -}}
+{{- range $img := $imgs -}}
+  {{- $hit := false -}}
+  {{- range $img.vs }}{{ if eq (partial "visualci-gallery/combo-id.html" (dict "dims" $dims "values" .values)) $target }}{{ $hit = true }}{{ end }}{{ end -}}
+  {{- if $hit }}{{ $first = $img }}{{ break }}{{ end -}}
+{{- end -}}
+{{- $themes := index .group.values "theme" -}}
+{{- $follows := and (in $themes "light") (in $themes "dark") -}}
+{{- $themeTargets := dict -}}
+{{- if $follows -}}
+  {{- range $t := slice "light" "dark" -}}
+    {{- $c := partial "visualci-gallery/card-combo.html" (dict "model" $model "screen" $sc "choice" (merge $.choice (dict "theme" $t))) -}}
+    {{- $themeTargets = merge $themeTargets (dict $t (partial "visualci-gallery/combo-id.html" (dict "dims" $dims "values" $c))) -}}
+  {{- end -}}
+{{- end -}}
+{{- $title := partial "visualci-gallery/escape.html" $sc.title -}}
+{{- $out := printf `<li class="vg-card" data-vg-screen="%s"` (partial "visualci-gallery/escape.html" $sc.key) -}}
+{{- if partial "visualci-gallery/card-off.html" (dict "model" $model "screen" $sc "choice" .choice) }}{{ $out = printf "%s data-vg-off" $out }}{{ end -}}
+{{- if eq .group.fit "contain" }}{{ $out = printf `%s data-vg-fit="contain"` $out }}{{ end -}}
+{{- $out = printf `%s><a class="vg-thumb" href="%s" data-vg-open aria-label="%s: view full size">` $out (partial "visualci-gallery/escape.html" (index $first.vs 0).url) $title -}}
+{{- range $img := $imgs -}}
+  {{- $ids := slice -}}
+  {{- range $img.vs }}{{ $ids = $ids | append (partial "visualci-gallery/combo-id.html" (dict "dims" $dims "values" .values)) }}{{ end -}}
+  {{- $shown := index dict "none" -}}
+  {{- if $follows -}}
+    {{- $marks := slice -}}
+    {{- range $t := slice "light" "dark" }}{{ if in $ids (index $themeTargets $t) }}{{ $marks = $marks | append $t }}{{ end }}{{ end -}}
+    {{- if $marks }}{{ $shown = delimit $marks " " }}{{ end -}}
+  {{- else if in $ids $target -}}
+    {{- $shown = "" -}}
+  {{- end -}}
+  {{- $out = printf "%s%s" $out (partial "visualci-gallery/image.html" (dict "model" $model "group" $.group "title" $sc.title "variants" $img.vs "ids" $ids "shown" $shown)) -}}
+{{- end -}}
+{{- $out = printf `%s</a><%s class="vg-card-title">%s</%s>` $out .heading $title .heading -}}
+{{- if and .caption (ne $sc.caption nil) }}{{ $out = printf `%s<p class="vg-caption">%s</p>` $out (partial "visualci-gallery/escape.html" $sc.caption) }}{{ end -}}
+{{- return printf "%s</li>" $out -}}

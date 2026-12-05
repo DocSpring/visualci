@@ -1,0 +1,25 @@
+{{- /* The manifest at . (a URL), parsed: {manifest} or {error}. Read once a build: Hugo keeps a remote resource in its
+file cache with no expiry, so the cache key carries this build's start, and every build reads the manifest again
+(hugo --gc clears the old copies). Hugo itself retries a request that fails for a moment, until its timeout. */ -}}
+{{- $url := . -}}
+{{- $build := hugo.Store.Get "visualciGalleryBuild" -}}
+{{- if not $build }}{{ $build = string now.UnixNano }}{{ hugo.Store.Set "visualciGalleryBuild" $build }}{{ end -}}
+{{- $prefix := printf "The screenshots gallery couldn't read %s" $url -}}
+{{- $out := dict -}}
+{{- with try (resources.GetRemote $url (dict "key" (printf "visualci-gallery %s %s" $build $url) "headers" (dict "Accept" "application/json"))) -}}
+  {{- with .Err -}}
+    {{- $out = dict "error" (printf "%s: %s" $prefix (replaceRE `\A(?s:.*)error calling GetRemote: ` "" (string .))) -}}
+  {{- else with .Value -}}
+    {{- if ne .Data.StatusCode 200 -}}
+      {{- $out = dict "error" (printf "%s: HTTP %d" $prefix .Data.StatusCode) -}}
+    {{- else -}}
+      {{- $json := resources.FromString (printf "visualci-gallery/manifest-%s.json" (md5 .Content)) .Content -}}
+      {{- with try (transform.Unmarshal $json) -}}
+        {{- with .Err }}{{ $out = dict "error" (printf "%s: its JSON doesn't parse" $prefix) }}{{ else }}{{ $out = dict "manifest" .Value }}{{ end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- else -}}
+    {{- $out = dict "error" (printf "%s: HTTP 404" $prefix) -}}
+  {{- end -}}
+{{- end -}}
+{{- return $out -}}

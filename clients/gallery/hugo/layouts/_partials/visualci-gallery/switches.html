@@ -1,0 +1,10 @@
+{{- /* A switch for each dimension with two or more of .values (not the theme's without its switch). .model, .values,
+.place, .current, .gid. */ -}}
+{{- $out := "" -}}
+{{- range $d := .model.dimensions -}}
+  {{- $keys := index $.values $d.key -}}
+  {{- if and (gt (len $keys) 1) (or (ne $d.key "theme") $.model.themeSwitch) -}}
+    {{- $out = printf "%s%s" $out (partial "visualci-gallery/switch.html" (dict "d" $d "keys" $keys "place" $.place "current" (index $.current $d.key) "gid" $.gid)) -}}
+  {{- end -}}
+{{- end -}}
+{{- return $out -}}

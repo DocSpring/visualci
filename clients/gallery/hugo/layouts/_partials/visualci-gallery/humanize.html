@@ -1,0 +1,13 @@
+{{- /* A screen's title from its key's parts: ["billing", "free"] is "Billing, free". */ -}}
+{{- $parts := slice -}}
+{{- range . -}}
+  {{- $parts = $parts | append (strings.Trim (replaceRE `[-_]+` " " .) " ") -}}
+{{- end -}}
+{{- $text := delimit $parts ", " -}}
+{{- $out := $text -}}
+{{- with $text -}}
+  {{- $first := substr . 0 1 -}}
+  {{- $upper := index (partialCached "visualci-gallery/special-upper.html" "") $first | default (upper $first) -}}
+  {{- $out = printf "%s%s" $upper (substr . 1) -}}
+{{- end -}}
+{{- return $out -}}

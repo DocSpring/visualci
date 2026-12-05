@@ -1,0 +1,6 @@
+{{- /* An absolute http or https URL: the scheme in any case, and no character from U+0000 to U+0020 or U+007F. */ -}}
+{{- $ok := false -}}
+{{- if eq (printf "%T" .) "string" -}}
+  {{- $ok = gt (len (findRE `\A[hH][tT][tT][pP][sS]?://[^\x00-\x20\x7f]+\z` . 1)) 0 -}}
+{{- end -}}
+{{- return $ok -}}

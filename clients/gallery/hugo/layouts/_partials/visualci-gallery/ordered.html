@@ -1,0 +1,18 @@
+{{- /* A stable sort of .list ({rank, key, item}) by rank, then key (by code point: Go compares strings by their bytes,
+UTF-8's order is the code points'), then the list's order. Hugo's sort compares strings by locale, and before Hugo
+0.156 lt compares two strings that parse as numbers as numbers ("10" after "9"), so the keys are compared with a
+letter in front. Returns the items. */ -}}
+{{- $list := .list -}}
+{{- $pos := slice -}}
+{{- range $i, $a := $list -}}
+  {{- $p := 0 -}}
+  {{- range $j, $b := $list -}}
+    {{- if or (lt $b.rank $a.rank) (and (eq $b.rank $a.rank) (lt (print "k" $b.key) (print "k" $a.key))) (and (eq $b.rank $a.rank) (eq $b.key $a.key) (lt $j $i)) }}{{ $p = add $p 1 }}{{ end -}}
+  {{- end -}}
+  {{- $pos = $pos | append $p -}}
+{{- end -}}
+{{- $out := slice -}}
+{{- range $want := cond (gt (len $list) 0) (seq 0 (sub (len $list) 1)) slice -}}
+  {{- range $i, $p := $pos }}{{ if eq $p $want }}{{ $out = $out | append (slice (index $list $i).item) }}{{ end }}{{ end -}}
+{{- end -}}
+{{- return $out -}}

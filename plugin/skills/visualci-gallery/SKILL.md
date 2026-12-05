@@ -24,6 +24,7 @@ A gallery library turns the manifest into a screenshots page: a tab for each gro
 - [Docusaurus](https://visualci.com/docs/gallery/docusaurus.md): a plugin and an MDX component.
 - [VitePress](https://visualci.com/docs/gallery/vitepress.md): a Vite plugin and a Vue component.
 - [MkDocs](https://visualci.com/docs/gallery/mkdocs.md): a fenced block in any page, with Material for MkDocs.
+- [Hugo](https://visualci.com/docs/gallery/hugo.md): a shortcode in any page, or a partial in a layout.
 - [Ruby](https://visualci.com/docs/gallery/ruby.md): Rails, or any Rack app.
 - [Python](https://visualci.com/docs/gallery/python.md): Django, Flask, or Jinja.
 - [Rust](https://visualci.com/docs/gallery/rust.md): Askama, Loco and axum, or plain.

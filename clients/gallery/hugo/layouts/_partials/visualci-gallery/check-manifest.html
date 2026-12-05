@@ -1,0 +1,41 @@
+{{- /* The manifest's shape (contract/SPEC.md, "Validation"): the first problem's message, or "". */ -}}
+{{- $err := "" -}}
+{{- if or (ne (partial "visualci-gallery/kind.html" .) "map") (ne (partial "visualci-gallery/kind.html" (index . "groups")) "list") -}}
+  {{- $err = "not a gallery manifest: it has no groups" -}}
+{{- else -}}
+  {{- range $i, $g := .groups -}}
+    {{- if $err }}{{ break }}{{ end -}}
+    {{- if or (ne (partial "visualci-gallery/kind.html" $g) "map") (ne (partial "visualci-gallery/kind.html" (index $g "name")) "string") (eq (index $g "name") "") -}}
+      {{- $err = printf "gallery manifest group %d has no name" $i -}}{{- break -}}
+    {{- end -}}
+    {{- if not (in (slice "null" "string") (partial "visualci-gallery/kind.html" (index $g "title"))) -}}
+      {{- $err = printf "gallery manifest group %s: its title isn't a string" $g.name -}}{{- break -}}
+    {{- end -}}
+    {{- if ne (partial "visualci-gallery/kind.html" (index $g "items")) "list" -}}
+      {{- $err = printf "gallery manifest group %s has no items" $g.name -}}{{- break -}}
+    {{- end -}}
+    {{- range $j, $item := $g.items -}}
+      {{- $where := printf "gallery manifest group %s, item %d" $g.name $j -}}
+      {{- if or (ne (partial "visualci-gallery/kind.html" $item) "map") (ne (partial "visualci-gallery/kind.html" (index $item "name")) "string") (eq (index $item "name") "") -}}
+        {{- $err = printf "%s has no name" $where -}}{{- break -}}
+      {{- end -}}
+      {{- $where = printf "%s (%s)" $where $item.name -}}
+      {{- if not (partial "visualci-gallery/absolute.html" (index $item "url")) -}}
+        {{- $err = printf "%s: its url isn't an http(s) URL" $where -}}{{- break -}}
+      {{- end -}}
+      {{- if not (and (partial "visualci-gallery/size.html" (index $item "width")) (partial "visualci-gallery/size.html" (index $item "height"))) -}}
+        {{- $err = printf "%s: its width and height aren't whole numbers from 1 to 1000000" $where -}}{{- break -}}
+      {{- end -}}
+      {{- if not (partial "visualci-gallery/bytes.html" (dict "v" (index $item "bytes") "null" true)) -}}
+        {{- $err = printf "%s: its bytes isn't a whole number" $where -}}{{- break -}}
+      {{- end -}}
+      {{- $t := index $item "thumb" -}}
+      {{- if ne $t nil -}}
+        {{- if not (and (eq (partial "visualci-gallery/kind.html" $t) "map") (partial "visualci-gallery/absolute.html" (index $t "url")) (partial "visualci-gallery/size.html" (index $t "width")) (partial "visualci-gallery/size.html" (index $t "height")) (partial "visualci-gallery/bytes.html" (dict "v" (index $t "bytes") "null" true))) -}}
+          {{- $err = printf "%s: its thumb needs an http(s) url, a width and a height" $where -}}{{- break -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- return $err -}}

@@ -1,0 +1,15 @@
+{{- /* The built-in dimensions with the option's changes (. is the checked option, or nil), then the option's own. */ -}}
+{{- $given := . | default slice -}}
+{{- $out := slice -}}
+{{- $resolve := dict -}}
+{{- range $base := partialCached "visualci-gallery/default-dimensions.html" "" -}}
+  {{- $d := dict -}}
+  {{- range $given }}{{ if eq .key $base.key }}{{ $d = . }}{{ end }}{{ end -}}
+  {{- $out = $out | append (partial "visualci-gallery/resolve-dimension.html" (dict "d" $d "base" $base)) -}}
+{{- end -}}
+{{- range $given -}}
+  {{- if not (in (slice "theme" "size") .key) -}}
+    {{- $out = $out | append (partial "visualci-gallery/resolve-dimension.html" (dict "d" . "base" nil)) -}}
+  {{- end -}}
+{{- end -}}
+{{- return $out -}}

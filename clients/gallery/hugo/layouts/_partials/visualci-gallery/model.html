@@ -1,0 +1,266 @@
+{{- /* The gallery's model (contract/SPEC.md, "The model"): {model} or {error}, the first problem's message, when the
+manifest or the options are invalid or nothing in the manifest can be shown. .manifest (parsed), .options (a map in the
+contract's spelling). A line-for-line port of the Python package's _model.py. */ -}}
+{{- $m := .manifest -}}
+{{- $o := .options | default dict -}}
+{{- $err := partial "visualci-gallery/check-manifest.html" $m -}}
+{{- $heading := 2 -}}
+{{- $title := "Screenshots" -}}
+{{- $gid := "vg" -}}
+{{- $dims := slice -}}
+{{- if not $err -}}
+  {{- $lv := index $o "headingLevel" -}}
+  {{- if ne $lv nil -}}
+    {{- if partial "visualci-gallery/whole.html" $lv -}}
+      {{- if lt $lv 1 }}{{ $heading = 1 }}{{ else if gt $lv 4 }}{{ $heading = 4 }}{{ else }}{{ $heading = int $lv }}{{ end -}}
+    {{- else -}}
+      {{- $err = "gallery option headingLevel is invalid" -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if and (not $err) (isset $o "title") -}}
+  {{- $t := index $o "title" -}}
+  {{- if eq $t nil }}{{ $title = index dict "none" }}{{ else if eq (printf "%T" $t) "string" }}{{ $title = $t }}{{ else }}{{ $err = "gallery option title is invalid" }}{{ end -}}
+{{- end -}}
+{{- if not $err -}}
+  {{- $idv := index $o "id" -}}
+  {{- if ne $idv nil -}}
+    {{- if and (eq (printf "%T" $idv) "string") (findRE `\A[A-Za-z][A-Za-z0-9_-]*\z` $idv 1) }}{{ $gid = $idv }}{{ else }}{{ $err = "gallery option id is invalid" }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- if not $err -}}
+  {{- $dv := index $o "dimensions" -}}
+  {{- if and (ne $dv nil) (not (partial "visualci-gallery/check-dimensions.html" $dv)) -}}
+    {{- $err = "gallery option dimensions is invalid" -}}
+  {{- else -}}
+    {{- $dims = partial "visualci-gallery/resolve-dimensions.html" $dv -}}
+  {{- end -}}
+{{- end -}}
+{{- if not $err -}}
+  {{- $err = partial "visualci-gallery/check-options.html" (dict "o" $o "dims" $dims) -}}
+{{- end -}}
+
+{{- $out := dict -}}
+{{- if not $err -}}
+  {{- $screensOpt := index $o "screens" | default dict -}}
+  {{- $groupsOpt := index $o "groups" | default dict -}}
+  {{- $order := index $o "order" | default slice -}}
+  {{- $groupOrder := index $o "groupOrder" | default slice -}}
+  {{- $sizes := slice -}}
+  {{- $width := 1 -}}
+  {{- range $dims -}}
+    {{- if eq .key "size" }}{{ $sizes = .values }}{{ end -}}
+    {{- if gt (len .values) $width }}{{ $width = len .values }}{{ end -}}
+  {{- end -}}
+  {{- $base := add $width 1 -}}
+  {{- $built := slice -}}
+  {{- $slugs := slice -}}
+  {{- range $g := $m.groups -}}
+    {{- if $err }}{{ break }}{{ end -}}
+    {{- $set := index $groupsOpt $g.name | default dict -}}
+    {{- $shots := slice -}}
+    {{- range $item := $g.items -}}
+      {{- $shot := partial "visualci-gallery/parse-shot.html" (dict "name" $item.name "dims" $dims) -}}
+      {{- $size := partial "visualci-gallery/size-of.html" (dict "shot" $shot "sizes" $sizes "width" (int $item.width) "height" (int $item.height) "group" (index $set "size")) -}}
+      {{- $shots = $shots | append (dict "item" $item "key" $shot.key "values" (merge $shot.values (dict "size" $size)) "x2" $shot.x2 "cssWidth" $shot.cssWidth) -}}
+    {{- end -}}
+    {{- /* The group's values of each dimension: those its items name, else the dimension's first. */ -}}
+    {{- $named := dict -}}
+    {{- range $d := $dims -}}
+      {{- $keys := slice -}}
+      {{- range $v := $d.values -}}
+        {{- range $shots }}{{ if eq (index .values $d.key) $v.key }}{{ $keys = $keys | append $v.key }}{{ break }}{{ end }}{{ end -}}
+      {{- end -}}
+      {{- if not $keys }}{{ $keys = slice (index $d.values 0).key }}{{ end -}}
+      {{- $named = merge $named (dict $d.key $keys) -}}
+    {{- end -}}
+    {{- /* Each screen's variants, by combination; screens in the order their key first appears. */ -}}
+    {{- $s := newScratch -}}
+    {{- $s.Set "variants" dict -}}
+    {{- $s.Set "ids" dict -}}
+    {{- $screenKeys := slice -}}
+    {{- range $shot := $shots -}}
+      {{- $item := $shot.item -}}
+      {{- $ids := index ($s.Get "ids") $shot.key -}}
+      {{- if eq $ids nil }}{{ $ids = slice }}{{ $screenKeys = $screenKeys | append $shot.key }}{{ end -}}
+      {{- $opts := dict -}}
+      {{- range $d := $dims -}}
+        {{- $given := index $shot.values $d.key -}}
+        {{- $opts = merge $opts (dict $d.key (cond (ne $given nil) (slice $given) (index $named $d.key))) -}}
+      {{- end -}}
+      {{- range $c := partial "visualci-gallery/combinations.html" (dict "dims" $dims "opts" $opts) -}}
+        {{- $mk := string (jsonify (slice $shot.key (partial "visualci-gallery/combo-id.html" (dict "dims" $dims "values" $c)))) -}}
+        {{- $v := index ($s.Get "variants") $mk -}}
+        {{- if eq $v nil -}}
+          {{- $v = dict "values" $c "url" "" "url2x" nil "width" 0 "height" 0 "bytes" nil "bytes2x" nil "thumb" nil -}}
+          {{- $ids = $ids | append $mk -}}
+        {{- end -}}
+        {{- $bytes := index $item "bytes" -}}
+        {{- if ne $bytes nil }}{{ $bytes = int $bytes }}{{ end -}}
+        {{- if $shot.x2 -}}
+          {{- if eq $v.url2x nil -}}
+            {{- $v = dict "values" $v.values "url" $v.url "url2x" $item.url "width" $v.width "height" $v.height "bytes" $v.bytes "bytes2x" $bytes "thumb" $v.thumb -}}
+          {{- end -}}
+        {{- else if eq $v.url "" -}}
+          {{- /* An image wider than the width its name gives was taken at a higher density: shown at the name's width,
+          its height rounded half up in integers (the same in every language). */ -}}
+          {{- $w := int $item.width -}}
+          {{- $h := int $item.height -}}
+          {{- $cw := $shot.cssWidth -}}
+          {{- if and (ne $cw nil) (gt $w $cw) -}}
+            {{- $h = div (add (mul 2 $h $cw) $w) (mul 2 $w) -}}
+            {{- $w = $cw -}}
+          {{- end -}}
+          {{- $thumb := index dict "none" -}}
+          {{- with $t := index $item "thumb" -}}
+            {{- $tb := index $t "bytes" -}}
+            {{- if ne $tb nil }}{{ $tb = int $tb }}{{ end -}}
+            {{- $thumb = dict "url" $t.url "width" (int $t.width) "height" (int $t.height) "bytes" $tb -}}
+          {{- end -}}
+          {{- $v = dict "values" $v.values "url" $item.url "url2x" $v.url2x "width" $w "height" $h "bytes" $bytes "bytes2x" $v.bytes2x "thumb" $thumb -}}
+        {{- end -}}
+        {{- $s.SetInMap "variants" $mk $v -}}
+      {{- end -}}
+      {{- $s.SetInMap "ids" $shot.key $ids -}}
+    {{- end -}}
+    {{- /* The screens that have something to show; titles are made from these keys only. */ -}}
+    {{- $kept := slice -}}
+    {{- $all := slice -}}
+    {{- range $key := $screenKeys -}}
+      {{- $ranked := slice -}}
+      {{- range $mk := index ($s.Get "ids") $key -}}
+        {{- $v := index ($s.Get "variants") $mk -}}
+        {{- if eq $v.url "" }}{{ continue }}{{ end -}}
+        {{- $rank := 0 -}}
+        {{- range $d := $dims -}}
+          {{- $idx := 0 -}}
+          {{- range $i, $x := $d.values }}{{ if eq $x.key (index $v.values $d.key) }}{{ $idx = $i }}{{ end }}{{ end -}}
+          {{- $rank = add (mul $rank $base) $idx -}}
+        {{- end -}}
+        {{- $ranked = $ranked | append (dict "rank" $rank "key" "" "item" $v) -}}
+      {{- end -}}
+      {{- if not $ranked }}{{ continue }}{{ end -}}
+      {{- $variants := partial "visualci-gallery/ordered.html" (dict "list" $ranked) -}}
+      {{- $kept = $kept | append (dict "key" $key "variants" $variants) -}}
+      {{- range $variants }}{{ $all = $all | append . }}{{ end -}}
+    {{- end -}}
+    {{- if not $kept }}{{ continue }}{{ end -}}
+    {{- $groupValues := partial "visualci-gallery/values-of.html" (dict "dims" $dims "variants" $all) -}}
+    {{- /* Every combination a screen should have: the group's values of each "error" dimension, the screen's own of the
+    rest. One theme's picture never stands in for another's. */ -}}
+    {{- range $sc := $kept -}}
+      {{- $own := partial "visualci-gallery/values-of.html" (dict "dims" $dims "variants" $sc.variants) -}}
+      {{- $have := slice -}}
+      {{- range $sc.variants }}{{ $have = $have | append (partial "visualci-gallery/combo-id.html" (dict "dims" $dims "values" .values)) }}{{ end -}}
+      {{- $opts := dict -}}
+      {{- range $d := $dims }}{{ $opts = merge $opts (dict $d.key (index (cond (eq $d.missing "error") $groupValues $own) $d.key)) }}{{ end -}}
+      {{- range $c := partial "visualci-gallery/combinations.html" (dict "dims" $dims "opts" $opts) -}}
+        {{- $id := partial "visualci-gallery/combo-id.html" (dict "dims" $dims "values" $c) -}}
+        {{- if not (in $have $id) -}}
+          {{- $err = printf "gallery screen %s in group %s has no %s screenshot" $sc.key $g.name (replace $id "." " ") -}}
+          {{- break -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if $err }}{{ break }}{{ end -}}
+    {{- end -}}
+    {{- if $err }}{{ break }}{{ end -}}
+    {{- /* Titles drop the leading folders every kept key shares. */ -}}
+    {{- $common := slice -}}
+    {{- range $i, $sc := $kept -}}
+      {{- $parts := split $sc.key "/" -}}
+      {{- $folder := first (sub (len $parts) 1) $parts -}}
+      {{- if eq $i 0 -}}
+        {{- $common = $folder -}}
+      {{- else -}}
+        {{- $n := 0 -}}
+        {{- range $j, $part := $common }}{{ if and (lt $j (len $folder)) (eq $part (index $folder $j)) (eq $n $j) }}{{ $n = add $n 1 }}{{ end }}{{ end -}}
+        {{- $common = first $n $common -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $prefix := len $common -}}
+    {{- $listed := slice -}}
+    {{- range $sc := $kept -}}
+      {{- $screen := index $screensOpt $sc.key | default dict -}}
+      {{- $stitle := index $screen "title" -}}
+      {{- if eq $stitle nil }}{{ $stitle = partial "visualci-gallery/humanize.html" (after $prefix (split $sc.key "/")) }}{{ end -}}
+      {{- $rank := len $order -}}
+      {{- range $i, $k := $order }}{{ if and (eq $k $sc.key) (eq $rank (len $order)) }}{{ $rank = $i }}{{ end }}{{ end -}}
+      {{- $listed = $listed | append (dict "rank" $rank "key" $sc.key "item" (dict "key" $sc.key "title" $stitle "caption" (index $screen "caption") "variants" $sc.variants)) -}}
+    {{- end -}}
+    {{- $slugBase := partial "visualci-gallery/slugify.html" $g.name -}}
+    {{- $slug := $slugBase -}}
+    {{- range $n := seq 2 (add (len $slugs) 2) -}}
+      {{- if not (in $slugs $slug) }}{{ break }}{{ end -}}
+      {{- $slug = printf "%s-%d" $slugBase $n -}}
+    {{- end -}}
+    {{- $slugs = $slugs | append $slug -}}
+    {{- $gtitle := index $set "title" -}}
+    {{- if eq $gtitle nil }}{{ $gtitle = index $g "title" }}{{ end -}}
+    {{- if eq $gtitle nil }}{{ $gtitle = $g.name }}{{ end -}}
+    {{- $built = $built | append (dict "name" $g.name "title" $gtitle "slug" $slug "fit" (index $set "fit" | default "cover") "values" $groupValues "screens" (partial "visualci-gallery/ordered.html" (dict "list" $listed))) -}}
+  {{- end -}}
+  {{- if and (not $err) (not $built) }}{{ $err = "the gallery manifest has no screenshots to show" }}{{ end -}}
+
+  {{- if not $err -}}
+    {{- /* Named groups first; the rest keep the manifest's order. */ -}}
+    {{- $ranked := slice -}}
+    {{- range $g := $built -}}
+      {{- $rank := len $groupOrder -}}
+      {{- range $i, $k := $groupOrder }}{{ if and (eq $k $g.name) (eq $rank (len $groupOrder)) }}{{ $rank = $i }}{{ end }}{{ end -}}
+      {{- $ranked = $ranked | append (dict "rank" $rank "key" "" "item" $g) -}}
+    {{- end -}}
+    {{- $built = partial "visualci-gallery/ordered.html" (dict "list" $ranked) -}}
+    {{- /* Each size value's shape: portrait when more of its variants are taller than wide than aren't. */ -}}
+    {{- $shaped := slice -}}
+    {{- range $d := $dims -}}
+      {{- $values := slice -}}
+      {{- range $value := $d.values -}}
+        {{- $shape := index dict "none" -}}
+        {{- if eq $d.key "size" -}}
+          {{- $at := 0 -}}
+          {{- $tall := 0 -}}
+          {{- range $built }}{{ range .screens }}{{ range .variants }}{{ if eq (index .values "size") $value.key }}{{ $at = add $at 1 }}{{ if gt .height .width }}{{ $tall = add $tall 1 }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end -}}
+          {{- $shape = cond (gt $tall (sub $at $tall)) "portrait" "landscape" -}}
+        {{- end -}}
+        {{- $values = $values | append (dict "key" $value.key "label" $value.label "below" $value.below "shape" $shape) -}}
+      {{- end -}}
+      {{- $shaped = $shaped | append (dict "key" $d.key "label" $d.label "missing" $d.missing "values" $values) -}}
+    {{- end -}}
+    {{- $preload := index $o "preload" -}}
+    {{- if or (eq $preload nil) (eq $preload true) -}}
+      {{- $preload = index dict "none" -}}
+    {{- else if eq $preload false -}}
+      {{- $preload = "off" -}}
+    {{- else -}}
+      {{- $caps := dict -}}
+      {{- range $k, $d := dict "fold" 250 "count" 500 "bytes" 50000000 "parallel" 4 -}}
+        {{- $x := index $preload $k -}}
+        {{- $caps = merge $caps (dict $k (cond (ne $x nil) (int (or $x 0)) $d)) -}}
+      {{- end -}}
+      {{- $preload = $caps -}}
+    {{- end -}}
+    {{- $seeAll := index $o "seeAll" -}}
+    {{- if ne $seeAll nil -}}
+      {{- $text := index $seeAll "text" -}}
+      {{- if eq $text nil }}{{ $text = "See all screenshots" }}{{ end -}}
+      {{- $seeAll = dict "href" $seeAll.href "text" $text -}}
+    {{- end -}}
+    {{- $layout := index $o "layout" | default "grid" -}}
+    {{- $switch := index $o "themeSwitch" -}}
+    {{- $credit := index $o "credit" -}}
+    {{- $out = dict "model" (dict
+      "layout" $layout
+      "themeSwitch" (and (eq $layout "grid") (ne $switch false))
+      "seeAll" $seeAll
+      "title" $title
+      "label" (cond (eq $title nil) "Screenshots" $title)
+      "headingLevel" $heading
+      "id" $gid
+      "credit" (eq $credit true)
+      "preload" $preload
+      "dimensions" $shaped
+      "groups" $built) -}}
+  {{- end -}}
+{{- end -}}
+{{- if $err }}{{ $out = dict "error" $err }}{{ end -}}
+{{- return $out -}}

@@ -1,0 +1,19 @@
+{{- /* A dimension's switch: segmented buttons for two or three values, a select-only combobox for more. .d, .keys,
+.place, .current, .gid (escaped). */ -}}
+{{- $d := .d -}}
+{{- $labels := dict -}}
+{{- range $d.values }}{{ $labels = merge $labels (dict .key (partial "visualci-gallery/escape.html" .label)) }}{{ end -}}
+{{- $name := partial "visualci-gallery/escape.html" $d.label -}}
+{{- $out := "" -}}
+{{- if le (len .keys) 3 -}}
+  {{- $out = printf `<div class="vg-seg" role="group" aria-label="%s" data-vg-dim="%s">` $name $d.key -}}
+  {{- range .keys }}{{ $out = printf `%s<button type="button" data-vg-set="%s" aria-pressed="false">%s</button>` $out . (index $labels .) }}{{ end -}}
+  {{- $out = printf "%s</div>" $out -}}
+{{- else -}}
+  {{- /* "--" can't occur in a slug or a key, so these ids never meet another. */ -}}
+  {{- $list := printf "%s-%s--%s" .gid .place $d.key -}}
+  {{- $out = printf `<div class="vg-combo" data-vg-dim="%s"><button type="button" class="vg-combo-button" role="combobox" aria-label="%s" aria-haspopup="listbox" aria-expanded="false" aria-controls="%s">%s</button><ul class="vg-combo-list" role="listbox" id="%s" aria-label="%s" hidden>` $d.key $name $list (index $labels .current) $list $name -}}
+  {{- range .keys }}{{ $out = printf `%s<li role="option" id="%s--%s" data-vg-set="%s" aria-selected="false">%s</li>` $out $list . . (index $labels .) }}{{ end -}}
+  {{- $out = printf "%s</ul></div>" $out -}}
+{{- end -}}
+{{- return $out -}}

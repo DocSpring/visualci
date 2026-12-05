@@ -1,0 +1,18 @@
+# The gallery contract's golden fixtures (../../contract) through the module's partials: every fixture's manifest and
+# options give exactly its model.json (as data) and gallery.html (byte for byte), and every manifest in errors/ and
+# option in option-errors/ is refused with its message. Run by run.sh; a failure fails the build.
+baseURL = "https://example.com/"
+disableKinds = ["page", "section", "taxonomy", "term", "RSS", "sitemap", "404"]
+
+[[module.mounts]]
+source = "layouts"
+target = "layouts"
+[[module.mounts]]
+source = "../layouts"
+target = "layouts"
+[[module.mounts]]
+source = "../../contract"
+target = "assets/contract"
+[[module.mounts]]
+source = "assets"
+target = "assets"

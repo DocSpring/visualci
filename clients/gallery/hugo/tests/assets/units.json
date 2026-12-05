@@ -1,0 +1,559 @@
+{
+  "shots": [
+    {
+      "name": "overview-dark-1440",
+      "want": {
+        "key": "overview",
+        "values": {
+          "theme": "dark"
+        },
+        "x2": false,
+        "cssWidth": 1440
+      }
+    },
+    {
+      "name": "ios/usage-light.png",
+      "want": {
+        "key": "ios/usage",
+        "values": {
+          "theme": "light"
+        },
+        "x2": false,
+        "cssWidth": null
+      }
+    },
+    {
+      "name": "shots/app/billing/1440-dark-2x",
+      "want": {
+        "key": "shots/app/billing",
+        "values": {
+          "theme": "dark"
+        },
+        "x2": true,
+        "cssWidth": 1440
+      }
+    },
+    {
+      "name": "dark-mode-light",
+      "want": {
+        "key": "dark-mode",
+        "values": {
+          "theme": "light"
+        },
+        "x2": false,
+        "cssWidth": null
+      }
+    },
+    {
+      "name": "home-1440-light",
+      "want": {
+        "key": "home",
+        "values": {
+          "theme": "light"
+        },
+        "x2": false,
+        "cssWidth": 1440
+      }
+    },
+    {
+      "name": "home-phone-dark",
+      "want": {
+        "key": "home",
+        "values": {
+          "theme": "dark",
+          "size": "phone"
+        },
+        "x2": false,
+        "cssWidth": null
+      }
+    },
+    {
+      "name": "shots/home/phone-light",
+      "want": {
+        "key": "shots/home",
+        "values": {
+          "theme": "light",
+          "size": "phone"
+        },
+        "x2": false,
+        "cssWidth": null
+      }
+    },
+    {
+      "name": "issues/1440",
+      "want": {
+        "key": "issues",
+        "values": {},
+        "x2": false,
+        "cssWidth": 1440
+      }
+    },
+    {
+      "name": "issues/390-2x",
+      "want": {
+        "key": "issues",
+        "values": {},
+        "x2": true,
+        "cssWidth": 390
+      }
+    },
+    {
+      "name": "overview-1440",
+      "want": {
+        "key": "overview-1440",
+        "values": {},
+        "x2": false,
+        "cssWidth": null
+      }
+    },
+    {
+      "name": "light",
+      "want": {
+        "key": "light",
+        "values": {},
+        "x2": false,
+        "cssWidth": null
+      }
+    },
+    {
+      "name": "1440-dark",
+      "want": {
+        "key": "1440-dark",
+        "values": {},
+        "x2": false,
+        "cssWidth": null
+      }
+    },
+    {
+      "name": "a-1440-2x",
+      "want": {
+        "key": "a-1440-2x",
+        "values": {},
+        "x2": false,
+        "cssWidth": null
+      }
+    },
+    {
+      "name": "x/١٤٤٠-light",
+      "want": {
+        "key": "x/١٤٤٠",
+        "values": {
+          "theme": "light"
+        },
+        "x2": false,
+        "cssWidth": null
+      }
+    },
+    {
+      "name": "a-light-1440\n",
+      "want": {
+        "key": "a-light-1440\n",
+        "values": {},
+        "x2": false,
+        "cssWidth": null
+      }
+    },
+    {
+      "name": "logo.PNG",
+      "want": {
+        "key": "logo",
+        "values": {},
+        "x2": false,
+        "cssWidth": null
+      }
+    },
+    {
+      "name": "a-light-0390",
+      "want": {
+        "key": "a",
+        "values": {
+          "theme": "light"
+        },
+        "x2": false,
+        "cssWidth": 390
+      }
+    },
+    {
+      "name": "a-light-0000000000000000000000001440",
+      "want": {
+        "key": "a",
+        "values": {
+          "theme": "light"
+        },
+        "x2": false,
+        "cssWidth": 1440
+      }
+    },
+    {
+      "name": "a-light-12345678901234567890",
+      "want": {
+        "key": "a",
+        "values": {
+          "theme": "light"
+        },
+        "x2": false,
+        "cssWidth": 1000000000000000000
+      }
+    }
+  ],
+  "peel": {
+    "dimensions": [
+      {
+        "key": "theme",
+        "values": [
+          {
+            "key": "light"
+          },
+          {
+            "key": "dark"
+          },
+          {
+            "key": "high-contrast"
+          }
+        ]
+      },
+      {
+        "key": "lang",
+        "values": [
+          {
+            "key": "en"
+          },
+          {
+            "key": "fr"
+          }
+        ]
+      }
+    ],
+    "cases": [
+      {
+        "name": "pricing-high-contrast-fr",
+        "want": {
+          "key": "pricing",
+          "values": {
+            "theme": "high-contrast",
+            "lang": "fr"
+          },
+          "x2": false,
+          "cssWidth": null
+        }
+      },
+      {
+        "name": "dark-light",
+        "want": {
+          "key": "dark",
+          "values": {
+            "theme": "light"
+          },
+          "x2": false,
+          "cssWidth": null
+        }
+      }
+    ]
+  },
+  "humanize": [
+    [["billing", "free_plan"], "Billing, free plan"],
+    [["--x--"], "X"],
+    [["ßig"], "SSig"],
+    [["élan"], "Élan"]
+  ],
+  "slugify": [
+    ["Mac approver", "mac-approver"],
+    ["İOS", "os"],
+    ["---", "group"]
+  ],
+  "refused": [
+    {
+      "manifest": {
+        "groups": [
+          {
+            "name": "G",
+            "items": [
+              {
+                "name": "a-light-1440",
+                "url": "https://x/a-light-1440.png",
+                "width": 1440,
+                "height": 900
+              },
+              {
+                "name": "a-dark-1440",
+                "url": "https://x/b.png",
+                "width": 1440,
+                "height": 900
+              },
+              {
+                "name": "a-light-390",
+                "url": "https://x/c.png",
+                "width": 390,
+                "height": 844
+              }
+            ]
+          }
+        ]
+      },
+      "options": {},
+      "want": "gallery screen a in group G has no dark phone screenshot"
+    },
+    {
+      "manifest": {
+        "groups": [
+          {
+            "name": "G",
+            "items": [
+              {
+                "name": "a",
+                "url": "https://x/a.png",
+                "width": true,
+                "height": 900.0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {},
+      "want": "gallery manifest group G, item 0 (a): its width and height aren't whole numbers from 1 to 1000000"
+    },
+    {
+      "manifest": {
+        "groups": [
+          {
+            "name": "G",
+            "items": [
+              {
+                "name": "a",
+                "url": "https://x/a.png",
+                "width": 1440.0,
+                "height": 900.0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "headingLevel": true
+      },
+      "want": "gallery option headingLevel is invalid"
+    },
+    {
+      "manifest": {
+        "groups": [
+          {
+            "name": "G",
+            "items": [
+              {
+                "name": "a",
+                "url": "https://x/a.png",
+                "width": 1440.0,
+                "height": 900.0,
+                "bytes": true
+              }
+            ]
+          }
+        ]
+      },
+      "options": {},
+      "want": "gallery manifest group G, item 0 (a): its bytes isn't a whole number"
+    },
+    {
+      "manifest": {
+        "groups": [
+          {
+            "name": "G",
+            "items": [
+              {
+                "name": "a",
+                "url": "https://x/a.png",
+                "width": 1440.0,
+                "height": 900.0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "preload": {
+          "count": true
+        }
+      },
+      "want": "gallery option preload is invalid"
+    },
+    {
+      "manifest": {
+        "groups": [
+          {
+            "name": "G",
+            "items": [
+              {
+                "name": "a",
+                "url": "https://x/a.png",
+                "width": 1440.0,
+                "height": 900.0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "headingLevel": "2"
+      },
+      "want": "gallery option headingLevel is invalid"
+    }
+  ],
+  "accepted": [
+    {
+      "manifest": {
+        "groups": [
+          {
+            "name": "G",
+            "items": [
+              {
+                "name": "a",
+                "url": "https://x/a.png",
+                "width": 1440.0,
+                "height": 900.0,
+                "bytes": 2000.0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "preload": {
+          "count": 10.0
+        },
+        "headingLevel": 1e20
+      },
+      "want": {
+        "width": 1440,
+        "bytes": 2000,
+        "preload": {
+          "fold": 250,
+          "count": 10,
+          "bytes": 50000000,
+          "parallel": 4
+        },
+        "headingLevel": 4
+      }
+    }
+  ],
+  "screenOrder": {
+    "manifest": {
+      "groups": [
+        {
+          "name": "G",
+          "items": [
+            {
+              "name": "about-light-1440",
+              "url": "https://x/about-light.png",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "name": "about-dark-1440",
+              "url": "https://x/about-dark.png",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "name": "10-light-1440",
+              "url": "https://x/10-light.png",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "name": "10-dark-1440",
+              "url": "https://x/10-dark.png",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "name": "2-light-1440",
+              "url": "https://x/2-light.png",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "name": "2-dark-1440",
+              "url": "https://x/2-dark.png",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "name": "1-light-1440",
+              "url": "https://x/1-light.png",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "name": "1-dark-1440",
+              "url": "https://x/1-dark.png",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "name": "1e3-light-1440",
+              "url": "https://x/1e3-light.png",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "name": "1e3-dark-1440",
+              "url": "https://x/1e3-dark.png",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "name": "inf-light-1440",
+              "url": "https://x/inf-light.png",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "name": "inf-dark-1440",
+              "url": "https://x/inf-dark.png",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "name": "Zeta-light-1440",
+              "url": "https://x/Zeta-light.png",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "name": "Zeta-dark-1440",
+              "url": "https://x/Zeta-dark.png",
+              "width": 1440,
+              "height": 900
+            }
+          ]
+        }
+      ]
+    },
+    "want": ["1", "10", "1e3", "2", "Zeta", "about", "inf"]
+  },
+  "names": [
+    {
+      "options": {
+        "themeswitch": false
+      },
+      "want": "unknown option themeswitch (options use the gallery's spelling: headingLevel, groupOrder, themeSwitch, seeAll)"
+    },
+    {
+      "options": {
+        "heading_level": 3,
+        "title": null
+      },
+      "want": "unknown option heading_level (options use the gallery's spelling: headingLevel, groupOrder, themeSwitch, seeAll)"
+    },
+    {
+      "options": {
+        "headingLevel": 3,
+        "title": null,
+        "seeAll": {
+          "href": "/"
+        }
+      },
+      "want": ""
+    }
+  ]
+}

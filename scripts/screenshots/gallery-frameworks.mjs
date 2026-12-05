@@ -1,18 +1,20 @@
 // The gallery's framework integrations in a real browser (clients/gallery: react's Next.js example, docusaurus,
-// vitepress, and the Python package's MkDocs example): each example site is built offline (the contract's fleetlayer
-// fixture as its manifest), served, and checked in Chromium. The page hydrates with no console error (a React or Vue
-// hydration mismatch logs one), the gallery's switches and full-size view work, a client-side navigation to another
-// page hydrates its gallery, and a gallery with the theme switch off follows the site's own light and dark toggle.
+// vitepress, the Python package's MkDocs example and the Hugo module's example): each example site is built offline
+// (the contract's fleetlayer fixture as its manifest), served, and checked in Chromium. The page hydrates with no console
+// error (a React or Vue hydration mismatch logs one), the gallery's switches and full-size view work, a client-side
+// navigation to another page hydrates its gallery (a plain link's page load, on Hugo's static site), and a gallery with
+// the theme switch off follows the site's own light and dark toggle.
 // Then the tour page's shots, at 1440 and 390 px wide, light and dark, as `gallery-frameworks/<site>/<width>-<theme>.png`.
 //
-//   node gallery-frameworks.mjs [--out out/shots] [--only next,docusaurus,vitepress,mkdocs]
+//   node gallery-frameworks.mjs [--out out/shots] [--only next,docusaurus,vitepress,mkdocs,hugo]
 //
-// Needs `pnpm install && pnpm build` in clients/gallery, `bin/assets` in clients/gallery/python, and a Python with
-// the package, MkDocs and Material installed (pip install -r examples/requirements.txt -e .): GALLERY_PYTHON, default
-// python3.
+// Needs `pnpm install && pnpm build` in clients/gallery, `bin/assets` in clients/gallery/python, a Python with the
+// package, MkDocs and Material installed (pip install -r examples/requirements.txt -e .): GALLERY_PYTHON, default
+// python3, and Hugo (mise.toml).
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdir, readFile, rm, stat } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
@@ -26,7 +28,7 @@ const fixture = join(gallery, 'contract/fixtures/fleetlayer/manifest.json')
 const stub = join(gallery, 'js/test/stub-fetch.mjs')
 
 function args() {
-  const out = { out: 'out/shots', only: 'next,docusaurus,vitepress,mkdocs' }
+  const out = { out: 'out/shots', only: 'next,docusaurus,vitepress,mkdocs,hugo' }
   const argv = process.argv.slice(2)
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i].replace(/^--/, '')
@@ -55,6 +57,40 @@ from mkdocs.commands.build import build
 from mkdocs.config import load_config
 build(load_config("mkdocs.yml", site_dir="site"))
 `
+
+// Hugo reads the manifest itself, with no hook to answer it from the fixture: a copy of the example site reads it from
+// a local server instead (Hugo's security policy allows that address in the copy), with the workspace's built script and
+// stylesheet as the site's own copies (assets/visualci-gallery/) in place of jsDelivr's, and the module from this
+// checkout (HUGO_MODULE_REPLACEMENTS).
+async function buildHugo(dir) {
+  const work = await mkdtemp(join(tmpdir(), 'gallery-hugo-'))
+  const manifest = await readFile(fixture)
+  const server = createServer((req, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(manifest))
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const url = `http://127.0.0.1:${server.address().port}/g/acme/web.json`
+  try {
+    await cp(dir, work, { recursive: true, filter: (src) => !/[/\\](public|resources)$/.test(src) })
+    for (const folder of ['content', 'layouts']) {
+      for (const name of await readdir(join(work, folder))) {
+        const file = join(work, folder, name)
+        await writeFile(file, (await readFile(file, 'utf8')).replaceAll('https://app.visualci.com/g/acme/web.json', url))
+      }
+    }
+    await mkdir(join(work, 'assets/visualci-gallery'), { recursive: true })
+    for (const name of ['gallery.css', 'gallery.iife.js']) await cp(join(gallery, 'js/dist', name), join(work, 'assets/visualci-gallery', name))
+    await writeFile(join(work, 'offline.toml'), "[security.http]\n  urls = ['^http://127\\.0\\.0\\.1:']\n")
+    const env = { ...process.env, HUGO_MODULE_REPLACEMENTS: `github.com/DocSpring/visualci/clients/gallery/hugo -> ${join(gallery, 'hugo')}` }
+    const argv = ['--config', 'hugo.toml,offline.toml', '--logLevel', 'error', '--cacheDir', join(work, 'cache'), '--destination', join(dir, 'public')]
+    await new Promise((resolve, reject) => {
+      const hugo = spawn('hugo', argv, { cwd: work, env, stdio: ['ignore', 'ignore', 'inherit'] })
+      hugo.on('error', reject)
+      hugo.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`hugo exited with ${code}`))))
+    })
+  } finally {
+    server.close()
+    await rm(work, { recursive: true, force: true })
+  }
+}
 
 /** Each site: how it's built, what serves it, its pages, and the selectors for its own links and dark toggle. */
 const SITES = {
@@ -87,6 +123,15 @@ const SITES = {
     root: 'site',
     pages: { gallery: '/screenshots/', tour: '/tour/', app: '/app/' },
     toggle: 'form[data-md-component="palette"] label:not([hidden])',
+  },
+  hugo: {
+    dir: join(gallery, 'hugo/examples/site'),
+    build: buildHugo,
+    root: 'public',
+    pages: { gallery: '/screenshots/', tour: '/tour/', app: '/app/' },
+    toggle: '#theme-toggle',
+    // A static site: a link loads the next page, whose gallery hydrates on load.
+    reloads: true,
   },
 }
 
@@ -155,7 +200,7 @@ async function check(browser, name, base, sizes) {
   await page.click(`a[href$="${site.pages.tour}"], a[href$="${site.pages.tour.replace(/\/$/, '')}"], a[href$="${site.pages.tour.replace(/\/$/, '')}.html"]`)
   await page.waitForFunction(() => document.querySelector('section.vg')?.getAttribute('aria-label') === 'See it in action', null, { timeout: 15000 })
   await hydrated(page)
-  if (!(await page.evaluate(() => window.__vgMarker))) fail('the link to the tour reloaded the page instead of navigating in it')
+  if (!site.reloads && !(await page.evaluate(() => window.__vgMarker))) fail('the link to the tour reloaded the page instead of navigating in it')
   await page.click('.vg-panel:not([hidden]) [data-vg-dim="theme"] [data-vg-set="dark"]')
   if ((await theme()) !== 'dark') fail("the tour's gallery wasn't hydrated after a client-side navigation")
   // The site's own article styles mustn't break the grid: at 1440 px the first two cards sit side by side.
@@ -220,7 +265,7 @@ async function main() {
       if (!site) throw new Error(`unknown site ${name}`)
       if (site.root) await rm(join(site.dir, site.root), { recursive: true, force: true })
       const base = `http://127.0.0.1:${++port}`
-      site.build(site.dir, base)
+      await site.build(site.dir, base)
       const server = site.start ? site.start(site.dir, port) : await serveStatic(join(site.dir, site.root), port)
       try {
         await waitFor(base + site.pages.gallery)

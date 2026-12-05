@@ -1,0 +1,29 @@
+{{- /* An image, for the combinations its variants are; its alt text names the values that differ within the group.
+.model, .group, .title, .variants, .ids (their combination ids), .shown (data-vg-shown, or nil for none). */ -}}
+{{- $v := index .variants 0 -}}
+{{- $parts := slice .title -}}
+{{- range $d := .model.dimensions -}}
+  {{- if lt (len (index $.group.values $d.key)) 2 }}{{ continue }}{{ end -}}
+  {{- $labels := slice -}}
+  {{- range $x := $d.values -}}
+    {{- range $.variants }}{{ if eq (index .values $d.key) $x.key }}{{ $labels = $labels | append $x.label }}{{ break }}{{ end }}{{ end -}}
+  {{- end -}}
+  {{- $parts = $parts | append (delimit $labels " and ") -}}
+{{- end -}}
+{{- $thumb := $v.thumb -}}
+{{- $out := printf `<img class="vg-img" data-vg-for="%s"` (delimit .ids " ") -}}
+{{- if ne .shown nil }}{{ $out = printf `%s data-vg-shown="%s"` $out .shown }}{{ end -}}
+{{- if ne $thumb nil -}}
+  {{- $out = printf `%s src="%s" data-src-full="%s"` $out (partial "visualci-gallery/escape.html" $thumb.url) (partial "visualci-gallery/escape.html" $v.url) -}}
+{{- else -}}
+  {{- $out = printf `%s src="%s"` $out (partial "visualci-gallery/escape.html" $v.url) -}}
+{{- end -}}
+{{- if $v.url2x }}{{ $out = printf `%s data-src-2x="%s"` $out (partial "visualci-gallery/escape.html" $v.url2x) }}{{ end -}}
+{{- /* The sizes the preloader caps by, where the manifest gives them: of the card's image (src), of the full-size one
+when the card shows a thumbnail, and of the 2x copy. */ -}}
+{{- $shownBytes := $v.bytes -}}
+{{- if ne $thumb nil }}{{ $shownBytes = $thumb.bytes }}{{ end -}}
+{{- if ne $shownBytes nil }}{{ $out = printf `%s data-vg-bytes="%d"` $out $shownBytes }}{{ end -}}
+{{- if and (ne $thumb nil) (ne $v.bytes nil) }}{{ $out = printf `%s data-vg-full-bytes="%d"` $out $v.bytes }}{{ end -}}
+{{- if and $v.url2x (ne $v.bytes2x nil) }}{{ $out = printf `%s data-vg-2x-bytes="%d"` $out $v.bytes2x }}{{ end -}}
+{{- return printf `%s width="%d" height="%d" alt="%s" loading="lazy" decoding="async">` $out $v.width $v.height (partial "visualci-gallery/escape.html" (delimit $parts ", ")) -}}

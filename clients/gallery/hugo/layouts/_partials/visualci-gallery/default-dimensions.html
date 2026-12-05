@@ -1,0 +1,8 @@
+{{- /* The built-in dimensions (contract/SPEC.md, "Dimensions"): the dimensions option changes them and adds others. */ -}}
+{{- return slice
+  (dict "key" "theme" "label" "Theme" "missing" "error" "values" (slice
+    (dict "key" "light" "label" "Light" "below" nil)
+    (dict "key" "dark" "label" "Dark" "below" nil)))
+  (dict "key" "size" "label" "Screen size" "missing" "hide" "values" (slice
+    (dict "key" "desktop" "label" "Desktop" "below" nil)
+    (dict "key" "phone" "label" "Phone" "below" 768))) -}}
