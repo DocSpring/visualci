@@ -1,6 +1,6 @@
 # Files already over the limit when scripts/ci/check_file_length.py arrived (5 Dec 2026), each with its cap: its
-# length then, rounded up to the next hundred. Split a file rather than raise its cap; delete its line once it's under
-# the limit.
+# length then, rounded up to the next hundred. Split a file rather than raise its cap. Caps only go down: lower one when its
+# file shrinks (the check says to), and delete its line once the file is under the limit.
 app/database/migrations/0001_01_01_000000_initial_schema.rs 1400
 app/src/auth/invitations.rs 600
 app/src/auth/oauth.rs 700

@@ -3,7 +3,8 @@
 
 Files that were already longer when this check arrived are listed in scripts/ci/file_lengths.txt, each with its own cap
 (its length then, rounded up to the next hundred, so branches open at the time still fit). Such a file can't grow past
-its cap: split it instead. When one is split below the limit, delete its line (a line for a file that no longer needs
+its cap: split it instead. Caps only go down: when a file shrinks into a lower hundred, the check fails until its cap
+is lowered to match, and when one is split below the limit, delete its line (a line for a file that no longer needs
 it fails the check). Never raise a cap to make room.
 
   scripts/ci/check_file_length.py [<file>...]   (no files: every tracked one)
@@ -18,6 +19,10 @@ CODE = re.compile(r"\.(rs|ts|tsx|js|mjs|cjs|jsx|py|rb|sh|astro|vue|svelte|css|sc
 LONGER = re.compile(r"(^|/)(tests?|spec|e2e)/|[._-](test|spec)\.[a-z]+$|_test\.[a-z]+$|(^|/)test_[^/]+\.py$|^app/database/migrations/")
 LIMIT, LONGER_LIMIT = 500, 1000
 CAPS = "scripts/ci/file_lengths.txt"
+
+
+def rounded(lines):
+    return -(-lines // 100) * 100
 
 
 def limit(path):
@@ -49,6 +54,9 @@ def main(args):
             failed.append(f"{path}: {lines} lines, over {how} ({cap}). Split it (never raise the cap).{hint}")
         elif path in caps and lines <= limit(path):
             failed.append(f"{path}: {lines} lines, within the limit now: delete its line in {CAPS}.")
+        elif path in caps and rounded(lines) < caps[path]:
+            # A ratchet: a cap only goes down, so lines a split frees can't fill up again.
+            failed.append(f"{path}: {lines} lines: lower its cap in {CAPS} from {caps[path]} to {rounded(lines)}.")
     if not args:
         failed += [f"{CAPS}: {p} isn't a tracked file any more: delete its line." for p in caps if p not in tracked]
     for message in failed:
