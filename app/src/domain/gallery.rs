@@ -38,6 +38,10 @@ pub struct Item {
     /// Whether its thumbnail's path is its own: no other published item has that path, or the same thumbnail path.
     #[serde(skip)]
     pub thumb_path_free: bool,
+    /// The build (its number) and snapshot where this image first appeared, when known (a version's frozen
+    /// items don't record it). Shown in the manifest only for a public project, see [`Published::manifest`].
+    #[serde(skip)]
+    pub snapshot: Option<(i32, laravel::str::Uuid)>,
 }
 
 /// A project's published gallery: its groups in order (name, title) and their items.
@@ -210,6 +214,11 @@ async fn compute(project: &Project, at: Option<&[String]>) -> laravel::Result<Pu
         }
     }
     let shas: Vec<String> = found.iter().filter_map(|(_, s)| s.source_blob.clone()).collect();
+    let ids: Vec<i64> = found.iter().map(|(_, s)| s.id).collect();
+    let mut origins: HashMap<i64, Origin> = HashMap::new();
+    for chunk in ids.chunks(10_000) {
+        origins.extend(origins_of(chunk, &project.default_branch).await?);
+    }
     let mut blobs: HashMap<String, Blob> = HashMap::new();
     for chunk in shas.chunks(10_000) {
         for b in Blob::query().filter(Blob::sha256.is_in(chunk.to_vec())).get().await? {
@@ -222,6 +231,7 @@ async fn compute(project: &Project, at: Option<&[String]>) -> laravel::Result<Pu
     }
     for (group, s) in found {
         let Some(blob) = s.source_blob.as_ref().and_then(|sha| blobs.get(sha)) else { continue };
+        let origin = origins.get(&s.id);
         let ext = extension(&blob.content_type);
         // A name that already ends in its extension (`home.png`) keeps it once.
         let stem = s.name.strip_suffix(&format!(".{ext}")).unwrap_or(&s.name);
@@ -240,8 +250,9 @@ async fn compute(project: &Project, at: Option<&[String]>) -> laravel::Result<Pu
             width: blob.width,
             height: blob.height,
             bytes: blob.size,
-            since: rfc3339(s.created_at),
+            since: rfc3339(origin.map_or(s.created_at, |o| o.created_at)),
             thumb_path_free: false,
+            snapshot: origin.map(|o| (o.build, o.pid)),
         });
     }
     out.items.sort_by(|a, b| a.path.cmp(&b.path));
@@ -257,6 +268,74 @@ async fn compute(project: &Project, at: Option<&[String]>) -> laravel::Result<Pu
         i.thumb_path_free = !paths.contains(&t) && thumb_paths.get(&t) == Some(&1);
     }
     Ok(out)
+}
+
+/// Where a published image came from: the snapshot that added it or changed it to these bytes, in its build, and when
+/// it reached the default branch.
+#[derive(Debug, Clone, Copy)]
+struct Origin {
+    build: i32,
+    pid: laravel::str::Uuid,
+    created_at: laravel::time::Timestamp,
+}
+
+/// How far back [`origins_of`] walks: one snapshot per build that kept an image. An image older than that dates from
+/// the snapshot it stopped at (logged), and stays put until it changes.
+const ORIGIN_DEPTH: i32 = 1000;
+
+/// Each snapshot's [`Origin`], by its id: back from it through the `unchanged` snapshots it was compared with, as long
+/// as they have the same bytes, to the first that added or changed them. A later build that keeps an image unchanged
+/// makes a snapshot of its own; the image's link is where it first appeared, which for a merged pull request's change
+/// is the pull request's snapshot (its change is shown there). Its `since` is when it first reached the default branch:
+/// the earliest snapshot on the way that's from a default-branch build, else the snapshot itself.
+async fn origins_of(ids: &[i64], default_branch: &str) -> laravel::Result<HashMap<i64, Origin>> {
+    let cap = ORIGIN_DEPTH;
+    let rows = db::query!(
+        "WITH RECURSIVE chain AS ( \
+           SELECT s.id AS start, s.base_snapshot_id AS base, s.state, s.source_blob AS blob, s.build_id, s.pid, \
+                  s.created_at, 0 AS depth \
+             FROM snapshots s WHERE s.id IN ({...ids}) \
+           UNION ALL \
+           SELECT c.start, s.base_snapshot_id, s.state, s.source_blob, s.build_id, s.pid, s.created_at, c.depth + 1 \
+             FROM chain c JOIN snapshots s ON s.id = c.base \
+            WHERE c.state = 'unchanged' AND s.source_blob = c.blob AND c.depth < {cap}) \
+         SELECT c.start, \
+                (array_agg(b.number ORDER BY c.depth DESC))[1] AS number, \
+                (array_agg(c.pid ORDER BY c.depth DESC))[1] AS pid, \
+                COALESCE((array_agg(c.created_at ORDER BY c.depth DESC) FILTER (WHERE b.branch = {default_branch}))[1], \
+                         (array_agg(c.created_at ORDER BY c.depth))[1]) AS since, \
+                max(c.depth) AS depth \
+           FROM chain c JOIN builds b ON b.id = c.build_id GROUP BY c.start"
+    )
+    .select()
+    .await?;
+    let mut out = HashMap::with_capacity(rows.len());
+    for r in rows {
+        let start = r.try_get::<i64>("start")?;
+        if r.try_get::<i32>("depth")? >= cap {
+            tracing::warn!(
+                snapshot_id = start,
+                cap,
+                "gallery image older than the origin walk: dated from where it stopped"
+            );
+        }
+        out.insert(
+            start,
+            Origin { build: r.try_get("number")?, pid: r.try_get("pid")?, created_at: r.try_get("since")? },
+        );
+    }
+    Ok(out)
+}
+
+/// The page of a snapshot in a build: where a gallery item's change is shown.
+#[must_use]
+pub fn snapshot_url(app_url: &str, org: &str, project: &str, build: i32, snapshot: laravel::str::Uuid) -> String {
+    format!(
+        "{}/{}/{}/builds/{build}/snapshots/{snapshot}",
+        app_url.trim_end_matches('/'),
+        segment(org),
+        segment(project)
+    )
 }
 
 /// The public URL of a project's manifest.
@@ -357,7 +436,10 @@ pub async fn thumbs(project_id: i64) -> laravel::Result<HashMap<String, Option<T
 
 impl Published {
     /// The manifest: groups in order with their items, and nothing that changes unless the images do. Each item has
-    /// its file's size (`bytes`), and its thumbnail (`thumb`) when it has one.
+    /// its file's size (`bytes`), and its thumbnail (`thumb`) when it has one. With `snapshot_links` (only for a
+    /// project whose builds are public, the check the build pages make), each item also links to the snapshot that
+    /// published it (`snapshot`); otherwise nothing about builds is in it at all, since even a build number tells
+    /// outsiders about a private project's activity.
     #[must_use]
     pub fn manifest(
         &self,
@@ -365,6 +447,7 @@ impl Published {
         org: &str,
         project: &str,
         thumbs: &HashMap<String, Option<Thumb>>,
+        snapshot_links: bool,
     ) -> serde_json::Value {
         let groups: Vec<serde_json::Value> = self
             .groups
@@ -380,6 +463,9 @@ impl Published {
                             "width": i.width, "height": i.height, "bytes": i.bytes, "sha256": i.sha256,
                             "since": i.since,
                         });
+                        if let Some((number, pid)) = i.snapshot.filter(|_| snapshot_links) {
+                            item["snapshot"] = serde_json::json!(snapshot_url(app_url, org, project, number, pid));
+                        }
                         if let Some(t) = thumbs.get(&i.sha256).and_then(Option::as_ref).filter(|_| i.wants_thumb()) {
                             item["thumb"] = serde_json::json!({
                                 "url": item_url(app_url, org, project, &i.thumb_path()),
@@ -534,6 +620,48 @@ pub async fn purge_old_slug(project_id: i64, old_slug: &str) -> laravel::Result<
     Ok(())
 }
 
+/// Purge a project's manifest, in the background: call it after the project is made public or private, since the
+/// manifest links to its builds only while they're public (a cached copy would keep the links for a day after the
+/// builds are made private). Does nothing when purges aren't configured or the gallery is off.
+///
+/// # Errors
+/// On a database error, or when the job can't be queued.
+pub async fn purge_manifest(project_id: i64) -> laravel::Result<()> {
+    if crate::jobs::purge_gallery::configured().is_none() {
+        return Ok(());
+    }
+    let project = Project::find_or_fail(project_id).await?;
+    if !project.gallery_enabled {
+        return Ok(());
+    }
+    let org = Organization::find_or_fail(project.organization_id).await?;
+    let urls = vec![manifest_url(&crate::http::api::builds::app_url(), &org.slug, &project.slug)];
+    crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: None, urls }.dispatch().await?;
+    Ok(())
+}
+
+/// Purge the URLs a project's gallery publishes, as they read under its old project slug, after a rename (Cloudflare
+/// would serve its old answers for a day). Does nothing when purges aren't configured or the gallery publishes nothing.
+///
+/// # Errors
+/// On a database error, or when the job can't be queued.
+pub async fn purge_old_project_slug(project_id: i64, old_slug: &str) -> laravel::Result<()> {
+    if crate::jobs::purge_gallery::configured().is_none() {
+        return Ok(());
+    }
+    let project = Project::find_or_fail(project_id).await?;
+    let published = published(&project).await?;
+    if published.items.is_empty() {
+        return Ok(());
+    }
+    let org = Organization::find_or_fail(project.organization_id).await?;
+    let app_url = crate::http::api::builds::app_url();
+    let mut urls = vec![manifest_url(&app_url, &org.slug, old_slug)];
+    urls.extend(published.urls(&app_url, &org.slug, old_slug));
+    crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: None, urls }.dispatch().await?;
+    Ok(())
+}
+
 /// Every URL a project publishes now: what to purge before its gallery is turned off.
 ///
 /// # Errors
@@ -575,6 +703,7 @@ mod tests {
             bytes: 0,
             since: String::new(),
             thumb_path_free: true,
+            snapshot: None,
         }
     }
 

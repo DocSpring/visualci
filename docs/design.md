@@ -682,6 +682,12 @@ review is the publish step. Only images from the `ci` environment are published.
   blob a `gallery_thumbnails` row keeps. The same job deletes the row and blob when the screenshot leaves the gallery
   or the gallery is turned off; retention and project deletion leave a blob a row names alone. Only published
   screenshots get one. The manifest lists it (read fresh, not with the cached gallery) with every item's `bytes`.
+- **Where an image came from** (sc-10006): an item's `since` is when its image first appeared, the snapshot that added
+  it or changed it to these bytes, found back through the `unchanged` snapshots of the builds that kept it
+  (`base_snapshot_id`). A project whose builds are public (`projects.public`, the check the build pages make) also
+  gets that snapshot's page as the item's `snapshot` link, for the gallery's New badge. A private project's manifest
+  has nothing about builds at all: no link, number or ID, since even a build number tells outsiders about its
+  activity. Making a project public or private purges its manifest.
 - **Caching:** `public, max-age=300, s-maxage=86400`, with a Cloudflare Cache Rule for `app.visualci.com/g/` and
   Tiered Cache. Every change to a default-branch CI build (`events.rs`) queues the `purge_gallery` job,
   which purges exactly the URLs of the screenshots it changed, added or removed, and the manifest (Cloudflare's API,

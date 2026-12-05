@@ -321,6 +321,7 @@ pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Re
         None => None,
     };
     let turned_off = p.gallery_enabled == Some(false) && project.gallery_enabled;
+    let renamed_from = new_slug.is_some().then(|| project.slug.clone());
     if turned_off {
         super::gallery::purge_project(project.id).await?;
     }
@@ -331,6 +332,7 @@ pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Re
     let comment_when_unchanged = p.comment_when_unchanged.unwrap_or(project.comment_when_unchanged);
     let gallery_enabled = p.gallery_enabled.unwrap_or(project.gallery_enabled);
     let public = p.public.unwrap_or(project.public);
+    let visibility_changed = public != project.public;
     let notice = if p.dismiss_notice == Some(true) { None } else { project.notice.clone() };
     let default_branch = p.default_branch.unwrap_or_else(|| project.default_branch.clone());
     let ci_mode = p.ci_mode.unwrap_or_else(|| project.ci_mode.clone());
@@ -356,6 +358,15 @@ pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Re
         ignore_rules,
     })
     .await?;
+    // Its gallery manifest links to its builds only while they're public (sc-10006).
+    if visibility_changed {
+        super::gallery::purge_manifest(project.id).await?;
+    }
+    // Its gallery's URLs under the old slug, which Cloudflare would serve for a day: a manifest cached there before the
+    // rename could still link to builds made private since.
+    if let Some(old) = &renamed_from {
+        super::gallery::purge_old_project_slug(project.id, old).await?;
+    }
     // Its thumbnails go with it, in the background.
     if turned_off {
         crate::jobs::gallery_thumbs::SyncGalleryThumbs { project_id: project.id }.dispatch().await?;

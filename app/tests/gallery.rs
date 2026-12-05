@@ -708,3 +708,113 @@ async fn versions(app: Application) -> laravel::Result<()> {
 fn etag_of(bytes: &[u8]) -> String {
     format!("\"{}\"", visualci_core::sha256_hex(bytes))
 }
+
+#[laravel::test]
+async fn a_public_projects_manifest_links_each_item_to_its_snapshot_a_private_ones_to_nothing(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(snapshot_links(app)).await
+}
+
+/// The pid of a build's snapshot.
+async fn snapshot_pid(build: &Build, name: &str) -> laravel::Result<laravel::str::Uuid> {
+    let id = build.id;
+    let rows = db::query!("SELECT pid FROM snapshots WHERE build_id = {id} AND name = {name}").select().await?;
+    rows[0].try_get("pid")
+}
+
+async fn snapshot_links(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let base = format!("/g/{}/web", w.org.slug);
+    let a = w.build(&app, "A", "main", &[], &[("web/home", RED), ("web/about", GREEN)]).await;
+    let b = w.build(&app, "B", "main", &["A"], &[("web/home", BLUE), ("web/about", GREEN)]).await;
+    let b = w.review(b, "approve").await;
+    let links = |m: &Value| -> Vec<(String, Option<String>)> {
+        m["groups"][0]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| (i["name"].as_str().unwrap().to_string(), i["snapshot"].as_str().map(str::to_string)))
+            .collect()
+    };
+
+    // Private (the default): no link, and nothing else about builds, not even a number.
+    let m = app.get(format!("{base}.json")).await;
+    m.assert_ok();
+    let manifest: Value = m.json().clone();
+    assert!(links(&manifest).iter().all(|(_, s)| s.is_none()), "{manifest}");
+    assert!(!m.text().contains("/builds/") && !m.text().contains("snapshot"), "{}", m.text());
+
+    // Public: each item links to the snapshot that published its image, a page anyone can open.
+    let id = w.project.id;
+    db::query!("UPDATE projects SET public = true WHERE id = {id}").update().await?;
+    let manifest: Value = app.get(format!("{base}.json")).await.json().clone();
+    let org = &w.org.slug;
+    let expect = [
+        ("web/about", a.number, snapshot_pid(&a, "web/about").await?),
+        ("web/home", b.number, snapshot_pid(&b, "web/home").await?),
+    ];
+    for (name, number, pid) in expect {
+        let link = links(&manifest).into_iter().find(|(n, _)| n == name).and_then(|(_, s)| s);
+        let link = link.unwrap_or_else(|| panic!("{name} has no snapshot link: {manifest}"));
+        assert!(link.ends_with(&format!("/{org}/web/builds/{number}/snapshots/{pid}")), "{name}: {link}");
+        app.get(format!("/api/ui/orgs/{org}/projects/web/builds/{number}/snapshots/{pid}")).await.assert_ok();
+    }
+
+    // An image changed back to bytes it had before is a change too: it came from the build that reverted it, never
+    // from the earlier one with the same bytes. The image beside it, kept again, still came from the first build.
+    let c = w.build(&app, "C", "main", &["B", "A"], &[("web/home", RED), ("web/about", GREEN)]).await;
+    let c = w.review(c, "approve").await;
+    let manifest: Value = app.get(format!("{base}.json")).await.json().clone();
+    let expect = [
+        ("web/about", a.number, snapshot_pid(&a, "web/about").await?),
+        ("web/home", c.number, snapshot_pid(&c, "web/home").await?),
+    ];
+    for (name, number, pid) in expect {
+        let link = links(&manifest).into_iter().find(|(n, _)| n == name).and_then(|(_, s)| s);
+        let link = link.unwrap_or_else(|| panic!("{name} has no snapshot link: {manifest}"));
+        assert!(link.ends_with(&format!("/{org}/web/builds/{number}/snapshots/{pid}")), "{name}: {link}");
+    }
+
+    // Private again: the links go, and so does the page.
+    db::query!("UPDATE projects SET public = false WHERE id = {id}").update().await?;
+    let m = app.get(format!("{base}.json")).await;
+    assert!(!m.text().contains("/builds/") && !m.text().contains("snapshot"), "{}", m.text());
+    let pid = snapshot_pid(&b, "web/home").await?;
+    app.get(format!("/api/ui/orgs/{org}/projects/web/builds/{}/snapshots/{pid}", b.number)).await.assert_status(404);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_merged_pull_requests_image_links_to_its_change_and_dates_from_reaching_the_default_branch(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(merged_origin(app)).await
+}
+
+async fn merged_origin(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let id = w.project.id;
+    db::query!("UPDATE projects SET public = true WHERE id = {id}").update().await?;
+    w.build(&app, "A", "main", &[], &[("web/home", RED), ("web/about", GREEN)]).await;
+    // A pull request changes home, is approved, and is squash-merged as S; main's build at S keeps it unchanged.
+    let f = w.build(&app, "F", "feature", &["A"], &[("web/home", BLUE), ("web/about", GREEN)]).await;
+    let f = w.review(f, "approve").await;
+    app::domain::baselines::record_merge(id, "feature", "main", "S", Some("F")).await?;
+    let m = w.build(&app, "S", "main", &["A"], &[("web/home", BLUE), ("web/about", GREEN)]).await;
+    let (f_home, m_home) = (snapshot_pid(&f, "web/home").await?, snapshot_pid(&m, "web/home").await?);
+    // A test runs in one transaction, where every row has the same time: the pull request's build was a week earlier.
+    let fid = f.id;
+    db::query!("UPDATE snapshots SET created_at = now() - interval '7 days' WHERE build_id = {fid}").update().await?;
+    let m_at = db::query!("SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS') AS t FROM snapshots WHERE pid = {m_home}")
+        .select()
+        .await?[0]
+        .try_get::<String>("t")?;
+
+    let manifest: Value = app.get(format!("/g/{}/web.json", w.org.slug)).await.json().clone();
+    let home = manifest["groups"][0]["items"].as_array().unwrap().iter().find(|i| i["name"] == "web/home").unwrap();
+    let link = home["snapshot"].as_str().unwrap();
+    assert!(link.ends_with(&format!("/builds/{}/snapshots/{f_home}", f.number)), "the change is shown there: {link}");
+    assert!(home["since"].as_str().unwrap().starts_with(&m_at), "since it reached main, not the week before: {home}");
+    Ok(())
+}
