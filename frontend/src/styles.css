@@ -3550,6 +3550,12 @@ svg.regions-dim {
   background: var(--color-hover);
 }
 
+/* Chrome lays out a closed <details>'s content, with the closed details as the panel's containing block, so the hidden
+   panel would hang off the right edge of the page. */
+.site-menu:not([open]) .site-menu-panel {
+  display: none;
+}
+
 .site-menu-panel {
   position: absolute;
   top: 100%;
