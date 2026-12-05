@@ -1,0 +1,1 @@
+A public repository whose licence GitHub can't name (NOASSERTION, as for pdfmake's MIT licence) qualifies as open source when its licence file is an OSI-approved licence word for word (apart from its copyright lines), and a project that doesn't qualify says what GitHub reported and what its licence file matched. [Credits](/docs/reference/credits/)

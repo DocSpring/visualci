@@ -1,0 +1,1 @@
+A rerun of only the failed jobs no longer fails a suite as empty when the first run's finalizing job never ran: the rerun's empty build finalizes the first run's build, once nothing has arrived for it for 5 minutes (or after VisualCI gave up on it), and shows its result. [CircleCI](/docs/ci/circleci/#rerunning-failed-jobs)

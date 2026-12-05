@@ -1,0 +1,1 @@
+**Screenshots gallery libraries 0.1.0:** embed a project's gallery on your own site with `visualci-gallery` for JS, Astro, Ruby, Python or Rust: a tab per group, light and dark, desktop and phone, and a full-size view, styled with your site's colours. [Gallery guides](/docs/gallery/#show-it-on-your-site)
