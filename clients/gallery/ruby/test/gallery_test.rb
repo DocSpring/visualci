@@ -56,6 +56,10 @@ end
 class GalleryOptionsTest < Minitest::Test
   MANIFEST = JSON.parse(File.read(File.expand_path('../../contract/fixtures/fleetlayer/manifest.json', __dir__), encoding: 'UTF-8'))
 
+  def test_assets_points_at_the_bundled_files
+    assert_equal File.expand_path('../app/assets', __dir__), VisualCI::Gallery::ASSETS
+  end
+
   def test_symbol_keys
     html = VisualCI::Gallery.render(MANIFEST, title: nil, screens: { overview: { title: 'Overview!' } },
                                               see_all: { href: '/all' })

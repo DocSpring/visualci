@@ -19,6 +19,10 @@ module VisualCI
     # A manifest that can't be read or shown, or options the contract refuses.
     class Error < StandardError; end
 
+    # The folder holding the JS library's files, javascripts/visualci_gallery.js (the ES5 build, which sets
+    # window.VisualCIGallery) and stylesheets/visualci_gallery.css, for an app without the asset pipeline to serve.
+    ASSETS = File.expand_path('../../app/assets', __dir__)
+
     DEFAULT_TITLE = 'Screenshots'
     SEE_ALL_TEXT = 'See all screenshots'
     SIZES = %w[desktop phone].freeze
