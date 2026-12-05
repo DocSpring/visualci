@@ -217,7 +217,7 @@ async fn compute(project: &Project, at: Option<&[String]>) -> laravel::Result<Pu
     let ids: Vec<i64> = found.iter().map(|(_, s)| s.id).collect();
     let mut origins: HashMap<i64, Origin> = HashMap::new();
     for chunk in ids.chunks(10_000) {
-        origins.extend(origins_of(chunk).await?);
+        origins.extend(origins_of(chunk, &project.default_branch).await?);
     }
     let mut blobs: HashMap<String, Blob> = HashMap::new();
     for chunk in shas.chunks(10_000) {
@@ -270,7 +270,8 @@ async fn compute(project: &Project, at: Option<&[String]>) -> laravel::Result<Pu
     Ok(out)
 }
 
-/// Where a published image came from: the snapshot that added it or changed it to these bytes, in its build.
+/// Where a published image came from: the snapshot that added it or changed it to these bytes, in its build, and when
+/// it reached the default branch.
 #[derive(Debug, Clone, Copy)]
 struct Origin {
     build: i32,
@@ -278,10 +279,17 @@ struct Origin {
     created_at: laravel::time::Timestamp,
 }
 
+/// How far back [`origins_of`] walks: one snapshot per build that kept an image. An image older than that dates from
+/// the snapshot it stopped at (logged), and stays put until it changes.
+const ORIGIN_DEPTH: i32 = 1000;
+
 /// Each snapshot's [`Origin`], by its id: back from it through the `unchanged` snapshots it was compared with, as long
 /// as they have the same bytes, to the first that added or changed them. A later build that keeps an image unchanged
-/// makes a snapshot of its own; the image's `since` and its link are where it first appeared.
-async fn origins_of(ids: &[i64]) -> laravel::Result<HashMap<i64, Origin>> {
+/// makes a snapshot of its own; the image's link is where it first appeared, which for a merged pull request's change
+/// is the pull request's snapshot (its change is shown there). Its `since` is when it first reached the default branch:
+/// the earliest snapshot on the way that's from a default-branch build, else the snapshot itself.
+async fn origins_of(ids: &[i64], default_branch: &str) -> laravel::Result<HashMap<i64, Origin>> {
+    let cap = ORIGIN_DEPTH;
     let rows = db::query!(
         "WITH RECURSIVE chain AS ( \
            SELECT s.id AS start, s.base_snapshot_id AS base, s.state, s.source_blob AS blob, s.build_id, s.pid, \
@@ -290,17 +298,30 @@ async fn origins_of(ids: &[i64]) -> laravel::Result<HashMap<i64, Origin>> {
            UNION ALL \
            SELECT c.start, s.base_snapshot_id, s.state, s.source_blob, s.build_id, s.pid, s.created_at, c.depth + 1 \
              FROM chain c JOIN snapshots s ON s.id = c.base \
-            WHERE c.state = 'unchanged' AND s.source_blob = c.blob AND c.depth < 10000) \
-         SELECT DISTINCT ON (c.start) c.start, b.number, c.pid, c.created_at \
-           FROM chain c JOIN builds b ON b.id = c.build_id ORDER BY c.start, c.depth DESC"
+            WHERE c.state = 'unchanged' AND s.source_blob = c.blob AND c.depth < {cap}) \
+         SELECT c.start, \
+                (array_agg(b.number ORDER BY c.depth DESC))[1] AS number, \
+                (array_agg(c.pid ORDER BY c.depth DESC))[1] AS pid, \
+                COALESCE((array_agg(c.created_at ORDER BY c.depth DESC) FILTER (WHERE b.branch = {default_branch}))[1], \
+                         (array_agg(c.created_at ORDER BY c.depth))[1]) AS since, \
+                max(c.depth) AS depth \
+           FROM chain c JOIN builds b ON b.id = c.build_id GROUP BY c.start"
     )
     .select()
     .await?;
     let mut out = HashMap::with_capacity(rows.len());
     for r in rows {
+        let start = r.try_get::<i64>("start")?;
+        if r.try_get::<i32>("depth")? >= cap {
+            tracing::warn!(
+                snapshot_id = start,
+                cap,
+                "gallery image older than the origin walk: dated from where it stopped"
+            );
+        }
         out.insert(
-            r.try_get::<i64>("start")?,
-            Origin { build: r.try_get("number")?, pid: r.try_get("pid")?, created_at: r.try_get("created_at")? },
+            start,
+            Origin { build: r.try_get("number")?, pid: r.try_get("pid")?, created_at: r.try_get("since")? },
         );
     }
     Ok(out)
@@ -601,7 +622,7 @@ pub async fn purge_old_slug(project_id: i64, old_slug: &str) -> laravel::Result<
 
 /// Purge a project's manifest, in the background: call it after the project is made public or private, since the
 /// manifest links to its builds only while they're public (a cached copy would keep the links for a day after the
-/// builds are made private). Does nothing when purges aren't configured or the gallery publishes nothing.
+/// builds are made private). Does nothing when purges aren't configured or the gallery is off.
 ///
 /// # Errors
 /// On a database error, or when the job can't be queued.
@@ -615,6 +636,28 @@ pub async fn purge_manifest(project_id: i64) -> laravel::Result<()> {
     }
     let org = Organization::find_or_fail(project.organization_id).await?;
     let urls = vec![manifest_url(&crate::http::api::builds::app_url(), &org.slug, &project.slug)];
+    crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: None, urls }.dispatch().await?;
+    Ok(())
+}
+
+/// Purge the URLs a project's gallery publishes, as they read under its old project slug, after a rename (Cloudflare
+/// would serve its old answers for a day). Does nothing when purges aren't configured or the gallery publishes nothing.
+///
+/// # Errors
+/// On a database error, or when the job can't be queued.
+pub async fn purge_old_project_slug(project_id: i64, old_slug: &str) -> laravel::Result<()> {
+    if crate::jobs::purge_gallery::configured().is_none() {
+        return Ok(());
+    }
+    let project = Project::find_or_fail(project_id).await?;
+    let published = published(&project).await?;
+    if published.items.is_empty() {
+        return Ok(());
+    }
+    let org = Organization::find_or_fail(project.organization_id).await?;
+    let app_url = crate::http::api::builds::app_url();
+    let mut urls = vec![manifest_url(&app_url, &org.slug, old_slug)];
+    urls.extend(published.urls(&app_url, &org.slug, old_slug));
     crate::jobs::purge_gallery::PurgeGallery { build_id: None, project_id: None, urls }.dispatch().await?;
     Ok(())
 }

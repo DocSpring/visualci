@@ -544,10 +544,13 @@ async fn record(p: &Project, status: &Status) -> laravel::Result<bool> {
     let now = laravel::now().timestamp().as_second();
     if made_private {
         tracing::info!(project_id = id, note = status.note, "project made private: its repository isn't public");
-        // Its gallery manifest stops linking to its builds (sc-10006).
-        crate::domain::gallery::purge_manifest(id).await?;
         let kind = Kind::MadePrivate { project: p.slug.clone() };
         notify::queue(&kind, To::Admins(org), None, &format!("made_private:{id}:{now}")).await?;
+        // Its gallery manifest stops linking to its builds (sc-10006). After the notice, which a failed purge mustn't
+        // lose: the next check sees the project private already and wouldn't send it.
+        if let Err(e) = crate::domain::gallery::purge_manifest(id).await {
+            tracing::error!(project_id = id, error = %e, "couldn't purge the gallery manifest of a project made private");
+        }
     } else if lost_pool {
         let problem = format!(
             "{} is no longer an open source project: {} Its builds use the plan's credits from now on.",

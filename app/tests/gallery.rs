@@ -784,3 +784,37 @@ async fn snapshot_links(app: Application) -> laravel::Result<()> {
     app.get(format!("/api/ui/orgs/{org}/projects/web/builds/{}/snapshots/{pid}", b.number)).await.assert_status(404);
     Ok(())
 }
+
+#[laravel::test]
+async fn a_merged_pull_requests_image_links_to_its_change_and_dates_from_reaching_the_default_branch(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(merged_origin(app)).await
+}
+
+async fn merged_origin(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let id = w.project.id;
+    db::query!("UPDATE projects SET public = true WHERE id = {id}").update().await?;
+    w.build(&app, "A", "main", &[], &[("web/home", RED), ("web/about", GREEN)]).await;
+    // A pull request changes home, is approved, and is squash-merged as S; main's build at S keeps it unchanged.
+    let f = w.build(&app, "F", "feature", &["A"], &[("web/home", BLUE), ("web/about", GREEN)]).await;
+    let f = w.review(f, "approve").await;
+    app::domain::baselines::record_merge(id, "feature", "main", "S", Some("F")).await?;
+    let m = w.build(&app, "S", "main", &["A"], &[("web/home", BLUE), ("web/about", GREEN)]).await;
+    let (f_home, m_home) = (snapshot_pid(&f, "web/home").await?, snapshot_pid(&m, "web/home").await?);
+    // A test runs in one transaction, where every row has the same time: the pull request's build was a week earlier.
+    let fid = f.id;
+    db::query!("UPDATE snapshots SET created_at = now() - interval '7 days' WHERE build_id = {fid}").update().await?;
+    let m_at = db::query!("SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS') AS t FROM snapshots WHERE pid = {m_home}")
+        .select()
+        .await?[0]
+        .try_get::<String>("t")?;
+
+    let manifest: Value = app.get(format!("/g/{}/web.json", w.org.slug)).await.json().clone();
+    let home = manifest["groups"][0]["items"].as_array().unwrap().iter().find(|i| i["name"] == "web/home").unwrap();
+    let link = home["snapshot"].as_str().unwrap();
+    assert!(link.ends_with(&format!("/builds/{}/snapshots/{f_home}", f.number)), "the change is shown there: {link}");
+    assert!(home["since"].as_str().unwrap().starts_with(&m_at), "since it reached main, not the week before: {home}");
+    Ok(())
+}
