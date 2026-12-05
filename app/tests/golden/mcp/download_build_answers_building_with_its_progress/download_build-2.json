@@ -1,0 +1,39 @@
+{
+  "arguments": {
+    "build": "1",
+    "state": "all",
+    "wait": 0
+  },
+  "result": {
+    "content": [
+      {
+        "text": "{\"bytes\":0,\"error\":null,\"files\":0,\"filter\":{\"glob\":null,\"sides\":[\"base\",\"head\",\"diff\"],\"state\":\"all\"},\"id\":\"<uuid:1>\",\"message\":\"The archive is still being built (120 of 1735 files written). Call download_build again with the same arguments.\",\"progress\":{\"files\":120,\"total\":1735},\"state\":\"building\",\"summary\":{},\"url\":null}",
+        "type": "text"
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "bytes": 0,
+      "error": null,
+      "files": 0,
+      "filter": {
+        "glob": null,
+        "sides": [
+          "base",
+          "head",
+          "diff"
+        ],
+        "state": "all"
+      },
+      "id": "<uuid:1>",
+      "message": "The archive is still being built (120 of 1735 files written). Call download_build again with the same arguments.",
+      "progress": {
+        "files": 120,
+        "total": 1735
+      },
+      "state": "building",
+      "summary": {},
+      "url": null
+    }
+  }
+}

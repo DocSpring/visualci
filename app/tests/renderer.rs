@@ -66,8 +66,16 @@ async fn every_renderer_route_needs_its_token_whatever_the_host(app: Application
         .json(json!({ "renderer_version": "1" }))
         .await
         .assert_status(401);
+    // An MCP tool call stopped at its deadline is counted, by tool.
+    app::mcp::record_tool_timeout("metrics_test_tool");
     let metrics = app.get("/internal/renderer/metrics").header("authorization", "Bearer metrics-test-token").await;
     metrics.assert_ok();
+    assert!(metrics.text().contains("# TYPE visualci_mcp_tool_timeouts_total counter"), "{}", metrics.text());
+    assert!(
+        metrics.text().contains("visualci_mcp_tool_timeouts_total{tool=\"metrics_test_tool\"} 1"),
+        "{}",
+        metrics.text()
+    );
     assert!(metrics.text().contains("visualci_renders_now{state=\"queued\"} 0"), "{}", metrics.text());
     assert!(metrics.text().contains("visualci_gallery_purges_failed_7d 0"), "{}", metrics.text());
     Ok(())

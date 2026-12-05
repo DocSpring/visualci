@@ -122,7 +122,7 @@ tar.zst:
 
 The response is the download: `id`, `state` (`pending`, `building`, `ready` or `failed`), and once it's `ready` a
 `url` to the archive (it lasts an hour), `files`, `bytes` and a `summary` (how many snapshots of each state, the first
-names). `GET /api/v1/downloads/{id}` reads it again until it's ready. The same build and filter within the hour
+names). While it's `pending` or `building`, `progress` says how far the archive has got (`{"files": 120, "total": 1200}`; `total` is null until it's counted), and it's null once the download is ready or failed. `GET /api/v1/downloads/{id}` reads it again until it's ready. The same build and filter within the hour
 return the same download. An archive over 2 GB stops with an error that suggests a narrower glob. Downloads are free.
 
 The archive holds `<name>[@platform][/page-N]/{base,head,diff,regions}.png` and `manifest.json`, which lists each

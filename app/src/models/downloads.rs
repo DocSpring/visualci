@@ -20,6 +20,11 @@ pub struct Download {
     #[default]
     pub summary: serde_json::Value,
     pub error: Option<String>,
+    /// While building: the archive's files written so far.
+    #[default]
+    pub files_done: i32,
+    /// While building: the files the archive will hold, once the job has counted them.
+    pub files_total: Option<i32>,
     pub ready_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

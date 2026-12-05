@@ -5,7 +5,13 @@
 //!
 //! The archive holds `<name>[@<platform>][/page-<n>]/{base,head,diff,regions}.<ext>` (`regions` is the head cropped to
 //! the changed regions) and `manifest.json`, which lists every snapshot with its state, pages, changed fraction,
-//! regions, masked areas, files and URL. Snapshots are read through `effective_snapshots`, so a build that reads a
+//! regions, masked areas, files and URL.
+//!
+//! Requests never wait on the archive: the API and MCP queue the job and answer with the download's state at once (MCP
+//! waits a few seconds at most, well inside the request's 30-second limit), and while it builds the answer shows its
+//! progress (`progress.files` of `progress.total`). The job's timeout ([`crate::jobs::build_download`]) is above
+//! [`BUILD_TIMEOUT`], so a big build's archive (VISUALCI-PROD-SERVER-8: 578 snapshots) ends `ready` or `failed` with
+//! a reason, never cut off by the worker and left `building`. Snapshots are read through `effective_snapshots`, so a build that reads a
 //! group from an earlier build downloads that group's images too.
 
 use std::collections::HashMap;
@@ -35,6 +41,8 @@ pub const MAX_BUILDING_PER_PROJECT: i64 = 3;
 /// How long building one archive may take before it fails (an incomplete upload is cleared by the bucket's lifecycle
 /// rule).
 pub const BUILD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(14 * 60);
+/// How often a building download saves its progress.
+const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
 /// The bucket's parts: every part but the last must be at least 5 MiB.
 const PART_BYTES: usize = 16 * 1024 * 1024;
 
@@ -166,7 +174,38 @@ pub fn to_json(download: &Download, store: &BlobStore) -> serde_json::Value {
         "bytes": download.bytes,
         "summary": download.summary,
         "error": download.error,
+        "progress": building(download).then(|| json!({ "files": download.files_done, "total": download.files_total })),
     })
+}
+
+/// Whether the download is still being built (or waits for its job).
+#[must_use]
+pub fn building(download: &Download) -> bool {
+    matches!(download.state.as_str(), "pending" | "building")
+}
+
+/// "3 of 1,200 files": a building download's progress in words, for an answer that asks to call again.
+#[must_use]
+pub fn progress_words(download: &Download) -> String {
+    match (download.state.as_str(), download.files_total) {
+        ("pending", _) => "waiting for a worker to start it".to_string(),
+        (_, Some(total)) => format!("{} of {total} files written", download.files_done),
+        (_, None) => "counting its files".to_string(),
+    }
+}
+
+/// Save how far the archive has got. It also refreshes `updated_at`, so a download that's making progress is never
+/// taken for one a stopped job left behind. Best effort: a failed save is logged and the archive carries on, since
+/// progress is only shown to the caller.
+async fn save_progress(id: i64, done: i32, total: Option<i32>) {
+    let saved = db::query!(
+        "UPDATE downloads SET files_done = {done}, files_total = {total}, updated_at = now() WHERE id = {id}"
+    )
+    .update()
+    .await;
+    if let Err(e) = saved {
+        tracing::warn!(download = id, error = %e, "couldn't save a download's progress; carrying on");
+    }
 }
 
 /// Build the archive and upload it. The download ends `ready`, or `failed` with the reason.
@@ -196,7 +235,8 @@ pub async fn build(download: Download, store: &BlobStore) -> laravel::Result<()>
             let bytes = i64::try_from(bytes).unwrap_or(i64::MAX);
             db::query!(
                 "UPDATE downloads SET state = 'ready', object_key = {key}, files = {files}, bytes = {bytes}, \
-                   summary = {summary}, ready_at = now(), updated_at = now() WHERE id = {id}"
+                   summary = {summary}, files_done = {files}, files_total = {files}, ready_at = now(), \
+                   updated_at = now() WHERE id = {id}"
             )
             .update()
             .await?;
@@ -359,6 +399,24 @@ async fn chosen(build: &Build, filter: &Filter) -> Result<Vec<Snapshot>, String>
         .collect())
 }
 
+/// A page's files the filter wants, in the archive's order, each with the blob it's made from. The regions image is
+/// left out when the page has no changed regions.
+fn page_files<'a>(p: &'a pages::Page, diff: Option<&'a Diff>, filter: &Filter) -> Vec<(&'static str, &'a str)> {
+    let has_regions = || diff.and_then(super::diffs::result).is_some_and(|r| !r.regions.is_empty());
+    SIDES
+        .iter()
+        .filter(|side| filter.wants(side))
+        .filter_map(|side| {
+            let sha = match *side {
+                "base" => p.base_image.as_deref(),
+                "head" | "regions" => p.head_image.as_deref(),
+                _ => diff.and_then(|d| d.overlay_blob.as_deref()),
+            }?;
+            (*side != "regions" || has_regions()).then_some((*side, sha))
+        })
+        .collect()
+}
+
 /// Write the archive to the bucket. Returns its files, its compressed size and the manifest's summary.
 async fn write_archive(
     store: &BlobStore,
@@ -377,6 +435,16 @@ async fn write_archive(
             diffs.insert(d.id, d);
         }
     }
+
+    // Count the files first, so the answers while it builds can say how far it has got.
+    let total: usize = chosen
+        .iter()
+        .flat_map(|s| pages_of.get(&s.id).map(Vec::as_slice).unwrap_or_default())
+        .map(|p| page_files(p, p.diff_id.and_then(|id| diffs.get(&id)), &filter).len())
+        .sum();
+    let total = i32::try_from(total + 1).unwrap_or(i32::MAX);
+    save_progress(download.id, 0, Some(total)).await;
+    let mut saved = std::time::Instant::now();
 
     let parts = Parts::default();
     let mut writer = bundle::Writer::new(parts.clone()).map_err(text)?;
@@ -403,27 +471,19 @@ async fn write_archive(
                 let result = diff.and_then(super::diffs::result);
                 let regions = result.as_ref().map(|r| r.regions.as_slice()).unwrap_or_default();
                 let mut written = Vec::new();
-                for side in SIDES {
-                    if !filter.wants(side) {
-                        continue;
-                    }
-                    let sha = match *side {
-                        "base" => p.base_image.as_deref(),
-                        "head" | "regions" => p.head_image.as_deref(),
-                        _ => diff.and_then(|d| d.overlay_blob.as_deref()),
-                    };
-                    let Some(sha) = sha else { continue };
-                    if *side == "regions" && regions.is_empty() {
-                        continue;
-                    }
+                for (side, sha) in page_files(p, diff, &filter) {
                     let mut bytes = store.get(sha).await.map_err(text)?;
-                    if *side == "regions" {
+                    if side == "regions" {
                         bytes = crate::mcp::images::crop_png(&bytes, regions).unwrap_or(bytes);
                     }
                     let path = format!("{page_dir}/{side}.{}", extension(&bytes));
                     writer.add(&path, &bytes).map_err(text)?;
                     files += 1;
                     written.push(path);
+                    if saved.elapsed() >= PROGRESS_EVERY {
+                        save_progress(download.id, files, Some(total)).await;
+                        saved = std::time::Instant::now();
+                    }
                     if let Some(part) = parts.take(PART_BYTES) {
                         sent += part.len() as u64;
                         if sent > MAX_BYTES {

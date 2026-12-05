@@ -5,6 +5,13 @@
 //! (VISUALCI-PROD-SERVER-5), arrived without saying which job timed out. [`JobSpans`] keeps those fields on the span,
 //! and [`layer`] puts them on the event: the job's name in the message (when it isn't there already) and as the `job`
 //! tag, its id as the `job_id` tag and its attempt as `job_attempt`, and all three in a "Job" context.
+//!
+//! An HTTP request is the same: Laravel runs each request inside a `request` span with its method, path, id and (once
+//! routed) its route, and the framework's own failures, such as the limits middleware's "the request took longer than
+//! 30s to handle" (VISUALCI-PROD-SERVER-7), are logged inside it but arrived without any of them. [`RequestSpans`]
+//! keeps them, and [`layer`] tags the event `http.method` and `http.route` (the route's pattern, like
+//! `/api/v1/builds/{build}`, so one route's failures group together whatever the ids) and adds a "Request" context with
+//! the method, the path (never the query string) and the request's id. Never headers, tokens, queries or bodies.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -23,6 +30,106 @@ const QUEUE_TARGET: &str = "laravel::queue";
 /// The span Laravel runs each attempt of a queued job in (`Payload::span` in `laravel-rust-queue`).
 fn is_job_span(metadata: &Metadata<'_>) -> bool {
     metadata.is_span() && metadata.target() == QUEUE_TARGET && metadata.name() == "job"
+}
+
+/// The target of Laravel's request spans and lines (`laravel::foundation::telemetry::REQUEST_TARGET`).
+const REQUEST_TARGET: &str = "laravel::request";
+
+/// The span Laravel handles each HTTP request in (`request_span` in `laravel-rust`'s kernel). Its `route` field is
+/// recorded once routing has matched one.
+fn is_request_span(metadata: &Metadata<'_>) -> bool {
+    metadata.is_span() && metadata.target() == REQUEST_TARGET && metadata.name() == "request"
+}
+
+/// An HTTP request, as its span names it: only its method, path (the span's path has no query string), id and route.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Request {
+    pub method: String,
+    /// The path, without its query string.
+    pub path: String,
+    /// The request's id (`X-Request-Id`, or one Laravel made up), as its log lines carry it.
+    pub id: String,
+    /// The matched route's pattern (`/api/v1/builds/{build}`); empty when no route matched.
+    pub route: String,
+}
+
+impl Visit for Request {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.record(field, value.to_owned());
+    }
+
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        self.record(field, format!("{value:?}"));
+    }
+}
+
+impl Request {
+    fn record(&mut self, field: &Field, value: String) {
+        match field.name() {
+            "method" => self.method = value,
+            // The span's path is the URI's path alone; cut a query anyway, should one ever arrive.
+            "path" => self.path = value.split('?').next().unwrap_or_default().to_owned(),
+            "id" => self.id = value,
+            "route" => self.route = value,
+            _ => {}
+        }
+    }
+
+    /// Name the request on a Sentry event: the `http.method` and `http.route` tags and a "Request" context.
+    pub fn name_on(&self, event: &mut sentry::protocol::Event<'_>) {
+        if !self.method.is_empty() {
+            event.tags.insert("http.method".into(), self.method.clone());
+        }
+        if !self.route.is_empty() {
+            event.tags.insert("http.route".into(), self.route.clone());
+        }
+        let mut context = BTreeMap::new();
+        context.insert("method".to_owned(), self.method.clone().into());
+        // A matched route names the request without its values (`/api/ui/device/{code}` would put a device code in
+        // the path); the raw path only for a request no route matched.
+        if self.route.is_empty() {
+            context.insert("path".to_owned(), self.path.clone().into());
+        } else {
+            context.insert("route".to_owned(), self.route.clone().into());
+        }
+        if !self.id.is_empty() {
+            context.insert("id".to_owned(), self.id.clone().into());
+        }
+        event.contexts.insert("Request".into(), sentry::protocol::Context::Other(context));
+    }
+}
+
+/// Keeps each request span's [`Request`] in the span's extensions, for [`layer`]'s events.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct RequestSpans;
+
+impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for RequestSpans {
+    fn on_new_span(&self, attrs: &span::Attributes<'_>, id: &span::Id, ctx: Context<'_, S>) {
+        if !is_request_span(attrs.metadata()) {
+            return;
+        }
+        let mut request = Request::default();
+        attrs.record(&mut request);
+        if let Some(span) = ctx.span(id) {
+            span.extensions_mut().insert(request);
+        }
+    }
+
+    fn on_record(&self, id: &span::Id, values: &span::Record<'_>, ctx: Context<'_, S>) {
+        if let Some(span) = ctx.span(id)
+            && let Some(request) = span.extensions_mut().get_mut::<Request>()
+        {
+            values.record(request);
+        }
+    }
+}
+
+/// The HTTP request an event was logged in, if any.
+pub fn request_of<S: Subscriber + for<'a> LookupSpan<'a>>(
+    event: &tracing::Event<'_>,
+    ctx: &Context<'_, S>,
+) -> Option<Request> {
+    ctx.event_span(event)?.scope().find_map(|span| span.extensions().get::<Request>().cloned())
 }
 
 /// A queued job's attempt, as its span names it.
@@ -123,8 +230,8 @@ pub fn job_of<S: Subscriber + for<'a> LookupSpan<'a>>(event: &tracing::Event<'_>
     ctx.event_span(event)?.scope().find_map(|span| span.extensions().get::<Job>().cloned())
 }
 
-/// The layer that sends to Sentry every line logged at error level, each naming the queued job it came from. It sees
-/// error lines and the job spans only (its filter), and starts no Sentry spans: the app samples no traces.
+/// The layer that sends to Sentry every line logged at error level, each naming the queued job or the HTTP request it
+/// came from. It sees error lines and the job and request spans only (its filter), and starts no Sentry spans: the app samples no traces.
 pub fn layer<S>() -> impl Layer<S> + Send + Sync + 'static
 where
     S: Subscriber + for<'a> LookupSpan<'a> + Send + Sync,
@@ -137,9 +244,12 @@ where
         if let Some(job) = job_of(event, &ctx) {
             job.name_on(&mut report);
         }
+        if let Some(request) = request_of(event, &ctx) {
+            request.name_on(&mut report);
+        }
         EventMapping::Event(Box::new(report))
     });
-    sentry.and_then(JobSpans).with_filter(tracing_subscriber::filter::filter_fn(|metadata| {
-        *metadata.level() == Level::ERROR || is_job_span(metadata)
+    sentry.and_then(JobSpans).and_then(RequestSpans).with_filter(tracing_subscriber::filter::filter_fn(|metadata| {
+        *metadata.level() == Level::ERROR || is_job_span(metadata) || is_request_span(metadata)
     }))
 }

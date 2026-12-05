@@ -189,7 +189,7 @@ Fields with no alert, and why:
     (`credits:override-reminders`, `CREDIT_OVERRIDES`, "VisualCI / Credit override reminders"): emails the admins of
     organizations whose credit override ends within a week, once per end date.
 - Render metrics: `/internal/renderer/metrics` (cluster-internal host, `VISUALCI_METRICS_TOKEN`; the renderer token is refused), Prometheus text, scraped by
-  the PodMonitor visualci-renders. Each web pod reports the same database's numbers: aggregate with `max`, not `sum`.
+  the PodMonitor visualci-renders. Each web pod reports the same database's numbers: aggregate those with `max`, not `sum`. The exception is `visualci_mcp_tool_timeouts_total{tool}`, a per-process counter: aggregate it with `sum` (`increase()` handles the resets on each deploy); talira infra's VisualCIMcpToolTimeouts alerts when one tool's count rises by more than 3 in an hour.
 - What's deployed: `curl -s https://api.visualci.com/status` gives the app's `commit`,
   and `curl -s https://visualci.com/version.txt` the static site's.
 - Renderer liveness restarts a renderer that stopped polling.
