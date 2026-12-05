@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
-from migration_safety import allowed, removed_names  # noqa: E402
+from migration_safety import allowed, removed_names, sql_of  # noqa: E402
 
 
 def names(sql):
@@ -61,3 +61,40 @@ class RemovedNames(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SqlOf(unittest.TestCase):
+    """Migrations are Rust files: the SQL has to come out of their string literals first."""
+
+    def test_a_raw_string_constant(self):
+        source = '''//! Drops a column; the comment's semicolon doesn't matter.
+use laravel::db::AnyTransaction;
+
+pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+    tx.query(SCHEMA).unprepared().await?;
+    Ok(())
+}
+
+const SCHEMA: &str = r#"
+ALTER TABLE planes ADD COLUMN sent_at TIMESTAMPTZ, DROP COLUMN address;
+"#;
+'''
+        self.assertEqual(names(sql_of(source)), [("column", "address")])
+
+    def test_a_plain_string_in_the_call(self):
+        source = '''use laravel::db::AnyTransaction;
+pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+    tx.query("ALTER TABLE diffs DROP COLUMN \\"comment_images\\"").unprepared().await?;
+    Ok(())
+}
+'''
+        self.assertEqual(names(sql_of(source)), [("column", "comment_images")])
+
+    def test_a_plain_string_with_line_continuations(self):
+        source = 'pub async fn migrate() {\n    tx.query("ALTER TABLE diffs \\\n        DROP COLUMN old_images").unprepared().await?;\n}\n'
+        self.assertEqual(names(sql_of(source)), [("column", "old_images")])
+
+    def test_the_whole_file_unextracted_finds_nothing(self):
+        source = 'pub async fn migrate() { tx.query("ALTER TABLE t DROP COLUMN c").unprepared().await?; }'
+        self.assertEqual(names(source), [])
+
