@@ -21,15 +21,16 @@ pre-commit:
       run: oxfmt -c clients/gallery/.oxfmtrc.json --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
     # Spelling: fixes what it's sure of and stages it; anything else fails until fixed or allowed in _typos.toml.
+    # --force-exclude: typos checks (and -w rewrites) every file it's given by name, images included, unless excluded.
     typos:
-      run: typos -w {staged_files}
+      run: typos -w --force-exclude {staged_files}
       stage_fixed: true
     oxlint:
-      glob: "*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}"
+      glob: "*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,astro,vue,svelte}"
       run: oxlint --deny-warnings {staged_files}
     shellcheck:
       glob: "{*.sh,scripts/*,scripts/**/*,**/bin/*}"
-      run: scripts/ci/shellcheck.sh
+      run: scripts/ci/shellcheck.sh {staged_files}
     # The workflows and actions: actionlint (with shellcheck on their scripts) and zizmor (.github/zizmor.yml).
     actionlint:
       glob: ".github/workflows/*.{yml,yaml}"
