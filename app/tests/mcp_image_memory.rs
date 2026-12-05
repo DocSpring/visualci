@@ -2,7 +2,7 @@
 //! get_snapshot scaling a 1440 x 20000 screenshot through a floating-point copy peaked near 600 MB).
 //!
 //! Its own test binary: the allocator below counts every allocation in the process, and these are its only tests,
-//! run one at a time.
+//! run one at a time ([`ONE_AT_A_TIME`]).
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -46,6 +46,9 @@ static ALLOCATOR: Counting = Counting;
 
 const MIB: usize = 1024 * 1024;
 
+/// The allocator counts the whole process, so the tests measure one at a time, whatever threads `cargo test` uses.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// A full-page screenshot: white, with lines of grey "words".
 fn page(width: u32, height: u32) -> Vec<u8> {
     let mut img = RgbImage::from_pixel(width, height, Rgb([255, 255, 255]));
@@ -74,6 +77,7 @@ fn measure(bytes: &[u8], max_width: u32) -> (usize, (u32, u32), &'static str) {
 
 #[test]
 fn scaling_tall_screenshots_stays_bounded() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // 1440 x 20000 at the default width: about 86 MB decoded, 60 MB out. Through resize_exact it was ~550 MB.
     let tall = page(1440, 20_000);
     let (peak, size, _) = measure(&tall, 1200);
@@ -93,6 +97,7 @@ fn scaling_tall_screenshots_stays_bounded() {
 
 #[test]
 fn a_contact_sheet_of_tall_screenshots_holds_one_decode_at_a_time() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // 24 thumbnails of 1440 x 12000 screenshots, made one at a time as contact_sheet does: the peak is one decode
     // (about 52 MB) and the small thumbnails, not 24 files and decodes.
     let file = page(1440, 12_000);
