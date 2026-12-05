@@ -7,6 +7,7 @@ What changed in VisualCI for the people and agents using it, newest first. Dates
 
 ## 2026-12-05
 
+- **CLI 0.2.28:** a batch of more than 200 new files goes up as one bundle, a single compressed upload, instead of a request per file. VisualCI checks every file in it against its SHA-256 before storing any. [API](/docs/reference/api/)
 - Team starts once its first payment succeeds: a Checkout paid by a method that settles later, such as a bank debit, moves the organization to Team when the payment goes through. The open source credits renew on the 1st on every plan, so moving to Team mid-month keeps the month's open source credits. A failed-payment notice that Stripe delivers after the invoice was paid no longer shows. [Credits](/docs/reference/credits/)
 - **Sign-ups are open.** Anyone can sign in with GitHub and start a project, with no waitlist.
 - **CLI 0.2.27:** a snapshot that fails to generate is reported under its own name, instead of as a general failure.
