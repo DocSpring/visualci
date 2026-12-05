@@ -153,11 +153,35 @@ pub fn period_at(plan: &str, anchor: Option<laravel::time::Timestamp>, now: lara
 /// # Errors
 /// On a database error.
 pub async fn period(organization_id: i64) -> laravel::Result<Period> {
-    let row = db::query!("SELECT plan, allowance_anchor FROM organizations WHERE id = {organization_id}")
+    let row = db::query!("SELECT plan, allowance_anchor, team_ends_at FROM organizations WHERE id = {organization_id}")
         .select_one()
         .await?
         .ok_or_else(|| laravel::Error::msg(format!("no organization {organization_id}")))?;
-    Ok(period_at(&row.try_get::<String>("plan")?, row.try_get("allowance_anchor")?, now()))
+    let plan: String = row.try_get("plan")?;
+    let anchor = row.try_get("allowance_anchor")?;
+    let now = now();
+    Ok(ending(period_at(&plan, anchor, now), &plan, anchor, row.try_get("team_ends_at")?, now))
+}
+
+/// A cancelling Team subscription's period (sc-9146): no new period starts on or after the day it ends (periods start
+/// at 00:00 UTC, Stripe ends the subscription later that day at the anchor's time), so the last one it paid for runs to
+/// `ends` instead. Once Stripe ends it, the organization is on Free; an `ends` already past (a deletion that hasn't
+/// arrived) changes nothing.
+#[must_use]
+pub fn ending(
+    period: Period,
+    plan: &str,
+    anchor: Option<laravel::time::Timestamp>,
+    ends: Option<laravel::time::Timestamp>,
+    now: laravel::time::Timestamp,
+) -> Period {
+    let Some(ends) = ends.filter(|e| plan == crate::billing::TEAM.id && now < *e) else { return period };
+    let Ok(day) = ends.in_tz("UTC").and_then(|z| z.start_of_day()).map(|z| z.timestamp()) else { return period };
+    if period.start < day {
+        return period;
+    }
+    let before = period_at(plan, anchor, period.start - laravel::time::SignedDuration::from_secs(1));
+    Period { start: before.start, end: ends.max(before.end) }
 }
 
 /// When an organization's allowance renews: the end of its period.
@@ -197,12 +221,13 @@ pub async fn used_this_month(organization_id: i64) -> laravel::Result<i64> {
     .unwrap_or(0))
 }
 
-/// Credits the organization's open source projects took from the pool this month.
+/// Credits the organization's open source projects took from the pool this month: a calendar month (UTC) on every
+/// plan, so moving to Team mid-month, which starts Team's own period, doesn't start a second pool (sc-9146).
 ///
 /// # Errors
 /// On a database error.
 pub async fn pool_used_this_month(organization_id: i64) -> laravel::Result<i64> {
-    let since = period(organization_id).await?.start;
+    let since = period_at(crate::billing::FREE.id, None, now()).start;
     Ok(db::query!(
         "SELECT (COALESCE(SUM(open_source_credits), 0))::BIGINT FROM credit_transactions \
          WHERE organization_id = {organization_id} AND created_at >= {since}"

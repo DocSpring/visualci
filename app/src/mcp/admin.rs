@@ -582,7 +582,7 @@ impl VisualCiAdmin {
         }
         let (id, plan) = (org.id, a.plan.clone());
         db::query!(
-            "UPDATE organizations SET plan = {plan}, allowance_anchor = NULL, updated_at = now() WHERE id = {id}"
+            "UPDATE organizations SET plan = {plan}, allowance_anchor = NULL, team_ends_at = NULL, updated_at = now() WHERE id = {id}"
         )
         .update()
         .await

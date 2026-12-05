@@ -64,7 +64,7 @@ async fn subscriptions_move_the_plan_and_older_events_change_nothing(app: Applic
     post(
         &app,
         json!({ "type": "checkout.session.completed", "created": 100, "data": { "object": {
-        "mode": "subscription", "subscription": "sub_1", "customer": "cus_1", "metadata": meta } } }),
+        "mode": "subscription", "payment_status": "paid", "subscription": "sub_1", "customer": "cus_1", "metadata": meta } } }),
     )
     .await
     .assert_ok();
@@ -341,7 +341,7 @@ async fn a_plan_change_records_its_email_with_the_change(app: Application) -> la
     let org = org().await?;
     db::query!("UPDATE organizations SET billing_email = 'billing@example.com' WHERE id = {org}").update().await?;
     let event = json!({ "type": "checkout.session.completed", "created": 100, "data": { "object": {
-        "mode": "subscription", "subscription": "sub_1", "customer": "cus_1",
+        "mode": "subscription", "payment_status": "paid", "subscription": "sub_1", "customer": "cus_1",
         "metadata": { "organization_id": org.to_string() } } } });
     post(&app, event.clone()).await.assert_ok();
     post(&app, event).await.assert_ok();
@@ -533,5 +533,210 @@ async fn a_won_dispute_keeps_a_refunds_share(app: Application) -> laravel::Resul
     assert_eq!(balance(org).await?, 0);
     post(&app, dispute("charge.dispute.closed", "won")).await.assert_ok();
     assert_eq!(balance(org).await?, pack, "half was refunded: that half stays taken");
+    Ok(())
+}
+
+/// Stripe as a late `invoice.payment_failed` finds it: `in_late` was paid since (the card was updated), `in_void` is a
+/// declined automatic pack the reload voided, and `in_open` is still failing.
+fn stripe_invoices() -> client::HttpFake {
+    client::fake().with("api.stripe.com/*", |r: &client::Request| -> client::FakeResponse {
+        let url = r.url().to_string();
+        let status = ["in_late:paid", "in_void:void", "in_open:open"]
+            .iter()
+            .find_map(|s| s.split_once(':').filter(|(id, _)| url.contains(&format!("invoices/{id}"))))
+            .map_or("open", |(_, st)| st);
+        client::response().json(json!({ "status": status }))
+    })
+}
+
+/// A failed payment's event that arrives after its invoice was paid (Stripe retries deliveries for days, in any order)
+/// shows no problem and leaves automatic packs on; one for a voided automatic pack leaves the reload's own message; one
+/// whose invoice is still open shows the problem (sc-9146).
+#[laravel::test(app = stripe_with_key)]
+async fn a_late_failed_payment_event_for_a_settled_invoice_changes_nothing(app: Application) -> laravel::Result<()> {
+    let _stripe = stripe_invoices();
+    let org = org().await?;
+    let failed = |id: &str, number: &str| {
+        json!({ "type": "invoice.payment_failed", "created": 100, "livemode": false, "data": { "object": {
+            "id": id, "number": number, "metadata": { "organization_id": org.to_string() } } } })
+    };
+    post(&app, failed("in_late", "INV-1")).await.assert_ok();
+    let paused = || async {
+        db::query!("SELECT reloads_paused_at IS NOT NULL FROM organizations WHERE id = {org}").scalar::<bool>().await
+    };
+    assert_eq!(problem(org).await?, None, "the invoice was paid since");
+    assert_eq!(paused().await?, Some(false), "automatic packs stay on");
+    let declined = app::billing::webhook::AUTO_PACK_DECLINED;
+    db::query!("UPDATE organizations SET billing_problem = {declined}, reloads_paused_at = now() WHERE id = {org}")
+        .update()
+        .await?;
+    post(&app, failed("in_void", "INV-2")).await.assert_ok();
+    assert_eq!(problem(org).await?.as_deref(), Some(declined), "the reload's own message stays");
+    db::query!("UPDATE organizations SET billing_problem = NULL, reloads_paused_at = NULL WHERE id = {org}")
+        .update()
+        .await?;
+    post(&app, failed("in_open", "INV-3")).await.assert_ok();
+    assert!(problem(org).await?.unwrap_or_default().contains("INV-3"));
+    assert_eq!(paused().await?, Some(true));
+    Ok(())
+}
+
+/// A subscription's Checkout that hasn't been paid yet (a bank debit that settles later) doesn't move the organization to
+/// Team: its payment succeeding does. An unpaid one that fails would otherwise give a month's allowance for nothing, again
+/// with each new Checkout (sc-9146).
+#[laravel::test(app = stripe)]
+async fn team_starts_when_the_first_payment_succeeds_not_when_checkout_ends(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let session = |kind: &str, status: &str, created: i64| {
+        json!({ "type": kind, "created": created, "data": { "object": {
+            "id": "cs_sub", "mode": "subscription", "payment_status": status, "subscription": "sub_1", "customer": "cus_1",
+            "metadata": { "organization_id": org.to_string() } } } })
+    };
+    let plan = || async { db::query!("SELECT plan FROM organizations WHERE id = {org}").scalar::<String>().await };
+    post(&app, session("checkout.session.completed", "unpaid", 100))
+        .await
+        .assert_ok()
+        .assert_json_path("ignored", "not paid");
+    assert_eq!(plan().await?.as_deref(), Some("free"));
+    post(&app, session("checkout.session.async_payment_succeeded", "paid", 200)).await.assert_ok();
+    assert_eq!(plan().await?.as_deref(), Some("team"));
+    Ok(())
+}
+
+/// Staff organizations aren't billed: a subscription event for their customer leaves the plan as it is (sc-9146).
+#[laravel::test(app = stripe)]
+async fn subscription_events_leave_a_staff_organization_staff(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    db::query!("UPDATE organizations SET plan = 'staff', stripe_customer_id = 'cus_1' WHERE id = {org}")
+        .update()
+        .await?;
+    post(
+        &app,
+        json!({ "type": "customer.subscription.deleted", "created": 100, "data": { "object": {
+            "id": "sub_1", "customer": "cus_1", "status": "canceled" } } }),
+    )
+    .await
+    .assert_ok();
+    let plan = db::query!("SELECT plan FROM organizations WHERE id = {org}").scalar::<String>().await?;
+    assert_eq!(plan.as_deref(), Some("staff"));
+    Ok(())
+}
+
+/// Team's first period starts on the day Stripe bills from (the subscription's `billing_cycle_anchor`), not when the
+/// Checkout event was stamped, which can fall on the next day (sc-9146).
+#[laravel::test(app = stripe_with_key)]
+async fn checkout_takes_teams_anchor_from_the_subscription(app: Application) -> laravel::Result<()> {
+    let _stripe = client::fake().with("api.stripe.com/*", |_r: &client::Request| -> client::FakeResponse {
+        client::response().json(json!({ "id": "sub_1", "billing_cycle_anchor": 1_796_169_598 }))
+    });
+    let org = org().await?;
+    post(
+        &app,
+        json!({ "type": "checkout.session.completed", "created": 1_796_169_605, "livemode": false, "data": { "object": {
+            "mode": "subscription", "payment_status": "paid", "subscription": "sub_1", "customer": "cus_1",
+            "metadata": { "organization_id": org.to_string() } } } }),
+    )
+    .await
+    .assert_ok();
+    let anchor: Option<i64> =
+        db::query!("SELECT extract(epoch FROM allowance_anchor)::BIGINT FROM organizations WHERE id = {org}")
+            .scalar()
+            .await?;
+    assert_eq!(anchor, Some(1_796_169_598), "23:59:58 the day before, not the event's 00:00:05");
+    Ok(())
+}
+
+/// A subscription that turns active while its first invoice is unpaid (a bank debit still processing) doesn't move the
+/// organization to Team either; one whose first invoice is paid does (sc-9146).
+#[laravel::test(app = stripe_with_key)]
+async fn an_active_subscription_waits_for_its_first_invoice_to_be_paid(app: Application) -> laravel::Result<()> {
+    let _stripe = client::fake().with("api.stripe.com/*", |r: &client::Request| -> client::FakeResponse {
+        let paid = r.url().to_string().contains("invoices/in_paid");
+        client::response().json(json!({ "status": if paid { "paid" } else { "open" } }))
+    });
+    let org = org().await?;
+    let active = |invoice: &str, created: i64| {
+        json!({ "type": "customer.subscription.updated", "created": created, "livemode": false, "data": { "object": {
+            "id": "sub_1", "customer": "cus_1", "status": "active", "latest_invoice": invoice,
+            "metadata": { "organization_id": org.to_string() } } } })
+    };
+    let plan = || async { db::query!("SELECT plan FROM organizations WHERE id = {org}").scalar::<String>().await };
+    post(&app, active("in_open", 100)).await.assert_ok().assert_json_path("ignored", "its first payment isn't in yet");
+    assert_eq!(plan().await?.as_deref(), Some("free"));
+    post(&app, active("in_paid", 200)).await.assert_ok();
+    assert_eq!(plan().await?.as_deref(), Some("team"));
+    Ok(())
+}
+
+/// No subscription event shows a Staff organization a billing problem (sc-9146).
+#[laravel::test(app = stripe)]
+async fn an_unpaid_subscription_shows_a_staff_organization_nothing(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    db::query!("UPDATE organizations SET plan = 'staff', stripe_customer_id = 'cus_1' WHERE id = {org}")
+        .update()
+        .await?;
+    post(
+        &app,
+        json!({ "type": "customer.subscription.updated", "created": 100, "data": { "object": {
+            "id": "sub_1", "customer": "cus_1", "status": "unpaid" } } }),
+    )
+    .await
+    .assert_ok();
+    assert_eq!(problem(org).await?, None);
+    Ok(())
+}
+
+/// A subscription's first invoice paid after its subscription events were held back (a bank debit settling later, on a
+/// subscription made outside Checkout) moves the organization to Team, with the subscription's anchor (sc-9146).
+#[laravel::test(app = stripe_with_key)]
+async fn a_paid_first_invoice_moves_the_organization_to_team(app: Application) -> laravel::Result<()> {
+    let _stripe = client::fake().with("api.stripe.com/*", |_r: &client::Request| -> client::FakeResponse {
+        client::response().json(
+            json!({ "id": "sub_1", "customer": "cus_1", "status": "active", "billing_cycle_anchor": 1_796_169_598 }),
+        )
+    });
+    let org = org().await?;
+    post(
+        &app,
+        json!({ "type": "invoice.paid", "created": 1_796_400_000, "livemode": false, "data": { "object": {
+            "id": "in_first", "number": "INV-1", "subscription": "sub_1", "customer": "cus_1",
+            "metadata": { "organization_id": org.to_string() } } } }),
+    )
+    .await
+    .assert_ok();
+    let row = db::query!(
+        "SELECT plan, stripe_subscription_id, extract(epoch FROM allowance_anchor)::BIGINT AS anchor \
+         FROM organizations WHERE id = {org}"
+    )
+    .select_one()
+    .await?
+    .unwrap();
+    assert_eq!(row.try_get::<String>("plan")?, "team");
+    assert_eq!(row.try_get::<Option<String>>("stripe_subscription_id")?.as_deref(), Some("sub_1"));
+    assert_eq!(row.try_get::<Option<i64>>("anchor")?, Some(1_796_169_598));
+    Ok(())
+}
+
+/// A cancellation set before the first payment went through is kept when Checkout's payment succeeds (sc-9146).
+#[laravel::test(app = stripe_with_key)]
+async fn checkout_keeps_a_cancellation_set_before_the_payment_went_through(app: Application) -> laravel::Result<()> {
+    let _stripe = client::fake().with("api.stripe.com/*", |_r: &client::Request| -> client::FakeResponse {
+        client::response().json(json!({ "id": "sub_1", "billing_cycle_anchor": 1_796_169_598,
+            "cancel_at_period_end": true, "current_period_end": 1_798_848_000 }))
+    });
+    let org = org().await?;
+    post(
+        &app,
+        json!({ "type": "checkout.session.async_payment_succeeded", "created": 1_796_400_000, "livemode": false,
+            "data": { "object": { "mode": "subscription", "payment_status": "paid", "subscription": "sub_1",
+            "customer": "cus_1", "metadata": { "organization_id": org.to_string() } } } }),
+    )
+    .await
+    .assert_ok();
+    let ends: Option<i64> =
+        db::query!("SELECT extract(epoch FROM team_ends_at)::BIGINT FROM organizations WHERE id = {org}")
+            .scalar()
+            .await?;
+    assert_eq!(ends, Some(1_798_848_000));
     Ok(())
 }

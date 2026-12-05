@@ -106,7 +106,13 @@ async fn credits_low(org_id: i64) -> laravel::Result<()> {
     let pool_used = credits::pool_used_this_month(org.id).await?;
     if pool_used > 0 {
         let next = "When they run out, open source projects use the plan's credits.".to_string();
-        threshold(org.id, true, pool_used, credits::OPEN_SOURCE_POOL, &renews, &next, &month).await?;
+        // The pool renews on the 1st (UTC) on every plan, whatever the plan's own billing day.
+        let pool = credits::period_at(super::FREE.id, None, credits::now());
+        let (pool_renews, pool_month) = match (pool.end.in_tz("UTC"), pool.start.in_tz("UTC")) {
+            (Ok(end), Ok(start)) => (end.strftime("%-d %B %Y").to_string(), start.strftime("%Y-%m").to_string()),
+            _ => (renews.clone(), month.clone()),
+        };
+        threshold(org.id, true, pool_used, credits::OPEN_SOURCE_POOL, &pool_renews, &next, &pool_month).await?;
     }
     Ok(())
 }

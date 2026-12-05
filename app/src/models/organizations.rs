@@ -35,6 +35,9 @@ pub struct Organization {
     /// months after it ([`crate::domain::credits::period_at`]). `None` on Free and on a Team set by hand (calendar
     /// months).
     pub allowance_anchor: Option<Timestamp>,
+    /// When a Team subscription set to cancel ends: its last period runs to here, and no new one starts
+    /// ([`crate::domain::credits::period`]). `None` unless Stripe says the subscription is cancelling.
+    pub team_ends_at: Option<Timestamp>,
 }
 
 /// Paths an organization's slug can't take.

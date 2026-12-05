@@ -41,7 +41,8 @@ credits, and the changed group's 14 snapshots cost 14 credits plus 10 for the im
 ## Open source projects
 
 Each organization gets 1,000,000 credits a month for its open source projects, on any plan. Their builds use these
-first, then the plan's credits and packs like any other project. Private projects use the plan's credits.
+first, then the plan's credits and packs like any other project. Private projects use the plan's credits. The open
+source credits renew on the 1st of each month (UTC) on every plan, even when Team's credits renew on its billing day.
 
 A project is open source when:
 
