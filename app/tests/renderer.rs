@@ -661,7 +661,8 @@ async fn renderer_update_free(app: Application) -> laravel::Result<()> {
 
 /// After a renderer version bump, a PDF that didn't change is drawn again for free, head and base alike: they share one
 /// render, marked a renderer update because the project had the same PDF drawn by the older version. The build pays
-/// only its snapshot check, and its credit history lists the pages as not charged, in a line of 0 credits (sc-10019).
+/// only its snapshot check, and its credit history lists the pages as not charged, in a line of 0 credits. The same PDF
+/// under the project's own new settings (another DPI) is charged (sc-10019).
 #[laravel::test]
 async fn an_unchanged_pdf_drawn_again_after_a_renderer_update_is_free(app: Application) -> laravel::Result<()> {
     Box::pin(unchanged_pdf_free(app)).await
@@ -669,38 +670,47 @@ async fn an_unchanged_pdf_drawn_again_after_a_renderer_update_is_free(app: Appli
 
 async fn unchanged_pdf_free(app: Application) -> laravel::Result<()> {
     fixtures::blob_store().await?;
-    let token = project_token().await?;
-    waiting_build_of(&app, &token, "n1", Some("n same")).await;
-    draw_next(&app, 2, 1).await;
-    // The baseline was drawn by an older renderer (version 0).
-    let sha = visualci_core::sha256_hex(b"%PDF-1.4 renderer test n same");
-    db::query!("UPDATE renders SET renderer = 'pdfbox/140dpi/0' WHERE state = 'done' AND source_blob = {sha}")
-        .update()
-        .await?;
-    waiting_build_of(&app, &token, "n2", Some("n same")).await;
-    // One render under the new version, for head and base both.
-    let render = draw_next(&app, 2, 1).await;
-    let render = Render::find_or_fail(render).await?;
-    assert_eq!(render.renderer, "pdfbox/140dpi/1");
-    assert!(render.renderer_update, "the same PDF, drawn before by an older renderer");
-    let (charged, references) = charged("n2").await?;
-    assert_eq!(charged["rendered_pages"], 0, "{charged}");
-    assert_eq!(charged["renderer_update_pages"], 2, "{charged}");
-    let build_id = Build::query().filter(Build::commit_sha.eq("n2")).first().await?.unwrap().id;
-    let rows =
-        db::query!("SELECT amount, reference FROM credit_transactions WHERE build_id = {build_id}").select().await?;
-    let lines: Vec<(i64, String)> = rows
-        .iter()
-        .map(|r| {
-            (r.try_get::<i64>("amount").unwrap(), r.try_get::<Option<String>>("reference").unwrap().unwrap_or_default())
-        })
-        .collect();
-    let spent: i64 = -lines.iter().map(|(a, _)| a).sum::<i64>();
-    let expected = app::domain::processing::Usage { snapshot_checks: 1, ..Default::default() };
-    assert_eq!(spent, expected.credits(), "only the snapshot check: {references}");
-    assert!(
-        lines.iter().any(|(amount, r)| *amount == 0 && r.contains("2 pages redrawn (renderer update, not charged)")),
-        "a 0-credit line for the free pages: {lines:?}"
-    );
+    // Each case in a project of its own: the same PDF on main twice, its first render under an older key.
+    for (case, old_key, free) in [("n", "pdfbox/140dpi/0", true), ("d", "pdfbox/72dpi/1", false)] {
+        let token = project_token().await?;
+        let (first, commit, name) = (format!("{case}1"), format!("{case}2"), format!("{case} same"));
+        waiting_build_of(&app, &token, &first, Some(&name)).await;
+        draw_next(&app, 2, 1).await;
+        // The baseline was drawn by an older renderer (version 0), or with other settings (72 dpi).
+        let sha = visualci_core::sha256_hex(format!("%PDF-1.4 renderer test {name}").as_bytes());
+        db::query!("UPDATE renders SET renderer = {old_key} WHERE state = 'done' AND source_blob = {sha}")
+            .update()
+            .await?;
+        let commit = commit.as_str();
+        waiting_build_of(&app, &token, commit, Some(&name)).await;
+        // One render under the head's key, for head and base both.
+        let render = draw_next(&app, 2, 1).await;
+        let render = Render::find_or_fail(render).await?;
+        assert_eq!(render.renderer, "pdfbox/140dpi/1");
+        assert_eq!(render.renderer_update, free, "{case}: free only when just the renderer version changed");
+        let (charged, references) = charged(commit).await?;
+        let (charged_pages, free_pages) = if free { (0, 2) } else { (2, 0) };
+        assert_eq!(charged["rendered_pages"], charged_pages, "{charged}");
+        assert_eq!(charged["renderer_update_pages"], free_pages, "{charged}");
+        let build_id = Build::query().filter(Build::commit_sha.eq(commit)).first().await?.unwrap().id;
+        let rows = db::query!("SELECT amount, reference FROM credit_transactions WHERE build_id = {build_id}")
+            .select()
+            .await?;
+        let lines: Vec<(i64, String)> = rows
+            .iter()
+            .map(|r| {
+                let reference = r.try_get::<Option<String>>("reference").unwrap().unwrap_or_default();
+                (r.try_get::<i64>("amount").unwrap(), reference)
+            })
+            .collect();
+        let spent: i64 = -lines.iter().map(|(a, _)| a).sum::<i64>();
+        let expected =
+            app::domain::processing::Usage { snapshot_checks: 1, rendered_pages: charged_pages, ..Default::default() };
+        assert_eq!(spent, expected.credits(), "{commit}: {references}");
+        let free_line = lines
+            .iter()
+            .any(|(amount, r)| *amount == 0 && r.contains("2 pages redrawn (renderer update, not charged)"));
+        assert_eq!(free_line, free, "{commit}: a 0-credit line for the free pages: {lines:?}");
+    }
     Ok(())
 }

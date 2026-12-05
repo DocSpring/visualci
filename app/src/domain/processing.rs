@@ -952,16 +952,16 @@ async fn queue_render(project_id: i64, renderer: &str, snapshot: &mut Snapshot) 
 /// # Errors
 /// On a database error.
 async fn drawn_by_an_older_renderer(project_id: i64, fingerprint: &str, renderer: &str) -> laravel::Result<bool> {
-    let drawn = Render::query()
-        .filter(
-            Render::project_id.eq(project_id)
-                & Render::source_fingerprint.eq(fingerprint)
-                & Render::state.eq("done")
-                & Render::renderer.ne(renderer),
-        )
-        .get()
-        .await?;
-    Ok(drawn.iter().any(|r| super::projects::only_version_differs(&r.renderer, renderer)))
+    // Only the keys: a render's row carries its pages' text.
+    let drawn = db::query!(
+        "SELECT renderer FROM renders WHERE project_id = {project_id} AND source_fingerprint = {fingerprint} \
+           AND state = 'done' AND renderer <> {renderer}"
+    )
+    .select()
+    .await?;
+    Ok(drawn.iter().any(|row| {
+        row.try_get::<String>("renderer").is_ok_and(|key| super::projects::only_version_differs(&key, renderer))
+    }))
 }
 
 /// Once a document's render is done: a PDF sent without a fingerprint takes the one the renderer reported for its
