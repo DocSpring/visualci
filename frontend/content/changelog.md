@@ -7,7 +7,7 @@ What changed in VisualCI for the people and agents using it, newest first. Dates
 
 ## 2026-12-05
 
-- **Sign-ups are open.** Anyone can sign in with GitHub or GitLab and start a project, with no waitlist.
+- **Sign-ups are open.** Anyone can sign in with GitHub and start a project, with no waitlist.
 - **CLI 0.2.27:** a snapshot that fails to generate is reported under its own name, instead of as a general failure.
 - **CLI 0.2.26:** builds send the pull request's base branch from every CI provider, so a pull request into a release branch compares with what that branch approved (`VISUALCI_BASE_BRANCH` overrides it). API calls try again through a deploy's 502, 503 or 504.
 - **GitHub Action:** use `DocSpring/visualci/clients/github-action@v0`, which follows each release, or pin a release tag. [GitHub Actions docs](/docs/ci/github-actions/)
