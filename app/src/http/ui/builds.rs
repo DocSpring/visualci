@@ -314,7 +314,8 @@ pub async fn review(
             let (_, project, role) = member_project(&user, &org, &project).await?;
             need(role, Role::Member, "review builds")?;
             let build = build_by_number(&project, number).await?;
-            let build = domain::builds::wait_until_reviewable(build, std::time::Duration::from_secs(60))
+            // Inside the request's 30 seconds, like the MCP tools' waits.
+            let build = domain::builds::wait_until_reviewable(build, crate::mcp::MAX_WAIT)
                 .await?
                 .map_err(UiError::bad_request)?;
             let ids = match (p.snapshot_ids, p.only.as_deref()) {

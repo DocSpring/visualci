@@ -800,44 +800,43 @@ impl ServerHandler for VisualCiAdmin {
         // Only a tool that exists names itself in the timeout counter.
         let label = if tool.is_some() { name.clone() } else { "unknown".to_string() };
         let Some(in_app) = context::of(&rc) else { return Err(internal("no Laravel context for this MCP request")) };
-        in_app
-            .scope(async move {
-                let arguments = Value::Object(request.arguments.clone().unwrap_or_default());
-                let caller = Self::caller(&rc);
-                // The call and its audit row in one transaction: every query joins it, so a change is never left
-                // without its row, and a row that can't be written undoes the change.
-                let (tool_name, arguments_ref) = (name.as_str(), &arguments);
-                let done = db::transaction(async move |_tx| {
-                    let result =
-                        match tool.as_ref().and_then(|t| super::unknown_arguments(t, request.arguments.as_ref())) {
-                            Some(refused) => Ok(refused),
-                            None => {
-                                let mut request = request;
-                                if let Some(t) = &tool {
-                                    super::coerce_numbers(t, request.arguments.as_mut());
-                                }
-                                super::explain_arguments(
-                                    tool.as_ref(),
-                                    super::within_deadline(&label, self.run(tool_name, request, rc)).await,
-                                )
-                            }
-                        };
-                    let ok = matches!(&result, Ok(CallToolResponse::Complete(r)) if r.is_error != Some(true));
-                    Self::audit(caller, tool_name, arguments_ref, ok).await?;
-                    Ok(result)
-                })
-                .await;
-                match done {
-                    Ok(result) => result,
-                    Err(e) => {
-                        tracing::error!(error = %e, tool = name, "an admin call failed or couldn't be audited; undone");
-                        Ok(CallToolResponse::Complete(tool_error(
-                            "this call failed, or couldn't be recorded in the audit log, so nothing was changed; try again",
-                        )))
+        let started = super::started(&rc);
+        let this = self.clone();
+        // The deadline sits outside the transaction: a call past it still finishes, with its audit row, in the
+        // background, rather than being cut mid-query.
+        let call = in_app.scope(async move {
+            let arguments = Value::Object(request.arguments.clone().unwrap_or_default());
+            let caller = Self::caller(&rc);
+            // The call and its audit row in one transaction: every query joins it, so a change is never left
+            // without its row, and a row that can't be written undoes the change.
+            let (tool_name, arguments_ref) = (name.as_str(), &arguments);
+            let done = db::transaction(async move |_tx| {
+                let result = match tool.as_ref().and_then(|t| super::unknown_arguments(t, request.arguments.as_ref())) {
+                    Some(refused) => Ok(refused),
+                    None => {
+                        let mut request = request;
+                        if let Some(t) = &tool {
+                            super::coerce_numbers(t, request.arguments.as_mut());
+                        }
+                        super::explain_arguments(tool.as_ref(), this.run(tool_name, request, rc).await)
                     }
-                }
+                };
+                let ok = matches!(&result, Ok(CallToolResponse::Complete(r)) if r.is_error != Some(true));
+                Self::audit(caller, tool_name, arguments_ref, ok).await?;
+                Ok(result)
             })
-            .await
+            .await;
+            match done {
+                Ok(result) => result,
+                Err(e) => {
+                    tracing::error!(error = %e, tool = name, "an admin call failed or couldn't be audited; undone");
+                    Ok(CallToolResponse::Complete(tool_error(
+                        "this call failed, or couldn't be recorded in the audit log, so nothing was changed; try again",
+                    )))
+                }
+            }
+        });
+        super::within_deadline(&label, started, call).await
     }
 }
 
@@ -872,6 +871,7 @@ pub fn resource() -> String {
 /// scope, or for someone who isn't staff (any more), gets a 403.
 pub async fn handle(request: axum::extract::Request) -> Response {
     use oauth_provider::Refusal;
+    let began = super::Started(std::time::Instant::now());
     let resource = resource();
     let token = super::bearer(&request).map(str::to_string);
     let refusal = match token.as_deref() {
@@ -885,6 +885,7 @@ pub async fn handle(request: axum::extract::Request) -> Response {
                 request
                     .extensions_mut()
                     .insert(Principal::User { user: Box::new(user), via: Via::Admin { client_id } });
+                request.extensions_mut().insert(began);
                 context::carry(&mut request);
                 return match service().oneshot(request).await {
                     Ok(response) => response.into_response(),

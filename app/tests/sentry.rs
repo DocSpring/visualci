@@ -64,8 +64,8 @@ fn app_with_a_slow_route() -> Application {
 }
 
 /// VISUALCI-PROD-SERVER-7: the limits middleware's "the request took longer than 30s to handle" said nothing of the
-/// request. The timeout's report carries the method and the route's pattern as tags, and the path, without its query
-/// string, in a Request context.
+/// request. The timeout's report carries the method and the route's pattern as tags and in a Request context, without
+/// the path's values (a matched route needs no raw path) or its query string.
 #[laravel::test(app = app_with_a_slow_route)]
 async fn a_request_that_times_out_names_its_route(app: Application) -> laravel::Result<()> {
     install_logging(&app);
@@ -83,10 +83,11 @@ async fn a_request_that_times_out_names_its_route(app: Application) -> laravel::
         panic!("a Request context: {:?}", event.contexts);
     };
     assert_eq!(request.get("method"), Some(&"GET".into()));
-    assert_eq!(request.get("path"), Some(&"/test/slow/42".into()));
+    assert_eq!(request.get("path"), None, "the route names it; no raw path: {request:?}");
     assert_eq!(request.get("route"), Some(&"/test/slow/{id}".into()));
     assert!(request.get("id").is_some_and(|id| id.as_str().is_some_and(|id| !id.is_empty())), "{request:?}");
     assert!(!format!("{event:?}").contains("secret-value"), "no query string: {event:?}");
+    assert!(!format!("{:?}", event.contexts).contains("/test/slow/42"), "no raw path: {:?}", event.contexts);
     Ok(())
 }
 

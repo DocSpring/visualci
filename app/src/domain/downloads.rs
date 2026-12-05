@@ -195,13 +195,17 @@ pub fn progress_words(download: &Download) -> String {
 }
 
 /// Save how far the archive has got. It also refreshes `updated_at`, so a download that's making progress is never
-/// taken for one a stopped job left behind.
-async fn save_progress(id: i64, done: i32, total: Option<i32>) -> Result<(), String> {
-    db::query!("UPDATE downloads SET files_done = {done}, files_total = {total}, updated_at = now() WHERE id = {id}")
-        .update()
-        .await
-        .map(|_| ())
-        .map_err(text)
+/// taken for one a stopped job left behind. Best effort: a failed save is logged and the archive carries on, since
+/// progress is only shown to the caller.
+async fn save_progress(id: i64, done: i32, total: Option<i32>) {
+    let saved = db::query!(
+        "UPDATE downloads SET files_done = {done}, files_total = {total}, updated_at = now() WHERE id = {id}"
+    )
+    .update()
+    .await;
+    if let Err(e) = saved {
+        tracing::warn!(download = id, error = %e, "couldn't save a download's progress; carrying on");
+    }
 }
 
 /// Build the archive and upload it. The download ends `ready`, or `failed` with the reason.
@@ -439,7 +443,7 @@ async fn write_archive(
         .map(|p| page_files(p, p.diff_id.and_then(|id| diffs.get(&id)), &filter).len())
         .sum();
     let total = i32::try_from(total + 1).unwrap_or(i32::MAX);
-    save_progress(download.id, 0, Some(total)).await?;
+    save_progress(download.id, 0, Some(total)).await;
     let mut saved = std::time::Instant::now();
 
     let parts = Parts::default();
@@ -477,7 +481,7 @@ async fn write_archive(
                     files += 1;
                     written.push(path);
                     if saved.elapsed() >= PROGRESS_EVERY {
-                        save_progress(download.id, files, Some(total)).await?;
+                        save_progress(download.id, files, Some(total)).await;
                         saved = std::time::Instant::now();
                     }
                     if let Some(part) = parts.take(PART_BYTES) {

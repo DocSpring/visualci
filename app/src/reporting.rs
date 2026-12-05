@@ -85,8 +85,11 @@ impl Request {
         }
         let mut context = BTreeMap::new();
         context.insert("method".to_owned(), self.method.clone().into());
-        context.insert("path".to_owned(), self.path.clone().into());
-        if !self.route.is_empty() {
+        // A matched route names the request without its values (`/api/ui/device/{code}` would put a device code in
+        // the path); the raw path only for a request no route matched.
+        if self.route.is_empty() {
+            context.insert("path".to_owned(), self.path.clone().into());
+        } else {
             context.insert("route".to_owned(), self.route.clone().into());
         }
         if !self.id.is_empty() {
