@@ -39,6 +39,12 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
 - **Hold the merge lock from the final rebase to the merge.** A PR must be up to date with `main` before it merges,
   so a merge by one agent sends every other agent's PR back through CI. Take Fleetlayer's lock, one per repository,
   around the last rebase, the CI run and the merge, in one script, and only for one PR at a time:
+  - Take it only when the PR is already green and approved (its VisualCI builds reviewed); never to wait for a review
+    or a fix.
+  - Rebase onto `main` if it's behind and push, then hold the lock through that one CI run.
+  - Merge if it's green. If it's red, release the lock at once and fix it outside the lock.
+  - Never hold it across a second run. (5 Dec 2026: a lock held for two hours while a PR stayed red stopped every
+    other merge.)
 
   ```sh
   id=$(fleetlayer lease acquire main-merge --payload '{"repo":"DocSpring/visualci"}' --reason "merge PR #N" \
