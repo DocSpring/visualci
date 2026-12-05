@@ -544,6 +544,8 @@ async fn record(p: &Project, status: &Status) -> laravel::Result<bool> {
     let now = laravel::now().timestamp().as_second();
     if made_private {
         tracing::info!(project_id = id, note = status.note, "project made private: its repository isn't public");
+        // Its gallery manifest stops linking to its builds (sc-10006).
+        crate::domain::gallery::purge_manifest(id).await?;
         let kind = Kind::MadePrivate { project: p.slug.clone() };
         notify::queue(&kind, To::Admins(org), None, &format!("made_private:{id}:{now}")).await?;
     } else if lost_pool {

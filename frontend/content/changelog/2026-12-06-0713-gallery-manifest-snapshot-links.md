@@ -1,0 +1,1 @@
+**Gallery manifests: where each image came from.** An image's `since` is now when it first appeared, so a build that keeps it unchanged doesn't make it new again. A public project's manifest also links each image to the VisualCI snapshot it came from; a private project's manifest says nothing about its builds.

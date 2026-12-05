@@ -346,6 +346,8 @@ pub async fn frozen(version: &Version) -> laravel::Result<Frozen> {
             since: r.try_get("since")?,
             // Its thumbnail was its own when recorded, if it has one.
             thumb_path_free: thumb_sha.is_some(),
+            // Not recorded: a version's manifest links to no build.
+            snapshot: None,
         });
     }
     Ok(Frozen { published: Published { groups, items }, thumbs, complete })
@@ -362,7 +364,8 @@ pub fn manifest(
     frozen: &Frozen,
     versions: &[Version],
 ) -> serde_json::Value {
-    let mut body = frozen.published.manifest(app_url, org, &format!("{project}@{}", version.key), &frozen.thumbs);
+    let mut body =
+        frozen.published.manifest(app_url, org, &format!("{project}@{}", version.key), &frozen.thumbs, false);
     body["project"] = serde_json::json!(format!("{org}/{project}"));
     body["version"] =
         serde_json::json!({ "key": version.key, "label": version.label, "released_at": version.released_at });

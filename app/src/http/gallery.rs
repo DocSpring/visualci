@@ -123,13 +123,14 @@ pub async fn manifest(Params((org, file)): Params<(String, String)>, request: Re
             crate::domain::gallery_thumbs::request(project.id).await;
         }
         let versions = crate::domain::gallery_versions::list(project.id).await?;
-        Ok::<_, laravel::Error>(Some((published, thumbs, versions)))
+        Ok::<_, laravel::Error>(Some((published, thumbs, versions, project.public)))
     }
     .await;
     match published {
-        Ok(Some((p, thumbs, versions))) if !p.items.is_empty() => {
+        Ok(Some((p, thumbs, versions, public_builds))) if !p.items.is_empty() => {
             let app_url = crate::http::api::builds::app_url();
-            let mut body = p.manifest(&app_url, &org, slug, &thumbs);
+            // Links to the builds only when they're public, as the build pages check (sc-10006).
+            let mut body = p.manifest(&app_url, &org, slug, &thumbs, public_builds);
             // Only once the project has reported one (sc-9563).
             if !versions.is_empty() {
                 body["versions"] = crate::domain::gallery_versions::listed(&app_url, &org, slug, &versions);
