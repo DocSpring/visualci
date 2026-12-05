@@ -65,18 +65,17 @@ function check(options: unknown, key: string, ok: (v: unknown) => boolean): void
   if (given(v) && !ok(v)) fail(`screenshot option ${key} is invalid`);
 }
 
-/** The screen's items in its group, and a 1x copy of each 2x shot after them, so a combination with only a 2x shot
- * still has an image: the 2x shot at half its size. */
+/** The screen's items in its group. When every one is a 2x shot, a 1x copy of each comes after them, so the screen
+ * still has images: its 2x shots at half their size. Otherwise the screen is the gallery's, 2x shots only as 2x copies. */
 function screenItems(group: ManifestGroup, screen: string, dims: ReturnType<typeof dimensionsOption>): ManifestItem[] {
   const items = group.items.filter((item) => parseShot(item.name, dims).key === screen);
-  const halves = items
-    .filter((item) => parseShot(item.name, dims).x2)
-    .map((item) => {
-      const width = Math.floor((item.width + 1) / 2);
-      const height = Math.floor((2 * item.height * width + item.width) / (2 * item.width));
-      const name = item.name.replace(/\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])$/, "").replace(/-2x$/, "");
-      return { name, url: item.url, width, height, thumb: item.thumb };
-    });
+  if (!items.every((item) => parseShot(item.name, dims).x2)) return items;
+  const halves = items.map((item) => {
+    const width = Math.floor((item.width + 1) / 2);
+    const height = Math.floor((2 * item.height * width + item.width) / (2 * item.width));
+    const name = item.name.replace(/\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])$/, "").replace(/-2x$/, "");
+    return { name, url: item.url, width, height, thumb: item.thumb };
+  });
   return items.concat(halves);
 }
 
@@ -143,15 +142,18 @@ function shown(manifest: Manifest, options: ScreenshotOptions): Shown {
   // The dark shot, for readers whose setting is dark, when no theme was asked for.
   const darkChoice: Record<string, string> = {};
   for (const d of model.dimensions) darkChoice[d.key] = d.key === "theme" ? "dark" : choice[d.key];
-  const dv = !given(options.theme) && choice.theme !== "dark" ? find(darkChoice) : undefined;
-  const thumb = options.thumb === true;
+  const found = !given(options.theme) && choice.theme !== "dark" ? find(darkChoice) : undefined;
+  // Not when it's the same image (a screen whose names give no theme).
+  const dv = found && (found.url !== v.url || found.url2x !== v.url2x) ? found : undefined;
+  // The small copies only when every image shown has one, so light and dark readers see the same size.
+  const thumb = options.thumb === true && v.thumb !== null && (!dv || dv.thumb !== null);
   return {
     light: pick(v, thumb),
     dark: dv ? pick(dv, thumb) : null,
     href: v.url,
     link: options.link === true,
     // A blank line would end the image in Markdown, or the HTML block the <picture> is in.
-    alt: (given(options.alt) ? options.alt! : sc.title).replace(/[\t\n\r ]+/g, " "),
+    alt: (given(options.alt) ? options.alt! : sc.title).replace(/[\t\n\r ]+/g, " ").replace(/^ | $/g, ""),
     loading: options.loading ?? "lazy",
   };
 }

@@ -4,24 +4,201 @@
     {
       "name": "Web",
       "items": [
-        {"name": "overview-light-1440", "url": "https://app.visualci.com/g/acme/web/overview-light-1440.png", "width": 1440, "height": 900, "bytes": 182000, "thumb": {"url": "https://app.visualci.com/g/acme/web/overview-light-1440.thumb.webp", "width": 640, "height": 400, "bytes": 21000}},
-        {"name": "overview-light-1440-2x", "url": "https://app.visualci.com/g/acme/web/overview-light-1440-2x.png", "width": 2880, "height": 1800},
-        {"name": "overview-dark-1440", "url": "https://app.visualci.com/g/acme/web/overview-dark-1440.png", "width": 1440, "height": 900, "thumb": {"url": "https://app.visualci.com/g/acme/web/overview-dark-1440.thumb.webp", "width": 640, "height": 400}},
-        {"name": "overview-light-390", "url": "https://app.visualci.com/g/acme/web/overview-light-390.png", "width": 1170, "height": 2532},
-        {"name": "overview-dark-390", "url": "https://app.visualci.com/g/acme/web/overview-dark-390.png", "width": 1170, "height": 2532},
-        {"name": "billing-light", "url": "https://app.visualci.com/g/acme/web/billing-light.png", "width": 1280, "height": 800},
-        {"name": "retina-light-2x", "url": "https://app.visualci.com/g/acme/web/retina-light-2x.png", "width": 2560, "height": 1601},
-        {"name": "retina-dark-2x.png", "url": "https://app.visualci.com/g/acme/web/retina-dark-2x.png", "width": 2560, "height": 1601},
-        {"name": "quote-light", "url": "https://example.com/shots/quote(1)&x='y'\"z\"<w>\\v.png", "width": 800, "height": 600}
+        {
+          "name": "overview-light-1440",
+          "url": "https://app.visualci.com/g/acme/web/overview-light-1440.png",
+          "width": 1440,
+          "height": 900,
+          "bytes": 182000,
+          "thumb": {
+            "url": "https://app.visualci.com/g/acme/web/overview-light-1440.thumb.webp",
+            "width": 640,
+            "height": 400,
+            "bytes": 21000
+          }
+        },
+        {
+          "name": "overview-light-1440-2x",
+          "url": "https://app.visualci.com/g/acme/web/overview-light-1440-2x.png",
+          "width": 2880,
+          "height": 1800
+        },
+        {
+          "name": "overview-dark-1440",
+          "url": "https://app.visualci.com/g/acme/web/overview-dark-1440.png",
+          "width": 1440,
+          "height": 900,
+          "thumb": {
+            "url": "https://app.visualci.com/g/acme/web/overview-dark-1440.thumb.webp",
+            "width": 640,
+            "height": 400
+          }
+        },
+        {
+          "name": "overview-light-390",
+          "url": "https://app.visualci.com/g/acme/web/overview-light-390.png",
+          "width": 1170,
+          "height": 2532
+        },
+        {
+          "name": "overview-dark-390",
+          "url": "https://app.visualci.com/g/acme/web/overview-dark-390.png",
+          "width": 1170,
+          "height": 2532
+        },
+        {
+          "name": "billing-light",
+          "url": "https://app.visualci.com/g/acme/web/billing-light.png",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "name": "retina-light-2x",
+          "url": "https://app.visualci.com/g/acme/web/retina-light-2x.png",
+          "width": 2560,
+          "height": 1601
+        },
+        {
+          "name": "retina-dark-2x.png",
+          "url": "https://app.visualci.com/g/acme/web/retina-dark-2x.png",
+          "width": 2560,
+          "height": 1601
+        },
+        {
+          "name": "quote-light",
+          "url": "https://example.com/shots/quote(1)&x='y'\"z\"<w>\\v.png",
+          "width": 800,
+          "height": 600
+        },
+        {
+          "name": "stray-light-1440",
+          "url": "https://app.visualci.com/g/acme/web/stray-light-1440.png",
+          "width": 1440,
+          "height": 900
+        },
+        {
+          "name": "stray-dark-1440",
+          "url": "https://app.visualci.com/g/acme/web/stray-dark-1440.png",
+          "width": 1440,
+          "height": 900
+        },
+        {
+          "name": "stray-light-390-2x",
+          "url": "https://app.visualci.com/g/acme/web/stray-light-390-2x.png",
+          "width": 780,
+          "height": 1688
+        },
+        {
+          "name": "mixed-light-1440",
+          "url": "https://app.visualci.com/g/acme/web/mixed-light-1440.png",
+          "width": 1440,
+          "height": 900,
+          "thumb": {
+            "url": "https://app.visualci.com/g/acme/web/mixed-light-1440.thumb.webp",
+            "width": 640,
+            "height": 400
+          }
+        },
+        {
+          "name": "mixed-dark-1440",
+          "url": "https://app.visualci.com/g/acme/web/mixed-dark-1440.png",
+          "width": 1440,
+          "height": 900
+        },
+        {
+          "name": "plain/1440",
+          "url": "https://app.visualci.com/g/acme/web/plain/1440.png",
+          "width": 1440,
+          "height": 900
+        },
+        {
+          "name": "odd-light-2x",
+          "url": "https://app.visualci.com/g/acme/web/odd-light-2x.png",
+          "width": 1281,
+          "height": 801
+        },
+        {
+          "name": "wide-light-390-2x",
+          "url": "https://app.visualci.com/g/acme/web/wide-light-390-2x.png",
+          "width": 1170,
+          "height": 2532
+        },
+        {
+          "name": "small-light-2x",
+          "url": "https://app.visualci.com/g/acme/web/small-light-2x.png",
+          "width": 2560,
+          "height": 1600,
+          "thumb": {
+            "url": "https://app.visualci.com/g/acme/web/small-light-2x.thumb.webp",
+            "width": 640,
+            "height": 400
+          }
+        },
+        {
+          "name": "intl-light-en",
+          "url": "https://app.visualci.com/g/acme/web/intl-light-en.png",
+          "width": 1440,
+          "height": 900
+        },
+        {
+          "name": "intl-light-fr",
+          "url": "https://app.visualci.com/g/acme/web/intl-light-fr.png",
+          "width": 1440,
+          "height": 900
+        },
+        {
+          "name": "intl-dark-en",
+          "url": "https://app.visualci.com/g/acme/web/intl-dark-en.png",
+          "width": 1440,
+          "height": 900
+        },
+        {
+          "name": "intl-dark-fr",
+          "url": "https://app.visualci.com/g/acme/web/intl-dark-fr.png",
+          "width": 1440,
+          "height": 900
+        }
       ]
     },
     {
       "name": "iPhone",
       "items": [
-        {"name": "overview-light", "url": "https://app.visualci.com/g/acme/web/ios-overview-light.png", "width": 1179, "height": 2556},
-        {"name": "overview-dark", "url": "https://app.visualci.com/g/acme/web/ios-overview-dark.png", "width": 1179, "height": 2556},
-        {"name": "ios/sessions-light", "url": "https://app.visualci.com/g/acme/web/ios-sessions-light.png", "width": 1179, "height": 2556},
-        {"name": "ios/sessions-dark", "url": "https://app.visualci.com/g/acme/web/ios-sessions-dark.png", "width": 1179, "height": 2556}
+        {
+          "name": "overview-light",
+          "url": "https://app.visualci.com/g/acme/web/ios-overview-light.png",
+          "width": 1179,
+          "height": 2556
+        },
+        {
+          "name": "overview-dark",
+          "url": "https://app.visualci.com/g/acme/web/ios-overview-dark.png",
+          "width": 1179,
+          "height": 2556
+        },
+        {
+          "name": "ios/sessions-light",
+          "url": "https://app.visualci.com/g/acme/web/ios-sessions-light.png",
+          "width": 1179,
+          "height": 2556
+        },
+        {
+          "name": "ios/sessions-dark",
+          "url": "https://app.visualci.com/g/acme/web/ios-sessions-dark.png",
+          "width": 1179,
+          "height": 2556
+        }
+      ]
+    },
+    {
+      "name": "Web",
+      "title": "Web again",
+      "items": [
+        {
+          "name": "dup-light",
+          "url": "https://app.visualci.com/g/acme/web/dup-light.png",
+          "width": 1280,
+          "height": 800
+        }
       ]
     }
   ]

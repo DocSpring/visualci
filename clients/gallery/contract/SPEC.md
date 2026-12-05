@@ -382,7 +382,8 @@ An option set to `null` is the same as leaving it out.
 
 ### Validation
 
-The manifest is checked as the gallery's (Validation, above), then `dimensions` (with the gallery's message,
+The manifest is checked as the gallery's (Validation, above), then the options must be an object (else
+`screenshot options must be an object`), then `dimensions` (with the gallery's message,
 `gallery option dimensions is invalid`), then, in
 this order, each failing with `screenshot option <name> is invalid`: `screen` (a non-empty string, else
 `screenshot option screen is required`), `group` a string, `theme` and `size` a key of a value of their dimension,
@@ -392,11 +393,12 @@ this order, each failing with `screenshot option <name> is invalid`: `screen` (a
   have an item whose name's key (A shot's name) is the screen (else `gallery group <group> has no screen <screen>`).
   Without it: the first group that has one (else `the gallery manifest has no screen <screen>`).
 - The model (The model, above) of a manifest of that one group (its `name` and `title`) whose items are the group's
-  items with the screen's key, in order, followed by a copy of each of those that is a 2x shot: its name with the
-  extension and the last `-2x` removed, its `url`, its `thumb`, a `width` `W` of `floor((width + 1) / 2)` and a
-  `height` of `floor((2 * height * W + width) / (2 * width))`, with the options `dimensions` and `groups` (an invalid `groups` fails with the gallery's message too,
+  items with the screen's key, in order, with the options `dimensions` and `groups`. When every one of those items is
+  a 2x shot, they're followed by a copy of each: its name with the extension and the last `-2x` removed, its `url`,
+  its `thumb`, a `width` `W` of `floor((width + 1) / 2)` and a `height` of
+  `floor((2 * height * W + width) / (2 * width))`. Otherwise the screen is the gallery's, a 2x shot only a 2x copy (an invalid `groups` fails with the gallery's message too,
 `gallery option groups is invalid`, as the screenshot passes it to the gallery). So a
-  combination that has only a 2x shot shows it at half its size, and the gallery's errors (a missing combination, an
+  screen that has only 2x shots shows them at half their size, and the gallery's errors (a missing combination, an
   invalid `groups`) apply to this screen alone. The model's one screen is the screen.
 
 ### The image
@@ -407,12 +409,15 @@ this order, each failing with `screenshot option <name> is invalid`: `screen` (a
   (`gallery screen billing in group Web has no dark desktop screenshot`), with `C`'s value keys in the dimensions'
   order.
 - The dark variant `d`: when `theme` isn't given and `C`'s theme isn't `dark`, the variant whose values are `C`'s with
-  the theme `dark`, when there is one.
-- A variant's image: with `thumb` true and a thumb, the thumb's `url`, `width` and `height` and no 2x; else its
+  the theme `dark`, when there is one and its `url` or `url2x` differs from `v`'s (a name with no theme stands for
+  both, with the same image).
+- The thumbs are used when `thumb` is true, `v` has one, and `d`, when there is one, has one too (so light and dark
+  readers see the same size).
+- A variant's image: with the thumbs used, the thumb's `url`, `width` and `height` and no 2x; else its
   `url`, `width`, `height` and `url2x` (none when it's null or the same as `url`, a 2x shot shown at half its size).
   `SRCSET` is the `url`, then, with a 2x, `, ` and the 2x's URL followed by ` 2x`.
 - `ALT` is the `alt` option, else the screen's title (Screens, above: for one screen, its key's last part), with
-  each run of spaces, tabs, `\n` and `\r` as one space (a blank line would end a Markdown image, or the HTML block
+  each run of spaces, tabs, `\n` and `\r` as one space and a space at either end removed (a blank line would end a Markdown image, or the HTML block
   a `<picture>` is in). `HREF`
   is `v`'s `url` (the original, even with `thumb`).
 
@@ -429,7 +434,8 @@ with d:     [<a href="{HREF}">]<picture>
             </picture>[</a>]
 ```
 
-each ending with `\n`. Markdown: with `d`, the HTML (GitHub and most renderers show a `<picture>` as it is);
+each ending with `\n`. Markdown has no size, so its image shows at the file's own (a 2x shot at twice the HTML's).
+Markdown: with `d`, the HTML (GitHub and most renderers show a `<picture>` as it is);
 without, `![{ALT}]({url})`, or with `link` `[![{ALT}]({url})]({HREF})`, then `\n`, where in `ALT` every ASCII
 punctuation character (`!` to `/`, `:` to `@`, `[` to `` ` ``, `{` to `~`) gets a `\` before it, and in a URL each
 `\`, `(`, `)` and `&` does.
