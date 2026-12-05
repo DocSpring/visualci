@@ -5332,245 +5332,43 @@ html.vci-signed-in .site-auth-out {
   margin-top: var(--space-6);
 }
 
-/* Light or dark, desktop or phone, for every card at once; it stays in view while the page scrolls. */
-.gx-bar {
-  position: sticky;
-  top: var(--space-3);
-  z-index: 5;
-  justify-self: start;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-pop);
+/* The gallery is the shared library's (visualci-gallery's gallery.css), in the site's look through its --vg-*
+   variables. The tokens follow the theme, so the gallery does too. */
+.gx .vg {
+  --vg-ink: var(--color-ink);
+  --vg-ink-2: var(--color-ink-2);
+  --vg-muted: var(--color-muted);
+  --vg-paper: var(--color-surface);
+  --vg-paper-2: var(--color-sunken);
+  --vg-rule: var(--color-rule);
+  --vg-accent: var(--color-accent);
+  --vg-radius-sm: var(--radius-sm);
+  --vg-radius-md: var(--radius-lg);
+  --vg-radius-lg: var(--radius-lg);
+  --vg-shadow: var(--shadow-sm);
+  --vg-gap: var(--space-6);
+  --vg-card-min: 20rem;
+  --vg-phone-card-min: 10.5rem;
+  --vg-group-title-size: var(--text-xl);
+  --vg-card-title-size: var(--text-base);
+  --vg-small: var(--text-sm);
+  --vg-duration: var(--dur-fast);
+  --vg-ease: var(--ease-out);
 }
 
-.gx-section {
-  display: grid;
-  gap: var(--space-5);
-}
-
-.gx-section-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-}
-
-.gx-section-head h2 {
-  margin: 0;
-}
-
-.gx-count {
-  color: var(--color-muted);
-  font-size: var(--text-sm);
-}
-
-.gx-grid {
-  display: grid;
-  gap: var(--space-8) var(--space-6);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
-}
-
-/* Phones are tall and narrow: more of them to a row. */
-.gx-grid[data-device='phone'] {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr));
-  gap: var(--space-8) var(--space-5);
-}
-
-.gx-card {
-  display: grid;
-  gap: var(--space-3);
-  align-content: start;
-  min-width: 0;
-  color: inherit;
-  text-decoration: none;
-}
-
-/* Every card in a grid has one shape; a tall full-page screenshot shows its top, never squashed. */
-.gx-thumb {
-  display: block;
-  cursor: zoom-in;
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-lg);
-  background: var(--color-sunken);
-  transition:
-    border-color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
-}
-
-.gx-grid[data-device='phone'] .gx-thumb {
-  aspect-ratio: 9 / 19.5;
-}
-
-.gx-thumb img,
-.gx-thumb .gallery-missing {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top;
-}
-
-.gx-card:hover .gx-thumb {
+/* As the cards were: a stronger rule and the pop shadow on hover, the focus ring in the site's focus colour. */
+.gx .vg-thumb:hover {
   border-color: var(--color-rule-strong);
   box-shadow: var(--shadow-pop);
-  transform: translateY(-2px);
 }
 
-.gx-card:focus-visible {
-  outline: none;
+.gx .vg-thumb:focus-visible,
+.gx .vg :focus-visible {
+  outline-color: var(--color-focus);
 }
 
-.gx-card:focus-visible .gx-thumb {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
-}
-
-.gx-card:active .gx-thumb {
-  transform: translateY(0);
-}
-
-/* The card is one link: no underline on it or its image, only on the title when the title itself is pointed at or
-   the card has keyboard focus. */
-.gx-card:hover {
-  text-decoration: none;
-}
-
-.gx-name {
-  justify-self: start;
-  cursor: pointer;
+.gx .vg-card-title {
   font-weight: 500;
-  overflow-wrap: anywhere;
-  text-underline-offset: 3px;
-}
-
-.gx-name:hover,
-.gx-card:focus-visible .gx-name {
-  text-decoration: underline;
-}
-
-.gx-lightbox {
-  width: min(100% - var(--space-6), 1320px);
-  height: calc(100% - var(--space-6));
-  max-width: none;
-  max-height: none;
-  padding: 0;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  box-shadow: var(--shadow-pop);
-  overflow: hidden;
-}
-
-.gx-lightbox[open] {
-  cursor: auto;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-.gx-lightbox::backdrop {
-  background: var(--color-scrim);
-  cursor: zoom-out;
-}
-
-.gx-lb-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-rule);
-}
-
-.gx-lb-title {
-  margin-right: auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.gx-lb-segs,
-.gx-lb-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-/* The whole image at its own ratio, as wide as fits (a phone's at its own width), scrolling down a tall page. */
-.gx-lb-view {
-  overflow: auto;
-  padding: var(--space-5);
-  background: var(--color-sunken);
-  display: grid;
-  justify-items: center;
-  align-content: start;
-}
-
-/* One screen's image, in a frame of its shape. Until it loads, the card's thumbnail fills the frame, blurred. */
-.gx-lb-frame {
-  position: relative;
-  display: block;
-  width: 100%;
-  max-width: 1240px;
-  overflow: hidden;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-}
-
-.gx-lb-view[data-device='phone'] .gx-lb-frame {
-  max-width: 390px;
-}
-
-.gx-lb-image {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-.gx-lb-frame[data-loading] .gx-lb-image {
-  opacity: 0;
-}
-
-.gx-lb-placeholder {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top;
-  filter: blur(8px);
-  transform: scale(1.02);
-}
-
-.gx-lb-frame:not([data-loading]) .gx-lb-placeholder {
-  display: none;
-}
-
-@media (max-width: 640px) {
-  .gx-lightbox {
-    width: 100%;
-    height: 100%;
-    border-radius: 0;
-  }
-
-  .gx-lb-view {
-    padding: var(--space-3);
-  }
-}
-
-/* With reduced motion the image still sits 2px higher on hover, without moving there. */
-@media (prefers-reduced-motion: reduce) {
-  .gx-thumb {
-    transition: none;
-  }
 }
 
 /* ---------- Compare two PDFs (visualci.com/tools/compare-pdfs/) ---------- */

@@ -7,6 +7,7 @@
 //
 // Fails on anything missing (a placeholder, a page's title or description, a sidebar entry without a file), so a broken
 // build never ships a blank page.
+import { buildModel as galleryBuildModel, load as galleryLoad, render as galleryRender } from 'visualci-gallery/render'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -184,139 +185,62 @@ for (const page of standalone) {
     copy: absoluteLinks(page.body),
   })
 }
-// ---- /screenshots/: VisualCI's own public gallery (visualci.yml's `gallery`), from its manifest at build time, so the
-// page works without JavaScript and for agents. If the app can't be reached, the page says so and links the manifest:
-// a site deploy never waits on the app.
+// ---- /screenshots/: VisualCI's own public gallery (visualci.yml's `gallery`), rendered at build time by the shared
+// gallery library (visualci-gallery, clients/gallery), so the page works without JavaScript and for agents; the
+// browser hydrates the same markup (src/docs-client.tsx). The build fails when the manifest can't be read, so the page
+// never ships without its screenshots.
 const GALLERY_MANIFEST = 'https://app.visualci.com/g/docspring/visualci.json'
 
-async function galleryManifest() {
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      const res = await fetch(GALLERY_MANIFEST, { signal: AbortSignal.timeout(15000) })
-      if (res.ok) return await res.json()
-      console.warn(`screenshots: ${GALLERY_MANIFEST} gave HTTP ${res.status}`)
-    } catch (e) {
-      console.warn(`screenshots: ${GALLERY_MANIFEST}: ${e.message}`)
-    }
-  }
-  return null
-}
-
-const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
-/** `screenshots/app/billing/free/1440-dark-2x` → the screen `app/billing/free`, desktop, dark, 2x. A name that isn't
- * `<width>-<theme>` is its own screen, shown as it is. */
-function parseShot(name) {
-  const parts = name.split('/')
-  const last = parts.pop()
-  const m = /^(\d+)-(light|dark)(-2x)?$/.exec(last)
-  const screen = parts.filter((p, i) => !(i === 0 && p === 'screenshots')).join('/')
-  if (!m) return { screen: parts.length ? `${screen}/${last}` : last, device: 'desktop', theme: 'light', x2: false }
-  return { screen, device: Number(m[1]) >= 768 ? 'desktop' : 'phone', theme: m[2], x2: !!m[3] }
-}
-
-/** The page's sections, each a list of screens with their versions ({device, theme, url, url2x, width, height}).
- * Screens under `app/` are the web app (on desktop and phone, whichever groups they came from); the rest are the
- * site. */
-function gallerySections(manifest) {
-  const sections = new Map()
-  for (const group of manifest.groups) {
-    for (const item of group.items) {
-      const shot = parseShot(item.name)
-      const key = shot.screen.startsWith('app/') ? 'app' : 'site'
-      if (!sections.has(key)) {
-        const title = key === 'app' ? 'The web app' : 'visualci.com and its docs'
-        sections.set(key, { key, title, screens: new Map() })
-      }
-      const screens = sections.get(key).screens
-      if (!screens.has(shot.screen)) screens.set(shot.screen, new Map())
-      const versions = screens.get(shot.screen)
-      const vkey = `${shot.device}-${shot.theme}`
-      const v = versions.get(vkey) ?? { device: shot.device, theme: shot.theme }
-      if (shot.x2) v.url2x = item.url
-      else Object.assign(v, { url: item.url, width: item.width, height: item.height })
-      versions.set(vkey, v)
-    }
-  }
-  const order = ['app', 'site']
-  return [...sections.values()]
-    .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
-    .map((s) => ({
-      ...s,
-      screens: [...s.screens]
-        .map(([screen, versions]) => ({ screen, versions: [...versions.values()].filter((v) => v.url) }))
-        .filter((s) => s.versions.length)
-        .sort((a, b) => screenOrder(a.screen) - screenOrder(b.screen) || a.screen.localeCompare(b.screen)),
-    }))
-}
-
-/** The homepage first, then the docs home, then the rest by name. */
-const screenOrder = (screen) => (screen === 'landing' ? 0 : screen === 'docs/index' ? 1 : 2)
-
-/** `app/billing/free` → "Billing, free"; `docs/ci/github-actions` → "Docs: CI, GitHub Actions"; `landing` →
- * "Homepage". */
-function screenTitle(screen) {
+/** `screenshots/app/billing/free` → "Billing, free"; `screenshots/app/dashboard` → "Dashboard". */
+function screenTitle(key) {
   const words = { ci: 'CI', api: 'API', cli: 'CLI', pdf: 'PDF', json: 'JSON', html: 'HTML', github: 'GitHub', gitlab: 'GitLab', circleci: 'CircleCI', rspec: 'RSpec', vitest: 'Vitest', jest: 'Jest', insta: 'insta', syrupy: 'syrupy', buildkite: 'Buildkite' }
   const word = (w) => w.split('-').map((p) => words[p] ?? p).join(' ')
-  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1)
-  if (screen === 'landing') return 'Homepage'
-  if (screen === 'docs/index') return 'Docs home'
-  const parts = screen.split('/')
-  if (parts[0] === 'docs') return `Docs: ${parts.slice(1).map((p) => cap(word(p))).join(', ')}`
+  const parts = key.split('/').filter((p, i) => !(i === 0 && p === 'screenshots'))
   if (parts[0] === 'app') parts.shift()
-  return cap(parts.map(word).join(', '))
+  const title = parts.map(word).join(', ')
+  return title.charAt(0).toUpperCase() + title.slice(1)
 }
 
-/** The version a card shows for a theme and device: exactly that, else the same device, else the same theme, else any. */
-function pickVersion(versions, device, theme) {
-  return (
-    versions.find((v) => v.device === device && v.theme === theme) ??
-    versions.find((v) => v.device === device) ??
-    versions.find((v) => v.theme === theme) ??
-    versions[0]
-  )
+/** The web app's desktop and phone shots come in two manifest groups (App at 1440, Phone at 390); the page shows each
+ * screen once, with both sizes, so they're read as one group. Other groups (the site's own pages, published for its
+ * figures) aren't shown here. */
+const GALLERY_GROUPS = ['App', 'Phone']
+let galleryManifest = null
+const galleryFetch = async (url, init) => {
+  const res = await fetch(url, init)
+  if (!res.ok) return res
+  const manifest = await res.json()
+  galleryManifest = { ...manifest, groups: [{ name: 'App', title: 'The web app', items: manifest.groups.filter((g) => GALLERY_GROUPS.includes(g.name)).flatMap((g) => g.items) }] }
+  return new Response(JSON.stringify(galleryManifest))
 }
+// load() retries, then fails the build naming the URL; the screens it finds give the titles and the order.
+const galleryKeys = (await galleryLoad({ manifest: GALLERY_MANIFEST, fetch: galleryFetch })).groups.flatMap((g) => g.screens.map((sc) => sc.key))
+const gallery = galleryBuildModel(galleryManifest, {
+  title: null,
+  credit: false,
+  screens: Object.fromEntries(galleryKeys.map((key) => [key, { title: screenTitle(key) }])),
+  order: [...galleryKeys].sort((a, b) => screenTitle(a).localeCompare(screenTitle(b))),
+})
+const galleryShots = galleryManifest.groups.reduce((n, g) => n + g.items.length, 0)
 
-function galleryHtml(manifest) {
-  const intro = `<p class="gx-lede">Every screen of VisualCI's web app, light and dark, on a desktop and on a phone. VisualCI's own tests take them, and they come from its <a href="/docs/gallery/">public gallery</a>, so each one changes when it is approved. As JSON: <a href="${GALLERY_MANIFEST}">visualci.json</a>.</p>`
-  if (!manifest?.groups?.length) {
-    return `${intro}<div id="screenshot-gallery" class="gx"><p class="muted">The screenshots couldn't be loaded when this page was built.</p></div>`
-  }
-  const sections = gallerySections(manifest).map((section) => {
-    const cards = section.screens.map(({ screen, versions }) => {
-      const shown = pickVersion(versions, 'desktop', 'light')
-      const title = screenTitle(screen)
-      const data = escapeHtml(JSON.stringify(versions))
-      return `<a class="gx-card" href="${escapeHtml(shown.url)}" data-title="${escapeHtml(title)}" data-versions="${data}"><span class="gx-thumb" data-device="${shown.device}"><img src="${escapeHtml(shown.url)}" width="${shown.width}" height="${shown.height}" alt="${escapeHtml(title)}" loading="lazy" decoding="async"></span><span class="gx-name">${escapeHtml(title)}</span></a>`
-    })
-    return `<section class="gx-section" data-section="${section.key}"><div class="gx-section-head"><h2>${escapeHtml(section.title)}</h2><span class="gx-count">${section.screens.length} screens</span></div><div class="gx-grid" data-device="desktop">${cards.join('')}</div></section>`
-  })
-  return `${intro}<div id="screenshot-gallery" class="gx">${sections.join('')}</div>`
-}
-
-function galleryMarkdown(manifest) {
+function galleryMarkdown() {
   const head = `VisualCI's own screenshots of its web app, light and dark, on a desktop and on a phone, as approved on main, from its public gallery (${SITE}/docs/gallery.md). Each has a 2x copy for high-density screens (the same URL ending in -2x.png). The manifest: ${GALLERY_MANIFEST}`
-  if (!manifest?.groups?.length) return `${head}\n\nThe screenshots couldn't be loaded when this page was built.`
-  const sections = gallerySections(manifest).map(
-    (s) =>
-      `## ${s.title}\n\n` +
-      s.screens
-        .map(({ screen, versions }) => `- ${screenTitle(screen)}: ${versions.map((v) => `[${v.device}, ${v.theme}](${v.url})`).join(', ')}`)
-        .join('\n'),
+  const sections = gallery.groups.map(
+    (g) => `## ${g.title}\n\n` + g.screens.map((sc) => `- ${sc.title}: ${sc.variants.map((v) => `[${v.size}, ${v.theme}](${v.url})`).join(', ')}`).join('\n'),
   )
   return [head, ...sections].join('\n\n')
 }
 
-const manifest = await galleryManifest()
 await writeStandalone({
   slug: 'screenshots',
   title: 'Screenshots',
   description: "Every screen of VisualCI's web app, light and dark, on a desktop and on a phone, from its own public gallery.",
-  html: galleryHtml(manifest),
-  copy: galleryMarkdown(manifest),
+  html:
+    `<p class="gx-lede">Every screen of VisualCI's web app, light and dark, on a desktop and on a phone. VisualCI's own tests take them, and they come from its <a href="/docs/gallery/">public gallery</a>, so each one changes when it is approved. As JSON: <a href="${GALLERY_MANIFEST}">visualci.json</a>.</p>` +
+    `<div id="screenshot-gallery" class="gx">${galleryRender(gallery)}</div>`,
+  copy: galleryMarkdown(),
 })
-const shotCount = manifest?.groups?.reduce((n, g) => n + g.items.length, 0) ?? 0
-console.log(`prerendered /screenshots/ (${shotCount} screenshots${manifest ? '' : ': the manifest could not be loaded'})`)
+console.log(`prerendered /screenshots/ (${galleryShots} screenshots, ${galleryKeys.length} screens)`)
 
 // The /compare/ index first, then the pages in alphabetical order.
 const comparisons = standalone

@@ -1,6 +1,6 @@
-// The /screenshots/ lightbox shows the screen that was clicked, at once, even while its image is still loading: it
-// used to keep showing the screen opened before until the new image arrived (it reused one <img>, and with srcset the
-// browser keeps the old picture on screen while the new one loads).
+// The /screenshots/ full-size view (the gallery library's) shows the screen that was clicked, at once, even while its
+// image is still loading: the page's own lightbox once kept showing the screen opened before until the new image
+// arrived (it reused one <img>, and with srcset the browser keeps the old picture on screen while the new one loads).
 //
 //   node lightbox.mjs [--base-url http://127.0.0.1:5151]   (checks.mjs runs it too)
 //
@@ -27,67 +27,48 @@ export async function checkLightbox(browser, base) {
     })
     const page = await ctx.newPage()
     await page.goto('/screenshots/')
-    const cards = page.locator('.gx-card')
-    if ((await cards.count()) < 2) {
-      // The page is built from the live gallery's manifest; a build that couldn't fetch it has no cards to click.
-      console.log('lightbox: skipped, /screenshots/ has no screens (its manifest was unreachable at build time)')
-      return
-    }
-    const lightbox = page.locator('dialog.gx-lightbox')
-    // What the lightbox shows: its title, and the pictures on screen in it (each visible image's currentSrc: what the
-    // browser is drawing, which for a reused <img> stays the old picture until the new one has loaded).
+    // The page is the shared gallery library's (visualci-gallery): cards at the gallery's size, a <dialog> to view one.
+    const cards = page.locator('.vg-card:visible')
+    if ((await cards.count()) < 2) throw new Error('lightbox: /screenshots/ has fewer than two screens to click')
+    const box = page.locator('dialog.vg-box')
+    // What the view shows: its title, and the URLs its image may draw (src and srcset), all of one screen's.
     const shown = () =>
-      lightbox.evaluate((d) => {
-        const visible = (el) => {
-          const style = getComputedStyle(el)
-          return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && el.getClientRects().length > 0
-        }
-        const pictures = [...d.querySelectorAll('.gx-lb-view img')].filter((i) => visible(i) && i.currentSrc)
-        return { title: d.querySelector('.gx-lb-title')?.textContent, pictures: pictures.map((i) => i.currentSrc) }
+      box.evaluate((d) => {
+        const img = d.querySelector('.vg-box-view img')
+        const urls = img ? [img.getAttribute('src'), ...(img.getAttribute('srcset') ?? '').split(',').map((c) => c.trim().split(' ')[0])].filter(Boolean) : []
+        return { title: d.querySelector('.vg-box-title')?.textContent, urls, current: img?.currentSrc ?? '' }
       })
-    // A screen's pictures: its 1x URL, or its 2x copy (the same URL ending in -2x.png).
-    const of = (href) => (src) => src.replace(/-2x\.png$/, '.png') === href
     const cardInfo = (i) =>
-      cards.nth(i).evaluate((c) => ({ title: c.dataset.title, href: c.getAttribute('href'), thumb: c.querySelector('img')?.currentSrc }))
-    const loaded = (href, timeout, step) =>
-      page.waitForFunction(
-        (href) =>
-          [...document.querySelectorAll('dialog.gx-lightbox .gx-lb-view img')].some(
-            (i) => i.complete && i.currentSrc === href.replace(/\.png$/, '-2x.png') && getComputedStyle(i).opacity !== '0',
-          ),
-        href,
-        // Loaded: the screen's 2x copy on screen (at device scale 2 the lightbox takes it; the thumbnails are 1x).
-        { timeout },
-      ).catch(async () => {
-        throw new Error(`lightbox: ${step}: its image never showed (${JSON.stringify(await shown())})`)
-      })
+      cards.nth(i).evaluate((c) => ({ title: c.querySelector('.vg-card-title')?.textContent, href: c.querySelector('a.vg-thumb')?.getAttribute('href') }))
+    const of = (href) => (url) => url.replace(/-2x\.png$/, '.png') === href
 
-    // Open the first screen and let its full image load, then close it.
+    // Open the first screen and let its 2x image load, then close it.
     const first = await cardInfo(0)
-    await cards.nth(0).locator('.gx-thumb').click()
-    await loaded(first.href, SLOW_MS + 5000, `opening "${first.title}"`)
-    await page.waitForFunction(() => !document.querySelector('.gx-lb-frame[data-loading]'), null, { timeout: SLOW_MS + 5000 })
+    await cards.nth(0).locator('a.vg-thumb').click()
+    await page
+      .waitForFunction(() => {
+        const img = document.querySelector('dialog.vg-box .vg-box-view img')
+        return img && img.complete && /-2x\.png$/.test(img.currentSrc)
+      }, null, { timeout: SLOW_MS + 5000 })
+      .catch(async () => {
+        throw new Error(`lightbox: opening "${first.title}": its image never showed (${JSON.stringify(await shown())})`)
+      })
     let s = await shown()
     if (s.title !== first.title) throw new Error(`lightbox: opened "${first.title}", the title says "${s.title}"`)
     await page.keyboard.press('Escape')
-    await lightbox.waitFor({ state: 'hidden' })
+    await box.waitFor({ state: 'hidden' })
 
-    // Open another while its full image is still on its way: its title, and only its own pictures on screen (its
-    // thumbnail stands in), never the first screen's.
+    // Open another while its 2x image is still on its way: its title, and only its own image, never the first's.
     const second = await cardInfo(1)
     await page.mouse.move(10, 10)
-    await cards.nth(1).locator('.gx-thumb').click()
+    await cards.nth(1).locator('a.vg-thumb').click()
     await page.waitForTimeout(300)
     s = await shown()
     if (s.title !== second.title) throw new Error(`lightbox: clicked "${second.title}", the title says "${s.title}"`)
-    const stale = s.pictures.filter(of(first.href))
-    if (stale.length) throw new Error(`lightbox: clicked "${second.title}", and it shows "${first.title}" (${stale.join(', ')}) while the new image loads`)
-    if (!s.pictures.length || !s.pictures.every(of(second.href))) {
-      throw new Error(`lightbox: clicked "${second.title}", and it shows ${JSON.stringify(s.pictures)} instead of its thumbnail`)
+    if (!s.urls.length || !s.urls.every(of(second.href)) || (s.current && !of(second.href)(s.current))) {
+      throw new Error(`lightbox: clicked "${second.title}", and the view shows ${JSON.stringify(s)} while its image loads, not only its own`)
     }
-    // Then its own full image takes over.
-    await loaded(second.href, SLOW_MS + 5000, `opening "${second.title}"`)
-    console.log(`lightbox: "${second.title}" shows at once while its image loads (its thumbnail stands in), never "${first.title}"`)
+    console.log(`lightbox: "${second.title}" shows only its own image while it loads, never "${first.title}"`)
   } finally {
     await ctx.close()
   }
