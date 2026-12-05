@@ -24,11 +24,11 @@ Load the stylesheet and the script from jsDelivr, with the version in the URL, a
 <head>
   <meta charset="utf-8">
   <title>Screenshots</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.css">
 </head>
 <body>
   <div id="screenshots"></div>
-  <script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.iife.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.iife.js"></script>
   <script>
     VisualCIGallery.mount(document.getElementById("screenshots"), {
       manifest: "https://app.visualci.com/g/acme/web.json",
@@ -49,7 +49,7 @@ Load the stylesheet and the script from jsDelivr, with the version in the URL, a
 The examples use [Vite](https://vite.dev), which serves an `index.html` and the TypeScript it loads with no config. Any bundler that handles CSS imports works the same way. Install the package:
 
 ```sh
-npm install visualci-gallery@0.1.0
+npm install visualci-gallery@0.2.0
 ```
 
 Give the page an empty element, and load the script that mounts the gallery:
@@ -94,7 +94,7 @@ Run `npx vite` in the page's folder to open it, and `npx vite build` to build it
 `visualci-gallery/render` has the half of the library that needs no browser: `load()` reads the manifest and `render()` returns the gallery's HTML. Run it when your site builds, and the screenshots are in the page before any script runs. This build step puts the gallery where the page has a `<!-- gallery -->` comment, then bundles the page's script with [esbuild](https://esbuild.github.io):
 
 ```sh
-npm install visualci-gallery@0.1.0
+npm install visualci-gallery@0.2.0
 npm install --save-dev esbuild
 ```
 
@@ -180,6 +180,8 @@ mount(document.getElementById("screenshots")!, {
 ```
 
 A screen's key is its screenshots' name without the theme and width: `overview-light-1440` and `overview-dark-390` are the screen `overview`. Groups go by the names in `visualci.yml`'s `gallery` section. `title: null` leaves the heading out, for a page that has its own. Give each gallery on a page its own `id`.
+
+After the page has loaded, the gallery preloads the images a reader is likely to look at next. `preload: false` turns that off, and `preload: { count: 200, bytes: 20_000_000 }` sets your own limits. It's on by default, and [Preloading](/docs/gallery/options/#preloading) says what it fetches and when. A page that renders its own markup and calls `hydrate(el)` sets it with `hydrate(el, { preload: false })`.
 
 `mount()` and `load()` also take `timeout` (milliseconds for each try, default 20000), `attempts` (default 3) and `fetch` (one to use in place of the global `fetch`). [Gallery options](/docs/gallery/options/) describes every option, and how screenshot names pair into screens.
 
@@ -279,10 +281,10 @@ A site that marks its theme some other way (a `dark` class) can call `setTheme("
 Install an exact version, so an update to the library is a change you make:
 
 ```sh
-npm install --save-exact visualci-gallery@0.1.0
+npm install --save-exact visualci-gallery@0.2.0
 ```
 
-From jsDelivr, keep the full version in both URLs, as above: `https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.css` and `https://cdn.jsdelivr.net/npm/visualci-gallery@0.1.0/dist/gallery.iife.js`. A URL without a version, or with `@latest` or `@0`, changes under you. The stylesheet and the script go together, so update both URLs at once.
+From jsDelivr, keep the full version in both URLs, as above: `https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.css` and `https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.0/dist/gallery.iife.js`. A URL without a version, or with `@latest` or `@0`, changes under you. The stylesheet and the script go together, so update both URLs at once.
 
 ## A band on the homepage
 

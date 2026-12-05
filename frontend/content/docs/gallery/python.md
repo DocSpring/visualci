@@ -336,7 +336,7 @@ Its template, `templates/index.html`, links the copied files by relative path:
 
 ## Options
 
-`render` takes the gallery's options as keyword arguments, in snake case: `title`, `heading_level`, `id`, `screens`, `order`, `groups`, `group_order`, `credit`, `layout`, `theme_switch` and `see_all`. `None` is the same as leaving an option out, except for `title`, where it means no heading. The Django view's options give two screens a title and a caption, put four screens first, and show the Mac app's windows whole:
+`render` takes the gallery's options as keyword arguments, in snake case: `title`, `heading_level`, `id`, `screens`, `order`, `groups`, `group_order`, `credit`, `layout`, `theme_switch`, `see_all` and `preload`. `None` is the same as leaving an option out, except for `title`, where it means no heading. The Django view's options give two screens a title and a caption, put four screens first, and show the Mac app's windows whole:
 
 <!-- example: clients/gallery/python/examples/django/screenshots/views.py#options -->
 ```python
@@ -354,6 +354,8 @@ GALLERY_OPTIONS = {
 ```
 
 An option that's wrong (an unknown `layout`, an `id` that isn't a valid id) raises `GalleryError` naming it, so it fails the deploy along with the fetch. [Gallery options](/docs/gallery/options/) describes each one, and how screenshot names pair into screens.
+
+After the page has loaded, the gallery preloads the images a reader is likely to look at next. `preload=False` turns that off, and `preload={"count": 200, "bytes": 20_000_000}` sets your own limits. It's on by default, and [Preloading](/docs/gallery/options/#preloading) says what it fetches and when.
 
 ## A band on the homepage
 

@@ -33,6 +33,7 @@ Every option is optional. Ruby and Python spell the multi-word ones in snake cas
 | `layout` | `layout` | `.layout("strip")` | `"grid"` | `"grid"` shows a tab per group and a grid of cards. `"strip"` shows every screen at one size in a single row that scrolls sideways, for a band on a homepage. |
 | `themeSwitch` | `theme_switch` | `.theme_switch(false)` | `true` | The Light and Dark buttons. Without them the gallery follows the page (below). The strip never has them. |
 | `seeAll` | `see_all` | `.see_all(href, text)` | none | A link under the gallery, `{"href": "/screenshots/", "text": "See all screenshots"}`. `text` is optional. Use it on a strip, to link to the full page. |
+| `preload` | `preload` | `.preload(false)`, `.preload_caps(fold, count, bytes, parallel)` | `true` | Preloading the images a reader is likely to look at next ([below](#preloading)). `false` turns it off. `{"count": 200, "bytes": 20000000}` sets your own limits: `fold`, `count`, `bytes` and `parallel`, the rest keeping their defaults. |
 
 A library refuses options it can't use (an `id` that isn't a valid id, a `layout` it doesn't know) with an error that names the option, so a typo fails your build instead of rendering something else.
 
@@ -100,6 +101,34 @@ The JS library's `hydrate()` (the Astro component and the server libraries inclu
 - An image that can't load shows its description in its place.
 
 Without JavaScript, each card is a link to its image, in the theme the reader's system prefers.
+
+## Preloading
+
+Once the page has loaded, the gallery fetches the images a reader is likely to look at next, so a tab or the full-size view shows at once. It starts when the browser is idle, runs a few requests at a time at low priority, and never delays the page itself: on visualci.com's screenshots page and fleetlayer.ai's, first paint and the load event take the same time with it on and off.
+
+What it fetches, in order, each step in the theme the reader is looking at before the other one, and small card images before full-size ones:
+
+1. The cards on screen in the open tab, then the rest of that tab.
+2. The cards a reader would see first in each other tab, from the next tab on, then the rest of each tab.
+3. The same in the other theme.
+4. The full-size images, in the same order.
+
+What the reader does comes first. Opening a tab loads its cards straight away at high priority. Pointing at a tab starts on its first cards. In the full-size view, the gallery fetches the next screen, the one after it, the previous one and the one before that.
+
+The limits keep a gallery of thousands of screenshots from downloading hundreds of megabytes:
+
+| Limit | Default | What it limits |
+| --- | --- | --- |
+| `fold` | `250` | The cards on screen in the open tab, which always load. |
+| `count` | `500` | Images past those, for the whole visit. |
+| `bytes` | `50000000` | Bytes past those, for the whole visit. VisualCI's manifest gives each image's size; a gallery from another source is estimated from its width and height. |
+| `parallel` | `4` | Requests at once, from 1 to 8. |
+
+Images the reader asks for (a tab they open) load whatever the limits say.
+
+On a slow or metered connection it fetches only the open tab's cards: with the browser's Save-Data setting, on a 2G connection, or with `prefers-reduced-data`. Most browsers report none of these, so the gallery also times its own downloads: under 125 KB a second it drops to the open tab's cards, two at a time, and tries again later.
+
+Where the manifest has a small copy of a screenshot (VisualCI makes one for each published screenshot), the cards show that and the full-size view shows the original, so the page's first load is lighter too.
 
 ## The markup
 
