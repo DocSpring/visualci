@@ -98,6 +98,9 @@ GitLab is parked in app/: production sets none of its variables (`GITLAB_CLIENT_
 
 - A Cloudflare Cache Rule on visualci.com makes `app.visualci.com/g/*` cacheable with the origin's TTL (a day), with
   Tiered Cache on (talira-ai/infra).
+- A Request Header Transform Rule drops `Origin` on `app.visualci.com/g/*` before the cache (talira-ai/infra
+  `visualci-galleries.tf`). Cloudflare otherwise keeps a separate copy for each `Origin`, and a purge by URL (the
+  worker's, sent without one) clears only the copy without it, so embedded galleries kept showing stale items.
 - `VISUALCI_CLOUDFLARE_ZONE_ID` and `VISUALCI_CLOUDFLARE_PURGE_TOKEN` (1Password `talira-cluster/visualci-cloudflare-app-purge-token`,
   made by Terraform; Cache Purge on visualci.com only) let the worker purge changed gallery URLs. Without them nothing
   is purged and the cache runs out after a day.
