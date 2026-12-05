@@ -48,6 +48,24 @@ credit, and}`, any of them). `load` and `mount` also take `manifest`, `timeout`,
 `fetch`. [SPEC.md](../contract/SPEC.md) has the details, including how screenshot names pair
 (`<screen>-<light|dark>[-<width>]` or `<screen>/<width>-<light|dark>`).
 
+## One screenshot
+
+`screenshot` gives one screen's image as HTML: a `<picture>` that shows the dark shot to readers whose setting is
+dark, or an `<img>`. `screenshotMarkdown` gives the same for a README: `![alt](url)`, or the `<picture>` when there's a
+dark shot. Neither needs the script or the stylesheet.
+
+```ts
+import { screenshot } from "visualci-gallery/render";
+
+const manifest = await fetch("https://app.visualci.com/g/acme/web.json").then((r) => r.json());
+const html = screenshot(manifest, { screen: "overview", link: true });
+```
+
+Options: `screen` (its key, required), `group` (the first that has it), `theme` and `size` (the screen's first; with
+no `theme`, dark readers see the dark shot), `alt` (the screen's title), `link` (false: true links to the original),
+`thumb` (false: true shows the manifest's small copy), `loading` ("lazy" or "eager"), and the gallery's `dimensions`
+and `groups`. They throw when the screen has no shot for what you ask.
+
 ## Styling
 
 `gallery.css` is the default look. Set the `--vg-*` variables (`--vg-ink`, `--vg-muted`, `--vg-paper`,
