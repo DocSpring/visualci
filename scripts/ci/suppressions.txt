@@ -9,6 +9,7 @@
 .github/workflows/release-gallery-python.yml zizmor: ignore[cache-poisoning] -- setup-node there sets no cache; zizmor flags the action itself
 .github/workflows/release.yml zizmor: ignore[dangerous-triggers] -- workflow_run is how the release waits for CI; every job checks for a successful CI run of a push to main
 .github/zizmor.yml zizmor: ignore[audit] -- not a suppression: the file's comment showing the syntax
+scripts/ci/squawk_migrations.sh squawk-ignore -- not a suppression: the script's comment showing the syntax
 clients/github-action/action.yml zizmor: ignore[github-env] -- GITHUB_PATH gets a directory under RUNNER_TEMP named from the workflow author's own inputs
 
 
