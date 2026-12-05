@@ -11,10 +11,12 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
 ## Input
 
 1. **The manifest**, `https://app.visualci.com/g/<org>/<project>.json` (https://visualci.com/docs/gallery/):
-   `{project, groups: [{name, title?, items: [{name, platform, url, width, height, sha256, since, bytes?, thumb?}]}]}`.
-   Only `name`, `title`, `items`, and each item's `name`, `url`, `width`, `height`, `bytes`, `thumb` and `since` are
-   read. `since` is when that picture was approved, an RFC 3339 time in UTC (it changes only when the image does);
-   one that isn't a string is ignored, never an error.
+   `{project, groups: [{name, title?, items: [{name, platform, url, width, height, sha256, since, snapshot?, bytes?,
+   thumb?}]}]}`. Only `name`, `title`, `items`, and each item's `name`, `url`, `width`, `height`, `bytes`, `thumb`,
+   `since` and `snapshot` are read. `since` is when that picture first appeared, an RFC 3339 time in UTC (it changes
+   only when the image does); one that isn't a string is ignored, never an error. `snapshot` is the page in VisualCI
+   that shows where the picture came from, in a public project's manifest only; one that isn't an absolute http or
+   https URL (as an item's `url`, below) is ignored, never an error.
    `bytes` is the image's size; `thumb` is a small copy for the cards, `{url, width, height, bytes?}` (VisualCI serves
    a 640 px WebP of each published shot wider than that). Both are optional: a manifest without them shows the
    originals in the cards and the preloader estimates sizes.
@@ -64,6 +66,7 @@ keeps its default:
 | `search` | `Search screens` | The search box's accessible name and placeholder. |
 | `empty` | `No screens match` | What the grid says when no screen matches the search. |
 | `new` | `New` | The New badge. |
+| `change` | `New in {title}: see what changed` | A New badge's accessible name when it links to the change (the screen's `change`); `{title}` is the screen's title. |
 
 The words of the dimensions' switches are their labels (`dimensions`); the see-all link's is `seeAll.text`.
 
@@ -153,11 +156,11 @@ order below, a newline at the end). Renderers in other languages compare it as d
 ```
 {layout, themeSwitch, seeAll: {href, text} | null, title: string | null, label, headingLevel, id, credit,
  preload: null | "off" | {fold, count, bytes, parallel}, deepLinks,
- text: {label, open, previous, next, close, back, forward, credit, and, search, empty, new},
+ text: {label, open, previous, next, close, back, forward, credit, and, search, empty, new, change},
  search: boolean, zoom: boolean, newBadges: number | null,
  dimensions: [{key, label, missing, values: [{key, label, below | null, shape: "landscape" | "portrait" | null}]}],
  groups: [{name, title, slug, fit, values: {"<dimension key>": ["<value key>", …], …}, screens: [{key, title,
-   caption | null, since | null, variants: [{values: {"<dimension key>": "<value key>", …}, url, url2x | null, width, height,
+   caption | null, since | null, change | null, variants: [{values: {"<dimension key>": "<value key>", …}, url, url2x | null, width, height,
      bytes | null, bytes2x | null, thumb: {url, width, height, bytes | null} | null}]}]}]}
 ```
 
@@ -228,6 +231,8 @@ For each manifest group, in order:
 - **Since:** the greatest `since`, comparing strings by code point, of the manifest items whose name gives the
   screen's key (2x copies included); items whose `since` is absent, not a string or empty don't count. `null` when
   none has one.
+- **Change:** the `snapshot` of those items whose `since` is the screen's since: the first in manifest order that has
+  one (a `snapshot` that's ignored, above, doesn't count). `null` when the since is null or none of them has one.
 - **Order:** keys in `options.order` first, in that order; then the rest, by key, comparing strings by code point.
 
 ### Groups
@@ -263,7 +268,7 @@ or false; 30 when true; else the number.
   integers.
 - The output is lines joined with `\n`, ending with `\n`. No indentation. Each line below is one line of output; a
   line in brackets is present only when its condition holds.
-- `TEXT(key)` is `text`'s value for that key, escaped, with `{title}` (in `open`) or `{link}` (in `credit`) replaced,
+- `TEXT(key)` is `text`'s value for that key, escaped, with `{title}` (in `open` and `change`) or `{link}` (in `credit`) replaced,
   everywhere it appears, by what it stands for: the escaped screen title, or
   `<a href="https://visualci.com">VisualCI</a>`. Other braces are kept as they are.
 - `h(n)` is the heading element `h<min(headingLevel + n, 6)>`. `B` is 0 when `title` is null, else 1.
@@ -361,7 +366,7 @@ Every screen of every group, in order, that isn't off for `C`, in one row:
 `url`, `url2x` and thumb `url`, in the order of each set's first variant; `first` is the card's image for `choice`.
 
 ```
-<li class="vg-card" data-vg-screen="{key}"[ data-vg-off when off for choice][ data-vg-fit="contain" when the group's fit is contain][ data-vg-since="{since}" when newBadges and since]><a class="vg-thumb" href="{first's url}" data-vg-open aria-label="{TEXT(open)}">{IMAGES}</a>[<span class="vg-new" hidden>{TEXT(new)}</span> when newBadges and since]<heading class="vg-card-title">{title}</heading>[<p class="vg-caption">{caption}</p> when wanted and not null]</li>
+<li class="vg-card" data-vg-screen="{key}"[ data-vg-off when off for choice][ data-vg-fit="contain" when the group's fit is contain][ data-vg-since="{since}" when newBadges and since]><a class="vg-thumb" href="{first's url}" data-vg-open aria-label="{TEXT(open)}">{IMAGES}</a>[<a class="vg-new" href="{change}" aria-label="{TEXT(change)}" hidden>{TEXT(new)}</a> when newBadges and since and change][<span class="vg-new" hidden>{TEXT(new)}</span> when newBadges and since and no change]<heading class="vg-card-title">{title}</heading>[<p class="vg-caption">{caption}</p> when wanted and not null]</li>
 ```
 
 An image, for its variants (`v` the first of them):
@@ -522,6 +527,7 @@ the view, starts at 1 again.
 With `data-vg-new="{days}"`, each card's `.vg-new` badge shows when its `data-vg-since` is in the past and less than
 that many days ago, by the reader's clock. It's decided in the browser, so a page built long ago never calls an old
 screen new. `since` changes whenever a screen's picture does, so a restyle that changes every screen marks them all.
+A badge with a `change` is a link to that page in VisualCI, beside the card's own link (never inside it).
 
 ### Deep links
 

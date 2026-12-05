@@ -123,6 +123,7 @@ labels, so a French site changes those too. These are the options of the gallery
 | `search` | `Search screens` | The search box's placeholder and its name for screen readers. |
 | `empty` | `No screens match` | What the grid says when nothing matches the search. |
 | `new` | `New` | The New badge. |
+| `change` | `New in {title}: see what changed` | A New badge's name for screen readers when it links to the change in VisualCI. `{title}` is the screen's title. |
 
 ## Theming
 
@@ -217,9 +218,13 @@ screen starts unzoomed. There are no buttons for it, so nothing changes on scree
 ## New badges
 
 `"newBadges": 14` puts a small New badge on each screen whose picture changed in the last 14 days (`true` for 30).
-The reader's browser decides from the time VisualCI approved the picture, so a page you built weeks ago doesn't still
-call those screens new. A screen counts as changed when any of its shots did, so a restyle that changes every screen
-marks them all. It's off by default.
+The reader's browser decides from the time the picture first appeared, so a page you built weeks ago doesn't still
+call those screens new, and a build that keeps a picture as it was doesn't make it new again. A screen counts as
+changed when any of its shots did, so a restyle that changes every screen marks them all. It's off by default.
+
+When the project's builds are public, the badge links to the change in VisualCI: the snapshot page that shows the new
+picture beside the old one. A private project's manifest carries no links to its builds, so its badges are labels
+only.
 
 ## Preloading
 

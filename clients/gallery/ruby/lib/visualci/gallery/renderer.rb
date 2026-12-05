@@ -189,10 +189,19 @@ module VisualCI
           (badge ? %( data-vg-since="#{esc(sc['since'])}") : '') + '>' +
           %(<a class="vg-thumb" href="#{esc(first[0]['url'])}" data-vg-open aria-label="#{fill(text('open'), '{title}', esc(sc['title']))}">) +
           imgs.map { |i| image(g, sc['title'], i, shown.call(i)) }.join + '</a>' +
-          (badge ? %(<span class="vg-new" hidden>#{esc(text('new'))}</span>) : '') +
+          badge_html(badge, sc) +
           %(<#{heading} class="vg-card-title">#{esc(sc['title'])}</#{heading}>) +
           (caption && !sc['caption'].nil? ? %(<p class="vg-caption">#{esc(sc['caption'])}</p>) : '') +
           '</li>'
+      end
+
+      # The New badge (when it shows): a link to the change in VisualCI when the screen has one, else a label.
+      def badge_html(badge, sc)
+        return '' unless badge
+        return %(<span class="vg-new" hidden>#{esc(text('new'))}</span>) if sc['change'].nil?
+
+        label = fill(text('change'), '{title}', esc(sc['title']))
+        %(<a class="vg-new" href="#{esc(sc['change'])}" aria-label="#{label}" hidden>#{esc(text('new'))}</a>)
       end
 
       # An image, for the combinations its variants are; its alt text names the values that differ within the group.

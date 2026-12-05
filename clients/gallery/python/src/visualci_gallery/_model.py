@@ -24,6 +24,7 @@ TEXT_DEFAULTS: dict[str, str] = {
     "search": "Search screens",
     "empty": "No screens match",
     "new": "New",
+    "change": "New in {title}: see what changed",
 }
 # The search box's default threshold: shown once the gallery has this many screens.
 SEARCH_FROM = 40
@@ -537,12 +538,20 @@ def build_model(
             named[d["key"]] = keys or [d["values"][0]["key"]]
         found: dict[str, dict[str, dict[str, Any]]] = {}
         sinces: dict[str, str] = {}
+        # The snapshot pages of the items with each screen's newest since so far: the first that has one wins a tie.
+        changes: dict[str, str | None] = {}
         for item, shot in shots:
             variants = found.setdefault(shot["key"], {})
             # Compared by code point (Python's str order): VisualCI writes every time in the same RFC 3339 form, in UTC.
             since = item.get("since")
-            if isinstance(since, str) and since != "" and (shot["key"] not in sinces or since > sinces[shot["key"]]):
-                sinces[shot["key"]] = since
+            snapshot = item.get("snapshot")
+            snapshot = snapshot if isinstance(snapshot, str) and _ABSOLUTE.fullmatch(snapshot) else None
+            if isinstance(since, str) and since != "":
+                if shot["key"] not in sinces or since > sinces[shot["key"]]:
+                    sinces[shot["key"]] = since
+                    changes[shot["key"]] = snapshot
+                elif since == sinces[shot["key"]] and changes.get(shot["key"]) is None:
+                    changes[shot["key"]] = snapshot
             given = shot["values"]
             for values in _combinations(dims, lambda d: [given[d["key"]]] if d["key"] in given else named[d["key"]]):
                 v = variants.setdefault(
@@ -612,6 +621,7 @@ def build_model(
                     "title": screen.get("title") if screen.get("title") is not None else humanize(key.split("/")[prefix:]),
                     "caption": screen.get("caption"),
                     "since": sinces.get(key),
+                    "change": changes.get(key),
                     "variants": variants,
                 }
             )

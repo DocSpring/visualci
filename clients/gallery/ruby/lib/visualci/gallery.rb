@@ -30,7 +30,7 @@ module VisualCI
       'label' => 'Screenshots', 'open' => '{title}: view full size', 'previous' => 'Previous screen',
       'next' => 'Next screen', 'close' => 'Close', 'back' => 'Scroll back', 'forward' => 'Scroll forward',
       'credit' => 'Screenshots by {link}', 'and' => ' and ', 'search' => 'Search screens', 'empty' => 'No screens match',
-      'new' => 'New'
+      'new' => 'New', 'change' => 'New in {title}: see what changed'
     }.freeze
     SEE_ALL_TEXT = 'See all screenshots'
     # The search box's default threshold: shown once the gallery has this many screens (SPEC.md, "Options").
@@ -261,12 +261,20 @@ module VisualCI
         end
         screens = {}
         sinces = {}
+        # The snapshot pages of the items with each screen's newest since so far: the first that has one wins a tie.
+        changes = {}
         shots.each do |item, shot|
           variants = (screens[shot[:key]] ||= {})
           # Compared by code point (UTF-8 bytes order the same way): VisualCI writes every time in one RFC 3339 form.
           since = item['since'].is_a?(String) && item['since'] != '' ? item['since'] : nil
           was = sinces[shot[:key]]
-          sinces[shot[:key]] = since if !since.nil? && (was.nil? || since > was)
+          snapshot = item['snapshot'].is_a?(String) && ABSOLUTE.match?(item['snapshot']) ? item['snapshot'] : nil
+          if !since.nil? && (was.nil? || since > was)
+            sinces[shot[:key]] = since
+            changes[shot[:key]] = snapshot
+          elsif !since.nil? && since == was && changes[shot[:key]].nil?
+            changes[shot[:key]] = snapshot
+          end
           combinations(dims) { |d| shot[:values].key?(d['key']) ? [shot[:values][d['key']]] : named[d['key']] }.each do |values|
             vid = dims.map { |d| values[d['key']] }.join('.')
             v = (variants[vid] ||= { 'values' => values, 'url' => '', 'url2x' => nil, 'width' => 0, 'height' => 0,
@@ -318,7 +326,8 @@ module VisualCI
         list = kept.map do |key, variants|
           screen = screens_opt[key] || {}
           { 'key' => key, 'title' => screen['title'] || humanize(key.split('/', -1).drop(prefix)),
-            'caption' => screen['caption'], 'since' => sinces[key], 'variants' => variants }
+            'caption' => screen['caption'], 'since' => sinces[key], 'change' => changes[key],
+            'variants' => variants }
         end
         list = list.each_with_index.sort_by { |sc, i| [rank(order, sc['key']), sc['key'], i] }.map(&:first)
         base = slugify(g['name'])

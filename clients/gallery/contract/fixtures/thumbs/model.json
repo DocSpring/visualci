@@ -26,7 +26,8 @@
     "and": " and ",
     "search": "Search screens",
     "empty": "No screens match",
-    "new": "New"
+    "new": "New",
+    "change": "New in {title}: see what changed"
   },
   "search": false,
   "zoom": true,
@@ -93,6 +94,7 @@
           "title": "Billing",
           "caption": null,
           "since": null,
+          "change": null,
           "variants": [
             {
               "values": {
@@ -163,6 +165,7 @@
           "title": "Usage",
           "caption": null,
           "since": null,
+          "change": null,
           "variants": [
             {
               "values": {
