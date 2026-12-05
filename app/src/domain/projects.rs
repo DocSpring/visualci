@@ -320,7 +320,8 @@ pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Re
         }
         None => None,
     };
-    if p.gallery_enabled == Some(false) && project.gallery_enabled {
+    let turned_off = p.gallery_enabled == Some(false) && project.gallery_enabled;
+    if turned_off {
         super::gallery::purge_project(project.id).await?;
     }
     let mut project = project;
@@ -355,5 +356,9 @@ pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Re
         ignore_rules,
     })
     .await?;
+    // Its thumbnails go with it, in the background.
+    if turned_off {
+        crate::jobs::gallery_thumbs::SyncGalleryThumbs { project_id: project.id }.dispatch().await?;
+    }
     Ok(Ok(project))
 }

@@ -10,7 +10,11 @@ use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
 fn png(rgb: [u8; 3]) -> Vec<u8> {
-    let img = image::RgbImage::from_pixel(8, 6, image::Rgb(rgb));
+    png_sized(8, 6, rgb)
+}
+
+fn png_sized(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(width, height, image::Rgb(rgb));
     let mut out = std::io::Cursor::new(Vec::new());
     img.write_to(&mut out, image::ImageFormat::Png).unwrap();
     out.into_inner()
@@ -52,6 +56,19 @@ impl World {
         parents: &[&str],
         files: &[(&str, [u8; 3])],
     ) -> Build {
+        let files: Vec<(&str, Vec<u8>)> = files.iter().map(|(n, rgb)| (*n, png(*rgb))).collect();
+        self.build_files(app, commit, branch, parents, &files).await
+    }
+
+    /// [`World::build`] with each image's PNG bytes given.
+    async fn build_files(
+        &self,
+        app: &Application,
+        commit: &str,
+        branch: &str,
+        parents: &[&str],
+        files: &[(&str, Vec<u8>)],
+    ) -> Build {
         // Boxed: the test's own future would otherwise outgrow a test thread's stack.
         Box::pin(self.build_inner(app, commit, branch, parents, files)).await
     }
@@ -62,7 +79,7 @@ impl World {
         commit: &str,
         branch: &str,
         parents: &[&str],
-        files: &[(&str, [u8; 3])],
+        files: &[(&str, Vec<u8>)],
     ) -> Build {
         let auth = format!("Bearer {}", self.token);
         let created = app
@@ -77,8 +94,8 @@ impl World {
         let id = created.json()["id"].as_str().unwrap().to_string();
         let mut list = Vec::new();
         let mut bodies = Vec::new();
-        for (name, rgb) in files {
-            let bytes = png(*rgb);
+        for (name, bytes) in files {
+            let bytes = bytes.clone();
             let sha = visualci_core::sha256_hex(&bytes);
             list.push(json!({
                 "name": name, "kind": "image", "sha256": sha, "size": bytes.len(), "content_type": "image/png",
@@ -298,5 +315,88 @@ async fn a_new_project_publishes_nothing_until_its_gallery_is_turned_on(app: App
     let project = app::domain::projects::change_settings(project, change).await?.expect("a valid change");
     app.get(format!("{base}/web/home.png")).await.assert_ok();
     assert!(app::domain::build_settings::warnings_of(&project, &b).is_empty());
+    Ok(())
+}
+
+#[laravel::test]
+async fn wide_screenshots_get_a_640_px_webp_thumbnail_that_follows_approvals(app: Application) -> laravel::Result<()> {
+    Box::pin(thumbnails(app)).await
+}
+
+/// The thumbnails: one per published screenshot wider than 640 px (not a 2x copy), listed in the manifest with every
+/// item's size, served at a stable URL that follows approvals, and deleted with the screenshot or the gallery.
+async fn thumbnails(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let base = format!("/g/{}/web", w.org.slug);
+    let files = |wide: [u8; 3]| {
+        vec![
+            ("web/wide", png_sized(1440, 999, wide)),
+            ("web/wide-2x", png_sized(2880, 1998, wide)),
+            ("web/narrow", png_sized(390, 844, GREEN)),
+            ("private/big", png_sized(1440, 999, BLUE)),
+        ]
+    };
+    w.build_files(&app, "A", "main", &[], &files(RED)).await;
+
+    // Made when the default-branch build finished (the queue runs at once in tests), for the wide 1x shot only.
+    let thumbs = gallery::thumbs(w.project.id).await?;
+    assert_eq!(thumbs.len(), 1, "not the 2x copy, the narrow shot or the unpublished one: {thumbs:?}");
+    let manifest: Value = app.get(format!("{base}.json")).await.json().clone();
+    let items = manifest["groups"][0]["items"].as_array().unwrap();
+    let item = |name: &str| items.iter().find(|i| i["name"] == name).unwrap().clone();
+    let (wide, narrow) = (item("web/wide"), item("web/narrow"));
+    assert_eq!(wide["bytes"], png_sized(1440, 999, RED).len(), "{wide}");
+    assert_eq!(narrow["bytes"], png_sized(390, 844, GREEN).len());
+    assert!(narrow.get("thumb").is_none() && item("web/wide-2x").get("thumb").is_none(), "{manifest}");
+    let thumb = &wide["thumb"];
+    assert_eq!(thumb["url"], format!("{}{base}/web/wide.thumb.webp", app::http::api::builds::app_url()), "{thumb}");
+    assert_eq!((thumb["width"].as_i64(), thumb["height"].as_i64()), (Some(640), Some(444)));
+
+    // Served as WebP, with its own ETag, for a credit like any image.
+    let r = app.get(format!("{base}/web/wide.thumb.webp")).await;
+    r.assert_ok();
+    assert_eq!(header(&r, "content-type"), "image/webp");
+    assert_eq!(header(&r, "cache-control"), "public, max-age=300, s-maxage=86400");
+    assert_eq!(header(&r, "content-length"), thumb["bytes"].to_string());
+    let first = header(&r, "etag");
+    assert_eq!(w.gallery_credits().await, (1, 1));
+    let stored = app::storage::BlobStore::current().await?.get(first.trim_matches('"')).await?;
+    assert_eq!(image::guess_format(&stored).unwrap(), image::ImageFormat::WebP);
+    let decoded = image::load_from_memory(&stored).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (640, 444));
+    // None for a shot that doesn't get one, nor for an unpublished one.
+    for path in ["web/narrow.thumb.webp", "web/wide-2x.thumb.webp", "private/big.thumb.webp", "web/wide.thumb.png"] {
+        app.get(format!("{base}/{path}")).await.assert_status(404);
+    }
+
+    // A pending change keeps the old thumbnail; approving it makes the new one and deletes the old blob.
+    let b = w.build_files(&app, "B", "main", &["A"], &files(PURPLE)).await;
+    assert_eq!(header(&app.get(format!("{base}/web/wide.thumb.webp")).await, "etag"), first);
+    let b = w.review(b, "approve").await;
+    // As the API, the app and MCP do after a review.
+    app::events::BuildChanged { build_id: b.id }.dispatch().await?;
+    let now = header(&app.get(format!("{base}/web/wide.thumb.webp")).await, "etag");
+    assert_ne!(now, first, "the thumbnail follows the approval");
+    let old = first.trim_matches('"').to_string();
+    assert!(app::models::Blob::find(old).await?.is_none(), "the old thumbnail's blob is deleted");
+    // The approval's purge covers the thumbnail's URL too.
+    let stale = gallery::stale_urls("https://app.visualci.com", &b).await?;
+    assert!(stale.iter().any(|u| u.ends_with("/web/wide.thumb.webp")), "{stale:?}");
+
+    // Retention keeps a thumbnail while its row does.
+    let kept = now.trim_matches('"').to_string();
+    let k = kept.clone();
+    db::query!("UPDATE blobs SET created_at = now() - interval '200 days', updated_at = now() - interval '200 days' WHERE sha256 = {k}")
+        .update()
+        .await?;
+    app::domain::retention::prune(None, 90, false).await?;
+    assert!(app::models::Blob::find(kept.clone()).await?.is_some(), "retention leaves a thumbnail alone");
+
+    // Turned off, the gallery's thumbnails go with it.
+    let project = Project::find_or_fail(w.project.id).await?;
+    let change = serde_json::from_value(json!({ "gallery_enabled": false })).expect("a settings change");
+    app::domain::projects::change_settings(project, change).await?.expect("a valid change");
+    assert!(gallery::thumbs(w.project.id).await?.is_empty());
+    assert!(app::models::Blob::find(kept).await?.is_none(), "its blob is deleted");
     Ok(())
 }
