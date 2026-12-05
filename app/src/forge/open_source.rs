@@ -36,7 +36,6 @@ pub const OSI_LICENCES: &[&str] = &[
     "Artistic-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
-    "BSD-3-Clause-Clear",
     "BSL-1.0",
     "CECILL-2.1",
     "ECL-2.0",
@@ -78,7 +77,7 @@ fn osi(id: &str) -> bool {
     OSI_LICENCES.contains(&id) || spdx::license_id(id).is_some_and(|l| l.is_osi_approved())
 }
 
-/// The SPDX licence texts, loaded the first time a licence file needs reading.
+/// The SPDX licence texts askalono matches against, loaded the first time a licence file needs reading.
 static STORE: LazyLock<Option<spdx::detection::Store>> = LazyLock::new(|| {
     spdx::detection::Store::load_inline()
         .inspect_err(|e| tracing::error!(error = %e, "couldn't load the SPDX licence texts"))
@@ -94,55 +93,148 @@ pub struct Detected {
     pub exact: bool,
 }
 
-/// What a licence file's text is. Only a word-for-word licence text counts (`exact`): askalono's normalising (case,
-/// punctuation, whitespace, quotes, its own copyright lines) and, failing that, the file without its leading notices
-/// ([`without_notices`]). A near match isn't enough: a licence changed to forbid commercial use, or Apache-2.0 under a
-/// Commons Clause, scores 0.98 against its original, as high as a real one with an unusual copyright line. `None` only
+/// What a licence file's text is. askalono's matcher finds the nearest licence, but only a word-for-word copy of that
+/// licence's text counts ([`same_words`]): a near match isn't enough, since a licence changed to forbid commercial use
+/// scores 0.98 against its original, as high as a real one with an unusual copyright line, and askalono's own
+/// normalising drops copyright and title lines wherever they are, restrictions written into them included. `None` only
 /// when the licence texts couldn't be loaded.
 #[must_use]
 pub fn detect(text: &str) -> Option<Detected> {
     use spdx::detection::{LicenseType, TextData};
     let store = STORE.as_ref()?;
-    let whole = TextData::new(text);
-    let found = store.analyze(&whole);
-    let mut detected = Detected {
-        id: found.name,
-        score: found.score,
-        exact: found.license_type == LicenseType::Original && whole.ngram_matches(found.data),
-    };
-    if !detected.exact {
-        let body = TextData::new(&without_notices(text));
-        let again = store.analyze(&body);
-        if again.license_type == LicenseType::Original && body.ngram_matches(again.data) {
-            detected = Detected { id: again.name, score: again.score, exact: true };
-        }
+    let found = store.analyze(&TextData::new(text));
+    if found.license_type == LicenseType::Original
+        && spdx::license_id(found.name).is_some_and(|l| same_words(text, l.text(), l))
+    {
+        return Some(Detected { id: found.name, score: found.score, exact: true });
     }
-    Some(detected)
+    // The nearest isn't it word for word, but an OSI licence may be: a licence derived from another can be nearer to a
+    // trimmed copy of it (Apache-2.0 without its appendix is nearest to Pixar's).
+    let osi_exact = spdx::identifiers::LICENSES
+        .iter()
+        .filter_map(|l| spdx::license_id(l.name))
+        .filter(|l| l.is_osi_approved() && !l.is_deprecated())
+        .find(|l| same_words(text, l.text(), *l));
+    Some(match osi_exact {
+        Some(l) => Detected { id: l.name, score: found.score, exact: true },
+        None => Detected { id: found.name, score: found.score, exact: false },
+    })
 }
 
-/// A licence file's text without the notices above the licence: blank lines, copyright lines (and their
-/// continuations, such as a second line of years and names), "All rights reserved." and a short title that names a
-/// licence ("The MIT License (MIT)"). Anything else stops it, so a line of extra terms above a licence stays.
+/// Whether a licence file is a licence's text word for word: the same words in the same order once case, punctuation,
+/// whitespace and list markers (`1.`, `*`, `(a)`) are set aside, and each side's leading notices are
+/// ([`without_notices`]: its title, copyright lines, "All rights reserved."). A file may stop at the licence's "END OF
+/// TERMS AND CONDITIONS" (Apache-2.0 without its appendix on applying it).
 #[must_use]
-pub fn without_notices(text: &str) -> String {
-    static YEAR: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"\b(19|20)\d\d\b").expect("a valid pattern"));
-    let mut lines = text.lines();
-    let mut rest = Vec::new();
-    for line in lines.by_ref() {
-        let t = line.trim();
-        let lower = t.to_lowercase();
-        let words = t.split_whitespace().count();
-        let notice = lower.starts_with("copyright") || lower.starts_with("(c)") || t.starts_with('©');
-        let title = words <= 6 && (lower.contains("licen") || lower == "all rights reserved.");
-        if t.is_empty() || title || ((notice || YEAR.is_match(t)) && words <= 16) {
-            continue;
-        }
-        rest.push(line);
-        break;
+pub fn same_words(file: &str, licence: &str, id: spdx::LicenseId) -> bool {
+    let file = words(&without_notices(file, id));
+    let licence = words(&without_notices(licence, id));
+    if file.is_empty() {
+        return false;
     }
-    rest.extend(lines);
-    rest.join("\n")
+    if file == licence {
+        return true;
+    }
+    let end = ["end", "of", "terms", "and", "conditions"];
+    licence.windows(end.len()).position(|w| w == end).is_some_and(|at| file == licence[..at + end.len()])
+}
+
+/// A text's words, lowercased, without punctuation or a list marker at the start of a line.
+fn words(text: &str) -> Vec<String> {
+    static MARKER: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"^\s*(\d{1,2}[.)]|[*\-•]|\([a-z0-9]{1,3}\))\s+").expect("a valid pattern"));
+    text.lines()
+        .flat_map(|line| {
+            MARKER
+                .replace(line, "")
+                .to_lowercase()
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Words that never appear in a notice set aside: a line with one of them may carry terms, so it stays and has to
+/// match the licence.
+const TERMS: &[&str] = &[
+    "use",
+    "used",
+    "using",
+    "commercial",
+    "commercially",
+    "noncommercial",
+    "non",
+    "permit",
+    "permits",
+    "permitted",
+    "permission",
+    "prohibit",
+    "prohibited",
+    "forbid",
+    "forbidden",
+    "not",
+    "no",
+    "may",
+    "must",
+    "shall",
+    "except",
+    "only",
+    "without",
+    "unless",
+    "until",
+    "military",
+    "sell",
+    "sale",
+    "purpose",
+    "purposes",
+    "restrict",
+    "restricted",
+    "allowed",
+    "allow",
+    "paid",
+    "license",
+    "licence",
+    "licensed",
+    "licenced",
+    "terms",
+    "condition",
+    "conditions",
+];
+
+/// A licence text without the notices above it: blank lines, a title made only of the licence's own name (`MIT
+/// License`, `The MIT License (MIT)`), copyright lines (`Copyright (c) 2014-2015 bpampuch`, and a line of years and
+/// names under one) and "All rights reserved.". Each is short and has none of the [`TERMS`] words; anything else ends
+/// the notices, so terms written above a licence, or into its copyright line, stay and have to match.
+#[must_use]
+pub fn without_notices(text: &str, id: spdx::LicenseId) -> String {
+    static YEAR: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"^(19|20)\d\d$").expect("a valid pattern"));
+    let mut title_words: Vec<String> = words(&format!("{} {}", id.name, id.full_name));
+    title_words.extend(["the", "version", "license", "licence"].map(String::from));
+    let mut lines = text.lines().peekable();
+    let mut after_copyright = false;
+    while let Some(line) = lines.peek() {
+        let w = words(line);
+        let clean = !w.iter().any(|w| TERMS.contains(&w.as_str()));
+        let lower = line.trim().to_lowercase();
+        let copyright = lower.starts_with("copyright") || lower.starts_with("(c)") || lower.starts_with('©');
+        let names = w.iter().filter(|w| !YEAR.is_match(w) && !["copyright", "c"].contains(&w.as_str())).count();
+        let title = !w.is_empty() && w.len() <= 8 && w.iter().all(|w| title_words.contains(w));
+        let years = w.iter().any(|w| YEAR.is_match(w) || w.contains('-'));
+        let notice = w.is_empty()
+            || title
+            || w == ["all", "rights", "reserved"]
+            || (copyright && clean && names <= 12)
+            || (after_copyright && clean && years && w.len() <= 6);
+        if !notice {
+            break;
+        }
+        after_copyright = copyright || (after_copyright && !w.is_empty() && !title);
+        lines.next();
+    }
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// A repository's licence file: its path and text.
@@ -493,6 +585,20 @@ mod tests {
             ("no selling", MIT.replace(", and/or sell", " and/or")),
             ("a line of terms above it", format!("Non-commercial use only.\n\n{MIT}")),
             ("a sentence after it", format!("{MIT}\nThe Software may not be used for commercial purposes.\n")),
+            ("terms as a title", format!("Licensed for non-commercial use only.\n\n{MIT}")),
+            ("terms in a licence line", format!("Licence: MIT, except commercial use\n\n{MIT}")),
+            ("terms in the copyright line", MIT.replace("Jane Doe", "Acme. Commercial use is prohibited.")),
+            ("terms with a year", format!("Until 2030 no commercial use is permitted at all.\n{MIT}")),
+            ("a title of terms", format!("No commercial use permitted under this license\n\n{MIT}")),
+            ("a copyright line after it", format!("{MIT}\nCopyright 2024: no military use.\n")),
+            (
+                "a long copyright line",
+                MIT.replace(
+                    "Jane Doe",
+                    "Acme: this software may not be used by any company, agency or person for any commercial \
+                     purpose of any kind whatsoever",
+                ),
+            ),
         ] {
             let r = read("LICENSE", &text);
             assert!(r.found.id == "MIT" && r.found.score > 0.9 && !r.found.exact, "{changed}: {r:?}");
@@ -506,6 +612,22 @@ mod tests {
                 "{}",
                 s.note
             );
+        }
+
+        // Apache-2.0 as projects ship it, with or without the appendix; a BSD licence with `*` bullets.
+        let apache = spdx::license_id("Apache-2.0").unwrap().text();
+        let without_appendix = &apache[..apache.find("APPENDIX").unwrap()];
+        for text in [apache, without_appendix] {
+            let found = read("LICENSE", text).found;
+            assert_eq!((found.id, found.exact), ("Apache-2.0", true), "{found:?}");
+        }
+        let bsd = spdx::license_id("BSD-3-Clause")
+            .unwrap()
+            .text()
+            .replace("Copyright (c) <year> <owner>.", "Copyright (c) 2019, Acme Inc.\nAll rights reserved.");
+        for text in [bsd.clone(), bsd.replace("\n1. ", "\n* ").replace("\n2. ", "\n* ").replace("\n3. ", "\n* ")] {
+            let found = read("LICENSE", &text).found;
+            assert_eq!((found.id, found.exact), ("BSD-3-Clause", true), "{text}");
         }
 
         // Text that's no licence.
@@ -525,6 +647,7 @@ mod tests {
         assert!(!osi("BSD-4-Clause"));
         let s = Status::of(&json!({ "private": false, "license": { "spdx_id": "BSD-4-Clause" } }), None);
         assert!(!s.open_source, "{s:?}");
+        assert!(!osi("BSD-3-Clause-Clear"));
         assert!(osi("BSD-3-Clause") && osi("Apache-2.0") && osi("ISC"));
     }
 }
