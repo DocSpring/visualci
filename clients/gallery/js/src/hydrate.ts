@@ -395,7 +395,9 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     current = card;
     resetZoom();
     writeLink(card);
-    boxTitle.textContent = card.querySelector(".vg-card-title")?.textContent ?? "";
+    // Only when it changes: the title is a live region, and a switch pressed in the view shows the same screen again.
+    const title = card.querySelector(".vg-card-title")?.textContent ?? "";
+    if (boxTitle.textContent !== title) boxTitle.textContent = title;
     // The view's switches offer only the values this screen has, so switching never shows nothing.
     const eff = boxChoice(card);
     const own = values(card);
@@ -751,7 +753,14 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     const option = versionOption(key);
     const url = option?.getAttribute("data-vg-manifest");
     const json = root.querySelector(".vg-versions")?.getAttribute("data-vg-options");
-    if (!url || !json || key === shownVersion) return;
+    if (key === shownVersion) {
+      // Back to the version shown while another loads: that one is no longer wanted.
+      wanted = null;
+      root.removeAttribute("data-vg-loading");
+      root.removeAttribute("aria-busy");
+      return;
+    }
+    if (!url || !json) return;
     wanted = key;
     root.setAttribute("data-vg-loading", "");
     root.setAttribute("aria-busy", "true");
@@ -1176,6 +1185,10 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
       removeEventListener("load", onLoad);
       destroyed = true;
       clearTimeout(emptyTimer);
+      // The markup as it was: the empty state's words (put back on a timer) and no load in progress.
+      if (empty) empty.textContent = emptyText;
+      root.removeAttribute("data-vg-loading");
+      root.removeAttribute("aria-busy");
       preloader?.stop();
       preloader = null;
       root.removeEventListener("keydown", onKey);

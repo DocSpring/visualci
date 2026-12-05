@@ -633,6 +633,12 @@ describe("search, zoom and New badges", () => {
       expect(empty.textContent).toBe(words);
       search("nothing like it either"); // still showing: left as it is
       expect(empty.textContent).toBe(words);
+      // Destroyed before the words are back, the markup keeps them for the next hydrate().
+      search("");
+      search("nothing");
+      expect(empty.textContent).toBe("");
+      hydrate(document.querySelector("main")!).destroy();
+      expect(empty.textContent).toBe(words);
     } finally {
       vi.useRealTimers();
     }
@@ -756,6 +762,25 @@ describe("versions", () => {
     click(q("#vg-version--v2-1-0"));
     await vi.waitFor(() => expect(shown()).toEqual(["v2-1-0"]));
     expect(fetched.length).toBe(2); // Latest once, v2.1.0 once
+  });
+
+  it("drops a version still loading when the reader goes back to the one shown", async () => {
+    let release: () => void = () => {};
+    const slow = (async (url: string) => {
+      await new Promise<void>((r) => (release = r));
+      return fetcher(url);
+    }) as unknown as typeof fetch;
+    const g = versionPage(slow);
+    click(q(".vg-versions .vg-combo-button"));
+    click(q("#vg-version--v1-0-0-build-5"));
+    expect(g.root.getAttribute("aria-busy")).toBe("true");
+    click(q(".vg-versions .vg-combo-button"));
+    click(q("#vg-version--latest"));
+    expect(g.root.hasAttribute("aria-busy")).toBe(false);
+    expect(g.root.hasAttribute("data-vg-loading")).toBe(false);
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(shown()).toEqual(["latest"]);
   });
 
   it("keeps the gallery as it was when a version can't be read", async () => {

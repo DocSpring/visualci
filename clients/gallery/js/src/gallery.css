@@ -246,7 +246,6 @@
 .vg-thumb:focus-visible,
 .vg-new:focus-visible,
 .vg-tabs [role="tab"]:focus-visible,
-.vg-box-view:focus-visible,
 .vg-credit a:focus-visible,
 .vg-see-all a:focus-visible {
   outline: 2px solid var(--vg-accent);
@@ -557,6 +556,11 @@
   min-height: 0;
   flex: 1;
 }
+/* Inside the edge: the view fills the dialog, which would clip a ring outside it. */
+.vg-box-view:focus-visible {
+  outline: 2px solid var(--vg-accent);
+  outline-offset: -2px;
+}
 .vg-box-view img {
   display: block;
   margin: 0 auto;
@@ -617,12 +621,14 @@
     background: Highlight;
     color: HighlightText;
   }
-  /* The browser would draw every tab's transparent underline in the text colour. */
-  .vg-tabs [role="tab"] {
+  /* The browser would draw every tab's transparent underline in the text colour. The colour is set for hover and
+     the selected tab too, which the rules above give --vg-ink, a colour that isn't forced here. */
+  .vg-tabs [role="tab"],
+  .vg-tabs [role="tab"]:hover,
+  .vg-tabs [role="tab"][aria-selected="true"] {
     forced-color-adjust: none;
     color: CanvasText;
-    background: Canvas;
-    border-bottom-color: Canvas;
+    border-bottom-color: transparent;
   }
   .vg-tabs [role="tab"][aria-selected="true"] {
     border-bottom: 3px solid Highlight;
