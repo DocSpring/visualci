@@ -12,6 +12,8 @@ extend-ignore-re = [
   "\"thresold: ",
   # Possessives in Rust identifiers (close_the_branchs_builds, each_repositorys_collaborators); still typos in prose.
   "\\w+_(branchs|repositorys)_\\w+",
+  # HTTP methods as verbs in prose (PATCHed, POSTed), which typos splits at the case change.
+  "\\b(PATCH|POST|PUT|GET)ed\\b",
 ]
 
 [files]
