@@ -535,3 +535,48 @@ async fn a_won_dispute_keeps_a_refunds_share(app: Application) -> laravel::Resul
     assert_eq!(balance(org).await?, pack, "half was refunded: that half stays taken");
     Ok(())
 }
+
+/// Stripe as a late `invoice.payment_failed` finds it: `in_late` was paid since (the card was updated), `in_void` is a
+/// declined automatic pack the reload voided, and `in_open` is still failing.
+fn stripe_invoices() -> client::HttpFake {
+    client::fake().with("api.stripe.com/*", |r: &client::Request| -> client::FakeResponse {
+        let url = r.url().to_string();
+        let status = ["in_late:paid", "in_void:void", "in_open:open"]
+            .iter()
+            .find_map(|s| s.split_once(':').filter(|(id, _)| url.contains(&format!("invoices/{id}"))))
+            .map_or("open", |(_, st)| st);
+        client::response().json(json!({ "status": status }))
+    })
+}
+
+/// A failed payment's event that arrives after its invoice was paid (Stripe retries deliveries for days, in any order)
+/// shows no problem and leaves automatic packs on; one for a voided automatic pack leaves the reload's own message; one
+/// whose invoice is still open shows the problem (sc-9146).
+#[laravel::test(app = stripe_with_key)]
+async fn a_late_failed_payment_event_for_a_settled_invoice_changes_nothing(app: Application) -> laravel::Result<()> {
+    let _stripe = stripe_invoices();
+    let org = org().await?;
+    let failed = |id: &str, number: &str| {
+        json!({ "type": "invoice.payment_failed", "created": 100, "livemode": false, "data": { "object": {
+            "id": id, "number": number, "metadata": { "organization_id": org.to_string() } } } })
+    };
+    post(&app, failed("in_late", "INV-1")).await.assert_ok();
+    let paused = || async {
+        db::query!("SELECT reloads_paused_at IS NOT NULL FROM organizations WHERE id = {org}").scalar::<bool>().await
+    };
+    assert_eq!(problem(org).await?, None, "the invoice was paid since");
+    assert_eq!(paused().await?, Some(false), "automatic packs stay on");
+    let declined = app::billing::webhook::AUTO_PACK_DECLINED;
+    db::query!("UPDATE organizations SET billing_problem = {declined}, reloads_paused_at = now() WHERE id = {org}")
+        .update()
+        .await?;
+    post(&app, failed("in_void", "INV-2")).await.assert_ok();
+    assert_eq!(problem(org).await?.as_deref(), Some(declined), "the reload's own message stays");
+    db::query!("UPDATE organizations SET billing_problem = NULL, reloads_paused_at = NULL WHERE id = {org}")
+        .update()
+        .await?;
+    post(&app, failed("in_open", "INV-3")).await.assert_ok();
+    assert!(problem(org).await?.unwrap_or_default().contains("INV-3"));
+    assert_eq!(paused().await?, Some(true));
+    Ok(())
+}

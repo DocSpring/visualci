@@ -7,7 +7,8 @@
 //! - `customer.subscription.deleted`: back to Free.
 //! - `invoice.paid`: an automatic reload's credits (if the reload itself didn't record them), and the billing problem
 //!   that invoice caused is over (another problem stays).
-//! - `invoice.payment_failed`: shows the problem and pauses automatic reloads.
+//! - `invoice.payment_failed`: shows the problem and pauses automatic reloads, while Stripe says the invoice is still
+//!   unpaid (a late delivery after it was paid or voided changes nothing).
 //! - `charge.refunded`, `charge.dispute.created`: the payment's credits are taken back (its refunded share, or all of
 //!   them for a dispute); `charge.dispute.closed` as won gives a dispute's credits back ([`super::reversals`]).
 //!
@@ -146,6 +147,15 @@ pub async fn handle(
             .await?;
         }
         "invoice.payment_failed" => {
+            // Stripe retries a delivery for days, so this can arrive after the invoice was paid (the card updated) or
+            // voided (a declined automatic pack, whose reload records its own problem): only an invoice still unpaid
+            // shows one, as Stripe says it is now.
+            if let (Some(key), Some(id)) = (key, object["id"].as_str()) {
+                let now = super::stripe::get(key, &format!("invoices/{id}"), &[]).await?;
+                if !matches!(now["status"].as_str(), Some("open" | "uncollectible")) {
+                    return Ok(Json(json!({ "ignored": "the invoice is no longer unpaid" })));
+                }
+            }
             // Stripe emails the failed payment itself; a declined automatic pack has its own email (the reload)
             record_payment_problem(org_id, &invoice_failed(object)).await?;
         }
