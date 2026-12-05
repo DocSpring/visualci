@@ -218,6 +218,7 @@ const galleryKeys = (await galleryLoad({ manifest: GALLERY_MANIFEST, fetch: gall
 const gallery = galleryBuildModel(galleryManifest, {
   title: null,
   credit: false,
+  newBadges: false,
   screens: Object.fromEntries(galleryKeys.map((key) => [key, { title: screenTitle(key) }])),
   order: [...galleryKeys].sort((a, b) => screenTitle(a).localeCompare(screenTitle(b))),
 })
