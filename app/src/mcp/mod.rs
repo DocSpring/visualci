@@ -52,6 +52,8 @@ with support_send, action feedback.";
 
 /// At most this many pages' images go into one `get_snapshot` answer, unless pages are named.
 const DEFAULT_IMAGE_PAGES: usize = 3;
+/// The most pages `get_snapshot` includes images for in one answer, whatever `pages` asks for.
+const MAX_IMAGE_PAGES: usize = 6;
 /// At most this many bytes of files in one `upload_snapshots` call (after base64 decoding).
 const MAX_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
 
@@ -1780,7 +1782,8 @@ impl VisualCi {
 
         // Changed pages first; with none (an unchanged snapshot), the first pages, so any snapshot can be looked at.
         let wanted: Vec<i32> = match &args.pages {
-            Some(p) => p.clone(),
+            // Every image goes into one answer in memory: a few pages at a time.
+            Some(p) => p.iter().take(MAX_IMAGE_PAGES).copied().collect(),
             None => {
                 let changed: Vec<i32> = pages
                     .iter()
@@ -1866,11 +1869,13 @@ impl VisualCi {
                 for (kind, sha) in sides {
                     let Some(sha) = sha else { continue };
                     let bytes = store.get(sha).await.map_err(internal)?;
-                    let (bytes, media_type) = images::prepare(
-                        &bytes,
-                        regions.as_deref(),
+                    let (bytes, media_type) = images::prepare_off_thread(
+                        bytes,
+                        regions.clone(),
                         args.max_width.unwrap_or(images::DEFAULT_MAX_WIDTH).clamp(100, 4000),
-                    );
+                    )
+                    .await
+                    .map_err(internal)?;
                     let cropped = if regions.is_some() { ", cropped to the changes" } else { "" };
                     content.push(Content::text(format!("{label} ({}), {kind}{cropped}:", p.op)));
                     content.push(Content::image(b64.encode(bytes), media_type));

@@ -256,12 +256,14 @@ pub struct SnapshotArgs {
     /// The snapshot's platform. Optional when the name is on one platform only.
     #[serde(default)]
     pub platform: String,
-    /// Positions of the pages to include images for (from a previous answer). Default: the first three changed pages.
+    /// Positions of the pages to include images for (from a previous answer), at most 6. Default: the first three
+    /// changed pages.
     pub pages: Option<Vec<i32>>,
     /// Which images to include: `all` (base, head, diff; the default), `diff`, `head`, `base`, or `none`.
     /// For text, JSON and HTML: `head`, `base` or `all` adds that whole version's text.
     pub images: Option<String>,
-    /// Scale images down to this width in pixels (default 1200). Large ones come back as JPEG.
+    /// Scale images down to this width in pixels (default 1200). Large ones come back as JPEG; a very tall one is scaled
+    /// to at most 24 million pixels (crop: changed to read it closely).
     pub max_width: Option<u32>,
     /// `changed` crops each image to the changed regions with a margin, for a close look at a small change on a tall
     /// page.

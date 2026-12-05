@@ -715,7 +715,7 @@
             ]
           },
           "max_width": {
-            "description": "Scale images down to this width in pixels (default 1200). Large ones come back as JPEG.",
+            "description": "Scale images down to this width in pixels (default 1200). Large ones come back as JPEG; a very tall one is scaled\nto at most 24 million pixels (crop: changed to read it closely).",
             "format": "uint32",
             "minimum": 0,
             "type": [
@@ -729,7 +729,7 @@
             "type": "string"
           },
           "pages": {
-            "description": "Positions of the pages to include images for (from a previous answer). Default: the first three changed pages.",
+            "description": "Positions of the pages to include images for (from a previous answer), at most 6. Default: the first three\nchanged pages.",
             "items": {
               "format": "int32",
               "type": "integer"

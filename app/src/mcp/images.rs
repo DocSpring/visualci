@@ -28,9 +28,39 @@ pub fn crop_box(regions: &[Region], width: u32, height: u32) -> Option<Region> {
     Some(Region { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
 }
 
-/// An image ready for an answer: cropped (when a box is given), scaled down to `max_width`, and encoded as PNG, or as
-/// JPEG when the PNG would be large. Returns the bytes and their media type. Bytes that don't decode go out as they
-/// are.
+/// The most pixels an image in an answer has: 1200 × 20000, a tall full-page screenshot at the default width. A taller
+/// one is scaled down further to fit (narrower than `max_width`): crop to the changes to read it closely. Its RGBA copy
+/// is 96 MB, so with the decoded original an answer's image work stays near 360 MB at the very worst, inside a web pod.
+pub const MAX_OUTPUT_PIXELS: u64 = 24_000_000;
+
+/// The size an image of `width` × `height` goes out at: at most `max_width` wide (never wider than it is) and at most
+/// [`MAX_OUTPUT_PIXELS`], keeping its proportions.
+#[must_use]
+pub fn output_size(width: u32, height: u32, max_width: u32) -> (u32, u32) {
+    let (w, h) = (u64::from(width.max(1)), u64::from(height.max(1)));
+    let mut out_w = w.min(u64::from(max_width.max(1)));
+    let mut out_h = (h * out_w / w).max(1);
+    if out_w * out_h > MAX_OUTPUT_PIXELS {
+        // Scale both sides by the same factor: sqrt(limit / pixels).
+        #[expect(clippy::cast_precision_loss)]
+        let factor = (MAX_OUTPUT_PIXELS as f64 / (out_w * out_h) as f64).sqrt();
+        #[expect(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        {
+            out_w = ((out_w as f64 * factor) as u64).max(1);
+            out_h = ((out_h as f64 * factor) as u64).max(1);
+        }
+    }
+    (u32::try_from(out_w).unwrap_or(u32::MAX), u32::try_from(out_h).unwrap_or(u32::MAX))
+}
+
+/// An image ready for an answer: cropped (when a box is given), scaled down to `max_width` and at most
+/// [`MAX_OUTPUT_PIXELS`], and encoded as PNG, or as JPEG when the PNG would be large. Returns the bytes and their media
+/// type. Bytes that don't decode go out as they are.
+///
+/// It scales by averaging each output pixel's area in the image's own 8-bit pixels (`thumbnail_exact`), never through
+/// a floating-point copy: image's `resize_exact` builds an intermediate of the input's width × the output's height ×
+/// 16 bytes, 384 MB for a 1440 × 20000 screenshot at 1200 wide, and with the decode and the output one get_snapshot
+/// passed a web pod's 512 MiB (sc-10076). Blocking and memory-heavy: call it through [`prepare_off_thread`].
 pub fn prepare(bytes: &[u8], crop: Option<&[Region]>, max_width: u32) -> (Vec<u8>, &'static str) {
     let Ok(mut img) = visualci_core::image_hash::decode(bytes) else { return (bytes.to_vec(), "image/png") };
     if let Some(regions) = crop
@@ -38,11 +68,34 @@ pub fn prepare(bytes: &[u8], crop: Option<&[Region]>, max_width: u32) -> (Vec<u8
     {
         img = img.crop_imm(b.x, b.y, b.width, b.height);
     }
-    if img.width() > max_width {
-        let height = (u64::from(img.height()) * u64::from(max_width) / u64::from(img.width())).max(1);
-        img = img.resize_exact(max_width, u32::try_from(height).unwrap_or(u32::MAX), FilterType::Triangle);
+    let (w, h) = output_size(img.width(), img.height(), max_width);
+    if (w, h) != (img.width(), img.height()) {
+        img = img.thumbnail_exact(w, h);
     }
     encode(&img)
+}
+
+/// Image work for MCP answers one at a time per process: each decodes a whole image (up to 256 MiB) on a blocking
+/// thread, and two big ones at once would pass a web pod's memory. A call waits its turn.
+static IMAGE_WORK: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+/// [`prepare`] on a blocking thread, one at a time per process ([`IMAGE_WORK`]).
+///
+/// # Errors
+/// When the blocking thread stops (a panic decoding a malformed image).
+pub async fn prepare_off_thread(
+    bytes: Vec<u8>,
+    crop: Option<Vec<Region>>,
+    max_width: u32,
+) -> laravel::Result<(Vec<u8>, &'static str)> {
+    let permit =
+        IMAGE_WORK.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to scale an image: {e}")))?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        prepare(&bytes, crop.as_deref(), max_width)
+    })
+    .await
+    .map_err(|e| laravel::Error::msg(format!("scaling an image stopped: {e}")))
 }
 
 /// The image cropped to its changed regions (with a margin) at full size, as PNG: a bulk download's `regions` file.
