@@ -36,7 +36,177 @@ pub fn decode(bytes: &[u8]) -> Result<image::DynamicImage, image::ImageError> {
 
 /// Decode an image file (PNG, JPEG, WebP) and fingerprint its pixels.
 pub fn fingerprint_bytes(bytes: &[u8]) -> Result<String, image::ImageError> {
-    Ok(fingerprint_rgba(&decode(bytes)?.to_rgba8()))
+    Ok(info(bytes)?.0)
+}
+
+/// An image file's pixel fingerprint (the same as [`fingerprint_rgba`] of its decoded pixels), width and height, read
+/// a row at a time ([`Rows`]): a tall screenshot's fingerprint costs a few rows of memory, not the whole image.
+pub fn info(bytes: &[u8]) -> Result<(String, u32, u32), image::ImageError> {
+    use sha2::{Digest, Sha256};
+    let hash = |rows: &mut Rows<'_>| -> Result<String, RowsFailed> {
+        let mut h = Sha256::new();
+        h.update(ALGORITHM.as_bytes());
+        h.update(rows.width().to_le_bytes());
+        h.update(rows.height().to_le_bytes());
+        for _ in 0..rows.height() {
+            h.update(rows.next_row()?);
+        }
+        rows.finish()?;
+        Ok(hex::encode(h.finalize()))
+    };
+    let mut rows = Rows::open(bytes)?;
+    let (width, height) = (rows.width(), rows.height());
+    let fingerprint = match hash(&mut rows) {
+        Ok(fingerprint) => fingerprint,
+        // A file the streaming decoder gave up on part-way: decoded whole, as before, for the decoder's own answer.
+        Err(RowsFailed) => {
+            drop(rows);
+            let _whole = WHOLE_DECODES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            hash(&mut Rows::decoded(bytes)?).map_err(|_| unreachable_rows())?
+        }
+    };
+    Ok((fingerprint, width, height))
+}
+
+/// One decode of a whole image at a time in the process: the files [`Rows`] can't read a row at a time (JPEG, WebP,
+/// 16-bit or interlaced PNG) take their full size in memory (a 2880x14000 page is 160 MB as RGBA), and several at once
+/// could pass the worker's memory limit (VISUALCI-PROD-SERVER-6). Held for the whole of the work on the image.
+pub static WHOLE_DECODES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The streaming decoder failed part-way through a file: decode it whole instead ([`Rows::decoded`]), which gives the
+/// image crate's own answer (its pixels, or its error).
+#[derive(Debug)]
+pub struct RowsFailed;
+
+fn unreachable_rows() -> image::ImageError {
+    image::ImageError::IoError(std::io::Error::other("a decoded image's rows failed"))
+}
+
+/// An image file's pixels as RGBA rows, top to bottom. A PNG of 8 bits a channel, not interlaced (any screenshot a
+/// browser takes) is decoded a row at a time, holding one row; anything else is decoded whole ([`decode`]) and handed
+/// out a row at a time. Either way the rows are exactly `decode(bytes)?.to_rgba8()`'s, and a file [`decode`] refuses
+/// (too large, not an image) is refused with its error.
+pub struct Rows<'a> {
+    width: u32,
+    height: u32,
+    source: Source<'a>,
+}
+
+enum Source<'a> {
+    Png { reader: Box<png::Reader<std::io::Cursor<&'a [u8]>>>, color: png::ColorType, row: Vec<u8> },
+    Whole { image: RgbaImage, next: u32 },
+}
+
+impl<'a> Rows<'a> {
+    /// Read `bytes` a row at a time when it's a PNG that allows it, else decode it whole.
+    pub fn open(bytes: &'a [u8]) -> Result<Self, image::ImageError> {
+        match Self::png(bytes) {
+            Some(rows) => Ok(rows),
+            None => Self::decoded(bytes),
+        }
+    }
+
+    /// Whether [`Rows::open`] reads `bytes` a row at a time (from its header): if not, it decodes the whole image.
+    pub fn streams(bytes: &[u8]) -> bool {
+        Rows::png(bytes).is_some()
+    }
+
+    /// Decode the whole image ([`decode`]) and hand it out a row at a time.
+    pub fn decoded(bytes: &[u8]) -> Result<Rows<'static>, image::ImageError> {
+        let image = decode(bytes)?.into_rgba8();
+        Ok(Rows { width: image.width(), height: image.height(), source: Source::Whole { image, next: 0 } })
+    }
+
+    /// A PNG the streaming decoder reads exactly as [`decode`] would: 8 bits a channel once expanded (palettes, low bit
+    /// depths and transparency chunks expand, as the image crate's decoder asks), not interlaced, not animated, and
+    /// within [`decode`]'s limits. `None` for anything else, which [`Rows::decoded`] decodes (or refuses) as before.
+    fn png(bytes: &'a [u8]) -> Option<Self> {
+        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return None;
+        }
+        let limit = usize::try_from(MAX_ALLOC).unwrap_or(usize::MAX);
+        let mut decoder = png::Decoder::new_with_limits(std::io::Cursor::new(bytes), png::Limits { bytes: limit });
+        decoder.set_transformations(png::Transformations::EXPAND);
+        let reader = decoder.read_info().ok()?;
+        let info = reader.info();
+        let (width, height) = (info.width, info.height);
+        if info.interlaced || info.animation_control.is_some() || width > MAX_WIDTH || height > MAX_HEIGHT {
+            return None;
+        }
+        let (color, depth) = reader.output_color_type();
+        if depth != png::BitDepth::Eight {
+            return None;
+        }
+        let channels: u64 = match color {
+            png::ColorType::Grayscale => 1,
+            png::ColorType::GrayscaleAlpha => 2,
+            png::ColorType::Rgb => 3,
+            png::ColorType::Rgba => 4,
+            png::ColorType::Indexed => return None,
+        };
+        // The image crate refuses an image whose decoded pixels pass its allocation limit: so does this.
+        if u64::from(width) * u64::from(height) * channels > MAX_ALLOC {
+            return None;
+        }
+        let row = vec![0; width as usize * 4];
+        Some(Rows { width, height, source: Source::Png { reader: Box::new(reader), color, row } })
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// After the last row: read the rest of the image data, as the whole-image decoder does, so a file it refuses
+    /// (one cut short after its last row, say) fails here too.
+    pub fn finish(&mut self) -> Result<(), RowsFailed> {
+        match &mut self.source {
+            Source::Whole { .. } => Ok(()),
+            Source::Png { reader, .. } => match reader.next_row() {
+                Ok(None) => Ok(()),
+                _ => Err(RowsFailed),
+            },
+        }
+    }
+
+    /// The next row's RGBA pixels (`width * 4` bytes). Call it at most `height` times, then [`Rows::finish`].
+    pub fn next_row(&mut self) -> Result<&[u8], RowsFailed> {
+        let width = self.width as usize;
+        match &mut self.source {
+            Source::Whole { image, next } => {
+                let start = *next as usize * width * 4;
+                *next += 1;
+                image.as_raw().get(start..start + width * 4).ok_or(RowsFailed)
+            }
+            Source::Png { reader, color, row } => {
+                let data = reader.next_row().map_err(|_| RowsFailed)?.ok_or(RowsFailed)?.data();
+                let out = row.as_chunks_mut::<4>().0.iter_mut();
+                match color {
+                    png::ColorType::Grayscale if data.len() >= width => {
+                        for (o, &l) in out.zip(data) {
+                            *o = [l, l, l, 255];
+                        }
+                    }
+                    png::ColorType::GrayscaleAlpha if data.len() >= width * 2 => {
+                        for (o, &[l, a]) in out.zip(data.as_chunks::<2>().0) {
+                            *o = [l, l, l, a];
+                        }
+                    }
+                    png::ColorType::Rgb if data.len() >= width * 3 => {
+                        for (o, &[r, g, b]) in out.zip(data.as_chunks::<3>().0) {
+                            *o = [r, g, b, 255];
+                        }
+                    }
+                    png::ColorType::Rgba if data.len() >= width * 4 => row.copy_from_slice(&data[..width * 4]),
+                    _ => return Err(RowsFailed),
+                }
+                Ok(row)
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -55,6 +225,98 @@ mod tests {
         let mut png = Vec::new();
         ok.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
         assert_eq!(decode(&png).unwrap().width(), 100);
+    }
+
+    /// A PNG written by the png crate itself, for the colour types and depths the image crate doesn't write.
+    fn raw_png(
+        w: u32,
+        h: u32,
+        color: png::ColorType,
+        depth: png::BitDepth,
+        data: &[u8],
+        extra: impl Fn(&mut png::Encoder<'_, &mut Vec<u8>>),
+    ) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut e = png::Encoder::new(&mut out, w, h);
+            e.set_color(color);
+            e.set_depth(depth);
+            extra(&mut e);
+            e.write_header().unwrap().write_image_data(data).unwrap();
+        }
+        out
+    }
+
+    #[test]
+    fn rows_are_the_decoded_pixels_for_every_kind_of_png() {
+        use png::{BitDepth, ColorType};
+        let (w, h) = (7u32, 5u32);
+        let bytes = |n: usize| (0..w as usize * h as usize * n).map(|i| (i * 37 % 251) as u8).collect::<Vec<u8>>();
+        let none = |_: &mut png::Encoder<'_, &mut Vec<u8>>| {};
+        let cases: Vec<(&str, Vec<u8>, bool)> = vec![
+            ("gray", raw_png(w, h, ColorType::Grayscale, BitDepth::Eight, &bytes(1), none), true),
+            ("gray+alpha", raw_png(w, h, ColorType::GrayscaleAlpha, BitDepth::Eight, &bytes(2), none), true),
+            ("rgb", raw_png(w, h, ColorType::Rgb, BitDepth::Eight, &bytes(3), none), true),
+            ("rgba", raw_png(w, h, ColorType::Rgba, BitDepth::Eight, &bytes(4), none), true),
+            (
+                "rgb+trns",
+                raw_png(w, h, ColorType::Rgb, BitDepth::Eight, &bytes(3), |e| e.set_trns(vec![0, 37, 0, 74, 0, 111])),
+                true,
+            ),
+            ("gray 1-bit", raw_png(w, h, ColorType::Grayscale, BitDepth::One, &[0b1010_1100; 5], none), true),
+            (
+                "palette+trns",
+                raw_png(
+                    w,
+                    h,
+                    ColorType::Indexed,
+                    BitDepth::Eight,
+                    &bytes(1).iter().map(|b| b % 4).collect::<Vec<_>>(),
+                    |e| {
+                        e.set_palette(vec![255, 0, 0, 0, 255, 0, 0, 0, 255, 10, 20, 30]);
+                        e.set_trns(vec![255, 128, 0]);
+                    },
+                ),
+                true,
+            ),
+            ("rgb 16-bit", raw_png(w, h, ColorType::Rgb, BitDepth::Sixteen, &bytes(6), none), false),
+        ];
+        let mut jpeg = Vec::new();
+        image::DynamicImage::ImageRgba8(RgbaImage::from_pixel(w, h, Rgba([10, 200, 30, 255])))
+            .to_rgb8()
+            .write_to(&mut Cursor::new(&mut jpeg), ImageFormat::Jpeg)
+            .unwrap();
+        let cases = cases.into_iter().chain([("jpeg", jpeg, false)]);
+        for (name, file, streams) in cases {
+            let want = decode(&file).unwrap().to_rgba8();
+            assert_eq!(Rows::streams(&file), streams, "{name}");
+            let mut rows = Rows::open(&file).unwrap();
+            assert_eq!((rows.width(), rows.height()), want.dimensions(), "{name}");
+            let mut got = Vec::new();
+            for _ in 0..rows.height() {
+                got.extend_from_slice(rows.next_row().unwrap());
+            }
+            assert_eq!(got, want.as_raw().as_slice(), "{name}");
+            assert_eq!(info(&file).unwrap(), (fingerprint_rgba(&want), w, h), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_file_the_streaming_decoder_refuses_gets_the_decoders_answer() {
+        let mut png = Vec::new();
+        RgbaImage::from_pixel(40, 40, Rgba([1, 2, 3, 255]))
+            .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+            .unwrap();
+        // Cut short in its image data, and after it (no IEND): refused alike.
+        for cut in [30, 12] {
+            let cut = &png[..png.len() - cut];
+            assert_eq!(info(cut).unwrap_err().to_string(), decode(cut).unwrap_err().to_string());
+        }
+        let tall = RgbaImage::new(1, MAX_HEIGHT + 1);
+        let mut png = Vec::new();
+        tall.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
+        assert!(!Rows::streams(&png));
+        assert_eq!(info(&png).unwrap_err().to_string(), decode(&png).unwrap_err().to_string());
     }
 
     #[test]

@@ -158,10 +158,9 @@ pub type ImageInfo = (String, u32, u32);
 /// Decode an image and fingerprint its pixels. CPU-bound, so it runs on the blocking pool ([`decode`]): it gets only
 /// the bytes, and calls nothing that needs the app's context (the database, the cache, `laravel::now()`).
 fn decode_image(sha256: &str, bytes: &[u8]) -> Result<ImageInfo, String> {
-    let image = visualci_core::image_hash::decode(bytes).map_err(|e| format!("{sha256}: {e}"))?.to_rgba8();
-    let fp = visualci_core::image_hash::fingerprint_rgba(&image);
-    let (w, h) = image.dimensions();
-    Ok((fp, w, h))
+    // Read a row at a time: eight tall screenshots at once (`VISUALCI_FINGERPRINT_CONCURRENCY`) cost a few rows each,
+    // not their full size (VISUALCI-PROD-SERVER-6).
+    visualci_core::image_hash::info(bytes).map_err(|e| format!("{sha256}: {e}"))
 }
 
 /// [`decode_image`] off the async runtime's threads, so a large image (or hundreds of them) never stalls the other

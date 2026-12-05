@@ -14,6 +14,7 @@
 
 use image::{DynamicImage, GenericImageView, Rgba, RgbaImage, imageops::FilterType};
 use visualci_core::diff::Region;
+use visualci_core::image_hash::{Rows, RowsFailed};
 
 /// The boxed page's width in pixels (shown at half that in the comment, so it's sharp on a high-density screen).
 pub const BOXED_WIDTH: u32 = 640;
@@ -64,6 +65,9 @@ pub struct Images {
 /// `base` and `head` images, and the diff's `regions` (canvas pixels). `None` when the overlay doesn't decode.
 #[must_use]
 pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions: &[Region]) -> Option<Images> {
+    // The overlay is the one image decoded whole (it's scaled down whole); the before and after are read a row at a
+    // time, for the rows they're needed in ([`Rows`]): a tall page's comment once decoded four full-size images
+    // (VISUALCI-PROD-SERVER-6).
     let mut overlay = visualci_core::image_hash::decode(overlay).ok()?;
     // The close-up zooms in on the largest single region (a connected group of changes), not a merged box, so a
     // small change near others is still enlarged. Cut to where its changes begin before the moved-content step
@@ -85,20 +89,24 @@ pub fn render(overlay: &[u8], base: Option<&[u8]>, head: Option<&[u8]>, regions:
             height: groups[0].height.saturating_sub(MOVED_BAND),
             ..groups[0]
         };
-        if let Some(head) = head.and_then(|h| visualci_core::image_hash::decode(h).ok()) {
-            overlay = DynamicImage::ImageRgba8(unmark(overlay.to_rgba8(), &head, below));
+        if let Some(head) = head.and_then(|h| Rows::open(h).ok()) {
+            let mut marked = std::mem::replace(&mut overlay, DynamicImage::new_rgba8(0, 0)).into_rgba8();
+            // A file the streaming decoder gives up on part-way leaves the rows before unmarked; the after image was
+            // decoded whole for its diff already, so that doesn't happen.
+            let _ = unmark(&mut marked, head, below);
+            overlay = DynamicImage::ImageRgba8(marked);
         }
         groups[0].height = groups[0].height.min(MOVED_BAND);
     }
     let boxed = crate::mcp::images::encode(&DynamicImage::ImageRgba8(boxed(&overlay, &groups)));
+    drop(overlay);
     let closeup = largest.and_then(|largest| {
-        let (base, head) =
-            (visualci_core::image_hash::decode(base?).ok()?, visualci_core::image_hash::decode(head?).ok()?);
+        let (base, head) = (Rows::open(base?).ok()?, Rows::open(head?).ok()?);
         let canvas = (base.width().max(head.width()), base.height().max(head.height()));
         let area = closeup_area(largest, canvas.0, canvas.1);
         Some((
-            crate::mcp::images::encode(&DynamicImage::ImageRgba8(closeup(&base, area))),
-            crate::mcp::images::encode(&DynamicImage::ImageRgba8(closeup(&head, area))),
+            crate::mcp::images::encode(&DynamicImage::ImageRgba8(closeup_of(crop(base, area).ok()?, area))),
+            crate::mcp::images::encode(&DynamicImage::ImageRgba8(closeup_of(crop(head, area).ok()?, area))),
         ))
     });
     Some(Images { boxed, closeup, moved })
@@ -118,18 +126,24 @@ pub fn moved(group: &Region, width: u32, height: u32) -> bool {
 }
 
 /// The overlay's changed (red) pixels in `area` shown as the faded head image again, as the overlay shows unchanged
-/// pixels; masked areas keep their hatching.
-fn unmark(mut overlay: RgbaImage, head: &DynamicImage, area: Region) -> RgbaImage {
+/// pixels; masked areas keep their hatching. The head image is read a row at a time, down to the area's last row.
+fn unmark(overlay: &mut RgbaImage, mut head: Rows<'_>, area: Region) -> Result<(), RowsFailed> {
     let (w, h) = overlay.dimensions();
-    let (hw, hh) = head.dimensions();
-    for y in area.y..(area.y + area.height).min(h).min(hh) {
+    let (hw, hh) = (head.width(), head.height());
+    let bottom = (area.y + area.height).min(h).min(hh);
+    for y in 0..bottom {
+        let row = head.next_row()?;
+        if y < area.y {
+            continue;
+        }
         for x in area.x..(area.x + area.width).min(w).min(hw) {
             if *overlay.get_pixel(x, y) == CHANGED {
-                overlay.put_pixel(x, y, faded(head.get_pixel(x, y)));
+                let at = x as usize * 4;
+                overlay.put_pixel(x, y, faded(Rgba([row[at], row[at + 1], row[at + 2], row[at + 3]])));
             }
         }
     }
-    overlay
+    Ok(())
 }
 
 /// An unchanged pixel in the overlay: the same fade `visualci_core::diff` gives it (private there, and the CLI's crate
@@ -295,11 +309,39 @@ pub fn closeup_area(region: Region, width: u32, height: u32) -> Region {
 /// [`CLOSEUP_SIZE`], never reduced. Where the area runs past this image (a page that grew or shrank), it's transparent.
 #[must_use]
 pub fn closeup(img: &DynamicImage, area: Region) -> RgbaImage {
-    let mut cut = RgbaImage::from_pixel(area.width, area.height, Rgba([0, 0, 0, 0]));
     let (w, h) = img.dimensions();
-    if area.x < w && area.y < h {
-        let part = img.crop_imm(area.x, area.y, area.width.min(w - area.x), area.height.min(h - area.y));
-        image::imageops::overlay(&mut cut, &part.to_rgba8(), 0, 0);
+    let part = (area.x < w && area.y < h)
+        .then(|| img.crop_imm(area.x, area.y, area.width.min(w - area.x), area.height.min(h - area.y)).to_rgba8());
+    closeup_of(part, area)
+}
+
+/// The part of an image inside `area` (cut to the image), read a row at a time down to the area's last row: `None`
+/// when the area starts past the image.
+fn crop(mut rows: Rows<'_>, area: Region) -> Result<Option<RgbaImage>, RowsFailed> {
+    let (w, h) = (rows.width(), rows.height());
+    if area.x >= w || area.y >= h {
+        return Ok(None);
+    }
+    let (cw, ch) = (area.width.min(w - area.x), area.height.min(h - area.y));
+    let mut part = RgbaImage::new(cw, ch);
+    for y in 0..area.y + ch {
+        let row = rows.next_row()?;
+        if y >= area.y {
+            let from = area.x as usize * 4;
+            let line = cw as usize * 4;
+            let to = (y - area.y) as usize * line;
+            let raw: &mut [u8] = &mut part;
+            raw[to..to + line].copy_from_slice(&row[from..from + line]);
+        }
+    }
+    Ok(Some(part))
+}
+
+/// [`closeup`] of the part of the image inside `area` ([`crop`]).
+fn closeup_of(part: Option<RgbaImage>, area: Region) -> RgbaImage {
+    let mut cut = RgbaImage::from_pixel(area.width, area.height, Rgba([0, 0, 0, 0]));
+    if let Some(part) = part {
+        image::imageops::overlay(&mut cut, &part, 0, 0);
     }
     let zoom = (f64::from(CLOSEUP_SIZE) / f64::from(area.width.max(area.height))).clamp(1.0, CLOSEUP_MAX_ZOOM);
     let zw = (f64::from(area.width) * zoom).round().max(1.0) as u32;

@@ -10,9 +10,11 @@
 
 use std::collections::HashMap;
 
-use image::RgbaImage;
+use std::sync::Arc;
+
 use laravel::db;
 use visualci_core::diff::{DiffResult, Region};
+use visualci_core::image_hash::{Rows, RowsFailed, WHOLE_DECODES};
 
 use crate::models::{Build, Diff, Snapshot, SnapshotPage};
 use crate::storage::BlobStore;
@@ -54,38 +56,56 @@ async fn page_changes(snapshot_id: i64) -> laravel::Result<Vec<PageChange>> {
 }
 
 type Candidate = (usize, i64, i64);
-/// Decoded images, by blob, so a page shared by several candidates is read once.
+/// Image files, by blob, so a page shared by several candidates is downloaded once. They stay compressed: a decoded
+/// full-page screenshot is 100 MB or more (VISUALCI-PROD-SERVER-6), and [`same_in_files`] reads a row at a time.
 struct Images<'a> {
     store: &'a BlobStore,
-    cache: HashMap<String, Option<RgbaImage>>,
+    cache: HashMap<String, Option<Arc<Vec<u8>>>>,
 }
 
 impl Images<'_> {
-    async fn get(&mut self, sha: &str) -> Option<&RgbaImage> {
+    async fn get(&mut self, sha: &str) -> Option<Arc<Vec<u8>>> {
         if !self.cache.contains_key(sha) {
-            let decoded = match self.store.get(sha).await {
-                Ok(bytes) => image::load_from_memory(&bytes).ok().map(|i| i.to_rgba8()),
-                Err(_) => None,
-            };
-            self.cache.insert(sha.to_string(), decoded);
+            let bytes = self.store.get(sha).await.ok().map(Arc::new);
+            self.cache.insert(sha.to_string(), bytes);
         }
-        self.cache.get(sha).and_then(Option::as_ref)
+        self.cache.get(sha).cloned().flatten()
     }
 }
 
-/// Whether two images have the same pixels inside a region (a pixel one has and the other doesn't is a difference).
+/// Whether two image files have the same pixels inside every region (a pixel one has and the other doesn't is a
+/// difference). False when either isn't an image. Read a row at a time ([`Rows`]), down to the lowest region.
 #[must_use]
-pub fn same_in(a: &RgbaImage, b: &RgbaImage, r: &Region) -> bool {
-    for y in r.y..r.y.saturating_add(r.height) {
-        for x in r.x..r.x.saturating_add(r.width) {
-            let pa = (x < a.width() && y < a.height()).then(|| a.get_pixel(x, y));
-            let pb = (x < b.width() && y < b.height()).then(|| b.get_pixel(x, y));
-            if pa != pb {
-                return false;
+pub fn same_in_files(a: &[u8], b: &[u8], regions: &[Region]) -> bool {
+    let compare = |a: &mut Rows<'_>, b: &mut Rows<'_>| -> Result<bool, RowsFailed> {
+        let bottom = regions.iter().map(|r| r.y.saturating_add(r.height)).max().unwrap_or(0);
+        let (aw, bw) = (a.width() as usize, b.width() as usize);
+        for y in 0..bottom {
+            let ra = if y < a.height() { Some(a.next_row()?) } else { None };
+            let rb = if y < b.height() { Some(b.next_row()?) } else { None };
+            for r in regions.iter().filter(|r| y >= r.y && y < r.y.saturating_add(r.height)) {
+                for x in r.x as usize..r.x.saturating_add(r.width) as usize {
+                    let pa = ra.filter(|_| x < aw).map(|row| &row[x * 4..x * 4 + 4]);
+                    let pb = rb.filter(|_| x < bw).map(|row| &row[x * 4..x * 4 + 4]);
+                    if pa != pb {
+                        return Ok(false);
+                    }
+                }
             }
         }
+        Ok(true)
+    };
+    let (Ok(mut ra), Ok(mut rb)) = (Rows::open(a), Rows::open(b)) else { return false };
+    match compare(&mut ra, &mut rb) {
+        Ok(same) => same,
+        // The streaming decoder gave up part-way through a file: decode both whole, as before.
+        Err(RowsFailed) => {
+            drop((ra, rb));
+            let _whole = WHOLE_DECODES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let (Ok(mut ra), Ok(mut rb)) = (Rows::decoded(a), Rows::decoded(b)) else { return false };
+            compare(&mut ra, &mut rb).unwrap_or(false)
+        }
     }
-    true
 }
 
 /// Whether every region of `ours` is a region `theirs` changed, from the same old pixels to the same new ones.
@@ -97,9 +117,11 @@ async fn covered(images: &mut Images<'_>, ours: &PageChange, theirs: &PageChange
         return false;
     }
     for (a, b) in [(&ours.base_image, &theirs.base_image), (&ours.head_image, &theirs.head_image)] {
-        let Some(a) = images.get(a).await.cloned() else { return false };
-        let Some(b) = images.get(b).await else { return false };
-        if !ours.regions.iter().all(|r| same_in(&a, b, r)) {
+        let (Some(a), Some(b)) = (images.get(a).await, images.get(b).await) else { return false };
+        let regions = ours.regions.clone();
+        // Decoding is CPU-bound: off the runtime's threads.
+        let same = tokio::task::spawn_blocking(move || same_in_files(&a, &b, &regions)).await.unwrap_or(false);
+        if !same {
             return false;
         }
     }
@@ -147,6 +169,8 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
     let mut marked = 0;
     for s in changed {
         let Some(mut theirs) = candidates.remove(&(s.name.clone(), s.platform.clone())) else { continue };
+        // A snapshot's files are its own: keep only one snapshot's at a time.
+        images.cache.clear();
         theirs.sort_unstable();
         let ours = page_changes(s.id).await?;
         if ours.is_empty() {
@@ -184,18 +208,30 @@ pub async fn mark(store: &BlobStore, build: &Build) -> laravel::Result<usize> {
 mod tests {
     use super::*;
 
+    fn png(img: &image::RgbaImage) -> Vec<u8> {
+        let mut out = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    }
+
     #[test]
     fn compares_pixels_inside_a_region_only() {
-        let mut a = RgbaImage::from_pixel(8, 8, image::Rgba([255, 255, 255, 255]));
+        let mut a = image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 255, 255, 255]));
         let b = a.clone();
         a.put_pixel(6, 6, image::Rgba([0, 0, 0, 255]));
+        let (a, b) = (png(&a), png(&b));
         let inside = Region { x: 0, y: 0, width: 4, height: 4 };
         let around = Region { x: 4, y: 4, width: 4, height: 4 };
-        assert!(same_in(&a, &b, &inside));
-        assert!(!same_in(&a, &b, &around));
+        assert!(same_in_files(&a, &b, &[inside]));
+        assert!(!same_in_files(&a, &b, &[around]));
+        assert!(!same_in_files(&a, &b, &[inside, around]));
         // A pixel only one image has (a taller page) is a difference.
-        let tall = RgbaImage::from_pixel(8, 12, image::Rgba([255, 255, 255, 255]));
-        assert!(!same_in(&b, &tall, &Region { x: 0, y: 6, width: 8, height: 6 }));
+        let tall = png(&image::RgbaImage::from_pixel(8, 12, image::Rgba([255, 255, 255, 255])));
+        assert!(!same_in_files(&b, &tall, &[Region { x: 0, y: 6, width: 8, height: 6 }]));
+        assert!(same_in_files(&b, &tall, &[Region { x: 0, y: 0, width: 8, height: 8 }]));
+        // A region past both images' edges compares nothing there; a file that isn't an image matches nothing.
+        assert!(same_in_files(&b, &b, &[Region { x: 4, y: 4, width: 40, height: 40 }]));
+        assert!(!same_in_files(b"not an image", &b, &[inside]));
     }
 }
 
