@@ -1,10 +1,10 @@
 {{- /* An option name the gallery doesn't have: its message, or "". The contract ignores other fields, but in a shortcode
 or a partial call a misspelled option (heading_level, themeswitch) would otherwise do nothing. */ -}}
-{{- $known := slice "title" "headingLevel" "id" "dimensions" "screens" "order" "groups" "groupOrder" "credit" "layout" "themeSwitch" "seeAll" "preload" "deepLinks" "text" -}}
+{{- $known := slice "title" "headingLevel" "id" "dimensions" "screens" "order" "groups" "groupOrder" "credit" "layout" "themeSwitch" "seeAll" "preload" "deepLinks" "text" "search" "zoom" "newBadges" -}}
 {{- $err := "" -}}
 {{- range $k, $_ := . -}}
   {{- if not (in $known $k) -}}
-    {{- $err = printf "unknown option %s (options use the gallery's spelling: headingLevel, groupOrder, themeSwitch, seeAll, deepLinks)" $k -}}
+    {{- $err = printf "unknown option %s (options use the gallery's spelling: headingLevel, groupOrder, themeSwitch, seeAll, deepLinks, newBadges)" $k -}}
     {{- break -}}
   {{- end -}}
 {{- end -}}

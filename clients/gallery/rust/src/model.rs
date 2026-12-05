@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use crate::Error;
 
 /// The gallery's own words by key, with their defaults (contract/SPEC.md, "Text"), in the model's order.
-pub const TEXT_DEFAULTS: [(&str, &str); 9] = [
+pub const TEXT_DEFAULTS: [(&str, &str); 12] = [
     ("label", "Screenshots"),
     ("open", "{title}: view full size"),
     ("previous", "Previous screen"),
@@ -21,8 +21,15 @@ pub const TEXT_DEFAULTS: [(&str, &str); 9] = [
     ("forward", "Scroll forward"),
     ("credit", "Screenshots by {link}"),
     ("and", " and "),
+    ("search", "Search screens"),
+    ("empty", "No screens match"),
+    ("new", "New"),
 ];
 pub const SEE_ALL_TEXT: &str = "See all screenshots";
+/// The search box's default threshold: shown once the gallery has this many screens.
+pub const SEARCH_FROM: u64 = 40;
+/// The New badge's default window, in days.
+pub const NEW_DAYS: u64 = 30;
 
 // Whole-string matches (\A…\z), ASCII digits only and "any character" including line breaks, so every language's
 // regex engine agrees (contract/SPEC.md, "A shot's name").
@@ -184,6 +191,8 @@ pub struct Screen {
     pub key: String,
     pub title: String,
     pub caption: Option<String>,
+    /// The newest `since` of the manifest items it's made from (the last time one of its pictures changed).
+    pub since: Option<String>,
     pub variants: Vec<Variant>,
 }
 
@@ -218,6 +227,9 @@ pub struct Text {
     pub forward: String,
     pub credit: String,
     pub and: String,
+    pub search: String,
+    pub empty: String,
+    pub new: String,
 }
 
 impl Text {
@@ -234,6 +246,9 @@ impl Text {
             forward: w("forward"),
             credit: w("credit"),
             and: w("and"),
+            search: w("search"),
+            empty: w("empty"),
+            new: w("new"),
         }
     }
 }
@@ -260,6 +275,11 @@ pub struct Model {
     pub preload: Option<Preload>,
     pub deep_links: bool,
     pub text: Text,
+    /// Whether the grid shows its search box.
+    pub search: bool,
+    pub zoom: bool,
+    /// The New badge's window in days; None: no badges.
+    pub new_badges: Option<u64>,
     pub dimensions: Vec<Dimension>,
     pub groups: Vec<Group>,
 }
@@ -648,9 +668,30 @@ impl Options {
     pub fn deep_links(self, on: bool) -> Self {
         self.set("deepLinks", on.into())
     }
+    /// The grid's search box, which filters the cards by title and caption across tabs: `true` always shows it,
+    /// `false` never. By default it shows once the gallery has 40 screens; the strip never has one.
+    pub fn search(self, on: bool) -> Self {
+        self.set("search", on.into())
+    }
+    /// The grid's search box, shown once the gallery has this many screens (in every group), from 0 to 1000000.
+    pub fn search_from(self, screens: u64) -> Self {
+        self.set("search", screens.into())
+    }
+    /// Zoom in the full-size view, by gestures and keys only: on by default, `false` turns it off.
+    pub fn zoom(self, on: bool) -> Self {
+        self.set("zoom", on.into())
+    }
+    /// A New badge on each screen whose picture changed in the last 30 days (`true`); off by default.
+    pub fn new_badges(self, on: bool) -> Self {
+        self.set("newBadges", on.into())
+    }
+    /// A New badge on each screen whose picture changed in the last `days` days, from 1 to 3650.
+    pub fn new_badges_days(self, days: u64) -> Self {
+        self.set("newBadges", days.into())
+    }
     /// One of the gallery's own words, by key (contract/SPEC.md, "Text"): `label`, `open` (`{title}` is the screen's
-    /// title), `previous`, `next`, `close`, `back`, `forward`, `credit` (`{link}` is the link to VisualCI) or `and`. An
-    /// unknown key makes the options invalid.
+    /// title), `previous`, `next`, `close`, `back`, `forward`, `credit` (`{link}` is the link to VisualCI), `and`,
+    /// `search`, `empty` or `new`. An unknown key makes the options invalid.
     pub fn text(mut self, key: &str, value: &str) -> Self {
         let text = self.raw.entry("text").or_insert_with(|| Value::Object(Map::new()));
         if let Value::Object(m) = text {
@@ -933,6 +974,13 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
     })?;
     let text = Text::with(|k| text_opt.and_then(|t| t.get(k)).and_then(Value::as_str).map(str::to_string));
     let title = title_opt.unwrap_or_else(|| Some(text.label.clone()));
+    let search_opt = options.get("search", |v| v.is_boolean() || whole_in(v, 0, MAX_SIZE).is_some())?;
+    let zoom = options.get("zoom", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(true);
+    let new_badges = match options.get("newBadges", |v| v.is_boolean() || whole_in(v, 1, 3650).is_some())? {
+        None | Some(Value::Bool(false)) => None,
+        Some(Value::Bool(true)) => Some(NEW_DAYS),
+        Some(v) => integral(v).map(|n| n as u64),
+    };
     let rank_of = |v: &Variant| -> Vec<usize> {
         dimensions.iter().map(|d| d.values.iter().position(|x| x.key == v.values[&d.key]).unwrap()).collect()
     };
@@ -968,7 +1016,13 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
             .collect();
         // Screens in the order their key first appears, each with its variants in the order they were first filed.
         let mut screens: Vec<(String, Vec<(String, Variant)>)> = Vec::new();
+        let mut sinces: HashMap<String, String> = HashMap::new();
         for (item, shot) in items.iter().zip(&shots) {
+            // Compared by code point: VisualCI writes every time in the same RFC 3339 form, in UTC.
+            let since = item.get("since").and_then(Value::as_str).filter(|s| !s.is_empty());
+            if let Some(since) = since.filter(|s| sinces.get(&shot.key).is_none_or(|was| *s > was.as_str())) {
+                sinces.insert(shot.key.clone(), since.into());
+            }
             let (w, h) = (size_of(item.get("width")).unwrap(), size_of(item.get("height")).unwrap());
             let url = item["url"].as_str().unwrap();
             let at = match screens.iter().position(|(k, _)| *k == shot.key) {
@@ -1068,7 +1122,8 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
                         humanize(&parts)
                     });
                 let caption = set.and_then(|s| s.get("caption")).and_then(Value::as_str).map(str::to_string);
-                Screen { key, title, caption, variants }
+                let since = sinces.get(&key).cloned();
+                Screen { key, title, caption, since, variants }
             })
             .collect();
         // Rust compares strings by code point, as the contract does.
@@ -1094,6 +1149,13 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
     }
     // Named groups first; the rest keep the manifest's order (the sort is stable).
     groups.sort_by_key(|g| rank(&group_order, &g.name));
+    let screen_count = groups.iter().map(|g| g.screens.len() as u64).sum::<u64>();
+    let search = layout == "grid"
+        && match search_opt {
+            None => screen_count >= SEARCH_FROM,
+            Some(Value::Bool(on)) => *on,
+            Some(v) => integral(v).is_some_and(|n| screen_count as f64 >= n),
+        };
 
     Ok(Model {
         theme_switch: layout == "grid" && switch,
@@ -1110,6 +1172,9 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
         preload,
         deep_links,
         text,
+        search,
+        zoom,
+        new_badges,
         dimensions: with_shapes(dimensions, &groups),
         groups,
     })

@@ -81,6 +81,9 @@ Every option is optional. Ruby and Python spell the multi-word ones in snake cas
 | `preload` | `preload` | `.preload(false)`, `.preload_caps(fold, count, bytes, parallel)` | `true` | Preloading the images a reader is likely to look at next ([below](#preloading)). `false` turns it off. `{"count": 200, "bytes": 20000000}` sets your own limits: `fold`, `count`, `bytes` and `parallel`, the rest keeping their defaults. |
 | `deepLinks` | `deep_links` | `.deep_links(true)` | `false` | The page's URL names the open tab, screen and values, so a link opens them ([below](#deep-links)). Off, the gallery never changes the URL. |
 | `text` | `text` | `.text("close", "Fermer")` | `{}` | The gallery's own words, for another language ([below](#your-own-words)). |
+| `search` | `search` | `.search(true)`, `.search_from(20)` | `40` | A search box over the grid ([below](#search)). A number shows it once the gallery has that many screens; `true` always, `false` never. The strip has none. |
+| `zoom` | `zoom` | `.zoom(false)` | `true` | Zoom in the full-size view, by pinching, ctrl-scrolling, double-clicking and the + and - keys ([below](#zoom)). No buttons. |
+| `newBadges` | `new_badges` | `.new_badges(true)`, `.new_badges_days(14)` | `false` | A New badge on screens whose picture changed recently ([below](#new-badges)): `true` for the last 30 days, or a number of days. |
 
 A library refuses options it can't use (an `id` that isn't a valid id, a `layout` it doesn't know) with an error that names the option, so a typo fails your build instead of rendering something else.
 
@@ -117,6 +120,9 @@ labels, so a French site changes those too. These are the options of the gallery
 | `back`, `forward` | `Scroll back`, `Scroll forward` | The strip's scroll buttons. |
 | `credit` | `Screenshots by {link}` | The credit line (with `credit` on). `{link}` is the link to VisualCI. |
 | `and` | ` and ` | Between the values an image stands for in its description: "Billing, Light and Dark". |
+| `search` | `Search screens` | The search box's placeholder and its name for screen readers. |
+| `empty` | `No screens match` | What the grid says when nothing matches the search. |
+| `new` | `New` | The New badge. |
 
 ## Theming
 
@@ -193,6 +199,27 @@ that loads doesn't get a hash it didn't have. A link to something the gallery do
 ignores the rest. It's off by default because your page may use the hash itself, for headings or a router.
 
 Without JavaScript, each card is a link to its image, in the theme the reader's system prefers.
+
+## Search
+
+A gallery with 40 screens or more gets a search box over its tabs. Every word typed has to be in a screen's title or
+caption, in any case and with or without accents. Tabs with no match are hidden, previous and next in the full-size
+view step only through the matches, and when nothing matches the grid says so. `"search": 20` shows the box from 20
+screens, `true` on every gallery and `false` on none.
+
+## Zoom
+
+In the full-size view a reader can zoom into a tall or detailed capture, up to 8 times: pinch on a trackpad or touch
+screen, scroll with ctrl or cmd held, double-click the image (and again to go back), or press `+`, `-` and `0`. The
+point under the pointer stays put. Zoomed in, the image scrolls inside the view, and a mouse can drag it. The next
+screen starts unzoomed. There are no buttons for it, so nothing changes on screen; `"zoom": false` turns it off.
+
+## New badges
+
+`"newBadges": 14` puts a small New badge on each screen whose picture changed in the last 14 days (`true` for 30).
+The reader's browser decides from the time VisualCI approved the picture, so a page you built weeks ago doesn't still
+call those screens new. A screen counts as changed when any of its shots did, so a restyle that changes every screen
+marks them all. It's off by default.
 
 ## Preloading
 

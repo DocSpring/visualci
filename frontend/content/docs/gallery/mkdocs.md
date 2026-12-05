@@ -72,7 +72,7 @@ The block is YAML: `manifest`, then the gallery's options. Each manifest is read
 
 ## Options
 
-The options are the [Python package's](/docs/gallery/python/), in its spelling (`heading_level`, `group_order`, `theme_switch`, `see_all`, `deep_links`), passed to it as they are. On this page the gallery gets a heading, and two screens get a title and a caption. `order` puts two screens first. The Mac approver group gets a new title and shows its windows whole, and the iPhone tab comes first:
+The options are the [Python package's](/docs/gallery/python/), in its spelling (`heading_level`, `group_order`, `theme_switch`, `see_all`, `deep_links`, `new_badges`), passed to it as they are. On this page the gallery gets a heading, and two screens get a title and a caption. `order` puts two screens first. The Mac approver group gets a new title and shows its windows whole, and the iPhone tab comes first:
 
 <!-- example: clients/gallery/python/examples/mkdocs/docs/tour.md -->
 ````md

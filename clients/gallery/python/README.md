@@ -64,8 +64,12 @@ for an app's windows), `group_order`, `credit`, `layout` (`"grid"` or `"strip"`)
 `preload` (`False` turns predictive preloading off; `{"count": 100, "bytes": 20_000_000}` sets its caps, any of
 `fold`, `count`, `bytes` and `parallel`, the rest keeping their defaults), `deep_links` (`True`: the URL's hash names
 the shown tab, screen and values, so a link opens them), `text` (the gallery's own words, for another language: any of
-`label`, `open`, `previous`, `next`, `close`, `back`, `forward`, `credit` and `and`, such as `{"close": "Fermer"}`;
-`visualci_gallery.TEXT_DEFAULTS` has the defaults).
+`label`, `open`, `previous`, `next`, `close`, `back`, `forward`, `credit`, `and`, `search`, `empty` and `new`, such as
+`{"close": "Fermer"}`; `visualci_gallery.TEXT_DEFAULTS` has the defaults), `search` (the grid's search box, which
+filters the cards by title and caption across tabs: a number, default 40, shows it once the gallery has that many
+screens; `True`, always; `False`, never), `zoom` (default `True`: zoom in the full-size view by pinch, ctrl-wheel,
+double-click and the `+` and `-` keys; `False` turns it off) and `new_badges` (a New badge on each screen whose
+picture changed in the last so many days: `True` for 30, or a whole number from 1 to 3650; default `False`).
 
 ## One screenshot
 

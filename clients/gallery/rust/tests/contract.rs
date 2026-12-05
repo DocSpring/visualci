@@ -174,6 +174,33 @@ fn text_builder_matches_json_options() {
 }
 
 #[test]
+fn search_zoom_and_new_badges_builders_match_json_options() {
+    let dir = contract().join("fixtures/extras");
+    let manifest = read(&dir.join("manifest.json"));
+    let from_json = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+    let built = Options::default()
+        .search_from(3)
+        .zoom(false)
+        .new_badges_days(14)
+        .screen("billing", None, Some("Plans & invoices"))
+        .text("search", "Find a screen")
+        .text("empty", "Nothing found")
+        .text("new", "Fresh");
+    assert_eq!(render(&manifest, &from_json).unwrap(), render(&manifest, &built).unwrap());
+    // true: always a search box, and New badges for 30 days; false: neither.
+    let model = build_model(&manifest, &Options::default().search(true).new_badges(true)).unwrap();
+    assert_eq!((model.search, model.zoom, model.new_badges), (true, true, Some(30)));
+    let model = build_model(&manifest, &Options::default().search(false).new_badges(false)).unwrap();
+    assert_eq!((model.search, model.new_badges), (false, None));
+    let invalid = Options::default().new_badges_days(3651);
+    assert!(
+        matches!(render(&manifest, &invalid), Err(Error::Invalid(m)) if m == "gallery option newBadges is invalid")
+    );
+    let invalid = Options::default().search_from(1_000_001);
+    assert!(matches!(render(&manifest, &invalid), Err(Error::Invalid(m)) if m == "gallery option search is invalid"));
+}
+
+#[test]
 fn gallery_displays_its_html() {
     let dir = contract().join("fixtures/single-group");
     let options = Options::from_json(&read(&dir.join("options.json"))).unwrap();

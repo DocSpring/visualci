@@ -47,7 +47,7 @@ Use `{{< >}}`, not `{{% %}}`, so Markdown leaves the gallery's HTML alone. Each 
 
 ## Options
 
-Options go inside the shortcode as YAML, in the gallery's own spelling (`headingLevel`, `groupOrder`, `themeSwitch`, `seeAll`, `deepLinks`). On this page the gallery gets a heading, and two screens get a title and a caption. `order` puts two screens first. The Mac approver group gets a new title and shows its windows whole, and the iPhone tab comes first:
+Options go inside the shortcode as YAML, in the gallery's own spelling (`headingLevel`, `groupOrder`, `themeSwitch`, `seeAll`, `deepLinks`, `newBadges`). On this page the gallery gets a heading, and two screens get a title and a caption. `order` puts two screens first. The Mac approver group gets a new title and shows its windows whole, and the iPhone tab comes first:
 
 <!-- example: clients/gallery/hugo/examples/site/content/tour.md -->
 ```md

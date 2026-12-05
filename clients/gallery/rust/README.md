@@ -39,7 +39,8 @@ which sets `window.VisualCIGallery`), then
 ## Options
 
 `Options::default()` and its setters (`title`, `heading_level`, `id`, `dimension`, `screen`, `order`, `group`,
-`group_order`, `credit`, `layout`, `theme_switch`, `see_all`, `preload`, `preload_caps`, `deep_links`, `text`), or
+`group_order`, `credit`, `layout`, `theme_switch`, `see_all`, `preload`, `preload_caps`, `deep_links`, `text`, `search`,
+`search_from`, `zoom`, `new_badges`, `new_badges_days`), or
 `Options::from_json` with the contract's JSON names.
 
 Shots differ by theme (light, dark) and size (desktop, phone) out of the box. `.dimension(key, label, missing, values)`
@@ -63,13 +64,25 @@ let options = Options::default().preload_caps(None, Some(100), Some(20_000_000),
 
 `.deep_links(true)` makes the page's URL name the open tab, screen and values, so a link opens them. `.text(key,
 value)` changes one of the gallery's own words, for another language: `label`, `open` (`{title}` is the screen's title),
-`previous`, `next`, `close`, `back`, `forward`, `credit` (`{link}` is the link to VisualCI) or `and`. An unknown key
-is an error when the gallery renders.
+`previous`, `next`, `close`, `back`, `forward`, `credit` (`{link}` is the link to VisualCI), `and`, `search`, `empty`
+or `new`. An unknown key is an error when the gallery renders.
 
 ```rust
 use visualci_gallery::Options;
 
 let options = Options::default().deep_links(true).text("label", "Captures d'écran").text("close", "Fermer");
+```
+
+The grid gets a search box, which filters the cards by title and caption across tabs, once the gallery has 40
+screens: `.search_from(n)` changes that number (0 to 1000000), `.search(true)` always shows it and `.search(false)`
+never does. The strip has none. Zoom in the full-size view (pinch, ctrl-wheel, double-click, `+` and `-`) is on by
+default; `.zoom(false)` turns it off. `.new_badges(true)` puts a New badge on each screen whose picture changed in the
+last 30 days, decided in the reader's browser; `.new_badges_days(days)` sets the window (1 to 3650):
+
+```rust
+use visualci_gallery::Options;
+
+let options = Options::default().search_from(10).zoom(false).new_badges_days(14);
 ```
 
 ## One screenshot

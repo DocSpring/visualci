@@ -26,9 +26,9 @@ mod screenshot;
 use std::fmt;
 
 pub use model::{
-    Dimension, DimensionValue, Group, Missing, Model, Options, Preload, PreloadCaps, SEE_ALL_TEXT, Screen, SeeAll,
-    Shape, Shot, TEXT_DEFAULTS, Text, Thumb, Values, Variant, build_model, default_dimensions, humanize, parse_shot,
-    slugify,
+    Dimension, DimensionValue, Group, Missing, Model, NEW_DAYS, Options, Preload, PreloadCaps, SEARCH_FROM,
+    SEE_ALL_TEXT, Screen, SeeAll, Shape, Shot, TEXT_DEFAULTS, Text, Thumb, Values, Variant, build_model,
+    default_dimensions, humanize, parse_shot, slugify,
 };
 pub use render::{escape, render_model};
 pub use screenshot::{ScreenshotOptions, screenshot, screenshot_markdown};
