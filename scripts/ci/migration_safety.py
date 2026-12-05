@@ -23,6 +23,21 @@ CODE = "app/src"
 IDENT = r'"?([A-Za-z_][A-Za-z0-9_]*)"?'
 
 
+def sql_of(source):
+    """The SQL in a migration: its Rust string literals (raw `r#"…"#` and plain `"…"`), one statement list. Splitting
+    the whole file on `;` would start every statement with Rust code (`const SCHEMA …`, `pub async fn …`), and no
+    statement would match."""
+    literals = [m.group(2) for m in re.finditer(r'r(#*)"(.*?)"\1', source, flags=re.S)]
+    rest = re.sub(r'r(#*)".*?"\1', " ", source, flags=re.S)
+    rest = re.sub(r"//[^\n]*", " ", rest)
+    # A plain string's `\` line continuation drops the newline and the next line's indentation, as Rust does.
+    literals += [
+        re.sub(r"\\\n\s*", "", m.group(1)).replace('\\"', '"')
+        for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', rest, flags=re.S)
+    ]
+    return ";\n".join(literals)
+
+
 def strip_comments(sql):
     sql = re.sub(r"/\*.*?\*/", " ", sql, flags=re.S)
     return re.sub(r"--[^\n]*", " ", sql)
@@ -85,7 +100,7 @@ def main(base):
     for path in added:
         source = open(path).read()
         ok = allowed(source)
-        for kind, name, statement in removed_names(source):
+        for kind, name, statement in removed_names(sql_of(source)):
             if name in ok or not still_read(base, name):
                 continue
             problems.append(f"{path}: drops or changes {kind} `{name}`, which {CODE} still reads at {base[:12]}:\n    {statement}")

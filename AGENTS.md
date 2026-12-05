@@ -101,10 +101,15 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
 - Migrations run before the rollout, so for a few seconds the previous release serves against the new schema. A
   migration must work with the code before it: add the new column and copy the data in one change, stop reading the
   old one in the same change, and drop or rename it in a later change. A required column gets a default. CI's
-  `cli-version` job runs scripts/ci/migration_safety.py, which fails a new migration that drops, renames or retypes
+  `migrations` job runs scripts/ci/migration_safety.py, which fails a new migration that drops, renames or retypes
   anything main's code still names. This is deploy safety, not backwards compatibility: the old column still goes, one
   release later. (4 Dec 2026, a dropped organizations column failed every request for ~20 s, a new user's first build
   among them.)
+- Migrations run in file-name order and the database records each by name. Name a new one
+  `YYYY_MM_DD_HHMMSS_snake_case.rs` with a timestamp after every migration on main, and never rename or delete one that
+  is on main. If another branch's migration merged first with a later timestamp, rename yours to a newer one before
+  merging. A migration on main is never edited either (deployed databases won't run it again): fix it with a new one.
+  scripts/ci/check_migrations.sh checks all of this in CI's `migrations` job.
 - The server connects with sqlx's prepared-statement cache off (`config::without_statement_cache`): a migration that
   adds a column makes Postgres refuse an old pod's cached `SELECT table.*` ("cached plan must not change result type").
   Keep it off. `tests/rollouts.rs` fails if it comes back on. (4 Dec 2026, #178's rollout.)
