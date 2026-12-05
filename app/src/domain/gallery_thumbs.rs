@@ -23,9 +23,15 @@ use crate::storage::BlobStore;
 /// the job's 1-minute timeout three times).
 pub const BUDGET: std::time::Duration = std::time::Duration::from_secs(40);
 
-/// How many thumbnails one [`sync`] makes at a time: the downloads and uploads overlap, and the decoding and encoding
-/// share the blocking pool with the rest of the worker.
+/// How many thumbnails one [`sync`] works on at a time: their downloads and uploads overlap, while [`DECODES`] keeps
+/// the decoding to one at a time.
 const CONCURRENCY: usize = 4;
+
+/// One decode and resize at a time in the whole process, whichever job or sync asks: a 1440x6000 screenshot takes
+/// about 110 MB to decode and resize (a 1440x12000 one twice that), so four at once could pass the worker's memory
+/// limit, and every retry would start the same four again. A decode abandoned by a job's timeout holds its permit
+/// until it finishes, so the next job's decodes don't pile on top of it.
+static DECODES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
 /// WebP quality for thumbnails: small, and still sharp for a card.
 const QUALITY: f32 = 80.0;
@@ -168,9 +174,14 @@ pub async fn sync(project: &Project, budget: std::time::Duration) -> laravel::Re
 async fn make_one(store: &BlobStore, project_id: i64, item: &gallery::Item) -> laravel::Result<bool> {
     let bytes = store.get(&item.sha256).await?;
     let sha = item.sha256.clone();
-    let made = tokio::task::spawn_blocking(move || make(&bytes))
-        .await
-        .map_err(|e| laravel::Error::msg(format!("making a thumbnail stopped: {e}")))?;
+    let permit =
+        DECODES.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to make a thumbnail: {e}")))?;
+    let made = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        make(&bytes)
+    })
+    .await
+    .map_err(|e| laravel::Error::msg(format!("making a thumbnail stopped: {e}")))?;
     let made = match made {
         Ok(made) => made,
         Err(e) => {
