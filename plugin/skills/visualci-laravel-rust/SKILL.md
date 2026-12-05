@@ -10,7 +10,7 @@ metadata:
 
 # Laravel Rust
 
-Replace x.y.z below with the newest release of the VisualCI CLI (https://github.com/DocSpring/visualci/releases/latest), and <sha256> with the checksum in that release's visualci-x86_64-unknown-linux-musl.tar.gz.sha256. The snippet checks the download against it before anything runs.
+Replace x.y.z below with the newest release of the VisualCI CLI (https://github.com/DocSpring/visualci/releases/latest), and <sha256> with the checksum in that release's visualci-x86_64-unknown-linux-musl.tar.gz.sha256. The snippet checks the download against it before anything runs. The snippets are for x86_64 Linux: on arm64 Linux, use visualci-aarch64-unknown-linux-musl.tar.gz and its checksum instead.
 
 [snapshot-testing-laravel](https://github.com/DocSpring/snapshot-testing-laravel-rs) is snapshot testing for [Laravel Rust](https://laravel.com/rust) apps: browser screenshots, plus HTML, JSON and text snapshots of your responses. On its own it keeps baselines as files in your repository. With `VISUALCI_TOKEN` set, it sends every snapshot to VisualCI instead, through the `visualci` CLI, and changes wait for review there.
 
@@ -53,12 +53,10 @@ npx playwright@1.65.2 install --with-deps --only-shell chromium
 
 For snapshots without a browser, `default-features = false` leaves the browser out.
 
-Then the CLI, and a project token (see [Quick start](https://visualci.com/docs/quick-start.md)):
+Then install the CLI once, on Linux or macOS ([read the script](https://visualci.com/install.sh) first), and set a project token (see [Quick start](https://visualci.com/docs/quick-start.md)):
 
 ```sh
-curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/vx.y.z/visualci-x86_64-unknown-linux-musl.tar.gz
-echo "<sha256>  visualci.tar.gz" | sha256sum -c
-mkdir -p "$HOME/.local/bin" && tar xzf visualci.tar.gz --strip-components=1 -C "$HOME/.local/bin" visualci-x86_64-unknown-linux-musl/visualci
+curl -fsSL https://visualci.com/install.sh | sh
 export VISUALCI_TOKEN=vci_...
 ```
 

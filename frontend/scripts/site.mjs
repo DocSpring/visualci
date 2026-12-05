@@ -152,6 +152,7 @@ for (const f of [...files].filter((f) => /\.(md|html|txt)$/.test(f))) {
   for (const m of text.matchAll(/echo "([0-9a-f]{64})  visualci\.tar\.gz"/g)) shas.add(m[1])
   if (!f.endsWith('.md')) continue
   for (const m of text.matchAll(/VISUALCI_VERSION=v?([0-9][0-9.]*[0-9])/g)) pins.add(m[1])
+  for (const m of text.matchAll(/DocSpring\/visualci\/releases\/download\/v([0-9][0-9.]*[0-9])\//g)) pins.add(m[1])
   // VisualCI's GitHub Action, pinned to a release tag of this repository.
   for (const m of text.matchAll(/DocSpring\/visualci\/clients\/github-action@v([0-9][0-9.]*[0-9])/g)) pins.add(m[1])
 }

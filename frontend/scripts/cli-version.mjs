@@ -47,7 +47,11 @@ export async function releaseSha256(version) {
 }
 
 async function resolveSha() {
-  if (process.env.VISUALCI_CLI_SHA256) return process.env.VISUALCI_CLI_SHA256
+  const given = process.env.VISUALCI_CLI_SHA256
+  if (given) {
+    if (!/^[0-9a-f]{64}$/.test(given)) throw new Error(`VISUALCI_CLI_SHA256 isn't a SHA-256: ${given}`)
+    return given
+  }
   const version = await latestCliVersion()
   const { sha, reason } = await releaseSha256(version)
   if (sha) return sha

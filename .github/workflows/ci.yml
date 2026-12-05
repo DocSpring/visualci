@@ -658,7 +658,9 @@ jobs:
           cli=$(gh api repos/DocSpring/visualci/releases/latest --jq .tag_name)
           echo "cli=$cli" >>"$GITHUB_OUTPUT"
           # Its checksum, which the snippets check the download against
-          echo "cli_sha256=$(gh release download "$cli" -R DocSpring/visualci -p visualci-x86_64-unknown-linux-musl.tar.gz.sha256 -O - | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+          sha=$(gh release download "$cli" -R DocSpring/visualci -p visualci-x86_64-unknown-linux-musl.tar.gz.sha256 -O - | cut -d' ' -f1)
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no SHA-256 for CLI $cli: '$sha'"; exit 1; }
+          echo "cli_sha256=$sha" >>"$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           name: release-bins

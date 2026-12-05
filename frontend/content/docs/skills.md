@@ -7,7 +7,7 @@ VisualCI's [agent skills](https://agentskills.io/) tell a coding agent how to se
 
 ## The plugin
 
-The plugin adds the skills and the [MCP server](/docs/agents/) in one step. It's the same plugin for Claude Code, Gemini CLI and Cursor: Markdown and JSON only, in [plugin/](https://github.com/DocSpring/visualci/tree/main/plugin), so it runs no code on your machine.
+The plugin adds the skills and the [MCP server](/docs/agents/) in one step. It's the same plugin for Claude Code, Gemini CLI and Cursor: Markdown, JSON and a logo, in [plugin/](https://github.com/DocSpring/visualci/tree/main/plugin), so it runs no code on your machine.
 
 ### Claude Code
 

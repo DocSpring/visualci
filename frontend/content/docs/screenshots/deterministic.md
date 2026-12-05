@@ -321,11 +321,16 @@ if (navigator.webdriver) {
 }
 ```
 
-Run it against a static build, in the pinned image, with the timezone set, then upload. The helpers are pinned dev
-dependencies, and `npx --no-install` runs only what the project installed:
+Add the helpers once, as pinned dev dependencies, and commit `package.json` and the lockfile:
 
 ```sh
-npm install --save-dev concurrently@10.1.0 http-server@14.1.1 wait-on@9.5.1
+npm install --save-dev --save-exact concurrently@10.1.0 http-server@14.1.1 wait-on@9.5.1
+```
+
+In CI, run it against a static build, in the pinned image, with the timezone set, then upload. `npx --no-install` runs
+only what the project installed:
+
+```sh
 npx --no-install storybook build --quiet
 npx --no-install concurrently -k -s first \
   "npx --no-install http-server storybook-static --port 6006 --silent" \

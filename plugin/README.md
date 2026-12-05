@@ -11,7 +11,7 @@ This plugin gives your agent:
   locally and writing `visualci.yml`. Start with the `visualci` skill. Each skill is generated from a page of the
   [docs](https://visualci.com/docs/).
 
-The plugin is Markdown and JSON only. It runs no code on your machine.
+The plugin is Markdown, JSON and a logo. It runs no code on your machine.
 
 ## Install
 
@@ -40,8 +40,9 @@ repository. Read it before you run it. It downloads the latest
 [GitHub release](https://github.com/DocSpring/visualci/releases) for your platform, checks its SHA-256 and installs
 the binary. Set `VISUALCI_VERSION` and `VISUALCI_SHA256` to install one release and refuse anything else.
 
-In CI, the skills download a pinned release tarball and check it against its pinned SHA-256 with `sha256sum -c`, with
-no script piped to a shell. You review those lines in the pull request that adds them.
+In CI, the skills either use VisualCI's GitHub Action or CircleCI orb, which install the CLI release they're pinned
+to, or download a pinned release tarball and check it against its pinned SHA-256 with `sha256sum -c`. Either way you
+review those lines in the pull request that adds them.
 
 ## Feedback
 

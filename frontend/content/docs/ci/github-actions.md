@@ -209,7 +209,7 @@ removed, and an upload that finds nothing still fails.
 
 ## Blacksmith, Depot and other runners
 
-Blacksmith, Depot and other GitHub Actions runner providers run the same workflow with a different `runs-on`. Nothing else changes.
+Blacksmith, Depot and other GitHub Actions runner providers run the same workflow with a different `runs-on`. Nothing else changes on x86_64 runners. On an arm64 runner, the action installs the arm64 CLI itself; the snippets that download the CLI directly need `visualci-aarch64-unknown-linux-musl.tar.gz` and that file's checksum from the [release](https://github.com/DocSpring/visualci/releases/tag/v{{cli_version}}).
 
 ## With the CLI directly
 

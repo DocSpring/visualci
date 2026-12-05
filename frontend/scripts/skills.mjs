@@ -52,7 +52,8 @@ export async function generateSkills() {
         ? [
             'Replace x.y.z below with the newest release of the VisualCI CLI (https://github.com/DocSpring/visualci/releases/latest), ' +
               `and <sha256> with the checksum in that release's ${LINUX_TARBALL}.sha256. The snippet checks the download ` +
-              'against it before anything runs.',
+              'against it before anything runs. The snippets are for x86_64 Linux: on arm64 Linux, use ' +
+              `${LINUX_TARBALL.replace('x86_64', 'aarch64')} and its checksum instead.`,
           ]
         : []),
       absoluteLinks(fillCliVersion(page.body, 'x.y.z', '<sha256>')),
