@@ -72,7 +72,7 @@ class AppTest < ActionDispatch::IntegrationTest
       groups: { 'Mac approver' => { size: 'desktop', fit: 'contain' } }
     )
     assert_equal expected, gallery(response.body)
-    assert_includes response.body, '<button type="button" data-vg-set-theme="dark" aria-pressed="false">Dark</button>'
+    assert_includes response.body, '<button type="button" data-vg-set="dark" aria-pressed="false">Dark</button>'
   end
 
   def test_the_homepage_shows_a_strip_with_a_link_to_every_screenshot

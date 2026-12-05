@@ -75,10 +75,48 @@ class GalleryOptionsTest < Minitest::Test
   end
 
   def test_parse_shot_and_titles
-    assert_equal({ key: 'shots/app/billing', theme: 'dark', size: 'desktop', x2: true, css_width: 1440 },
-                 VisualCI::Gallery.parse_shot('shots/app/billing/1440-dark-2x', 2880, 1800))
+    assert_equal({ key: 'shots/app/billing', values: { 'theme' => 'dark' }, x2: true, css_width: 1440 },
+                 VisualCI::Gallery.parse_shot('shots/app/billing/1440-dark-2x'))
     assert_equal 'SSig', VisualCI::Gallery.humanize(['ßig'])
     assert_equal 'os', VisualCI::Gallery.slugify('İOS')
+  end
+
+  # Values and the width in any order, a size by name, and names that are only a width or only values.
+  def test_parse_shot_peels_values
+    {
+      'home-1440-light' => { key: 'home', values: { 'theme' => 'light' }, x2: false, css_width: 1440 },
+      'home-phone-dark' => { key: 'home', values: { 'theme' => 'dark', 'size' => 'phone' }, x2: false, css_width: nil },
+      'shots/home/phone-light' => { key: 'shots/home', values: { 'theme' => 'light', 'size' => 'phone' }, x2: false,
+                                    css_width: nil },
+      'overview-1440' => { key: 'overview-1440', values: {}, x2: false, css_width: nil },
+      'light' => { key: 'light', values: {}, x2: false, css_width: nil },
+      '1440-dark' => { key: '1440-dark', values: {}, x2: false, css_width: nil },
+      'a-1440-2x' => { key: 'a-1440-2x', values: {}, x2: false, css_width: nil },
+      "x/\u0661\u0664\u0664\u0660-light" => { key: "x/\u0661\u0664\u0664\u0660", values: { 'theme' => 'light' }, x2: false,
+                                                css_width: nil },
+      "a-light-1440\n" => { key: "a-light-1440\n", values: {}, x2: false, css_width: nil },
+      'logo.PNG' => { key: 'logo', values: {}, x2: false, css_width: nil }
+    }.each { |name, shot| assert_equal shot, VisualCI::Gallery.parse_shot(name), name }
+  end
+
+  def test_parse_shot_peels_the_longest_value_key_a_dimension_at_most_once
+    manifest = { 'groups' => [{ 'name' => 'G', 'items' => [{ 'name' => 'a', 'url' => 'https://x/a', 'width' => 1, 'height' => 1 }] }] }
+    dims = VisualCI::Gallery.model(manifest, dimensions: [
+                                     { key: 'theme', values: [{ key: 'light' }, { key: 'dark' }, { key: 'high-contrast' }] },
+                                     { key: 'lang', values: [{ key: 'en' }, { key: 'fr' }] }
+                                   ])['dimensions']
+    assert_equal({ key: 'pricing', values: { 'theme' => 'high-contrast', 'lang' => 'fr' }, x2: false, css_width: nil },
+                 VisualCI::Gallery.parse_shot('pricing-high-contrast-fr', dims))
+    assert_equal({ key: 'dark', values: { 'theme' => 'light' }, x2: false, css_width: nil },
+                 VisualCI::Gallery.parse_shot('dark-light', dims))
+  end
+
+  def test_refuses_a_screen_with_one_theme_at_a_size
+    item = ->(name, w = 1440, h = 900) { { 'name' => name, 'url' => "https://x/#{name}.png", 'width' => w, 'height' => h } }
+    manifest = { 'groups' => [{ 'name' => 'G', 'items' => [item.call('a-light-1440'), item.call('a-dark-1440'),
+                                                           item.call('a-light-390', 390, 844)] }] }
+    error = assert_raises(VisualCI::Gallery::Error) { VisualCI::Gallery.model(manifest) }
+    assert_equal 'gallery screen a in group G has no dark phone screenshot', error.message
   end
 end
 

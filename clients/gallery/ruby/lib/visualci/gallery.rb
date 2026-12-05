@@ -25,20 +25,27 @@ module VisualCI
 
     DEFAULT_TITLE = 'Screenshots'
     SEE_ALL_TEXT = 'See all screenshots'
-    SIZES = %w[desktop phone].freeze
-    THEMES = %w[light dark].freeze
     # The largest width or height (SPEC.md, "Validation"): the density maths stays exact in every language.
     MAX_SIZE = 1_000_000
-    SIZE_LABEL = { 'desktop' => 'Desktop', 'phone' => 'Phone' }.freeze
     # The largest size in bytes or preload cap: a whole number every language holds exactly.
     MAX_CAP = 1_000_000_000_000
     # The preloader's caps when the site sets none (SPEC.md, "Options").
     PRELOAD_DEFAULTS = { 'fold' => 250, 'count' => 500, 'bytes' => 50_000_000, 'parallel' => 4 }.freeze
+    # The two built-in dimensions (SPEC.md, "Dimensions"), as the model has them.
+    DEFAULT_DIMENSIONS = [
+      { 'key' => 'theme', 'label' => 'Theme', 'missing' => 'error',
+        'values' => [{ 'key' => 'light', 'label' => 'Light', 'below' => nil, 'shape' => nil },
+                     { 'key' => 'dark', 'label' => 'Dark', 'below' => nil, 'shape' => nil }] },
+      { 'key' => 'size', 'label' => 'Screen size', 'missing' => 'hide',
+        'values' => [{ 'key' => 'desktop', 'label' => 'Desktop', 'below' => nil, 'shape' => nil },
+                     { 'key' => 'phone', 'label' => 'Phone', 'below' => 768, 'shape' => nil }] }
+    ].map { |d| d.merge('values' => d['values'].map(&:freeze).freeze).freeze }.freeze
+    MISSING = %w[error hide first].freeze
 
-    # Whole-string matches, ASCII digits, and `.` matching line breaks too (/m), as SPEC.md says.
+    # Whole-string matches, ASCII digits only, so every language's regex engine agrees (SPEC.md, "A shot's name").
     EXTENSION = /\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])\z/
-    WIDTH_THEME = /\A([0-9]+)-(light|dark)(-2x)?\z/
-    SCREEN_THEME = /\A(.+?)-(light|dark)(?:-([0-9]+))?(-2x)?\z/m
+    KEY = /\A[a-z0-9]+(-[a-z0-9]+)*\z/
+    DIGITS = /\A[0-9]+\z/
     ABSOLUTE = %r{\A[hH][tT][tT][pP][sS]?://[^\x00-\x20\x7f]+\z}
     CONTROL = /[\x00-\x20\x7f]/
     SCHEME = /\A[A-Za-z][A-Za-z0-9+.-]*:/
@@ -85,15 +92,18 @@ module VisualCI
     end
 
     # The model (SPEC.md, "The model") as a Hash with the same keys as the fixtures' model.json.
-    def model(manifest, title: UNSET, heading_level: nil, id: nil, screens: nil, order: nil, groups: nil,
-              group_order: nil, credit: nil, layout: nil, theme_switch: nil, see_all: nil, preload: nil)
+    def model(manifest, title: UNSET, heading_level: nil, id: nil, dimensions: nil, screens: nil, order: nil,
+              groups: nil, group_order: nil, credit: nil, layout: nil, theme_switch: nil, see_all: nil, preload: nil)
       check_manifest(manifest)
       # Options in the contract's order (SPEC.md, "Validation"): the first problem is the error.
       level = opt(heading_level, 'headingLevel') { |v| integral?(v) }
       title = title.equal?(UNSET) ? DEFAULT_TITLE : opt(title, 'title') { |v| v.is_a?(String) }
       id = opt(id, 'id') { |v| v.is_a?(String) && ID.match?(v) } || 'vg'
+      given = opt(dimensions, 'dimensions') { |v| dimensions?(v) }
+      dims = resolve_dimensions(given && given.map { |d| dimension_entry(d) })
+      size_values = dims.find { |d| d['key'] == 'size' }['values']
       screens_opt = texts(screens, 'screens', %w[title caption])
-      groups_opt = group_options(groups)
+      groups_opt = group_options(groups, size_values.map { |v| v['key'] })
       order = strings(order, 'order')
       group_order = strings(group_order, 'groupOrder')
       credit = opt(credit, 'credit') { |v| boolean?(v) }
@@ -101,7 +111,10 @@ module VisualCI
       layout = opt(layout, 'layout') { |v| %w[grid strip].include?(v.to_s) }&.to_s || 'grid'
       see_all = opt(see_all, 'seeAll') { |v| see_all?(v) }
       preload = opt(preload, 'preload') { |v| preload?(v) }
-      model = {
+      built = build_groups(manifest, dims, screens_opt, groups_opt, order, group_order)
+      raise Error, 'the gallery manifest has no screenshots to show' if built.empty?
+
+      {
         'layout' => layout,
         'themeSwitch' => layout == 'grid' && switch != false,
         'seeAll' => see_all && { 'href' => fetch_key(see_all, 'href'), 'text' => fetch_key(see_all, 'text') || SEE_ALL_TEXT },
@@ -111,28 +124,73 @@ module VisualCI
         'id' => id,
         'credit' => credit.nil? ? true : credit,
         'preload' => preload_model(preload),
-        'groups' => build_groups(manifest, screens_opt, groups_opt, order, group_order)
+        'dimensions' => with_shapes(dims, built),
+        'groups' => built
       }
-      raise Error, 'the gallery manifest has no screenshots to show' if model['groups'].empty?
-
-      model
     end
 
-    # How a manifest name pairs (SPEC.md, "A shot's name"): key, theme (nil for both), size, 2x, CSS width.
-    def parse_shot(name, width, height, size = nil)
-      parts = name.sub(EXTENSION, '').split('/', -1)
+    # How a manifest name pairs (SPEC.md, "A shot's name"): trailing `-`-separated tokens that are value keys, a CSS
+    # width and `2x` are peeled off the end, and the rest is the screen's key. `values` has the value the name gives
+    # by dimension key; a dimension it gives none of stands for every value.
+    def parse_shot(name, dimensions = DEFAULT_DIMENSIONS)
+      base = name.sub(EXTENSION, '')
+      parts = base.split('/', -1)
       parts = [''] if parts.empty? # "".split gives [] in Ruby, [""] in JavaScript
       last = parts.pop
       folder = parts.join('/')
-      sized = ->(w) { w ? (w.to_i < 768 ? 'phone' : 'desktop') : (size || (height > width ? 'phone' : 'desktop')) }
-      if folder != '' && (m = WIDTH_THEME.match(last))
-        return { key: folder, theme: m[2], size: sized.call(m[1]), x2: !m[3].nil?, css_width: m[1].to_i }
+      owner = {}
+      dimensions.each { |d| d['values'].each { |v| owner[v['key']] = d['key'] } }
+      tokens = last.split('-', -1)
+      tokens = [''] if tokens.empty?
+      x2 = false
+      if tokens.last == '2x'
+        tokens.pop
+        x2 = true
       end
-      if (m = SCREEN_THEME.match(last))
-        key = folder == '' ? m[1] : "#{folder}/#{m[1]}"
-        return { key: key, theme: m[2], size: sized.call(m[3]), x2: !m[4].nil?, css_width: m[3]&.to_i }
+      values = {}
+      css_width = nil
+      named = false
+      loop do
+        peeled = false
+        tokens.length.downto(1) do |n|
+          dim = owner[tokens.last(n).join('-')]
+          next if dim.nil? || values.key?(dim)
+
+          values[dim] = tokens.last(n).join('-')
+          tokens.pop(n)
+          named = peeled = true
+          break
+        end
+        next if peeled
+
+        if css_width.nil? && !tokens.empty? && DIGITS.match?(tokens.last)
+          css_width = tokens.pop.to_i
+          next
+        end
+        break
       end
-      { key: folder == '' ? last : "#{folder}/#{last}", theme: nil, size: sized.call(nil), x2: false, css_width: nil }
+      return { key: base, values: {}, x2: false, css_width: nil } if !named || (tokens.empty? && folder == '')
+
+      rest = tokens.join('-')
+      key = if tokens.empty? then folder
+            elsif folder == '' then rest
+            else "#{folder}/#{rest}"
+            end
+      { key: key, values: values, x2: x2, css_width: css_width }
+    end
+
+    # A shot's size: the one its name gives, else the one its CSS width falls under, else the group's, else by the
+    # image's shape.
+    def size_of(shot, sizes, width, height, group_size)
+      return shot[:values]['size'] if shot[:values].key?('size')
+
+      open = sizes.find { |v| v['below'].nil? }['key']
+      bounded = sizes.each_with_index.reject { |v, _| v['below'].nil? }.sort_by { |v, i| [v['below'], i] }.map(&:first)
+      w = shot[:css_width]
+      return bounded.find { |v| w < v['below'] }&.dig('key') || open unless w.nil?
+      return group_size unless group_size.nil?
+
+      height > width && !bounded.empty? ? bounded[0]['key'] : open
     end
 
     # `billing/free` → "Billing, free".
@@ -154,21 +212,70 @@ module VisualCI
       text.to_s.gsub('&', '&amp;').gsub('<', '&lt;').gsub('>', '&gt;').gsub('"', '&quot;').gsub("'", '&#39;')
     end
 
-    def build_groups(manifest, screens_opt, groups_opt, order, group_order)
+    def build_groups(manifest, dims, screens_opt, groups_opt, order, group_order)
       slugs = {}
+      size_values = dims.find { |d| d['key'] == 'size' }['values']
       groups = manifest['groups'].filter_map do |g|
         set = groups_opt[g['name']] || {}
-        kept = pair(g['items'], set['size'])
-        # A screen shows both themes at each of its sizes: one theme's image never stands in for the other's.
-        kept.each do |key, variants|
-          variants.each do |v|
-            next if variants.any? { |o| o['size'] == v['size'] && o['theme'] != v['theme'] }
-
-            other = v['theme'] == 'light' ? 'dark' : 'light'
-            raise Error, "gallery screen #{key} in group #{g['name']} has a #{v['theme']} #{v['size']} screenshot but no #{other} one"
+        shots = g['items'].map do |item|
+          shot = parse_shot(item['name'], dims)
+          size = size_of(shot, size_values, item['width'].to_i, item['height'].to_i, set['size'])
+          [item, shot.merge(values: shot[:values].merge('size' => size))]
+        end
+        # The group's values of each dimension: those its items name, else the dimension's first.
+        named = dims.to_h do |d|
+          keys = d['values'].map { |v| v['key'] }.select { |k| shots.any? { |_, shot| shot[:values][d['key']] == k } }
+          [d['key'], keys.empty? ? [d['values'][0]['key']] : keys]
+        end
+        screens = {}
+        shots.each do |item, shot|
+          variants = (screens[shot[:key]] ||= {})
+          combinations(dims) { |d| shot[:values].key?(d['key']) ? [shot[:values][d['key']]] : named[d['key']] }.each do |values|
+            vid = dims.map { |d| values[d['key']] }.join('.')
+            v = (variants[vid] ||= { 'values' => values, 'url' => '', 'url2x' => nil, 'width' => 0, 'height' => 0,
+                                     'bytes' => nil, 'bytes2x' => nil, 'thumb' => nil })
+            if shot[:x2]
+              if v['url2x'].nil?
+                v['url2x'] = item['url']
+                v['bytes2x'] = item['bytes']&.to_i
+              end
+            elsif v['url'] == ''
+              # An image wider than the width its name gives was taken at a higher density: shown at the name's
+              # width, its height rounded half up in integers (the same in every language).
+              width = item['width'].to_i
+              height = item['height'].to_i
+              w = shot[:css_width]
+              scaled = !w.nil? && width > w
+              v['url'] = item['url']
+              v['width'] = scaled ? w : width
+              v['height'] = scaled ? (2 * height * w + width) / (2 * width) : height
+              v['bytes'] = item['bytes']&.to_i
+              if (t = item['thumb'])
+                v['thumb'] = { 'url' => t['url'], 'width' => t['width'].to_i, 'height' => t['height'].to_i,
+                               'bytes' => t['bytes']&.to_i }
+              end
+            end
           end
         end
+        rank_of = ->(v) { dims.map { |d| d['values'].index { |x| x['key'] == v['values'][d['key']] } } }
+        # The screens that have something to show; titles are made from these keys only.
+        kept = screens.filter_map do |key, variants|
+          list = variants.values.reject { |v| v['url'] == '' }.sort_by(&rank_of)
+          [key, list] unless list.empty?
+        end
         next if kept.empty?
+
+        values = values_of(dims, kept.flat_map(&:last))
+        # Every combination a screen should have: the group's values of each "error" dimension, the screen's own of
+        # the rest. One theme's picture never stands in for another's.
+        kept.each do |key, variants|
+          own = values_of(dims, variants)
+          have = variants.to_h { |v| [dims.map { |d| v['values'][d['key']] }.join('.'), true] }
+          combinations(dims) { |d| d['missing'] == 'error' ? values[d['key']] : own[d['key']] }.each do |combo|
+            keys = dims.map { |d| combo[d['key']] }
+            raise Error, "gallery screen #{key} in group #{g['name']} has no #{keys.join(' ')} screenshot" unless have[keys.join('.')]
+          end
+        end
 
         prefix = common_folder(kept.map(&:first)).length
         list = kept.map do |key, variants|
@@ -186,48 +293,116 @@ module VisualCI
         end
         slugs[slug] = true
         { 'name' => g['name'], 'title' => set['title'] || g['title'] || g['name'],
-          'slug' => slug, 'fit' => set['fit'] || 'cover', 'sizes' => SIZES.select { |s| list.any? { |sc| sc['variants'].any? { |v| v['size'] == s } } },
-          'screens' => list }
+          'slug' => slug, 'fit' => set['fit'] || 'cover', 'values' => values, 'screens' => list }
       end
       groups.each_with_index.sort_by { |g, i| [rank(group_order, g['name']), i] }.map(&:first)
     end
 
-    # [key, variants] for each screen with something to show, in manifest order.
-    def pair(items, size = nil)
-      screens = {}
-      items.each do |item|
-        width = item['width'].to_i
-        height = item['height'].to_i
-        shot = parse_shot(item['name'], width, height, size)
-        variants = (screens[shot[:key]] ||= {})
-        (shot[:theme] ? [shot[:theme]] : THEMES).each do |theme|
-          v = (variants["#{shot[:size]}-#{theme}"] ||= { 'size' => shot[:size], 'theme' => theme, 'url' => '',
-                                                         'url2x' => nil, 'width' => 0, 'height' => 0,
-                                                         'bytes' => nil, 'bytes2x' => nil, 'thumb' => nil })
-          if shot[:x2]
-            if v['url2x'].nil?
-              v['url2x'] = item['url']
-              v['bytes2x'] = item['bytes']&.to_i
-            end
-          elsif v['url'] == ''
-            w = shot[:css_width]
-            scaled = !w.nil? && width > w
-            v['url'] = item['url']
-            v['width'] = scaled ? w : width
-            v['height'] = scaled ? (2 * height * w + width) / (2 * width) : height
-            v['bytes'] = item['bytes']&.to_i
-            if (t = item['thumb'])
-              v['thumb'] = { 'url' => t['url'], 'width' => t['width'].to_i, 'height' => t['height'].to_i,
-                             'bytes' => t['bytes']&.to_i }
-            end
-          end
+    # Every combination of one value per dimension, the first dimension varying slowest, each in the order the block
+    # gives.
+    def combinations(dims, &values_for)
+      dims.reduce([{}]) { |out, d| out.flat_map { |c| values_for.call(d).map { |k| c.merge(d['key'] => k) } } }
+    end
+
+    # The value keys some of `variants` have, per dimension, in each dimension's order.
+    def values_of(dims, variants)
+      dims.to_h do |d|
+        [d['key'], d['values'].map { |v| v['key'] }.select { |k| variants.any? { |v| v['values'][d['key']] == k } }]
+      end
+    end
+
+    # Each size value's shape: portrait when more of its variants are taller than wide than aren't.
+    def with_shapes(dims, groups)
+      variants = groups.flat_map { |g| g['screens'].flat_map { |sc| sc['variants'] } }
+      dims.map do |d|
+        next d unless d['key'] == 'size'
+
+        d.merge('values' => d['values'].map do |v|
+          at = variants.select { |x| x['values']['size'] == v['key'] }
+          tall = at.count { |x| x['height'] > x['width'] }
+          v.merge('shape' => tall > at.length - tall ? 'portrait' : 'landscape')
+        end)
+      end
+    end
+
+    # A dimension entry or value with string keys (a Ruby caller may use symbols), and its key and missing as strings.
+    def dimension_entry(entry)
+      return entry unless entry.is_a?(Hash)
+
+      entry = entry.to_h { |k, x| [k.to_s, x] }
+      %w[key missing].each { |k| entry[k] = entry[k].to_s if entry[k].is_a?(Symbol) }
+      entry['values'] = entry['values'].map { |v| dimension_entry(v) } if entry['values'].is_a?(Array)
+      entry
+    end
+
+    # The `dimensions` option's shape (SPEC.md, "Validation").
+    def dimensions?(list)
+      return false unless list.is_a?(Array)
+
+      list = list.map { |d| dimension_entry(d) }
+      keys = {}
+      value_keys = {}
+      value_key = ->(k) { k.is_a?(String) && KEY.match?(k) && !DIGITS.match?(k) && k != '2x' }
+      list.each do |d|
+        return false unless d.is_a?(Hash) && d.keys.all? { |k| %w[key label missing values].include?(k) }
+        return false unless d['key'].is_a?(String) && KEY.match?(d['key']) && !keys[d['key']]
+
+        keys[d['key']] = true
+        built_in = %w[theme size].include?(d['key'])
+        return false unless d['label'].nil? || d['label'].is_a?(String)
+        return false unless d['missing'].nil? || MISSING.include?(d['missing'])
+
+        if d['values'].nil?
+          return false unless built_in
+
+          next
+        end
+        return false unless d['values'].is_a?(Array) && !d['values'].empty?
+
+        d['values'].each do |v|
+          return false unless v.is_a?(Hash) && v.keys.all? { |k| %w[key label below].include?(k) }
+          return false unless value_key.call(v['key']) && !value_keys[v['key']]
+
+          value_keys[v['key']] = true
+          return false unless v['label'].nil? || v['label'].is_a?(String)
+          return false unless v['below'].nil? || (d['key'] == 'size' && positive_integral?(v['below']))
+        end
+        return false if d['key'] == 'size' && d['values'].none? { |v| v['below'].nil? }
+      end
+      # The built-in values a dimension doesn't replace still count.
+      DEFAULT_DIMENSIONS.each do |d|
+        next if list.any? { |x| x['key'] == d['key'] && x['values'].is_a?(Array) }
+
+        d['values'].each do |v|
+          return false if value_keys[v['key']]
+
+          value_keys[v['key']] = true
         end
       end
-      screens.filter_map do |key, variants|
-        list = variants.values.reject { |v| v['url'] == '' }
-                       .sort_by { |v| [SIZES.index(v['size']), THEMES.index(v['theme'])] }
-        [key, list] unless list.empty?
+      true
+    end
+
+    # The built-in dimensions with the option's changes, then the option's own.
+    def resolve_dimensions(given)
+      given ||= []
+      resolve = lambda do |d, base|
+        { 'key' => d['key'],
+          'label' => d['label'] || base&.dig('label') || d['key'],
+          'missing' => d['missing'] || base&.dig('missing') || 'first',
+          'values' => if d['values']
+                        d['values'].map do |v|
+                          { 'key' => v['key'], 'label' => v['label'] || v['key'], 'below' => v['below']&.to_i, 'shape' => nil }
+                        end
+                      else
+                        base['values'].map(&:dup)
+                      end }
       end
+      out = DEFAULT_DIMENSIONS.map do |base|
+        d = given.find { |x| x['key'] == base['key'] }
+        d ? resolve.call(d, base) : base.merge('values' => base['values'].map(&:dup))
+      end
+      given.each { |d| out << resolve.call(d, nil) unless DEFAULT_DIMENSIONS.any? { |base| base['key'] == d['key'] } }
+      out
     end
 
     def common_folder(keys)
@@ -325,17 +500,15 @@ module VisualCI
       opt(value, name) { |v| v.is_a?(Array) && v.all?(String) } || []
     end
 
-    # {"key" => {"title" => …, "caption" => …}} with string keys, values nil or strings.
-    GROUP_VALUES = { 'size' => SIZES, 'fit' => %w[cover contain] }.freeze
-
-    # groups: {name => {title, size, fit}}; size and fit take their words as strings or symbols.
-    def group_options(value)
+    # groups: {name => {title, size, fit}}; size (one of `sizes`) and fit take their words as strings or symbols.
+    def group_options(value, sizes)
+      words = { 'size' => sizes, 'fit' => %w[cover contain] }
       opt(value, 'groups') do |v|
         v.is_a?(Hash) && v.values.all? do |entry|
           entry.is_a?(Hash) && entry.all? do |k, x|
             k = k.to_s
             (k == 'title' && (x.nil? || x.is_a?(String))) ||
-              (GROUP_VALUES.key?(k) && (x.nil? || ((x.is_a?(String) || x.is_a?(Symbol)) && GROUP_VALUES[k].include?(x.to_s))))
+              (words.key?(k) && (x.nil? || ((x.is_a?(String) || x.is_a?(Symbol)) && words[k].include?(x.to_s))))
           end
         end
       end.to_h { |k, entry| [k.to_s, entry.to_h { |ek, ev| [ek.to_s, ev.is_a?(Symbol) ? ev.to_s : ev] }] }
@@ -365,7 +538,8 @@ module VisualCI
       ABSOLUTE.match?(value) || (value != '' && !CONTROL.match?(value) && !SCHEME.match?(value))
     end
 
-    private_class_method :build_groups, :get, :pair, :common_folder, :rank, :check_manifest, :integral?,
+    private_class_method :build_groups, :get, :size_of, :combinations, :values_of, :with_shapes, :dimension_entry,
+                         :dimensions?, :resolve_dimensions, :common_folder, :rank, :check_manifest, :integral?,
                          :positive_integral?, :bytes?, :thumb?, :preload?, :preload_model, :boolean?, :opt, :strings, :texts, :fetch_key, :see_all?, :safe_href?
   end
 end
