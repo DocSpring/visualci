@@ -312,6 +312,75 @@ impl VisualCi {
         Ok(out)
     }
 
+    /// An organization as `get_organization` (and the API's `GET /api/v1/organizations/{org}`) answers it, for a caller
+    /// with `role` there. A project token sees its own project and the organization's plan and usage: not the members
+    /// (their emails) or the other projects.
+    ///
+    /// # Errors
+    /// On a database error.
+    pub async fn organization_json(
+        org: &Organization,
+        role: &str,
+        principal: &Principal,
+    ) -> Result<serde_json::Value, ErrorData> {
+        let only = match principal {
+            Principal::Project { project_id, .. } => Some(*project_id),
+            _ => None,
+        };
+        let mut list = Vec::new();
+        for p in Self::projects_of(org.id).await? {
+            if only.is_some_and(|id| id != p.id) {
+                continue;
+            }
+            let last = match domain::builds::recent(p.id, None, false, 1).await.map_err(internal)?.first() {
+                Some(b) => Some(Self::build_json(&p, b, true).await?),
+                None => None,
+            };
+            list.push(json!({ "project": format!("{}/{}", org.slug, p.slug), "name": p.name, "last_build": last }));
+        }
+        let usage = domain::credits::usage(org).await.map_err(internal)?;
+        // The usage history names other projects' builds.
+        let history: Vec<serde_json::Value> = if only.is_some() {
+            Vec::new()
+        } else {
+            let org_id = org.id;
+            db::query!(
+                "SELECT amount, kind, reference, \
+                   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"+00:00\"') AS created_at \
+                 FROM credit_transactions \
+                 WHERE organization_id = {org_id} AND kind IN ('build', 'render', 'gallery') ORDER BY id DESC LIMIT 50"
+            )
+            .select()
+            .await
+            .map_err(internal)?
+            .iter()
+            .map(|t| {
+                json!({
+                    "credits": -t.try_get::<i64>("amount").unwrap_or_default(),
+                    "kind": t.try_get::<String>("kind").ok(),
+                    "reference": t.try_get::<Option<String>>("reference").ok().flatten(),
+                    "created_at": t.try_get::<String>("created_at").ok(),
+                })
+            })
+            .collect()
+        };
+        let user_pid = principal.user().map(|u| u.pid);
+        let setup = crate::auth::setup::state(org.id, user_pid).await.map_err(internal)?;
+        let admin = role == "admin";
+        let members = if only.is_some() {
+            Vec::new()
+        } else {
+            crate::auth::invitations::members_json(org.id, admin).await.map_err(internal)?
+        };
+        let pending =
+            if admin { crate::auth::invitations::pending(org.id).await.map_err(internal)? } else { Vec::new() };
+        Ok(json!({
+            "slug": org.slug, "name": org.name, "role": role, "usage": usage, "members": members,
+            "invitations": pending, "billing_url": format!("{}/{}/billing", app_url(), org.slug), "projects": list,
+            "usage_history": history, "setup": setup,
+        }))
+    }
+
     /// An organization the caller may see, with the caller's role as text: `admin`, `member` or `read`, or `project`
     /// for a project token's own organization.
     async fn org(
@@ -741,64 +810,38 @@ impl VisualCi {
         rc: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let (org, role) = need!(Self::org(&rc, &args.org));
-        // A project token sees its own project and the organization's plan and usage: not the members (their emails)
-        // or the other projects.
-        let only = match principal_of(&rc) {
-            Some(Principal::Project { project_id, .. }) => Some(project_id),
-            _ => None,
+        let Some(principal) = principal_of(&rc) else { return Ok(tool_error("missing token")) };
+        Ok(structured(Self::organization_json(&org, &role, &principal).await?))
+    }
+
+    #[tool(
+        description = "Change an organization's name or slug (admins, with a personal access token or an MCP client signed in as one; project tokens can't). Fields left out stay as they are. A new slug renames the organization: the old slug keeps working, so links to its pages and galleries redirect to the new one, and the API, MCP and project tokens accept project names with either. Returns the organization as get_organization does.",
+        annotations(
+            title = "Update organization",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_organization(
+        &self,
+        Parameters(args): Parameters<UpdateOrgArgs>,
+        rc: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let Some(principal @ Principal::User { .. }) = principal_of(&rc) else {
+            return Ok(tool_error("changing an organization needs a personal access token, not a project token"));
         };
-        let mut list = Vec::new();
-        for p in Self::projects_of(org.id).await? {
-            if only.is_some_and(|id| id != p.id) {
-                continue;
-            }
-            let last = match domain::builds::recent(p.id, None, false, 1).await.map_err(internal)?.first() {
-                Some(b) => Some(Self::build_json(&p, b, true).await?),
-                None => None,
-            };
-            list.push(json!({ "project": format!("{}/{}", org.slug, p.slug), "name": p.name, "last_build": last }));
+        let (org, role) = need!(Self::org(&rc, &args.org));
+        if let Err(e) = crate::auth::orgs::need_admin(Role::parse(&role).unwrap_or(Role::Read)) {
+            return Ok(tool_error(refusal(e)?));
         }
-        let usage = domain::credits::usage(&org).await.map_err(internal)?;
-        // The usage history names other projects' builds.
-        let history: Vec<serde_json::Value> = if only.is_some() {
-            Vec::new()
-        } else {
-            let org_id = org.id;
-            db::query!(
-                "SELECT amount, kind, reference, \
-                   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"+00:00\"') AS created_at \
-                 FROM credit_transactions \
-                 WHERE organization_id = {org_id} AND kind IN ('build', 'render', 'gallery') ORDER BY id DESC LIMIT 50"
-            )
-            .select()
-            .await
-            .map_err(internal)?
-            .iter()
-            .map(|t| {
-                json!({
-                    "credits": -t.try_get::<i64>("amount").unwrap_or_default(),
-                    "kind": t.try_get::<String>("kind").ok(),
-                    "reference": t.try_get::<Option<String>>("reference").ok().flatten(),
-                    "created_at": t.try_get::<String>("created_at").ok(),
-                })
-            })
-            .collect()
+        let change = crate::auth::orgs::Change { name: args.name, slug: args.slug, ..Default::default() };
+        let org = match crate::auth::orgs::change(org.id, change).await {
+            Ok(org) => org,
+            Err(e) => return Ok(tool_error(refusal(e)?)),
         };
-        let user_pid = principal_of(&rc).and_then(|p| p.user().map(|u| u.pid));
-        let setup = crate::auth::setup::state(org.id, user_pid).await.map_err(internal)?;
-        let admin = role == "admin";
-        let members = if only.is_some() {
-            Vec::new()
-        } else {
-            crate::auth::invitations::members_json(org.id, admin).await.map_err(internal)?
-        };
-        let pending =
-            if admin { crate::auth::invitations::pending(org.id).await.map_err(internal)? } else { Vec::new() };
-        Ok(structured(json!({
-            "slug": org.slug, "name": org.name, "role": role, "usage": usage, "members": members,
-            "invitations": pending, "billing_url": format!("{}/{}/billing", app_url(), org.slug), "projects": list,
-            "usage_history": history, "setup": setup,
-        })))
+        Ok(structured(Self::organization_json(&org, &role, &principal).await?))
     }
 
     #[tool(

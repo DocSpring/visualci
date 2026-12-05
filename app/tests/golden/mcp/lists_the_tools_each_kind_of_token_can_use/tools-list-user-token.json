@@ -1382,6 +1382,47 @@
     },
     {
       "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Update organization"
+      },
+      "description": "Change an organization's name or slug (admins, with a personal access token or an MCP client signed in as one; project tokens can't). Fields left out stay as they are. A new slug renames the organization: the old slug keeps working, so links to its pages and galleries redirect to the new one, and the API, MCP and project tokens accept project names with either. Returns the organization as get_organization does.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "default": null,
+            "description": "A new display name. Leave it out to keep it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "org": {
+            "description": "The organization's slug (its current one, or one it had before).",
+            "type": "string"
+          },
+          "slug": {
+            "default": null,
+            "description": "A new slug: lowercase letters, digits and dashes, not a reserved word. Leave it out to keep it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "org"
+        ],
+        "type": "object"
+      },
+      "name": "update_organization"
+    },
+    {
+      "annotations": {
         "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,

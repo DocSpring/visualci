@@ -5,7 +5,7 @@ description: VisualCI's CI API (builds, snapshots, finalize), its project settin
 
 The CLI uses this API. Most integrations should use the CLI, which hashes files and uploads the new ones for you. Coding agents use the [MCP server](/docs/agents/), which covers everything the web app does.
 
-All requests go to `https://api.visualci.com/api/v1` with `Authorization: Bearer <project token>` (`vci_...`). Bodies and responses are JSON. A body with a field the endpoint doesn't take is refused (422, naming the field and the ones it takes), so a misspelt field never passes unnoticed. The MCP server's tools do the same. Numbers may be sent as JSON numbers or as strings holding them (`"2"`).
+All requests go to `https://api.visualci.com/api/v1` with `Authorization: Bearer <project token>` (`vci_...`), or a personal access token (`vcu_...`) where it says so. Bodies and responses are JSON. A body with a field the endpoint doesn't take is refused (422, naming the field and the ones it takes), so a misspelt field never passes unnoticed. The MCP server's tools do the same. Numbers may be sent as JSON numbers or as strings holding them (`"2"`).
 
 ## Create a build
 
@@ -131,6 +131,18 @@ snapshot's name, platform, state, path and pages (changed fraction, regions and 
 ## Gallery versions
 
 `POST /api/v1/versions` with `{"version": "v2.0.0", "commit": "<sha>", "parent_commits": ["<sha>", …]}` records what the project's [gallery](/docs/gallery/versions/) published at that commit as a version: the answer is `{"key", "label", "commit", "released_at", "manifest"}`, 201 when it's recorded, 200 when the same version was recorded at that commit before. A version that isn't up to 64 letters, digits and `._+-` (or is `latest`) is a 400, the same version recorded at another commit a 409, and a commit the gallery published nothing at a 422, as is a new version once the project has 500. `GET /api/v1/versions` lists the project's versions, newest first, as `{"versions": [...]}`.
+
+## Organizations
+
+`GET /api/v1/organizations/{org}` returns the organization as MCP's `get_organization` does: its projects with each one's latest build, its plan and credits used this month, and (for a personal token) its members. A project token sees its own project and the plan and usage, not the members or the other projects.
+
+`PATCH /api/v1/organizations/{org}` changes its name or slug, with a personal access token (`vcu_...`) of one of its admins; a project token is refused (403).
+
+```json
+{ "name": "Acme Ltd", "slug": "acme-hq" }
+```
+
+Both fields are optional, and one left out stays as it is. The answer is the organization, as the `GET` returns it. A new slug renames the organization, as its settings page does: the old slug keeps working, so links to its pages and galleries redirect to the new one, and the API, MCP and tokens accept project names with either. `{org}` may be the old slug too. Errors are the settings page's: 403 for a member who isn't an admin, 422 for a slug that isn't lowercase letters, digits and dashes or is a reserved word (such as `api`), or a name that isn't 1 to 100 characters, and 409 for a slug another organization has or had. MCP's `update_organization` does the same.
 
 ## Feedback
 

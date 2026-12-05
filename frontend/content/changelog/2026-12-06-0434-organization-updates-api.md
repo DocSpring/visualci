@@ -1,0 +1,1 @@
+Rename an organization or change its name over the API (`PATCH /api/v1/organizations/{org}`) and MCP (`update_organization`), for its admins. The old slug keeps working: its links redirect, and project names with it are still accepted.

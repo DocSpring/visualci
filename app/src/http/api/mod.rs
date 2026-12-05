@@ -4,6 +4,7 @@
 
 pub mod builds;
 pub mod downloads;
+pub mod organizations;
 pub mod support;
 pub mod versions;
 
@@ -23,6 +24,7 @@ pub fn routes(route: &mut Router) {
     route.get("/v1/whoami", crate::auth::whoami);
     builds::routes(route);
     route.post("/v1/support/feedback", support::feedback);
+    organizations::routes(route);
     downloads::routes(route);
     versions::routes(route);
     crate::auth::device::api_routes(route);
@@ -70,6 +72,26 @@ impl ApiError {
             status: StatusCode::UNPROCESSABLE_ENTITY,
             body: json!({ "error": "unprocessable", "description": message.into() }),
         }
+    }
+
+    #[must_use]
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self { status: StatusCode::FORBIDDEN, body: json!({ "error": "forbidden", "description": message.into() }) }
+    }
+
+    /// A handler's refusal (`laravel::abort_with`) with its status and message; a server error as one.
+    #[must_use]
+    pub fn refused(e: laravel::Error) -> Self {
+        let status = e.status();
+        let kind = match status {
+            StatusCode::FORBIDDEN => "forbidden",
+            StatusCode::NOT_FOUND => return Self::not_found(),
+            StatusCode::CONFLICT => "conflict",
+            StatusCode::UNPROCESSABLE_ENTITY => "unprocessable",
+            s if s.is_client_error() => "Bad Request",
+            _ => return Self::server(&e),
+        };
+        Self { status, body: json!({ "error": kind, "description": e.to_string() }) }
     }
 
     #[must_use]

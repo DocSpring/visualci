@@ -61,6 +61,18 @@ pub struct CreateOrgArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpdateOrgArgs {
+    /// The organization's slug (its current one, or one it had before).
+    pub org: String,
+    /// A new display name. Leave it out to keep it.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// A new slug: lowercase letters, digits and dashes, not a reserved word. Leave it out to keep it.
+    #[serde(default)]
+    pub slug: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CreateProjectArgs {
     pub org: String,
     /// Lowercase letters, digits and dashes; used in URLs.

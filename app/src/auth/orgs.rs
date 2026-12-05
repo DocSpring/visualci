@@ -305,17 +305,37 @@ pub async fn rename(org_id: i64, slug: &str) -> laravel::Result<Organization> {
     Ok(renamed)
 }
 
-/// `PATCH /api/ui/orgs/{org}` (admins): its slug, its name and the settings new projects start with; fields left out stay as
-/// they are. Existing projects keep their own settings.
-pub async fn update(
-    Authenticated(user): Authenticated<User>,
-    Params(slug): Params<String>,
-    Valid(p): Valid<UpdateInput>,
-) -> laravel::Result<Json<Value>> {
-    let (org_id, _, role) = super::invitations::org_role(&user, &slug).await?;
+/// What an update changes; fields left out stay as they are.
+#[derive(Debug, Default)]
+pub struct Change {
+    /// The display name.
+    pub name: Option<String>,
+    /// A new slug: the old one keeps working ([`rename`]).
+    pub slug: Option<String>,
+    /// The diff threshold a new project starts with, 0 to 1.
+    pub project_threshold: Option<f64>,
+    /// Whether a new project comments on pull requests whose builds are unchanged.
+    pub project_comment_when_unchanged: Option<bool>,
+}
+
+/// Refuse anyone but an organization's admins: what the settings page, the API and MCP all say.
+///
+/// # Errors
+/// A 403 for anyone else.
+pub fn need_admin(role: Role) -> laravel::Result<()> {
     if role < Role::Admin {
         return Err(laravel::abort_with(403, "only admins can change the organization's settings"));
     }
+    Ok(())
+}
+
+/// Change an organization's name, slug or the settings new projects start with, for its settings page, the API and
+/// MCP (the caller checks it's an admin, [`need_admin`]). 422 for a name, threshold or slug it refuses, 409 for a
+/// slug that's taken.
+///
+/// # Errors
+/// Those, and database errors.
+pub async fn change(org_id: i64, p: Change) -> laravel::Result<Organization> {
     let name = p.name.as_deref().map(str::trim).map(str::to_string);
     if let Some(name) = &name
         && (name.is_empty() || name.chars().count() > MAX_NAME)
@@ -338,7 +358,25 @@ pub async fn update(
     )
     .update()
     .await?;
-    let org = Organization::find_or_fail(org_id).await?;
+    Organization::find_or_fail(org_id).await
+}
+
+/// `PATCH /api/ui/orgs/{org}` (admins): its slug, its name and the settings new projects start with; fields left out stay as
+/// they are. Existing projects keep their own settings.
+pub async fn update(
+    Authenticated(user): Authenticated<User>,
+    Params(slug): Params<String>,
+    Valid(p): Valid<UpdateInput>,
+) -> laravel::Result<Json<Value>> {
+    let (org_id, _, role) = super::invitations::org_role(&user, &slug).await?;
+    need_admin(role)?;
+    let change = Change {
+        name: p.name,
+        slug: p.slug,
+        project_threshold: p.project_threshold,
+        project_comment_when_unchanged: p.project_comment_when_unchanged,
+    };
+    let org = self::change(org_id, change).await?;
     Ok(Json(json!({
         "slug": org.slug, "name": org.name,
         "project_defaults": {

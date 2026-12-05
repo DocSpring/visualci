@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "name": "CI",
+    "org": "<org:1>"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "changing an organization needs a personal access token, not a project token",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}
