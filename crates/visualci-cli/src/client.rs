@@ -147,6 +147,17 @@ pub fn failure_kind(name: &str, given: Option<&str>) -> String {
     .to_string()
 }
 
+/// "building the archive: 120 of 600 files" from a building download's `progress` (`{files, total}`; total is null
+/// while the server is still counting), or None when it has none.
+fn download_progress(download: &serde_json::Value) -> Option<String> {
+    let progress = download.get("progress").filter(|p| p.is_object())?;
+    let files = progress["files"].as_u64().unwrap_or(0);
+    Some(match progress["total"].as_u64() {
+        Some(total) => format!("building the archive: {files} of {total} files"),
+        None => "building the archive: counting the files".to_string(),
+    })
+}
+
 impl Client {
     /// The API's base URL: the argument, else `$VISUALCI_API_URL`, else production.
     pub fn api_url(arg: Option<String>) -> String {
@@ -286,6 +297,55 @@ impl Client {
 
     pub fn build(&self, id: &str) -> Result<Build> {
         Ok(serde_json::from_value(self.get(&format!("/api/v1/builds/{id}"))?)?)
+    }
+
+    /// A tar.zst of a build's images (`POST /api/v1/builds/{build}/downloads`), waited for until it's ready: the
+    /// download with its `url`, `files`, `bytes` and `summary`. `filter` is `{state, sides, glob}`. The server builds
+    /// the archive in the background and reuses a ready one of the same filter for an hour, so asking again after a
+    /// timeout picks it up.
+    pub fn download(&self, build: &str, filter: &serde_json::Value, timeout: Duration) -> Result<serde_json::Value> {
+        let deadline = Instant::now() + timeout;
+        let mut download = self.post(&format!("/api/v1/builds/{build}/downloads"), filter)?;
+        let mut said = String::new();
+        loop {
+            match download["state"].as_str() {
+                Some("ready") => return Ok(download),
+                Some("failed") => bail!("{}", download["error"].as_str().unwrap_or("building the archive failed")),
+                _ => {}
+            }
+            // The server's progress while it builds the archive, once each time it moves
+            if let Some(line) = download_progress(&download)
+                && line != said
+            {
+                eprintln!("visualci: {line}");
+                said = line;
+            }
+            if Instant::now() >= deadline {
+                bail!(
+                    "the archive still wasn't ready after {} s: run the command again to pick it up when it is",
+                    timeout.as_secs()
+                );
+            }
+            std::thread::sleep(Duration::from_secs(2).min(deadline.saturating_duration_since(Instant::now())));
+            let id = download["id"].as_str().context("the download has no id")?.to_string();
+            download = self.get(&format!("/api/v1/downloads/{id}"))?;
+        }
+    }
+
+    /// Fetch a ready download's archive from its (presigned) URL and unpack it into `dir`, streaming: the archive is
+    /// never held whole. Returns the files written, relative to `dir`.
+    pub fn unpack_download(&self, url: &str, dir: &Path) -> Result<Vec<PathBuf>> {
+        let response = self
+            .http
+            .get(url)
+            // Up to about 2 GB: longer than an API call's limit
+            .timeout(Duration::from_secs(3600))
+            .send()?;
+        let status = response.status();
+        if !status.is_success() {
+            bail!("downloading the archive: {status}");
+        }
+        visualci_core::bundle::unpack(response, dir).context("unpacking the archive")
     }
 
     /// Finalize a shard (or the whole build). `allow_empty`: the build may have no snapshots on purpose; otherwise
@@ -1131,6 +1191,105 @@ mod tests {
             }
         });
         (url, seen)
+    }
+
+    /// A server for the download tests: the POST answers a download still building, each GET of it the next state in
+    /// `states` (ready ones with a URL to `/archive` here), and `/archive` a tar.zst of `files`.
+    fn download_server(states: Vec<&'static str>, files: Vec<(&'static str, &'static [u8])>) -> String {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let base = url.clone();
+        let mut writer = visualci_core::bundle::Writer::new(Vec::new()).unwrap();
+        for (path, bytes) in files {
+            writer.add(path, bytes).unwrap();
+        }
+        let archive = writer.finish().unwrap();
+        std::thread::spawn(move || {
+            let mut gets = 0;
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request = String::new();
+                reader.read_line(&mut request).unwrap();
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let answer = if request.starts_with("GET /archive") {
+                    archive.clone()
+                } else {
+                    let state = if request.starts_with("POST") {
+                        assert!(request.contains("/api/v1/builds/7/downloads"), "{request}");
+                        let filter: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                        assert_eq!(filter, json!({"state": "changed", "glob": "a/**"}));
+                        "building"
+                    } else {
+                        assert!(request.contains("/api/v1/downloads/d1"), "{request}");
+                        gets += 1;
+                        states[gets - 1]
+                    };
+                    let ready = state == "ready";
+                    serde_json::to_vec(&json!({
+                        "id": "d1", "state": state, "error": (state == "failed").then_some("too big: narrow the glob"),
+                        "url": ready.then(|| format!("{base}/archive")), "files": 2, "bytes": archive.len(),
+                        "summary": {"build": 7, "snapshots": 1, "by_state": {"changed": 1}},
+                    }))
+                    .unwrap()
+                };
+                write!(stream, "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", answer.len())
+                    .unwrap();
+                stream.write_all(&answer).unwrap();
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_download_is_waited_for_and_unpacked_into_the_directory() {
+        let url = download_server(vec!["building", "ready"], vec![("a/b/head.png", b"png"), ("manifest.json", b"{}")]);
+        let client = api_client(&url);
+        let filter = json!({"state": "changed", "glob": "a/**"});
+        let download = client.download("7", &filter, std::time::Duration::from_secs(30)).unwrap();
+        assert_eq!(download["state"], "ready");
+        let dir = std::env::temp_dir().join(format!("visualci-download-{}", std::process::id()));
+        let mut written = client.unpack_download(download["url"].as_str().unwrap(), &dir).unwrap();
+        written.sort();
+        assert_eq!(written, vec![PathBuf::from("a/b/head.png"), PathBuf::from("manifest.json")]);
+        assert_eq!(std::fs::read(dir.join("a/b/head.png")).unwrap(), b"png");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_downloads_progress_reads_as_files_of_the_total() {
+        let building = |progress| json!({"state": "building", "progress": progress});
+        assert_eq!(super::download_progress(&building(json!(null))), None);
+        assert_eq!(super::download_progress(&json!({"state": "pending"})), None);
+        assert_eq!(
+            super::download_progress(&building(json!({"files": 0, "total": null}))).as_deref(),
+            Some("building the archive: counting the files")
+        );
+        assert_eq!(
+            super::download_progress(&building(json!({"files": 120, "total": 600}))).as_deref(),
+            Some("building the archive: 120 of 600 files")
+        );
+    }
+
+    #[test]
+    fn a_download_that_failed_says_why() {
+        let url = download_server(vec!["failed"], vec![]);
+        let filter = json!({"state": "changed", "glob": "a/**"});
+        let error = api_client(&url).download("7", &filter, std::time::Duration::from_secs(30)).unwrap_err();
+        assert_eq!(error.to_string(), "too big: narrow the glob");
     }
 
     #[test]

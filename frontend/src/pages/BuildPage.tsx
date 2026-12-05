@@ -1,9 +1,10 @@
 import { forgeLinks } from '../lib/forges'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, getRouteApi } from '@tanstack/react-router'
 import {
   ArrowBendDownRightIcon,
   CheckIcon,
+  DownloadSimpleIcon,
   FileTextIcon,
   GearSixIcon,
   GitBranchIcon,
@@ -13,7 +14,7 @@ import {
   TextAaIcon,
   XIcon,
 } from '@phosphor-icons/react'
-import { useBuild, useProject, useReview } from '../api/hooks'
+import { type Download, useBuild, useDownload, useProject, useReview } from '../api/hooks'
 import type { ApprovedElsewhere, BuildDetail, BuildGroups, BuildReview, SnapshotRow, SnapshotState } from '../api/types'
 import { errorMessage } from '../api/client'
 import { QueryState } from '../components/QueryState'
@@ -225,6 +226,9 @@ export function BuildPage() {
                   </span>
                 )}
               </h2>
+              {g.state === 'changed' && projectQ.data?.member !== false && (
+                <DownloadChanged org={org} project={project} number={number} count={list.length} />
+              )}
               {canReviewBuild && kindsOfChange > 1 && (g.state === 'changed' || g.state === 'added') && list.some((s) => !s.review) && (
                 <Button
                   size="sm"
@@ -303,6 +307,37 @@ export function BuildPage() {
 
       {(q.data.reviews?.length ?? 0) > 0 && <Reviews reviews={q.data.reviews ?? []} />}
     </div>
+  )
+}
+
+/**
+ * "Download images": the changed snapshots' base, head and diff images as one .tar.zst (sc-8869), for a close look at
+ * a big build on disk. The server builds it in the background, then the browser downloads it.
+ */
+function DownloadChanged({ org, project, number, count }: { org: string; project: string; number: number; count: number }) {
+  const [progress, setProgress] = useState<Download['progress']>(null)
+  const download = useDownload(org, project, number, (d) => setProgress(d.progress ?? null))
+  const preparing = progress?.total ? `Preparing… ${n(progress.files)} of ${n(progress.total)}` : 'Preparing…'
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        loading={download.isPending}
+        title={`Base, head and diff images of the ${plural(count, 'changed snapshot')}, with a manifest.json, as one .tar.zst`}
+        onClick={() => {
+          setProgress(null)
+          download.mutate(undefined, {
+            onSuccess: (d) => {
+              if (d.url) window.location.assign(d.url)
+            },
+          })
+        }}
+      >
+        <DownloadSimpleIcon size={14} weight="bold" /> {download.isPending ? preparing : 'Download images'}
+      </Button>
+      {download.isError && <span className="field-error">{errorMessage(download.error)}</span>}
+    </>
   )
 }
 

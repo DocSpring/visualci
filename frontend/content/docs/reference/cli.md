@@ -136,6 +136,7 @@ The MCP server's review tools, for agents and scripts without it. They use the t
   - `--crop changed` crops the images to what changed, and `--images all|diff|head|base|none` chooses which images;
   - `--pages 1,2` picks pages, and `--against previous` compares with the branch's previous build;
   - `--save-images <dir>` writes the images as files (`02-page-2-changed-diff.png`).
+- `visualci build download <build> [--state changed|added|removed|unchanged|all] [--sides base,head,diff,regions] [--glob '<names>'] [--out <dir>]` downloads the build's images as one archive and unpacks it into `<dir>` (default `visualci-build-<build>`), the way `download_build` gives it: `<name>[@platform][/page-N]/{base,head,diff,regions}.png` and a `manifest.json` with each snapshot's state, changed fraction and regions. By default it gets the changed snapshots' base, head and diff images. Use it on a big build to look at the images on disk or run your own checks over the folder. Free.
 - `visualci build review <build> approve|reject [--only added|changed] [--snapshot <name>]... [--comment <text>]` approves or rejects a build's changes (`review`).
 
 A refused call (an unknown build, an open comment thread) prints why and exits 1.

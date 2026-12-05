@@ -10,6 +10,7 @@
 
 pub mod builds;
 pub mod comments;
+pub mod downloads;
 pub mod projects;
 
 use axum::http::StatusCode;
@@ -25,6 +26,7 @@ pub fn routes(route: &mut Router) {
     projects::routes(route);
     builds::routes(route);
     comments::routes(route);
+    downloads::routes(route);
     super::live::ui_routes(route);
 }
 
@@ -51,6 +53,10 @@ impl UiError {
 
     fn bad_request(message: impl Into<String>) -> Self {
         Self { status: StatusCode::BAD_REQUEST, kind: "Bad Request", description: message.into() }
+    }
+
+    fn too_many_requests(message: impl Into<String>) -> Self {
+        Self { status: StatusCode::TOO_MANY_REQUESTS, kind: "too_many_requests", description: message.into() }
     }
 
     fn server(e: &laravel::Error) -> Self {
