@@ -1,0 +1,23 @@
+/* The site's tokens, light and dark, and the gallery's --vg-* variables set to them. */
+:root {
+  --color-text: #1d1d1f;
+  --color-muted: #6e6e73;
+  --color-bg: #ffffff;
+  --color-brand: #0a66c2;
+}
+[data-theme="dark"] {
+  --color-text: #f5f5f7;
+  --color-muted: #a1a1a6;
+  --color-bg: #111114;
+  --color-brand: #4c9aff;
+}
+body {
+  color: var(--color-text);
+  background: var(--color-bg);
+}
+.vg {
+  --vg-ink: var(--color-text);
+  --vg-muted: var(--color-muted);
+  --vg-paper: var(--color-bg);
+  --vg-accent: var(--color-brand);
+}
