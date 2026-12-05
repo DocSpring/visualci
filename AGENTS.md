@@ -66,8 +66,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   CI results as messages, at no API cost:
   - after a push, `fleetlayer subscribe ci --commit` in the checkout: each workflow's result arrives as a message;
     the subscription ends by itself, and says so if nothing came within 45 minutes;
-  - for a PR you're merging, `fleetlayer subscribe ci --branch --kind
-    github.check_run,github.check_suite,github.workflow_run`, which also brings the VisualCI check.
+  - for a PR you're merging, `fleetlayer subscribe ci --branch` also brings VisualCI's check suite completing. It
+    can arrive before the last build's check has posted, and check runs themselves don't arrive (5 Dec 2026), so
+    don't merge on it alone.
 
   When the `CI` run's message arrives, one `gh pr view N --json mergeStateStatus` is allowed, and one more five
   minutes later if the VisualCI check hadn't posted yet. No more than that.
