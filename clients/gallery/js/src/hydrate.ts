@@ -465,27 +465,47 @@ function hydrateWith(el: HTMLElement, options: HydrateOptions, carry: Carry | nu
     opener = card.querySelector<HTMLElement>("[data-vg-open]");
     show(card);
     if (!box.open) {
+      // Locked first, where the page is: opening and focusing the dialog mustn't move it.
+      lockPage();
       box.showModal();
       // The dialog itself takes the focus, not its first switch: a browser shows an autofocused button's ring even
       // after a tap. Tab still goes on to the switches, where the ring shows.
-      box.focus();
-      lockPage();
+      box.focus({ preventScroll: true });
     }
   }
 
   // The page behind the open view doesn't scroll. A page that had a scrollbar keeps its gutter, so it doesn't shift
   // sideways; a short page gets none.
   let unlock: (() => void) | null = null;
+  /** Stops the page behind the open view from scrolling, on every device: overflow: hidden on <html> alone doesn't
+   * stop a touch scroll in iOS Safari, so the body is also fixed where it was, and the scroll put back on close. */
   function lockPage() {
     if (unlock) return;
     const html = document.documentElement;
+    const body = document.body;
+    const x = window.scrollX;
+    const y = window.scrollY;
     const before = [html.style.overflow, html.style.getPropertyValue("scrollbar-gutter")];
+    const bodyStyle = body.getAttribute("style");
     if (html.scrollHeight > html.clientHeight) html.style.setProperty("scrollbar-gutter", "stable");
     html.style.overflow = "hidden";
+    body.style.position = "fixed";
+    body.style.top = `${-y}px`;
+    body.style.left = "0";
+    // No width: with left and right set it fills the page as before, margins and padding included (width: 100% would
+    // add the body's padding and reflow the page). Right stops at the scrollbar's gutter, which the page keeps.
+    body.style.right = `${html.clientWidth > 0 ? Math.max(0, window.innerWidth - html.clientWidth) : 0}px`;
     unlock = () => {
       html.style.overflow = before[0];
       if (before[1]) html.style.setProperty("scrollbar-gutter", before[1]);
       else html.style.removeProperty("scrollbar-gutter");
+      if (bodyStyle === null) body.removeAttribute("style");
+      else body.setAttribute("style", bodyStyle);
+      // Back to the same place at once, even on a page with smooth scrolling.
+      const behavior = html.style.scrollBehavior;
+      html.style.scrollBehavior = "auto";
+      window.scrollTo(x, y);
+      html.style.scrollBehavior = behavior;
       unlock = null;
     };
   }

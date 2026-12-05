@@ -500,6 +500,8 @@
 
 /* The full-size view: the screen's whole image inside the dialog. */
 .vg-box {
+  /* A swipe that reaches the dialog's end stays in it, not handed to the page. */
+  overscroll-behavior: contain;
   width: min(100vw - 2rem, 92rem);
   max-width: none;
   max-height: calc(100dvh - 2rem);

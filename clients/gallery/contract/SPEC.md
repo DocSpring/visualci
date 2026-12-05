@@ -550,7 +550,10 @@ punctuation character (`!` to `/`, `:` to `@`, `[` to `` ` ``, `{` to `~`) gets 
 `data-src-2x` copy as its 2x source. One screen's worth fits the view whole with no
   scroll: a card with `data-vg-fit="contain"`, an image of a portrait size at most 2.4 times as tall as it is wide,
   or of a landscape size at most 0.8 times as tall as it is wide (the view and the dialog get `data-vg-fit`). A taller full-page capture scrolls
-  inside the view. While the view is open the page behind it doesn't scroll.
+  inside the view. While the view is open the page behind it doesn't scroll, on touch screens too: `<html>` gets
+  `overflow: hidden` (and `scrollbar-gutter: stable` when it scrolled), the body is fixed where the page was
+  (`position: fixed`, `top` the scroll offset, `left: 0`, `right` the scrollbar's width), and closing puts both back
+  and scrolls to the same place, instantly. The dialog and the view have `overscroll-behavior: contain`.
 - The strip's buttons scroll it by most of its width (instantly with reduced motion) and are disabled at its ends,
   checked again when its width changes.
 - An image that can't load is replaced by its alt text, in the same place.

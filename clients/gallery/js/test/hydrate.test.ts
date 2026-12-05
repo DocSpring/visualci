@@ -184,18 +184,29 @@ describe("hydrate", () => {
     const html = document.documentElement;
     html.style.overflow = "clip";
     const g = page("fleetlayer");
+    document.body.setAttribute("style", "color: red");
+    const scrolls: number[][] = [];
+    vi.stubGlobal("scrollY", 640);
+    vi.stubGlobal("scrollTo", (x: number, y: number) => scrolls.push([x, y]));
     g.open("overview");
     expect(html.style.overflow).toBe("hidden");
+    // The body is fixed where the page was, which also stops a touch scroll in iOS Safari.
+    expect(document.body.style.position).toBe("fixed");
+    expect(document.body.style.top).toBe("-640px");
     g.open("access"); // stepping doesn't lock twice
     g.close();
     expect(html.style.overflow).toBe("clip");
     expect(html.style.getPropertyValue("scrollbar-gutter")).toBe("");
+    expect(document.body.getAttribute("style")).toBe("color: red");
+    expect(scrolls).toEqual([[0, 640]]);
+    document.body.removeAttribute("style");
     g.open("overview");
     g.destroy();
     expect(html.style.overflow).toBe("clip");
     html.style.overflow = "";
     const css = readFileSync(join(import.meta.dirname, "../src/gallery.css"), "utf8");
     expect(css).toMatch(/\.vg-box-view \{[^}]*overscroll-behavior: contain;/);
+    expect(css).toMatch(/\.vg-box \{[^}]*overscroll-behavior: contain;/);
   });
 
   it("shows an image's description when it can't load", () => {
