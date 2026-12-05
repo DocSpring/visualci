@@ -435,6 +435,54 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
+async fn a_long_thumbnail_sync_stops_at_its_budget_and_the_next_carries_on(app: Application) -> laravel::Result<()> {
+    Box::pin(thumbnails_in_runs(app)).await
+}
+
+/// VISUALCI-PROD-SERVER-5: a gallery's first sync had 48 thumbnails to make and passed the job's 1-minute timeout.
+/// A sync starts new thumbnails only until its budget has passed (always at least one), says when some are left, and
+/// the next sync makes those without redoing the others; the job queues itself again until none are left.
+async fn thumbnails_in_runs(app: Application) -> laravel::Result<()> {
+    use app::domain::gallery_thumbs;
+
+    let w = world().await?;
+    let files = vec![
+        ("web/a", png_sized(1440, 999, RED)),
+        ("web/b", png_sized(1440, 999, GREEN)),
+        ("web/c", png_sized(1440, 999, BLUE)),
+    ];
+    w.build_files(&app, "A", "main", &[], &files).await;
+    let all = gallery::thumbs(w.project.id).await?;
+    assert_eq!(all.values().flatten().count(), 3, "the build's sync made all three: {all:?}");
+
+    let project_id = w.project.id;
+    let forget = || async move {
+        db::query!("DELETE FROM gallery_thumbnails WHERE project_id = {project_id}").delete().await.map(drop)
+    };
+    forget().await?;
+    let project = Project::find_or_fail(w.project.id).await?;
+    let mut runs = Vec::new();
+    loop {
+        let synced = gallery_thumbs::sync(&project, std::time::Duration::ZERO).await?;
+        runs.push((synced.made, synced.more));
+        assert!(runs.len() <= 3, "{runs:?}");
+        if !synced.more {
+            break;
+        }
+    }
+    assert_eq!(runs, vec![(1, true), (1, true), (1, false)], "one at a time with no budget left, each run carrying on");
+    assert_eq!(gallery::thumbs(w.project.id).await?, all, "the same thumbnails as one run makes");
+    let again = gallery_thumbs::sync(&project, std::time::Duration::ZERO).await?;
+    assert_eq!((again.made, again.more), (0, false), "nothing left to make");
+
+    // The job carries on by itself.
+    forget().await?;
+    app::jobs::gallery_thumbs::SyncGalleryThumbs { project_id }.dispatch().await?;
+    assert_eq!(gallery::thumbs(w.project.id).await?, all);
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_gallery_can_publish_screenshots_pushed_from_a_laptop(app: Application) -> laravel::Result<()> {
     Box::pin(laptop_gallery(app)).await
 }
