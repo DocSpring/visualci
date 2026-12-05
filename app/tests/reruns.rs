@@ -363,6 +363,76 @@ async fn adopting(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// The first workflow's build already failed because it was never finalized (given up on at the hour, or closed when
+/// its GitHub Actions run failed): the empty rerun reopens it and follows it. A build that failed for another reason,
+/// or one with a bundle still on its way, is left alone.
+#[laravel::test]
+async fn an_empty_rerun_reopens_a_build_that_failed_unfinished(app: Application) -> laravel::Result<()> {
+    Box::pin(reopening(app)).await
+}
+
+async fn reopening(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let pdf = |commit, nonce| Run { name: "pdf", commit, branch: "main", nonce };
+
+    // #1 was given up on at the hour, and #3 closed when its GitHub Actions run failed: their empty reruns, #2 and #4,
+    // reopen them, finalize them and follow them.
+    send(&app, &token, &pdf("c3", "workflow-1-pdf"), &[("invoice.png", RED)]).await;
+    let id = build(1).await?.id;
+    db::query!(
+        "UPDATE builds SET updated_at = now() - interval '61 minutes', created_at = now() - interval '62 minutes' \
+         WHERE id = {id}"
+    )
+    .update()
+    .await?;
+    db::query!("UPDATE snapshots SET updated_at = now() - interval '61 minutes' WHERE build_id = {id}")
+        .update()
+        .await?;
+    assert_eq!(app::domain::processing::expire_abandoned(Some(build(1).await?.project_id)).await?, 1);
+    assert_eq!(build(1).await?.state, "failed");
+    let rerun = run(&app, &token, &pdf("c3", "workflow-2-pdf"), &[]).await;
+    let reopened = build(1).await?;
+    assert_eq!((reopened.state.as_str(), reopened.error.as_deref()), ("completed", None), "{reopened:?}");
+    assert_eq!(rerun["state"], "completed", "{rerun}");
+    assert_eq!(rerun["error"], Value::Null, "{rerun}");
+    assert_eq!(build(2).await?.covered_by_build_id, Some(reopened.id));
+
+    send(&app, &token, &pdf("c4", "workflow-3-pdf"), &[("invoice.png", RED)]).await;
+    let (id, error) = (build(3).await?.id, app::domain::processing::run_ended_error("cancelled", "https://x/runs/3"));
+    db::query!("UPDATE builds SET state = 'failed', conclusion = 'failed', error = {error} WHERE id = {id}")
+        .update()
+        .await?;
+    let rerun = run(&app, &token, &pdf("c4", "workflow-4-pdf"), &[]).await;
+    assert_eq!(build(3).await?.state, "completed");
+    assert_eq!(rerun["error"], Value::Null, "{rerun}");
+
+    // #5 failed for another reason: it stays failed, and its empty rerun #6 fails as empty.
+    send(&app, &token, &pdf("c5", "workflow-5-pdf"), &[("invoice.png", RED)]).await;
+    let id = build(5).await?.id;
+    db::query!("UPDATE builds SET state = 'failed', conclusion = 'failed', error = 'boom' WHERE id = {id}")
+        .update()
+        .await?;
+    let empty = run(&app, &token, &pdf("c5", "workflow-6-pdf"), &[]).await;
+    assert_eq!(empty["error"], EMPTY_BUILD, "{empty}");
+    assert_eq!(build(5).await?.state, "failed");
+
+    // #7 is quiet, but a bundle is still on its way: its empty rerun #8 leaves it alone.
+    send(&app, &token, &pdf("c6", "workflow-7-pdf"), &[("invoice.png", RED)]).await;
+    let id = build(7).await?.id;
+    quiet(id).await?;
+    db::query!(
+        "INSERT INTO bundle_uploads (pid, build_id, object_key, entries, files, compressed_bytes, unpacked_bytes, \
+           updated_at) VALUES (gen_random_uuid(), {id}, 'k', '[]', 1, 1, 1, now() - interval '6 minutes')"
+    )
+    .update()
+    .await?;
+    let empty = run(&app, &token, &pdf("c6", "workflow-8-pdf"), &[]).await;
+    assert_eq!(empty["error"], EMPTY_BUILD, "{empty}");
+    assert_eq!(build(7).await?.state, "receiving");
+    Ok(())
+}
+
 /// Nothing has arrived for this build for 6 minutes.
 async fn quiet(id: i64) -> laravel::Result<()> {
     db::query!(
