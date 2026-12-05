@@ -13,9 +13,9 @@ import { hydrate, hydratedGallery, type Gallery } from "./hydrate.js";
 import { load, type LoadOptions } from "./load.js";
 
 export { buildModel, parseShot, humanize, slugify, DEFAULT_TITLE } from "./model.js";
-export type { Manifest, ManifestGroup, ManifestItem, Model, Group, Screen, Variant, Options, Size, Theme } from "./model.js";
+export type { Manifest, ManifestGroup, ManifestItem, Model, Group, Screen, Variant, Thumb, Options, PreloadCaps, Size, Theme } from "./model.js";
 export { render, escapeHtml } from "./render.js";
-export { hydrate, type Gallery } from "./hydrate.js";
+export { hydrate, type Gallery, type HydrateOptions } from "./hydrate.js";
 export { load, type LoadOptions } from "./load.js";
 
 /** Renders the gallery into an empty element and hydrates it. When the manifest can't be read, the element says so

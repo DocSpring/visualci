@@ -1,7 +1,7 @@
 //! The gallery's HTML from its model: the markup every renderer emits byte for byte (contract/SPEC.md, "The
 //! markup"), a line-for-line port of the JS library's render.ts.
 
-use crate::model::{Model, Screen, Variant};
+use crate::model::{Model, Preload, Screen, Variant};
 
 /// & < > " ' as entities: the only escaping the contract allows, so every language's output is the same.
 pub fn escape(s: &str) -> String {
@@ -43,14 +43,37 @@ fn size_switch(sizes: &[&str], extra: &str) -> String {
     format!(r#"<div class="vg-seg{extra}" role="group" aria-label="Screen size">{buttons}</div>"#)
 }
 
+/// The sizes the preloader caps by, where the manifest gives them: of the card's image (`src`), of the full-size one
+/// when the card shows a thumbnail, and of the 2x copy.
+fn bytes_attrs(v: &Variant) -> String {
+    let shown = match &v.thumb {
+        Some(t) => t.bytes,
+        None => v.bytes,
+    };
+    let mut out = String::new();
+    if let Some(b) = shown {
+        out.push_str(&format!(r#" data-vg-bytes="{b}""#));
+    }
+    if let (Some(_), Some(b)) = (&v.thumb, v.bytes) {
+        out.push_str(&format!(r#" data-vg-full-bytes="{b}""#));
+    }
+    if let (Some(_), Some(b)) = (&v.url2x, v.bytes2x) {
+        out.push_str(&format!(r#" data-vg-2x-bytes="{b}""#));
+    }
+    out
+}
+
 fn image(title: &str, v: &Variant, themes: &[&str]) -> String {
     let alt = format!("{title}, {}, {}", size_label(&v.size).to_lowercase(), themes.join(" and "));
+    let src = v.thumb.as_ref().map_or(v.url.as_str(), |t| t.url.as_str());
+    let full = if v.thumb.is_some() { format!(r#" data-src-full="{}""#, escape(&v.url)) } else { String::new() };
     let x2 = v.url2x.as_deref().map(|u| format!(r#" data-src-2x="{}""#, escape(u))).unwrap_or_default();
+    let bytes = bytes_attrs(v);
     format!(
-        r#"<img class="vg-img" data-vg-size="{}" data-vg-theme="{}" src="{}"{x2} width="{}" height="{}" alt="{}" loading="lazy" decoding="async">"#,
+        r#"<img class="vg-img" data-vg-size="{}" data-vg-theme="{}" src="{}"{full}{x2}{bytes} width="{}" height="{}" alt="{}" loading="lazy" decoding="async">"#,
         v.size,
         themes.join(" "),
-        escape(&v.url),
+        escape(src),
         v.width,
         v.height,
         escape(&alt)
@@ -69,7 +92,10 @@ fn card(sc: &Screen, sizes: &[String], heading: &str, caption: bool, fit: &str) 
         shown.push(size);
         first.get_or_insert(at[0]);
         // Every size has both themes (the model refuses a screen without); the same image for both is shown once.
-        if at[0].url == at[1].url && at[0].url2x == at[1].url2x {
+        if at[0].url == at[1].url
+            && at[0].url2x == at[1].url2x
+            && at[0].thumb.as_ref().map(|t| &t.url) == at[1].thumb.as_ref().map(|t| &t.url)
+        {
             imgs.push_str(&image(&sc.title, at[0], &["light", "dark"]));
         } else {
             for v in &at {
@@ -169,8 +195,16 @@ pub fn render_model(model: &Model) -> String {
     // The size shown before the script runs: the first panel's (only it shows without the script).
     let size = if model.layout == "strip" { strip_size(model).to_string() } else { model.groups[0].sizes[0].clone() };
     let source = if model.theme_switch { "" } else { r#" data-vg-theme-source="page""# };
+    // Preloading with the defaults needs no attribute; off, or with caps of the site's own, says so.
+    let preload = match &model.preload {
+        None => String::new(),
+        Some(Preload::Off) => r#" data-vg-preload="off""#.to_string(),
+        Some(Preload::Caps(p)) => {
+            format!(r#" data-vg-preload="fold={} count={} bytes={} parallel={}""#, p.fold, p.count, p.bytes, p.parallel)
+        }
+    };
     out.push(format!(
-        r#"<section class="vg" data-vg data-vg-layout="{}" aria-label="{}" data-vg-size="{size}"{source}>"#,
+        r#"<section class="vg" data-vg data-vg-layout="{}" aria-label="{}" data-vg-size="{size}"{source}{preload}>"#,
         model.layout,
         escape(&model.label)
     ));

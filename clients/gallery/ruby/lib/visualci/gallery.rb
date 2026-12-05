@@ -30,6 +30,10 @@ module VisualCI
     # The largest width or height (SPEC.md, "Validation"): the density maths stays exact in every language.
     MAX_SIZE = 1_000_000
     SIZE_LABEL = { 'desktop' => 'Desktop', 'phone' => 'Phone' }.freeze
+    # The largest size in bytes or preload cap: a whole number every language holds exactly.
+    MAX_CAP = 1_000_000_000_000
+    # The preloader's caps when the site sets none (SPEC.md, "Options").
+    PRELOAD_DEFAULTS = { 'fold' => 250, 'count' => 500, 'bytes' => 50_000_000, 'parallel' => 4 }.freeze
 
     # Whole-string matches, ASCII digits, and `.` matching line breaks too (/m), as SPEC.md says.
     EXTENSION = /\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])\z/
@@ -82,7 +86,7 @@ module VisualCI
 
     # The model (SPEC.md, "The model") as a Hash with the same keys as the fixtures' model.json.
     def model(manifest, title: UNSET, heading_level: nil, id: nil, screens: nil, order: nil, groups: nil,
-              group_order: nil, credit: nil, layout: nil, theme_switch: nil, see_all: nil)
+              group_order: nil, credit: nil, layout: nil, theme_switch: nil, see_all: nil, preload: nil)
       check_manifest(manifest)
       # Options in the contract's order (SPEC.md, "Validation"): the first problem is the error.
       level = opt(heading_level, 'headingLevel') { |v| integral?(v) }
@@ -96,6 +100,7 @@ module VisualCI
       switch = opt(theme_switch, 'themeSwitch') { |v| boolean?(v) }
       layout = opt(layout, 'layout') { |v| %w[grid strip].include?(v.to_s) }&.to_s || 'grid'
       see_all = opt(see_all, 'seeAll') { |v| see_all?(v) }
+      preload = opt(preload, 'preload') { |v| preload?(v) }
       model = {
         'layout' => layout,
         'themeSwitch' => layout == 'grid' && switch != false,
@@ -105,6 +110,7 @@ module VisualCI
         'headingLevel' => (level ? level.to_i : 2).clamp(1, 4),
         'id' => id,
         'credit' => credit.nil? ? true : credit,
+        'preload' => preload_model(preload),
         'groups' => build_groups(manifest, screens_opt, groups_opt, order, group_order)
       }
       raise Error, 'the gallery manifest has no screenshots to show' if model['groups'].empty?
@@ -196,15 +202,24 @@ module VisualCI
         variants = (screens[shot[:key]] ||= {})
         (shot[:theme] ? [shot[:theme]] : THEMES).each do |theme|
           v = (variants["#{shot[:size]}-#{theme}"] ||= { 'size' => shot[:size], 'theme' => theme, 'url' => '',
-                                                         'url2x' => nil, 'width' => 0, 'height' => 0 })
+                                                         'url2x' => nil, 'width' => 0, 'height' => 0,
+                                                         'bytes' => nil, 'bytes2x' => nil, 'thumb' => nil })
           if shot[:x2]
-            v['url2x'] ||= item['url']
+            if v['url2x'].nil?
+              v['url2x'] = item['url']
+              v['bytes2x'] = item['bytes']&.to_i
+            end
           elsif v['url'] == ''
             w = shot[:css_width]
             scaled = !w.nil? && width > w
             v['url'] = item['url']
             v['width'] = scaled ? w : width
             v['height'] = scaled ? (2 * height * w + width) / (2 * width) : height
+            v['bytes'] = item['bytes']&.to_i
+            if (t = item['thumb'])
+              v['thumb'] = { 'url' => t['url'], 'width' => t['width'].to_i, 'height' => t['height'].to_i,
+                             'bytes' => t['bytes']&.to_i }
+            end
           end
         end
       end
@@ -247,6 +262,10 @@ module VisualCI
           unless positive_integral?(item['width']) && positive_integral?(item['height'])
             raise Error, "#{where} (#{item['name']}): its width and height aren't whole numbers from 1 to #{MAX_SIZE}"
           end
+          raise Error, "#{where} (#{item['name']}): its bytes isn't a whole number" unless item['bytes'].nil? || bytes?(item['bytes'])
+          unless item['thumb'].nil? || thumb?(item['thumb'])
+            raise Error, "#{where} (#{item['name']}): its thumb needs an http(s) url, a width and a height"
+          end
         end
       end
     end
@@ -259,6 +278,36 @@ module VisualCI
 
     def positive_integral?(value)
       integral?(value) && value.positive? && value <= MAX_SIZE
+    end
+
+    # A size in bytes: a whole number from 0 to 10^12.
+    def bytes?(value)
+      integral?(value) && value >= 0 && value <= MAX_CAP
+    end
+
+    def thumb?(value)
+      value.is_a?(Hash) && value['url'].is_a?(String) && ABSOLUTE.match?(value['url']) &&
+        positive_integral?(value['width']) && positive_integral?(value['height']) &&
+        (value['bytes'].nil? || bytes?(value['bytes']))
+    end
+
+    # preload: true, false, or {fold:, count:, bytes:, parallel:} (string or symbol keys), each nil or a whole number.
+    def preload?(value)
+      return true if boolean?(value)
+
+      value.is_a?(Hash) && value.all? do |k, x|
+        k = k.to_s
+        PRELOAD_DEFAULTS.key?(k) &&
+          (x.nil? || (integral?(x) && x >= (k == 'parallel' ? 1 : 0) && x <= (k == 'parallel' ? 8 : MAX_CAP)))
+      end
+    end
+
+    # nil: preloading with the defaults. "off": none. Else every cap, filled in from the defaults.
+    def preload_model(value)
+      return nil if value.nil? || value == true
+      return 'off' if value == false
+
+      PRELOAD_DEFAULTS.to_h { |k, d| [k, fetch_key(value, k)&.to_i || d] }
     end
 
     def boolean?(value)
@@ -317,7 +366,7 @@ module VisualCI
     end
 
     private_class_method :build_groups, :get, :pair, :common_folder, :rank, :check_manifest, :integral?,
-                         :positive_integral?, :boolean?, :opt, :strings, :texts, :fetch_key, :see_all?, :safe_href?
+                         :positive_integral?, :bytes?, :thumb?, :preload?, :preload_model, :boolean?, :opt, :strings, :texts, :fetch_key, :see_all?, :safe_href?
   end
 end
 

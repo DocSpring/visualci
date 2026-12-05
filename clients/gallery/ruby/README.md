@@ -43,7 +43,9 @@ stylesheet, styled through the `--vg-*` CSS variables.
 
 Keyword arguments, the contract's options in Ruby spelling: `title` (default "Screenshots"; `nil` for no heading),
 `heading_level`, `id`, `screens`, `order`, `groups` (`{ 'Mac approver' => { size: 'desktop', fit: 'contain' } }` for an app's windows), `group_order`, `credit`, `layout` (`'grid'` or `'strip'`),
-`theme_switch`, `see_all`. Hash keys may be strings or symbols.
+`theme_switch`, `see_all`, `preload` (`false` turns predictive preloading off; `{ count: 100, bytes: 20_000_000 }`
+sets its caps, any of `fold`, `count`, `bytes` and `parallel`, the rest keeping their defaults). Hash keys may be
+strings or symbols.
 
 ## Development
 

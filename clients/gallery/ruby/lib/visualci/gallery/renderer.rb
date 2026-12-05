@@ -14,7 +14,7 @@ module VisualCI
         out = []
         size = @m['layout'] == 'strip' ? strip_size : @m['groups'][0]['sizes'][0]
         out << %(<section class="vg" data-vg data-vg-layout="#{@m['layout']}" aria-label="#{esc(@m['label'])}" ) +
-               %(data-vg-size="#{size}"#{@m['themeSwitch'] ? '' : ' data-vg-theme-source="page"'}>)
+               %(data-vg-size="#{size}"#{@m['themeSwitch'] ? '' : ' data-vg-theme-source="page"'}#{preload_attr}>)
         out << "<#{h(0)} class=\"vg-title\">#{esc(@m['title'])}</#{h(0)}>" unless @m['title'].nil?
         @m['layout'] == 'strip' ? strip(out) : grid(out)
         if (see = @m['seeAll'])
@@ -58,10 +58,32 @@ module VisualCI
           '</div>'
       end
 
+      # Preloading with the defaults needs no attribute; off, or with caps of the site's own, says so.
+      def preload_attr
+        p = @m['preload']
+        return '' if p.nil?
+        return ' data-vg-preload="off"' if p == 'off'
+
+        %( data-vg-preload="fold=#{p['fold']} count=#{p['count']} bytes=#{p['bytes']} parallel=#{p['parallel']}")
+      end
+
+      # The sizes the preloader caps by, where the manifest gives them: of the card's image (src), of the full-size
+      # one when the card shows a thumbnail, and of the 2x copy.
+      def bytes_attrs(v)
+        thumb = v['thumb']
+        shown = thumb ? thumb['bytes'] : v['bytes']
+        (shown.nil? ? '' : %( data-vg-bytes="#{shown}")) +
+          (thumb && !v['bytes'].nil? ? %( data-vg-full-bytes="#{v['bytes']}") : '') +
+          (v['url2x'] && !v['bytes2x'].nil? ? %( data-vg-2x-bytes="#{v['bytes2x']}") : '')
+      end
+
       def image(title, v, themes)
         alt = "#{title}, #{SIZE_LABEL[v['size']].downcase}, #{themes.join(' and ')}"
-        %(<img class="vg-img" data-vg-size="#{v['size']}" data-vg-theme="#{themes.join(' ')}" src="#{esc(v['url'])}") +
+        thumb = v['thumb']
+        %(<img class="vg-img" data-vg-size="#{v['size']}" data-vg-theme="#{themes.join(' ')}" src="#{esc(thumb ? thumb['url'] : v['url'])}") +
+          (thumb ? %( data-src-full="#{esc(v['url'])}") : '') +
           (v['url2x'] ? %( data-src-2x="#{esc(v['url2x'])}") : '') +
+          bytes_attrs(v) +
           %( width="#{v['width']}" height="#{v['height']}" alt="#{esc(alt)}" loading="lazy" decoding="async">)
       end
 
@@ -76,7 +98,8 @@ module VisualCI
           shown << size
           first ||= at[0]
           # Every size has both themes (the model refuses a screen without); the same image for both is shown once.
-          if at[0]['url'] == at[1]['url'] && at[0]['url2x'] == at[1]['url2x']
+          if at[0]['url'] == at[1]['url'] && at[0]['url2x'] == at[1]['url2x'] &&
+             at[0]['thumb']&.dig('url') == at[1]['thumb']&.dig('url')
             imgs << image(sc['title'], at[0], %w[light dark])
           else
             at.each { |v| imgs << image(sc['title'], v, [v['theme']]) }

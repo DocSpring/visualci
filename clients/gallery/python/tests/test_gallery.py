@@ -76,6 +76,13 @@ class Helpers(unittest.TestCase):
             build_model({"groups": [{"name": "G", "items": [{**item, "width": True}]}]})
         with self.assertRaisesRegex(GalleryError, "headingLevel"):
             build_model({"groups": [{"name": "G", "items": [item]}]}, heading_level=True)
+        with self.assertRaisesRegex(GalleryError, "bytes"):
+            build_model({"groups": [{"name": "G", "items": [{**item, "bytes": True}]}]})
+        with self.assertRaisesRegex(GalleryError, "preload"):
+            build_model({"groups": [{"name": "G", "items": [item]}]}, preload={"count": True})
+        model = build_model({"groups": [{"name": "G", "items": [{**item, "bytes": 2000.0}]}]}, preload={"count": 10.0})
+        self.assertEqual(2000, model["groups"][0]["screens"][0]["variants"][0]["bytes"])
+        self.assertEqual({"fold": 250, "count": 10, "bytes": 50_000_000, "parallel": 4}, model["preload"])
 
 
 class Fetch(unittest.TestCase):
