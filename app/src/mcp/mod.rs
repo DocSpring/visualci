@@ -118,10 +118,23 @@ async fn within(
     name: &str,
     call: impl std::future::Future<Output = Result<rmcp::model::CallToolResponse, ErrorData>> + Send + 'static,
 ) -> Result<rmcp::model::CallToolResponse, ErrorData> {
+    use tracing::Instrument as _;
+    // In the request's span, so what the tool logs carries the request's tags (Laravel's context doesn't bring it).
+    // A call that finishes after its answer was sent logs its error itself: nobody else sees it.
+    let tool = name.to_owned();
+    let call = async move {
+        let result = call.await;
+        if let Err(e) = &result {
+            tracing::warn!(tool, error = %e.message, "an MCP tool call failed");
+        }
+        result
+    }
+    .instrument(tracing::Span::current());
     // Dropping the handle on a timeout detaches the task; it doesn't cancel it.
     match tokio::time::timeout(limit, tokio::spawn(call)).await {
         Ok(Ok(result)) => return result,
-        Ok(Err(e)) => return Err(internal(format!("the {name} call stopped unexpectedly: {e}"))),
+        // A panic is reported by Sentry's panic integration; the caller gets no details of it.
+        Ok(Err(_)) => return Err(internal(format!("the {name} call stopped unexpectedly"))),
         Err(_) => {}
     }
     // Not an error report: the caller has its answer, and the line says which tool was slow. The counter is what's
@@ -2672,6 +2685,22 @@ mod deadline_tests {
         let rmcp::model::CallToolResponse::Complete(result) = answer else { panic!("a complete answer") };
         assert_ne!(result.is_error, Some(true));
         assert_eq!(counted("get_build"), 0, "a call in time isn't counted");
+    }
+
+    /// The call runs in the caller's span, so what a tool logs carries the request's tags.
+    #[test]
+    fn a_tool_call_runs_in_the_requests_span() {
+        let _guard = tracing::subscriber::set_default(tracing_subscriber::registry());
+        let span = tracing::info_span!("request");
+        let call = async {
+            let name = tracing::Span::current().metadata().map(|m| m.name());
+            Ok(rmcp::model::CallToolResponse::Complete(structured(json!({ "span": name }))))
+        };
+        let answer =
+            run(tracing::Instrument::instrument(within(std::time::Duration::from_secs(1), "get_build", call), span))
+                .expect("an answer");
+        let rmcp::model::CallToolResponse::Complete(result) = answer else { panic!("a complete answer") };
+        assert_eq!(result.structured_content, Some(json!({ "span": "request" })));
     }
 
     /// The deadline counts from the request's start, so time spent receiving a large body comes out of it.
