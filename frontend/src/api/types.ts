@@ -441,7 +441,7 @@ export type SnapshotRow = {
   /** This pull request build's change is the default branch's own unreviewed change: review it on main's build. */
   on_main_unreviewed?: boolean
   thumbnail_url: string | null
-  /** Its content flipped back and forth over the branch's recent builds: a hint only. */
+  /** Its content differed on another run of the commit, or flipped back and forth over recent builds: a hint only. */
   flaky: boolean
 }
 
