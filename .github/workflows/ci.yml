@@ -178,8 +178,9 @@ jobs:
 
   # The workflows and actions: actionlint (with shellcheck on their scripts) and zizmor (.github/zizmor.yml, with its
   # online audits on pull requests: impostor commits, actions with known vulnerabilities); the Dockerfiles (hadolint);
-  # spelling (typos), JS/TS (oxlint) and shell scripts (ShellCheck); and secrets in the commits this push or pull
-  # request adds (Betterleaks, .betterleaks.toml). mise.toml pins the tools, and the pre-commit hook runs the same ones.
+  # spelling (typos), JS/TS (oxlint) and shell scripts (ShellCheck); secrets in the commits this push or pull request
+  # adds (Betterleaks, .betterleaks.toml); and PDFs not on .pdf-allowlist. mise.toml pins the tools, and the pre-commit
+  # hook runs the same ones.
   security:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -196,9 +197,18 @@ jobs:
       - run: typos
       - run: oxlint --deny-warnings .
       - run: scripts/ci/shellcheck.sh
-      # The renderer's two warnings (a `cd` and a pipe in the PDFBox download step) wait for its next rebuild: any edit
-      # to renderer.Dockerfile rebuilds the renderer image (its inputs hash), so it isn't touched for lint alone.
-      - run: hadolint docker/app.Dockerfile && hadolint --ignore DL3003 --ignore DL4006 docker/renderer.Dockerfile
+      - run: hadolint docker/app.Dockerfile docker/renderer.Dockerfile
+      # Every PDF in the repository, and every PDF any of this push's or pull request's commits adds (even one a later
+      # commit deletes), is on .pdf-allowlist with its bytes: the repository is public (sc-10019).
+      - run: python3 -m unittest scripts/ci/test_pdf_allowlist.py
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            python3 scripts/ci/pdf_allowlist.py --commits "$BASE"
+          else
+            python3 scripts/ci/pdf_allowlist.py
+          fi
       # The online audits only on pull requests: a new advisory against a pinned action shouldn't turn main red, which
       # holds back the CLI release (release.yml waits for a green CI on main) with no code change.
       - run: if [ "$EVENT" = pull_request ]; then zizmor --no-progress .; else zizmor --no-progress --offline .; fi
@@ -814,7 +824,7 @@ jobs:
           deps=$(echo "$tree" | grep -v ' (/')
           # shellcheck disable=SC2086
           # The image release-bins compiles it in (its `container:`) is an input too.
-          hash=$( { git ls-files -s docker/renderer.Dockerfile docker/renderer.version rust-toolchain.toml $paths; grep -v '^version = ' Cargo.toml; echo "$deps"; grep -m1 '^ *image: ghcr.io/docspring/visualci/mirror/rust:' .github/workflows/ci.yml; } | sha256sum | cut -c1-24)
+          hash=$( { git ls-files -s docker/renderer.Dockerfile docker/renderer.version docker/renderer rust-toolchain.toml $paths; grep -v '^version = ' Cargo.toml; echo "$deps"; grep -m1 '^ *image: ghcr.io/docspring/visualci/mirror/rust:' .github/workflows/ci.yml; } | sha256sum | cut -c1-24)
           echo "tag=ghcr.io/docspring/visualci-renderer:inputs-$hash" >>"$GITHUB_OUTPUT"
           if digest=$(docker buildx imagetools inspect "ghcr.io/docspring/visualci-renderer:inputs-$hash" --format '{{json .Manifest}}' 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])'); then
             echo "existing=$digest" >>"$GITHUB_OUTPUT"
@@ -832,6 +842,8 @@ jobs:
             node:24-trixie-slim=docker-image://ghcr.io/docspring/visualci/mirror/node:24-trixie-slim@sha256:efb444a6c8b45a1ebdd70974912147dc2be917714174f52334e236aa23c0e3a6
             debian:trixie-slim=docker-image://ghcr.io/docspring/visualci/mirror/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
           push: ${{ env.PUSH == 'true' }}
+          # Pull requests load it into the runner's Docker for the fixtures and Trivy below; main pushes it.
+          load: ${{ env.PUSH != 'true' }}
           build-args: RENDERER_VERSION=${{ steps.version.outputs.renderer }}
           tags: |
             ${{ steps.renderer_inputs.outputs.tag }}
@@ -842,6 +854,12 @@ jobs:
         env:
           DIGEST: ${{ steps.renderer_inputs.outputs.existing || steps.renderer_build.outputs.digest }}
         run: echo "digest=$DIGEST" >>"$GITHUB_OUTPUT"
+      # The renderer image draws each PDF in crates/visualci-renderer/tests/fixtures, or fails it at once as permanent
+      # (sc-10019). A reused image is pulled from the registry.
+      - name: Renderer fixtures
+        env:
+          IMAGE: ${{ steps.renderer_inputs.outputs.tag }}
+        run: scripts/ci/renderer-fixtures.sh "$IMAGE"
       # Trivy on the images: fixable HIGH and CRITICAL vulnerabilities (ignores with an expiry in .trivyignore.yaml),
       # and forbidden licences (AGPL and the like). It gates pull requests. On main it only reports, so a CVE published
       # today never holds back a deploy; the Audit workflow scans the live app image daily and fails there.

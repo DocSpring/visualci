@@ -424,6 +424,8 @@ export type SnapshotRow = {
   state: SnapshotState
   review: SnapshotReview
   error: string | null
+  /** Documents drawn, but not quite as the PDF is written (form fields with a fallback appearance): one a line. */
+  warning?: string
   /** The head's page count (the base's for a removed snapshot). */
   pages: number
   /** The base's page count: differs from `pages` when the document gained or lost pages. */
@@ -573,6 +575,8 @@ export type SnapshotData = {
     state: SnapshotState
     review: SnapshotReview
       error: string | null
+    /** Documents drawn, but not quite as the PDF is written (form fields with a fallback appearance): one a line. */
+    warning?: string
     meta: Record<string, unknown>
     /** Text snapshots: the ignore rules applied to both sides, and where each came from. */
     ignore_rules?: AppliedIgnoreRule[] | null

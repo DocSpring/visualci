@@ -894,6 +894,11 @@ select.input {
   font-size: var(--text-sm);
 }
 
+/* A render's warnings, one a line (sc-10019). */
+.render-warning {
+  white-space: pre-line;
+}
+
 /* A large suite's unchanged groups (sc-8868): the sentence, then the groups listed on demand. */
 .groups-notice {
   flex-direction: column;
