@@ -5,3 +5,6 @@ target/
 frontend/dist
 frontend/dist-site
 .dev-host
+
+# Python bytecode (scripts/ci).
+__pycache__/

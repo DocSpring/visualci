@@ -501,7 +501,8 @@ export function SnapshotPage() {
           )}
           {snapshot.warning && (
             <p className="notice">
-              <span>
+              {/* One warning a line (a form's fallback, each blank page). */}
+              <span className="render-warning">
                 <strong>Drawn with a warning:</strong> {snapshot.warning}
               </span>
             </p>

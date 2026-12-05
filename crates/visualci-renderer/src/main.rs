@@ -402,10 +402,27 @@ async fn draw_local(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Exit code of VisualCI's PDFBox rasterizer (docker/renderer/VisualciRender.java) for a PDF it can't read or draw.
+/// Exit code of VisualCI's PDFBox rasterizer (docker/renderer/VisualciRender.java) for a PDF it can't read. It exits 3
+/// when it runs out of memory and 5 when it can't write a page, both worth another attempt.
 const PDFBOX_UNREADABLE: i32 = 4;
 /// What VisualCI's PDFBox rasterizer prints on stdout before each warning.
 const WARNING_PREFIX: &str = "visualci-warning: ";
+
+/// Whether an engine's failure is the PDF's own, the same on every attempt: PDFBox's "can't read this PDF" exit, and
+/// MuPDF's errors (it exits 1) other than running out of memory or disk, or failing to open a file. Anything else (out
+/// of memory, a page that couldn't be written, killed by a signal, an unexpected exit) may go another way next time.
+fn failure_is_permanent(engine_name: &str, code: Option<i32>, stderr: &str) -> bool {
+    match (engine_name, code) {
+        ("pdfbox", Some(code)) => code == PDFBOX_UNREADABLE,
+        ("mutool", Some(1)) => {
+            let stderr = stderr.to_lowercase();
+            !["out of memory", "cannot allocate", "no space left", "cannot open file"]
+                .iter()
+                .any(|transient| stderr.contains(transient))
+        }
+        _ => false,
+    }
+}
 
 /// Rasterize every page. Returns the PNG paths in page order, and the engine's warnings.
 async fn rasterize(
@@ -460,14 +477,11 @@ async fn rasterize(
             .find_map(|l| l.strip_prefix("visualci-error: "))
             .map_or_else(|| stderr.chars().take(2000).collect::<String>(), str::to_string);
         let message = format!("{program} failed ({}): {detail}", output.status);
-        // The PDF can't be read or drawn: PDFBox's parse and render errors, and MuPDF's errors (it exits 1). Anything
-        // else (out of memory, killed by a signal, an unexpected exit) may go another way next time.
-        let deterministic = match (engine_name, output.status.code()) {
-            ("pdfbox", Some(code)) => code == PDFBOX_UNREADABLE,
-            ("mutool", Some(code)) => code == 1,
-            _ => false,
-        };
-        return Err(if deterministic { permanent(message) } else { anyhow!(message) });
+        return Err(if failure_is_permanent(engine_name, output.status.code(), &stderr) {
+            permanent(message)
+        } else {
+            anyhow!(message)
+        });
     }
     let mut pages: Vec<(u32, PathBuf)> = std::fs::read_dir(&out)?
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -526,4 +540,46 @@ async fn extract_text(pdf: &Path, dir: &Path, pages: usize) -> Vec<String> {
     (1..=pages)
         .map(|n| std::fs::read_to_string(out.join(format!("page-{n}.txt"))).unwrap_or_default().trim_end().to_string())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pdfbox_failures_are_permanent_only_for_a_pdf_it_cant_read() {
+        assert!(failure_is_permanent("pdfbox", Some(4), "visualci-error: End-of-File, expected line"));
+        for code in [1, 3, 5, 137] {
+            assert!(!failure_is_permanent("pdfbox", Some(code), ""), "exit {code}");
+        }
+        // Killed by a signal.
+        assert!(!failure_is_permanent("pdfbox", None, ""));
+    }
+
+    #[test]
+    fn mupdf_errors_are_permanent_unless_memory_disk_or_files_ran_out() {
+        assert!(failure_is_permanent("mutool", Some(1), "error: cannot recognize xref format\nerror: cannot draw"));
+        for stderr in [
+            "error: out of memory",
+            "error: malloc: Cannot allocate memory",
+            "error: cannot write: No space left on device",
+            "error: cannot open file '/tmp/x/page-1.png': Permission denied",
+        ] {
+            assert!(!failure_is_permanent("mutool", Some(1), stderr), "{stderr}");
+        }
+        assert!(!failure_is_permanent("mutool", Some(2), "error: cannot recognize xref format"));
+        assert!(!failure_is_permanent("mutool", None, ""));
+        assert!(!failure_is_permanent("other", Some(4), ""));
+    }
+
+    #[test]
+    fn a_failure_body_says_permanent_only_for_a_permanent_failure() {
+        let body = failure_body(&permanent("pdfbox failed: End-of-File").context("drawing the PDF"));
+        assert_eq!(
+            body,
+            serde_json::json!({ "error": "drawing the PDF: pdfbox failed: End-of-File", "permanent": true })
+        );
+        let body = failure_body(&anyhow!("pdfbox failed (exit status: 3): out of memory"));
+        assert_eq!(body, serde_json::json!({ "error": "pdfbox failed (exit status: 3): out of memory" }));
+    }
 }

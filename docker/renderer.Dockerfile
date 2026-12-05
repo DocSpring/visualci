@@ -29,6 +29,7 @@ COPY --from=build /src/target/release/visualci-renderer /visualci-renderer
 # against them with the JDK of the same Debian release as the runtime's JRE. TwelveMonkeys jars are checked against
 # Maven Central's published SHA-1s (fetched over TLS from the same host).
 FROM debian:trixie-slim AS pdfbox
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG PDFBOX_VERSION=3.0.8
 ARG PDFBOX_SHA256=f6b3a80c39747ff0ef5d06708bc03882152403de58dbef4a1fbffbee568eceb1
 ARG TWELVE_MONKEYS_VERSION=3.15.3
@@ -42,8 +43,8 @@ RUN printf '%s\n' \
       'Types: deb' "URIs: http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT}" 'Suites: trixie-security' \
       'Components: main' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' \
       > /etc/apt/sources.list.d/debian.sources \
- && apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl openjdk-21-jdk-headless \
+ && apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates curl openjdk-21-jdk-headless \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/pdfbox
 RUN set -eu; mkdir -p libs; \
@@ -60,7 +61,7 @@ RUN set -eu; mkdir -p libs; \
     echo "${JAI_IMAGEIO_JPEG2000_SHA256}  libs/jai-imageio-jpeg2000.jar" | sha256sum -c -
 COPY docker/renderer/VisualciRender.java /tmp/render/
 RUN javac --release 21 -Xlint:all -Werror -cp pdfbox-app.jar -d /tmp/render/classes /tmp/render/VisualciRender.java \
- && jar --create --file libs/visualci-render.jar -C /tmp/render/classes .
+ && jar --create --date=2026-12-04T00:00:00Z --file libs/visualci-render.jar -C /tmp/render/classes .
 
 FROM debian:trixie-slim
 ARG DEBIAN_SNAPSHOT
@@ -70,8 +71,8 @@ RUN printf '%s\n' \
       'Types: deb' "URIs: http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT}" 'Suites: trixie-security' \
       'Components: main' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' \
       > /etc/apt/sources.list.d/debian.sources \
- && apt-get update \
- && apt-get install -y --no-install-recommends \
+ && apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
       ca-certificates curl openjdk-21-jre-headless mupdf-tools \
       fonts-noto-core fonts-noto-extra fonts-noto-cjk fonts-noto-color-emoji fonts-liberation fonts-dejavu-core \
       fontconfig \

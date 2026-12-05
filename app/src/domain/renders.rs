@@ -255,11 +255,17 @@ pub async fn warnings(render_ids: &[i64]) -> laravel::Result<std::collections::H
 ///
 /// # Errors
 /// On a database error.
-pub async fn fail(mut render: Render, error: &str) -> laravel::Result<Render> {
+pub async fn fail(render: Render, error: &str) -> laravel::Result<Render> {
+    let attempts = render.attempts;
+    fail_with_attempts(render, error, attempts).await
+}
+
+/// Fail the render and set its attempts, in one update.
+async fn fail_with_attempts(mut render: Render, error: &str, attempts: i32) -> laravel::Result<Render> {
     let now = laravel::now().timestamp();
     let render_ms = render.claimed_at.map(|claimed| now.as_millisecond() - claimed.as_millisecond());
     let error = Some(error.chars().take(4000).collect::<String>());
-    update!(render { state: "failed", error, completed_at: Some(now), render_ms }).await?;
+    update!(render { state: "failed", error, completed_at: Some(now), render_ms, attempts }).await?;
     Ok(render)
 }
 
@@ -269,10 +275,9 @@ pub async fn fail(mut render: Render, error: &str) -> laravel::Result<Render> {
 ///
 /// # Errors
 /// On a database error.
-pub async fn fail_permanently(mut render: Render, error: &str) -> laravel::Result<Render> {
+pub async fn fail_permanently(render: Render, error: &str) -> laravel::Result<Render> {
     let attempts = render.attempts.max(MAX_ATTEMPTS);
-    update!(render { attempts }).await?;
-    fail(render, error).await
+    fail_with_attempts(render, error, attempts).await
 }
 
 /// The error a render gets when its claims ran out: every attempt was claimed and none finished.

@@ -1,7 +1,8 @@
 # hadolint (Dockerfile lint), run by CI's security job and the pre-commit hook. Fails on warnings and errors.
 failure-threshold: warning
 ignored:
-  # Pin apt package versions: Debian's archive drops a superseded version, so a pinned `pkg=1.2-3` stops installing at
-  # the next security update. The base image is pinned by digest instead (CI's build-contexts, .github/mirror.txt),
-  # and the app's image takes Debian's security updates on every build.
+  # Pin apt package versions: Debian's live archive drops a superseded version, so a pinned `pkg=1.2-3` stops installing
+  # at the next security update. The base images are pinned by digest instead (CI's build-contexts,
+  # .github/mirror.txt). The app's image takes Debian's security updates on every build; the renderer's installs from
+  # snapshot.debian.org at a pinned date (DEBIAN_SNAPSHOT in docker/renderer.Dockerfile), which pins every version.
   - DL3008
