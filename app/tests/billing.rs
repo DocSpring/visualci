@@ -621,3 +621,27 @@ async fn subscription_events_leave_a_staff_organization_staff(app: Application) 
     assert_eq!(plan.as_deref(), Some("staff"));
     Ok(())
 }
+
+/// Team's first period starts on the day Stripe bills from (the subscription's `billing_cycle_anchor`), not when the
+/// Checkout event was stamped, which can fall on the next day (sc-9146).
+#[laravel::test(app = stripe_with_key)]
+async fn checkout_takes_teams_anchor_from_the_subscription(app: Application) -> laravel::Result<()> {
+    let _stripe = client::fake().with("api.stripe.com/*", |_r: &client::Request| -> client::FakeResponse {
+        client::response().json(json!({ "id": "sub_1", "billing_cycle_anchor": 1_796_169_598 }))
+    });
+    let org = org().await?;
+    post(
+        &app,
+        json!({ "type": "checkout.session.completed", "created": 1_796_169_605, "livemode": false, "data": { "object": {
+            "mode": "subscription", "payment_status": "paid", "subscription": "sub_1", "customer": "cus_1",
+            "metadata": { "organization_id": org.to_string() } } } }),
+    )
+    .await
+    .assert_ok();
+    let anchor: Option<i64> =
+        db::query!("SELECT extract(epoch FROM allowance_anchor)::BIGINT FROM organizations WHERE id = {org}")
+            .scalar()
+            .await?;
+    assert_eq!(anchor, Some(1_796_169_598), "23:59:58 the day before, not the event's 00:00:05");
+    Ok(())
+}
