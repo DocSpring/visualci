@@ -45,8 +45,8 @@ first, then the plan's credits and packs like any other project. Private project
 
 A project is open source when:
 
-- it's linked to a repository on github.com or gitlab.com (not a self-managed GitLab) that's public, with an
-  OSI-approved licence. VisualCI checks when you link the repository, when GitHub says it changed, and once a day;
+- it's linked to a public repository on github.com with an OSI-approved licence. VisualCI checks when you link the
+  repository, when GitHub says it changed, and once a day;
 - it's public on VisualCI (Public project, in its settings): anyone can see its builds.
 
 Nobody applies. The billing page shows the open source credits used this month, and the Usage tab shows each
