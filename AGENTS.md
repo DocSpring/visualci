@@ -41,9 +41,11 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   first (`scripts/changelog.mjs` checks the order). Internal work (tests, CI, refactors, staff tools) doesn't.
 - No backwards compatibility before launch. There are no old setups to keep working: rename, change formats and
   drop old behaviour outright, with no redirects, aliases, fallbacks or shims for the old way (Nathan, 1 Dec 2026).
-- `skills/` is generated from the docs pages with `skill:` front matter. After editing such a page, run
-  `node scripts/skills.mjs` in `frontend` and commit `skills/`; CI fails when they differ. Bump the version in
-  `.claude-plugin/plugin.json` and `marketplace.json` when a skill changes.
+- `plugin/skills/` is generated from the docs pages with `skill:` front matter. After editing such a page, run
+  `node scripts/skills.mjs` in `frontend` and commit `plugin/` and the files it writes; CI fails when they differ.
+  Bump the version in `plugin/.claude-plugin/plugin.json` when a skill changes (the script copies it to the
+  marketplaces and the Cursor and Gemini manifests). `plugin/` may hold only Markdown, text, JSON, YAML and images:
+  the Claude plugin directory refuses anything else from an unverified organization.
 - A change to the CLI (crates/visualci-cli or crates/visualci-core) bumps the workspace version in Cargo.toml and
   Cargo.lock's visualci-* entries, and the version defaults in clients/github-action/action.yml and
   clients/circleci-orb/orb.yml. CI's `cli-version` job fails without them; once CI passes on main, the release

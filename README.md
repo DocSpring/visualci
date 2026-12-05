@@ -23,8 +23,8 @@ Status: live at https://visualci.com (the app is at https://app.visualci.com, th
 
 ## Agent skills and plugin
 
-`skills/` holds one agent skill for each CI provider and test tool, generated from the docs pages. The repository is
-also a Claude Code plugin with the MCP server:
+`plugin/skills/` holds one agent skill for each CI provider and test tool, generated from the docs pages. `plugin/` is
+a Claude Code and Cursor plugin with the skills and the MCP server, and the repository is its marketplace:
 
 ```sh
 claude plugin marketplace add DocSpring/visualci

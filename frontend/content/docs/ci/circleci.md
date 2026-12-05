@@ -16,7 +16,10 @@ jobs:
       - checkout
       - run:
           name: Install VisualCI
-          command: curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION={{cli_version}} VISUALCI_INSTALL_DIR="$HOME/bin" sh
+          command: |
+            curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/v{{cli_version}}/visualci-x86_64-unknown-linux-musl.tar.gz
+            echo "{{cli_sha256}}  visualci.tar.gz" | sha256sum -c
+            mkdir -p "$HOME/bin" && tar xzf visualci.tar.gz --strip-components=1 -C "$HOME/bin" visualci-x86_64-unknown-linux-musl/visualci
       - run:
           name: Start a VisualCI build
           command: echo "export VISUALCI_BUILD_ID=$($HOME/bin/visualci build create)" >> "$BASH_ENV"

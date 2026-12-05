@@ -46,10 +46,10 @@ npx playwright@1.65.2 install --with-deps --only-shell chromium
 
 For snapshots without a browser, `default-features = false` leaves the browser out.
 
-Then the CLI, and a project token (see [Quick start](/docs/quick-start/)):
+Then install the CLI once, on Linux or macOS ([read the script](https://visualci.com/install.sh) first), and set a project token (see [Quick start](/docs/quick-start/)):
 
 ```sh
-curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION={{cli_version}} sh
+curl -fsSL https://visualci.com/install.sh | sh
 export VISUALCI_TOKEN=vci_...
 ```
 
@@ -76,7 +76,9 @@ On GitHub Actions:
     node-version: 22
 - run: npx -y playwright@1.65.2 install --with-deps --only-shell chromium
 - run: |
-    curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION={{cli_version}} VISUALCI_INSTALL_DIR="$HOME/bin" sh
+    curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/v{{cli_version}}/visualci-x86_64-unknown-linux-musl.tar.gz
+    echo "{{cli_sha256}}  visualci.tar.gz" | sha256sum -c
+    mkdir -p "$HOME/bin" && tar xzf visualci.tar.gz --strip-components=1 -C "$HOME/bin" visualci-x86_64-unknown-linux-musl/visualci
     echo "$HOME/bin" >> "$GITHUB_PATH"
 - run: visualci test -- cargo test --locked
   env:

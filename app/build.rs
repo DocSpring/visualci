@@ -1,5 +1,5 @@
 //! The folders app/ embeds at compile time (database/migrations through `laravel::db::migrations!`, the repository's
-//! skills/ through `include_dir!`) aren't inputs Cargo or a compile cache (kache in CI) can see: a new file in one would
+//! plugin/skills/ through `include_dir!`) aren't inputs Cargo or a compile cache (kache in CI) can see: a new file in one would
 //! leave the crate's key unchanged and could ship a binary without it. So each folder's contents are hashed into an
 //! environment variable the code that embeds it reads (`env!`), which makes them part of the key.
 use std::collections::hash_map::DefaultHasher;
@@ -32,5 +32,5 @@ fn contents_hash(var: &str, dir: &str) {
 
 fn main() {
     contents_hash("VISUALCI_MIGRATIONS_HASH", "database/migrations");
-    contents_hash("VISUALCI_SKILLS_HASH", "../skills");
+    contents_hash("VISUALCI_SKILLS_HASH", "../plugin/skills");
 }

@@ -679,8 +679,9 @@ review is the publish step. Only images from the `ci` environment are published.
 ## Agent skills
 
 One skill per CI provider and test tool, plus setup, review, local runs and visualci.yml, each generated from its docs
-page (`frontend/scripts/skills.mjs`, checked in CI). They're published four ways: the repository is a Claude
-Code plugin with the MCP server, `npx skills add` reads `skills/` or visualci.com's `/.well-known/agent-skills/`
+page (`frontend/scripts/skills.mjs`, checked in CI). They're published four ways: `plugin/` is a Claude
+Code and Cursor plugin with the MCP server (the repository is its marketplace and a Gemini CLI extension),
+`npx skills add` reads `plugin/skills/` or visualci.com's `/.well-known/agent-skills/`
 index, llms.txt lists them, and the MCP server's `get_skill` returns them.
 
 ## Admin tools

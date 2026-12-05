@@ -4,4 +4,5 @@
 declare const __VISUALCI_BLOG__: boolean
 /** Set by vite.config.ts: the CLI release the docs' snippets install (scripts/cli-version.mjs). */
 declare const __VISUALCI_CLI_VERSION__: string
+declare const __VISUALCI_CLI_SHA256__: string
 declare const __VISUALCI_HOSTS__: { site: string; app: string; api: string; mcp: string }

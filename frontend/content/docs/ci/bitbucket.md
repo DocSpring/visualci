@@ -14,7 +14,9 @@ pipelines:
         name: Test
         image: node:24
         script:
-          - curl -fsSL https://visualci.com/install.sh | VISUALCI_VERSION={{cli_version}} VISUALCI_INSTALL_DIR=/usr/local/bin sh
+          - curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/v{{cli_version}}/visualci-x86_64-unknown-linux-musl.tar.gz
+          - echo "{{cli_sha256}}  visualci.tar.gz" | sha256sum -c
+          - mkdir -p /usr/local/bin && tar xzf visualci.tar.gz --strip-components=1 -C /usr/local/bin visualci-x86_64-unknown-linux-musl/visualci
           - export VISUALCI_BUILD_ID=$(visualci build create)
           - npm test -- -u # write snapshots instead of failing; see the snapshot guides
           - visualci upload --from auto src tests
