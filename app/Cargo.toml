@@ -93,7 +93,6 @@ envschema = { path = "../crates/envschema" }
 # VisualCI's own crates, shared with the CLI.
 visualci-core = { path = "../crates/visualci-core", features = ["bundle"] }
 tempfile.workspace = true
-snapshot-diff = { path = "../crates/snapshot-diff" }
 
 [dev-dependencies]
 # Hand-made bundles in tests/bundle_uploads.rs: links, bad paths, a zstd bomb
@@ -106,3 +105,7 @@ regex = "1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 # A GitHub App key made at test time, so no private key is committed
 rsa = { version = "0.9", features = ["pem"] }
+
+# cargo-shear (CI's lint job): the migrations are compiled in by laravel::db::migrations!, not by `mod`.
+[package.metadata.cargo-shear]
+ignored-paths = ["database/migrations/*.rs"]
