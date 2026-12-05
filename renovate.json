@@ -16,9 +16,6 @@
   "labels": [
     "dependencies"
   ],
-  "ignorePaths": [
-    "**/node_modules/**"
-  ],
   "packageRules": [
     {
       "description": "Base images: CI builds from the digest-pinned linux/amd64 copies in .github/mirror.txt (build-contexts), not from the FROM tags, so a tag bump alone changes nothing CI builds. Bump an image in mirror.txt by hand (its header says how).",
@@ -29,21 +26,26 @@
       "enabled": false
     },
     {
-      "description": "The Rust toolchain and the renderer's own dependencies are in the renderer's inputs hash: a change rebuilds the renderer, which can move pixels in every customer's diffs. Listed on the dependency dashboard, a PR only when someone ticks it there, and the PR's VisualCI build is reviewed before it merges.",
-      "matchFileNames": [
-        "rust-toolchain.toml",
-        "crates/visualci-renderer/Cargo.toml"
+      "description": "Images in the workflows (services: and container:) are the digest-pinned mirror copies (.github/mirror.txt), private and bumped by hand like the base images.",
+      "matchManagers": [
+        "github-actions"
       ],
-      "dependencyDashboardApproval": true
+      "matchDatasources": [
+        "docker"
+      ],
+      "enabled": false
     },
     {
-      "description": "A change under crates/visualci-cli or crates/visualci-core needs a CLI version bump (scripts/ci/cli_version.sh), which the PR's author adds.",
-      "matchFileNames": [
-        "crates/visualci-cli/Cargo.toml",
-        "crates/visualci-core/Cargo.toml"
+      "description": "Rust dependencies: the root Cargo.toml and Cargo.lock are in the renderer's inputs hash, so any change to them rebuilds the renderer, which can move pixels in every customer's diffs. Listed on the dependency dashboard, a PR only when someone ticks it there; its VisualCI build is reviewed before it merges. The Rust toolchain (rust-toolchain.toml, and the rust image in mirror.txt) is bumped by hand.",
+      "matchManagers": [
+        "cargo"
       ],
+      "matchFileNames": [
+        "Cargo.toml"
+      ],
+      "dependencyDashboardApproval": true,
       "prBodyNotes": [
-        "This changes the CLI: bump the workspace version in `Cargo.toml` (and Cargo.lock's `visualci-*` entries) before merging, or CI's `cli-version` job fails."
+        "This rebuilds the renderer. Review this PR's VisualCI build for moved pixels before merging. If it changes `crates/visualci-cli` or `crates/visualci-core`, bump the CLI's workspace version too (CI's `cli-version` job)."
       ]
     },
     {
