@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { buildModel, render, type Manifest } from "visualci-gallery/render";
+import { buildModel, render, screenshot, type Manifest } from "visualci-gallery/render";
 
 const site = join(import.meta.dirname, "../examples/site");
 const fixture = join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json");
@@ -112,6 +112,12 @@ describe("examples/site", () => {
     const seeAll = q<HTMLAnchorElement>(".vg-see-all a");
     expect([seeAll.getAttribute("href"), seeAll.textContent]).toEqual(["/screenshots/", "See all screenshots"]);
     expect(root.dataset.vgTheme).toBe("light");
+  });
+
+  it("overview.astro: one screenshot, a <picture> with the dark shot for dark readers", () => {
+    const shot = screenshot(JSON.parse(readFileSync(fixture, "utf8")) as Manifest, { screen: "overview", link: true });
+    expect(shot).toContain("<picture>");
+    expect(page("overview")).toContain(shot.trim());
   });
 
   it("app.astro: with themeSwitch={false} the gallery follows the layout's toggle", async () => {

@@ -23,7 +23,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./Gallery.astro": "./src/Gallery.astro"
+    "./Gallery.astro": "./src/Gallery.astro",
+    "./Screenshot.astro": "./src/Screenshot.astro"
   },
   "scripts": {
     "test": "vitest run"
