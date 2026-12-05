@@ -129,8 +129,9 @@ pub async fn sync(project: &Project, budget: std::time::Duration) -> laravel::Re
     let mut missing: Vec<&gallery::Item> = wanted.values().filter(|i| !have.contains_key(&i.sha256)).copied().collect();
     // In the gallery's order, so the cards a visitor sees first get theirs first.
     missing.sort_by(|a, b| a.path.cmp(&b.path));
-    let versions_missing: Vec<&String> =
+    let mut versions_missing: Vec<&String> =
         for_versions.iter().filter(|sha| !have.contains_key(*sha) && !wanted.contains_key(sha.as_str())).collect();
+    versions_missing.sort();
     let mut failed: Option<laravel::Error> = None;
     if !missing.is_empty() || !versions_missing.is_empty() {
         let store = BlobStore::current().await?;

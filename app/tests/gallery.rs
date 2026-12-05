@@ -648,7 +648,7 @@ async fn versions(app: Application) -> laravel::Result<()> {
     app.get(format!("{base}@v9/web/home.png")).await.assert_status(404);
     app.get(format!("{base}@v1-0-0/web/nope.png")).await.assert_status(404);
     // Thumbnails are made in the background (the sync queue runs at once in tests): the version's is filled in.
-    app::domain::gallery_thumbs::sync(&w.project).await?;
+    app::domain::gallery_thumbs::sync(&w.project, app::domain::gallery_thumbs::BUDGET).await?;
     let manifest: Value = app.get(format!("{base}@v1-0-0.json")).await.json().clone();
     let home = manifest["groups"][0]["items"].as_array().unwrap().iter().find(|i| i["name"] == "web/home").unwrap();
     assert_eq!(home["thumb"]["width"], 640, "{manifest}");
