@@ -103,6 +103,11 @@ pub fn detect(text: &str) -> Option<Detected> {
     use spdx::detection::{LicenseType, TextData};
     let store = STORE.as_ref()?;
     let found = store.analyze(&TextData::new(text));
+    // Struck-out text (Markdown `~~`, HTML `<del>`, `<s>`, `<strike>`) reads as a licence's words but takes them back.
+    let lower = text.to_lowercase();
+    if ["~~", "<del", "<s>", "<strike"].iter().any(|m| lower.contains(m)) {
+        return Some(Detected { id: found.name, score: found.score, exact: false });
+    }
     if found.license_type == LicenseType::Original
         && spdx::license_id(found.name).is_some_and(|l| same_words(text, l.text(), l))
     {
@@ -141,8 +146,9 @@ pub fn same_words(file: &str, licence: &str, id: spdx::LicenseId) -> bool {
 
 /// A text's words, lowercased, without punctuation or a list marker at the start of a line.
 fn words(text: &str) -> Vec<String> {
-    static MARKER: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"^\s*(\d{1,2}[.)]|[*\-•]|\([a-z0-9]{1,3}\))\s+").expect("a valid pattern"));
+    static MARKER: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"^\s*(\d{1,2}[.)]|[*\-•]|\(([a-z]|[ivx]{1,4}|\d{1,2})\))\s+").expect("a valid pattern")
+    });
     text.lines()
         .flat_map(|line| {
             MARKER
@@ -204,37 +210,88 @@ const TERMS: &[&str] = &[
 ];
 
 /// A licence text without the notices above it: blank lines, a title made only of the licence's own name (`MIT
-/// License`, `The MIT License (MIT)`), copyright lines (`Copyright (c) 2014-2015 bpampuch`, and a line of years and
-/// names under one) and "All rights reserved.". Each is short and has none of the [`TERMS`] words; anything else ends
-/// the notices, so terms written above a licence, or into its copyright line, stay and have to match.
+/// License`, `The MIT License (MIT)`), copyright notices ([`copyright_notice`]: `Copyright (c) 2014-2015 bpampuch`),
+/// a line of years and a name under one (`2016-2026 liborm85`), and "All rights reserved.". Anything else ends the
+/// notices, so terms written above a licence, or into its copyright line, stay and have to match.
 #[must_use]
 pub fn without_notices(text: &str, id: spdx::LicenseId) -> String {
-    static YEAR: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"^(19|20)\d\d$").expect("a valid pattern"));
     let mut title_words: Vec<String> = words(&format!("{} {}", id.name, id.full_name));
     title_words.extend(["the", "version", "license", "licence"].map(String::from));
     let mut lines = text.lines().peekable();
     let mut after_copyright = false;
     while let Some(line) = lines.peek() {
         let w = words(line);
-        let clean = !w.iter().any(|w| TERMS.contains(&w.as_str()));
-        let lower = line.trim().to_lowercase();
-        let copyright = lower.starts_with("copyright") || lower.starts_with("(c)") || lower.starts_with('©');
-        let names = w.iter().filter(|w| !YEAR.is_match(w) && !["copyright", "c"].contains(&w.as_str())).count();
         let title = !w.is_empty() && w.len() <= 8 && w.iter().all(|w| title_words.contains(w));
-        let years = w.iter().any(|w| YEAR.is_match(w) || w.contains('-'));
+        let copyright = copyright_notice(line);
         let notice = w.is_empty()
             || title
             || w == ["all", "rights", "reserved"]
-            || (copyright && clean && names <= 12)
-            || (after_copyright && clean && years && w.len() <= 6);
+            || copyright
+            || (after_copyright && continuation(line));
         if !notice {
             break;
         }
-        after_copyright = copyright || (after_copyright && !w.is_empty() && !title);
+        after_copyright = copyright || (after_copyright && !w.is_empty());
         lines.next();
     }
     lines.collect::<Vec<_>>().join("\n")
+}
+
+/// A copyright notice's shape, and nothing more: `Copyright`, `(c)` or `©`, years, and a name of at most eight words
+/// (letters, digits, spaces, `,&'-`, an email address or link, "Inc." and the like, "All rights reserved."), with
+/// none of the [`TERMS`] words. A sentence after the name (`Acme. Commercial use is prohibited.`) isn't a notice.
+#[must_use]
+pub fn copyright_notice(line: &str) -> bool {
+    static NOTICE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?i)^(?:(?:copyright|\(c\)|©)\s*)+(?:(?:(?:19|20)\d\d(?:\s*[-–]\s*(?:(?:19|20)\d\d|present))?|<year>)\s*,?\s*)*(?:by\s+)?(?P<name>.*)$",
+        )
+        .expect("a valid pattern")
+    });
+    let Some(name) = NOTICE.captures(&tidy(line)).and_then(|c| c.name("name")).map(|m| m.as_str().to_string()) else {
+        return false;
+    };
+    plain_name(&name, 8)
+}
+
+/// A line of years and a name under a copyright notice (`2016-2026 liborm85`): years first, then at most three words
+/// of name, no commas.
+#[must_use]
+pub fn continuation(line: &str) -> bool {
+    static YEARS: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"^(?:19|20)\d\d(?:\s*[-–,]\s*(?:19|20)\d\d)*\s+(?P<name>.*)$").expect("a valid pattern")
+    });
+    let Some(name) = YEARS.captures(&tidy(line)).and_then(|c| c.name("name")).map(|m| m.as_str().to_string()) else {
+        return false;
+    };
+    !name.contains(',') && plain_name(&name, 3)
+}
+
+/// A notice line with what a name may carry set aside: email addresses, links, the dot of "Inc." and the like, and a
+/// closing "All rights reserved." or full stop.
+fn tidy(line: &str) -> String {
+    static EXTRAS: LazyLock<[regex::Regex; 4]> = LazyLock::new(|| {
+        [
+            regex::Regex::new(r"<[^<>\s]+@[^<>\s]+>|\S+@\S+\.\S+|\(?https?://\S+\)?").expect("a valid pattern"),
+            regex::Regex::new(r"(?i)\b(inc|ltd|llc|co|corp|jr|sr|gmbh|bv|ag|pty|plc)\.").expect("a valid pattern"),
+            regex::Regex::new(r"(?i)[.,]?\s*all rights reserved\.?\s*$").expect("a valid pattern"),
+            regex::Regex::new(r"\.\s*$").expect("a valid pattern"),
+        ]
+    });
+    let mut line = line.trim().to_string();
+    for (i, pattern) in EXTRAS.iter().enumerate() {
+        line = pattern.replace_all(&line, if i == 1 { "$1" } else { "" }).trim().to_string();
+    }
+    line
+}
+
+/// A name and nothing else: at most `most` words of letters, digits and `,&'’<>-` (a placeholder such as `<copyright
+/// holders>` included), with none of the [`TERMS`] words.
+fn plain_name(name: &str, most: usize) -> bool {
+    static NAME: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"^[\p{L}\p{N} ,&'’<>\-]*$").expect("a valid pattern"));
+    let w = words(name);
+    NAME.is_match(name) && w.len() <= most && !w.iter().any(|w| TERMS.contains(&w.as_str()))
 }
 
 /// A repository's licence file: its path and text.
@@ -573,6 +630,8 @@ mod tests {
             MIT.to_string(),
             MIT.replace("Jane Doe", "Jane Doe\nCopyright (c) 2023 John Roe and contributors"),
             MIT.replacen("MIT License", "The MIT License (MIT)", 1),
+            MIT.replace("Jane Doe", "Acme, Inc. <legal@acme.example> (https://acme.example). All rights reserved."),
+            MIT.replace("Copyright (c) 2021 Jane Doe", "Copyright © 2014–present, Jane Doe and contributors"),
             MIT.split("\n\n").collect::<Vec<_>>().join("\n\n\n"),
         ] {
             let found = read("LICENSE", &text).found;
@@ -591,6 +650,27 @@ mod tests {
             ("terms with a year", format!("Until 2030 no commercial use is permitted at all.\n{MIT}")),
             ("a title of terms", format!("No commercial use permitted under this license\n\n{MIT}")),
             ("a copyright line after it", format!("{MIT}\nCopyright 2024: no military use.\n")),
+            ("a sentence in the copyright line", MIT.replace("Jane Doe", "Acme. Free for individuals, companies pay.")),
+            ("a motto in the copyright line", MIT.replace("Jane Doe", "Acme. Don't be evil.")),
+            (
+                "a clause in the copyright line",
+                MIT.replace(
+                    "Jane Doe",
+                    "Acme - individuals exclusively; corporations need a separate written agreement",
+                ),
+            ),
+            (
+                "terms under the copyright line",
+                MIT.replace("Jane Doe", "Jane Doe\n2030 hobbyists exclusively, corporations excluded"),
+            ),
+            (
+                "a struck-out right",
+                MIT.replace(
+                    "merge, publish, distribute, sublicense, and/or sell",
+                    "~~merge, publish, distribute, sublicense, and/or sell~~",
+                ),
+            ),
+            ("(not) as a list marker", MIT.replace("to deal in the Software", "\n(not) to deal in the Software")),
             (
                 "a long copyright line",
                 MIT.replace(
