@@ -346,6 +346,32 @@ async fn a_busy_build_sends_at_most_one_change_every_gap() {
     assert!(*changes.last().unwrap() >= Duration::from_secs(10), "the changes after 9.3 s still arrive: {changes:?}");
 }
 
+/// The gap never leaves a page stale: a build's last change (its `complete`) a second after the previous event, then
+/// silence, still arrives when the gap ends, within the gap of the change itself.
+#[tokio::test(start_paused = true)]
+async fn the_last_change_after_a_burst_still_arrives() {
+    let (tx, rx) = broadcast::channel(1024);
+    let slot = Streams::default().take(&limits(10, 10, 10), "user:1", None).unwrap();
+    let (coalesce, gap) = (Duration::from_millis(300), Duration::from_secs(3));
+    let events = page_stream(rx, vec![build_topic(7)], coalesce, gap, Duration::from_secs(30), slot);
+    let last_change = Duration::from_millis(1300);
+    let sent = async {
+        // A burst for half a second (sent as one event at 0.3 s), then the build completes at 1.3 s, then nothing.
+        for _ in 0..10 {
+            tx.send(build_topic(7)).unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        tokio::time::sleep(last_change - Duration::from_millis(500)).await;
+        tx.send(build_topic(7)).unwrap();
+    };
+    let started = tokio::time::Instant::now();
+    let timed = events.map(|e| (started.elapsed(), format!("{e:?}")));
+    let (events, ()) = tokio::join!(timed.collect::<Vec<_>>(), sent);
+    let changes: Vec<Duration> = events.iter().filter(|(_, e)| e.contains("changed")).map(|(at, _)| *at).collect();
+    assert_eq!(changes, vec![coalesce, gap + coalesce], "the burst, then the completion when the gap ends");
+    assert!(changes[1] - last_change <= gap, "the completion arrives within {gap:?} of happening: {changes:?}");
+}
+
 #[tokio::test]
 async fn a_stream_that_fell_behind_reads_again() {
     let (tx, mut rx) = broadcast::channel(2);
