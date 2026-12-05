@@ -243,3 +243,148 @@ async fn app_paths_stay_the_apps_and_renames_are_capped(app: Application) -> lar
         .assert_ok();
     Ok(())
 }
+
+/// A token for `owner` in `table` (`user_tokens` or `project_tokens`).
+async fn token(table: &str, owner: i64) -> laravel::Result<String> {
+    let prefix = if table == "user_tokens" { "vcu" } else { "vci" };
+    let token = format!("{prefix}_{}", laravel::str::uuid7().simple());
+    let (hash, short) = (app::models::token_hash(&token), token[..6].to_string());
+    if table == "user_tokens" {
+        db::query!(
+            "INSERT INTO user_tokens (user_id, name, token_hash, token_prefix, created_at, updated_at) \
+             VALUES ({owner}, 'agent', {hash}, {short}, now(), now())"
+        )
+        .insert()
+        .await?;
+    } else {
+        db::query!(
+            "INSERT INTO project_tokens (project_id, name, token_hash, token_prefix, created_at, updated_at) \
+             VALUES ({owner}, 'ci', {hash}, {short}, now(), now())"
+        )
+        .insert()
+        .await?;
+    }
+    Ok(token)
+}
+
+/// The API changes an organization's name and slug with the settings page's rules and words: admins with a personal
+/// token only, and the old slug keeps working.
+#[laravel::test]
+async fn admins_rename_the_organization_over_the_api(app: Application) -> laravel::Result<()> {
+    let ada = person("Ada", "ada@example.com").await?;
+    let bob = person("Bob", "bob@example.com").await?;
+    let eve = person("Eve", "eve@example.com").await?;
+    let org = fixtures::organization("acme").await?;
+    let other = fixtures::organization("other").await?;
+    fixtures::member(&org, &ada, "admin").await?;
+    fixtures::member(&org, &bob, "member").await?;
+    let web = fixtures::project(&org, "web").await?;
+    let (ada_t, bob_t, eve_t) =
+        (token("user_tokens", ada.id).await?, token("user_tokens", bob.id).await?, token("user_tokens", eve.id).await?);
+    let ci = token("project_tokens", web.id).await?;
+    let patch = |path: &str, token: &str, body: serde_json::Value| {
+        app.patch(path).header("authorization", format!("Bearer {token}")).json(body)
+    };
+    let description = |r: &laravel::testing::TestResponse| r.json()["description"].as_str().unwrap_or("").to_string();
+
+    // A member who isn't an admin, a project token and someone outside are refused
+    let r = patch("/api/v1/organizations/acme", &bob_t, json!({ "slug": "acme-hq" })).await;
+    r.assert_status(403);
+    assert_eq!(description(&r), "only admins can change the organization's settings");
+    let r = patch("/api/v1/organizations/acme", &ci, json!({ "name": "CI's" })).await;
+    r.assert_status(403);
+    assert!(description(&r).contains("personal access token"), "{}", description(&r));
+    patch("/api/v1/organizations/acme", &eve_t, json!({ "name": "Evil" })).await.assert_status(404);
+    app.patch("/api/v1/organizations/acme").json(json!({ "name": "Anon" })).await.assert_status(401);
+
+    // The settings page's errors
+    let r = patch("/api/v1/organizations/acme", &ada_t, json!({ "slug": "Not A Slug" })).await;
+    r.assert_status(422);
+    assert!(description(&r).starts_with("slugs use lowercase letters"), "{}", description(&r));
+    patch("/api/v1/organizations/acme", &ada_t, json!({ "slug": "api" })).await.assert_status(422);
+    let r = patch("/api/v1/organizations/acme", &ada_t, json!({ "slug": "other" })).await;
+    r.assert_status(409);
+    assert_eq!(description(&r), "that slug is taken");
+    patch("/api/v1/organizations/acme", &ada_t, json!({ "name": "" })).await.assert_status(422);
+    patch("/api/v1/organizations/acme", &ada_t, json!({ "project_threshold": 0.5 })).await.assert_status(422);
+
+    // A name alone
+    patch("/api/v1/organizations/acme", &ada_t, json!({ "name": " Acme Ltd " }))
+        .await
+        .assert_ok()
+        .assert_json_path("name", "Acme Ltd")
+        .assert_json_path("slug", "acme")
+        .assert_json_path("role", "admin")
+        .assert_json_path("projects.0.project", "acme/web");
+
+    // A slug: the old one keeps working everywhere
+    patch("/api/v1/organizations/acme", &ada_t, json!({ "slug": "acme-hq" }))
+        .await
+        .assert_ok()
+        .assert_json_path("slug", "acme-hq")
+        .assert_json_path("name", "Acme Ltd")
+        .assert_json_path("projects.0.project", "acme-hq/web");
+    for t in [&bob_t, &ci] {
+        app.get("/api/v1/organizations/acme")
+            .header("authorization", format!("Bearer {t}"))
+            .await
+            .assert_ok()
+            .assert_json_path("slug", "acme-hq");
+    }
+    let page = app.get("/acme/web").acting_as(&bob).await;
+    page.assert_status(302);
+    assert_eq!(page.header("location").unwrap_or_default(), "/acme-hq/web");
+    app.get("/api/v1/organizations/other").header("authorization", format!("Bearer {ci}")).await.assert_status(404);
+    app.get("/api/v1/organizations/acme-hq")
+        .header("authorization", format!("Bearer {eve_t}"))
+        .await
+        .assert_status(404);
+    assert_eq!(app::models::Organization::by_slug("acme").await?.map(|o| o.id), Some(org.id));
+
+    // A project token reads the plan and its own project: no members, invitations, usage history or emails
+    app.post("/api/ui/orgs/acme-hq/invitations")
+        .acting_as(&ada)
+        .header("sec-fetch-site", "same-origin")
+        .json(json!({ "invitee": "zed@example.com", "role": "member" }))
+        .await
+        .assert_ok();
+    let r = app.get("/api/v1/organizations/acme-hq").header("authorization", format!("Bearer {ci}")).await;
+    r.assert_ok();
+    let body = r.json().clone();
+    assert_eq!((&body["members"], &body["invitations"], &body["usage_history"]), (&json!([]), &json!([]), &json!([])));
+    assert!(!body.to_string().contains("@example.com"), "{body}");
+    let r = app.get("/api/v1/organizations/acme-hq").header("authorization", format!("Bearer {ada_t}")).await;
+    assert_eq!(r.json()["invitations"][0]["email"], "zed@example.com", "{}", r.json());
+
+    // `{}` and the slug it has change nothing
+    let slugs = || async {
+        let id = org.id;
+        db::query!("SELECT count(*) FROM previous_organization_slugs WHERE organization_id = {id}")
+            .scalar::<i64>()
+            .await
+    };
+    let before = slugs().await?;
+    for body in [json!({}), json!({ "slug": "acme-hq" })] {
+        patch("/api/v1/organizations/acme-hq", &ada_t, body)
+            .await
+            .assert_ok()
+            .assert_json_path("slug", "acme-hq")
+            .assert_json_path("name", "Acme Ltd");
+    }
+    assert_eq!(slugs().await?, before);
+
+    // Another organization's old slug stays its own
+    fixtures::member(&other, &ada, "admin").await?;
+    patch("/api/v1/organizations/other", &ada_t, json!({ "slug": "other-new" })).await.assert_ok();
+    let r = patch("/api/v1/organizations/acme-hq", &ada_t, json!({ "slug": "other" })).await;
+    r.assert_status(409);
+    assert_eq!(description(&r), "that slug is taken");
+
+    // No token is a 401 whatever the body
+    app.patch("/api/v1/organizations/acme-hq")
+        .header("content-type", "application/json")
+        .body("{not json")
+        .await
+        .assert_status(401);
+    Ok(())
+}

@@ -1221,6 +1221,67 @@ async fn create_organization_refuses_a_taken_slug(app: Application) -> laravel::
     Ok(())
 }
 
+/// `update_organization` renames an organization with the settings page's rules: admins with a person's token, and the
+/// old slug keeps working. (New: today's server has no such tool.)
+#[laravel::test]
+async fn admins_update_the_organization(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "admins_update_the_organization";
+    let f = fixture().await?;
+    let org = Organization::find_or_fail(f.organization_id).await?;
+    let email = format!("{}@example.com", laravel::str::uuid7());
+    let bob = create!(User { pid: laravel::str::uuid7(), name: "bob", email: email, staff: false }).await?;
+    app::testing::fixtures::member(&org, &bob, "member").await?;
+    let bob_token = token("user_tokens", bob.id, "bob", "vcu").await?;
+    let (t, new) = (&f.user_token, format!("{}-hq", f.org));
+
+    let (err, r) = call(&app, TEST, &bob_token, "update_organization", json!({ "org": f.org, "slug": new })).await;
+    assert!(err, "{r}");
+    assert_eq!(r, json!("only admins can change the organization's settings"));
+    let (err, r) =
+        call(&app, TEST, &f.project_token, "update_organization", json!({ "org": f.org, "name": "CI" })).await;
+    assert!(err, "{r}");
+    assert!(r.as_str().unwrap_or("").contains("personal access token"), "{r}");
+    let (err, r) = call(&app, TEST, t, "update_organization", json!({ "org": f.org, "slug": "Bad Slug" })).await;
+    assert!(err, "{r}");
+    assert!(r.as_str().unwrap_or("").starts_with("slugs use lowercase letters"), "{r}");
+    let other = format!("{}-other", f.org);
+    create!(Organization { pid: laravel::str::uuid7(), slug: other.clone(), name: "Other" }).await?;
+    let (err, r) = call(&app, TEST, t, "update_organization", json!({ "org": f.org, "slug": other })).await;
+    assert!(err, "{r}");
+    assert_eq!(r, json!("that slug is taken"));
+
+    // Another organization's old slug stays its own
+    let other_org = Organization::by_slug(&other).await?.expect("the other organization");
+    let renamed = format!("{other}-2");
+    other_org.rename_slug(&renamed).await?.expect("renamed");
+    let (err, r) = call(&app, TEST, t, "update_organization", json!({ "org": f.org, "slug": other })).await;
+    assert!(err, "{r}");
+    assert_eq!(r, json!("that slug is taken"));
+    // Someone outside isn't told it exists
+    let email = format!("{}@example.com", laravel::str::uuid7());
+    let eve = create!(User { pid: laravel::str::uuid7(), name: "eve", email: email, staff: false }).await?;
+    let eve_token = token("user_tokens", eve.id, "eve", "vcu").await?;
+    let (err, r) = call(&app, TEST, &eve_token, "update_organization", json!({ "org": f.org, "name": "Eve's" })).await;
+    assert!(err, "{r}");
+    assert_eq!(r, json!(format!("no organization {} that this token can see", f.org)));
+
+    let (err, r) = call(&app, TEST, t, "update_organization", json!({ "org": f.org, "name": "Renamed" })).await;
+    assert!(!err, "{r}");
+    assert_eq!((r["name"].as_str(), r["slug"].as_str()), (Some("Renamed"), Some(f.org.as_str())));
+    let (err, r) = call(&app, TEST, t, "update_organization", json!({ "org": f.org, "slug": new })).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["slug"], json!(new));
+    assert_eq!(r["projects"][0]["project"], json!(format!("{new}/pdfs")));
+    // The old slug still names it, and its project
+    let (err, r) = call(&app, TEST, t, "get_organization", json!({ "org": f.org })).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["slug"], json!(new));
+    let (err, r) = call(&app, TEST, t, "get_project", json!({ "project": format!("{}/pdfs", f.org) })).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["project"], json!(format!("{new}/pdfs")));
+    Ok(())
+}
+
 /// A GitHub App key made once per run (base64 of its PEM).
 fn app_key() -> &'static str {
     static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();

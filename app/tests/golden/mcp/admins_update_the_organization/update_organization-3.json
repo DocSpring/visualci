@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "org": "<org:1>",
+    "slug": "Bad Slug"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "slugs use lowercase letters, digits and dashes, and can't be a reserved word such as account or api",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

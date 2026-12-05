@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "name": "Eve's",
+    "org": "<org:1>"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "no organization <org:1> that this token can see",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "org": "<org:1>",
+    "slug": "<org:1>-other"
+  },
+  "result": {
+    "content": [
+      {
+        "text": "that slug is taken",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}
