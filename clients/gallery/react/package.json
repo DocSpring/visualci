@@ -1,6 +1,6 @@
 {
   "name": "visualci-gallery-react",
-  "version": "0.1.0",
+  "version": "0.2.2",
   "description": "React components for a screenshots page from VisualCI's public gallery: rendered on the server (Next.js app router, or any React that renders to HTML), hydrated by visualci-gallery.",
   "license": "Apache-2.0",
   "homepage": "https://visualci.com/docs/gallery/react/",

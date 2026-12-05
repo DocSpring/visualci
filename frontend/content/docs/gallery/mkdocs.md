@@ -8,7 +8,7 @@ The `visualci-gallery` Python package comes with an MkDocs plugin. A `visualci-g
 It needs MkDocs 1.6 or later and Python 3.10 or later (tested with Material for MkDocs 9.8):
 
 ```sh
-pip install "visualci-gallery[mkdocs]==0.1.0"
+pip install "visualci-gallery[mkdocs]==0.2.2"
 ```
 
 A block needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/python/examples/mkdocs), which VisualCI's tests build and check in a browser.
@@ -137,7 +137,7 @@ The plugin tries three times, then fails the build with an error that names the 
 Pin the package in your requirements, so an update is a change you make:
 
 ```sh
-pip install "visualci-gallery[mkdocs]==0.1.0"
+pip install "visualci-gallery[mkdocs]==0.2.2"
 ```
 
 ## A band on the homepage

@@ -1,6 +1,6 @@
 {
   "name": "visualci-astro-gallery",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "An Astro component for a screenshots page from VisualCI's public gallery: rendered at build time, hydrated by visualci-gallery.",
   "license": "Apache-2.0",
   "homepage": "https://visualci.com/docs/gallery/",
