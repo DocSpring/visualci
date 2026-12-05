@@ -1,0 +1,60 @@
+{
+  "project": "acme/web",
+  "groups": [
+    {
+      "name": "Web",
+      "items": [
+        {
+          "name": "home-light-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home-light-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "f1",
+          "since": "2026-12-01T09:00:00+00:00",
+          "thumb": {
+            "url": "javascript:alert(1)",
+            "width": 640,
+            "height": 400
+          }
+        },
+        {
+          "name": "home-dark-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home-dark-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "f2",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "home-light-1440",
+          "platform": "webkit",
+          "url": "https://app.visualci.com/g/acme/web/home-light-1440@webkit.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "f3",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "settings_page-light-1440.webp",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/settings_page-light-1440.webp",
+          "width": 1440,
+          "height": 900,
+          "sha256": "f4",
+          "since": "2026-12-01T09:00:00+00:00"
+        },
+        {
+          "name": "settings_page-dark-1440.webp",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/settings_page-dark-1440.webp",
+          "width": 1440,
+          "height": 900,
+          "sha256": "f4d",
+          "since": "2026-12-01T09:00:00+00:00"
+        }
+      ]
+    }
+  ]
+}

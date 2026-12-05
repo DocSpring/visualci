@@ -7,6 +7,7 @@
   "headingLevel": 2,
   "id": "vg",
   "credit": true,
+  "preload": null,
   "groups": [
     {
       "name": "Web & <Mobile>",
@@ -28,7 +29,10 @@
               "url": "https://app.visualci.com/g/acme/web/q&a-light-1440.png?x=\"1\"",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "desktop",
@@ -36,7 +40,10 @@
               "url": "https://app.visualci.com/g/acme/web/q&a-dark-1440.png",
               "url2x": null,
               "width": 1440,
-              "height": 900
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         }
@@ -62,7 +69,10 @@
               "url": "https://app.visualci.com/g/acme/web/caf%C3%A9-light-390.png",
               "url2x": null,
               "width": 390,
-              "height": 844
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "phone",
@@ -70,7 +80,10 @@
               "url": "https://app.visualci.com/g/acme/web/caf%C3%A9-dark-390.png",
               "url2x": null,
               "width": 390,
-              "height": 844
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         }
@@ -96,7 +109,10 @@
               "url": "https://app.visualci.com/g/acme/web/x-light-390.png",
               "url2x": null,
               "width": 390,
-              "height": 844
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             },
             {
               "size": "phone",
@@ -104,7 +120,10 @@
               "url": "https://app.visualci.com/g/acme/web/x-dark-390.png",
               "url2x": null,
               "width": 390,
-              "height": 844
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
             }
           ]
         }
