@@ -9,7 +9,7 @@ rspec-snapshot writes one `.snap` file per snapshot to a `__snapshots__` directo
 
 ## 1. Stop committing snapshot files
 
-Already commit your snapshot files and review them in pull requests? You can keep doing that and skip steps 1 and 2: see [Keeping your committed snapshots](#keeping-your-committed-snapshots).
+Already commit your snapshot files and review them in pull requests? You can keep doing that and skip steps 1 to 3: see [Keeping your committed snapshots](#keeping-your-committed-snapshots).
 
 The baselines live on VisualCI, so the snapshot files don't belong in git. Add them to `.gitignore`:
 
@@ -50,9 +50,12 @@ To add VisualCI without changing how your tests run or what you commit, keep the
 
 ```sh
 bundle exec rspec
+test -z "$(git status --porcelain spec)"   # fail if a test wrote a snapshot nobody committed
 visualci upload --from rspec spec
 visualci build finalize
 ```
+
+rspec-snapshot writes a missing snapshot and passes, so without the `git status` line a pull request that forgot to commit one would upload it anyway.
 
 A snapshot that doesn't match its committed file still fails the test, and you update it as you do today (`UPDATE_SNAPSHOTS=true bundle exec rspec`). VisualCI compares each pull request's committed files with the approved ones: a change waits for review on the pull request's check, your agent reviews it over MCP, and the approval carries over when the pull request merges. See [Keep your committed snapshots](/docs/snapshots/committed/) for when to choose this.
 

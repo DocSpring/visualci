@@ -9,7 +9,7 @@ Jest writes snapshots to `__snapshots__/*.snap` next to each test file. VisualCI
 
 ## 1. Stop committing snapshot files
 
-Already commit your snapshot files and review them in pull requests? You can keep doing that and skip steps 1 and 2: see [Keeping your committed snapshots](#keeping-your-committed-snapshots).
+Already commit your snapshot files and review them in pull requests? You can keep doing that and skip steps 1 to 3: see [Keeping your committed snapshots](#keeping-your-committed-snapshots).
 
 The baselines live on VisualCI, so the snapshot files don't belong in git. Add them to `.gitignore`:
 
@@ -47,7 +47,7 @@ When a snapshot changed, CI still passes and the pull request's check waits. You
 To add VisualCI without changing how your tests run or what you commit, keep the snapshot files in git, run the tests as now, and upload the committed files as they are:
 
 ```sh
-npx jest --ci
+npx jest --ci                   # your current test command
 visualci upload --from jest src
 visualci build finalize
 ```
