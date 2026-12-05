@@ -7,6 +7,7 @@ export const docsSections: DocsSection[] = [
   {
     title: 'CI providers',
     slugs: [
+      'ci',
       'ci/github-actions',
       'ci/circleci',
       'ci/buildkite',

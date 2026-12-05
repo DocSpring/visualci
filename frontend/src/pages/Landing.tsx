@@ -8,6 +8,7 @@ import { OpenAppButton, SignIn } from '../components/SignIn'
 import { appUrl, siteUrl } from '../lib/hosts'
 import { useAppSession } from '../lib/appSession'
 import { SiteFooter } from '../components/SiteFooter'
+import { SiteMenu } from '../components/SiteMenu'
 import { AgentPrompt } from '../components/AgentPrompt'
 import { GalleryImage } from '../components/GalleryImage'
 import { GalleryZoom } from '../components/GalleryZoom'
@@ -132,6 +133,20 @@ export function SignInButton({ fallback = '#start' }: { fallback?: string }) {
   )
 }
 
+/** The homepage header's links, in the header on wide screens and in the menu on phones. */
+function SiteLinks() {
+  return (
+    <>
+      <a href={siteUrl('/docs/')}>Docs</a>
+      <a href="#agents">Agents</a>
+      <a href="#snapshots">Snapshot tests</a>
+      <a href="#pages">Page diffs</a>
+      <a href="#pricing">Pricing</a>
+      <a href="https://github.com/DocSpring/visualci">GitHub</a>
+    </>
+  )
+}
+
 export function Landing() {
   return (
     <div className="landing">
@@ -139,16 +154,14 @@ export function Landing() {
         <div className="lp-wrap lp-nav-inner">
           <Logo plain />
           <nav className="lp-links" aria-label="Sections">
-            <a href={siteUrl('/docs/')}>Docs</a>
-            <a href="#agents">Agents</a>
-            <a href="#snapshots">Snapshot tests</a>
-            <a href="#pages">Page diffs</a>
-            <a href="#pricing">Pricing</a>
-            <a href="https://github.com/DocSpring/visualci">GitHub</a>
+            <SiteLinks />
           </nav>
           <div className="lp-nav-end">
             <ThemeToggle />
             <SignInButton />
+            <SiteMenu>
+              <SiteLinks />
+            </SiteMenu>
           </div>
         </div>
       </header>
@@ -488,6 +501,9 @@ export function Landing() {
             <div className="lp-stack">
               <h3>Start with your own tests</h3>
               <SignIn />
+              <p>
+                Or read the <a href={siteUrl('/docs/quick-start/')}>quick start</a> first.
+              </p>
             </div>
           </div>
         </section>

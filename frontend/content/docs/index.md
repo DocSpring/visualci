@@ -11,7 +11,7 @@ A change doesn't fail the build. The pull request's GitHub check waits while you
 
 - [Quick start](/docs/quick-start/): install the GitHub App and pick your repositories, then the CLI, and run your first build.
 - [Coding agents](/docs/agents/): connect an agent to the MCP server and let it review builds.
-- [CI providers](/docs/ci/github-actions/): GitHub Actions, CircleCI, Buildkite, GitLab and the rest.
+- [CI providers](/docs/ci/): GitHub Actions, CircleCI, Buildkite, GitLab and the rest.
 
 ## What you can send
 
