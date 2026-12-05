@@ -18,22 +18,23 @@ module VisualCI
         portrait = size_dimension['values'].select { |v| v['shape'] == 'portrait' }.map { |v| v['key'] }.join(' ')
         out << %(<section class="vg" data-vg data-vg-layout="#{@m['layout']}" aria-label="#{esc(@m['label'])}" data-vg-dims="#{dims}") +
                (portrait.empty? ? '' : %( data-vg-portrait="#{portrait}")) +
-               (@m['themeSwitch'] ? '' : ' data-vg-theme-source="page"') + preload_attr + '>'
+               (@m['themeSwitch'] ? '' : ' data-vg-theme-source="page"') + preload_attr +
+               (@m['deepLinks'] ? ' data-vg-links' : '') + '>'
         out << "<#{h(0)} class=\"vg-title\">#{esc(@m['title'])}</#{h(0)}>" unless @m['title'].nil?
         @m['layout'] == 'strip' ? strip(choice, out) : grid(choice, out)
         if (see = @m['seeAll'])
           out << %(<p class="vg-see-all"><a href="#{esc(see['href'])}">#{esc(see['text'])}</a></p>)
         end
         if @m['credit']
-          out << '<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>'
+          out << %(<p class="vg-credit">#{fill(text('credit'), '{link}', '<a href="https://visualci.com">VisualCI</a>')}</p>)
         end
         out << %(<dialog class="vg-box" aria-labelledby="#{@id}-box-title">)
         out << %(<div class="vg-box-bar"><#{h(@below)} class="vg-box-title" id="#{@id}-box-title"></#{h(@below)}>) +
                '<div class="vg-controls">' + box_switches +
-               '<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button>' \
-               '<button type="button" class="vg-icon" data-vg-step="1" aria-label="Next screen">›</button>' \
-               '</div>' \
-               '<button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button>' \
+               %(<button type="button" class="vg-icon" data-vg-step="-1" aria-label="#{esc(text('previous'))}">‹</button>) +
+               %(<button type="button" class="vg-icon" data-vg-step="1" aria-label="#{esc(text('next'))}">›</button>) +
+               '</div>' +
+               %(<button type="button" class="vg-icon" data-vg-close aria-label="#{esc(text('close'))}">×</button>) +
                '</div>'
         out << '<div class="vg-box-view"></div>'
         out << '</dialog>'
@@ -44,6 +45,11 @@ module VisualCI
       private
 
       def esc(text) = Gallery.escape(text)
+
+      def text(key) = @m['text'][key]
+
+      # One of the gallery's words (Text), escaped, with every `name` in it replaced by `html`.
+      def fill(text, name, html) = esc(text).gsub(name) { html }
 
       def h(offset) = "h#{[@m['headingLevel'] + offset, 6].min}"
 
@@ -173,7 +179,7 @@ module VisualCI
         %(<li class="vg-card" data-vg-screen="#{esc(sc['key'])}") +
           (card_off?(sc, choice) ? ' data-vg-off' : '') +
           (g['fit'] == 'contain' ? ' data-vg-fit="contain"' : '') + '>' +
-          %(<a class="vg-thumb" href="#{esc(first[0]['url'])}" data-vg-open aria-label="#{esc(sc['title'])}: view full size">) +
+          %(<a class="vg-thumb" href="#{esc(first[0]['url'])}" data-vg-open aria-label="#{fill(text('open'), '{title}', esc(sc['title']))}">) +
           imgs.map { |i| image(g, sc['title'], i, shown.call(i)) }.join + '</a>' +
           %(<#{heading} class="vg-card-title">#{esc(sc['title'])}</#{heading}>) +
           (caption && !sc['caption'].nil? ? %(<p class="vg-caption">#{esc(sc['caption'])}</p>) : '') +
@@ -188,7 +194,7 @@ module VisualCI
           next if g['values'][d['key']].length < 2
 
           parts << d['values'].select { |x| variants.any? { |w| w['values'][d['key']] == x['key'] } }
-                              .map { |x| x['label'] }.join(' and ')
+                              .map { |x| x['label'] }.join(text('and'))
         end
         thumb = v['thumb']
         %(<img class="vg-img" data-vg-for="#{variants.map { |w| combo_of(w['values']) }.join(' ')}") +
@@ -228,7 +234,7 @@ module VisualCI
 
       def strip(choice, out)
         out << %(<div class="vg-panel" id="#{@id}-strip" data-vg-shape="#{shape_of(choice['size'])}">)
-        out << '<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="Scroll back">‹</button>'
+        out << %(<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="#{esc(text('back'))}">‹</button>)
         out << '<ul class="vg-grid vg-track">'
         @m['groups'].each do |g|
           g['screens'].each do |sc|
@@ -240,7 +246,7 @@ module VisualCI
           end
         end
         out << '</ul>'
-        out << '<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="Scroll forward">›</button></div>'
+        out << %(<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="#{esc(text('forward'))}">›</button></div>)
         out << '</div>'
       end
     end

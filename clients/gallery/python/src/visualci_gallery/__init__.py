@@ -19,10 +19,11 @@ import urllib.request
 from importlib.resources import files
 from typing import Any
 
-from ._model import GalleryError, build_model, humanize, parse_shot, slugify
+from ._model import TEXT_DEFAULTS, GalleryError, build_model, humanize, parse_shot, slugify
 from ._render import escape, render_model
 
 __all__ = [
+    "TEXT_DEFAULTS",
     "GalleryError",
     "build_model",
     "escape",
@@ -60,7 +61,8 @@ def fetch(url: str, *, timeout: float = 20, attempts: int = 3) -> Any:
 
 def render(manifest: Any, **options: Any) -> str:
     """The gallery's HTML for a parsed manifest. Options are the contract's, in Python spelling: title (None for no
-    heading), heading_level, id, dimensions, screens, order, groups, group_order, credit, layout, theme_switch, see_all, preload.
+    heading), heading_level, id, dimensions, screens, order, groups, group_order, credit, layout, theme_switch, see_all, preload,
+    deep_links, text.
     Raises GalleryError when the manifest or the options are invalid or nothing in the manifest can be shown."""
     return render_model(build_model(manifest, **options))
 

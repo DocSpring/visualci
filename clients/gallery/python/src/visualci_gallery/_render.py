@@ -7,12 +7,19 @@ from typing import Any
 
 Choice = dict[str, str]
 
+_LINK = '<a href="https://visualci.com">VisualCI</a>'
+
 
 def escape(s: str) -> str:
     """& < > " ' as entities: the only escaping the contract allows, so every language's output is the same."""
     return (
         s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
     )
+
+
+def _fill(text: str, name: str, html: str) -> str:
+    """One of the gallery's words (Text), escaped, with every `{name}` in it replaced by `html`."""
+    return escape(text).replace(name, html)
 
 
 def _dim_switch(d: dict[str, Any], keys: list[str], place: str, current: str, gid: str) -> str:
@@ -151,7 +158,7 @@ def _card(
         + (" data-vg-off" if _card_off(model, sc, choice) else "")
         + (' data-vg-fit="contain"' if fit == "contain" else "")
         + ">"
-        + f'<a class="vg-thumb" href="{escape(first[0]["url"])}" data-vg-open aria-label="{escape(sc["title"])}: view full size">'
+        + f'<a class="vg-thumb" href="{escape(first[0]["url"])}" data-vg-open aria-label="{_fill(model["text"]["open"], "{title}", escape(sc["title"]))}">'
         + "".join(_image(model, g, sc["title"], i, shown(i)) for i in imgs)
         + "</a>"
         + f'<{heading} class="vg-card-title">{escape(sc["title"])}</{heading}>'
@@ -167,7 +174,7 @@ def _image(model: dict[str, Any], g: dict[str, Any], title: str, i: list[dict[st
     for d in model["dimensions"]:
         if len(g["values"][d["key"]]) < 2:
             continue
-        parts.append(" and ".join(x["label"] for x in d["values"] if any(w["values"][d["key"]] == x["key"] for w in i)))
+        parts.append(model["text"]["and"].join(x["label"] for x in d["values"] if any(w["values"][d["key"]] == x["key"] for w in i)))
     thumb = v["thumb"]
     return (
         f'<img class="vg-img" data-vg-for="{" ".join(_combo_of(model, w["values"]) for w in i)}"'
@@ -252,7 +259,8 @@ def _grid(model: dict[str, Any], gid: str, choice: Choice, gh: str, ch: str, out
 def _strip(model: dict[str, Any], gid: str, choice: Choice, ch: str, out: list[str]) -> None:
     out.append(f'<div class="vg-panel" id="{gid}-strip" data-vg-shape="{_shape_of(model, choice["size"])}">')
     out.append(
-        '<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="Scroll back">‹</button>'
+        '<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1"'
+        f' aria-label="{escape(model["text"]["back"])}">‹</button>'
     )
     out.append('<ul class="vg-grid vg-track">')
     for g in model["groups"]:
@@ -267,7 +275,10 @@ def _strip(model: dict[str, Any], gid: str, choice: Choice, ch: str, out: list[s
             ]
             out.append(_card(model, g, sc, choice, variants, ch, False, g["fit"]))
     out.append("</ul>")
-    out.append('<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="Scroll forward">›</button></div>')
+    out.append(
+        '<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1"'
+        f' aria-label="{escape(model["text"]["forward"])}">›</button></div>'
+    )
     out.append("</div>")
 
 
@@ -291,6 +302,7 @@ def render_model(model: dict[str, Any]) -> str:
         + (f' data-vg-portrait="{portrait}"' if portrait else "")
         + ("" if model["themeSwitch"] else ' data-vg-theme-source="page"')
         + _preload_attr(model["preload"])
+        + (" data-vg-links" if model["deepLinks"] else "")
         + ">"
     )
     if model["title"] is not None:
@@ -305,7 +317,7 @@ def render_model(model: dict[str, Any]) -> str:
             f'<p class="vg-see-all"><a href="{escape(model["seeAll"]["href"])}">{escape(model["seeAll"]["text"])}</a></p>'
         )
     if model["credit"]:
-        out.append('<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>')
+        out.append(f'<p class="vg-credit">{_fill(model["text"]["credit"], "{link}", _LINK)}</p>')
     box_switches = ""
     if model["layout"] == "grid":
         every: dict[str, list[str]] = {}
@@ -321,10 +333,10 @@ def render_model(model: dict[str, Any]) -> str:
         f'<div class="vg-box-bar"><{h(below)} class="vg-box-title" id="{gid}-box-title"></{h(below)}>'
         + '<div class="vg-controls">'
         + box_switches
-        + '<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button>'
-        + '<button type="button" class="vg-icon" data-vg-step="1" aria-label="Next screen">›</button>'
+        + f'<button type="button" class="vg-icon" data-vg-step="-1" aria-label="{escape(model["text"]["previous"])}">‹</button>'
+        + f'<button type="button" class="vg-icon" data-vg-step="1" aria-label="{escape(model["text"]["next"])}">›</button>'
         + "</div>"
-        + '<button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button>'
+        + f'<button type="button" class="vg-icon" data-vg-close aria-label="{escape(model["text"]["close"])}">×</button>'
         + "</div>"
     )
     out.append('<div class="vg-box-view"></div>')

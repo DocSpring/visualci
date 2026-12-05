@@ -37,12 +37,14 @@ page.
 
 ## Options
 
-`title` (default "Screenshots"; `null` for no heading), `headingLevel` (2), `id` ("vg", for two galleries on one
+`title` (default `text.label`, "Screenshots"; `null` for no heading), `headingLevel` (2), `id` ("vg", for two galleries on one
 page), `screens` (`{key: {title, caption}}`), `order` (screen keys), `groups` (`{name: {title, size, fit}}`: `size` for shots whose names give no width, `fit: "contain"` to show a group whole, such as an app's windows), `groupOrder`,
 `credit` (false: true adds a "Screenshots by VisualCI" line), `layout` ("grid", or "strip": one row that scrolls sideways), `themeSwitch` (true; false follows
 `<html data-theme>`), `seeAll` (`{href, text}`), `preload` (true: preloads the images a reader is likely to look at
 next; false turns it off; `{fold, count, bytes, parallel}` sets its caps, the rest keeping their defaults 250, 500,
-50000000, 4). `load` and `mount` also take `manifest`, `timeout`, `attempts` and
+50000000, 4), `deepLinks` (false: true keeps the open tab, screen and values in the URL's hash, so a link opens
+them), `text` (the gallery's own words, for another language: `{label, open, previous, next, close, back, forward,
+credit, and}`, any of them). `load` and `mount` also take `manifest`, `timeout`, `attempts` and
 `fetch`. [SPEC.md](../contract/SPEC.md) has the details, including how screenshot names pair
 (`<screen>-<light|dark>[-<width>]` or `<screen>/<width>-<light|dark>`).
 

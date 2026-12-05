@@ -10,7 +10,7 @@ require_relative '../lib/visualci/gallery'
 class GalleryContractTest < Minitest::Test
   CONTRACT = File.expand_path('../../contract', __dir__)
   OPTION_NAMES = { 'headingLevel' => :heading_level, 'groupOrder' => :group_order, 'themeSwitch' => :theme_switch,
-                   'seeAll' => :see_all }.freeze
+                   'seeAll' => :see_all, 'deepLinks' => :deep_links }.freeze
 
   def self.options(json)
     json.to_h { |k, v| [OPTION_NAMES.fetch(k, k.to_sym), v] }
@@ -72,6 +72,15 @@ class GalleryOptionsTest < Minitest::Test
     assert_equal({ 'fold' => 250, 'count' => 100, 'bytes' => 50_000_000, 'parallel' => 2 }, model['preload'])
     assert_nil VisualCI::Gallery.model(MANIFEST, preload: true)['preload']
     assert_equal 'off', VisualCI::Gallery.model(MANIFEST, preload: false)['preload']
+  end
+
+  def test_text_symbol_keys
+    model = VisualCI::Gallery.model(MANIFEST, text: { label: 'Captures', close: 'Fermer', and: nil }, deep_links: true)
+    assert_equal 'Captures', model['title']
+    assert_equal VisualCI::Gallery::TEXT_DEFAULTS.merge('label' => 'Captures', 'close' => 'Fermer'), model['text']
+    html = VisualCI::Gallery.render(MANIFEST, text: { label: 'Captures', close: 'Fermer' }, deep_links: true)
+    assert_includes html, 'aria-label="Fermer"'
+    assert_includes html, ' data-vg-links>'
   end
 
   def test_parse_shot_and_titles

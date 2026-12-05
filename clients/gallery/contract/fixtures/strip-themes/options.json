@@ -20,5 +20,9 @@
         }
       ]
     }
-  ]
+  ],
+  "text": {
+    "back": "Earlier",
+    "forward": "Later"
+  }
 }

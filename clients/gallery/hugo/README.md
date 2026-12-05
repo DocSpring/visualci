@@ -8,7 +8,7 @@ fingerprinted) bring it to life. A manifest that can't be read, or has nothing t
 build. Needs Hugo 0.146 or later.
 
 ```sh
-hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.3.0
+hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.4.0
 ```
 
 ```toml

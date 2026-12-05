@@ -1,0 +1,198 @@
+{
+  "layout": "grid",
+  "themeSwitch": true,
+  "seeAll": null,
+  "title": "Captures d'écran",
+  "label": "Captures d'écran",
+  "headingLevel": 2,
+  "id": "vg",
+  "credit": true,
+  "preload": null,
+  "deepLinks": true,
+  "text": {
+    "label": "Captures d'écran",
+    "open": "Agrandir « {title} »",
+    "previous": "Écran précédent",
+    "next": "Écran suivant",
+    "close": "Fermer",
+    "back": "Scroll back",
+    "forward": "Scroll forward",
+    "credit": "Captures d'écran par {link}",
+    "and": " et "
+  },
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Thème",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Clair",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Sombre",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "portrait"
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "Web",
+      "title": "Web",
+      "slug": "web",
+      "fit": "cover",
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ]
+      },
+      "screens": [
+        {
+          "key": "logo",
+          "title": "Logo",
+          "caption": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/logo.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/logo.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        },
+        {
+          "key": "tableau",
+          "title": "Tableau",
+          "caption": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/tableau-light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/tableau-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "iOS",
+      "title": "iOS",
+      "slug": "ios",
+      "fit": "cover",
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "phone"
+        ]
+      },
+      "screens": [
+        {
+          "key": "ios/factures",
+          "title": "Factures",
+          "caption": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/ios/factures-light.png",
+              "url2x": null,
+              "width": 1179,
+              "height": 2556,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/ios/factures-dark.png",
+              "url2x": null,
+              "width": 1179,
+              "height": 2556,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

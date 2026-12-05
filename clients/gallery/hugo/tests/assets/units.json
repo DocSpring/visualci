@@ -536,14 +536,14 @@
       "options": {
         "themeswitch": false
       },
-      "want": "unknown option themeswitch (options use the gallery's spelling: headingLevel, groupOrder, themeSwitch, seeAll)"
+      "want": "unknown option themeswitch (options use the gallery's spelling: headingLevel, groupOrder, themeSwitch, seeAll, deepLinks)"
     },
     {
       "options": {
         "heading_level": 3,
         "title": null
       },
-      "want": "unknown option heading_level (options use the gallery's spelling: headingLevel, groupOrder, themeSwitch, seeAll)"
+      "want": "unknown option heading_level (options use the gallery's spelling: headingLevel, groupOrder, themeSwitch, seeAll, deepLinks)"
     },
     {
       "options": {

@@ -265,6 +265,70 @@ describe("hydrate", () => {
   });
 });
 
+describe("deep links", () => {
+  function linked(name: string, hash = "") {
+    history.replaceState(null, "", "/page" + hash);
+    document.body.innerHTML = `<main>${golden(name).replace("<section ", "<section data-vg-links ")}</main>`;
+    return hydrate(document.querySelector("main")!);
+  }
+  afterEach(() => history.replaceState(null, "", "/page"));
+
+  it("leave the URL alone without data-vg-links", () => {
+    history.replaceState(null, "", "/page#vg/iphone/ios/approval");
+    const g = page("fleetlayer");
+    expect(q("#vg-panel-web").hidden).toBe(false);
+    expect(g.root.querySelector<HTMLDialogElement>(".vg-box")!.open).toBe(false);
+    click(q("#vg-tab-mac-approver"));
+    expect(location.hash).toBe("#vg/iphone/ios/approval");
+  });
+
+  it("don't touch the URL until the reader changes something", () => {
+    linked("fleetlayer");
+    expect(location.hash).toBe("");
+  });
+
+  it("name the tab, the open screen and the chosen values as the reader goes", () => {
+    linked("fleetlayer");
+    click(q("#vg-tab-iphone"));
+    expect(location.hash).toBe("#vg/iphone?theme=light&size=desktop");
+    click(q("#vg-panel-iphone [data-vg-dim=theme] [data-vg-set=dark]"));
+    expect(location.hash).toBe("#vg/iphone?theme=dark&size=desktop");
+    click(q('#vg-panel-iphone [data-vg-screen="ios/approval"] a'));
+    expect(location.hash).toBe("#vg/iphone/ios/approval?theme=dark&size=desktop");
+    click(q(".vg-box [data-vg-close]"));
+    expect(location.hash).toBe("#vg/iphone?theme=dark&size=desktop");
+  });
+
+  it("open what the hash names on load, and again when it changes", () => {
+    const g = linked("fleetlayer", "#vg/iphone/ios/approval?theme=dark");
+    expect(q("#vg-panel-iphone").hidden).toBe(false);
+    expect(g.root.dataset.vgTheme).toBe("dark");
+    expect(q(".vg-box-title").textContent).toBe("Approval");
+    history.replaceState(null, "", "/page#vg/web?theme=light");
+    dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(q("#vg-panel-web").hidden).toBe(false);
+    expect(g.root.querySelector<HTMLDialogElement>(".vg-box")!.open).toBe(false);
+    expect(g.root.dataset.vgTheme).toBe("light");
+  });
+
+  it("ignore what they don't know, and another gallery's hash", () => {
+    const g = linked("fleetlayer", "#vg/nope/nothing?theme=purple&plan=pro&%E0%A4%A");
+    expect(q("#vg-panel-web").hidden).toBe(false);
+    expect(g.root.dataset.vgTheme).toBe("light");
+    expect(g.root.querySelector<HTMLDialogElement>(".vg-box")!.open).toBe(false);
+    linked("fleetlayer", "#other/iphone");
+    expect(q("#vg-panel-web").hidden).toBe(false);
+  });
+
+  it("leave the theme out when the gallery follows the page", () => {
+    linked("strip", "#vg/screenshots/signing?theme=dark");
+    expect(q(".vg-box-title").textContent).toBe("Signing");
+    expect(document.querySelector("[data-vg]")!.getAttribute("data-vg-theme")).toBe("light");
+    click(q(".vg-box [data-vg-close]"));
+    expect(location.hash).toBe("#vg");
+  });
+});
+
 const ok = (body: string) => async () => new Response(body, { status: 200 });
 
 describe("load and mount", () => {

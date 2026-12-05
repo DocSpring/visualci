@@ -89,7 +89,7 @@ export interface Options {
   groups?: Record<string, GroupOptions>;
   /** Group names in the order they show; the rest follow in the manifest's order. */
   groupOrder?: string[];
-  /** The "Screenshots by VisualCI" line. Default true. */
+  /** The "Screenshots by VisualCI" line. Default false. */
   credit?: boolean;
   /** "grid" (default): tabs per group, a grid of cards. "strip": every screen in one row that scrolls sideways, for
    * a homepage band. */
@@ -102,7 +102,39 @@ export interface Options {
   /** Predictive preloading of the images a reader is likely to look at next. Default true; false turns it off; an
    * object sets its own caps (the rest keep their defaults). */
   preload?: boolean | PreloadCaps;
+  /** The URL's hash names the shown tab, the open screen and the chosen values, so a link opens them. Default false:
+   * the gallery leaves the page's URL alone. */
+  deepLinks?: boolean;
+  /** The gallery's own words, for another language or another tone: any of TEXT_DEFAULTS' keys. */
+  text?: Partial<Text> | null;
 }
+
+/** The gallery's own words. `{title}` in `open` is the screen's title; `{link}` in `credit` is the link to
+ * VisualCI. `label` is the default title, and the gallery's name when its title is null. `and` joins the values in
+ * an image's alt text. */
+export interface Text {
+  label: string;
+  open: string;
+  previous: string;
+  next: string;
+  close: string;
+  back: string;
+  forward: string;
+  credit: string;
+  and: string;
+}
+export const TEXT_DEFAULTS: Text = {
+  label: "Screenshots",
+  open: "{title}: view full size",
+  previous: "Previous screen",
+  next: "Next screen",
+  close: "Close",
+  back: "Scroll back",
+  forward: "Scroll forward",
+  credit: "Screenshots by {link}",
+  and: " and ",
+};
+const TEXT_KEYS = Object.keys(TEXT_DEFAULTS) as (keyof Text)[];
 
 /** The preloader's limits: `fold` above-the-fold thumbnails always load; past them at most `count` images and
  * `bytes` bytes; `parallel` requests at once. */
@@ -165,11 +197,11 @@ export interface Model {
   credit: boolean;
   /** null: preloading with the defaults. "off": none. Else the caps, every one filled in. */
   preload: null | "off" | Required<PreloadCaps>;
+  deepLinks: boolean;
+  text: Text;
   dimensions: Dimension[];
   groups: Group[];
 }
-
-export const DEFAULT_TITLE = "Screenshots";
 
 export const DEFAULT_DIMENSIONS: Dimension[] = [
   {
@@ -397,7 +429,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
   const o = options as Record<string, never>;
   const level = opt<number>(o.headingLevel, (v) => Number.isInteger(v), "headingLevel") ?? 2;
   const headingLevel = Math.min(Math.max(level, 1), 4);
-  const title = o.title === undefined ? DEFAULT_TITLE : (opt<string>(o.title, isString, "title") ?? null);
+  const titleOpt = o.title === undefined ? undefined : (opt<string>(o.title, isString, "title") ?? null);
   const id = opt<string>(o.id, (v) => isString(v) && ID.test(v), "id") ?? "vg";
   const dimensions = resolveDimensions(opt<DimensionOptions[]>(o.dimensions, checkDimensions, "dimensions"));
   const sizeValues = dimensions.find((d) => d.key === "size")!.values;
@@ -460,6 +492,18 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
             bytes: (preloadOpt as PreloadCaps).bytes ?? PRELOAD_DEFAULTS.bytes,
             parallel: (preloadOpt as PreloadCaps).parallel ?? PRELOAD_DEFAULTS.parallel,
           };
+  const deepLinks = opt<boolean>(o.deepLinks, (v) => typeof v === "boolean", "deepLinks") ?? false;
+  const textOpt =
+    opt<Partial<Text>>(
+      o.text,
+      (v) =>
+        isObject(v) &&
+        Object.entries(v).every(([k, x]) => (TEXT_KEYS as string[]).includes(k) && (x === null || isString(x))),
+      "text",
+    ) ?? {};
+  const text = { ...TEXT_DEFAULTS };
+  for (const k of TEXT_KEYS) text[k] = textOpt[k] ?? TEXT_DEFAULTS[k];
+  const title = titleOpt === undefined ? text.label : titleOpt;
   const slugs = new Set<string>();
 
   const groups: Group[] = [];
@@ -578,11 +622,13 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     themeSwitch: layout === "grid" && themeSwitchOpt,
     seeAll: seeAllOpt ? { href: seeAllOpt.href, text: seeAllOpt.text ?? SEE_ALL_TEXT } : null,
     title,
-    label: title ?? DEFAULT_TITLE,
+    label: title ?? text.label,
     headingLevel,
     id,
     credit,
     preload,
+    deepLinks,
+    text,
     dimensions: withShapes(dimensions, groups),
     groups,
   };

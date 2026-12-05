@@ -151,6 +151,27 @@ fn preload_builder_matches_json_options() {
 }
 
 #[test]
+fn text_builder_matches_json_options() {
+    let dir = contract().join("fixtures/text");
+    let manifest = read(&dir.join("manifest.json"));
+    let from_json = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+    let built = Options::default()
+        .credit(true)
+        .deep_links(true)
+        .dimension("theme", Some("Thème"), None, &[("light", Some("Clair"), None), ("dark", Some("Sombre"), None)])
+        .text("label", "Captures d'écran")
+        .text("open", "Agrandir « {title} »")
+        .text("previous", "Écran précédent")
+        .text("next", "Écran suivant")
+        .text("close", "Fermer")
+        .text("credit", "Captures d'écran par {link}")
+        .text("and", " et ");
+    assert_eq!(render(&manifest, &from_json).unwrap(), render(&manifest, &built).unwrap());
+    let invalid = Options::default().text("title", "Shots");
+    assert!(matches!(render(&manifest, &invalid), Err(Error::Invalid(m)) if m == "gallery option text is invalid"));
+}
+
+#[test]
 fn gallery_displays_its_html() {
     let dir = contract().join("fixtures/single-group");
     let options = Options::from_json(&read(&dir.join("options.json"))).unwrap();

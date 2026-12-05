@@ -44,13 +44,14 @@ has (the strip). */ -}}
     {{- $section = printf `%s data-vg-preload="fold=%d count=%d bytes=%d parallel=%d"` $section .fold .count .bytes .parallel -}}
   {{- end -}}
 {{- end -}}
+{{- if $model.deepLinks }}{{ $section = printf `%s data-vg-links` $section }}{{ end -}}
 {{- $out := slice (printf "%s>" $section) -}}
 {{- with $model.title }}{{ $out = $out | append (printf `<%s class="vg-title">%s</%s>` $h0 (partial "visualci-gallery/escape.html" .) $h0) }}{{ end -}}
 {{- if eq $model.title "" }}{{ $out = $out | append (printf `<%s class="vg-title"></%s>` $h0 $h0) }}{{ end -}}
 
 {{- if eq $model.layout "strip" -}}
   {{- $out = $out | append (printf `<div class="vg-panel" id="%s-strip" data-vg-shape="%s">` $gid (index $shapes (index $choice "size"))) -}}
-  {{- $out = $out | append `<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="Scroll back">‹</button>` -}}
+  {{- $out = $out | append (printf `<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="%s">‹</button>` (partial "visualci-gallery/escape.html" $model.text.back)) -}}
   {{- $out = $out | append `<ul class="vg-grid vg-track">` -}}
   {{- range $g := $model.groups -}}
     {{- range $sc := $g.screens -}}
@@ -66,7 +67,7 @@ has (the strip). */ -}}
     {{- end -}}
   {{- end -}}
   {{- $out = $out | append "</ul>" -}}
-  {{- $out = $out | append `<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="Scroll forward">›</button></div>` -}}
+  {{- $out = $out | append (printf `<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="%s">›</button></div>` (partial "visualci-gallery/escape.html" $model.text.forward)) -}}
   {{- $out = $out | append "</div>" -}}
 {{- else -}}
   {{- $tabs := gt (len $model.groups) 1 -}}
@@ -104,7 +105,10 @@ has (the strip). */ -}}
 {{- with $model.seeAll -}}
   {{- $out = $out | append (printf `<p class="vg-see-all"><a href="%s">%s</a></p>` (partial "visualci-gallery/escape.html" .href) (partial "visualci-gallery/escape.html" .text)) -}}
 {{- end -}}
-{{- if $model.credit }}{{ $out = $out | append `<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>` }}{{ end -}}
+{{- if $model.credit -}}
+  {{- $credit := replace (partial "visualci-gallery/escape.html" $model.text.credit) "{link}" `<a href="https://visualci.com">VisualCI</a>` -}}
+  {{- $out = $out | append (printf `<p class="vg-credit">%s</p>` $credit) -}}
+{{- end -}}
 {{- $box := "" -}}
 {{- if eq $model.layout "grid" -}}
   {{- $firsts := dict -}}
@@ -112,7 +116,7 @@ has (the strip). */ -}}
   {{- $box = partial "visualci-gallery/switches.html" (dict "model" $model "values" $every "place" "box" "current" $firsts "gid" $gid) -}}
 {{- end -}}
 {{- $out = $out | append (printf `<dialog class="vg-box" aria-labelledby="%s-box-title">` $gid) -}}
-{{- $out = $out | append (printf `<div class="vg-box-bar"><%s class="vg-box-title" id="%s-box-title"></%s><div class="vg-controls">%s<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button><button type="button" class="vg-icon" data-vg-step="1" aria-label="Next screen">›</button></div><button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button></div>` $hb $gid $hb $box) -}}
+{{- $out = $out | append (printf `<div class="vg-box-bar"><%s class="vg-box-title" id="%s-box-title"></%s><div class="vg-controls">%s<button type="button" class="vg-icon" data-vg-step="-1" aria-label="%s">‹</button><button type="button" class="vg-icon" data-vg-step="1" aria-label="%s">›</button></div><button type="button" class="vg-icon" data-vg-close aria-label="%s">×</button></div>` $hb $gid $hb $box (partial "visualci-gallery/escape.html" $model.text.previous) (partial "visualci-gallery/escape.html" $model.text.next) (partial "visualci-gallery/escape.html" $model.text.close)) -}}
 {{- $out = $out | append `<div class="vg-box-view"></div>` -}}
 {{- $out = $out | append "</dialog>" -}}
 {{- $out = $out | append "</section>" -}}

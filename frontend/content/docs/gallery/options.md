@@ -66,7 +66,7 @@ Every option is optional. Ruby and Python spell the multi-word ones in snake cas
 
 | Option | Ruby, Python | Rust | Default | What it does |
 | --- | --- | --- | --- | --- |
-| `title` | `title` | `.title(Some("…"))` | `"Screenshots"` | The gallery's heading. Set it to null (`nil`, `None`) for no heading; the gallery's accessible name stays "Screenshots". |
+| `title` | `title` | `.title(Some("…"))` | `"Screenshots"` | The gallery's heading. Set it to null (`nil`, `None`) for no heading; the gallery's accessible name stays "Screenshots" (`text.label`). |
 | `headingLevel` | `heading_level` | `.heading_level(2)` | `2` | The heading's level, from 1 to 4. Groups and cards take the levels below it. |
 | `id` | `id` | `.id("…")` | `"vg"` | The prefix of every id in the markup. Give each gallery its own when a page has more than one. |
 | `dimensions` | `dimensions` | `.dimension(…)` | `[]` | The ways a screen's shots differ over the built-in theme and size ([above](#dimensions)). |
@@ -79,8 +79,44 @@ Every option is optional. Ruby and Python spell the multi-word ones in snake cas
 | `themeSwitch` | `theme_switch` | `.theme_switch(false)` | `true` | The theme's switch. Without it the gallery follows the page (below). The strip never has one. |
 | `seeAll` | `see_all` | `.see_all(href, text)` | none | A link under the gallery, `{"href": "/screenshots/", "text": "See all screenshots"}`. `text` is optional. Use it on a strip, to link to the full page. |
 | `preload` | `preload` | `.preload(false)`, `.preload_caps(fold, count, bytes, parallel)` | `true` | Preloading the images a reader is likely to look at next ([below](#preloading)). `false` turns it off. `{"count": 200, "bytes": 20000000}` sets your own limits: `fold`, `count`, `bytes` and `parallel`, the rest keeping their defaults. |
+| `deepLinks` | `deep_links` | `.deep_links(true)` | `false` | The page's URL names the open tab, screen and values, so a link opens them ([below](#deep-links)). Off, the gallery never changes the URL. |
+| `text` | `text` | `.text("close", "Fermer")` | `{}` | The gallery's own words, for another language ([below](#your-own-words)). |
 
 A library refuses options it can't use (an `id` that isn't a valid id, a `layout` it doesn't know) with an error that names the option, so a typo fails your build instead of rendering something else.
+
+## Your own words
+
+Every word the gallery writes itself, on screen or for screen readers, can be changed with `text`, for a site in
+another language or with its own tone. Give only the ones you want to change. The switches' words are the dimensions'
+labels, so a French site changes those too. These are the options of the gallery contract's `text` example:
+
+<!-- example: clients/gallery/contract/fixtures/text/options.json -->
+
+```json
+{
+  "credit": true,
+  "deepLinks": true,
+  "dimensions": [{"key": "theme", "label": "Thème", "values": [{"key": "light", "label": "Clair"}, {"key": "dark", "label": "Sombre"}]}],
+  "text": {
+    "label": "Captures d'écran",
+    "open": "Agrandir « {title} »",
+    "previous": "Écran précédent",
+    "next": "Écran suivant",
+    "close": "Fermer",
+    "credit": "Captures d'écran par {link}",
+    "and": " et "
+  }
+}
+```
+
+| Key | Default | Where it shows |
+| --- | --- | --- |
+| `label` | `Screenshots` | The default title, and the gallery's name for screen readers when `title` is null. |
+| `open` | `{title}: view full size` | Each card's link, for screen readers. `{title}` is the screen's title. |
+| `previous`, `next`, `close` | `Previous screen`, `Next screen`, `Close` | The full-size view's buttons. |
+| `back`, `forward` | `Scroll back`, `Scroll forward` | The strip's scroll buttons. |
+| `credit` | `Screenshots by {link}` | The credit line (with `credit` on). `{link}` is the link to VisualCI. |
+| `and` | ` and ` | Between the values an image stands for in its description: "Billing, Light and Dark". |
 
 ## Theming
 
@@ -146,6 +182,15 @@ The JS library's `hydrate()` (the Astro component and the server libraries inclu
 - Tabs that follow the WAI-ARIA tabs pattern: arrow keys, Home and End.
 - The full-size view, a native `<dialog>`: the same switches (only the values the screen has), previous and next (buttons and arrow keys), Escape or a click outside to close, and focus back on the card. A shot of one screen (a desktop or phone screen, or a window in a `fit: "contain"` group) fits the view whole; a full-page capture scrolls inside it. The page behind it doesn't scroll.
 - An image that can't load shows its description in its place.
+
+## Deep links
+
+With `deepLinks` on, the page's URL says what the reader is looking at, so they can copy it and send it on. Opening
+the link shows the same tab, values and screen: in
+`https://example.com/screenshots/#vg/iphone/ios/approval?theme=dark&size=phone`, that's the gallery's `id`, the tab, the screen open in the full-size view, then the values. The gallery changes the
+URL in place as the reader goes (the back button still leaves the page), and only once they choose something: a page
+that loads doesn't get a hash it didn't have. A link to something the gallery doesn't have opens what it can and
+ignores the rest. It's off by default because your page may use the hash itself, for headings or a router.
 
 Without JavaScript, each card is a link to its image, in the theme the reader's system prefers.
 

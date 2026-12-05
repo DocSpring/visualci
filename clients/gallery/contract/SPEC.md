@@ -20,7 +20,7 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
 
    | Option | Default | Meaning |
    | --- | --- | --- |
-   | `title` | `"Screenshots"` | The gallery's heading and accessible name. `null`: no heading, the name stays "Screenshots". |
+   | `title` | `text.label` | The gallery's heading and accessible name. `null`: no heading, the name stays `text.label`. |
    | `headingLevel` | `2` | The heading's level, clamped to 1–4 (truncated to an integer). |
    | `id` | `"vg"` | The prefix of every id in the markup. |
    | `dimensions` | `[]` | The ways a screen's shots differ, over the two built in (Dimensions, below): `[{key, label?, missing?, values?: [{key, label?, below?}]}]`. |
@@ -33,10 +33,31 @@ change, and regenerate the fixtures (`UPDATE_GOLDEN=1 pnpm test` in `../js`), re
    | `themeSwitch` | `true` | The theme's switch. Always false for the strip. Without it the gallery follows the page. |
    | `seeAll` | `null` | `{href, text?}`: a link under the gallery; `text` defaults to "See all screenshots". |
    | `preload` | `true` | Predictive preloading (Behaviour). `false` turns it off; `{fold?, count?, bytes?, parallel?}` sets its caps, the rest keeping their defaults (250, 500, 50000000, 4). |
+   | `deepLinks` | `false` | The URL's hash names the shown tab, the open screen and the chosen values, so a link opens them (Deep links). Off, the gallery never changes the page's URL. |
+   | `text` | `{}` | The gallery's own words, for another language or another tone (Text, below): any of its keys, each a string. |
 
    An option set to `null` is the same as leaving it out, except `title`, where `null` means no heading. An empty
    string is kept as it is. Each language takes them in its own spelling (`heading_level`, `group_order`, `theme_switch`, `see_all` in Ruby,
    Python and Rust) with the same meaning.
+
+### Text
+
+Every word the gallery itself writes, visible or for screen readers, comes from `text`. A key that's absent or null
+keeps its default:
+
+| key | default | where |
+| --- | --- | --- |
+| `label` | `Screenshots` | The default `title`, and the gallery's accessible name when `title` is null. |
+| `open` | `{title}: view full size` | A card's link; `{title}` is the screen's title. |
+| `previous` | `Previous screen` | The full-size view's previous button. |
+| `next` | `Next screen` | Its next button. |
+| `close` | `Close` | Its close button. |
+| `back` | `Scroll back` | The strip's button that scrolls back. |
+| `forward` | `Scroll forward` | The strip's button that scrolls forward. |
+| `credit` | `Screenshots by {link}` | The credit line, when `credit` is true; `{link}` is the link to VisualCI. |
+| `and` | ` and ` | Between the values an image stands for in its alt text (`Light and Dark`). |
+
+The words of the dimensions' switches are their labels (`dimensions`); the see-all link's is `seeAll.text`.
 
 ### Dimensions
 
@@ -96,10 +117,11 @@ word for word, in every language. An invalid option's message names it in the co
   `fit` (null, `"cover"` or `"contain"`); `order` and `groupOrder` arrays of strings; `credit` and
   `themeSwitch` booleans; `layout` `"grid"` or `"strip"`; `seeAll` an object with a string `href` and a `text` that's
   absent, null or a string; `preload` a boolean or an object with only `fold`, `count` and `bytes` (null or a whole
-  number from 0 to 10^12) and `parallel` (null or a whole number from 1 to 8). `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
+  number from 0 to 10^12) and `parallel` (null or a whole number from 1 to 8); `deepLinks` a boolean; `text` an object
+  with only the keys of Text, each null or a string. `seeAll.href` is an absolute URL as above, or a relative one: not empty, no character from
   U+0000 to U+0020 or U+007F, and not starting with a scheme (`^[A-Za-z][A-Za-z0-9+.-]*:`).
 - The manifest is checked first, then the options in this order, and the first problem is the error: `headingLevel`,
-  `title`, `id`, `dimensions`, `screens`, `groups`, `order`, `groupOrder`, `credit`, `themeSwitch`, `layout`, `seeAll`, `preload`.
+  `title`, `id`, `dimensions`, `screens`, `groups`, `order`, `groupOrder`, `credit`, `themeSwitch`, `layout`, `seeAll`, `preload`, `deepLinks`, `text`.
 - Other fields, in the manifest or the options, are ignored.
 
 ## Reading the manifest
@@ -120,7 +142,8 @@ order below, a newline at the end). Renderers in other languages compare it as d
 
 ```
 {layout, themeSwitch, seeAll: {href, text} | null, title: string | null, label, headingLevel, id, credit,
- preload: null | "off" | {fold, count, bytes, parallel},
+ preload: null | "off" | {fold, count, bytes, parallel}, deepLinks,
+ text: {label, open, previous, next, close, back, forward, credit, and},
  dimensions: [{key, label, missing, values: [{key, label, below | null, shape: "landscape" | "portrait" | null}]}],
  groups: [{name, title, slug, fit, values: {"<dimension key>": ["<value key>", …], …}, screens: [{key, title,
    caption | null, variants: [{values: {"<dimension key>": "<value key>", …}, url, url2x | null, width, height,
@@ -207,9 +230,10 @@ For each manifest group, in order:
 
 ### The rest
 
-`title` is the option (`"Screenshots"` when absent), `label` is the title or "Screenshots" when it's null,
+`text` has every key of Text, filled in from the defaults. `title` is the option (`text.label` when absent), `label`
+is the title or `text.label` when it's null,
 `layout`, `themeSwitch` (`layout == "grid"` and the option isn't false), `seeAll` (`null`, or `{href, text}` with
-the default text), `headingLevel`, `id`, `credit` as above. `preload`: `null` when the option is absent, null or
+the default text), `headingLevel`, `id`, `credit`, `deepLinks` as above. `preload`: `null` when the option is absent, null or
 true; `"off"` when false; else the caps with every key filled in from the defaults.
 
 ## The markup
@@ -222,6 +246,9 @@ true; `"off"` when false; else the caps with every key filled in from the defaul
   integers.
 - The output is lines joined with `\n`, ending with `\n`. No indentation. Each line below is one line of output; a
   line in brackets is present only when its condition holds.
+- `TEXT(key)` is `text`'s value for that key, escaped, with `{title}` (in `open`) or `{link}` (in `credit`) replaced,
+  everywhere it appears, by what it stands for: the escaped screen title, or
+  `<a href="https://visualci.com">VisualCI</a>`. Other braces are kept as they are.
 - `h(n)` is the heading element `h<min(headingLevel + n, 6)>`. `B` is 0 when `title` is null, else 1.
 - The starting choice `C`, one value per dimension: for the grid, the first group's first value of each; for the
   strip, the first value of each dimension, in its order, that any group has. A group starts at `C(g)`: `C`'s value
@@ -237,11 +264,11 @@ true; `"off"` when false; else the caps with every key filled in from the defaul
   size values whose shape is `portrait`, joined with a space.
 
 ```
-<section class="vg" data-vg data-vg-layout="{layout}" aria-label="{label}" data-vg-dims="{DIMS}"[ data-vg-portrait="{PORTRAIT}" when not empty][ data-vg-theme-source="page" when !themeSwitch][ data-vg-preload="off" when preload is "off"][ data-vg-preload="fold={fold} count={count} bytes={bytes} parallel={parallel}" when preload has caps]>
+<section class="vg" data-vg data-vg-layout="{layout}" aria-label="{label}" data-vg-dims="{DIMS}"[ data-vg-portrait="{PORTRAIT}" when not empty][ data-vg-theme-source="page" when !themeSwitch][ data-vg-preload="off" when preload is "off"][ data-vg-preload="fold={fold} count={count} bytes={bytes} parallel={parallel}" when preload has caps][ data-vg-links when deepLinks]>
 [<h(0) class="vg-title">{title}</h(0)>                                 when title isn't null]
 … the grid's or the strip's lines …
 [<p class="vg-see-all"><a href="{seeAll.href}">{seeAll.text}</a></p>    when seeAll]
-[<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>   when credit]
+[<p class="vg-credit">{TEXT(credit)}</p>   when credit]
 <dialog class="vg-box" aria-labelledby="{id}-box-title">
 <div class="vg-box-bar"><h(B) class="vg-box-title" id="{id}-box-title"></h(B)><div class="vg-controls">{BOX SWITCHES}{STEP(-1)}{STEP(1)}</div>{CLOSE}</div>
 <div class="vg-box-view"></div>
@@ -265,9 +292,9 @@ with these fragments (no newlines inside them):
   theme when `themeSwitch` is false.
 - `BOX SWITCHES`: for the grid, `SWITCHES` of every value any group has, in each dimension's order, at `box`, current
   each dimension's first of them; for the strip, nothing.
-- `STEP(-1)`: `<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button>`;
-  `STEP(1)`: the same with `1`, `Next screen` and `›`; `CLOSE`:
-  `<button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button>`.
+- `STEP(-1)`: `<button type="button" class="vg-icon" data-vg-step="-1" aria-label="{TEXT(previous)}">‹</button>`;
+  `STEP(1)`: the same with `1`, `{TEXT(next)}` and `›`; `CLOSE`:
+  `<button type="button" class="vg-icon" data-vg-close aria-label="{TEXT(close)}">×</button>`.
 
 ### The grid
 
@@ -296,11 +323,11 @@ Every screen of every group, in order, that isn't off for `C`, in one row:
 
 ```
 <div class="vg-panel" id="{id}-strip" data-vg-shape="{the shape of C's size}">
-<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="Scroll back">‹</button>
+<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="{TEXT(back)}">‹</button>
 <ul class="vg-grid vg-track">
 {CARD(screen, C, the variants whose values are the card's combination for C but for the theme, h(B), without caption)}   (one line per screen)
 </ul>
-<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="Scroll forward">›</button></div>
+<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="{TEXT(forward)}">›</button></div>
 </div>
 ```
 
@@ -310,7 +337,7 @@ Every screen of every group, in order, that isn't off for `C`, in one row:
 `url`, `url2x` and thumb `url`, in the order of each set's first variant; `first` is the card's image for `choice`.
 
 ```
-<li class="vg-card" data-vg-screen="{key}"[ data-vg-off when off for choice][ data-vg-fit="contain" when the group's fit is contain]><a class="vg-thumb" href="{first's url}" data-vg-open aria-label="{title}: view full size">{IMAGES}</a><heading class="vg-card-title">{title}</heading>[<p class="vg-caption">{caption}</p> when wanted and not null]</li>
+<li class="vg-card" data-vg-screen="{key}"[ data-vg-off when off for choice][ data-vg-fit="contain" when the group's fit is contain]><a class="vg-thumb" href="{first's url}" data-vg-open aria-label="{TEXT(open)}">{IMAGES}</a><heading class="vg-card-title">{title}</heading>[<p class="vg-caption">{caption}</p> when wanted and not null]</li>
 ```
 
 An image, for its variants (`v` the first of them):
@@ -326,7 +353,7 @@ An image, for its variants (`v` the first of them):
   `light dark` (the CSS follows the page, Behaviour). Otherwise the card's image for `choice` gets the empty string.
   Other images have no `data-vg-shown`.
 - `ALT`: the screen's title, then for each dimension the group has two or more values of, `, ` and the labels of the
-  image's values of it (in the dimension's order) joined with ` and ` (`Billing, Light and Dark, Desktop`).
+  image's values of it (in the dimension's order) joined with `text.and` (`Billing, Light and Dark, Desktop`).
 
 `width` and `height` stay the original's: a thumbnail has the same shape, and the full-size view and its fit rule use
 them. The card's link is the original.
@@ -366,6 +393,23 @@ them. The card's link is the original.
 - The strip's buttons scroll it by most of its width (instantly with reduced motion) and are disabled at its ends,
   checked again when its width changes.
 - An image that can't load is replaced by its alt text, in the same place.
+
+### Deep links
+
+With `data-vg-links` (the `deepLinks` option), the page's URL hash names what the gallery shows:
+`#{id}[/{tab slug}][/{screen key}][?{dimension key}={value key}&…]`, each part percent-encoded (a screen key keeps its
+`/`). The tab is there when the gallery has tabs; the screen while the full-size view is open; the values for every
+dimension the gallery has two or more values of, in the dimensions' order, except the theme when the gallery follows
+the page (`#vg/iphone/ios/approval?theme=dark&size=phone`).
+
+- **Written** with `history.replaceState` (no new history entry, no `hashchange`) when the reader changes something:
+  a tab, a switch, the full-size view opening, stepping or closing. Never on load, and never because the page's theme
+  changed.
+- **Read** on load and on `hashchange`, when the hash's first part is the gallery's `id` (another gallery's, or a
+  heading's, is left alone): its values are chosen, its tab is shown, and its screen opened in the full-size view
+  (closed when the hash names none). A tab, screen, dimension or value the gallery doesn't have is ignored, as is
+  a screen that's off for the choice. On load, a hash that names the gallery but no screen scrolls the gallery into
+  view.
 
 ### Preloading
 

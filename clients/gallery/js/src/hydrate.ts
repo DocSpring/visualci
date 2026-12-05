@@ -320,6 +320,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     const p = panel();
     if (choice.size !== undefined) root.setAttribute("data-vg-size", p ? effective(p, choice).size : choice.size);
     if (box.open && current) show(current);
+    else writeLink();
   }
 
   function set(key: string, value: string) {
@@ -362,6 +363,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
 
   function show(card: HTMLElement) {
     current = card;
+    writeLink(card);
     boxTitle.textContent = card.querySelector(".vg-card-title")?.textContent ?? "";
     // The view's switches offer only the values this screen has, so switching never shows nothing.
     const eff = boxChoice(card);
@@ -460,6 +462,60 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     const next = i === -1 ? (by > 0 ? 0 : list.length - 1) : (i + by + list.length) % list.length;
     show(list[next]);
   }
+
+  // --- Deep links (data-vg-links): `#<id>[/<tab>][/<screen>][?<dimension>=<value>&…]` names the shown tab, the open
+  // screen and the chosen values. Written with replaceState once the reader changes something, read on load and
+  // when the hash changes. Anything it doesn't know is ignored.
+  const links = root.hasAttribute("data-vg-links");
+  const prefix = boxTitle.id.slice(0, -"-box-title".length);
+  let linking = false;
+  const tabSlug = (t: HTMLButtonElement) => t.id.slice(`${prefix}-tab-`.length);
+  function writeLink(open: HTMLElement | null = box.open ? current : null) {
+    if (!links || !linking) return;
+    let hash = prefix;
+    const tab = tabs.find((t) => t.getAttribute("aria-selected") === "true");
+    if (tab) hash += "/" + tabSlug(tab);
+    const key = open?.getAttribute("data-vg-screen");
+    if (key) hash += "/" + encodeURIComponent(key).replace(/%2F/g, "/");
+    const query = dims
+      .filter((d) => (everything[d.key] ?? []).length > 1 && !(d.key === "theme" && followsPage))
+      .map((d) => `${d.key}=${encodeURIComponent(choice[d.key])}`)
+      .join("&");
+    if (query) hash += "?" + query;
+    if (location.hash !== "#" + hash) history.replaceState(history.state, "", "#" + hash);
+  }
+  /** Shows what the URL's hash names, when it names this gallery. */
+  function readLink(scroll: boolean) {
+    const decode = (s: string) => {
+      try {
+        return decodeURIComponent(s);
+      } catch {
+        return "";
+      }
+    };
+    const [path, query = ""] = location.hash.slice(1).split("?", 2);
+    const parts = path.split("/").map(decode);
+    if (parts.shift() !== prefix) return;
+    const was = linking;
+    linking = false;
+    for (const pair of query.split("&")) {
+      const [key, value] = pair.split("=", 2).map(decode);
+      const d = dims.find((x) => x.key === key);
+      if (d && value !== undefined && d.values.indexOf(value) !== -1 && !(key === "theme" && followsPage))
+        choice[key] = value;
+    }
+    const tab = tabs.length > 0 ? tabs.find((t) => tabSlug(t) === parts[0]) : undefined;
+    if (tab) parts.shift();
+    if (tab) select(tab);
+    else sync();
+    const p = panel();
+    const card = p ? cardOf(parts.join("/"), p) : null;
+    if (card && !card.hasAttribute("data-vg-off") && canOpen()) open(card);
+    else if (box.open) box.close();
+    else if (scroll) root.scrollIntoView?.();
+    linking = was;
+  }
+  const onHash = () => readLink(false);
 
   function edges() {
     if (!track) return;
@@ -730,6 +786,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     closeCombo();
     unlock?.();
     current = null;
+    writeLink();
     view.replaceChildren();
     if (opener?.isConnected) opener.focus();
     opener = null;
@@ -739,7 +796,10 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
   const scheme = matchMedia("(prefers-color-scheme: dark)");
   const onScheme = () => {
     const t = pageChoice();
+    const was = linking;
+    linking = false;
     if (t) set("theme", t);
+    linking = was;
   };
   let observer: MutationObserver | null = null;
   if (followsPage) {
@@ -768,6 +828,11 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
 
   sync();
   edges();
+  if (links) {
+    readLink(true);
+    addEventListener("hashchange", onHash);
+    linking = true;
+  }
 
   const gallery: Gallery = {
     root,
@@ -786,6 +851,8 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     },
     close: () => box.close(),
     destroy: () => {
+      linking = false;
+      removeEventListener("hashchange", onHash);
       closeCombo();
       if (box.open) box.close();
       unlock?.();

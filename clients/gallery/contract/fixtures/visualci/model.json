@@ -8,6 +8,18 @@
   "id": "vg",
   "credit": true,
   "preload": null,
+  "deepLinks": false,
+  "text": {
+    "label": "Screenshots",
+    "open": "{title}: view full size",
+    "previous": "Previous screen",
+    "next": "Next screen",
+    "close": "Close",
+    "back": "Scroll back",
+    "forward": "Scroll forward",
+    "credit": "Screenshots by {link}",
+    "and": " and "
+  },
   "dimensions": [
     {
       "key": "theme",

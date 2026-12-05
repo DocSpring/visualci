@@ -12,7 +12,7 @@ import { render } from "./render.js";
 import { hydrate, hydratedGallery, type Gallery } from "./hydrate.js";
 import { load, type LoadOptions } from "./load.js";
 
-export { buildModel, parseShot, humanize, slugify, DEFAULT_TITLE } from "./model.js";
+export { buildModel, parseShot, humanize, slugify, TEXT_DEFAULTS } from "./model.js";
 export type {
   Manifest,
   ManifestGroup,
@@ -24,6 +24,7 @@ export type {
   Thumb,
   Options,
   PreloadCaps,
+  Text,
   Size,
   Theme,
 } from "./model.js";

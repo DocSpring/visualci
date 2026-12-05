@@ -47,7 +47,8 @@ title and caption. .model, .group, .screen, .choice, .variants, .heading, .capti
 {{- $out := printf `<li class="vg-card" data-vg-screen="%s"` (partial "visualci-gallery/escape.html" $sc.key) -}}
 {{- if partial "visualci-gallery/card-off.html" (dict "model" $model "screen" $sc "choice" .choice) }}{{ $out = printf "%s data-vg-off" $out }}{{ end -}}
 {{- if eq .group.fit "contain" }}{{ $out = printf `%s data-vg-fit="contain"` $out }}{{ end -}}
-{{- $out = printf `%s><a class="vg-thumb" href="%s" data-vg-open aria-label="%s: view full size">` $out (partial "visualci-gallery/escape.html" (index $first.vs 0).url) $title -}}
+{{- $open := replace (partial "visualci-gallery/escape.html" $model.text.open) "{title}" $title -}}
+{{- $out = printf `%s><a class="vg-thumb" href="%s" data-vg-open aria-label="%s">` $out (partial "visualci-gallery/escape.html" (index $first.vs 0).url) $open -}}
 {{- range $img := $imgs -}}
   {{- $ids := slice -}}
   {{- range $img.vs }}{{ $ids = $ids | append (partial "visualci-gallery/combo-id.html" (dict "dims" $dims "values" .values)) }}{{ end -}}
