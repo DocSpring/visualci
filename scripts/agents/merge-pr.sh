@@ -3,15 +3,16 @@
 # the merge, with no polling of GitHub. Run it from the PR's checkout, in the background:
 #
 #   scripts/agents/merge-pr.sh <pr>             queue for the lock, rebase and push if main moved, then hold the lock
-#   scripts/agents/merge-pr.sh <pr> --go        when the VisualCI check_run completes on the pushed commit: check it
-#                                               and merge (or say why not); prints the answer
+#   scripts/agents/merge-pr.sh <pr> --go        when the pushed commit's checks finish: check them and merge (or say
+#                                               why not); prints the answer
 #   scripts/agents/merge-pr.sh <pr> --release   give the lock up without merging
 #
 # While it holds the lock it subscribes this session to the branch's check_run and workflow_run events (Fleetlayer
-# delivers them as messages) and waits on a local fifo, making no GitHub calls. Wake on the "VisualCI" check_run
-# completing for the new commit, then run --go. When it needed no rebase, CI has already run on the commit, so it
-# makes --go's check itself straight away, and merges or exits (you're woken as it ends); it holds only while a check
-# is still running. --go makes two GitHub calls (the commit's VisualCI checks and one gh pr view) and then:
+# delivers them as messages) and waits on a local fifo, making no GitHub calls. Run --go when the new commit's last
+# check finishes: the "VisualCI" check_run or the CI workflow_run completing, whichever comes last (a --go while
+# another check still runs only says it's still holding). When it needed no rebase, CI has already run on the commit,
+# so it makes --go's check itself straight away, and merges or exits (you're woken as it ends); it holds only while a
+# check is still running. --go makes two GitHub calls (the commit's VisualCI checks and one gh pr view) and then:
 #   - merges if the VisualCI checks passed and GitHub says CLEAN (squash; GitHub deletes the branch itself);
 #   - releases if a check failed or a VisualCI build is waiting for review (review it, then run this again);
 #   - keeps holding if a check is still running (run --go again when it finishes).
@@ -19,7 +20,8 @@
 # and releases without pushing, so a person or agent looks first.
 #
 # Exit codes: 0 merged; 1 refused (red check, conflict, changed diff, someone else pushed); 3 released by --release;
-# 4 a VisualCI build waits for review; 5 held for longer than MERGE_PR_HOLD (default 90m) with no merge.
+# 4 a VisualCI build waits for review; 5 held for MERGE_PR_HOLD minutes (default 80, counted from taking the lock:
+# main-merge's lease lasts 90) with no merge.
 set -uo pipefail
 
 REPO=DocSpring/visualci
@@ -45,12 +47,14 @@ case $mode in
   --held) ;;
   "")
     exec fleetlayer lease run main-merge --payload "{\"repo\":\"$REPO\"}" --reason "merge PR #$pr" \
-      -- "$0" "$pr" --held
+      --ttl 90m -- "$0" "$pr" --held
     ;;
   *) echo "unknown option $mode"; exit 1 ;;
 esac
 
-# --- Holding the lock from here
+# --- Holding the lock from here, for at most MERGE_PR_HOLD (inside the lease's 90 minutes, or it ends under us)
+hold=${MERGE_PR_HOLD:-80}
+deadline=$(( $(date +%s) + hold * 60 ))
 branch=$(git branch --show-current)
 head_ref=$(gh pr view "$pr" --repo "$REPO" --json headRefName -q .headRefName)
 [ "$branch" = "$head_ref" ] || { echo "this checkout is on '$branch', but #$pr is '$head_ref'"; exit 1; }
@@ -93,7 +97,7 @@ rm -f "$fifo"; mkfifo "$fifo"
 trap 'rm -f "$fifo"; fleetlayer unsubscribe ci --branch "$branch" >/dev/null 2>&1' EXIT
 exec 3<>"$fifo"
 if [ -n "$pushed" ]; then
-  echo "holding the lock for $sha: when the VisualCI check_run completes on it, run: $0 $pr --go"
+  echo "holding the lock for $sha: when its VisualCI check and CI workflow have both finished, run: $0 $pr --go"
 else
   echo "holding the lock for $sha, which needed no rebase"
 fi
@@ -135,15 +139,13 @@ check() {
 if [ -z "$pushed" ]; then
   check
   [ -n "$verdict" ] && exit "$verdict"
-  echo "when that check finishes, run: $0 $pr --go"
+  echo "when the checks still running finish, run: $0 $pr --go"
 fi
 
-hold=${MERGE_PR_HOLD:-90m}
-deadline=$(( $(date +%s) + $(( ${hold%m} * 60 )) ))
 while :; do
   left=$(( deadline - $(date +%s) ))
   if [ "$left" -le 0 ] || ! read -r -t "$left" -u 3 cmd reply; then
-    echo "held for $hold without a merge: releasing"; exit 5
+    echo "held for $hold minutes without a merge: releasing"; exit 5
   fi
   case $cmd in
     go)
