@@ -15,8 +15,8 @@ commands:
     parameters:
       version:
         type: string
-        default: "0.2.31"
-        description: The CLI release to install, such as 0.2.31. Pin it, so a new release never changes a build.
+        default: "0.2.32"
+        description: The CLI release to install, such as 0.2.32. Pin it, so a new release never changes a build.
       install-dir:
         type: string
         default: $HOME/.local/bin
@@ -70,7 +70,7 @@ commands:
         description: Fail the step when VisualCI can't be reached. By default it only reports.
       version:
         type: string
-        default: "0.2.31"
+        default: "0.2.32"
     steps:
       - install:
           version: << parameters.version >>
@@ -117,7 +117,7 @@ commands:
         default: false
       version:
         type: string
-        default: "0.2.31"
+        default: "0.2.32"
     steps:
       - install:
           version: << parameters.version >>
@@ -160,7 +160,7 @@ jobs:
         default: false
       version:
         type: string
-        default: "0.2.31"
+        default: "0.2.32"
     steps:
       - install:
           version: << parameters.version >>
