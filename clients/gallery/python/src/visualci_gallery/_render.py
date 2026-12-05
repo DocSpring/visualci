@@ -163,11 +163,19 @@ def _card(
         + f'<a class="vg-thumb" href="{escape(first[0]["url"])}" data-vg-open aria-label="{_fill(model["text"]["open"], "{title}", escape(sc["title"]))}">'
         + "".join(_image(model, g, sc["title"], i, shown(i)) for i in imgs)
         + "</a>"
-        + (f'<span class="vg-new" hidden>{escape(model["text"]["new"])}</span>' if badge else "")
+        + (_badge(model, sc) if badge else "")
         + f'<{heading} class="vg-card-title">{escape(sc["title"])}</{heading}>'
         + (f'<p class="vg-caption">{escape(sc["caption"])}</p>' if caption and sc["caption"] is not None else "")
         + "</li>"
     )
+
+
+def _badge(model: dict[str, Any], sc: dict[str, Any]) -> str:
+    """The New badge: a link to the change in VisualCI when the screen has one, else a label."""
+    if sc["change"] is None:
+        return f'<span class="vg-new" hidden>{escape(model["text"]["new"])}</span>'
+    label = _fill(model["text"]["change"], "{title}", escape(sc["title"]))
+    return f'<a class="vg-new" href="{escape(sc["change"])}" aria-label="{label}" hidden>{escape(model["text"]["new"])}</a>'
 
 
 def _image(model: dict[str, Any], g: dict[str, Any], title: str, i: list[dict[str, Any]], shown: str | None) -> str:

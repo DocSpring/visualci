@@ -15,10 +15,10 @@ Add it to your Gemfile:
 
 <!-- example: clients/gallery/ruby/examples/rails/Gemfile#install -->
 ```ruby
-gem 'visualci-gallery', '~> 0.5.0'
+gem 'visualci-gallery', '~> 0.6.0'
 ```
 
-`~> 0.5.0` takes 0.5.x fixes and nothing newer, and `Gemfile.lock` holds the exact version you deployed. The script and stylesheet are inside the gem, so they're pinned with it: the HTML the gem renders and the script that hydrates it always come from the same release. Upgrade with `bundle update visualci-gallery`.
+`~> 0.6.0` takes 0.6.x fixes and nothing newer, and `Gemfile.lock` holds the exact version you deployed. The script and stylesheet are inside the gem, so they're pinned with it: the HTML the gem renders and the script that hydrates it always come from the same release. Upgrade with `bundle update visualci-gallery`.
 
 ## Rails
 
@@ -187,7 +187,7 @@ Without Rails, render the HTML yourself and serve the script and stylesheet from
 gem 'rack', '~> 3.1'
 gem 'rackup', '~> 2.2'
 gem 'webrick', '~> 1.9'
-gem 'visualci-gallery', '~> 0.5.0'
+gem 'visualci-gallery', '~> 0.6.0'
 ```
 
 A `config.ru`:

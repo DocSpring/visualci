@@ -185,7 +185,8 @@ fn search_zoom_and_new_badges_builders_match_json_options() {
         .screen("billing", None, Some("Plans & invoices"))
         .text("search", "Find a screen")
         .text("empty", "Nothing found")
-        .text("new", "Fresh");
+        .text("new", "Fresh")
+        .text("change", "{title} changed: open it in VisualCI");
     assert_eq!(render(&manifest, &from_json).unwrap(), render(&manifest, &built).unwrap());
     // true: always a search box, and New badges for 30 days; false: neither.
     let model = build_model(&manifest, &Options::default().search(true).new_badges(true)).unwrap();

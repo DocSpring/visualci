@@ -64,8 +64,8 @@ let options = Options::default().preload_caps(None, Some(100), Some(20_000_000),
 
 `.deep_links(true)` makes the page's URL name the open tab, screen and values, so a link opens them. `.text(key,
 value)` changes one of the gallery's own words, for another language: `label`, `open` (`{title}` is the screen's title),
-`previous`, `next`, `close`, `back`, `forward`, `credit` (`{link}` is the link to VisualCI), `and`, `search`, `empty`
-or `new`. An unknown key is an error when the gallery renders.
+`previous`, `next`, `close`, `back`, `forward`, `credit` (`{link}` is the link to VisualCI), `and`, `search`, `empty`, `new`
+or `change` (`{title}` is the screen's title). An unknown key is an error when the gallery renders.
 
 ```rust
 use visualci_gallery::Options;

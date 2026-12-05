@@ -178,7 +178,15 @@ fn card(
     let (since, badge) = match (&model.new_badges, &sc.since) {
         (Some(_), Some(s)) => (
             format!(r#" data-vg-since="{}""#, escape(s)),
-            format!(r#"<span class="vg-new" hidden>{}</span>"#, escape(&model.text.new)),
+            match &sc.change {
+                Some(href) => format!(
+                    r#"<a class="vg-new" href="{}" aria-label="{}" hidden>{}</a>"#,
+                    escape(href),
+                    fill(&model.text.change, "{title}", &escape(&sc.title)),
+                    escape(&model.text.new)
+                ),
+                None => format!(r#"<span class="vg-new" hidden>{}</span>"#, escape(&model.text.new)),
+            },
         ),
         _ => (String::new(), String::new()),
     };

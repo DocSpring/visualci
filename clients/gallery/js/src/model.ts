@@ -23,6 +23,8 @@ export interface ManifestItem {
   platform?: string;
   sha256?: string;
   since?: string;
+  /** The page of the VisualCI snapshot this picture came from (a public project's manifest only). */
+  snapshot?: string;
   /** The image's size in bytes, when the server gives it. */
   bytes?: number;
   /** A small copy for the cards (VisualCI serves a 640 px WebP), when the server gives one. */
@@ -116,7 +118,7 @@ export interface Options {
   newBadges?: boolean | number;
 }
 
-/** The gallery's own words. `{title}` in `open` is the screen's title; `{link}` in `credit` is the link to
+/** The gallery's own words. `{title}` in `open` and `change` is the screen's title; `{link}` in `credit` is the link to
  * VisualCI. `label` is the default title, and the gallery's name when its title is null. `and` joins the values in
  * an image's alt text. */
 export interface Text {
@@ -132,6 +134,7 @@ export interface Text {
   search: string;
   empty: string;
   new: string;
+  change: string;
 }
 export const TEXT_DEFAULTS: Text = {
   label: "Screenshots",
@@ -146,6 +149,7 @@ export const TEXT_DEFAULTS: Text = {
   search: "Search screens",
   empty: "No screens match",
   new: "New",
+  change: "New in {title}: see what changed",
 };
 /** The search box's default threshold: shown once the gallery has this many screens. */
 export const SEARCH_FROM = 40;
@@ -194,6 +198,8 @@ export interface Screen {
   caption: string | null;
   /** The newest `since` of the manifest items it's made from (the last time one of its pictures changed), or null. */
   since: string | null;
+  /** The page of the snapshot its newest picture came from (`snapshot` of an item with that `since`), or null. */
+  change: string | null;
   variants: Variant[];
 }
 export interface Group {
@@ -562,13 +568,21 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     }
     const screens = new Map<string, Map<string, Variant>>();
     const sinces = new Map<string, string>();
+    // The snapshot pages of the items with each screen's newest since so far: the first that has one wins a tie.
+    const changes = new Map<string, string | null>();
     for (const { item, shot } of shots) {
       const variants = screens.get(shot.key) ?? new Map<string, Variant>();
       screens.set(shot.key, variants);
       // Compared by code point: VisualCI writes every time in the same RFC 3339 form, in UTC.
       const since = typeof item.since === "string" && item.since !== "" ? item.since : null;
       const was = sinces.get(shot.key);
-      if (since !== null && (was === undefined || compare(since, was) > 0)) sinces.set(shot.key, since);
+      const snapshot = typeof item.snapshot === "string" && ABSOLUTE.test(item.snapshot) ? item.snapshot : null;
+      if (since !== null && (was === undefined || compare(since, was) > 0)) {
+        sinces.set(shot.key, since);
+        changes.set(shot.key, snapshot);
+      } else if (since !== null && since === was && changes.get(shot.key) == null) {
+        changes.set(shot.key, snapshot);
+      }
       const own = (d: Dimension) => Object.prototype.hasOwnProperty.call(shot.values, d.key);
       for (const values of combinations(dimensions, (d) => (own(d) ? [shot.values[d.key]] : named[d.key]))) {
         const vid = dimensions.map((d) => values[d.key]).join(".");
@@ -637,6 +651,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
           title: set?.title ?? humanize(key.split("/").slice(prefix)),
           caption: set?.caption ?? null,
           since: sinces.get(key) ?? null,
+          change: changes.get(key) ?? null,
           variants,
         };
       })

@@ -1,6 +1,6 @@
 {
   "name": "visualci-gallery-react",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "React components for a screenshots page from VisualCI's public gallery: rendered on the server (Next.js app router, or any React that renders to HTML), hydrated by visualci-gallery.",
   "keywords": [
     "gallery",
@@ -39,7 +39,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "visualci-gallery": "workspace:^"
+    "visualci-gallery": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
