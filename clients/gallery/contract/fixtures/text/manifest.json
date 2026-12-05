@@ -1,0 +1,14 @@
+{
+  "project": "acme/web",
+  "groups": [
+    {"name": "Web", "items": [
+      {"name": "tableau-light-1440", "platform": "", "url": "https://app.visualci.com/g/acme/web/tableau-light-1440.png", "width": 1440, "height": 900, "sha256": "t1", "since": "2026-12-01T09:00:00+00:00"},
+      {"name": "tableau-dark-1440", "platform": "", "url": "https://app.visualci.com/g/acme/web/tableau-dark-1440.png", "width": 1440, "height": 900, "sha256": "t1d", "since": "2026-12-01T09:00:00+00:00"},
+      {"name": "logo", "platform": "", "url": "https://app.visualci.com/g/acme/web/logo.png", "width": 1440, "height": 900, "sha256": "t2", "since": "2026-12-01T09:00:00+00:00"}
+    ]},
+    {"name": "iOS", "items": [
+      {"name": "ios/factures-light", "platform": "", "url": "https://app.visualci.com/g/acme/web/ios/factures-light.png", "width": 1179, "height": 2556, "sha256": "t3", "since": "2026-12-01T09:00:00+00:00"},
+      {"name": "ios/factures-dark", "platform": "", "url": "https://app.visualci.com/g/acme/web/ios/factures-dark.png", "width": 1179, "height": 2556, "sha256": "t3d", "since": "2026-12-01T09:00:00+00:00"}
+    ]}
+  ]
+}

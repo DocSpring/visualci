@@ -8,7 +8,20 @@ import re
 import sys
 from typing import Any
 
-DEFAULT_TITLE = "Screenshots"
+# The gallery's own words (contract/SPEC.md, "Text"): the `text` option changes any of them. `{title}` in "open" is
+# the screen's title; `{link}` in "credit" is the link to VisualCI. "label" is the default title, and the gallery's
+# name when its title is None. "and" joins the values in an image's alt text.
+TEXT_DEFAULTS: dict[str, str] = {
+    "label": "Screenshots",
+    "open": "{title}: view full size",
+    "previous": "Previous screen",
+    "next": "Next screen",
+    "close": "Close",
+    "back": "Scroll back",
+    "forward": "Scroll forward",
+    "credit": "Screenshots by {link}",
+    "and": " and ",
+}
 SEE_ALL_TEXT = "See all screenshots"
 # The built-in dimensions (contract/SPEC.md, "Dimensions"): the `dimensions` option changes them and adds others.
 DEFAULT_DIMENSIONS: list[dict[str, Any]] = [
@@ -443,13 +456,15 @@ def build_model(
     theme_switch: Any = None,
     see_all: Any = None,
     preload: Any = None,
+    deep_links: Any = None,
+    text: Any = None,
 ) -> dict[str, Any]:
     """The manifest as the gallery shows it (contract/SPEC.md), as a dict with the keys of the fixtures' model.json.
     Raises GalleryError when it or the options are invalid, or nothing in it can be shown."""
     _check_manifest(manifest)
     level = _opt(heading_level, _integral, "headingLevel")
     heading = min(max(int(level) if level is not None else 2, 1), 4)
-    title = DEFAULT_TITLE if title is _UNSET else _opt(title, lambda v: isinstance(v, str), "title")
+    title = _UNSET if title is _UNSET else _opt(title, lambda v: isinstance(v, str), "title")
     gid = _opt(id, lambda v: isinstance(v, str) and bool(_ID.fullmatch(v)), "id") or "vg"
     dims = _resolve_dimensions(_opt(dimensions, _is_dimensions, "dimensions"))
     size_values = next(d for d in dims if d["key"] == "size")["values"]
@@ -471,6 +486,20 @@ def build_model(
         "seeAll",
     )
     preload = _opt(preload, _is_preload, "preload")
+    deep_links = _opt(deep_links, lambda v: isinstance(v, bool), "deepLinks")
+    deep_links = False if deep_links is None else deep_links
+    text_opt = (
+        _opt(
+            text,
+            lambda v: isinstance(v, dict)
+            and all(k in TEXT_DEFAULTS and (x is None or isinstance(x, str)) for k, x in v.items()),
+            "text",
+        )
+        or {}
+    )
+    words = {k: text_opt[k] if text_opt.get(k) is not None else d for k, d in TEXT_DEFAULTS.items()}
+    if title is _UNSET:
+        title = words["label"]
     slugs: set[str] = set()
 
     def rank_of(v: dict[str, Any]) -> list[int]:
@@ -600,11 +629,13 @@ def build_model(
             else None
         ),
         "title": title,
-        "label": title if title is not None else DEFAULT_TITLE,
+        "label": title if title is not None else words["label"],
         "headingLevel": heading,
         "id": gid,
         "credit": credit,
         "preload": _preload_model(preload),
+        "deepLinks": deep_links,
+        "text": words,
         "dimensions": _with_shapes(dims, built),
         "groups": built,
     }

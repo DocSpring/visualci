@@ -25,8 +25,8 @@ mod render;
 use std::fmt;
 
 pub use model::{
-    DEFAULT_TITLE, Dimension, DimensionValue, Group, Missing, Model, Options, Preload, PreloadCaps, SEE_ALL_TEXT,
-    Screen, SeeAll, Shape, Shot, Thumb, Values, Variant, build_model, default_dimensions, humanize, parse_shot,
+    Dimension, DimensionValue, Group, Missing, Model, Options, Preload, PreloadCaps, SEE_ALL_TEXT, Screen, SeeAll,
+    Shape, Shot, TEXT_DEFAULTS, Text, Thumb, Values, Variant, build_model, default_dimensions, humanize, parse_shot,
     slugify,
 };
 pub use render::{escape, render_model};

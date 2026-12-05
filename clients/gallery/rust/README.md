@@ -39,8 +39,8 @@ which sets `window.VisualCIGallery`), then
 ## Options
 
 `Options::default()` and its setters (`title`, `heading_level`, `id`, `dimension`, `screen`, `order`, `group`,
-`group_order`, `credit`, `layout`, `theme_switch`, `see_all`, `preload`, `preload_caps`), or `Options::from_json` with
-the contract's JSON names.
+`group_order`, `credit`, `layout`, `theme_switch`, `see_all`, `preload`, `preload_caps`, `deep_links`, `text`), or
+`Options::from_json` with the contract's JSON names.
 
 Shots differ by theme (light, dark) and size (desktop, phone) out of the box. `.dimension(key, label, missing, values)`
 changes those (`"theme"`, `"size"`) or adds one, such as a language; each value is `(key, label, below)`:
@@ -59,6 +59,17 @@ sets its caps, each an `Option<u64>` where `None` keeps the default (250, 500, 5
 use visualci_gallery::Options;
 
 let options = Options::default().preload_caps(None, Some(100), Some(20_000_000), None);
+```
+
+`.deep_links(true)` makes the page's URL name the open tab, screen and values, so a link opens them. `.text(key,
+value)` changes one of the gallery's own words, for another language: `label`, `open` (`{title}` is the screen's title),
+`previous`, `next`, `close`, `back`, `forward`, `credit` (`{link}` is the link to VisualCI) or `and`. An unknown key
+is an error when the gallery renders.
+
+```rust
+use visualci_gallery::Options;
+
+let options = Options::default().deep_links(true).text("label", "Captures d'écran").text("close", "Fermer");
 ```
 
 ## Development

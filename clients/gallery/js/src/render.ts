@@ -13,6 +13,11 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
+/** One of the gallery's words (Text), escaped, with every `{name}` in it replaced by `html`. */
+function fill(text: string, name: string, html: string): string {
+  return escapeHtml(text).split(name).join(html);
+}
+
 type Choice = Record<string, string>;
 
 /** A dimension's switch: segmented buttons for two or three values, a select-only combobox for more. */
@@ -126,7 +131,7 @@ function card(
     (cardOff(model, sc, choice) ? " data-vg-off" : "") +
     (fit === "contain" ? ' data-vg-fit="contain"' : "") +
     ">" +
-    `<a class="vg-thumb" href="${escapeHtml(first.variants[0].url)}" data-vg-open aria-label="${escapeHtml(sc.title)}: view full size">` +
+    `<a class="vg-thumb" href="${escapeHtml(first.variants[0].url)}" data-vg-open aria-label="${fill(model.text.open, "{title}", escapeHtml(sc.title))}">` +
     imgs.map((i) => image(model, g, sc.title, i, shown(i))).join("") +
     "</a>" +
     `<${heading} class="vg-card-title">${escapeHtml(sc.title)}</${heading}>` +
@@ -145,7 +150,7 @@ function image(model: Model, g: Group, title: string, i: Img, shown: string | nu
       d.values
         .filter((x) => i.variants.some((w) => w.values[d.key] === x.key))
         .map((x) => x.label)
-        .join(" and "),
+        .join(model.text.and),
     );
   }
   return (
@@ -209,6 +214,7 @@ export function render(model: Model): string {
       (portrait ? ` data-vg-portrait="${portrait}"` : "") +
       (model.themeSwitch ? "" : ' data-vg-theme-source="page"') +
       preloadAttr(model.preload) +
+      (model.deepLinks ? " data-vg-links" : "") +
       ">",
   );
   if (model.title !== null) out.push(`<${h(0)} class="vg-title">${escapeHtml(model.title)}</${h(0)}>`);
@@ -221,7 +227,8 @@ export function render(model: Model): string {
     );
   }
   if (model.credit) {
-    out.push('<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>');
+    const link = '<a href="https://visualci.com">VisualCI</a>';
+    out.push(`<p class="vg-credit">${fill(model.text.credit, "{link}", link)}</p>`);
   }
   let boxSwitches = "";
   if (model.layout === "grid") {
@@ -238,10 +245,10 @@ export function render(model: Model): string {
     `<div class="vg-box-bar"><${h(below)} class="vg-box-title" id="${id}-box-title"></${h(below)}>` +
       '<div class="vg-controls">' +
       boxSwitches +
-      '<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button>' +
-      '<button type="button" class="vg-icon" data-vg-step="1" aria-label="Next screen">›</button>' +
+      `<button type="button" class="vg-icon" data-vg-step="-1" aria-label="${escapeHtml(model.text.previous)}">‹</button>` +
+      `<button type="button" class="vg-icon" data-vg-step="1" aria-label="${escapeHtml(model.text.next)}">›</button>` +
       "</div>" +
-      '<button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button>' +
+      `<button type="button" class="vg-icon" data-vg-close aria-label="${escapeHtml(model.text.close)}">×</button>` +
       "</div>",
   );
   out.push('<div class="vg-box-view"></div>');
@@ -286,7 +293,7 @@ function grid(model: Model, id: string, choice: Choice, gh: string, ch: string, 
 function strip(model: Model, id: string, choice: Choice, ch: string, out: string[]) {
   out.push(`<div class="vg-panel" id="${id}-strip" data-vg-shape="${shapeOf(model, choice.size)}">`);
   out.push(
-    '<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="Scroll back">‹</button>',
+    `<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="${escapeHtml(model.text.back)}">‹</button>`,
   );
   out.push('<ul class="vg-grid vg-track">');
   for (const g of model.groups) {
@@ -301,7 +308,7 @@ function strip(model: Model, id: string, choice: Choice, ch: string, out: string
   }
   out.push("</ul>");
   out.push(
-    '<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="Scroll forward">›</button></div>',
+    `<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="${escapeHtml(model.text.forward)}">›</button></div>`,
   );
   out.push("</div>");
 }

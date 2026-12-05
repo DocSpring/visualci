@@ -8,7 +8,7 @@ The `visualci-gallery-docusaurus` package puts a [public gallery](/docs/gallery/
 It needs Docusaurus 3 (tested with 3.10), and brings the [JS library](/docs/gallery/js/) and [the React components](/docs/gallery/react/) with it:
 
 ```sh
-npm install visualci-gallery-docusaurus@0.3.0
+npm install visualci-gallery-docusaurus@0.4.0
 ```
 
 The plugin needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/docusaurus/examples/site), which VisualCI's tests build with `docusaurus build` and check in a browser.
@@ -147,7 +147,7 @@ The plugin tries three times, 20 seconds each, then fails the build with an erro
 Install an exact version, so an update is a change you make, and commit your lockfile:
 
 ```sh
-npm install --save-exact visualci-gallery-docusaurus@0.3.0
+npm install --save-exact visualci-gallery-docusaurus@0.4.0
 ```
 
 ## A band on the homepage

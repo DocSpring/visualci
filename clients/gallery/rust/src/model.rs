@@ -10,7 +10,18 @@ use serde_json::{Map, Value};
 
 use crate::Error;
 
-pub const DEFAULT_TITLE: &str = "Screenshots";
+/// The gallery's own words by key, with their defaults (contract/SPEC.md, "Text"), in the model's order.
+pub const TEXT_DEFAULTS: [(&str, &str); 9] = [
+    ("label", "Screenshots"),
+    ("open", "{title}: view full size"),
+    ("previous", "Previous screen"),
+    ("next", "Next screen"),
+    ("close", "Close"),
+    ("back", "Scroll back"),
+    ("forward", "Scroll forward"),
+    ("credit", "Screenshots by {link}"),
+    ("and", " and "),
+];
 pub const SEE_ALL_TEXT: &str = "See all screenshots";
 
 // Whole-string matches (\A…\z), ASCII digits only and "any character" including line breaks, so every language's
@@ -193,6 +204,46 @@ pub struct SeeAll {
     pub text: String,
 }
 
+/// The gallery's own words (contract/SPEC.md, "Text"), every one filled in. `{title}` in `open` is the screen's
+/// title; `{link}` in `credit` is the link to VisualCI. `label` is the default title, and the gallery's name when its
+/// title is null. `and` joins the values in an image's alt text.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Text {
+    pub label: String,
+    pub open: String,
+    pub previous: String,
+    pub next: String,
+    pub close: String,
+    pub back: String,
+    pub forward: String,
+    pub credit: String,
+    pub and: String,
+}
+
+impl Text {
+    /// The words with the given ones (by key; a missing one keeps its default).
+    fn with(get: impl Fn(&str) -> Option<String>) -> Self {
+        let w = |k: &str| get(k).unwrap_or_else(|| TEXT_DEFAULTS.iter().find(|(d, _)| *d == k).unwrap().1.into());
+        Text {
+            label: w("label"),
+            open: w("open"),
+            previous: w("previous"),
+            next: w("next"),
+            close: w("close"),
+            back: w("back"),
+            forward: w("forward"),
+            credit: w("credit"),
+            and: w("and"),
+        }
+    }
+}
+
+impl Default for Text {
+    fn default() -> Self {
+        Text::with(|_| None)
+    }
+}
+
 /// The manifest as the gallery shows it, with the keys of the contract fixtures' model.json.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -207,6 +258,8 @@ pub struct Model {
     pub credit: bool,
     /// None: preloading with the defaults.
     pub preload: Option<Preload>,
+    pub deep_links: bool,
+    pub text: Text,
     pub dimensions: Vec<Dimension>,
     pub groups: Vec<Group>,
 }
@@ -503,7 +556,8 @@ impl Options {
         self.raw.insert(key.to_string(), value);
         self
     }
-    /// The gallery's heading and accessible name; `None` keeps the name ("Screenshots") but shows no heading.
+    /// The gallery's heading and accessible name; `None` keeps the name (text `label`, "Screenshots") but shows no
+    /// heading.
     pub fn title(self, title: Option<&str>) -> Self {
         self.set("title", title.map_or(Value::Null, |t| Value::String(t.into())))
     }
@@ -588,6 +642,21 @@ impl Options {
         parallel: Option<u64>,
     ) -> Self {
         self.set("preload", serde_json::json!({ "fold": fold, "count": count, "bytes": bytes, "parallel": parallel }))
+    }
+    /// The URL's hash names the shown tab, the open screen and the chosen values, so a link opens them. Off by
+    /// default: the gallery leaves the page's URL alone.
+    pub fn deep_links(self, on: bool) -> Self {
+        self.set("deepLinks", on.into())
+    }
+    /// One of the gallery's own words, by key (contract/SPEC.md, "Text"): `label`, `open` (`{title}` is the screen's
+    /// title), `previous`, `next`, `close`, `back`, `forward`, `credit` (`{link}` is the link to VisualCI) or `and`. An
+    /// unknown key makes the options invalid.
+    pub fn text(mut self, key: &str, value: &str) -> Self {
+        let text = self.raw.entry("text").or_insert_with(|| Value::Object(Map::new()));
+        if let Value::Object(m) = text {
+            m.insert(key.into(), value.into());
+        }
+        self
     }
 
     /// An option's value, with null meaning absent; `check` false is an error.
@@ -826,10 +895,11 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
     check_manifest(manifest)?;
     let level = options.get("headingLevel", |v| integral(v).is_some())?.and_then(integral).unwrap_or(2.0);
     let heading_level = level.clamp(1.0, 4.0) as u8;
-    let title = if options.raw.contains_key("title") {
-        options.get("title", Value::is_string)?.and_then(Value::as_str).map(str::to_string)
+    // None: absent, so text.label (text is checked last).
+    let title_opt = if options.raw.contains_key("title") {
+        Some(options.get("title", Value::is_string)?.and_then(Value::as_str).map(str::to_string))
     } else {
-        Some(DEFAULT_TITLE.to_string())
+        None
     };
     let id = options
         .get("id", |v| v.as_str().is_some_and(|s| ID.is_match(s)))?
@@ -855,6 +925,14 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
             && matches!(v.get("text"), None | Some(Value::Null) | Some(Value::String(_)))
     })?;
     let preload = preload_model(options.get("preload", preload_valid)?);
+    let deep_links = options.get("deepLinks", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(false);
+    let text_opt = options.get("text", |v| {
+        v.as_object().is_some_and(|m| {
+            m.iter().all(|(k, x)| TEXT_DEFAULTS.iter().any(|(d, _)| d == k) && (x.is_null() || x.is_string()))
+        })
+    })?;
+    let text = Text::with(|k| text_opt.and_then(|t| t.get(k)).and_then(Value::as_str).map(str::to_string));
+    let title = title_opt.unwrap_or_else(|| Some(text.label.clone()));
     let rank_of = |v: &Variant| -> Vec<usize> {
         dimensions.iter().map(|d| d.values.iter().position(|x| x.key == v.values[&d.key]).unwrap()).collect()
     };
@@ -1024,12 +1102,14 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
             href: v["href"].as_str().unwrap().into(),
             text: v.get("text").and_then(Value::as_str).unwrap_or(SEE_ALL_TEXT).into(),
         }),
-        label: title.clone().unwrap_or_else(|| DEFAULT_TITLE.into()),
+        label: title.clone().unwrap_or_else(|| text.label.clone()),
         title,
         heading_level,
         id,
         credit,
         preload,
+        deep_links,
+        text,
         dimensions: with_shapes(dimensions, &groups),
         groups,
     })

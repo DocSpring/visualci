@@ -23,7 +23,14 @@ module VisualCI
     # window.VisualCIGallery) and stylesheets/visualci_gallery.css, for an app without the asset pipeline to serve.
     ASSETS = File.expand_path('../../app/assets', __dir__)
 
-    DEFAULT_TITLE = 'Screenshots'
+    # The gallery's own words (SPEC.md, "Text"). `{title}` in `open` is the screen's title; `{link}` in `credit` is
+    # the link to VisualCI. `label` is the default title, and the gallery's name when its title is nil. `and` joins
+    # the values in an image's alt text.
+    TEXT_DEFAULTS = {
+      'label' => 'Screenshots', 'open' => '{title}: view full size', 'previous' => 'Previous screen',
+      'next' => 'Next screen', 'close' => 'Close', 'back' => 'Scroll back', 'forward' => 'Scroll forward',
+      'credit' => 'Screenshots by {link}', 'and' => ' and '
+    }.freeze
     SEE_ALL_TEXT = 'See all screenshots'
     # The largest width or height (SPEC.md, "Validation"): the density maths stays exact in every language.
     MAX_SIZE = 1_000_000
@@ -93,11 +100,12 @@ module VisualCI
 
     # The model (SPEC.md, "The model") as a Hash with the same keys as the fixtures' model.json.
     def model(manifest, title: UNSET, heading_level: nil, id: nil, dimensions: nil, screens: nil, order: nil,
-              groups: nil, group_order: nil, credit: nil, layout: nil, theme_switch: nil, see_all: nil, preload: nil)
+              groups: nil, group_order: nil, credit: nil, layout: nil, theme_switch: nil, see_all: nil, preload: nil,
+              deep_links: nil, text: nil)
       check_manifest(manifest)
       # Options in the contract's order (SPEC.md, "Validation"): the first problem is the error.
       level = opt(heading_level, 'headingLevel') { |v| integral?(v) }
-      title = title.equal?(UNSET) ? DEFAULT_TITLE : opt(title, 'title') { |v| v.is_a?(String) }
+      title = opt(title, 'title') { |v| v.is_a?(String) } unless title.equal?(UNSET)
       id = opt(id, 'id') { |v| v.is_a?(String) && ID.match?(v) } || 'vg'
       given = opt(dimensions, 'dimensions') { |v| dimensions?(v) }
       dims = resolve_dimensions(given && given.map { |d| dimension_entry(d) })
@@ -111,6 +119,9 @@ module VisualCI
       layout = opt(layout, 'layout') { |v| %w[grid strip].include?(v.to_s) }&.to_s || 'grid'
       see_all = opt(see_all, 'seeAll') { |v| see_all?(v) }
       preload = opt(preload, 'preload') { |v| preload?(v) }
+      deep_links = opt(deep_links, 'deepLinks') { |v| boolean?(v) }
+      text = text_model(opt(text, 'text') { |v| text?(v) })
+      title = text['label'] if title.equal?(UNSET)
       built = build_groups(manifest, dims, screens_opt, groups_opt, order, group_order)
       raise Error, 'the gallery manifest has no screenshots to show' if built.empty?
 
@@ -119,11 +130,13 @@ module VisualCI
         'themeSwitch' => layout == 'grid' && switch != false,
         'seeAll' => see_all && { 'href' => fetch_key(see_all, 'href'), 'text' => fetch_key(see_all, 'text') || SEE_ALL_TEXT },
         'title' => title,
-        'label' => title || DEFAULT_TITLE,
+        'label' => title || text['label'],
         'headingLevel' => (level ? level.to_i : 2).clamp(1, 4),
         'id' => id,
         'credit' => credit.nil? ? false : credit,
         'preload' => preload_model(preload),
+        'deepLinks' => deep_links.nil? ? false : deep_links,
+        'text' => text,
         'dimensions' => with_shapes(dims, built),
         'groups' => built
       }
@@ -488,6 +501,16 @@ module VisualCI
       PRELOAD_DEFAULTS.to_h { |k, d| [k, fetch_key(value, k)&.to_i || d] }
     end
 
+    # text: a hash with only TEXT_DEFAULTS' keys (string or symbol), each nil or a string.
+    def text?(value)
+      value.is_a?(Hash) && value.all? { |k, x| (k.is_a?(String) || k.is_a?(Symbol)) && TEXT_DEFAULTS.key?(k.to_s) && (x.nil? || x.is_a?(String)) }
+    end
+
+    # Every key of Text, filled in from the defaults.
+    def text_model(value)
+      TEXT_DEFAULTS.to_h { |k, d| [k, (value && fetch_key(value, k)) || d] }
+    end
+
     def boolean?(value)
       [true, false].include?(value)
     end
@@ -543,7 +566,7 @@ module VisualCI
 
     private_class_method :build_groups, :get, :size_of, :combinations, :values_of, :with_shapes, :dimension_entry,
                          :dimensions?, :resolve_dimensions, :common_folder, :rank, :check_manifest, :integral?,
-                         :positive_integral?, :bytes?, :thumb?, :preload?, :preload_model, :boolean?, :opt, :strings, :texts, :fetch_key, :see_all?, :safe_href?
+                         :positive_integral?, :bytes?, :thumb?, :preload?, :preload_model, :text?, :text_model, :boolean?, :opt, :strings, :texts, :fetch_key, :see_all?, :safe_href?
   end
 end
 

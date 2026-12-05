@@ -21,6 +21,11 @@ pub fn escape(s: &str) -> String {
     out
 }
 
+/// One of the gallery's words (Text), escaped, with every `name` in it (`{title}`, `{link}`) replaced by `html`.
+fn fill(text: &str, name: &str, html: &str) -> String {
+    escape(text).replace(name, html)
+}
+
 /// A value key per dimension, in the dimensions' order.
 type Choice = Vec<String>;
 
@@ -175,10 +180,10 @@ fn card(
         _ => String::new(),
     };
     format!(
-        r#"<li class="vg-card" data-vg-screen="{}"{off}{fit}><a class="vg-thumb" href="{}" data-vg-open aria-label="{}: view full size">{images}</a><{heading} class="vg-card-title">{}</{heading}>{caption}</li>"#,
+        r#"<li class="vg-card" data-vg-screen="{}"{off}{fit}><a class="vg-thumb" href="{}" data-vg-open aria-label="{}">{images}</a><{heading} class="vg-card-title">{}</{heading}>{caption}</li>"#,
         escape(&sc.key),
         escape(&first[0].url),
-        escape(&sc.title),
+        fill(&model.text.open, "{title}", &escape(&sc.title)),
         escape(&sc.title)
     )
 }
@@ -193,7 +198,7 @@ fn image(model: &Model, g: &Group, title: &str, i: &[&Variant], shown: Option<St
         }
         let labels: Vec<&str> =
             d.values.iter().filter(|x| i.iter().any(|w| w.values[&d.key] == x.key)).map(|x| x.label.as_str()).collect();
-        parts.push(labels.join(" and "));
+        parts.push(labels.join(&model.text.and));
     }
     let combos: Vec<String> = i.iter().map(|w| values_of(model, w).join(".")).collect();
     let shown = shown.map(|s| format!(r#" data-vg-shown="{s}""#)).unwrap_or_default();
@@ -298,7 +303,10 @@ fn grid(model: &Model, id: &str, choice: &Choice, gh: &str, ch: &str, out: &mut 
 
 fn strip(model: &Model, id: &str, choice: &Choice, ch: &str, out: &mut Vec<String>) {
     out.push(format!(r#"<div class="vg-panel" id="{id}-strip" data-vg-shape="{}">"#, shape_of(model, choice)));
-    out.push(r#"<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="Scroll back">‹</button>"#.into());
+    out.push(format!(
+        r#"<div class="vg-strip"><button type="button" class="vg-icon vg-strip-prev" data-vg-scroll="-1" aria-label="{}">‹</button>"#,
+        escape(&model.text.back)
+    ));
     out.push(r#"<ul class="vg-grid vg-track">"#.into());
     for g in &model.groups {
         for sc in &g.screens {
@@ -317,7 +325,10 @@ fn strip(model: &Model, id: &str, choice: &Choice, ch: &str, out: &mut Vec<Strin
         }
     }
     out.push("</ul>".into());
-    out.push(r#"<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="Scroll forward">›</button></div>"#.into());
+    out.push(format!(
+        r#"<button type="button" class="vg-icon vg-strip-next" data-vg-scroll="1" aria-label="{}">›</button></div>"#,
+        escape(&model.text.forward)
+    ));
     out.push("</div>".into());
 }
 
@@ -355,8 +366,9 @@ pub fn render_model(model: &Model) -> String {
             format!(r#" data-vg-preload="fold={} count={} bytes={} parallel={}""#, p.fold, p.count, p.bytes, p.parallel)
         }
     };
+    let links = if model.deep_links { " data-vg-links" } else { "" };
     out.push(format!(
-        r#"<section class="vg" data-vg data-vg-layout="{}" aria-label="{}" data-vg-dims="{dims}"{portrait}{source}{preload}>"#,
+        r#"<section class="vg" data-vg data-vg-layout="{}" aria-label="{}" data-vg-dims="{dims}"{portrait}{source}{preload}{links}>"#,
         model.layout,
         escape(&model.label)
     ));
@@ -372,7 +384,8 @@ pub fn render_model(model: &Model) -> String {
         out.push(format!(r#"<p class="vg-see-all"><a href="{}">{}</a></p>"#, escape(&see.href), escape(&see.text)));
     }
     if model.credit {
-        out.push(r#"<p class="vg-credit">Screenshots by <a href="https://visualci.com">VisualCI</a></p>"#.into());
+        let link = r#"<a href="https://visualci.com">VisualCI</a>"#;
+        out.push(format!(r#"<p class="vg-credit">{}</p>"#, fill(&model.text.credit, "{link}", link)));
     }
     let box_switches = if model.layout == "grid" {
         let all: BTreeMap<String, Vec<String>> = model
@@ -395,8 +408,9 @@ pub fn render_model(model: &Model) -> String {
     };
     out.push(format!(r#"<dialog class="vg-box" aria-labelledby="{id}-box-title">"#));
     let hb = h(below);
+    let (previous, next, close) = (escape(&model.text.previous), escape(&model.text.next), escape(&model.text.close));
     out.push(format!(
-        r#"<div class="vg-box-bar"><{hb} class="vg-box-title" id="{id}-box-title"></{hb}><div class="vg-controls">{box_switches}<button type="button" class="vg-icon" data-vg-step="-1" aria-label="Previous screen">‹</button><button type="button" class="vg-icon" data-vg-step="1" aria-label="Next screen">›</button></div><button type="button" class="vg-icon" data-vg-close aria-label="Close">×</button></div>"#
+        r#"<div class="vg-box-bar"><{hb} class="vg-box-title" id="{id}-box-title"></{hb}><div class="vg-controls">{box_switches}<button type="button" class="vg-icon" data-vg-step="-1" aria-label="{previous}">‹</button><button type="button" class="vg-icon" data-vg-step="1" aria-label="{next}">›</button></div><button type="button" class="vg-icon" data-vg-close aria-label="{close}">×</button></div>"#
     ));
     out.push(r#"<div class="vg-box-view"></div>"#.into());
     out.push("</dialog>".into());

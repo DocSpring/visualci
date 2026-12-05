@@ -41,11 +41,13 @@ stylesheet, styled through the `--vg-*` CSS variables.
 
 ## Options
 
-Keyword arguments, the contract's options in Ruby spelling: `title` (default "Screenshots"; `nil` for no heading),
+Keyword arguments, the contract's options in Ruby spelling: `title` (default `text`'s `label`, "Screenshots"; `nil` for no heading),
 `heading_level`, `id`, `dimensions` (the ways a screen's shots differ, over the built-in `theme` and `size`: `[{ key: 'lang', label: 'Language', values: [{ key: 'en', label: 'English' }, { key: 'fr', label: 'Français' }] }]`), `screens`, `order`, `groups` (`{ 'Mac approver' => { size: 'desktop', fit: 'contain' } }` for an app's windows), `group_order`, `credit`, `layout` (`'grid'` or `'strip'`),
 `theme_switch`, `see_all`, `preload` (`false` turns predictive preloading off; `{ count: 100, bytes: 20_000_000 }`
-sets its caps, any of `fold`, `count`, `bytes` and `parallel`, the rest keeping their defaults). Hash keys may be
-strings or symbols.
+sets its caps, any of `fold`, `count`, `bytes` and `parallel`, the rest keeping their defaults), `deep_links` (`true`
+puts the shown tab, open screen and chosen values in the URL's hash), `text` (the gallery's own words, any of `label`,
+`open`, `previous`, `next`, `close`, `back`, `forward`, `credit` and `and`: `{ label: 'Captures', close: 'Fermer' }`).
+Hash keys may be strings or symbols.
 
 ## Development
 

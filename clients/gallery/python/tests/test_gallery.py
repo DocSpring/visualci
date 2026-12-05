@@ -12,7 +12,13 @@ from pathlib import Path
 from visualci_gallery import GalleryError, build_model, fetch, humanize, parse_shot, render, slugify
 
 CONTRACT = Path(__file__).resolve().parents[2] / "contract"
-OPTION_NAMES = {"headingLevel": "heading_level", "groupOrder": "group_order", "themeSwitch": "theme_switch", "seeAll": "see_all"}
+OPTION_NAMES = {
+    "headingLevel": "heading_level",
+    "groupOrder": "group_order",
+    "themeSwitch": "theme_switch",
+    "seeAll": "see_all",
+    "deepLinks": "deep_links",
+}
 
 
 def read(path: Path):

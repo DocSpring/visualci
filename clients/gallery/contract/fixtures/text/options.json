@@ -1,0 +1,14 @@
+{
+  "credit": true,
+  "deepLinks": true,
+  "dimensions": [{"key": "theme", "label": "Thème", "values": [{"key": "light", "label": "Clair"}, {"key": "dark", "label": "Sombre"}]}],
+  "text": {
+    "label": "Captures d'écran",
+    "open": "Agrandir « {title} »",
+    "previous": "Écran précédent",
+    "next": "Écran suivant",
+    "close": "Fermer",
+    "credit": "Captures d'écran par {link}",
+    "and": " et "
+  }
+}
