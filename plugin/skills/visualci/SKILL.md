@@ -14,9 +14,13 @@ To see what a review looks like first, open the [demo build](https://app.visualc
 
 ## 1. Install the GitHub App
 
-Sign in at [app.visualci.com](https://app.visualci.com) with GitHub, then choose **Install on GitHub** in the setup steps and install it on your account or a GitHub organization. Installed on your own account, it's set up for your personal organization; installed on a GitHub organization, for a VisualCI organization named after it, which your teammates join from their permission on the repositories when they sign in. See [Members and access](https://visualci.com/docs/reference/access.md).
+1. Sign in at [app.visualci.com](https://app.visualci.com) with GitHub.
+2. In the setup steps, choose **Install on GitHub** and install the App on your account or on a GitHub organization. Already installed it? The setup steps offer that installation: choose **Set it up**.
+3. Back in VisualCI, pick the repositories to test. Search and page through everything the App can reach, even an organization with hundreds of repositories. Each one you pick becomes a project, linked to the repository, so its pull requests get a VisualCI check.
 
-Back in VisualCI, pick the repositories to test: search and page through everything the App can reach, even an organization with hundreds of repositories. Each one you pick becomes a project, linked to the repository, so its pull requests get a VisualCI check. You can pick repositories you maintain or administer on GitHub; the others say why not. **Add repositories** on the organization's page picks more later. Already installed the App? The setup steps offer that installation: choose **Set it up**.
+Which VisualCI organization you get depends on where you install the App. On your own account, it's your personal organization. On a GitHub organization, it's a VisualCI organization named after it, and your teammates join it when they sign in, with access that follows their permission on the repositories. See [Members and access](https://visualci.com/docs/reference/access.md).
+
+You can pick repositories you maintain or administer on GitHub; the others say why not. **Add repositories** on the organization's page picks more later.
 
 Not on GitHub? Create a project by hand from the organization's page, or let a coding agent do it over MCP with `create_project` and `create_project_token`. See [Coding agents](https://visualci.com/docs/agents.md).
 
