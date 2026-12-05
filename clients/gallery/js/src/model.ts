@@ -388,7 +388,7 @@ const isTexts = (keys: string[]) => (v: unknown) =>
   );
 
 /** The manifest's shape (contract/SPEC.md, "Validation"): anything else is refused. */
-function checkManifest(manifest: unknown): asserts manifest is Manifest {
+export function checkManifest(manifest: unknown): asserts manifest is Manifest {
   if (!isObject(manifest) || !Array.isArray(manifest.groups)) fail("not a gallery manifest: it has no groups");
   manifest.groups.forEach((g: unknown, i: number) => {
     if (!isObject(g) || typeof g.name !== "string" || g.name === "") fail(`gallery manifest group ${i} has no name`);
@@ -431,7 +431,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
   const headingLevel = Math.min(Math.max(level, 1), 4);
   const titleOpt = o.title === undefined ? undefined : (opt<string>(o.title, isString, "title") ?? null);
   const id = opt<string>(o.id, (v) => isString(v) && ID.test(v), "id") ?? "vg";
-  const dimensions = resolveDimensions(opt<DimensionOptions[]>(o.dimensions, checkDimensions, "dimensions"));
+  const dimensions = dimensionsOption(o.dimensions);
   const sizeValues = dimensions.find((d) => d.key === "size")!.values;
   const screensOpt = opt<Record<string, ScreenOptions>>(o.screens, isTexts(["title", "caption"]), "screens") ?? {};
   const groupsOpt =
@@ -706,6 +706,11 @@ function checkDimensions(list: unknown): boolean {
     }
   }
   return true;
+}
+
+/** The `dimensions` option, checked and resolved: the built-in dimensions with its changes, then its own. */
+export function dimensionsOption(value: unknown): Dimension[] {
+  return resolveDimensions(opt<DimensionOptions[]>(value as DimensionOptions[], checkDimensions, "dimensions"));
 }
 
 /** The built-in dimensions with the option's changes, then the option's own. */

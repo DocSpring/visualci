@@ -4,7 +4,15 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildModel, render, type Manifest, type Options } from "../src/render-entry.js";
+import {
+  buildModel,
+  render,
+  screenshot,
+  screenshotMarkdown,
+  type Manifest,
+  type Options,
+  type ScreenshotOptions,
+} from "../src/render-entry.js";
 
 const contract = join(import.meta.dirname, "../../contract");
 const fixtures = join(contract, "fixtures");
@@ -66,5 +74,39 @@ describe("manifests that can't be shown", () => {
     .filter((f) => f.endsWith(".json"))
     .sort()) {
     it(name, () => refuses(dir, name, () => buildModel(read(join(dir, name)) as Manifest, {})));
+  }
+});
+
+describe("single screenshots (contract/screenshots)", () => {
+  const dir = join(contract, "screenshots");
+  const manifest = read(join(dir, "manifest.json")) as Manifest;
+  const cases = join(dir, "cases");
+  const names = readdirSync(cases)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => f.replace(/\.json$/, ""))
+    .sort();
+  it("has cases", () => expect(names.length).toBeGreaterThan(0));
+  for (const name of names) {
+    it(name, () => {
+      const options = read(join(cases, `${name}.json`)) as ScreenshotOptions;
+      const html = screenshot(manifest, options);
+      const markdown = screenshotMarkdown(manifest, options);
+      if (update) {
+        writeFileSync(join(cases, `${name}.html`), html);
+        writeFileSync(join(cases, `${name}.md`), markdown);
+      }
+      expect(html).toBe(readFileSync(join(cases, `${name}.html`), "utf8"));
+      expect(markdown).toBe(readFileSync(join(cases, `${name}.md`), "utf8"));
+    });
+  }
+  const errors = join(dir, "errors");
+  for (const name of readdirSync(errors)
+    .filter((f) => f.endsWith(".json"))
+    .sort()) {
+    it(`refuses ${name}`, () => {
+      const options = read(join(errors, name)) as ScreenshotOptions;
+      refuses(errors, name, () => screenshot(manifest, options));
+      refuses(errors, name, () => screenshotMarkdown(manifest, options));
+    });
   }
 });
