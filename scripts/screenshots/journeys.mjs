@@ -27,7 +27,7 @@ await mkdir(out, { recursive: true })
 const browser = await chromium.launch({ args: STEADY_RASTER })
 const failures = []
 
-/** One journey in a fresh browser (no cookies), its steps' screenshots named `<journey>/<nn>-<step>`. */
+/** One journey in a fresh browser (no cookies), its steps' screenshots named `<journey>/<step>`. */
 async function journey(name, steps) {
   if ((only ?? 'all') !== (name === 'waitlist-keeps-new-people-out' ? 'waitlist' : 'all')) return
   const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })
