@@ -114,11 +114,16 @@ visualci_runs() {
 # Answers --go: prints one line and sets $verdict to an exit code when the lock should go
 check() {
   verdict=
-  local runs mstate
+  local runs again mstate
   runs=$(visualci_runs)
   if [ -z "$runs" ]; then echo "no VisualCI check on $sha yet: still holding"; return; fi
   # Right after a review, GitHub can still show the check waiting for a few seconds: look once more before giving up
-  if grep -qi 'waiting for review' <<<"$runs"; then sleep "${MERGE_PR_RECHECK:-10}"; runs=$(visualci_runs); fi
+  # (an empty second answer, a failed call, keeps the first). MERGE_PR_RECHECK stays well under --go's 120 s wait.
+  if grep -qi 'waiting for review' <<<"$runs"; then
+    sleep "${MERGE_PR_RECHECK:-10}"
+    again=$(visualci_runs)
+    [ -n "$again" ] && runs=$again
+  fi
   if grep -qP '\tcompleted\t(failure|cancelled|timed_out|action_required)\t' <<<"$runs"; then
     echo "a VisualCI check failed on $sha, so not merging:"
     echo "  ${runs//$'\n'/$'\n'  }"; verdict=1; return
