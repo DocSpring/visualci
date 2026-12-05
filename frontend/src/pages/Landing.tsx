@@ -10,6 +10,7 @@ import { useAppSession } from '../lib/appSession'
 import { SiteFooter } from '../components/SiteFooter'
 import { AgentPrompt } from '../components/AgentPrompt'
 import { GalleryImage } from '../components/GalleryImage'
+import { GalleryZoom } from '../components/GalleryZoom'
 import { demoUrl } from '../lib/demo'
 
 function Terminal() {
@@ -363,24 +364,31 @@ export function Landing() {
               </p>
             </div>
             <figure className="lp-shot lp-shot-side">
-              <div className="lp-shot-img lp-shot-crop">
-                <GalleryImage
-                  className="lp-shot-light"
-                  name="screenshots/site/screenshots/1440-light"
-                  width={1440}
-                  height={1100}
-                  sizes="(max-width: 1200px) calc(100vw - 32px), 516px"
-                  alt="VisualCI's screenshots page: its own app's screenshots, published from its gallery"
-                />
-                <GalleryImage
-                  className="lp-shot-dark"
-                  name="screenshots/site/screenshots/1440-dark"
-                  width={1440}
-                  height={1100}
-                  sizes="(max-width: 1200px) calc(100vw - 32px), 516px"
-                  alt="The same page in dark mode"
-                />
-              </div>
+              <GalleryZoom
+                light="screenshots/site/screenshots/1440-light"
+                dark="screenshots/site/screenshots/1440-dark"
+                title="VisualCI's screenshots page"
+                alt="VisualCI's screenshots page: its own app's screenshots, published from its gallery"
+              >
+                <div className="lp-shot-img lp-shot-crop">
+                  <GalleryImage
+                    className="lp-shot-light"
+                    name="screenshots/site/screenshots/1440-light"
+                    width={1440}
+                    height={1100}
+                    sizes="(max-width: 1200px) calc(100vw - 32px), 516px"
+                    alt="VisualCI's screenshots page: its own app's screenshots, published from its gallery"
+                  />
+                  <GalleryImage
+                    className="lp-shot-dark"
+                    name="screenshots/site/screenshots/1440-dark"
+                    width={1440}
+                    height={1100}
+                    sizes="(max-width: 1200px) calc(100vw - 32px), 516px"
+                    alt="The same page in dark mode"
+                  />
+                </div>
+              </GalleryZoom>
             </figure>
           </div>
         </section>
