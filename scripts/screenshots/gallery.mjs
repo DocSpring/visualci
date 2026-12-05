@@ -57,6 +57,13 @@ const PAGE_CSS = `
   main p, main ul { margin: 0 0 16px; }
   main ul { padding-left: 24px; }
   main li + li { margin-top: 4px; }
+  /* Docs themes' heavier ones, each a little over the theme's own weight: Material for MkDocs'
+   * \`.md-typeset ul:not([hidden])\` (0,2,1) and \`[dir="ltr"] .md-typeset ul li\` (0,2,2), and its and VitePress's
+   * \`.md-typeset h2\`, \`.vp-doc h2\` (0,1,1). */
+  main:not(.a) ul:not([hidden]) { display: flow-root; margin: 1em 0 1em 0.625em; padding: 0; }
+  main:not(.a):not(.b) ul li { margin: 0 0 0.5em 1.25em; }
+  main:not(.a) h2 { border-top: 1px solid; padding-top: 24px; margin-top: 48px; font-size: 1.5625em; font-weight: 300; letter-spacing: -0.01em; }
+  main:not(.a) h3 { font-size: 1.25em; font-weight: 400; letter-spacing: -0.01em; }
 `
 
 /** Opens a screen's full-size view by its key (a phone-width page hides a desktop-only card). */
