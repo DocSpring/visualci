@@ -89,12 +89,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # S3 storage for the blob tests: RustFS, as the visual-capture job uses.
-      - run: |
-          image=ghcr.io/docspring/visualci/mirror/rustfs:1.0.6@sha256:0dff1515b3c52b5ce8c5df2263420c7f93ae1c5d07cca79e19e57cff86b84c85
-          scripts/ci/pull.sh "$image"
-          docker run -d --name s3 -p 59000:9000 \
-            -e RUSTFS_ACCESS_KEY=visualci -e RUSTFS_SECRET_KEY=visualci-dev-secret "$image"
-          for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:59000/ && break; sleep 1; done
+      - run: scripts/ci/s3.sh
       # Trial (c) on this job: rust-cache restores target/ (incremental state and our own crates), with kache behind
       # it for dependency misses. Its key covers Cargo.lock and the toolchain; only main saves it, like kache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -259,12 +254,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       # S3 storage for the seeded blobs: RustFS (Apache-2.0), since MinIO's images are no longer public. A step rather
       # than a service, so the job doesn't wait on a health check the image doesn't define.
-      - run: |
-          image=ghcr.io/docspring/visualci/mirror/rustfs:1.0.6@sha256:0dff1515b3c52b5ce8c5df2263420c7f93ae1c5d07cca79e19e57cff86b84c85
-          scripts/ci/pull.sh "$image"
-          docker run -d --name s3 -p 59000:9000 \
-            -e RUSTFS_ACCESS_KEY=visualci -e RUSTFS_SECRET_KEY=visualci-dev-secret "$image"
-          for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:59000/ && break; sleep 1; done
+      - run: scripts/ci/s3.sh
       # Compile cache (kache, as Cargo's rustc wrapper): the R2 bucket every machine shares (KACHE_BUCKET), else the
       # GitHub Actions cache. Only main writes it: the read-write key is a secret of the kache-write environment,
       # which only main may use, so a pull request (whatever its ci.yml says) gets the read-only key.
@@ -418,12 +408,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: |
-          image=ghcr.io/docspring/visualci/mirror/rustfs:1.0.6@sha256:0dff1515b3c52b5ce8c5df2263420c7f93ae1c5d07cca79e19e57cff86b84c85
-          scripts/ci/pull.sh "$image"
-          docker run -d --name s3 -p 59000:9000 \
-            -e RUSTFS_ACCESS_KEY=visualci -e RUSTFS_SECRET_KEY=visualci-dev-secret "$image"
-          for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:59000/ && break; sleep 1; done
+      - run: scripts/ci/s3.sh
       - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
         with:
           version: "2.4.0"
