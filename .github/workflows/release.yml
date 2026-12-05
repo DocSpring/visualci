@@ -94,6 +94,29 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
+      # A CLI may need what its commit adds to the server (the CLI has no fallbacks before launch), so it's published only
+      # once production serves that commit or a later one. CI's deploy job pushes it, and ArgoCD rolls it out in about
+      # 3 minutes.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.version.outputs.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          for _ in $(seq 80); do
+            live=$(curl -fsS --max-time 10 https://api.visualci.com/status | jq -r '.commit // empty' || true)
+            if [ -n "$live" ]; then
+              # identical, or the live commit is ahead of the release's: production has everything the CLI needs.
+              how=$(gh api "repos/$REPO/compare/$SHA...$live" --jq .status 2>/dev/null || true)
+              if [ "$how" = identical ] || [ "$how" = ahead ]; then
+                echo "production serves $live, which includes $SHA"
+                exit 0
+              fi
+            fi
+            echo "production serves ${live:-nothing}, not yet $SHA; waiting"
+            sleep 15
+          done
+          echo "::error::production (https://api.visualci.com/status) didn't serve $SHA within 20 minutes, so the CLI isn't published: a CLI out before its server fails its users. Check the deploy, then rerun this job."
+          exit 1
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
