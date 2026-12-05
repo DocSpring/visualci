@@ -92,6 +92,9 @@ pub async fn existing(shas: &[String]) -> laravel::Result<std::collections::Hash
     Ok(out)
 }
 
+/// Blobs [`confirm_uploads`] checks in the store at once.
+const CONFIRM_CONCURRENCY: usize = 16;
+
 /// Check the store for blobs not yet confirmed, and mark the ones that arrived with bytes matching their hash (one
 /// stored with bytes that don't match is deleted, to be uploaded again; one the store can't find is left alone).
 /// Returns the hashes still missing. The rows are read in one
@@ -100,7 +103,7 @@ pub async fn existing(shas: &[String]) -> laravel::Result<std::collections::Hash
 /// # Errors
 /// On a database or storage error.
 pub async fn confirm_uploads(store: &BlobStore, hashes: &[String]) -> laravel::Result<Vec<String>> {
-    let mut rows = std::collections::HashMap::new();
+    let mut rows = HashMap::new();
     for chunk in hashes.chunks(10_000) {
         rows.extend(
             Blob::query()
@@ -111,29 +114,44 @@ pub async fn confirm_uploads(store: &BlobStore, hashes: &[String]) -> laravel::R
                 .map(|b| (b.sha256.clone(), b)),
         );
     }
-    let mut missing = Vec::new();
-    let mut checked = std::collections::HashSet::new();
-    for sha256 in hashes {
-        let Some(blob) = rows.get_mut(sha256) else {
-            missing.push(sha256.clone());
-            continue;
-        };
-        if is_uploaded(blob) {
-            continue;
-        }
-        // A hash listed twice is checked once.
-        if !checked.insert(sha256.clone()) {
-            missing.push(sha256.clone());
-            continue;
-        }
-        if let Some(size) = store.verify(sha256).await? {
-            let uploaded_at = Some(laravel::now().timestamp());
-            let size = i64::try_from(size).unwrap_or(i64::MAX);
-            update!(blob { uploaded_at, size }).await?;
-        } else {
-            missing.push(sha256.clone());
+    // Each blob not yet confirmed is checked once, [`CONFIRM_CONCURRENCY`] at a time, and the confirmed ones recorded in
+    // a few statements: one at a time, a render's 144 page images took past the web server's 30 s limit (5 Dec 2026).
+    let mut wanted: Vec<String> =
+        hashes.iter().filter(|sha| rows.get(*sha).is_some_and(|blob| !is_uploaded(blob))).cloned().collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    let checked: Vec<_> = stream::iter(wanted)
+        .map(|sha| async move {
+            let size = store.verify(&sha).await;
+            (sha, size)
+        })
+        .buffer_unordered(CONFIRM_CONCURRENCY)
+        .collect()
+        .await;
+    let mut confirmed: HashMap<String, i64> = HashMap::new();
+    for (sha, size) in checked {
+        if let Some(size) = size? {
+            confirmed.insert(sha, i64::try_from(size).unwrap_or(i64::MAX));
         }
     }
+    let now = laravel::now().timestamp();
+    let updates: Vec<(String, i64)> = confirmed.iter().map(|(sha, size)| (sha.clone(), *size)).collect();
+    for chunk in updates.chunks(5_000) {
+        db::query!(
+            "UPDATE blobs b SET uploaded_at = {now}, size = v.size, updated_at = {now} \
+             FROM (VALUES {...chunk(0, 1)}) AS v (sha256, size) WHERE b.sha256 = v.sha256"
+        )
+        .update()
+        .await?;
+    }
+    let missing = hashes
+        .iter()
+        .filter(|sha| match rows.get(*sha) {
+            None => true,
+            Some(blob) => !is_uploaded(blob) && !confirmed.contains_key(*sha),
+        })
+        .cloned()
+        .collect();
     Ok(missing)
 }
 

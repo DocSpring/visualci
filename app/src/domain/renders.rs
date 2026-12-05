@@ -12,6 +12,13 @@ use crate::models::Render;
 /// A claim older than this is treated as abandoned (the renderer died) and the render is handed out again.
 pub const CLAIM_TIMEOUT_SECONDS: i64 = 600;
 pub const MAX_ATTEMPTS: i32 = 3;
+/// A render `verifying` this long (its report accepted, its page images being checked by `jobs::finish_render`) has
+/// lost its job: the sweep queues the check again.
+pub const VERIFY_TIMEOUT_SECONDS: i64 = 600;
+/// A render still `verifying` this long after its report fails ([`UNVERIFIED`]).
+pub const VERIFY_GIVE_UP_SECONDS: i64 = 3600;
+/// Page images [`check_images`] checks in the blob store at once.
+const CHECK_CONCURRENCY: usize = 16;
 
 /// One rendered page, as stored in `renders.pages`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,38 +166,209 @@ async fn record_document_fingerprint(render: &mut Render, fingerprint: &str) -> 
 }
 
 /// Record a render's pages: their texts go to `texts`, and the pages keep the hashes. With the PDF's fingerprint, when
-/// the renderer reports it ([`record_document_fingerprint`]).
+/// the renderer reports it ([`record_document_fingerprint`]). For pages the server drew itself (the demo's): a renderer's
+/// report goes through [`accept`] and [`finish`], which check its page images first.
 ///
 /// # Errors
 /// On a database error.
 pub async fn complete(
-    mut render: Render,
+    render: Render,
     pages: &[RenderPage],
+    document_fingerprint: Option<&str>,
+) -> laravel::Result<Render> {
+    let stored = store_texts(pages).await?;
+    record(render, stored, document_fingerprint).await
+}
+
+/// Store the pages' texts in `texts` (a statement per 10,000), and return the pages with their texts' hashes in place
+/// of the texts.
+async fn store_texts(pages: &[RenderPage]) -> laravel::Result<Vec<RenderPage>> {
+    let bodies: Vec<&str> = pages.iter().map(|p| p.text.as_str()).collect();
+    let shas = crate::storage::texts::store(&bodies).await?;
+    Ok(pages.iter().zip(shas).map(|(p, text_sha)| RenderPage { text_sha, text: String::new(), ..p.clone() }).collect())
+}
+
+/// The render is done: its pages (their texts already stored), and each page image's size.
+async fn record(
+    mut render: Render,
+    stored: Vec<RenderPage>,
     document_fingerprint: Option<&str>,
 ) -> laravel::Result<Render> {
     if let Some(fingerprint) = document_fingerprint {
         record_document_fingerprint(&mut render, fingerprint).await?;
     }
-    let bodies: Vec<&str> = pages.iter().map(|p| p.text.as_str()).collect();
-    let shas = crate::storage::texts::store(&bodies).await?;
-    // Each page image's size, as the renderer measured it, where its blob doesn't have one yet: get_snapshot and the
-    // build page show each side's size, and a page image never goes through image_info otherwise.
+    record_image_sizes(&stored).await?;
+    let pages = serde_json::to_value(stored).unwrap_or_default();
+    let now = laravel::now().timestamp();
+    let render_ms = render.claimed_at.map(|claimed| now.as_millisecond() - claimed.as_millisecond());
+    let report: Option<serde_json::Value> = None;
+    update!(render { state: "done", pages, error: None, completed_at: Some(now), render_ms, report }).await?;
+    Ok(render)
+}
+
+/// Each page image's size, as the renderer measured it, where its blob doesn't have one yet: get_snapshot and the build
+/// page show each side's size, and a page image never goes through image_info otherwise. A statement per 5,000 images,
+/// never one per page.
+async fn record_image_sizes(pages: &[RenderPage]) -> laravel::Result<()> {
+    let mut sizes: std::collections::BTreeMap<String, (i32, i32)> = std::collections::BTreeMap::new();
     for p in pages.iter().filter(|p| !p.image.is_empty()) {
-        let (sha, width, height) = (p.image.as_str(), i32::try_from(p.width).ok(), i32::try_from(p.height).ok());
+        if let (Ok(w), Ok(h)) = (i32::try_from(p.width), i32::try_from(p.height)) {
+            sizes.entry(p.image.clone()).or_insert((w, h));
+        }
+    }
+    let rows: Vec<(String, i32, i32)> = sizes.into_iter().map(|(sha, (w, h))| (sha, w, h)).collect();
+    for chunk in rows.chunks(5_000) {
         db::query!(
-            "UPDATE blobs SET width = COALESCE(width, {width}), height = COALESCE(height, {height}) \
-             WHERE sha256 = {sha} AND (width IS NULL OR height IS NULL)"
+            "UPDATE blobs b SET width = COALESCE(b.width, v.width), height = COALESCE(b.height, v.height) \
+             FROM (VALUES {...chunk(0, 1, 2)}) AS v (sha256, width, height) \
+             WHERE b.sha256 = v.sha256 AND (b.width IS NULL OR b.height IS NULL)"
         )
         .update()
         .await?;
     }
-    let stored: Vec<RenderPage> =
-        pages.iter().zip(shas).map(|(p, text_sha)| RenderPage { text_sha, text: String::new(), ..p.clone() }).collect();
-    let pages = serde_json::to_value(stored).unwrap_or_default();
-    let now = laravel::now().timestamp();
-    let render_ms = render.claimed_at.map(|claimed| now.as_millisecond() - claimed.as_millisecond());
-    update!(render { state: "done", pages, error: None, completed_at: Some(now), render_ms }).await?;
-    Ok(render)
+    Ok(())
+}
+
+/// What a renderer reported for a render, kept in `renders.report` while its page images are checked.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Report {
+    /// The pages, their texts already in `texts` (`text_sha`).
+    pub pages: Vec<RenderPage>,
+    pub document_fingerprint: Option<String>,
+}
+
+/// Accept a renderer's report (its pages already checked by [`validate_pages`]): the texts go to `texts` and the pages
+/// to `renders.report`, the render moves to `verifying`, and `jobs::finish_render` checks the page images and finishes
+/// it ([`finish`]). A few statements whatever the page count, and nothing from the blob store, so the renderer's request
+/// answers at once (5 Dec 2026: checking a 144-page render's images in the request ran past the web server's 30 s
+/// limit). `None` when the render is no longer this claim's (claimed again meanwhile).
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn accept(
+    render: &Render,
+    pages: &[RenderPage],
+    document_fingerprint: Option<&str>,
+) -> laravel::Result<Option<Render>> {
+    let stored = store_texts(pages).await?;
+    let report =
+        serde_json::to_value(Report { pages: stored, document_fingerprint: document_fingerprint.map(str::to_string) })
+            .map_err(|e| laravel::Error::msg(format!("the report couldn't be stored: {e}")))?;
+    let (id, hash) = (render.id, render.claim_token_hash.clone());
+    let accepted: Option<Render> = db::query!(
+        "UPDATE renders SET state = 'verifying', report = {report}, updated_at = now() \
+         WHERE id = {id} AND state = 'rendering' AND claim_token_hash IS NOT DISTINCT FROM {hash} \
+         RETURNING *"
+    )
+    .select_one_as()
+    .await?;
+    if accepted.is_some() {
+        crate::jobs::finish_render::FinishRender { render_id: id }.dispatch().await?;
+    }
+    Ok(accepted)
+}
+
+/// Finish a render whose report was accepted ([`accept`]): check its page images are PNGs it uploaded
+/// ([`check_images`]), then record its pages, or fail it saying what's wrong, and process again the builds waiting on
+/// it. Nothing for a render that isn't `verifying` (already finished). Returns the render it finished.
+///
+/// # Errors
+/// On a database, storage or queue error (the job tries again).
+pub async fn finish(render_id: i64, store: &crate::storage::BlobStore) -> laravel::Result<Option<Render>> {
+    let Some(render) = Render::find(render_id).await? else { return Ok(None) };
+    if render.state != "verifying" {
+        return Ok(None);
+    }
+    let report: Option<Report> = render.report.clone().and_then(|r| serde_json::from_value(r).ok());
+    let finished = match report {
+        None => fail(render, "the renderer's report couldn't be read").await?,
+        Some(report) => match check_images(store, &render, &report.pages).await? {
+            Some(problem) => fail(render, &problem).await?,
+            None => record(render, report.pages, report.document_fingerprint.as_deref()).await?,
+        },
+    };
+    wake_waiting(&finished).await?;
+    Ok(Some(finished))
+}
+
+/// Fail a render still `verifying` whose check couldn't finish (the blob store kept failing), and process again the
+/// builds waiting on it.
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn fail_unverified(render_id: i64, why: &str) -> laravel::Result<()> {
+    if let Some(render) = Render::find(render_id).await?
+        && render.state == "verifying"
+    {
+        let failed = fail(render, &format!("the page images couldn't be checked: {why}")).await?;
+        wake_waiting(&failed).await?;
+    }
+    Ok(())
+}
+
+/// Check that every page image is a PNG this render uploaded: a blob it uploaded (confirmed against its hash), or a
+/// proof of one already stored (its bytes hash to it; the proof object is deleted). [`CHECK_CONCURRENCY`] objects at a
+/// time and a few statements whatever the page count. Returns what's wrong, if anything.
+///
+/// # Errors
+/// On a database or storage error.
+pub async fn check_images(
+    store: &crate::storage::BlobStore,
+    render: &Render,
+    pages: &[RenderPage],
+) -> laravel::Result<Option<String>> {
+    use futures_util::stream::{self, StreamExt};
+    let kinds = render.uploads.as_object().cloned().unwrap_or_default();
+    let mut blobs = Vec::new();
+    let mut proofs = Vec::new();
+    for p in pages {
+        match kinds.get(&p.image).and_then(|k| k.as_str()) {
+            Some("proof") => proofs.push(p.image.clone()),
+            _ => blobs.push(p.image.clone()),
+        }
+    }
+    blobs.sort();
+    blobs.dedup();
+    proofs.sort();
+    proofs.dedup();
+    let missing = crate::domain::blobs::confirm_uploads(store, &blobs).await?;
+    if !missing.is_empty() {
+        return Ok(Some(format!("page images not uploaded: {}", missing.join(", "))));
+    }
+    let id = render.id;
+    let proven: Vec<_> = stream::iter(proofs.clone())
+        .map(|sha| async move {
+            let key = proof_key(id, &sha);
+            let proven = store.verify_object(&key, &sha).await;
+            let deleted = store.delete_object(&key).await;
+            (sha, proven, deleted)
+        })
+        .buffer_unordered(CHECK_CONCURRENCY)
+        .collect()
+        .await;
+    let mut unproven = Vec::new();
+    for (sha, proven, deleted) in proven {
+        deleted?;
+        if proven?.is_none() {
+            unproven.push(sha);
+        }
+    }
+    if let Some(sha) = unproven.iter().min() {
+        return Ok(Some(format!("page image {sha} wasn't uploaded for this render")));
+    }
+    let all: Vec<String> = blobs.iter().chain(&proofs).cloned().collect();
+    for chunk in all.chunks(1000) {
+        let wrong = crate::models::Blob::query()
+            .filter(
+                crate::models::Blob::sha256.is_in(chunk.to_vec()) & crate::models::Blob::content_type.ne("image/png"),
+            )
+            .first()
+            .await?;
+        if let Some(b) = wrong {
+            return Ok(Some(format!("page image {} isn't a PNG", b.sha256)));
+        }
+    }
+    Ok(None)
 }
 
 /// Record a failure. The render is drawn again by the next build that needs it, up to [`MAX_ATTEMPTS`].
@@ -201,7 +379,8 @@ pub async fn fail(mut render: Render, error: &str) -> laravel::Result<Render> {
     let now = laravel::now().timestamp();
     let render_ms = render.claimed_at.map(|claimed| now.as_millisecond() - claimed.as_millisecond());
     let error = Some(error.chars().take(4000).collect::<String>());
-    update!(render { state: "failed", error, completed_at: Some(now), render_ms }).await?;
+    let report: Option<serde_json::Value> = None;
+    update!(render { state: "failed", error, completed_at: Some(now), render_ms, report }).await?;
     Ok(render)
 }
 
@@ -228,6 +407,100 @@ pub async fn fail_exhausted_claims() -> laravel::Result<Vec<Render>> {
         wake_waiting(render).await?;
     }
     Ok(failed)
+}
+
+/// The error a render of a deleted project gets: nothing will look at its pages. Not counted as a renderer failure in
+/// the metrics.
+pub const PROJECT_DELETED: &str = "its project was deleted";
+
+/// Fail a deleted project's renders still queued, being drawn or checked ([`PROJECT_DELETED`]), and process again the
+/// builds waiting on them. Run before each claim and by [`sweep`]. Returns how many.
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn fail_deleted_projects() -> laravel::Result<usize> {
+    let deleted: Vec<Render> = db::query!(
+        "UPDATE renders r SET state = 'failed', error = {PROJECT_DELETED}, completed_at = now(), updated_at = now(), \
+           render_ms = (EXTRACT(EPOCH FROM (now() - r.claimed_at)) * 1000)::BIGINT, claim_token_hash = NULL, \
+           report = NULL \
+         FROM projects p \
+         WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL AND r.state IN ('queued', 'rendering', 'verifying') \
+         RETURNING r.*"
+    )
+    .select_as()
+    .await?;
+    for render in &deleted {
+        wake_waiting(render).await?;
+    }
+    Ok(deleted.len())
+}
+
+/// What [`sweep`] did.
+#[derive(Debug, Default)]
+pub struct Swept {
+    /// Renders whose claim expired (the renderer went away), queued again for the next renderer.
+    pub requeued: usize,
+    /// Renders whose claim expired with no attempts left, failed ([`CLAIMS_RAN_OUT`]).
+    pub out_of_attempts: usize,
+    /// Renders of a deleted project still waiting or being drawn, failed ([`PROJECT_DELETED`]).
+    pub project_deleted: usize,
+    /// Renders `verifying` past [`VERIFY_TIMEOUT_SECONDS`] (their job lost), checked again.
+    pub rechecked: usize,
+    /// Renders still `verifying` past [`VERIFY_GIVE_UP_SECONDS`], failed.
+    pub unverified: usize,
+}
+
+/// Recover renders a renderer or a job left behind, every minute from the scheduler's builds sweep, whether or not any
+/// renderer is claiming (5 Dec 2026: render 798's renderer was restarted while reporting, and the render stayed
+/// `rendering`):
+/// - a deleted project's renders still queued, being drawn or checked fail ([`fail_deleted_projects`]);
+/// - a claim older than [`CLAIM_TIMEOUT_SECONDS`] is dropped: the render is queued again while it has attempts left
+///   (its old claim's token no longer works), else it fails ([`fail_exhausted_claims`]);
+/// - a render `verifying` past [`VERIFY_TIMEOUT_SECONDS`] has its check queued again, and one past
+///   [`VERIFY_GIVE_UP_SECONDS`] fails.
+///
+/// The builds waiting on a render that failed are processed again.
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn sweep() -> laravel::Result<Swept> {
+    let project_deleted = fail_deleted_projects().await?;
+    let out_of_attempts = fail_exhausted_claims().await?.len();
+    let (timeout, attempts) = (CLAIM_TIMEOUT_SECONDS, MAX_ATTEMPTS);
+    let requeued = db::query!(
+        "UPDATE renders SET state = 'queued', claim_token_hash = NULL, updated_at = now() \
+         WHERE state = 'rendering' AND claimed_at < now() - make_interval(secs => {timeout}) \
+           AND attempts < {attempts}"
+    )
+    .update()
+    .await?;
+    let give_up = VERIFY_GIVE_UP_SECONDS;
+    let stale: Vec<i64> = db::query!(
+        "SELECT id FROM renders WHERE state = 'verifying' AND updated_at < now() - make_interval(secs => {give_up}) \
+         ORDER BY id"
+    )
+    .select_as()
+    .await?;
+    for id in &stale {
+        fail_unverified(*id, "the check didn't finish within an hour").await?;
+    }
+    let verify = VERIFY_TIMEOUT_SECONDS;
+    let lost: Vec<i64> = db::query!(
+        "SELECT id FROM renders WHERE state = 'verifying' AND updated_at < now() - make_interval(secs => {verify}) \
+         ORDER BY id"
+    )
+    .select_as()
+    .await?;
+    for id in &lost {
+        crate::jobs::finish_render::FinishRender { render_id: *id }.dispatch().await?;
+    }
+    Ok(Swept {
+        requeued: usize::try_from(requeued).unwrap_or(usize::MAX),
+        out_of_attempts,
+        project_deleted,
+        rechecked: lost.len(),
+        unverified: stale.len(),
+    })
 }
 
 /// Process again every build waiting on this render: the processing builds with a snapshot drawn by it, and, for a
@@ -261,12 +534,14 @@ pub async fn wake_waiting(render: &Render) -> laravel::Result<()> {
 /// needs it to upload the render's pages and complete it), or `None` when there's nothing to do. Projects take turns:
 /// the next render is the oldest from the project with the fewest being drawn now, so one account's flood of PDFs can't
 /// hold the renderers from everyone else. A claim older than [`CLAIM_TIMEOUT_SECONDS`] is handed out again, until
-/// [`MAX_ATTEMPTS`]; past that the render fails ([`fail_exhausted_claims`]). The version must match the render's
-/// exactly (the last part of `engine/dpi/version`).
+/// [`MAX_ATTEMPTS`]; past that the render fails ([`fail_exhausted_claims`]). A deleted project's render is never handed
+/// out: it fails first ([`fail_deleted_projects`]). The version must match the render's exactly (the last part of
+/// `engine/dpi/version`).
 ///
 /// # Errors
 /// On a database error.
 pub async fn claim(renderer_version: &str) -> laravel::Result<Option<(Render, String)>> {
+    fail_deleted_projects().await?;
     fail_exhausted_claims().await?;
     let token = laravel::str::random(40);
     let hash = visualci_core::sha256_hex(token.as_bytes());
@@ -279,6 +554,7 @@ pub async fn claim(renderer_version: &str) -> laravel::Result<Option<(Render, St
            WHERE substring(r.renderer from '^[^/]*/[^/]*/(.*)$') = {renderer_version} \
              AND (r.state = 'queued' OR (r.state = 'rendering' AND r.claimed_at < now() - make_interval(secs => {timeout}))) \
              AND r.attempts < {attempts} \
+             AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL) \
            ORDER BY (SELECT COUNT(*) FROM renders o WHERE o.project_id IS NOT DISTINCT FROM r.project_id \
                       AND o.state = 'rendering'), r.id \
            LIMIT 1 FOR UPDATE SKIP LOCKED) \
@@ -358,6 +634,15 @@ pub async fn record_uploads(
 #[must_use]
 pub fn proof_key(render_id: i64, sha256: &str) -> String {
     format!("proofs/{render_id}/{sha256}")
+}
+
+/// Whether `token` is the claim whose report this render already took (it's `verifying`, `done` or `failed` under that
+/// claim): a renderer that sends its report again, its first answer lost (a 503 after the report went through), is
+/// told the render's state, and nothing changes.
+#[must_use]
+pub fn reported_with(render: &Render, token: &str) -> bool {
+    matches!(render.state.as_str(), "verifying" | "done" | "failed")
+        && render.claim_token_hash.as_deref().is_some_and(|h| h == visualci_core::sha256_hex(token.as_bytes()))
 }
 
 /// Whether `token` is this render's current claim's.

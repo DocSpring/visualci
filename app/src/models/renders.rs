@@ -28,4 +28,7 @@ pub struct Render {
     pub uploads: serde_json::Value,
     /// When a snapshot last reused it (retention leaves its images and texts alone for a day after).
     pub used_at: Option<Timestamp>,
+    /// The pages and document fingerprint the renderer reported, while the render is `verifying` (its page images
+    /// being checked by `jobs::finish_render`).
+    pub report: Option<serde_json::Value>,
 }

@@ -175,6 +175,18 @@ run 1 in all; changed groups' snapshots are charged as usual. A group can be sen
   page or viewport.
 - All renderers run on `render-1` (tainted `talira.ai/untrusted`, RuntimeClass `gvisor`), with no service-account
   token and egress only to the API and R2. They pull jobs from the queue through the API, not straight from Postgres.
+- A render's life: `queued` → `rendering` (claimed, with its own token) → `verifying` (reported) → `done` or `failed`.
+  The report (`POST …/renders/:id/complete`) answers at once whatever the page count: the server checks the pages'
+  shape, stores their texts and keeps the pages in `renders.report`, and the `renders.finish` job checks every page
+  image in the blob store (16 at a time), records the pages and wakes the builds waiting on it. A report sent again
+  after it went through (its answer lost) changes nothing. The renderer sends its uploads and report again on a
+  connection error or a 5xx, with a doubling wait for up to 4 minutes, and touches its liveness heartbeat while a
+  render is in hand. The scheduler's sweep (every minute) queues a render again when its claim is 10 minutes old (the
+  renderer went away), fails it once its 3 attempts are used, checks again a report whose job was lost, and fails a
+  deleted project's renders ("its project was deleted"; never claimed). `/internal/renderer/metrics` reports
+  `visualci_renders_overdue` and `visualci_builds_processing_overdue`, which stay at 0 while the sweeps run.
+  (5 Dec 2026: a 144-page report checked every image in the request, ran past the web server's 30 s limit, and the
+  render stayed `rendering`.)
 
 ### Diffing
 
