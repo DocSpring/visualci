@@ -5367,7 +5367,7 @@ html.vci-signed-in .site-auth-out {
   outline-color: var(--color-focus);
 }
 
-.gx .vg-card-title {
+.gx .vg[data-vg] .vg-card-title {
   font-weight: 500;
 }
 
