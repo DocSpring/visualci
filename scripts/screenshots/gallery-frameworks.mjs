@@ -119,8 +119,13 @@ async function waitFor(url) {
 
 const PAGE_CSS = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }'
 
-/** The gallery on the page has been hydrated: hydrate() marks the current theme's button pressed. */
-const hydrated = (page) => page.waitForSelector('section.vg[data-vg-theme]', { timeout: 15000 })
+/** The gallery on the page has been hydrated (hydrate() sets the section's theme), once the page's scripts have all
+ * loaded and run: a framework that re-renders part of the page after its first pass must not leave the check holding
+ * a copy of the gallery that's gone. */
+async function hydrated(page) {
+  await page.waitForLoadState('networkidle')
+  await page.waitForSelector('section.vg[data-vg-theme]', { timeout: 15000 })
+}
 
 async function check(browser, name, base, sizes) {
   const site = SITES[name]
@@ -131,7 +136,7 @@ async function check(browser, name, base, sizes) {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   page.on('pageerror', (e) => errors.push(String(e)))
   const fail = (what) => {
-    throw new Error(`${name}: ${what}`)
+    throw new Error(`${name}: ${what}${errors.length ? `\nconsole errors:\n${errors.join('\n')}` : ''}\npage: ${page.url()}`)
   }
 
   await page.goto(base + site.pages.gallery)
@@ -171,7 +176,7 @@ async function check(browser, name, base, sizes) {
       .then(() => true, () => false)
   }
   if (!changed) fail(`the gallery stayed ${before} when the site's toggle switched theme`)
-  if (errors.length) fail(`console errors:\n${errors.join('\n')}`)
+  if (errors.length) fail('console errors on the pages')
   await ctx.close()
 }
 
