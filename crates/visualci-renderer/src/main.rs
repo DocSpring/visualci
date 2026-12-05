@@ -566,14 +566,27 @@ const PDFBOX_UNREADABLE: i32 = 4;
 const WARNING_PREFIX: &str = "visualci-warning: ";
 
 /// Whether an engine's failure is the PDF's own, the same on every attempt: PDFBox's "can't read this PDF" exit, and
-/// MuPDF's errors (it exits 1) other than running out of memory or disk, or failing to open a file. Anything else (out
+/// MuPDF's errors (it exits 1) other than running out of memory or disk, or failing to open a file (an allocation
+/// whose size overflows is the PDF's own). Anything else (out
 /// of memory, a page that couldn't be written, killed by a signal, an unexpected exit) may go another way next time.
 fn failure_is_permanent(engine_name: &str, code: Option<i32>, stderr: &str) -> bool {
     match (engine_name, code) {
         ("pdfbox", Some(code)) => code == PDFBOX_UNREADABLE,
         ("mutool", Some(1)) => {
             let stderr = stderr.to_lowercase();
-            !["out of memory", "cannot allocate", "no space left", "cannot open file"]
+            // An allocation the PDF asks for that can't exist (`malloc (… bytes) failed (size_t overflow)`) fails the
+            // same way every time.
+            stderr.contains("size_t overflow")
+                || ![
+                    "out of memory",
+                    "cannot allocate",
+                    // fz_malloc, fz_calloc and fz_realloc: `malloc (N bytes) failed`, `calloc (N x M bytes) failed`.
+                    "bytes) failed",
+                    // fz_malloc_no_throw's injected failures and the like: `hit upon malloc failure`.
+                    "hit upon malloc",
+                    "no space left",
+                    "cannot open file",
+                ]
                 .iter()
                 .any(|transient| stderr.contains(transient))
         }
@@ -892,9 +905,18 @@ mod tests {
             "error: malloc: Cannot allocate memory",
             "error: cannot write: No space left on device",
             "error: cannot open file '/tmp/x/page-1.png': Permission denied",
+            "error: malloc (1048576 bytes) failed",
+            "error: calloc (4096 x 4096 bytes) failed",
+            "error: realloc (12 bytes) failed",
+            "error: hit upon malloc failure",
         ] {
             assert!(!failure_is_permanent("mutool", Some(1), stderr), "{stderr}");
         }
+        assert!(failure_is_permanent(
+            "mutool",
+            Some(1),
+            "error: malloc (4294967296 x 8 bytes) failed (size_t overflow)"
+        ));
         assert!(!failure_is_permanent("mutool", Some(2), "error: cannot recognize xref format"));
         assert!(!failure_is_permanent("mutool", None, ""));
         assert!(!failure_is_permanent("other", Some(4), ""));

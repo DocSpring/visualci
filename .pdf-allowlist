@@ -11,3 +11,4 @@ crates/visualci-renderer/tests/fixtures/da_name_objects.pdf	d1770753993a096fec4b
 crates/visualci-renderer/tests/fixtures/form_field_kids.pdf	d80a48622e0374f6c17a1f5db6ac21324aebff7080bdbbf2f23e3564b57102be	synthetic: written by tests/fixtures/generate.py
 crates/visualci-renderer/tests/fixtures/not_a_pdf.pdf	ad76b0a76af57d323d77203e0d6ca8880d88db49b9167d9780c7f9b8ba57cdbb	synthetic: one line of text, not a PDF
 crates/visualci-renderer/tests/fixtures/page_2_fails.pdf	86a317231d69ef2eeff768f35e701e5f0aa8c0a21bc784b9c2aa8271505b512e	synthetic: written by tests/fixtures/generate.py
+crates/visualci-renderer/tests/fixtures/no_page_draws.pdf	c7c52b7800ff31da94325630aaacb3c6f873458185416e13dc30d1ab963a3080	synthetic: written by tests/fixtures/generate.py

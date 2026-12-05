@@ -1191,3 +1191,49 @@ async fn renderer_update_free(app: Application) -> laravel::Result<()> {
     }
     Ok(())
 }
+
+/// After a renderer version bump, a PDF that didn't change is drawn again for free, head and base alike: they share one
+/// render, marked a renderer update because the project had the same PDF drawn by the older version. The build pays
+/// only its snapshot check, and its credit history lists the pages as not charged, in a line of 0 credits (sc-10019).
+#[laravel::test]
+async fn an_unchanged_pdf_drawn_again_after_a_renderer_update_is_free(app: Application) -> laravel::Result<()> {
+    Box::pin(unchanged_pdf_free(app)).await
+}
+
+async fn unchanged_pdf_free(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    waiting_build_of(&app, &token, "n1", Some("n same")).await;
+    draw_next(&app, 2, 1).await;
+    // The baseline was drawn by an older renderer (version 0).
+    let sha = visualci_core::sha256_hex(b"%PDF-1.4 renderer test n same");
+    db::query!("UPDATE renders SET renderer = 'pdfbox/140dpi/0' WHERE state = 'done' AND source_blob = {sha}")
+        .update()
+        .await?;
+    waiting_build_of(&app, &token, "n2", Some("n same")).await;
+    // One render under the new version, for head and base both.
+    let render = draw_next(&app, 2, 1).await;
+    let render = Render::find_or_fail(render).await?;
+    assert_eq!(render.renderer, "pdfbox/140dpi/1");
+    assert!(render.renderer_update, "the same PDF, drawn before by an older renderer");
+    let (charged, references) = charged("n2").await?;
+    assert_eq!(charged["rendered_pages"], 0, "{charged}");
+    assert_eq!(charged["renderer_update_pages"], 2, "{charged}");
+    let build_id = Build::query().filter(Build::commit_sha.eq("n2")).first().await?.unwrap().id;
+    let rows =
+        db::query!("SELECT amount, reference FROM credit_transactions WHERE build_id = {build_id}").select().await?;
+    let lines: Vec<(i64, String)> = rows
+        .iter()
+        .map(|r| {
+            (r.try_get::<i64>("amount").unwrap(), r.try_get::<Option<String>>("reference").unwrap().unwrap_or_default())
+        })
+        .collect();
+    let spent: i64 = -lines.iter().map(|(a, _)| a).sum::<i64>();
+    let expected = app::domain::processing::Usage { snapshot_checks: 1, ..Default::default() };
+    assert_eq!(spent, expected.credits(), "only the snapshot check: {references}");
+    assert!(
+        lines.iter().any(|(amount, r)| *amount == 0 && r.contains("2 pages redrawn (renderer update, not charged)")),
+        "a 0-credit line for the free pages: {lines:?}"
+    );
+    Ok(())
+}
