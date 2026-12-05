@@ -697,6 +697,8 @@ async fn stops_waiting(app: Application) -> laravel::Result<()> {
         "{said:?}"
     );
     assert!(said.iter().any(|w| w.starts_with("1 snapshot this run didn't send is from")), "{said:?}");
+    // Reviewed, so the next build on main doesn't carry its change as unreviewed (#280).
+    w.approve(merged).await;
 
     // Another pull request whose earlier build changed nothing: unchanged, and still never approved on its own.
     w.build_into(&app, "q1", "quiet", "main", &["m1", "m0"], &[("web/home", RED)]).await;
@@ -863,15 +865,18 @@ async fn partly_skipped(app: Application) -> laravel::Result<()> {
     let w = world().await?;
     w.jest(&app, "m1", "main", None, &["m0"], &[("A", "a"), ("B", "b")]).await;
     w.jest(&app, "f1", "feature", Some("main"), &["m1", "m0"], &[("A", "a2"), ("B", "b")]).await;
-    // Its last commit ran only B's test: unchanged, and A skipped.
+    // Its last commit ran only B's test: unchanged, and A skipped, which carries f1's unreviewed change to A (#280).
     let f2 = w.jest(&app, "f2", "feature", Some("main"), &["f1", "m1", "m0"], &[("B", "b")]).await;
-    assert_eq!(states(&f2).await?, vec![("A".into(), "unchanged".into()), ("B".into(), "unchanged".into())]);
+    assert_eq!(states(&f2).await?, vec![("A".into(), "changed".into()), ("B".into(), "unchanged".into())]);
     baselines::record_merge(w.project.id, "feature", "main", "s1", Some("f2")).await?;
     let merged = w.skipped_suite(&app, "jest", "s1", "main", &["m1", "m0"]).await;
     assert_eq!(states(&merged).await?, vec![("A".into(), "changed".into()), ("B".into(), "unchanged".into())]);
     assert_eq!(merged.review_state, "pending");
 
-    // Had the last commit reverted A (sent, unchanged) while skipping B, the merge holds no change.
+    // Had the last commit reverted A (sent, unchanged) while skipping B, the merge holds no change. In a project of
+    // its own: main above still has the first merge's unreviewed change, which its next build would carry (#280).
+    let w = world().await?;
+    w.jest(&app, "m1", "main", None, &["m0"], &[("A", "a"), ("B", "b")]).await;
     w.jest(&app, "g1", "revert", Some("main"), &["m1", "m0"], &[("A", "a2"), ("B", "b")]).await;
     w.jest(&app, "g2", "revert", Some("main"), &["g1", "m1", "m0"], &[("A", "a")]).await;
     baselines::record_merge(w.project.id, "revert", "main", "s2", Some("g2")).await?;

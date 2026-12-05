@@ -262,6 +262,18 @@ pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
     if !matches!(super::groups::carry(build).await?, Carry::Nothing) || sent(build.id).await? > 0 {
         return Ok(None);
     }
+    // At a merge commit (#279) the merged pull requests' builds say what changed: processing takes their snapshots
+    // (waiting for a head build still running), and `unreviewed_carry` brings in this branch's own unapproved ones.
+    let (project_id, branch, commit) = (build.project_id, build.branch.as_str(), build.commit_sha.as_str());
+    let merged: Option<i32> = db::query!(
+        "SELECT 1 FROM merges WHERE project_id = {project_id} AND base_branch = {branch} AND merge_commit = {commit} \
+         LIMIT 1"
+    )
+    .scalar()
+    .await?;
+    if merged.is_some() {
+        return Ok(None);
+    }
     let Some(earlier) = Box::pin(branch_previous(build)).await? else { return Ok(None) };
     let earlier = Box::pin(superseder(earlier)).await?;
     let unsettled = match earlier.state.as_str() {

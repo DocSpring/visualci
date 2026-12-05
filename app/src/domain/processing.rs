@@ -982,7 +982,10 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     // build: no rows are written for it (docs/design-storage.md).
     let mut candidates = BTreeMap::new();
     for (group, keys) in &carried {
-        if sent_keys.contains(group) || build.mode != "ci" || branch_groups.contains(group) || merged_groups.contains(group)
+        if sent_keys.contains(group)
+            || build.mode != "ci"
+            || branch_groups.contains(group)
+            || merged_groups.contains(group)
         {
             continue;
         }
