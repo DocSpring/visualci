@@ -294,11 +294,17 @@ pub fn tool_timeouts() -> Vec<(String, u64)> {
     counts.iter().map(|(tool, n)| (tool.clone(), *n)).collect()
 }
 
+/// Page positions in the order asked, each once.
+fn dedup_pages(asked: &[i32]) -> Vec<i32> {
+    let mut seen = std::collections::HashSet::new();
+    asked.iter().copied().filter(|p| seen.insert(*p)).collect()
+}
+
 /// The pages get_snapshot leaves images out for, by position: past [`MAX_IMAGE_PAGES`] of an asked-for `pages` list,
 /// or, by default, the changed pages it didn't include.
 fn images_left_out(asked: Option<&[i32]>, changed: &[i32], wanted: &[i32]) -> Vec<i32> {
     match asked {
-        Some(asked) => asked.iter().skip(MAX_IMAGE_PAGES).copied().collect(),
+        Some(asked) => dedup_pages(asked).into_iter().skip(MAX_IMAGE_PAGES).collect(),
         None => changed.iter().filter(|p| !wanted.contains(p)).copied().collect(),
     }
 }
@@ -1792,7 +1798,7 @@ impl VisualCi {
         // Changed pages first; with none (an unchanged snapshot), the first pages, so any snapshot can be looked at.
         let wanted: Vec<i32> = match &args.pages {
             // Every image goes into one answer in memory: a few pages at a time.
-            Some(p) => p.iter().take(MAX_IMAGE_PAGES).copied().collect(),
+            Some(p) => dedup_pages(p).into_iter().take(MAX_IMAGE_PAGES).collect(),
             None => {
                 let changed: Vec<i32> = pages
                     .iter()
@@ -3062,6 +3068,8 @@ mod deadline_tests {
         let asked: Vec<i32> = (10..20).collect();
         assert_eq!(images_left_out(Some(&asked), &changed, &asked[..MAX_IMAGE_PAGES]), (16..20).collect::<Vec<_>>());
         assert!(images_left_out(Some(&[1, 2]), &changed, &[1, 2]).is_empty());
+        // Repeats count once: seven positions with one repeated leave nothing out.
+        assert!(images_left_out(Some(&[1, 1, 2, 3, 4, 5, 6]), &changed, &[1, 2, 3, 4, 5, 6]).is_empty());
         assert!(images_left_out(None, &[0, 1], &[0, 1]).is_empty());
     }
 
