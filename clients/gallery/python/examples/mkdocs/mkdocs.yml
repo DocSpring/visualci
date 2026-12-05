@@ -1,0 +1,20 @@
+site_name: Acme
+theme:
+  name: material
+  features:
+    - navigation.instant
+  palette:
+    - scheme: default
+      toggle: {icon: material/brightness-7, name: Dark mode}
+    - scheme: slate
+      toggle: {icon: material/brightness-4, name: Light mode}
+extra_css:
+  - stylesheets/site.css
+plugins:
+  - search
+  - visualci-gallery
+nav:
+  - index.md
+  - screenshots.md
+  - tour.md
+  - app.md

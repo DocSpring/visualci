@@ -9,12 +9,19 @@ description = "A screenshots page from VisualCI's public gallery, rendered in Py
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
-keywords = ["screenshots", "gallery", "visualci"]
+keywords = ["screenshots", "gallery", "visualci", "mkdocs", "mkdocs-plugin"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Framework :: Django",
+  "Framework :: MkDocs",
   "Topic :: Internet :: WWW/HTTP :: Dynamic Content",
 ]
+
+[project.optional-dependencies]
+mkdocs = ["mkdocs>=1.6"]
+
+[project.entry-points."mkdocs.plugins"]
+visualci-gallery = "visualci_gallery.mkdocs_plugin:GalleryPlugin"
 
 [project.urls]
 Homepage = "https://visualci.com/docs/gallery/"
