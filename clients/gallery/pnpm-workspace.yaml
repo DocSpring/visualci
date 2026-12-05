@@ -3,3 +3,5 @@ packages:
   - astro
   - react
   - react/examples/next
+  - docusaurus
+  - docusaurus/examples/site

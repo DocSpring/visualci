@@ -1,0 +1,58 @@
+{
+  "name": "visualci-gallery-docusaurus",
+  "version": "0.1.0",
+  "description": "A Docusaurus plugin and component for a screenshots page from VisualCI's public gallery: the manifest is read when the site builds, the gallery rendered into each page's HTML and hydrated by visualci-gallery.",
+  "license": "Apache-2.0",
+  "homepage": "https://visualci.com/docs/gallery/docusaurus/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DocSpring/visualci.git",
+    "directory": "clients/gallery/docusaurus"
+  },
+  "type": "module",
+  "packageManager": "pnpm@10.12.4",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./Gallery": {
+      "types": "./dist/Gallery.d.ts",
+      "default": "./dist/Gallery.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "docusaurus",
+    "docusaurus-plugin",
+    "screenshots",
+    "gallery",
+    "visualci"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@docusaurus/core": ">=3",
+    "react": ">=18"
+  },
+  "dependencies": {
+    "visualci-gallery": "workspace:^",
+    "visualci-gallery-react": "workspace:^"
+  },
+  "devDependencies": {
+    "@docusaurus/core": "^3.10.2",
+    "@docusaurus/module-type-aliases": "^3.10.2",
+    "@docusaurus/types": "^3.10.2",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19",
+    "react": "^19.3.1",
+    "typescript": "^5",
+    "vitest": "^4.1.12"
+  }
+}

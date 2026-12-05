@@ -1,0 +1,86 @@
+// The code in the docs' guide (frontend/content/docs/gallery/docusaurus.md) comes from examples/site, and this builds
+// that site with a real `docusaurus build`, offline: the manifest is the contract's fleetlayer fixture (its project is
+// acme/web, the examples' placeholder), served by the stub fetch the library's example tests preload. Each page has
+// the contract's markup for its options and the stylesheet; a browser runs the hydrating script in
+// scripts/screenshots/gallery-frameworks.mjs. Run `pnpm build` first: the example imports the built packages.
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildModel, render, type Manifest, type Options } from "visualci-gallery/render";
+
+const site = join(import.meta.dirname, "../examples/site");
+const fixture = join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json");
+const stub = join(import.meta.dirname, "../../js/test/stub-fetch.mjs");
+const MANIFEST_URL = "https://app.visualci.com/g/acme/web.json";
+
+function build(outDir: string, env: Record<string, string> = {}) {
+  execFileSync(join(site, "node_modules/.bin/docusaurus"), ["build", "--out-dir", outDir], {
+    cwd: site,
+    stdio: "pipe",
+    env: {
+      ...process.env,
+      DOCUSAURUS_TELEMETRY_DISABLED: "1",
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${stub}`.trim(),
+      GALLERY_STUB_MANIFEST: fixture,
+      ...env,
+    },
+  });
+}
+
+const dist = join(site, "build");
+const failed = join(site, "build-failed");
+beforeAll(() => build("build"), 180_000);
+afterAll(() => rmSync(failed, { recursive: true, force: true }));
+
+const page = (path: string) => readFileSync(join(dist, path, "index.html"), "utf8");
+/** The contract's markup for these options: the component hands it to React as raw HTML, so it appears as it is. */
+const markup = (options: Options) =>
+  render(buildModel(JSON.parse(readFileSync(fixture, "utf8")) as Manifest, options)).trim();
+
+describe("examples/site", () => {
+  it("docs/screenshots.mdx: the gallery is in the page's HTML, with the stylesheet", () => {
+    expect(page("docs/screenshots")).toContain(
+      markup({ title: null, screens: { overview: { title: "Overview", caption: "Everything at a glance." } }, order: ["overview"] }),
+    );
+    const css = readdirSync(join(dist, "assets/css")).map((f) => readFileSync(join(dist, "assets/css", f), "utf8")).join("");
+    expect(css).toContain(".vg-grid");
+    expect(css).toContain("--vg-accent:var(--ifm-color-primary)");
+  });
+
+  it("docs/tour.mdx: the title, screens, order, groups and groupOrder", () => {
+    expect(page("docs/tour")).toContain(
+      markup({
+        title: "See it in action",
+        headingLevel: 2,
+        screens: {
+          overview: { title: "Overview", caption: "What needs you, at a glance." },
+          "ios/sessions": { title: "Sessions", caption: "Every session on every machine." },
+        },
+        order: ["overview", "access"],
+        groups: { "Mac approver": { title: "On the Mac", fit: "contain" } },
+        groupOrder: ["iPhone", "Web"],
+      }),
+    );
+  });
+
+  it("src/pages/index.tsx: a strip for the homepage, with a link to every screenshot", () => {
+    expect(page("")).toContain(markup({ layout: "strip", title: null, credit: false, seeAll: { href: "/docs/screenshots" } }));
+  });
+
+  it("docs/app.mdx: with themeSwitch={false} the gallery follows Docusaurus's toggle", () => {
+    expect(page("docs/app")).toContain(markup({ title: null, themeSwitch: false }));
+  });
+
+  it("fails the build, naming the manifest, when it can't be read", () => {
+    let error: (Error & { stdout?: Buffer; stderr?: Buffer }) | undefined;
+    try {
+      build("build-failed", { GALLERY_STUB_STATUS: "503" });
+    } catch (e) {
+      error = e as Error;
+    }
+    expect(error).toBeDefined();
+    expect(`${error!.stdout}${error!.stderr}`).toContain(`The screenshots gallery couldn't read ${MANIFEST_URL}: HTTP 503`);
+    expect(existsSync(join(failed, "docs/screenshots/index.html"))).toBe(false);
+  }, 180_000);
+});
