@@ -20,7 +20,7 @@
 //! The account page lists the apps connected to the person's account (`GET /api/ui/me/connections`) and disconnects
 //! one (`DELETE /api/ui/me/connections?client_id=`), which revokes every token that app holds for them.
 
-use laravel::auth::{Auth, Authenticated};
+use laravel::auth::Authenticated;
 use laravel::container::Inject;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::prelude::*;
