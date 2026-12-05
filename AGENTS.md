@@ -119,6 +119,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   is on main. If another branch's migration merged first with a later timestamp, rename yours to a newer one before
   merging. A migration on main is never edited either (deployed databases won't run it again): fix it with a new one.
   scripts/ci/check_migrations.sh checks all of this in CI's `migrations` job.
+- **New migrations are linted by Squawk** (`.squawk.toml`, `scripts/ci/squawk_migrations.sh`, in the hook and the
+  `migrations` job): start each with `SET LOCAL lock_timeout = '5s';`, and add a foreign key to an existing table
+  `NOT VALID`, then `VALIDATE` it in a later migration. Silence a finding only with `-- squawk-ignore <rule>` above the
+  statement, listed with its reason in `scripts/ci/suppressions.txt`.
 - The server connects with sqlx's prepared-statement cache off (`config::without_statement_cache`): a migration that
   adds a column makes Postgres refuse an old pod's cached `SELECT table.*` ("cached plan must not change result type").
   Keep it off. `tests/rollouts.rs` fails if it comes back on. (4 Dec 2026, #178's rollout.)
