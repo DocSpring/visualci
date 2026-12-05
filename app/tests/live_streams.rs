@@ -297,7 +297,14 @@ fn each_limit_refuses_the_next_stream_and_a_closed_stream_frees_its_place() {
 async fn a_stream_starts_with_a_snapshot_and_a_burst_of_changes_is_one_event() {
     let (tx, rx) = broadcast::channel(16);
     let slot = Streams::default().take(&limits(10, 10, 10), "user:1", None).unwrap();
-    let events = page_stream(rx, vec![build_topic(7)], Duration::from_millis(50), Duration::from_millis(400), slot);
+    let events = page_stream(
+        rx,
+        vec![build_topic(7)],
+        Duration::from_millis(50),
+        Duration::ZERO,
+        Duration::from_millis(400),
+        slot,
+    );
     let sent = async {
         tx.send(build_topic(8)).unwrap();
         tx.send(project_topic(7)).unwrap();
@@ -312,6 +319,31 @@ async fn a_stream_starts_with_a_snapshot_and_a_burst_of_changes_is_one_event() {
     let names: Vec<String> = events.iter().map(|e| format!("{e:?}")).collect();
     assert_eq!(events.len(), 3, "the snapshot, one for the burst, one for the re-read; nothing for others: {names:?}");
     assert!(names[0].contains("snapshot") && names[1].contains("changed"), "{names:?}");
+}
+
+/// A processing build changes many times a second, and each `changed` makes every open page read the whole build again
+/// (sc-10076): the page's stream sends at most one every gap, and still sends the last change.
+#[tokio::test(start_paused = true)]
+async fn a_busy_build_sends_at_most_one_change_every_gap() {
+    let (tx, rx) = broadcast::channel(1024);
+    let slot = Streams::default().take(&limits(10, 10, 10), "user:1", None).unwrap();
+    let (coalesce, gap) = (Duration::from_millis(300), Duration::from_secs(3));
+    let events = page_stream(rx, vec![build_topic(7)], coalesce, gap, Duration::from_secs(20), slot);
+    let sent = async {
+        // 200 changes over 10 s, one every 50 ms: the last at 9.95 s.
+        for _ in 0..200 {
+            tx.send(build_topic(7)).unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let started = tokio::time::Instant::now();
+    let timed = events.map(|e| (started.elapsed(), format!("{e:?}")));
+    let (events, ()) = tokio::join!(timed.collect::<Vec<_>>(), sent);
+    let changes: Vec<Duration> = events.iter().filter(|(_, e)| e.contains("changed")).map(|(at, _)| *at).collect();
+    assert_eq!(changes.len(), 5, "at 0.3, 3.3, 6.3, 9.3 and 12.3 s, not 200: {changes:?}");
+    assert_eq!(changes[0], coalesce, "the first change arrives at once");
+    assert!(changes.windows(2).all(|w| w[1] - w[0] >= gap), "{changes:?}");
+    assert!(*changes.last().unwrap() >= Duration::from_secs(10), "the changes after 9.3 s still arrive: {changes:?}");
 }
 
 #[tokio::test]
@@ -330,7 +362,8 @@ async fn a_closed_stream_gives_its_place_back() {
     let streams = Streams::default();
     let (_tx, rx) = broadcast::channel::<String>(4);
     let slot = streams.take(&limits(10, 10, 10), "user:1", Some(1)).unwrap();
-    let events = page_stream(rx, vec![build_topic(1)], Duration::from_millis(10), Duration::from_secs(60), slot);
+    let events =
+        page_stream(rx, vec![build_topic(1)], Duration::from_millis(10), Duration::ZERO, Duration::from_secs(60), slot);
     let mut events = Box::pin(events);
     assert!(events.next().await.is_some(), "the snapshot");
     assert_eq!(streams.open(), 1);

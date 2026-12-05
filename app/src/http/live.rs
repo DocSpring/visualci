@@ -54,6 +54,11 @@ use crate::models::{Build, Organization, Project};
 
 /// How long a burst of changes is gathered into one event.
 pub const COALESCE: Duration = Duration::from_millis(300);
+/// The least time between two `changed` events on a page's stream. Each one makes every open page read its build (or
+/// project) again, the whole of it, and a processing build changes many times a second: without a gap, a few open
+/// tabs on a large build kept web reading it back to back (sc-10076). The first change still arrives within
+/// [`COALESCE`]; the changes during the gap arrive as one event when it ends.
+pub const PAGE_GAP: Duration = Duration::from_secs(3);
 /// How often a quiet stream sends a comment (seconds), so idle proxies don't close it.
 pub const KEEP_ALIVE: i64 = 15;
 /// The most streams reading the database at once in one process: a burst that reaches every stream (the listener
@@ -96,7 +101,7 @@ pub async fn project_page(
         Err(refused) => return Ok(too_many(&refused, ui_error)),
     };
     let rx = subscribe()?;
-    Ok(sse(page_stream(rx, vec![project_topic(project.id)], COALESCE, lifetime(&limits), slot)))
+    Ok(sse(page_stream(rx, vec![project_topic(project.id)], COALESCE, PAGE_GAP, lifetime(&limits), slot)))
 }
 
 /// `GET /api/ui/live/orgs/{org}/projects/{project}/builds/{number}`
@@ -116,7 +121,7 @@ pub async fn build_page(
         Err(refused) => return Ok(too_many(&refused, ui_error)),
     };
     let rx = subscribe()?;
-    Ok(sse(page_stream(rx, vec![build_topic(build)], COALESCE, lifetime(&limits), slot)))
+    Ok(sse(page_stream(rx, vec![build_topic(build)], COALESCE, PAGE_GAP, lifetime(&limits), slot)))
 }
 
 /// `GET /api/v1/live/builds/{id}`: the build as `GET /api/v1/builds/{id}` answers it, now (`snapshot`) and after
@@ -260,12 +265,13 @@ pub async fn next_burst(
     true
 }
 
-/// A page's stream: `snapshot` at once, then `changed` for each burst, until `lifetime` has passed. It carries no data
-/// of its own: the page reads its data again, and each read checks access as usual.
+/// A page's stream: `snapshot` at once, then `changed` for each burst, at most one every `gap`, until `lifetime` has
+/// passed. It carries no data of its own: the page reads its data again, and each read checks access as usual.
 pub fn page_stream(
     mut rx: broadcast::Receiver<String>,
     topics: Vec<String>,
     coalesce: Duration,
+    gap: Duration,
     lifetime: Duration,
     slot: Slot,
 ) -> impl Stream<Item = Event> + Send + 'static {
@@ -275,6 +281,8 @@ pub fn page_stream(
         yield Event::new("snapshot", "{}");
         while next_burst(&mut rx, &topics, coalesce, until).await {
             yield Event::new("changed", "{}");
+            // Changes meanwhile wait in `rx` (or make it lag, which counts as one): the next burst picks them up.
+            tokio::time::sleep_until((Instant::now() + gap.saturating_sub(coalesce)).min(until)).await;
         }
     }
 }

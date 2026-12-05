@@ -97,6 +97,8 @@ snapshot-diff = { path = "../crates/snapshot-diff" }
 spdx = { version = "0.13", features = ["detection-inline-cache", "text"] }
 
 [dev-dependencies]
+# Paused time (`#[tokio::test(start_paused = true)]`) for the live streams' timing tests
+tokio = { version = "1", features = ["test-util"] }
 # Hand-made bundles in tests/bundle_uploads.rs: links, bad paths, a zstd bomb
 tar.workspace = true
 zstd.workspace = true

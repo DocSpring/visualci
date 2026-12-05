@@ -64,7 +64,7 @@ const keysOf = (invalidate: { mock: { calls: unknown[][] } }) =>
   invalidate.mock.calls.map((c) => (c[0] as { queryKey: unknown } | undefined)?.queryKey)
 
 describe('a page following its live stream', () => {
-  it('reads its data again on the opening snapshot and on each change', () => {
+  it('reads its data again on the opening snapshot and on each change', async () => {
     const { invalidate, view } = setup('/api/ui/live/orgs/acme/projects/web')
     const source = FakeSource.last!
     expect(source.url).toBe('/api/ui/live/orgs/acme/projects/web')
@@ -78,6 +78,7 @@ describe('a page following its live stream', () => {
       ['pull', 'acme', 'web'],
     ])
 
+    await act(async () => {})
     invalidate.mockClear()
     source.fire('changed')
     expect(invalidate).toHaveBeenCalledTimes(2)
@@ -86,12 +87,32 @@ describe('a page following its live stream', () => {
     expect(source.closed).toBe(true)
   })
 
-  it('polls while the browser reconnects, and reads again on the new snapshot', () => {
+  it('reads once more after a slow read, however many changes arrived during it', async () => {
+    const { invalidate } = setup('/api/ui/live/orgs/acme/projects/web')
+    const reads: (() => void)[] = []
+    invalidate.mockImplementation(() => new Promise<void>((done) => reads.push(done)))
+    const source = FakeSource.last!
+    source.fire('open', FakeSource.OPEN)
+    source.fire('snapshot')
+    expect(invalidate).toHaveBeenCalledTimes(2)
+    for (let i = 0; i < 5; i++) source.fire('changed')
+    expect(invalidate).toHaveBeenCalledTimes(2)
+    await act(async () => reads.splice(0).forEach((done) => done()))
+    expect(invalidate).toHaveBeenCalledTimes(4)
+    await act(async () => reads.splice(0).forEach((done) => done()))
+    expect(invalidate).toHaveBeenCalledTimes(4)
+    source.fire('changed')
+    expect(invalidate).toHaveBeenCalledTimes(6)
+  })
+
+  it('polls while the browser reconnects, and reads again on the new snapshot', async () => {
     const { invalidate, view } = setup('/api/ui/live/orgs/acme/projects/web')
     const source = FakeSource.last!
     source.fire('open', FakeSource.OPEN)
     source.fire('error', FakeSource.CONNECTING)
     expect(view.container.textContent).toBe('polling')
+    await act(async () => {})
+    invalidate.mockClear()
     source.fire('open', FakeSource.OPEN)
     source.fire('snapshot')
     expect(invalidate).toHaveBeenCalledTimes(2)
