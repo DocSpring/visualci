@@ -139,6 +139,55 @@ describe("hydrate", () => {
     expect([big.getAttribute("width"), big.getAttribute("height")]).toEqual(["1440", "1252"]);
   });
 
+  it("fits one screen's worth in the full-size view whole, and lets a full-page capture scroll", () => {
+    const g = page("fleetlayer");
+    const view = q(".vg-box-view");
+    const fits = () => view.hasAttribute("data-vg-fit");
+    g.open("overview"); // 1440×900: one desktop screen
+    expect(fits()).toBe(true);
+    g.open("access"); // 1440×1252: a full page, taller than a desktop screen
+    expect(fits()).toBe(false);
+    g.open("mac/proposal"); // a window, in a group shown whole, though taller than wide
+    expect(fits()).toBe(true);
+    g.setSize("phone");
+    g.open("overview"); // 390×844: one phone screen
+    expect(fits()).toBe(true);
+    g.open("ios/sessions"); // 1206×2622, a phone's own screenshot
+    expect(fits()).toBe(true);
+    g.close();
+    document.body.innerHTML = `<main>${golden("fleetlayer").replace('width="390" height="844"', 'width="390" height="2400"')}</main>`;
+    const tall = hydrate(document.querySelector("main")!);
+    tall.setSize("phone");
+    tall.open("overview"); // 390×2400: a full-page phone capture
+    expect(q(".vg-box-view").hasAttribute("data-vg-fit")).toBe(false);
+  });
+
+  it("marks the dialog too when the view fits, so its height needs no :has()", () => {
+    const g = page("fleetlayer");
+    g.open("overview");
+    expect(q(".vg-box").hasAttribute("data-vg-fit")).toBe(true);
+    g.open("access");
+    expect(q(".vg-box").hasAttribute("data-vg-fit")).toBe(false);
+  });
+
+  it("stops the page behind an open full-size view from scrolling, and gives it back on close", () => {
+    const html = document.documentElement;
+    html.style.overflow = "clip";
+    const g = page("fleetlayer");
+    g.open("overview");
+    expect(html.style.overflow).toBe("hidden");
+    g.open("access"); // stepping doesn't lock twice
+    g.close();
+    expect(html.style.overflow).toBe("clip");
+    expect(html.style.getPropertyValue("scrollbar-gutter")).toBe("");
+    g.open("overview");
+    g.destroy();
+    expect(html.style.overflow).toBe("clip");
+    html.style.overflow = "";
+    const css = readFileSync(join(import.meta.dirname, "../src/gallery.css"), "utf8");
+    expect(css).toMatch(/\.vg-box-view \{[^}]*overscroll-behavior: contain;/);
+  });
+
   it("shows an image's description when it can't load", () => {
     page("fleetlayer");
     const img = q<HTMLImageElement>('[data-vg-screen="overview"] img');

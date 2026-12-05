@@ -242,7 +242,7 @@ An image, for a variant and the themes it's shown in (`light`, `dark`, or `light
 - The gallery's theme and size are attributes on the section (`data-vg-theme`, `data-vg-size`), and the CSS shows
   only the matching image in each card, and only the cards with a variant at that size. Every attribute is
   `data-vg-*`, so a site's own `[data-theme]` rules don't reach the gallery. Before the script runs, the theme
-  follows the reader's setting and the size is `S`.
+  follows `<html data-theme>` when it's set, else the reader's setting, and the size is `S`.
 - Theme: `<html data-theme="light|dark">` when set, else `prefers-color-scheme`. With the Light and Dark buttons the
   reader then chooses; without them (`data-vg-theme-source="page"`) the gallery follows `<html data-theme>` as it
   changes.
@@ -252,7 +252,10 @@ An image, for a variant and the themes it's shown in (`light`, `dark`, or `light
 - A card is a link to the image it shows, so it works without the script, with a modified or middle click, and in a
   browser without `<dialog>`. Otherwise a click opens the full-size view: a modal `<dialog>` with the same switches
   (only the sizes the open screen has), previous and next (buttons and arrow keys) through the cards shown at that size, Escape or a click on the backdrop
-  to close, and focus back on the card. A `data-src-2x` copy becomes the view's 2x source.
+  to close, and focus back on the card. A `data-src-2x` copy becomes the view's 2x source. One screen's worth fits the view whole with no
+  scroll: a card with `data-vg-fit="contain"`, a phone image at most 2.4 times as tall as it is wide, or a desktop
+  image at most 0.8 times as tall as it is wide (the view and the dialog get `data-vg-fit`). A taller full-page capture scrolls
+  inside the view. While the view is open the page behind it doesn't scroll.
 - The strip's buttons scroll it by most of its width (instantly with reduced motion) and are disabled at its ends,
   checked again when its width changes.
 - An image that can't load is replaced by its alt text, in the same place.

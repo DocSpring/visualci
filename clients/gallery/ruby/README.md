@@ -30,6 +30,9 @@ The gem's engine adds a view helper and serves the library's files to the asset 
 </script>
 ```
 
+Without Rails, serve the two files from `VisualCI::Gallery::ASSETS` (`javascripts/visualci_gallery.js` and
+`stylesheets/visualci_gallery.css` under it).
+
 `visualci_gallery.js` is the library's ES5 build (it sets `window.VisualCIGallery`); `visualci_gallery.css` is its
 stylesheet, styled through the `--vg-*` CSS variables.
 

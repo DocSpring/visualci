@@ -1,9 +1,11 @@
-/* visualci-gallery's default look. Each site keeps its own through the --vg-* variables: set them on .vg (or any
- * ancestor) to the site's colours, radii and type. The defaults follow the text colour and the page's color-scheme.
+/* visualci-gallery's default look. Each site keeps its own through the --vg-* variables: set them on .vg or any
+ * element around it to the site's colours, radii and type. The defaults sit on the root at no specificity, so any
+ * value a site sets wins, and they follow the text colour and the page's color-scheme (a custom property's
+ * currentColor is resolved where it's used).
  *
  * Each card holds every variant of its screen; only the chosen theme and size show (hidden lazy images never load).
- * Before the script runs, the theme follows the reader's setting. */
-.vg {
+ * Before the script runs, the theme follows <html data-theme>, else the reader's setting. */
+:where(:root) {
   --vg-ink: currentColor;
   --vg-ink-2: currentColor;
   --vg-muted: color-mix(in srgb, currentColor 65%, transparent);
@@ -32,6 +34,8 @@
   --vg-small: 0.875rem;
   --vg-duration: 150ms;
   --vg-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.vg {
   display: block;
   min-width: 0;
 }
@@ -40,15 +44,33 @@
 .vg *::after {
   box-sizing: border-box;
 }
-.vg :where(h1, h2, h3, h4, h5, h6, p, ul) {
+.vg :where(h1, h2, h3, h4, h5, h6, p, ul, li) {
   margin: 0;
+}
+/* A host page's article styles (`.content h2 { margin: … }`, `.content ul { padding-left: … }`, `.content li + li`)
+ * outrank an element reset, so each of the gallery's own elements is set again by class, inside .vg. */
+.vg .vg-title,
+.vg .vg-group-title,
+.vg .vg-card,
+.vg .vg-card-title,
+.vg .vg-caption,
+.vg .vg-box-title,
+.vg .vg-see-all,
+.vg .vg-credit {
+  margin: 0;
+  padding: 0;
+}
+.vg .vg-grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 /* Long names break rather than push the page sideways. */
 .vg :where(.vg-title, .vg-group-title, .vg-card-title, .vg-caption, .vg-box-title, [role="tab"]) {
   overflow-wrap: anywhere;
 }
 
-.vg-title {
+.vg .vg-title {
   font-size: var(--vg-title-size);
   font-weight: 650;
   margin-bottom: calc(var(--vg-gap) * 1.33);
@@ -182,13 +204,13 @@
 .vg-thumb:hover {
   transform: translateY(-2px);
 }
-.vg-card-title {
+.vg .vg-card-title {
   margin-top: 0.75rem;
   font-size: var(--vg-card-title-size);
   font-weight: 600;
   color: var(--vg-ink);
 }
-.vg-caption {
+.vg .vg-caption {
   margin-top: 0.25rem;
   font-size: var(--vg-small);
   color: var(--vg-muted);
@@ -237,13 +259,18 @@
 .vg[data-vg-theme="dark"] .vg-img:not([data-vg-theme~="dark"]) {
   display: none;
 }
+/* Before the script runs: the page's <html data-theme> when it's set, else the reader's setting. */
+:root[data-theme="light"] .vg:not([data-vg-theme]) .vg-img:not([data-vg-theme~="light"]),
+:root[data-theme="dark"] .vg:not([data-vg-theme]) .vg-img:not([data-vg-theme~="dark"]) {
+  display: none;
+}
 @media not all and (prefers-color-scheme: dark) {
-  .vg:not([data-vg-theme]) .vg-img:not([data-vg-theme~="light"]) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .vg:not([data-vg-theme]) .vg-img:not([data-vg-theme~="light"]) {
     display: none;
   }
 }
 @media (prefers-color-scheme: dark) {
-  .vg:not([data-vg-theme]) .vg-img:not([data-vg-theme~="dark"]) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .vg:not([data-vg-theme]) .vg-img:not([data-vg-theme~="dark"]) {
     display: none;
   }
 }
@@ -253,7 +280,7 @@
   position: relative;
   min-width: 0;
 }
-.vg-track {
+.vg .vg-track {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: var(--vg-strip-card, min(22.5rem, 80%));
@@ -288,7 +315,7 @@
 .vg-strip .vg-icon:disabled {
   visibility: hidden;
 }
-.vg-see-all {
+.vg .vg-see-all {
   margin-top: 1rem;
   text-align: center;
 }
@@ -297,7 +324,7 @@
   font-weight: 500;
 }
 
-.vg-credit {
+.vg .vg-credit {
   margin-top: calc(var(--vg-gap) * 2);
   font-size: var(--vg-small);
   color: var(--vg-muted);
@@ -313,7 +340,7 @@
   text-align: center;
 }
 
-/* The full-size view: the screen's whole image, scrolled inside the dialog. */
+/* The full-size view: the screen's whole image inside the dialog. */
 .vg-box {
   width: min(100vw - 2rem, 92rem);
   max-width: none;
@@ -364,6 +391,7 @@
 }
 .vg-box-view {
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 1rem;
   background: var(--vg-paper-2);
   min-height: 0;
@@ -379,6 +407,20 @@
 }
 .vg-box-view[data-vg-size="phone"] img {
   max-width: min(100%, 390px);
+}
+/* A shot of one screen (a phone's, a window) fits the view whole; a full-page capture scrolls. */
+.vg-box[data-vg-fit] {
+  height: calc(100dvh - 2rem);
+}
+.vg-box-view[data-vg-fit] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.vg-box-view[data-vg-fit] img {
+  width: auto;
+  max-height: 100%;
+  object-fit: contain;
 }
 .vg-box-view .vg-missing {
   display: grid;
