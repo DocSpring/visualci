@@ -81,6 +81,7 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
     {{- $s.Set "variants" dict -}}
     {{- $s.Set "ids" dict -}}
     {{- $s.Set "since" dict -}}
+    {{- $s.Set "change" dict -}}
     {{- $screenKeys := slice -}}
     {{- range $shot := $shots -}}
       {{- $item := $shot.item -}}
@@ -89,10 +90,18 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
       {{- /* The screen's since: the greatest of its items', by code point (VisualCI writes every time in the same RFC
       3339 form, in UTC); one that isn't a string, or is empty, doesn't count. Compared with a letter in front, as in
       ordered.html. */ -}}
+      {{- /* Its change: the snapshot page of an item with that since, the first that has one ("" for none yet). */ -}}
       {{- $since := index $item "since" -}}
+      {{- $snapshot := "" -}}
+      {{- if partial "visualci-gallery/absolute.html" (index $item "snapshot") }}{{ $snapshot = index $item "snapshot" }}{{ end -}}
       {{- if and (eq (printf "%T" $since) "string") (ne $since "") -}}
         {{- $was := index ($s.Get "since") $shot.key -}}
-        {{- if or (eq $was nil) (gt (print "k" $since) (print "k" $was)) }}{{ $s.SetInMap "since" $shot.key $since }}{{ end -}}
+        {{- if or (eq $was nil) (gt (print "k" $since) (print "k" $was)) -}}
+          {{- $s.SetInMap "since" $shot.key $since -}}
+          {{- $s.SetInMap "change" $shot.key $snapshot -}}
+        {{- else if and (eq $since $was) (eq (index ($s.Get "change") $shot.key) "") -}}
+          {{- $s.SetInMap "change" $shot.key $snapshot -}}
+        {{- end -}}
       {{- end -}}
       {{- $opts := dict -}}
       {{- range $d := $dims -}}
@@ -196,7 +205,7 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
       {{- if eq $stitle nil }}{{ $stitle = partial "visualci-gallery/humanize.html" (after $prefix (split $sc.key "/")) }}{{ end -}}
       {{- $rank := len $order -}}
       {{- range $i, $k := $order }}{{ if and (eq $k $sc.key) (eq $rank (len $order)) }}{{ $rank = $i }}{{ end }}{{ end -}}
-      {{- $listed = $listed | append (dict "rank" $rank "key" $sc.key "item" (dict "key" $sc.key "title" $stitle "caption" (index $screen "caption") "since" (index ($s.Get "since") $sc.key) "variants" $sc.variants)) -}}
+      {{- $listed = $listed | append (dict "rank" $rank "key" $sc.key "item" (dict "key" $sc.key "title" $stitle "caption" (index $screen "caption") "since" (index ($s.Get "since") $sc.key) "change" (cond (eq (index ($s.Get "change") $sc.key | default "") "") nil (index ($s.Get "change") $sc.key)) "variants" $sc.variants)) -}}
     {{- end -}}
     {{- $slugBase := partial "visualci-gallery/slugify.html" $g.name -}}
     {{- $slug := $slugBase -}}

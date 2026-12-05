@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use crate::Error;
 
 /// The gallery's own words by key, with their defaults (contract/SPEC.md, "Text"), in the model's order.
-pub const TEXT_DEFAULTS: [(&str, &str); 12] = [
+pub const TEXT_DEFAULTS: [(&str, &str); 13] = [
     ("label", "Screenshots"),
     ("open", "{title}: view full size"),
     ("previous", "Previous screen"),
@@ -24,6 +24,7 @@ pub const TEXT_DEFAULTS: [(&str, &str); 12] = [
     ("search", "Search screens"),
     ("empty", "No screens match"),
     ("new", "New"),
+    ("change", "New in {title}: see what changed"),
 ];
 pub const SEE_ALL_TEXT: &str = "See all screenshots";
 /// The search box's default threshold: shown once the gallery has this many screens.
@@ -193,6 +194,8 @@ pub struct Screen {
     pub caption: Option<String>,
     /// The newest `since` of the manifest items it's made from (the last time one of its pictures changed).
     pub since: Option<String>,
+    /// The page of the snapshot its newest picture came from (`snapshot` of an item with that `since`).
+    pub change: Option<String>,
     pub variants: Vec<Variant>,
 }
 
@@ -230,6 +233,7 @@ pub struct Text {
     pub search: String,
     pub empty: String,
     pub new: String,
+    pub change: String,
 }
 
 impl Text {
@@ -249,6 +253,7 @@ impl Text {
             search: w("search"),
             empty: w("empty"),
             new: w("new"),
+            change: w("change"),
         }
     }
 }
@@ -691,7 +696,7 @@ impl Options {
     }
     /// One of the gallery's own words, by key (contract/SPEC.md, "Text"): `label`, `open` (`{title}` is the screen's
     /// title), `previous`, `next`, `close`, `back`, `forward`, `credit` (`{link}` is the link to VisualCI), `and`,
-    /// `search`, `empty` or `new`. An unknown key makes the options invalid.
+    /// `search`, `empty`, `new` or `change` (`{title}` is the screen's title). An unknown key makes the options invalid.
     pub fn text(mut self, key: &str, value: &str) -> Self {
         let text = self.raw.entry("text").or_insert_with(|| Value::Object(Map::new()));
         if let Value::Object(m) = text {
@@ -1017,11 +1022,26 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
         // Screens in the order their key first appears, each with its variants in the order they were first filed.
         let mut screens: Vec<(String, Vec<(String, Variant)>)> = Vec::new();
         let mut sinces: HashMap<String, String> = HashMap::new();
+        // The snapshot pages of the items with each screen's newest since so far: the first that has one wins a tie.
+        let mut changes: HashMap<String, Option<String>> = HashMap::new();
         for (item, shot) in items.iter().zip(&shots) {
             // Compared by code point: VisualCI writes every time in the same RFC 3339 form, in UTC.
             let since = item.get("since").and_then(Value::as_str).filter(|s| !s.is_empty());
-            if let Some(since) = since.filter(|s| sinces.get(&shot.key).is_none_or(|was| *s > was.as_str())) {
-                sinces.insert(shot.key.clone(), since.into());
+            let snapshot =
+                item.get("snapshot").and_then(Value::as_str).filter(|s| ABSOLUTE.is_match(s)).map(str::to_string);
+            if let Some(since) = since {
+                match sinces.get(&shot.key) {
+                    Some(was) if since < was.as_str() => {}
+                    Some(was) if since == was.as_str() => {
+                        if changes.get(&shot.key).is_none_or(Option::is_none) {
+                            changes.insert(shot.key.clone(), snapshot);
+                        }
+                    }
+                    _ => {
+                        sinces.insert(shot.key.clone(), since.into());
+                        changes.insert(shot.key.clone(), snapshot);
+                    }
+                }
             }
             let (w, h) = (size_of(item.get("width")).unwrap(), size_of(item.get("height")).unwrap());
             let url = item["url"].as_str().unwrap();
@@ -1123,7 +1143,8 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
                     });
                 let caption = set.and_then(|s| s.get("caption")).and_then(Value::as_str).map(str::to_string);
                 let since = sinces.get(&key).cloned();
-                Screen { key, title, caption, since, variants }
+                let change = changes.get(&key).cloned().flatten();
+                Screen { key, title, caption, since, change, variants }
             })
             .collect();
         // Rust compares strings by code point, as the contract does.

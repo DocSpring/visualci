@@ -21,7 +21,8 @@
     "and": " and ",
     "search": "Find a screen",
     "empty": "Nothing found",
-    "new": "Fresh"
+    "new": "Fresh",
+    "change": "{title} changed: open it in VisualCI"
   },
   "search": true,
   "zoom": false,
@@ -87,6 +88,7 @@
           "title": "Billing",
           "caption": "Plans & invoices",
           "since": null,
+          "change": null,
           "variants": [
             {
               "values": {
@@ -121,6 +123,7 @@
           "title": "Home",
           "caption": null,
           "since": "2026-12-03T10:30:00+00:00",
+          "change": "https://app.visualci.com/acme/web/builds/12/snapshots/0193a1b2-0000-7000-8000-000000000001?from=gallery&x=1",
           "variants": [
             {
               "values": {
@@ -172,6 +175,7 @@
           "title": "Inbox",
           "caption": null,
           "since": "2026-10-02T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {

@@ -21,7 +21,8 @@
     "and": " et ",
     "search": "Search screens",
     "empty": "No screens match",
-    "new": "New"
+    "new": "New",
+    "change": "New in {title}: see what changed"
   },
   "search": false,
   "zoom": true,
@@ -87,6 +88,7 @@
           "title": "Logo",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -121,6 +123,7 @@
           "title": "Tableau",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -172,6 +175,7 @@
           "title": "Factures",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {

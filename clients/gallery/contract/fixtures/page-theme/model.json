@@ -24,7 +24,8 @@
     "and": " and ",
     "search": "Search screens",
     "empty": "No screens match",
-    "new": "New"
+    "new": "New",
+    "change": "New in {title}: see what changed"
   },
   "search": false,
   "zoom": true,
@@ -90,6 +91,7 @@
           "title": "Account",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -124,6 +126,7 @@
           "title": "Billing, free",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -158,6 +161,7 @@
           "title": "Build detail",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -209,6 +213,7 @@
           "title": "Account",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
