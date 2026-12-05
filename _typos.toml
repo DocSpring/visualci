@@ -8,8 +8,16 @@ extend-ignore-re = [
   "APP_S3_REGOIN",
   "APP_WAITLSIT",
   "MYAPP_DATABSE_POOL",
-  "\"?thresold\"?",
+  "\"thresold\"",
+  "\"thresold: ",
+  # Possessives in Rust identifiers (close_the_branchs_builds, each_repositorys_collaborators); still typos in prose.
+  "\\w+_(branchs|repositorys)_\\w+",
 ]
+
+[files]
+# Binary files: typos skips them when it walks the tree, but checks (and -w rewrites) any file named on the command
+# line unless it's excluded here (the hook passes --force-exclude).
+extend-exclude = ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.ico", "*.pdf", "*.woff", "*.woff2", "*.ttf", "*.otf", "*.zip", "*.gz"]
 
 [default.extend-identifiers]
 # The plural of PNG, which typos splits into PN + Gs.
@@ -26,6 +34,3 @@ flate = "flate"
 caf = "caf"
 # A correct spelling too.
 unparseable = "unparseable"
-# Possessives in Rust identifiers (a branch's builds, each repository's collaborators).
-branchs = "branchs"
-repositorys = "repositorys"

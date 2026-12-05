@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ShellCheck on every shell script in the repository (each tracked file whose first line is a sh/bash shebang, and
-# every *.sh), at warning level and up. Run by the pre-commit hook and CI's security job; mise.toml pins ShellCheck.
+# every *.sh), at warning level and up. Run by CI's security job, and by the pre-commit hook on just the staged files it
+# names (`scripts/ci/shellcheck.sh <file>...`). mise.toml pins ShellCheck.
 # GitHub Actions' run: scripts are actionlint's (it runs ShellCheck on them), and the CircleCI orb's are
 # scripts/ci/check_orb.py's.
 set -euo pipefail
@@ -13,9 +14,10 @@ while IFS= read -r -d '' f; do
     *)
       first=
       IFS= read -r first <"$f" || true
-      [[ $first =~ ^\#!.*[/\ ](ba|da)?sh([[:space:]]|$) ]] && files+=("$f")
+      [[ $first =~ ^\#!.*[/\ ](bash|dash|sh)([[:space:]]|$) ]] && files+=("$f")
       ;;
   esac
-done < <(git ls-files -z)
+done < <(if [ $# -gt 0 ]; then printf '%s\0' "$@"; else git ls-files -z; fi)
+[ ${#files[@]} -gt 0 ] || exit 0
 shellcheck --severity=warning "${files[@]}"
 echo "ShellCheck: ${#files[@]} scripts clean"
