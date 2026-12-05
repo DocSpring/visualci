@@ -13,16 +13,62 @@
     "bytes": 20000000,
     "parallel": 4
   },
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "portrait"
+        }
+      ]
+    }
+  ],
   "groups": [
     {
       "name": "App",
       "title": "App",
       "slug": "app",
       "fit": "cover",
-      "sizes": [
-        "desktop",
-        "phone"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop",
+          "phone"
+        ]
+      },
       "screens": [
         {
           "key": "screenshots/app/billing",
@@ -30,8 +76,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/1440-light.png",
               "url2x": "https://app.visualci.com/g/acme/web/screenshots/app/billing/1440-light-2x.png",
               "width": 1440,
@@ -46,8 +94,23 @@
               }
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
+              "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/390-light.png",
+              "url2x": null,
+              "width": 390,
+              "height": 1427,
+              "bytes": 88524,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/1440-dark.png",
               "url2x": "https://app.visualci.com/g/acme/web/screenshots/app/billing/1440-dark-2x.png",
               "width": 1440,
@@ -62,19 +125,10 @@
               }
             },
             {
-              "size": "phone",
-              "theme": "light",
-              "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/390-light.png",
-              "url2x": null,
-              "width": 390,
-              "height": 1427,
-              "bytes": 88524,
-              "bytes2x": null,
-              "thumb": null
-            },
-            {
-              "size": "phone",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/screenshots/app/billing/390-dark.png",
               "url2x": null,
               "width": 390,
@@ -91,8 +145,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/screenshots/app/usage/1440-light.png",
               "url2x": null,
               "width": 1440,
@@ -107,8 +163,10 @@
               }
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/screenshots/app/usage/1440-dark.png",
               "url2x": null,
               "width": 1440,

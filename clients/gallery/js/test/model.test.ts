@@ -4,21 +4,33 @@ import { buildModel, humanize, parseShot, slugify } from "../src/render-entry.js
 
 describe("parseShot", () => {
   it.each([
-    ["overview-dark-1440", 1440, 900, { key: "overview", theme: "dark", size: "desktop", x2: false, cssWidth: 1440 }],
-    ["overview-light-390", 390, 844, { key: "overview", theme: "light", size: "phone", x2: false, cssWidth: 390 }],
-    ["ios/usage-light.png", 1206, 2622, { key: "ios/usage", theme: "light", size: "phone", x2: false, cssWidth: null }],
-    ["mac/setup-dark", 840, 420, { key: "mac/setup", theme: "dark", size: "desktop", x2: false, cssWidth: null }],
-    ["shots/app/billing/1440-dark-2x", 2880, 1800, { key: "shots/app/billing", theme: "dark", size: "desktop", x2: true, cssWidth: 1440 }],
-    ["home-light-767", 767, 900, { key: "home", theme: "light", size: "phone", x2: false, cssWidth: 767 }],
-    ["home-light-768", 768, 900, { key: "home", theme: "light", size: "desktop", x2: false, cssWidth: 768 }],
-    ["dark-mode-light", 1440, 900, { key: "dark-mode", theme: "light", size: "desktop", x2: false, cssWidth: null }],
-    // A width and theme with no folder isn't a screen of its own: it pairs as `<screen>-<theme>`.
-    ["1440-dark", 1440, 900, { key: "1440", theme: "dark", size: "desktop", x2: false, cssWidth: null }],
-    ["x/\u0661\u0664\u0664\u0660-light", 1440, 900, { key: "x/\u0661\u0664\u0664\u0660", theme: "light", size: "desktop", x2: false, cssWidth: null }],
-    ["a-light-1440\n", 1440, 900, { key: "a-light-1440\n", theme: null, size: "desktop", x2: false, cssWidth: null }],
-    ["logo.PNG", 1200, 630, { key: "logo", theme: null, size: "desktop", x2: false, cssWidth: null }],
-  ] as const)("%s", (name, w, h, shot) => {
-    expect(parseShot(name, w, h)).toEqual(shot);
+    ["overview-dark-1440", { key: "overview", values: { theme: "dark" }, x2: false, cssWidth: 1440 }],
+    ["ios/usage-light.png", { key: "ios/usage", values: { theme: "light" }, x2: false, cssWidth: null }],
+    ["shots/app/billing/1440-dark-2x", { key: "shots/app/billing", values: { theme: "dark" }, x2: true, cssWidth: 1440 }],
+    ["dark-mode-light", { key: "dark-mode", values: { theme: "light" }, x2: false, cssWidth: null }],
+    // Values and the width in any order, and a size by name.
+    ["home-1440-light", { key: "home", values: { theme: "light" }, x2: false, cssWidth: 1440 }],
+    ["home-phone-dark", { key: "home", values: { theme: "dark", size: "phone" }, x2: false, cssWidth: null }],
+    ["shots/home/phone-light", { key: "shots/home", values: { theme: "light", size: "phone" }, x2: false, cssWidth: null }],
+    // A width alone, or a name that is only values, is a screen of its own.
+    ["overview-1440", { key: "overview-1440", values: {}, x2: false, cssWidth: null }],
+    ["light", { key: "light", values: {}, x2: false, cssWidth: null }],
+    ["1440-dark", { key: "1440-dark", values: {}, x2: false, cssWidth: null }],
+    ["a-1440-2x", { key: "a-1440-2x", values: {}, x2: false, cssWidth: null }],
+    ["x/\u0661\u0664\u0664\u0660-light", { key: "x/\u0661\u0664\u0664\u0660", values: { theme: "light" }, x2: false, cssWidth: null }],
+    ["a-light-1440\n", { key: "a-light-1440\n", values: {}, x2: false, cssWidth: null }],
+    ["logo.PNG", { key: "logo", values: {}, x2: false, cssWidth: null }],
+  ] as const)("%s", (name, shot) => {
+    expect(parseShot(name)).toEqual(shot);
+  });
+
+  it("peels the longest value key, a dimension at most once", () => {
+    const dims = buildModel(
+      { groups: [{ name: "G", items: [{ name: "a", url: "https://x/a", width: 1, height: 1 }] }] },
+      { dimensions: [{ key: "theme", values: [{ key: "light" }, { key: "dark" }, { key: "high-contrast" }] }, { key: "lang", values: [{ key: "en" }, { key: "fr" }] }] },
+    ).dimensions;
+    expect(parseShot("pricing-high-contrast-fr", dims)).toEqual({ key: "pricing", values: { theme: "high-contrast", lang: "fr" }, x2: false, cssWidth: null });
+    expect(parseShot("dark-light", dims)).toEqual({ key: "dark", values: { theme: "light" }, x2: false, cssWidth: null });
   });
 });
 
@@ -51,7 +63,7 @@ describe("buildModel", () => {
 
   it("refuses a screen with one theme at a size, never showing it in the other", () => {
     const groups = [{ name: "G", items: [item("a-light-1440"), item("a-dark-1440"), item("a-light-390", 390, 844)] }];
-    expect(() => buildModel({ groups })).toThrow("gallery screen a in group G has a light phone screenshot but no dark one");
+    expect(() => buildModel({ groups })).toThrow("gallery screen a in group G has no dark phone screenshot");
   });
 
   it("clamps the heading level", () => {

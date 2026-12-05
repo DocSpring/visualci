@@ -8,16 +8,62 @@
   "id": "vg",
   "credit": true,
   "preload": null,
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "portrait"
+        }
+      ]
+    }
+  ],
   "groups": [
     {
       "name": "Web",
       "title": "The dashboard",
       "slug": "web",
       "fit": "cover",
-      "sizes": [
-        "desktop",
-        "phone"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop",
+          "phone"
+        ]
+      },
       "screens": [
         {
           "key": "overview",
@@ -25,8 +71,10 @@
           "caption": "What needs you, every machine with its sessions, and the newest events.",
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/overview-light-1440.png",
               "url2x": null,
               "width": 1440,
@@ -36,19 +84,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
-              "url": "https://app.visualci.com/g/acme/web/overview-dark-1440.png",
-              "url2x": null,
-              "width": 1440,
-              "height": 900,
-              "bytes": null,
-              "bytes2x": null,
-              "thumb": null
-            },
-            {
-              "size": "phone",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/overview-light-390.png",
               "url2x": null,
               "width": 390,
@@ -58,8 +97,23 @@
               "thumb": null
             },
             {
-              "size": "phone",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
+              "url": "https://app.visualci.com/g/acme/web/overview-dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/overview-dark-390.png",
               "url2x": null,
               "width": 390,
@@ -76,8 +130,10 @@
           "caption": "Requests waiting for your approval.",
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/access-light-1440.png",
               "url2x": null,
               "width": 1440,
@@ -87,8 +143,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/access-dark-1440.png",
               "url2x": null,
               "width": 1440,
@@ -105,8 +163,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/logo.png",
               "url2x": null,
               "width": 1200,
@@ -116,8 +176,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/logo.png",
               "url2x": null,
               "width": 1200,
@@ -134,8 +196,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "phone",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/pages-edit-preview-light-390.png",
               "url2x": null,
               "width": 390,
@@ -145,8 +209,10 @@
               "thumb": null
             },
             {
-              "size": "phone",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/pages-edit-preview-dark-390.png",
               "url2x": null,
               "width": 390,
@@ -163,8 +229,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/status-light-1440.png",
               "url2x": null,
               "width": 1440,
@@ -174,8 +242,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/status-dark-1440.png",
               "url2x": null,
               "width": 1440,
@@ -193,9 +263,15 @@
       "title": "The iPhone app",
       "slug": "iphone",
       "fit": "cover",
-      "sizes": [
-        "phone"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "phone"
+        ]
+      },
       "screens": [
         {
           "key": "ios/sessions",
@@ -203,8 +279,10 @@
           "caption": "Every session on every machine.",
           "variants": [
             {
-              "size": "phone",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/ios/sessions-light.png",
               "url2x": null,
               "width": 1206,
@@ -214,8 +292,10 @@
               "thumb": null
             },
             {
-              "size": "phone",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/ios/sessions-dark.png",
               "url2x": null,
               "width": 1206,
@@ -232,8 +312,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "phone",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/ios/approval-light.png",
               "url2x": null,
               "width": 1206,
@@ -243,8 +325,10 @@
               "thumb": null
             },
             {
-              "size": "phone",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/ios/approval-dark.png",
               "url2x": null,
               "width": 1206,
@@ -262,9 +346,15 @@
       "title": "The Mac approver",
       "slug": "mac-approver",
       "fit": "contain",
-      "sizes": [
-        "desktop"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ]
+      },
       "screens": [
         {
           "key": "mac/approval",
@@ -272,8 +362,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/mac/approval-light.png",
               "url2x": null,
               "width": 920,
@@ -283,8 +375,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/mac/approval-dark.png",
               "url2x": null,
               "width": 920,
@@ -301,8 +395,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/mac/proposal-light.png",
               "url2x": null,
               "width": 920,
@@ -312,8 +408,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/mac/proposal-dark.png",
               "url2x": null,
               "width": 920,

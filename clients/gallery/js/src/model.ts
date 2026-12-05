@@ -1,8 +1,9 @@
 // The manifest, grouped and paired: the step every renderer shares (contract/SPEC.md, "The model"). Pure: no DOM, no
 // network, so it runs in the browser, at build time and in tests alike.
 
-export type Theme = "light" | "dark";
-export type Size = "desktop" | "phone";
+/** A dimension's value key, such as `light`, `phone` or `fr`. */
+export type Theme = string;
+export type Size = string;
 
 /** VisualCI's public gallery manifest (https://visualci.com/docs/gallery/). */
 export interface Manifest {
@@ -34,7 +35,7 @@ export interface ScreenOptions {
 }
 export interface GroupOptions {
   title?: string;
-  /** The size of a shot whose name gives no width, over the image's shape (`desktop` for a Mac app's windows). */
+  /** The size of a shot whose name gives none, over the image's shape (`desktop` for a Mac app's windows). */
   size?: Size;
   /** "cover" (default): the image fills its card, cropped at the bottom. "contain": shown whole and centred, for
    * windows. */
@@ -42,6 +43,32 @@ export interface GroupOptions {
 }
 
 export type Fit = "cover" | "contain";
+
+/** A way a screen's shots differ (contract/SPEC.md, "Dimensions"). `theme` and `size` are built in; an entry with
+ * one of their keys changes it, any other key adds a dimension. */
+export interface DimensionOptions {
+  key: string;
+  label?: string | null;
+  missing?: Missing | null;
+  values?: { key: string; label?: string | null; below?: number | null }[] | null;
+}
+/** What a card does with no shot for the chosen value: "error" (every screen needs every value), "hide" (the card
+ * isn't shown), "first" (it shows its own first value). */
+export type Missing = "error" | "hide" | "first";
+export type Shape = "landscape" | "portrait";
+export interface DimensionValue {
+  key: string;
+  label: string;
+  below: number | null;
+  /** Size values only: the shape of most of their images. */
+  shape: Shape | null;
+}
+export interface Dimension {
+  key: string;
+  label: string;
+  missing: Missing;
+  values: DimensionValue[];
+}
 
 /** What a site can set. Every field is optional and JSON-shaped, so the server renderers take the same options. */
 export interface Options {
@@ -51,6 +78,8 @@ export interface Options {
   headingLevel?: number;
   /** The prefix of every id in the markup, for more than one gallery on a page. Default "vg". */
   id?: string;
+  /** The dimensions over the built-in theme and size: a language, a plan, more themes or sizes. */
+  dimensions?: DimensionOptions[];
   /** Titles and captions by screen key (`ios/usage`, `overview`). */
   screens?: Record<string, ScreenOptions>;
   /** Screen keys in the order they show; the rest follow by key. */
@@ -65,8 +94,8 @@ export interface Options {
   /** "grid" (default): tabs per group, a grid of cards. "strip": every screen in one row that scrolls sideways, for
    * a homepage band. */
   layout?: Layout;
-  /** Light and Dark buttons. Default true for the grid; the strip never has them. Without them the gallery follows
-   * the page: `<html data-theme>`, else the reader's setting. */
+  /** The theme's switch. Default true for the grid; the strip never has one. Without it the gallery follows the
+   * page: `<html data-theme>`, else the reader's setting. */
   themeSwitch?: boolean;
   /** A link under the gallery, such as the strip's link to the full page. */
   seeAll?: { href: string; text?: string } | null;
@@ -91,8 +120,8 @@ const MAX_CAP = 1_000_000_000_000;
 export type Layout = "grid" | "strip";
 
 export interface Variant {
-  size: Size;
-  theme: Theme;
+  /** A value key per dimension, in the dimensions' order. */
+  values: Record<string, string>;
   url: string;
   url2x: string | null;
   width: number;
@@ -121,7 +150,8 @@ export interface Group {
   title: string;
   slug: string;
   fit: Fit;
-  sizes: Size[];
+  /** The value keys the group has, per dimension. */
+  values: Record<string, string[]>;
   screens: Screen[];
 }
 export interface Model {
@@ -135,54 +165,102 @@ export interface Model {
   credit: boolean;
   /** null: preloading with the defaults. "off": none. Else the caps, every one filled in. */
   preload: null | "off" | Required<PreloadCaps>;
+  dimensions: Dimension[];
   groups: Group[];
 }
 
 export const DEFAULT_TITLE = "Screenshots";
 
-const SIZES: Size[] = ["desktop", "phone"];
-const THEMES: Theme[] = ["light", "dark"];
-// Whole-string matches, ASCII digits only and "any character" including line breaks, so every language's regex
-// engine agrees (contract/SPEC.md, "A shot's name").
+export const DEFAULT_DIMENSIONS: Dimension[] = [
+  {
+    key: "theme",
+    label: "Theme",
+    missing: "error",
+    values: [
+      { key: "light", label: "Light", below: null, shape: null },
+      { key: "dark", label: "Dark", below: null, shape: null },
+    ],
+  },
+  {
+    key: "size",
+    label: "Screen size",
+    missing: "hide",
+    values: [
+      { key: "desktop", label: "Desktop", below: null, shape: null },
+      { key: "phone", label: "Phone", below: 768, shape: null },
+    ],
+  },
+];
+// Whole-string matches, ASCII digits only, so every language's regex engine agrees (contract/SPEC.md, "A shot's
+// name").
 const EXTENSION = /\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])$/;
-const WIDTH_THEME = /^([0-9]+)-(light|dark)(-2x)?$/;
-const SCREEN_THEME = /^([\s\S]+?)-(light|dark)(?:-([0-9]+))?(-2x)?$/;
+const KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const DIGITS = /^[0-9]+$/;
 
 export const SEE_ALL_TEXT = "See all screenshots";
 
 export interface Shot {
-  /** The screen's key: the name without its theme, width and 2x parts. */
+  /** The screen's key: the name without its values, width and 2x. */
   key: string;
-  /** null when the name says nothing: the shot stands for both themes. */
-  theme: Theme | null;
-  size: Size;
+  /** The value the name gives, by dimension key; a dimension it gives none of stands for every value. */
+  values: Record<string, string>;
   x2: boolean;
   /** The CSS width the name gives (`-1440`), or null. */
   cssWidth: number | null;
 }
 
-/** How a manifest name pairs: `<screen>-<theme>[-<width>][-2x]`, or `<screen>/<width>-<theme>[-2x]`. A name in
- * neither shape is a screen of its own, in both themes. Under 768 wide is a phone; with no width, a portrait image
- * is a phone and a landscape one a desktop, unless `size` says. */
-export function parseShot(name: string, width: number, height: number, size?: Size): Shot {
-  const parts = name.replace(EXTENSION, "").split("/");
+/** How a manifest name pairs: trailing `-`-separated tokens that are value keys, a CSS width and `2x` are peeled off
+ * the end, and the rest is the screen's key (contract/SPEC.md, "A shot's name"). */
+export function parseShot(name: string, dimensions: Dimension[] = DEFAULT_DIMENSIONS): Shot {
+  const base = name.replace(EXTENSION, "");
+  const parts = base.split("/");
   const last = parts.pop()!;
   const folder = parts.join("/");
-  const sized = (w: string | undefined): Size =>
-    w !== undefined ? (Number(w) < 768 ? "phone" : "desktop") : (size ?? (height > width ? "phone" : "desktop"));
-
-  const css = (w: string | undefined) => (w !== undefined ? Number(w) : null);
-
-  let m = WIDTH_THEME.exec(last);
-  if (m && folder) {
-    return { key: folder, theme: m[2] as Theme, size: sized(m[1]), x2: !!m[3], cssWidth: css(m[1]) };
+  const owner = new Map<string, string>();
+  for (const d of dimensions) for (const v of d.values) owner.set(v.key, d.key);
+  const tokens = last.split("-");
+  let x2 = false;
+  if (tokens.length > 0 && tokens[tokens.length - 1] === "2x") {
+    tokens.pop();
+    x2 = true;
   }
-  m = SCREEN_THEME.exec(last);
-  if (m) {
-    const key = folder ? `${folder}/${m[1]}` : m[1];
-    return { key, theme: m[2] as Theme, size: sized(m[3]), x2: !!m[4], cssWidth: css(m[3]) };
+  const values: Record<string, string> = {};
+  let cssWidth: number | null = null;
+  let named = false;
+  for (;;) {
+    let peeled = false;
+    for (let n = tokens.length; n >= 1; n--) {
+      const candidate = tokens.slice(tokens.length - n).join("-");
+      const dim = owner.get(candidate);
+      if (dim !== undefined && !(dim in values)) {
+        values[dim] = candidate;
+        tokens.splice(tokens.length - n, n);
+        named = peeled = true;
+        break;
+      }
+    }
+    if (peeled) continue;
+    if (cssWidth === null && tokens.length > 0 && DIGITS.test(tokens[tokens.length - 1])) {
+      cssWidth = Number(tokens.pop());
+      continue;
+    }
+    break;
   }
-  return { key: folder ? `${folder}/${last}` : last, theme: null, size: sized(undefined), x2: false, cssWidth: null };
+  if (!named || (tokens.length === 0 && folder === "")) return { key: base, values: {}, x2: false, cssWidth: null };
+  const rest = tokens.join("-");
+  const key = tokens.length === 0 ? folder : folder ? `${folder}/${rest}` : rest;
+  return { key, values, x2, cssWidth };
+}
+
+/** A shot's size: the one its name gives, else the one its CSS width falls under, else the group's, else by the
+ * image's shape. */
+function sizeOf(shot: Shot, sizes: DimensionValue[], width: number, height: number, groupSize: string | undefined): string {
+  if (shot.values.size !== undefined) return shot.values.size;
+  const open = sizes.find((v) => v.below === null)!.key;
+  const bounded = sizes.filter((v) => v.below !== null).sort((a, b) => a.below! - b.below!);
+  if (shot.cssWidth !== null) return bounded.find((v) => shot.cssWidth! < v.below!)?.key ?? open;
+  if (groupSize !== undefined) return groupSize;
+  return height > width && bounded.length > 0 ? bounded[0].key : open;
 }
 
 /** `billing/free` → "Billing, free". */
@@ -299,6 +377,8 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
   const headingLevel = Math.min(Math.max(level, 1), 4);
   const title = o.title === undefined ? DEFAULT_TITLE : opt<string>(o.title, isString, "title") ?? null;
   const id = opt<string>(o.id, (v) => isString(v) && ID.test(v), "id") ?? "vg";
+  const dimensions = resolveDimensions(opt<DimensionOptions[]>(o.dimensions, checkDimensions, "dimensions"));
+  const sizeValues = dimensions.find((d) => d.key === "size")!.values;
   const screensOpt = opt<Record<string, ScreenOptions>>(o.screens, isTexts(["title", "caption"]), "screens") ?? {};
   const groupsOpt =
     opt<Record<string, GroupOptions>>(
@@ -311,7 +391,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
             Object.entries(entry).every(
               ([k, x]) =>
                 (k === "title" && (x === null || isString(x))) ||
-                (k === "size" && (x === null || (SIZES as unknown[]).includes(x))) ||
+                (k === "size" && (x === null || sizeValues.some((v) => v.key === x))) ||
                 (k === "fit" && (x === null || x === "cover" || x === "contain")),
             ),
         ),
@@ -356,24 +436,26 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
   const groups: Group[] = [];
   for (const g of manifest.groups) {
     const groupSet = Object.prototype.hasOwnProperty.call(groupsOpt, g.name) ? groupsOpt[g.name] : undefined;
+    const shots = g.items.map((item) => {
+      const shot = parseShot(item.name, dimensions);
+      const values: Record<string, string> = { ...shot.values, size: sizeOf(shot, sizeValues, item.width, item.height, groupSet?.size ?? undefined) };
+      return { item, shot: { ...shot, values } };
+    });
+    // The group's values of each dimension: those its items name, else the dimension's first.
+    const named: Record<string, string[]> = {};
+    for (const d of dimensions) {
+      const keys = d.values.map((v) => v.key).filter((k) => shots.some(({ shot }) => shot.values[d.key] === k));
+      named[d.key] = keys.length > 0 ? keys : [d.values[0].key];
+    }
     const screens = new Map<string, Map<string, Variant>>();
-    for (const item of g.items) {
-      const shot = parseShot(item.name, item.width, item.height, groupSet?.size ?? undefined);
+    for (const { item, shot } of shots) {
       const variants = screens.get(shot.key) ?? new Map<string, Variant>();
       screens.set(shot.key, variants);
-      for (const theme of shot.theme ? [shot.theme] : THEMES) {
-        const vid = `${shot.size}-${theme}`;
-        const v = variants.get(vid) ?? {
-          size: shot.size,
-          theme,
-          url: "",
-          url2x: null,
-          width: 0,
-          height: 0,
-          bytes: null,
-          bytes2x: null,
-          thumb: null,
-        } as Variant;
+      for (const values of combinations(dimensions, (d) => (shot.values[d.key] !== undefined ? [shot.values[d.key]] : named[d.key]))) {
+        const vid = dimensions.map((d) => values[d.key]).join(".");
+        const v =
+          variants.get(vid) ??
+          ({ values, url: "", url2x: null, width: 0, height: 0, bytes: null, bytes2x: null, thumb: null } as Variant);
         if (shot.x2) {
           if (v.url2x === null) {
             v.url2x = item.url;
@@ -392,24 +474,29 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
         variants.set(vid, v);
       }
     }
+    const rankOf = (v: Variant) => dimensions.map((d) => d.values.findIndex((x) => x.key === v.values[d.key]));
+    const byValues = (a: Variant, b: Variant) => {
+      const x = rankOf(a);
+      const y = rankOf(b);
+      for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i];
+      return 0;
+    };
     // The screens that have something to show; titles are made from these keys only.
     const kept = Array.from(screens)
-      .map(([key, variants]) => ({
-        key,
-        variants: Array.from(variants.values())
-          .filter((v) => v.url !== "")
-          .sort((a, b) => SIZES.indexOf(a.size) - SIZES.indexOf(b.size) || THEMES.indexOf(a.theme) - THEMES.indexOf(b.theme)),
-      }))
+      .map(([key, variants]) => ({ key, variants: Array.from(variants.values()).filter((v) => v.url !== "").sort(byValues) }))
       .filter((sc) => sc.variants.length > 0);
-    // A screen shows both themes at each of its sizes: one theme's image never stands in for the other's.
+    if (kept.length === 0) continue;
+    const values = valuesOf(dimensions, kept.flatMap((sc) => sc.variants));
+    // Every combination a screen should have: the group's values of each "error" dimension, the screen's own of the
+    // rest. One theme's picture never stands in for another's.
     for (const sc of kept) {
-      for (const v of sc.variants) {
-        if (!sc.variants.some((o) => o.size === v.size && o.theme !== v.theme)) {
-          fail(`gallery screen ${sc.key} in group ${g.name} has a ${v.theme} ${v.size} screenshot but no ${v.theme === "light" ? "dark" : "light"} one`);
-        }
+      const own = valuesOf(dimensions, sc.variants);
+      const have = new Set(sc.variants.map((v) => dimensions.map((d) => v.values[d.key]).join(".")));
+      for (const combo of combinations(dimensions, (d) => (d.missing === "error" ? values[d.key] : own[d.key]))) {
+        const keys = dimensions.map((d) => combo[d.key]);
+        if (!have.has(keys.join("."))) fail(`gallery screen ${sc.key} in group ${g.name} has no ${keys.join(" ")} screenshot`);
       }
     }
-    if (kept.length === 0) continue;
     const prefix = commonFolder(kept.map((sc) => sc.key)).length;
     const rank = rankBy(order);
     const list: Screen[] = kept
@@ -432,7 +519,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
       title: groupSet?.title ?? g.title ?? g.name,
       slug,
       fit: groupSet?.fit ?? "cover",
-      sizes: SIZES.filter((sz) => list.some((sc) => sc.variants.some((v) => v.size === sz))),
+      values,
       screens: list,
     });
   }
@@ -452,6 +539,96 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     id,
     credit,
     preload,
+    dimensions: withShapes(dimensions, groups),
     groups,
   };
+}
+
+/** Every combination of one value per dimension, the first dimension varying slowest, each in the order given. */
+function combinations(dimensions: Dimension[], valuesFor: (d: Dimension) => string[]): Record<string, string>[] {
+  let out: Record<string, string>[] = [{}];
+  for (const d of dimensions) out = out.flatMap((c) => valuesFor(d).map((k) => ({ ...c, [d.key]: k })));
+  return out;
+}
+
+/** The value keys some of `variants` have, per dimension, in each dimension's order. */
+function valuesOf(dimensions: Dimension[], variants: Variant[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const d of dimensions) out[d.key] = d.values.map((v) => v.key).filter((k) => variants.some((v) => v.values[d.key] === k));
+  return out;
+}
+
+/** Each size value's shape: portrait when more of its variants are taller than wide than aren't. */
+function withShapes(dimensions: Dimension[], groups: Group[]): Dimension[] {
+  const variants = groups.flatMap((g) => g.screens.flatMap((sc) => sc.variants));
+  return dimensions.map((d) =>
+    d.key !== "size"
+      ? d
+      : {
+          ...d,
+          values: d.values.map((v) => {
+            const at = variants.filter((x) => x.values.size === v.key);
+            const tall = at.filter((x) => x.height > x.width).length;
+            return { ...v, shape: tall > at.length - tall ? "portrait" : "landscape" };
+          }),
+        },
+  );
+}
+
+const MISSING: Missing[] = ["error", "hide", "first"];
+/** The `dimensions` option's shape (contract/SPEC.md, "Validation"). */
+function checkDimensions(list: unknown): boolean {
+  if (!Array.isArray(list)) return false;
+  const keys = new Set<string>();
+  const valueKeys = new Set<string>();
+  const valueKey = (k: unknown) => isString(k) && KEY.test(k as string) && !DIGITS.test(k as string) && k !== "2x";
+  for (const d of list) {
+    if (!isObject(d) || !Object.keys(d).every((k) => ["key", "label", "missing", "values"].includes(k))) return false;
+    if (!isString(d.key) || !KEY.test(d.key as string) || keys.has(d.key as string)) return false;
+    keys.add(d.key as string);
+    const builtIn = d.key === "theme" || d.key === "size";
+    if (d.label !== undefined && d.label !== null && !isString(d.label)) return false;
+    if (d.missing !== undefined && d.missing !== null && !MISSING.includes(d.missing as Missing)) return false;
+    if (d.values === undefined || d.values === null) {
+      if (!builtIn) return false;
+      continue;
+    }
+    if (!Array.isArray(d.values) || d.values.length === 0) return false;
+    for (const v of d.values) {
+      if (!isObject(v) || !Object.keys(v).every((k) => ["key", "label", "below"].includes(k))) return false;
+      if (!valueKey(v.key) || valueKeys.has(v.key as string)) return false;
+      valueKeys.add(v.key as string);
+      if (v.label !== undefined && v.label !== null && !isString(v.label)) return false;
+      if (v.below !== undefined && v.below !== null && (d.key !== "size" || !isSize(v.below))) return false;
+    }
+    if (d.key === "size" && !d.values.some((v) => !isObject(v) || v.below === undefined || v.below === null)) return false;
+  }
+  // The built-in values a dimension doesn't replace still count.
+  for (const d of DEFAULT_DIMENSIONS) {
+    if (list.some((x) => isObject(x) && x.key === d.key && Array.isArray(x.values))) continue;
+    for (const v of d.values) {
+      if (valueKeys.has(v.key)) return false;
+      valueKeys.add(v.key);
+    }
+  }
+  return true;
+}
+
+/** The built-in dimensions with the option's changes, then the option's own. */
+function resolveDimensions(list: DimensionOptions[] | undefined): Dimension[] {
+  const given = list ?? [];
+  const resolve = (d: DimensionOptions, base: Dimension | undefined): Dimension => ({
+    key: d.key,
+    label: d.label ?? base?.label ?? d.key,
+    missing: d.missing ?? base?.missing ?? "first",
+    values: d.values
+      ? d.values.map((v) => ({ key: v.key, label: v.label ?? v.key, below: v.below ?? null, shape: null }))
+      : base!.values.map((v) => ({ ...v })),
+  });
+  const out = DEFAULT_DIMENSIONS.map((base) => {
+    const d = given.find((x) => x.key === base.key);
+    return d ? resolve(d, base) : { ...base, values: base.values.map((v) => ({ ...v })) };
+  });
+  for (const d of given) if (!DEFAULT_DIMENSIONS.some((base) => base.key === d.key)) out.push(resolve(d, undefined));
+  return out;
 }

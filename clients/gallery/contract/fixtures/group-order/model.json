@@ -8,15 +8,61 @@
   "id": "vg",
   "credit": true,
   "preload": null,
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "portrait"
+        }
+      ]
+    }
+  ],
   "groups": [
     {
       "name": "iOS",
       "title": "iOS",
       "slug": "ios",
       "fit": "cover",
-      "sizes": [
-        "phone"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "phone"
+        ]
+      },
       "screens": [
         {
           "key": "ios/a",
@@ -24,8 +70,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "phone",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/ios/a-light.png",
               "url2x": null,
               "width": 1179,
@@ -35,8 +83,10 @@
               "thumb": null
             },
             {
-              "size": "phone",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/ios/a-dark.png",
               "url2x": null,
               "width": 1179,
@@ -54,9 +104,15 @@
       "title": "On the web",
       "slug": "web",
       "fit": "cover",
-      "sizes": [
-        "desktop"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ]
+      },
       "screens": [
         {
           "key": "a",
@@ -64,8 +120,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/a-light-1440.png",
               "url2x": null,
               "width": 1440,
@@ -75,8 +133,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/a-dark-1440.png",
               "url2x": null,
               "width": 1440,
@@ -94,9 +154,15 @@
       "title": "Android phones",
       "slug": "android",
       "fit": "cover",
-      "sizes": [
-        "phone"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "phone"
+        ]
+      },
       "screens": [
         {
           "key": "android/a",
@@ -104,8 +170,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "phone",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/android/a-light.png",
               "url2x": null,
               "width": 1080,
@@ -115,8 +183,10 @@
               "thumb": null
             },
             {
-              "size": "phone",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/android/a-dark.png",
               "url2x": null,
               "width": 1080,

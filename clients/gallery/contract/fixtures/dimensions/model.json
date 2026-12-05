@@ -1,0 +1,983 @@
+{
+  "layout": "grid",
+  "themeSwitch": true,
+  "seeAll": null,
+  "title": "Screenshots",
+  "label": "Screenshots",
+  "headingLevel": 2,
+  "id": "vg",
+  "credit": true,
+  "preload": null,
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "high-contrast",
+          "label": "High contrast",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "tablet",
+          "label": "Tablet",
+          "below": 1024,
+          "shape": "portrait"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "portrait"
+        }
+      ]
+    },
+    {
+      "key": "lang",
+      "label": "Language",
+      "missing": "first",
+      "values": [
+        {
+          "key": "en",
+          "label": "English",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "fr",
+          "label": "Français",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "de",
+          "label": "Deutsch",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "ja",
+          "label": "日本語",
+          "below": null,
+          "shape": null
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "Web",
+      "title": "Web",
+      "slug": "web",
+      "fit": "cover",
+      "values": {
+        "theme": [
+          "light",
+          "dark",
+          "high-contrast"
+        ],
+        "size": [
+          "desktop",
+          "tablet",
+          "phone"
+        ],
+        "lang": [
+          "en",
+          "fr",
+          "de",
+          "ja"
+        ]
+      },
+      "screens": [
+        {
+          "key": "pricing",
+          "title": "Pricing",
+          "caption": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pricing-light-en-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 1100,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pricing-light-fr-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 1100,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pricing-light-de-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 1100,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "ja"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pricing-light-ja-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 1100,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pricing-dark-en-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 1100,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pricing-dark-fr-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 1100,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pricing-dark-de-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 1100,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "ja"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pricing-dark-ja-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 1100,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pricing-high-contrast-en-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 1100,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "desktop",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pricing-high-contrast-fr-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 1100,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "desktop",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pricing-high-contrast-de-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 1100,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "desktop",
+                "lang": "ja"
+              },
+              "url": "https://app.visualci.com/g/acme/web/pricing-high-contrast-ja-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 1100,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        },
+        {
+          "key": "home",
+          "title": "Home",
+          "caption": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "ja"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/light-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "tablet",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/light-820.png",
+              "url2x": null,
+              "width": 820,
+              "height": 1180,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "tablet",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/light-820.png",
+              "url2x": null,
+              "width": 820,
+              "height": 1180,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "tablet",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/light-820.png",
+              "url2x": null,
+              "width": 820,
+              "height": 1180,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "tablet",
+                "lang": "ja"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/light-820.png",
+              "url2x": null,
+              "width": 820,
+              "height": 1180,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/light-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/light-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/light-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "phone",
+                "lang": "ja"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/light-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "ja"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/dark-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "tablet",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/dark-820.png",
+              "url2x": null,
+              "width": 820,
+              "height": 1180,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "tablet",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/dark-820.png",
+              "url2x": null,
+              "width": 820,
+              "height": 1180,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "tablet",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/dark-820.png",
+              "url2x": null,
+              "width": 820,
+              "height": 1180,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "tablet",
+                "lang": "ja"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/dark-820.png",
+              "url2x": null,
+              "width": 820,
+              "height": 1180,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/dark-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/dark-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/dark-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "phone",
+                "lang": "ja"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/dark-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/high-contrast-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "desktop",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/high-contrast-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "desktop",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/high-contrast-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "desktop",
+                "lang": "ja"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/high-contrast-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "tablet",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/high-contrast-820.png",
+              "url2x": null,
+              "width": 820,
+              "height": 1180,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "tablet",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/high-contrast-820.png",
+              "url2x": null,
+              "width": 820,
+              "height": 1180,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "tablet",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/high-contrast-820.png",
+              "url2x": null,
+              "width": 820,
+              "height": 1180,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "tablet",
+                "lang": "ja"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/high-contrast-820.png",
+              "url2x": null,
+              "width": 820,
+              "height": 1180,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "phone",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/high-contrast-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "phone",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/high-contrast-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "phone",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/high-contrast-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "phone",
+                "lang": "ja"
+              },
+              "url": "https://app.visualci.com/g/acme/web/home/high-contrast-390.png",
+              "url2x": null,
+              "width": 390,
+              "height": 844,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        },
+        {
+          "key": "settings",
+          "title": "Settings",
+          "caption": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/settings-en-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/settings-fr-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/settings-en-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/settings-fr-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/settings-en-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "high-contrast",
+                "size": "desktop",
+                "lang": "fr"
+              },
+              "url": "https://app.visualci.com/g/acme/web/settings-fr-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Docs",
+      "title": "The docs",
+      "slug": "docs",
+      "fit": "cover",
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ],
+        "lang": [
+          "en",
+          "de"
+        ]
+      },
+      "screens": [
+        {
+          "key": "docs/start",
+          "title": "Start",
+          "caption": null,
+          "variants": [
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/docs/start/light-en-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "light",
+                "size": "desktop",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/docs/start/light-de-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "en"
+              },
+              "url": "https://app.visualci.com/g/acme/web/docs/start/dark-en-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            },
+            {
+              "values": {
+                "theme": "dark",
+                "size": "desktop",
+                "lang": "de"
+              },
+              "url": "https://app.visualci.com/g/acme/web/docs/start/dark-de-1440.png",
+              "url2x": null,
+              "width": 1440,
+              "height": 900,
+              "bytes": null,
+              "bytes2x": null,
+              "thumb": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -8,15 +8,61 @@
   "id": "vg",
   "credit": true,
   "preload": null,
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "portrait"
+        }
+      ]
+    }
+  ],
   "groups": [
     {
       "name": "Web & <Mobile>",
       "title": "\"Quotes\" & 'apostrophes' <b>",
       "slug": "web-mobile",
       "fit": "cover",
-      "sizes": [
-        "desktop"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ]
+      },
       "screens": [
         {
           "key": "q&a",
@@ -24,8 +70,10 @@
           "caption": "Ask & answer <fast>",
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/q&a-light-1440.png?x=\"1\"",
               "url2x": null,
               "width": 1440,
@@ -35,8 +83,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/q&a-dark-1440.png",
               "url2x": null,
               "width": 1440,
@@ -54,9 +104,15 @@
       "title": "Web  Mobile",
       "slug": "web-mobile-2",
       "fit": "cover",
-      "sizes": [
-        "phone"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "phone"
+        ]
+      },
       "screens": [
         {
           "key": "café",
@@ -64,8 +120,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "phone",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/caf%C3%A9-light-390.png",
               "url2x": null,
               "width": 390,
@@ -75,8 +133,10 @@
               "thumb": null
             },
             {
-              "size": "phone",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/caf%C3%A9-dark-390.png",
               "url2x": null,
               "width": 390,
@@ -94,9 +154,15 @@
       "title": "!!!",
       "slug": "group",
       "fit": "cover",
-      "sizes": [
-        "phone"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "phone"
+        ]
+      },
       "screens": [
         {
           "key": "x",
@@ -104,8 +170,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "phone",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/x-light-390.png",
               "url2x": null,
               "width": 390,
@@ -115,8 +183,10 @@
               "thumb": null
             },
             {
-              "size": "phone",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/x-dark-390.png",
               "url2x": null,
               "width": 390,

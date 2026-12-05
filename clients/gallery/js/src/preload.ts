@@ -6,7 +6,7 @@
 
 import { PRELOAD_DEFAULTS, type Theme } from "./model.js";
 
-/** One image of a card at the size its tab shows: the thumbnail's URL and its full-size (2x) copy, if any. */
+/** A card's image for its tab's values: the thumbnail's URL and its full-size (2x) copy, if any. */
 export interface PlanImage {
   url: string;
   full: string | null;
@@ -16,10 +16,8 @@ export interface PlanImage {
   bytes: number;
   fullBytes: number;
 }
-export interface PlanCard {
-  light: PlanImage;
-  dark: PlanImage;
-}
+/** A card's images for its tab's values, one per theme it has, by theme key. */
+export type PlanCard = Record<string, PlanImage>;
 export interface PlanTab {
   cards: PlanCard[];
   /** How many of its cards are above the fold (measured for the shown tab, estimated for the rest). */
@@ -62,6 +60,8 @@ export interface PlanInput {
   tabs: PlanTab[];
   current: number;
   theme: Theme;
+  /** Every theme the gallery has, in order (default light, dark): after the shown one, the rest in this order. */
+  themes?: Theme[];
   caps: Caps;
   /** "light": the shown tab's thumbnails only (Save-Data, a slow connection). */
   mode: Mode;
@@ -74,7 +74,6 @@ export interface PlanInput {
   spent?: { count: number; bytes: number };
 }
 
-const other = (t: Theme): Theme => (t === "light" ? "dark" : "light");
 
 function thumb(img: PlanImage, always: boolean): Item {
   return { url: img.url, bytes: img.bytes, always };
@@ -111,20 +110,21 @@ function order(tabs: PlanTab[], current: number): { card: PlanCard; fold: boolea
   return out;
 }
 
-/** The background queue: thumbnails in the shown theme, then the other theme, then the full-size images, each in the
- * order above, within the caps. The same image twice (a screen shown the same in both themes) is queued once. */
+/** The background queue: thumbnails in the shown theme, then each other theme, then the full-size images, each in the
+ * order above, within the caps. The same image twice (a screen shown the same in two themes) is queued once. A card
+ * with no image in a theme (it shows its own first) is skipped there. */
 export function plan(input: PlanInput): Item[] {
   const { tabs, current, theme, caps, mode, hiDpi } = input;
   const seq = order(tabs, current);
   const candidates: Item[] = [];
   if (mode === "light") {
     const shown = tabs[current];
-    if (shown) for (const card of shown.cards) candidates.push(thumb(card[theme], false));
-    shown?.cards.slice(0, shown.fold).forEach((_, i) => (candidates[i].always = true));
+    if (shown) shown.cards.forEach((card, i) => card[theme] && candidates.push(thumb(card[theme], i < shown.fold)));
   } else {
-    for (const s of seq) candidates.push(thumb(s.card[theme], s.fold));
-    for (const s of seq) candidates.push(thumb(s.card[other(theme)], false));
-    for (const t of [theme, other(theme)]) for (const s of seq) candidates.push(fullOf(s.card[t], hiDpi));
+    const rest = (input.themes ?? ["light", "dark"]).filter((t) => t !== theme);
+    for (const s of seq) if (s.card[theme]) candidates.push(thumb(s.card[theme], s.fold));
+    for (const t of rest) for (const s of seq) if (s.card[t]) candidates.push(thumb(s.card[t], false));
+    for (const t of [theme].concat(rest)) for (const s of seq) if (s.card[t]) candidates.push(fullOf(s.card[t], hiDpi));
   }
   const spent = input.spent ?? { count: 0, bytes: 0 };
   const left = { ...caps, count: caps.count - spent.count, bytes: caps.bytes - spent.bytes };
@@ -160,7 +160,7 @@ function capped(items: Item[], caps: Caps): Item[] {
 /** A tab the reader opened: its fold, then the rest of it, in the shown theme. Uncapped: the reader asked for it. */
 export function tabItems(tab: PlanTab, theme: Theme, foldOnly = false): Item[] {
   const cards = foldOnly ? tab.cards.slice(0, tab.fold) : tab.cards;
-  return cards.map((c) => thumb(c[theme], true));
+  return cards.filter((c) => c[theme]).map((c) => thumb(c[theme], true));
 }
 
 /** In the full-size view at card `i`: the next one, the one after, the previous one, the one before that. */
@@ -173,7 +173,7 @@ export function neighbours(cards: PlanCard[], i: number, theme: Theme, hiDpi: bo
     const j = (((i + by) % n) + n) % n;
     if (seen.has(j)) continue;
     seen.add(j);
-    out.push({ ...fullOf(cards[j][theme], hiDpi), always: true });
+    if (cards[j][theme]) out.push({ ...fullOf(cards[j][theme], hiDpi), always: true });
   }
   return out;
 }

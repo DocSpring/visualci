@@ -8,15 +8,61 @@
   "id": "tour",
   "credit": false,
   "preload": null,
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "landscape"
+        }
+      ]
+    }
+  ],
   "groups": [
     {
       "name": "Web",
       "title": "Web",
       "slug": "web",
       "fit": "cover",
-      "sizes": [
-        "desktop"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ]
+      },
       "screens": [
         {
           "key": "home",
@@ -24,8 +70,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/home-light-1440.png",
               "url2x": null,
               "width": 1440,
@@ -35,8 +83,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/home-dark-1440.png",
               "url2x": null,
               "width": 1440,
@@ -53,8 +103,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/settings_page-light-1440.webp",
               "url2x": null,
               "width": 1440,
@@ -64,8 +116,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/settings_page-dark-1440.webp",
               "url2x": null,
               "width": 1440,

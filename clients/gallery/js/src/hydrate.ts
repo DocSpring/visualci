@@ -1,11 +1,12 @@
-// Brings the contract's markup to life (contract/SPEC.md, "Behaviour"): one theme and one size for the whole gallery
-// and its full-size view, tabs, the strip's scroll buttons, and the full-size view itself, a native <dialog> with
+// Brings the contract's markup to life (contract/SPEC.md, "Behaviour"): one choice of each dimension's value (theme,
+// size, and any a site adds) for the whole gallery and its full-size view, the switches (buttons, or a select-only
+// combobox for four values or more), tabs, the strip's scroll buttons, and the full-size view itself, a native <dialog> with
 // previous and next. It reads only the markup, so it works the same on HTML a server rendered and on HTML mount()
 // rendered. Without <dialog> (Safari before 15.4) each card stays a link to its image.
 //
 // Every attribute it reads or sets starts with data-vg-, so a site's own [data-theme] rules never reach the gallery.
 
-import type { PreloadCaps, Size, Theme } from "./model.js";
+import type { PreloadCaps } from "./model.js";
 import {
   DEFAULT_CAPS,
   Preloader,
@@ -24,8 +25,10 @@ import {
 export interface Gallery {
   /** The gallery's element (the contract's `section.vg`). */
   root: HTMLElement;
-  setTheme(theme: Theme): void;
-  setSize(size: Size): void;
+  /** Chooses a dimension's value, as its switch does: `set("theme", "dark")`, `set("size", "phone")`. */
+  set(dimension: string, value: string): void;
+  setTheme(theme: string): void;
+  setSize(size: string): void;
   /** Opens the full-size view of a screen by its key. */
   open(key: string): void;
   close(): void;
@@ -128,12 +131,6 @@ function browserEnv(): Env {
   };
 }
 
-function pageTheme(): Theme {
-  const set = document.documentElement.getAttribute("data-theme");
-  if (set === "light" || set === "dark") return set;
-  return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
-
 function canOpen(): boolean {
   return typeof HTMLDialogElement === "function" && typeof HTMLDialogElement.prototype.showModal === "function";
 }
@@ -147,8 +144,10 @@ function watch(img: HTMLImageElement) {
   const fail = () => {
     const span = document.createElement("span");
     span.className = "vg-img vg-missing";
-    span.setAttribute("data-vg-size", img.getAttribute("data-vg-size") ?? "");
-    span.setAttribute("data-vg-theme", img.getAttribute("data-vg-theme") ?? "");
+    for (const name of ["data-vg-for", "data-vg-shown"]) {
+      const v = img.getAttribute(name);
+      if (v !== null) span.setAttribute(name, v);
+    }
     span.textContent = img.alt;
     img.replaceWith(span);
   };
@@ -183,43 +182,139 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
   let current: HTMLElement | null = null;
   let opener: HTMLElement | null = null;
 
-  const theme = () => root.getAttribute("data-vg-theme") ?? "light";
-  const size = () => root.getAttribute("data-vg-size") ?? "desktop";
+  // The dimensions, from the section: `key:missing:value,value …`, and the sizes whose images are portrait.
+  type Choice = Record<string, string>;
+  const dims = listOf(root.getAttribute("data-vg-dims")).map((d) => {
+    const [key, missing, values] = d.split(":");
+    return { key, missing, values: (values ?? "").split(",").filter(Boolean) };
+  });
+  const portrait = listOf(root.getAttribute("data-vg-portrait"));
+  const comboOf = (c: Choice) => dims.map((d) => c[d.key]).join(".");
+  const parse = (combo: string): Choice => {
+    const keys = combo.split(".");
+    const out: Choice = {};
+    dims.forEach((d, i) => (out[d.key] = keys[i]));
+    return out;
+  };
+  const imagesOf = (el: Element) => toArray(el.querySelectorAll<HTMLElement>(".vg-img"));
+  const combosOf = (img: Element) => listOf(img.getAttribute("data-vg-for"));
+  /** The values some of an element's images are, per dimension, in each dimension's order. */
+  function valuesIn(el: Element): Record<string, string[]> {
+    const seen = imagesOf(el).flatMap((i) => combosOf(i).map(parse));
+    const out: Record<string, string[]> = {};
+    for (const d of dims) out[d.key] = d.values.filter((v) => seen.some((c) => c[d.key] === v));
+    return out;
+  }
+  const valuesCache = new Map<Element, Record<string, string[]>>();
+  const values = (el: Element) => {
+    let v = valuesCache.get(el);
+    if (!v) valuesCache.set(el, (v = valuesIn(el)));
+    return v;
+  };
+  /** A tab's values: the choice's when the group has them, else its first. */
+  function effective(el: Element, choice: Choice): Choice {
+    const own = values(el);
+    const out: Choice = {};
+    for (const d of dims) out[d.key] = own[d.key].indexOf(choice[d.key]) !== -1 || own[d.key].length === 0 ? choice[d.key] : own[d.key][0];
+    return out;
+  }
+  /** A card's combination: its own first value of each "first" dimension it lacks the chosen one of. */
+  function cardCombo(card: HTMLElement, c: Choice): Choice {
+    const own = values(card);
+    const combos = imagesOf(card).flatMap((i) => combosOf(i).map(parse));
+    const out: Choice = { ...c };
+    for (const d of dims) {
+      if (d.missing !== "first" || own[d.key].indexOf(c[d.key]) !== -1) continue;
+      const match = combos.find((x) => dims.every((e) => e.key === d.key || x[e.key] === out[e.key]));
+      out[d.key] = match ? match[d.key] : own[d.key][0];
+    }
+    return out;
+  }
+  const isOff = (card: HTMLElement, c: Choice) => dims.some((d) => d.missing === "hide" && values(card)[d.key].indexOf(c[d.key]) === -1);
+  const imageFor = (card: HTMLElement, c: Choice) => {
+    const want = comboOf(cardCombo(card, c));
+    return imagesOf(card).find((i) => combosOf(i).indexOf(want) !== -1) ?? null;
+  };
+  const shapeOf = (sz: string) => (portrait.indexOf(sz) !== -1 ? "portrait" : "landscape");
+
+  // The reader's choice. The first: the first tab's first values (the strip's: the first any card has); the theme
+  // from the page when the gallery has it; a portrait size on a narrow screen.
+  const firstPanel = root.querySelector<HTMLElement>(".vg-panel");
+  const everything = valuesIn(root);
+  const choice: Choice = {};
+  for (const d of dims) {
+    const own = firstPanel ? values(firstPanel)[d.key] : [];
+    choice[d.key] = own[0] ?? everything[d.key][0] ?? d.values[0];
+  }
+  const themeFrom = (t: string) => ((everything.theme ?? []).indexOf(t) !== -1 ? t : null);
+  function pageChoice(): string | null {
+    const set = document.documentElement.getAttribute("data-theme");
+    if (set && themeFrom(set)) return set;
+    return themeFrom(matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  }
+  if (everything.theme) choice.theme = pageChoice() ?? choice.theme;
+  if (matchMedia("(max-width: 47.99rem)").matches) {
+    const narrow = (everything.size ?? []).find((v) => portrait.indexOf(v) !== -1);
+    if (narrow) choice.size = narrow;
+  }
+
   const panel = () => root.querySelector<HTMLElement>(".vg-panel:not([hidden])");
   const panelOf = (t: HTMLButtonElement) => all(".vg-panel").find((p) => p.id === t.getAttribute("aria-controls")) ?? null;
   const cardOf = (key: string, within: HTMLElement) =>
     toArray(within.querySelectorAll<HTMLElement>("[data-vg-screen]")).find((c) => c.getAttribute("data-vg-screen") === key) ?? null;
-  const sizesOf = (el: Element | null) => listOf(el?.getAttribute("data-vg-sizes")) as Size[];
-  /** The card's image for the gallery's theme and size. */
-  const shownIn = (card: HTMLElement) =>
-    card.querySelector<HTMLElement>(`.vg-img[data-vg-size="${size()}"][data-vg-theme~="${theme()}"]`);
+  const theme = () => {
+    const p = panel();
+    return p ? effective(p, choice).theme : choice.theme;
+  };
 
-  function sync() {
-    // Each card links to the image it shows, so a middle click or a browser without <dialog> opens that one.
-    for (const card of all(".vg-card")) {
-      const img = shownIn(card);
-      const src = img?.getAttribute("data-src-full") ?? img?.getAttribute("src");
-      const link = card.querySelector<HTMLAnchorElement>("a.vg-thumb");
-      if (link && src) link.setAttribute("href", src);
+  /** A switch shows `value` as chosen and offers only `offer` (hiding itself with fewer than two). */
+  function showSwitch(sw: HTMLElement, value: string, offer: string[] | null) {
+    const options = toArray(sw.querySelectorAll<HTMLElement>("[data-vg-set]"));
+    let visible = 0;
+    for (const o of options) {
+      const v = o.getAttribute("data-vg-set")!;
+      const on = v === value;
+      if (o.getAttribute("role") === "option") o.setAttribute("aria-selected", String(on));
+      else o.setAttribute("aria-pressed", String(on));
+      if (offer) o.hidden = offer.indexOf(v) === -1;
+      if (!o.hidden) visible++;
+      if (on) {
+        const button = sw.querySelector<HTMLElement>(".vg-combo-button");
+        if (button) button.textContent = o.textContent;
+      }
     }
+    if (offer) sw.hidden = visible < 2;
+  }
+
+  /** Marks what each tab shows for the choice: the cards that are off, each card's image and link, the switches. */
+  function sync() {
+    for (const p of all(".vg-panel")) {
+      const eff = effective(p, choice);
+      p.setAttribute("data-vg-shape", shapeOf(eff.size));
+      for (const card of toArray(p.querySelectorAll<HTMLElement>(".vg-card"))) {
+        if (isOff(card, eff)) card.setAttribute("data-vg-off", "");
+        else card.removeAttribute("data-vg-off");
+        const img = imageFor(card, eff);
+        for (const i of imagesOf(card)) {
+          if (i === img) i.setAttribute("data-vg-shown", "");
+          else i.removeAttribute("data-vg-shown");
+        }
+        // Each card links to the image it shows, so a middle click or a browser without <dialog> opens that one.
+        const src = img?.getAttribute("data-src-full") ?? img?.getAttribute("src");
+        const link = card.querySelector<HTMLAnchorElement>("a.vg-thumb");
+        if (link && src) link.setAttribute("href", src);
+      }
+      for (const sw of toArray(p.querySelectorAll<HTMLElement>(".vg-bar [data-vg-dim]"))) showSwitch(sw, eff[sw.getAttribute("data-vg-dim")!], null);
+    }
+    root.setAttribute("data-vg-theme", theme());
     if (box.open && current) show(current);
   }
 
-  function set(key: "theme" | "size", value: string) {
-    root.setAttribute(`data-vg-${key}`, value);
-    for (const b of all(`[data-vg-set-${key}]`)) {
-      b.setAttribute("aria-pressed", String(b.getAttribute(`data-vg-set-${key}`) === value));
-    }
+  function set(key: string, value: string) {
+    if (!dims.some((d) => d.key === key)) return;
+    choice[key] = value;
     sync();
     if (!selecting) replan();
-  }
-
-  // The size the reader chose (phone to begin with on a narrow screen). A tab without it shows the size it has,
-  // without changing the choice, so the next tab is back at the chosen size.
-  let chosen: Size = matchMedia("(max-width: 47.99rem)").matches ? "phone" : "desktop";
-  function fit() {
-    const sizes = sizesOf(panel());
-    set("size", sizes.length === 0 || sizes.indexOf(chosen) !== -1 ? chosen : sizes[0]);
   }
 
   let selecting = false;
@@ -234,43 +329,45 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
       if (p) p.hidden = !on;
     }
     if (focus) tab.focus();
-    fit();
+    sync();
     selecting = false;
     // A tab the reader opened loads first, at high priority: its fold, then the rest. Then the queue is planned
     // again from the new tab.
     if (preloader && changed) {
       const t = planTabs();
-      preloader.jump(tabItems(t.tabs[t.current], theme() as Theme), true);
+      preloader.jump(tabItems(t.tabs[t.current], theme()), true);
     }
     replan();
   }
 
-  /** The cards the full-size view steps through: the shown panel's, at the gallery's size. */
+  /** The cards the full-size view steps through: the shown tab's, those it shows. */
   function cards(): HTMLElement[] {
-    return all(".vg-panel:not([hidden]) .vg-card").filter((c) => sizesOf(c).indexOf(size() as Size) !== -1);
+    return all(".vg-panel:not([hidden]) .vg-card").filter((c) => !c.hasAttribute("data-vg-off"));
   }
+
+  /** The full-size view's values for a card: the choice's where the card has them, else its first. */
+  const boxChoice = (card: HTMLElement) => effective(card, choice);
 
   function show(card: HTMLElement) {
     current = card;
     boxTitle.textContent = card.querySelector(".vg-card-title")?.textContent ?? "";
-    // The view's size buttons: only the sizes this screen has, so switching never shows nothing.
-    const sizes = sizesOf(card);
-    const boxSizes = box.querySelector<HTMLElement>(".vg-box-sizes");
-    if (boxSizes) {
-      boxSizes.hidden = sizes.length < 2;
-      for (const b of toArray(boxSizes.querySelectorAll<HTMLElement>("[data-vg-set-size]"))) {
-        b.hidden = sizes.indexOf(b.getAttribute("data-vg-set-size") as Size) === -1;
-      }
+    // The view's switches offer only the values this screen has, so switching never shows nothing.
+    const eff = boxChoice(card);
+    const own = values(card);
+    for (const sw of toArray(box.querySelectorAll<HTMLElement>("[data-vg-dim]"))) {
+      const key = sw.getAttribute("data-vg-dim")!;
+      showSwitch(sw, eff[key], own[key] ?? []);
     }
-    const shown = shownIn(card);
-    view.setAttribute("data-vg-size", size());
-    // One screen's worth fits the view whole: a window (a group shown whole), a phone screen at most 2.4 times as
-    // tall as it is wide, or a desktop one at most 0.8 times. A taller full-page capture scrolls. The dialog carries
-    // the mark too, so its height is set without :has().
+    const shown = imageFor(card, eff);
+    const shape = shapeOf(eff.size);
+    view.setAttribute("data-vg-shape", shape);
+    // One screen's worth fits the view whole: a window (a group shown whole), a portrait screen at most 2.4 times as
+    // tall as it is wide, or a landscape one at most 0.8 times. A taller full-page capture scrolls. The dialog
+    // carries the mark too, so its height is set without :has().
     const tall = Number(shown?.getAttribute("height")) / Number(shown?.getAttribute("width"));
     const whole =
       shown instanceof HTMLImageElement &&
-      (card.getAttribute("data-vg-fit") === "contain" || tall <= (size() === "phone" ? 2.4 : 0.8));
+      (card.getAttribute("data-vg-fit") === "contain" || tall <= (shape === "portrait" ? 2.4 : 0.8));
     for (const el of [box, view]) {
       if (whole) el.setAttribute("data-vg-fit", "");
       else el.removeAttribute("data-vg-fit");
@@ -302,14 +399,11 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     if (preloader && !light()) {
       const list = cards();
       const i = list.indexOf(card);
-      if (i !== -1) preloader.jump(neighbours(list.map(planCard), i, theme() as Theme, hiDpi()).filter((n) => n.url !== ""), false);
+      if (i !== -1) preloader.jump(neighbours(list.map((c) => planCard(c, effective(panel() ?? c, choice))), i, theme(), hiDpi()).filter((n) => n.url !== ""), false);
     }
   }
 
   function open(card: HTMLElement) {
-    // A screen without the gallery's size (opened by key) shows the size it has.
-    const sizes = sizesOf(card);
-    if (sizes.length && sizes.indexOf(size() as Size) === -1) set("size", sizes[0]);
     opener = card.querySelector<HTMLElement>("[data-vg-open]");
     show(card);
     if (!box.open) {
@@ -380,41 +474,41 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
         : num(img, "data-vg-full-bytes") ?? estimateBytes(width, height),
     };
   }
-  const planCardAt = (card: HTMLElement, sz: string): PlanCard | null => {
-    const imgs = toArray(card.querySelectorAll<HTMLElement>(`img.vg-img[data-vg-size="${sz}"]`));
-    const light = imgs.find((i) => listOf(i.getAttribute("data-vg-theme")).indexOf("light") !== -1);
-    const dark = imgs.find((i) => listOf(i.getAttribute("data-vg-theme")).indexOf("dark") !== -1);
-    return light && dark ? { light: planImage(light), dark: planImage(dark) } : null;
-  };
-  const planCard = (card: HTMLElement) => planCardAt(card, size()) ?? { light: blank, dark: blank };
-  const blank: PlanImage = { url: "", full: null, width: 1, height: 1, bytes: 0, fullBytes: 0 };
+  /** A card's images for its tab's values, one per theme it has. */
+  function planCard(card: HTMLElement, eff: Choice): PlanCard {
+    const out: PlanCard = {};
+    const own = values(card).theme ?? [];
+    for (const t of everything.theme ?? []) {
+      if (own.indexOf(t) === -1) continue;
+      const img = imageFor(card, { ...eff, theme: t });
+      if (img instanceof HTMLImageElement) out[t] = planImage(img);
+    }
+    return out;
+  }
   /** The cards above the fold: in the viewport now. Other tabs can't be measured while hidden, so they're estimated
-   * from the shown one (a phone card is about half as wide as a desktop one). */
+   * from the shown one (a portrait card is about half as wide as a landscape one). */
   function planTabs(): { tabs: PlanTab[]; current: number } {
     const panels = tabs.length ? tabs.map(panelOf) : all(".vg-panel");
     const shown = panel();
     const current = Math.max(0, panels.indexOf(shown));
-    const sizeOf = (p: HTMLElement | null) => {
-      const sizes = sizesOf(p);
-      return sizes.length === 0 || sizes.indexOf(chosen) !== -1 ? chosen : sizes[0];
-    };
-    const shownSize = size();
     let fold = 0;
+    const shownShape = shown ? shapeOf(effective(shown, choice).size) : "landscape";
     const tabsOut = panels.map((p, i) => {
-      const sz = i === current ? shownSize : sizeOf(p);
-      const els = p ? toArray(p.querySelectorAll<HTMLElement>(".vg-card")).filter((c) => sizesOf(c).indexOf(sz as Size) !== -1) : [];
+      if (!p) return { shape: shownShape, cards: [] as PlanCard[] };
+      const eff = effective(p, choice);
+      const els = toArray(p.querySelectorAll<HTMLElement>(".vg-card")).filter((c) => !isOff(c, eff));
       // Cards whose image failed (replaced by its description) have nothing to load.
-      const pairs = els.map((el) => ({ el, card: planCardAt(el, sz) })).filter((x): x is { el: HTMLElement; card: PlanCard } => x.card !== null);
+      const pairs = els.map((el) => ({ el, card: planCard(el, eff) })).filter((x) => Object.keys(x.card).length > 0);
       if (i === current) {
         fold = pairs.filter(({ el }) => {
           const r = el.getBoundingClientRect();
           return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
         }).length;
       }
-      return { sz, cards: pairs.map((x) => x.card) };
+      return { shape: shapeOf(eff.size), cards: pairs.map((x) => x.card) };
     });
     const out = tabsOut.map((t, i) => {
-      const f = i === current ? fold : t.sz === shownSize ? fold : t.sz === "phone" ? fold * 2 : Math.ceil(fold / 2);
+      const f = i === current || t.shape === shownShape ? fold : t.shape === "portrait" ? fold * 2 : Math.ceil(fold / 2);
       return { cards: t.cards, fold: Math.min(f, t.cards.length) };
     });
     return { tabs: out, current };
@@ -428,7 +522,8 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
       plan({
         tabs: t.tabs,
         current: t.current,
-        theme: theme() as Theme,
+        theme: theme(),
+        themes: everything.theme ?? [],
         caps,
         mode: light() ? "light" : "full",
         hiDpi: hiDpi(),
@@ -442,7 +537,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     if (!preloader || light() || !tab || !root.contains(tab) || tab.getAttribute("aria-selected") === "true") return;
     const t = planTabs();
     const i = tabs.indexOf(tab);
-    if (i !== -1 && t.tabs[i]) preloader.hint(tabItems(t.tabs[i], theme() as Theme, true));
+    if (i !== -1 && t.tabs[i]) preloader.hint(tabItems(t.tabs[i], theme(), true));
   };
   let destroyed = false;
   const env = options.env ?? browserEnv();
@@ -463,24 +558,119 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
       open(link.closest<HTMLElement>(".vg-card")!);
       return;
     }
+    const option = target.closest<HTMLElement>('[role="option"]');
+    if (option && root.contains(option)) {
+      choose(option);
+      return;
+    }
     const b = target.closest<HTMLButtonElement>("button");
     if (!b || !root.contains(b)) return;
-    const setTheme = b.getAttribute("data-vg-set-theme");
-    const setSize = b.getAttribute("data-vg-set-size") as Size | null;
+    const dim = b.closest("[data-vg-dim]")?.getAttribute("data-vg-dim");
+    const value = b.getAttribute("data-vg-set");
     const stepBy = b.getAttribute("data-vg-step");
     const scroll = b.getAttribute("data-vg-scroll");
-    if (setTheme) set("theme", setTheme);
-    else if (setSize) {
-      chosen = setSize;
-      set("size", setSize);
-    } else if (stepBy) step(Number(stepBy));
+    if (b.classList.contains("vg-combo-button")) toggleCombo(b);
+    else if (dim && value) set(dim, value);
+    else if (stepBy) step(Number(stepBy));
     else if (scroll && track) {
       track.scrollBy({ left: Number(scroll) * track.clientWidth * 0.9, behavior: reducedMotion() ? "auto" : "smooth" });
     } else if (b.hasAttribute("data-vg-close")) box.close();
     else if (b.getAttribute("role") === "tab") select(b);
   };
+  // --- The combobox (WAI-ARIA APG select-only): a button that opens a listbox of the values. ---
+  let openCombo: HTMLElement | null = null;
+  let typed = "";
+  let typedAt = 0;
+  const listOf2 = (button: Element) => button.parentElement!.querySelector<HTMLElement>(".vg-combo-list")!;
+  const optionsOf = (button: Element) => toArray(listOf2(button).querySelectorAll<HTMLElement>('[role="option"]')).filter((o) => !o.hidden);
+  function activate(button: HTMLElement, option: HTMLElement | undefined) {
+    if (!option) return;
+    for (const o of optionsOf(button)) o.classList.toggle("vg-active", o === option);
+    button.setAttribute("aria-activedescendant", option.id);
+    option.scrollIntoView?.({ block: "nearest" });
+  }
+  const activeOf = (button: Element) => optionsOf(button).find((o) => o.classList.contains("vg-active"));
+  function openList(button: HTMLElement, at: "chosen" | "first" | "last" = "chosen") {
+    closeCombo();
+    const list = listOf2(button);
+    list.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    openCombo = button;
+    const opts = optionsOf(button);
+    const chosenOpt = opts.find((o) => o.getAttribute("aria-selected") === "true");
+    activate(button, at === "first" ? opts[0] : at === "last" ? opts[opts.length - 1] : chosenOpt ?? opts[0]);
+  }
+  function closeCombo() {
+    if (!openCombo) return;
+    listOf2(openCombo).hidden = true;
+    openCombo.setAttribute("aria-expanded", "false");
+    openCombo.removeAttribute("aria-activedescendant");
+    openCombo = null;
+  }
+  function toggleCombo(button: HTMLElement) {
+    if (openCombo === button) closeCombo();
+    else openList(button);
+  }
+  function choose(option: HTMLElement) {
+    const dim = option.closest("[data-vg-dim]")?.getAttribute("data-vg-dim");
+    const value = option.getAttribute("data-vg-set");
+    const button = option.closest(".vg-combo")?.querySelector<HTMLElement>(".vg-combo-button");
+    closeCombo();
+    if (dim && value) set(dim, value);
+    button?.focus();
+  }
+  function comboKey(e: KeyboardEvent, button: HTMLElement): boolean {
+    const isOpen = openCombo === button;
+    const opts = optionsOf(button);
+    const active = activeOf(button);
+    const i = active ? opts.indexOf(active) : -1;
+    if (!isOpen) {
+      if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") openList(button);
+      else if (e.key === "ArrowUp") openList(button);
+      else if (e.key === "Home") openList(button, "first");
+      else if (e.key === "End") openList(button, "last");
+      else return false;
+      return true;
+    }
+    if (e.key === "ArrowDown") activate(button, opts[Math.min(i + 1, opts.length - 1)]);
+    else if (e.key === "ArrowUp") activate(button, opts[Math.max(i - 1, 0)]);
+    else if (e.key === "Home") activate(button, opts[0]);
+    else if (e.key === "End") activate(button, opts[opts.length - 1]);
+    else if (e.key === "Enter" || e.key === " ") {
+      if (active) choose(active);
+    } else if (e.key === "Escape") closeCombo();
+    else if (e.key === "Tab") {
+      if (active) {
+        const dim = active.closest("[data-vg-dim]")?.getAttribute("data-vg-dim");
+        const value = active.getAttribute("data-vg-set");
+        closeCombo();
+        if (dim && value) set(dim, value);
+      }
+      return false;
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Typing goes to the next option whose label starts with what was typed (within half a second).
+      const now = Date.now();
+      typed = now - typedAt > 500 ? e.key.toLowerCase() : typed + e.key.toLowerCase();
+      typedAt = now;
+      const from = typed.length === 1 ? i + 1 : Math.max(i, 0);
+      const order = opts.slice(from).concat(opts.slice(0, from));
+      activate(button, order.find((o) => (o.textContent ?? "").toLowerCase().startsWith(typed)));
+    } else return false;
+    return true;
+  }
+  const onOutside = (e: Event) => {
+    if (openCombo && !openCombo.parentElement!.contains(e.target as Node)) closeCombo();
+  };
+
   const onKey = (e: KeyboardEvent) => {
     const target = e.target as HTMLElement;
+    if (target.classList?.contains("vg-combo-button")) {
+      if (comboKey(e, target)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
     if (box.open && box.contains(target)) {
       if (e.key === "ArrowRight") step(1);
       else if (e.key === "ArrowLeft") step(-1);
@@ -495,6 +685,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     select(tabs[(next + tabs.length) % tabs.length], true);
   };
   const onClose = () => {
+    closeCombo();
     unlock?.();
     current = null;
     view.replaceChildren();
@@ -504,7 +695,10 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
 
   // A gallery without theme buttons follows the page: <html data-theme> as it changes, else the reader's setting.
   const scheme = matchMedia("(prefers-color-scheme: dark)");
-  const onScheme = () => set("theme", pageTheme());
+  const onScheme = () => {
+    const t = pageChoice();
+    if (t) set("theme", t);
+  };
   let observer: MutationObserver | null = null;
   if (followsPage) {
     observer = new MutationObserver(onScheme);
@@ -516,6 +710,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
   if (track && resize) resize.observe(track);
 
   root.addEventListener("click", onClick);
+  document.addEventListener("pointerdown", onOutside);
   if (caps) {
     root.addEventListener("pointerover", onIntent);
     root.addEventListener("focusin", onIntent);
@@ -528,17 +723,14 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
   track?.addEventListener("scroll", edges, { passive: true });
   for (const img of all<HTMLImageElement>("img.vg-img")) watch(img);
 
-  set("theme", pageTheme());
-  fit();
+  sync();
   edges();
 
   const gallery: Gallery = {
     root,
+    set,
     setTheme: (t) => set("theme", t),
-    setSize: (s) => {
-      chosen = s;
-      fit();
-    },
+    setSize: (s) => set("size", s),
     open: (key) => {
       for (const t of tabs) {
         const p = panelOf(t);
@@ -553,6 +745,7 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     destroy: () => {
       unlock?.();
       root.removeEventListener("click", onClick);
+      document.removeEventListener("pointerdown", onOutside);
       root.removeEventListener("pointerover", onIntent);
       root.removeEventListener("focusin", onIntent);
       removeEventListener("load", onLoad);

@@ -8,15 +8,61 @@
   "id": "vg",
   "credit": true,
   "preload": null,
+  "dimensions": [
+    {
+      "key": "theme",
+      "label": "Theme",
+      "missing": "error",
+      "values": [
+        {
+          "key": "light",
+          "label": "Light",
+          "below": null,
+          "shape": null
+        },
+        {
+          "key": "dark",
+          "label": "Dark",
+          "below": null,
+          "shape": null
+        }
+      ]
+    },
+    {
+      "key": "size",
+      "label": "Screen size",
+      "missing": "hide",
+      "values": [
+        {
+          "key": "desktop",
+          "label": "Desktop",
+          "below": null,
+          "shape": "landscape"
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "below": 768,
+          "shape": "portrait"
+        }
+      ]
+    }
+  ],
   "groups": [
     {
       "name": "Web",
       "title": "Web",
       "slug": "web",
       "fit": "cover",
-      "sizes": [
-        "desktop"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ]
+      },
       "screens": [
         {
           "key": "a/b/home",
@@ -24,8 +70,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/a/b/home-light-1440.png",
               "url2x": null,
               "width": 1440,
@@ -35,8 +83,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/a/b/home-dark-1440.png",
               "url2x": null,
               "width": 1440,
@@ -54,9 +104,15 @@
       "title": "iOS",
       "slug": "ios",
       "fit": "cover",
-      "sizes": [
-        "phone"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "phone"
+        ]
+      },
       "screens": [
         {
           "key": "ios/home",
@@ -64,8 +120,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "phone",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/ios/home-light.png",
               "url2x": null,
               "width": 1206,
@@ -75,8 +133,10 @@
               "thumb": null
             },
             {
-              "size": "phone",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "phone"
+              },
               "url": "https://app.visualci.com/g/acme/web/ios/home-dark.png",
               "url2x": null,
               "width": 1206,
@@ -94,9 +154,15 @@
       "title": "",
       "slug": "web-2",
       "fit": "cover",
-      "sizes": [
-        "desktop"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ]
+      },
       "screens": [
         {
           "key": "web2/x",
@@ -104,8 +170,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/web2/x-light-1440.png",
               "url2x": null,
               "width": 1440,
@@ -115,8 +183,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/web2/x-dark-1440.png",
               "url2x": null,
               "width": 1440,
@@ -134,9 +204,15 @@
       "title": "web-2",
       "slug": "web-2-2",
       "fit": "cover",
-      "sizes": [
-        "desktop"
-      ],
+      "values": {
+        "theme": [
+          "light",
+          "dark"
+        ],
+        "size": [
+          "desktop"
+        ]
+      },
       "screens": [
         {
           "key": "x/١٤٤٠",
@@ -144,8 +220,10 @@
           "caption": null,
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/x/arabic.png",
               "url2x": null,
               "width": 1440,
@@ -155,8 +233,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/x/arabic-dark.png",
               "url2x": null,
               "width": 1440,
@@ -173,8 +253,10 @@
           "caption": "",
           "variants": [
             {
-              "size": "desktop",
-              "theme": "light",
+              "values": {
+                "theme": "light",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/y-light-1440.png",
               "url2x": null,
               "width": 1440,
@@ -184,8 +266,10 @@
               "thumb": null
             },
             {
-              "size": "desktop",
-              "theme": "dark",
+              "values": {
+                "theme": "dark",
+                "size": "desktop"
+              },
               "url": "https://app.visualci.com/g/acme/web/y-dark-1440.png",
               "url2x": null,
               "width": 1440,
