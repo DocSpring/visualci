@@ -150,7 +150,8 @@ function shown(manifest: Manifest, options: ScreenshotOptions): Shown {
     dark: dv ? pick(dv, thumb) : null,
     href: v.url,
     link: options.link === true,
-    alt: given(options.alt) ? options.alt! : sc.title,
+    // A blank line would end the image in Markdown, or the HTML block the <picture> is in.
+    alt: (given(options.alt) ? options.alt! : sc.title).replace(/[\t\n\r ]+/g, " "),
     loading: options.loading ?? "lazy",
   };
 }

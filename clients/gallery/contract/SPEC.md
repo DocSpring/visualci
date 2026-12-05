@@ -382,7 +382,8 @@ An option set to `null` is the same as leaving it out.
 
 ### Validation
 
-The manifest is checked as the gallery's (Validation, above), then `dimensions` (with the gallery's message), then, in
+The manifest is checked as the gallery's (Validation, above), then `dimensions` (with the gallery's message,
+`gallery option dimensions is invalid`), then, in
 this order, each failing with `screenshot option <name> is invalid`: `screen` (a non-empty string, else
 `screenshot option screen is required`), `group` a string, `theme` and `size` a key of a value of their dimension,
 `alt` a string, `link` and `thumb` booleans, `loading` `"lazy"` or `"eager"`. Then:
@@ -393,7 +394,8 @@ this order, each failing with `screenshot option <name> is invalid`: `screen` (a
 - The model (The model, above) of a manifest of that one group (its `name` and `title`) whose items are the group's
   items with the screen's key, in order, followed by a copy of each of those that is a 2x shot: its name with the
   extension and the last `-2x` removed, its `url`, its `thumb`, a `width` `W` of `floor((width + 1) / 2)` and a
-  `height` of `floor((2 * height * W + width) / (2 * width))`, with the options `dimensions` and `groups`. So a
+  `height` of `floor((2 * height * W + width) / (2 * width))`, with the options `dimensions` and `groups` (an invalid `groups` fails with the gallery's message too,
+`gallery option groups is invalid`, as the screenshot passes it to the gallery). So a
   combination that has only a 2x shot shows it at half its size, and the gallery's errors (a missing combination, an
   invalid `groups`) apply to this screen alone. The model's one screen is the screen.
 
@@ -409,7 +411,9 @@ this order, each failing with `screenshot option <name> is invalid`: `screen` (a
 - A variant's image: with `thumb` true and a thumb, the thumb's `url`, `width` and `height` and no 2x; else its
   `url`, `width`, `height` and `url2x` (none when it's null or the same as `url`, a 2x shot shown at half its size).
   `SRCSET` is the `url`, then, with a 2x, `, ` and the 2x's URL followed by ` 2x`.
-- `ALT` is the `alt` option, else the screen's title (Screens, above: for one screen, its key's last part). `HREF`
+- `ALT` is the `alt` option, else the screen's title (Screens, above: for one screen, its key's last part), with
+  each run of spaces, tabs, `\n` and `\r` as one space (a blank line would end a Markdown image, or the HTML block
+  a `<picture>` is in). `HREF`
   is `v`'s `url` (the original, even with `thumb`).
 
 HTML, escaped as the gallery's markup (`IMG` the `<img>` of `v`'s image, `A` and `/A` present only when `link` is
