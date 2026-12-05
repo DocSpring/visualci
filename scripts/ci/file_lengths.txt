@@ -11,6 +11,7 @@ app/src/domain/builds.rs 600
 app/src/domain/bundles.rs 700
 app/src/domain/credits.rs 600
 app/src/domain/demo.rs 800
+app/src/domain/detail.rs 600
 app/src/domain/downloads.rs 700
 app/src/domain/gallery.rs 800
 app/src/domain/processing.rs 2100
