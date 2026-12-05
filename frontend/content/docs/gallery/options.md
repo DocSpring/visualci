@@ -123,7 +123,7 @@ labels, so a French site changes those too. These are the options of the gallery
 | `search` | `Search screens` | The search box's placeholder and its name for screen readers. |
 | `empty` | `No screens match` | What the grid says when nothing matches the search. |
 | `new` | `New` | The New badge. |
-| `change` | `New in {title}: see what changed` | A New badge's name for screen readers when it links to the change in VisualCI. `{title}` is the screen's title. |
+| `change` | `New in {title}: see what changed` | A New badge's name for screen readers when it links to the change in VisualCI. `{title}` is the screen's title. If you change `new`, keep that word in `change` too, so the name a screen reader says contains the words on the badge. |
 
 ## Theming
 
