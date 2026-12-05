@@ -814,7 +814,10 @@ impl ServerHandler for VisualCiAdmin {
                                 if let Some(t) = &tool {
                                     super::coerce_numbers(t, request.arguments.as_mut());
                                 }
-                                super::explain_arguments(tool.as_ref(), self.run(tool_name, request, rc).await)
+                                super::explain_arguments(
+                                    tool.as_ref(),
+                                    super::within_deadline(tool_name, self.run(tool_name, request, rc)).await,
+                                )
                             }
                         };
                     let ok = matches!(&result, Ok(CallToolResponse::Complete(r)) if r.is_error != Some(true));

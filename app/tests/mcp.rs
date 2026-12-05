@@ -1194,6 +1194,38 @@ async fn download_build_builds_an_archive_and_says_its_state(app: Application) -
     Ok(())
 }
 
+/// VISUALCI-PROD-SERVER-7: download_build waited 50 seconds for a big archive, past the request's 30-second limit, and
+/// the agent got a cut connection. While the worker hasn't finished it, the answer comes within the wait and says it's
+/// still building, with its progress, and isn't an error.
+#[laravel::test]
+async fn download_build_answers_building_with_its_progress(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "download_build_answers_building_with_its_progress";
+    app::testing::fixtures::blob_store().await?;
+    let f = fixture().await?;
+    let t = &f.project_token;
+    call(&app, TEST, t, "create_build", json!({ "commit": "abc", "branch": "main" })).await;
+    let (err, done) = call(&app, TEST, t, "finalize_build", json!({ "build": "1", "allow_empty": true })).await;
+    assert!(!err, "{done}");
+
+    // No worker runs it.
+    let _queue = laravel::queue::fake();
+    let args = json!({ "build": "1", "state": "all", "wait": 0 });
+    let (err, d) = call(&app, TEST, t, "download_build", args.clone()).await;
+    assert!(!err, "{d}");
+    assert_eq!(d["state"], "pending", "{d}");
+    assert_eq!(d["progress"], json!({ "files": 0, "total": null }), "{d}");
+    assert!(d["message"].as_str().unwrap().contains("waiting for a worker"), "{d}");
+
+    // Part-way through.
+    db::query!("UPDATE downloads SET state = 'building', files_done = 120, files_total = 1735").update().await?;
+    let (err, d) = call(&app, TEST, t, "download_build", args).await;
+    assert!(!err, "{d}");
+    assert_eq!(d["progress"], json!({ "files": 120, "total": 1735 }), "{d}");
+    assert!(d["message"].as_str().unwrap().contains("120 of 1735 files written"), "{d}");
+    assert!(d["message"].as_str().unwrap().contains("Call download_build again"), "{d}");
+    Ok(())
+}
+
 /// A person's organizations, with their role, usage and projects. (New: today's tests read it with a project token
 /// only.)
 #[laravel::test]

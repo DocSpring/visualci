@@ -75,6 +75,56 @@ fn tool_error(message: impl Into<String>) -> CallToolResult {
     CallToolResult::error(vec![Content::text(message.into())])
 }
 
+/// How long one tool call may take. `/mcp` keeps the framework's 30-second limit on every request (an unbounded route
+/// on a public endpoint would let stuck calls pile up and hold the web workers), so a call is stopped a little before
+/// it and answered with a tool error that says so: the request ends with an answer, never a cut connection and a
+/// reported "the request took longer than 30s to handle" (VISUALCI-PROD-SERVER-7, a download_build that waited 50
+/// seconds). Every tool that waits for something waits for less than this ([`MAX_WAIT`]).
+pub const TOOL_DEADLINE: std::time::Duration = std::time::Duration::from_secs(25);
+
+/// The longest any tool waits for work in the background (an archive, a build still comparing), inside
+/// [`TOOL_DEADLINE`] with room for the work around the wait.
+pub const MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Run a tool call within [`TOOL_DEADLINE`].
+pub(crate) async fn within_deadline(
+    name: &str,
+    call: impl std::future::Future<Output = Result<rmcp::model::CallToolResponse, ErrorData>>,
+) -> Result<rmcp::model::CallToolResponse, ErrorData> {
+    within(TOOL_DEADLINE, name, call).await
+}
+
+async fn within(
+    limit: std::time::Duration,
+    name: &str,
+    call: impl std::future::Future<Output = Result<rmcp::model::CallToolResponse, ErrorData>>,
+) -> Result<rmcp::model::CallToolResponse, ErrorData> {
+    if let Ok(result) = tokio::time::timeout(limit, call).await {
+        return result;
+    }
+    // Not an error report: the caller has its answer, and the line says which tool was slow.
+    tracing::warn!(tool = name, seconds = limit.as_secs(), "an MCP tool call ran out of time");
+    Ok(rmcp::model::CallToolResponse::Complete(tool_error(format!(
+        "{name} took longer than {} seconds and was stopped; anything it finished before then stays done. Call it \
+         again, or ask for less at once.",
+        limit.as_secs()
+    ))))
+}
+
+/// The seconds download_build waits for its archive: `wait` (10 by default), at most [`MAX_WAIT`]. The second value
+/// says so when it asked for more.
+fn download_wait(wait: Option<u64>) -> (std::time::Duration, Option<String>) {
+    let most = MAX_WAIT.as_secs();
+    match wait {
+        Some(asked) if asked > most => (
+            MAX_WAIT,
+            Some(format!("wait is at most {most} seconds (a request ends after 30): waited {most}, not {asked}")),
+        ),
+        Some(asked) => (std::time::Duration::from_secs(asked), None),
+        None => (std::time::Duration::from_secs(10), None),
+    }
+}
+
 fn internal(e: impl std::fmt::Display) -> ErrorData {
     ErrorData::internal_error(e.to_string(), None)
 }
@@ -1129,7 +1179,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Download a build's images as one tar.zst, for a close look at a big build or for checks of your own: a URL (it lasts an hour) and a summary, never the images themselves. Filter by `state` (changed by default, added, removed, unchanged, all), `sides` (base, head, diff, regions: the head cropped to the changes) and a `glob` on snapshot names. The archive has `<name>[@platform][/page-N]/{base,head,diff,regions}.png` and `manifest.json` (each snapshot's state, pages, changed fraction, regions and files). It's built in the background: when `state` is `building`, call again with the same arguments. Free.",
+        description = "Download a build's images as one tar.zst, for a close look at a big build or for checks of your own: a URL (it lasts an hour) and a summary, never the images themselves. Filter by `state` (changed by default, added, removed, unchanged, all), `sides` (base, head, diff, regions: the head cropped to the changes) and a `glob` on snapshot names. The archive has `<name>[@platform][/page-N]/{base,head,diff,regions}.png` and `manifest.json` (each snapshot's state, pages, changed fraction, regions and files). It's built in the background: while `state` is `pending` or `building` the answer shows `progress` (files written of the total); call again with the same arguments. Free.",
         annotations(
             title = "Download a build's images",
             read_only_hint = true,
@@ -1159,16 +1209,28 @@ impl VisualCi {
                 .await
                 .map_err(internal)?;
         }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(args.wait.unwrap_or(50).min(60));
+        // The job runs on a worker; wait a little for a small archive, never past the request's limit.
+        let (wait, clamped) = download_wait(args.wait);
+        let deadline = std::time::Instant::now() + wait;
         loop {
             download = crate::models::Download::find_or_fail(download.id).await.map_err(internal)?;
-            if !matches!(download.state.as_str(), "pending" | "building") || std::time::Instant::now() >= deadline {
+            if !domain::downloads::building(&download) || std::time::Instant::now() >= deadline {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         }
         let store = BlobStore::current().await.map_err(internal)?;
-        Ok(structured(domain::downloads::to_json(&download, &store)))
+        let mut answer = domain::downloads::to_json(&download, &store);
+        if domain::downloads::building(&download) {
+            answer["message"] = json!(format!(
+                "The archive is still being built ({}). Call download_build again with the same arguments.",
+                domain::downloads::progress_words(&download)
+            ));
+        }
+        if let Some(note) = clamped {
+            answer["note"] = json!(note);
+        }
+        Ok(structured(answer))
     }
 
     #[tool(
@@ -1683,7 +1745,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to a minute.",
+        description = "Approve or reject a build's changes, some snapshots' changes (`snapshots`), or only its new or only its changed snapshots (`only`). Approved snapshots become the baseline, and the pull request's VisualCI check updates. Approve only changes the person you work for asked for. A build that's still comparing (straight after a run) is waited for, up to 20 seconds.",
         annotations(title = "Review build", read_only_hint = false, destructive_hint = true, open_world_hint = false)
     )]
     async fn review(
@@ -1702,7 +1764,7 @@ impl VisualCi {
             return Ok(tool_error(format!("no build {} in this project", args.build)));
         };
         // Straight after a run the build may still be comparing: wait for it rather than refusing.
-        let build = refuse!(domain::builds::wait_until_reviewable(build, std::time::Duration::from_secs(60)));
+        let build = refuse!(domain::builds::wait_until_reviewable(build, MAX_WAIT));
         let all = snaps::of_build(build.id).await.map_err(internal)?;
         let ids = match (&args.snapshots, args.only.as_deref()) {
             (Some(_), Some(_)) => return Ok(tool_error("pass `snapshots` or `only`, not both")),
@@ -2184,9 +2246,10 @@ impl ServerHandler for VisualCi {
         }
         // rmcp runs the tool on a task of its own: run it in the HTTP request's Laravel context.
         let in_app = context::of(&rc);
+        let name = request.name.to_string();
         let call = self.tool_router.call(rmcp::handler::server::tool::ToolCallContext::new(self, request, rc));
         let result = match in_app {
-            Some(c) => c.scope(call).await,
+            Some(c) => within_deadline(&name, c.scope(call)).await,
             None => Err(internal("no Laravel context for this MCP request")),
         };
         explain_arguments(tool.as_ref(), result)
@@ -2516,4 +2579,44 @@ fn resource() -> String {
         .filter(|u| !u.trim().is_empty())
         .unwrap_or_else(|| config.app.url.clone());
     format!("{}/mcp", base.trim().trim_end_matches('/'))
+}
+
+#[cfg(test)]
+mod deadline_tests {
+    use super::*;
+
+    fn run<F: std::future::Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread().enable_time().build().expect("a runtime").block_on(future)
+    }
+
+    /// A tool call that runs out of time answers with a tool error that names it, not a cut connection.
+    #[test]
+    fn a_tool_call_past_its_deadline_answers_with_a_tool_error() {
+        let slow = async {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            Ok(rmcp::model::CallToolResponse::Complete(structured(json!({ "late": true }))))
+        };
+        let answer = run(within(std::time::Duration::from_millis(20), "download_build", slow)).expect("an answer");
+        let rmcp::model::CallToolResponse::Complete(result) = answer else { panic!("a complete answer") };
+        assert_eq!(result.is_error, Some(true));
+        let text = result.content[0].as_text().map(|t| t.text.clone()).unwrap_or_default();
+        assert!(text.starts_with("download_build took longer than 0 seconds"), "{text}");
+
+        let quick = async { Ok(rmcp::model::CallToolResponse::Complete(structured(json!({ "ok": true })))) };
+        let answer = run(within(std::time::Duration::from_secs(1), "get_build", quick)).expect("an answer");
+        let rmcp::model::CallToolResponse::Complete(result) = answer else { panic!("a complete answer") };
+        assert_ne!(result.is_error, Some(true));
+    }
+
+    /// Every wait stays inside the tool deadline, which stays inside the request's 30 seconds; a larger `wait` is
+    /// clamped, and the answer says so.
+    #[test]
+    fn download_build_never_waits_past_the_request_limit() {
+        assert!(MAX_WAIT < TOOL_DEADLINE && TOOL_DEADLINE < std::time::Duration::from_secs(30));
+        let (wait, note) = download_wait(Some(60));
+        assert_eq!(wait, MAX_WAIT);
+        assert!(note.is_some_and(|n| n.contains("at most 20 seconds") && n.contains("not 60")));
+        assert_eq!(download_wait(Some(5)), (std::time::Duration::from_secs(5), None));
+        assert_eq!(download_wait(None), (std::time::Duration::from_secs(10), None));
+    }
 }

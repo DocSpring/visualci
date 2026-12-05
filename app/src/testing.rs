@@ -51,7 +51,8 @@ pub fn create_without_test_logs() -> Application {
     configure_without_test_logs().create()
 }
 
-fn configure_without_test_logs() -> ApplicationBuilder {
+/// [`create_without_test_logs`]'s builder, for such a test that adds routes of its own.
+pub fn configure_without_test_logs() -> ApplicationBuilder {
     let url = database_url();
     crate::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))

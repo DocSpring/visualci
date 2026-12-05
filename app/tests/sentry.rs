@@ -1,11 +1,14 @@
 //! Errors reach Sentry: every failure Laravel logs at error level goes through Sentry's tracing layer (lib.rs), so a
 //! production 500 shows up there and not only in the pod's log, and one logged in a queued job names the job
-//! (reporting.rs). Its own test binary: Sentry's hub and the tracing subscriber are per process.
+//! (reporting.rs), and one logged while handling an HTTP request names its method and route (reporting.rs). Its own
+//! test binary: Sentry's hub and the tracing subscriber are per process.
 
 use std::sync::{Arc, Once};
 
+use laravel::http::middleware::Timeout;
 use laravel::queue::{Queueable, job};
 use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
 use sentry::SentryFutureExt as _;
 
 /// `run` installs the logger for every command; a test application doesn't, so install it as `run` does, once for the
@@ -29,6 +32,61 @@ async fn an_error_the_app_logs_reaches_sentry(app: Application) -> laravel::Resu
     assert_eq!(events.len(), 1, "only the error: {events:?}");
     assert!(message(&events[0]).contains("the first build's request failed"), "{:?}", events[0]);
     assert!(!events[0].tags.contains_key("job"), "no job: {:?}", events[0].tags);
+    assert!(!events[0].tags.contains_key("http.route"), "no request: {:?}", events[0].tags);
+    Ok(())
+}
+
+/// A hub that keeps the events it would send, for a test that awaits (`with_captured_events` takes a closure).
+fn capturing_hub() -> (Arc<sentry::Hub>, Arc<sentry::test::TestTransport>) {
+    let transport = sentry::test::TestTransport::new();
+    let mut options = sentry::ClientOptions::new();
+    options.dsn = Some("https://public@sentry.invalid/1".parse().expect("a DSN"));
+    options.transport = Some(Arc::new(transport.clone()));
+    let hub = Arc::new(sentry::Hub::new(Some(Arc::new(options.into())), Arc::new(Default::default())));
+    (hub, transport)
+}
+
+/// A route slower than its timeout, as the request in VISUALCI-PROD-SERVER-7 was (an MCP call that waited longer
+/// than the framework's 30 seconds).
+async fn slow(Params(_id): Params<i64>) -> &'static str {
+    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+    "too late"
+}
+
+fn app_with_a_slow_route() -> Application {
+    app::testing::configure_without_test_logs()
+        .with_routing(|routing, _| {
+            routing.routes(|route| {
+                route.get("/test/slow/{id}", slow).middleware(Timeout::after(200.milliseconds()));
+            });
+        })
+        .create()
+}
+
+/// VISUALCI-PROD-SERVER-7: the limits middleware's "the request took longer than 30s to handle" said nothing of the
+/// request. The timeout's report carries the method and the route's pattern as tags, and the path, without its query
+/// string, in a Request context.
+#[laravel::test(app = app_with_a_slow_route)]
+async fn a_request_that_times_out_names_its_route(app: Application) -> laravel::Result<()> {
+    install_logging(&app);
+    let (hub, transport) = capturing_hub();
+    let response = async { app.get("/test/slow/42?token=secret-value").await }.bind_hub(hub).await;
+    response.assert_status(503);
+    let events = transport.fetch_and_clear_events();
+    let event = events
+        .iter()
+        .find(|e| message(e).contains("took longer than"))
+        .unwrap_or_else(|| panic!("the timeout is reported: {events:?}"));
+    assert_eq!(event.tags.get("http.method").map(String::as_str), Some("GET"), "{:?}", event.tags);
+    assert_eq!(event.tags.get("http.route").map(String::as_str), Some("/test/slow/{id}"), "{:?}", event.tags);
+    let Some(sentry::protocol::Context::Other(request)) = event.contexts.get("Request") else {
+        panic!("a Request context: {:?}", event.contexts);
+    };
+    assert_eq!(request.get("method"), Some(&"GET".into()));
+    assert_eq!(request.get("path"), Some(&"/test/slow/42".into()));
+    assert_eq!(request.get("route"), Some(&"/test/slow/{id}".into()));
+    assert!(request.get("id").is_some_and(|id| id.as_str().is_some_and(|id| !id.is_empty())), "{request:?}");
+    assert!(!format!("{event:?}").contains("secret-value"), "no query string: {event:?}");
     Ok(())
 }
 
@@ -51,11 +109,7 @@ impl LogsAFailure {
 #[laravel::test(app = app::testing::create_without_test_logs)]
 async fn an_error_logged_in_a_queued_job_names_the_job(app: Application) -> laravel::Result<()> {
     install_logging(&app);
-    let transport = sentry::test::TestTransport::new();
-    let mut options = sentry::ClientOptions::new();
-    options.dsn = Some("https://public@sentry.invalid/1".parse().expect("a DSN"));
-    options.transport = Some(Arc::new(transport.clone()));
-    let hub = Arc::new(sentry::Hub::new(Some(Arc::new(options.into())), Arc::new(Default::default())));
+    let (hub, transport) = capturing_hub();
     // The sync queue runs the job here, inside the span Laravel's worker runs each attempt in.
     let id = async { LogsAFailure { project_id: 30 }.dispatch().await }.bind_hub(hub).await?;
     let events = transport.fetch_and_clear_events();
