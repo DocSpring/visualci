@@ -6,7 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use visualci_gallery::{Error, Gallery, Options, build_model, render};
+use visualci_gallery::{
+    Error, Gallery, Options, ScreenshotOptions, build_model, render, screenshot, screenshot_markdown,
+};
 
 fn contract() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../contract")
@@ -193,4 +195,41 @@ fn askama_doesnt_escape_it() {
     let gallery = Gallery::new(&read(&dir.join("manifest.json")), &options).unwrap();
     let html = Page { gallery: gallery.clone() }.render().unwrap();
     assert_eq!(format!("<main>{gallery}</main>"), html);
+}
+
+/// contract/screenshots: each case's exact HTML and Markdown, and each refusal's message.
+#[test]
+fn screenshots() {
+    let dir = contract().join("screenshots");
+    let manifest = read(&dir.join("manifest.json"));
+    for path in listed(&dir.join("cases"), "json") {
+        let options = ScreenshotOptions::from_json(&read(&path)).unwrap();
+        let html = screenshot(&manifest, &options).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert_eq!(fs::read_to_string(path.with_extension("html")).unwrap(), html, "{}", path.display());
+        let markdown = screenshot_markdown(&manifest, &options).unwrap();
+        assert_eq!(fs::read_to_string(path.with_extension("md")).unwrap(), markdown, "{}", path.display());
+    }
+    for path in listed(&dir.join("errors"), "json") {
+        let want = fs::read_to_string(path.with_extension("message")).unwrap();
+        let result = ScreenshotOptions::from_json(&read(&path)).and_then(|o| {
+            let markdown = screenshot_markdown(&manifest, &o);
+            assert!(markdown.is_err(), "{}: the Markdown form must refuse it too", path.display());
+            screenshot(&manifest, &o)
+        });
+        match result {
+            Err(Error::Invalid(message)) => assert_eq!(want, format!("{message}\n"), "{}", path.display()),
+            other => panic!("{}: want a refusal, got {other:?}", path.display()),
+        }
+    }
+}
+
+#[test]
+fn screenshot_builder() {
+    let manifest = read(&contract().join("screenshots/manifest.json"));
+    let built = ScreenshotOptions::new("overview").theme("dark").link(true).loading("eager");
+    let json = ScreenshotOptions::from_json(
+        &serde_json::json!({"screen": "overview", "theme": "dark", "link": true, "loading": "eager"}),
+    )
+    .unwrap();
+    assert_eq!(screenshot(&manifest, &json).unwrap(), screenshot(&manifest, &built).unwrap());
 }

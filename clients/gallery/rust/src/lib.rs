@@ -21,6 +21,7 @@
 
 mod model;
 mod render;
+mod screenshot;
 
 use std::fmt;
 
@@ -30,6 +31,7 @@ pub use model::{
     slugify,
 };
 pub use render::{escape, render_model};
+pub use screenshot::{ScreenshotOptions, screenshot, screenshot_markdown};
 
 /// Why a gallery can't be shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
