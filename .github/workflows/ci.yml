@@ -201,6 +201,10 @@ jobs:
       - run: typos
       - run: oxlint --deny-warnings .
       - run: scripts/ci/shellcheck.sh
+      # Source files' length (caps for the long ones in scripts/ci/file_lengths.txt), and every lint suppression
+      # listed with its reason (scripts/ci/suppressions.txt).
+      - run: scripts/ci/check_file_length.py
+      - run: scripts/ci/check_suppressions.py
       # The renderer's two warnings (a `cd` and a pipe in the PDFBox download step) wait for its next rebuild: any edit
       # to renderer.Dockerfile rebuilds the renderer image (its inputs hash), so it isn't touched for lint alone.
       - run: hadolint docker/app.Dockerfile && hadolint --ignore DL3003 --ignore DL4006 docker/renderer.Dockerfile
