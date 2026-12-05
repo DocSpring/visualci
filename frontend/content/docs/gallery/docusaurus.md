@@ -25,7 +25,16 @@ export default {
   url: "https://acme.example",
   baseUrl: "/",
   onBrokenLinks: "throw",
-  presets: [["classic", { docs: { routeBasePath: "docs", sidebarPath: false }, blog: false, theme: { customCss: "./src/css/custom.css" } }]],
+  presets: [
+    [
+      "classic",
+      {
+        docs: { routeBasePath: "docs", sidebarPath: false },
+        blog: false,
+        theme: { customCss: "./src/css/custom.css" },
+      },
+    ],
+  ],
   plugins: [["visualci-gallery-docusaurus", { manifests: ["https://app.visualci.com/g/acme/web.json"] }]],
   themeConfig: {
     colorMode: { respectPrefersColorScheme: true },

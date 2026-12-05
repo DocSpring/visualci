@@ -1,0 +1,20 @@
+{
+  "printWidth": 120,
+  "ignorePatterns": [
+    "contract/**",
+    "**/dist/**",
+    "**/node_modules/**",
+    "**/*.lock",
+    "pnpm-lock.yaml",
+    "**/*.md",
+    "**/.astro/**",
+    "**/.next/**",
+    "**/.docusaurus/**",
+    "**/.vitepress/cache/**",
+    "**/build/**",
+    "**/target/**",
+    "**/*.html",
+    "**/*.yml",
+    "**/*.yaml"
+  ]
+}

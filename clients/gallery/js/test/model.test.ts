@@ -6,12 +6,18 @@ describe("parseShot", () => {
   it.each([
     ["overview-dark-1440", { key: "overview", values: { theme: "dark" }, x2: false, cssWidth: 1440 }],
     ["ios/usage-light.png", { key: "ios/usage", values: { theme: "light" }, x2: false, cssWidth: null }],
-    ["shots/app/billing/1440-dark-2x", { key: "shots/app/billing", values: { theme: "dark" }, x2: true, cssWidth: 1440 }],
+    [
+      "shots/app/billing/1440-dark-2x",
+      { key: "shots/app/billing", values: { theme: "dark" }, x2: true, cssWidth: 1440 },
+    ],
     ["dark-mode-light", { key: "dark-mode", values: { theme: "light" }, x2: false, cssWidth: null }],
     // Values and the width in any order, and a size by name.
     ["home-1440-light", { key: "home", values: { theme: "light" }, x2: false, cssWidth: 1440 }],
     ["home-phone-dark", { key: "home", values: { theme: "dark", size: "phone" }, x2: false, cssWidth: null }],
-    ["shots/home/phone-light", { key: "shots/home", values: { theme: "light", size: "phone" }, x2: false, cssWidth: null }],
+    [
+      "shots/home/phone-light",
+      { key: "shots/home", values: { theme: "light", size: "phone" }, x2: false, cssWidth: null },
+    ],
     // `<screen>/<width>`: a theme-less app's sizes pair by folder.
     ["issues/1440", { key: "issues", values: {}, x2: false, cssWidth: 1440 }],
     ["issues/390-2x", { key: "issues", values: {}, x2: true, cssWidth: 390 }],
@@ -20,7 +26,10 @@ describe("parseShot", () => {
     ["light", { key: "light", values: {}, x2: false, cssWidth: null }],
     ["1440-dark", { key: "1440-dark", values: {}, x2: false, cssWidth: null }],
     ["a-1440-2x", { key: "a-1440-2x", values: {}, x2: false, cssWidth: null }],
-    ["x/\u0661\u0664\u0664\u0660-light", { key: "x/\u0661\u0664\u0664\u0660", values: { theme: "light" }, x2: false, cssWidth: null }],
+    [
+      "x/\u0661\u0664\u0664\u0660-light",
+      { key: "x/\u0661\u0664\u0664\u0660", values: { theme: "light" }, x2: false, cssWidth: null },
+    ],
     ["a-light-1440\n", { key: "a-light-1440\n", values: {}, x2: false, cssWidth: null }],
     ["logo.PNG", { key: "logo", values: {}, x2: false, cssWidth: null }],
   ] as const)("%s", (name, shot) => {
@@ -38,10 +47,25 @@ describe("parseShot", () => {
   it("peels the longest value key, a dimension at most once", () => {
     const dims = buildModel(
       { groups: [{ name: "G", items: [{ name: "a", url: "https://x/a", width: 1, height: 1 }] }] },
-      { dimensions: [{ key: "theme", values: [{ key: "light" }, { key: "dark" }, { key: "high-contrast" }] }, { key: "lang", values: [{ key: "en" }, { key: "fr" }] }] },
+      {
+        dimensions: [
+          { key: "theme", values: [{ key: "light" }, { key: "dark" }, { key: "high-contrast" }] },
+          { key: "lang", values: [{ key: "en" }, { key: "fr" }] },
+        ],
+      },
     ).dimensions;
-    expect(parseShot("pricing-high-contrast-fr", dims)).toEqual({ key: "pricing", values: { theme: "high-contrast", lang: "fr" }, x2: false, cssWidth: null });
-    expect(parseShot("dark-light", dims)).toEqual({ key: "dark", values: { theme: "light" }, x2: false, cssWidth: null });
+    expect(parseShot("pricing-high-contrast-fr", dims)).toEqual({
+      key: "pricing",
+      values: { theme: "high-contrast", lang: "fr" },
+      x2: false,
+      cssWidth: null,
+    });
+    expect(parseShot("dark-light", dims)).toEqual({
+      key: "dark",
+      values: { theme: "light" },
+      x2: false,
+      cssWidth: null,
+    });
   });
 });
 
@@ -65,7 +89,9 @@ describe("buildModel", () => {
   it("keeps the first image for a variant, so a second platform's is ignored", () => {
     const first = item("a");
     const second = { ...item("a"), url: "https://x/a@webkit.png" };
-    expect(buildModel({ groups: [{ name: "G", items: [first, second] }] }).groups[0].screens[0].variants[0].url).toBe(first.url);
+    expect(buildModel({ groups: [{ name: "G", items: [first, second] }] }).groups[0].screens[0].variants[0].url).toBe(
+      first.url,
+    );
   });
 
   it("drops a screen with only a 2x copy, and fails when nothing is left", () => {

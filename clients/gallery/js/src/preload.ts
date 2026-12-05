@@ -74,7 +74,6 @@ export interface PlanInput {
   spent?: { count: number; bytes: number };
 }
 
-
 function thumb(img: PlanImage, always: boolean): Item {
   return { url: img.url, bytes: img.bytes, always };
 }
@@ -386,7 +385,8 @@ export class Preloader {
   /** Slow, with nothing left to load: nothing new gets measured, so after a while try the full plan again. If the
    * rate is still slow the next samples say so, and the wait doubles. */
   private maybeRecheck() {
-    if (!this.slow || this.rechecking || this.stopped || this.running.size || this.front.length || this.queue.length) return;
+    if (!this.slow || this.rechecking || this.stopped || this.running.size || this.front.length || this.queue.length)
+      return;
     this.rechecking = true;
     const wait = this.recheck;
     this.recheck *= 2;

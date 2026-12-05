@@ -45,7 +45,10 @@ const qa = (s: string) => [...document.querySelectorAll<HTMLElement>(s)];
 const click = (el: Element, init: MouseEventInit = {}) =>
   el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init }));
 const key = (el: Element, k: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
-const pressed = (s: string) => qa(s).filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+const pressed = (s: string) =>
+  qa(s)
+    .filter((b) => b.getAttribute("aria-pressed") === "true")
+    .map((b) => b.textContent);
 
 describe("hydrate", () => {
   it("starts in the reader's theme at desktop size, and marks the buttons", () => {
@@ -64,14 +67,14 @@ describe("hydrate", () => {
 
   it("switches theme and size for every card, and each card links to the image it shows", () => {
     const g = page("fleetlayer");
-    click(q('#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]'));
+    click(q("#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]"));
     expect(g.root.dataset.vgTheme).toBe("dark");
     expect(q('[data-vg-screen="overview"] a').getAttribute("href")).toMatch(/overview-dark-1440\.png$/);
-    click(q('#vg-panel-web [data-vg-dim=size] [data-vg-set=phone]'));
+    click(q("#vg-panel-web [data-vg-dim=size] [data-vg-set=phone]"));
     expect(g.root.dataset.vgSize).toBe("phone");
     expect(q('[data-vg-screen="overview"] a').getAttribute("href")).toMatch(/overview-dark-390\.png$/);
     // A shot whose name gives no theme stands for both.
-    click(q('#vg-panel-web [data-vg-dim=size] [data-vg-set=desktop]'));
+    click(q("#vg-panel-web [data-vg-dim=size] [data-vg-set=desktop]"));
     expect(q('[data-vg-screen="logo"] a').getAttribute("href")).toMatch(/logo\.png$/);
   });
 
@@ -113,7 +116,7 @@ describe("hydrate", () => {
     expect(q(".vg-box-title").textContent).toBe("Status");
     click(q('.vg-box [data-vg-step="1"]'));
     expect(q(".vg-box-title").textContent).toBe("Overview");
-    click(q('.vg-box [data-vg-dim=theme] [data-vg-set=dark]'));
+    click(q(".vg-box [data-vg-dim=theme] [data-vg-set=dark]"));
     expect(q<HTMLImageElement>(".vg-box-view img").getAttribute("src")).toMatch(/overview-dark-1440\.png$/);
     click(q(".vg-box [data-vg-close]"));
     expect(box.open).toBe(false);
@@ -123,13 +126,13 @@ describe("hydrate", () => {
   it("offers only the sizes the open screen has, and steps on from a screen outside the list", () => {
     const g = page("fleetlayer");
     click(q('[data-vg-screen="access"] a'));
-    const phone = q('.vg-box [data-vg-dim=size] [data-vg-set=phone]');
-    expect(q('.vg-box [data-vg-dim=size]').hidden).toBe(true); // Access is desktop only
+    const phone = q(".vg-box [data-vg-dim=size] [data-vg-set=phone]");
+    expect(q(".vg-box [data-vg-dim=size]").hidden).toBe(true); // Access is desktop only
     g.open("pages-edit-preview"); // phone only: the view shows its phone shot, and the choice stays desktop
     expect(g.root.dataset.vgSize).toBe("desktop");
     expect(q<HTMLImageElement>(".vg-box-view img").getAttribute("src")).toMatch(/pages-edit-preview-light-390\.png$/);
     g.open("overview");
-    expect(q('.vg-box [data-vg-dim=size]').hidden).toBe(false);
+    expect(q(".vg-box [data-vg-dim=size]").hidden).toBe(false);
     expect(phone.hidden).toBe(false);
   });
 
@@ -202,14 +205,16 @@ describe("hydrate", () => {
   it("destroy removes its listeners", () => {
     const g = page("fleetlayer");
     g.destroy();
-    click(q('#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]'));
+    click(q("#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]"));
     expect(g.root.dataset.vgTheme).toBe("light");
   });
 
   it("uses the 2x copy in the full-size view", () => {
     page("visualci");
     click(q('[data-vg-screen="screenshots/app/account"] a'));
-    expect(q<HTMLImageElement>(".vg-box-view img").getAttribute("srcset")).toMatch(/1440-light\.png 1x, .*1440-light-2x\.png 2x$/);
+    expect(q<HTMLImageElement>(".vg-box-view img").getAttribute("srcset")).toMatch(
+      /1440-light\.png 1x, .*1440-light-2x\.png 2x$/,
+    );
   });
 
   it("leaves a modified click, and a browser without <dialog>, to the link", () => {
@@ -301,7 +306,11 @@ describe("load and mount", () => {
   it("mount says so in the element when it can't load", async () => {
     document.body.innerHTML = '<div id="g"></div>';
     await expect(
-      mount(q("#g"), { manifest: "https://x/m.json", attempts: 1, fetch: async () => new Response("", { status: 500 }) }),
+      mount(q("#g"), {
+        manifest: "https://x/m.json",
+        attempts: 1,
+        fetch: async () => new Response("", { status: 500 }),
+      }),
     ).rejects.toThrow();
     expect(q("#g").textContent).toBe("The screenshots couldn't be loaded.");
   });
@@ -334,7 +343,12 @@ function preloadPage(name: string, preload: object | boolean | "markup" = { para
 describe("preloading", () => {
   beforeEach(() => {
     // Every card in the viewport, so every shown card is above the fold.
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: 100, left: 0, right: 100 } as DOMRect);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+      top: 0,
+      bottom: 100,
+      left: 0,
+      right: 100,
+    } as DOMRect);
     vi.stubGlobal("devicePixelRatio", 1);
   });
   afterEach(() => vi.restoreAllMocks());
@@ -342,7 +356,9 @@ describe("preloading", () => {
   it("starts once the page has loaded: the shown tab's thumbnails, the other tab's, then the other theme", () => {
     const { urls, asked } = preloadPage("visualci");
     expect(urls().slice(0, 5)).toEqual([
-      "account/1440-light.png", "billing/free/1440-light.png", "build_detail/1440-light.png",
+      "account/1440-light.png",
+      "billing/free/1440-light.png",
+      "build_detail/1440-light.png",
       "account/390-light.png", // the phone tab has one screen
       "account/1440-dark.png",
     ]);
@@ -350,7 +366,7 @@ describe("preloading", () => {
     expect(asked.every((a) => !a.high)).toBe(true);
   });
 
-  it("is off with data-vg-preload=\"off\", or with preload: false", () => {
+  it('is off with data-vg-preload="off", or with preload: false', () => {
     expect(preloadPage("preload-off", "markup").asked).toEqual([]);
     expect(preloadPage("visualci", false).asked).toEqual([]);
   });
@@ -470,7 +486,9 @@ describe("dimensions", () => {
     expect(href("home")).toMatch(/home\/high-contrast-820\.png$/);
     // The Docs tab has only light and dark and only desktop: it shows its own first, keeping the choice.
     click(qa('[role="tab"]')[1]);
-    expect(q('#vg-panel-docs [data-vg-screen="docs/start"] a').getAttribute("href")).toMatch(/docs\/start\/light-en-1440\.png$/);
+    expect(q('#vg-panel-docs [data-vg-screen="docs/start"] a').getAttribute("href")).toMatch(
+      /docs\/start\/light-en-1440\.png$/,
+    );
     click(qa('[role="tab"]')[0]);
     expect(href("home")).toMatch(/home\/high-contrast-820\.png$/);
   });

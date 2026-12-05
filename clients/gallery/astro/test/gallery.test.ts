@@ -8,7 +8,10 @@ import { describe, expect, it } from "vitest";
 import Gallery from "../src/Gallery.astro";
 
 const fixtures = join(import.meta.dirname, "../../contract/fixtures");
-const serve = (body: string, status = 200) => async () => new Response(body, { status });
+const serve =
+  (body: string, status = 200) =>
+  async () =>
+    new Response(body, { status });
 
 describe("Gallery", () => {
   for (const name of readdirSync(fixtures).sort()) {

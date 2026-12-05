@@ -8,7 +8,10 @@ import plugin, { type GlobalData, type PluginOptions } from "../src/index.js";
 
 const MANIFEST = "https://app.visualci.com/g/acme/web.json";
 const body = readFileSync(join(import.meta.dirname, "../../contract/fixtures/fleetlayer/manifest.json"), "utf8");
-const serve = (text: string, status = 200) => async () => new Response(text, { status });
+const serve =
+  (text: string, status = 200) =>
+  async () =>
+    new Response(text, { status });
 const context = {} as LoadContext;
 
 async function content(options: PluginOptions) {
@@ -24,7 +27,10 @@ describe("visualci-gallery-docusaurus", () => {
   it("hands them to the component as global data, and adds the stylesheet", async () => {
     const p = plugin(context, { manifests: [MANIFEST], fetch: serve(body) });
     let set: unknown;
-    await p.contentLoaded!({ content: await p.loadContent!(), actions: { setGlobalData: (d: unknown) => (set = d) } } as never);
+    await p.contentLoaded!({
+      content: await p.loadContent!(),
+      actions: { setGlobalData: (d: unknown) => (set = d) },
+    } as never);
     expect(set).toEqual({ manifests: { [MANIFEST]: JSON.parse(body) } });
     expect(p.getClientModules!()).toEqual([expect.stringMatching(/dist\/gallery\.css$/)]);
   });

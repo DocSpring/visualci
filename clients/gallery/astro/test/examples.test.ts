@@ -81,7 +81,7 @@ describe("examples/site", () => {
 
     await open("screenshots");
     expect(q("section.vg").dataset.vgTheme).toBe("light");
-    q('#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]').click();
+    q("#vg-panel-web [data-vg-dim=theme] [data-vg-set=dark]").click();
     expect(q("section.vg").dataset.vgTheme).toBe("dark");
   });
 
@@ -89,7 +89,11 @@ describe("examples/site", () => {
     await open("tour");
     expect(q("h2.vg-title").textContent).toBe("See it in action");
     expect(qa('[role="tab"]').map((t) => t.textContent)).toEqual(["iPhone", "Web", "Mac approver"]);
-    expect(qa("#vg-panel-web .vg-card").slice(0, 2).map((c) => c.dataset.vgScreen)).toEqual(["overview", "access"]);
+    expect(
+      qa("#vg-panel-web .vg-card")
+        .slice(0, 2)
+        .map((c) => c.dataset.vgScreen),
+    ).toEqual(["overview", "access"]);
     expect(q('[data-vg-screen="ios/sessions"] .vg-caption').textContent).toBe("Every session on every machine.");
     expect(q("#vg-panel-mac-approver .vg-group-title").textContent).toBe("On the Mac");
     expect(qa("#vg-panel-mac-approver .vg-card").every((c) => c.dataset.vgFit === "contain")).toBe(true);
@@ -100,7 +104,11 @@ describe("examples/site", () => {
     const root = q("section.vg");
     expect(root.dataset.vgLayout).toBe("strip");
     expect(root.querySelector(".vg-title, .vg-credit")).toBeNull();
-    expect(qa(".vg-track .vg-card").slice(0, 2).map((c) => c.dataset.vgScreen)).toEqual(["overview", "access"]);
+    expect(
+      qa(".vg-track .vg-card")
+        .slice(0, 2)
+        .map((c) => c.dataset.vgScreen),
+    ).toEqual(["overview", "access"]);
     const seeAll = q<HTMLAnchorElement>(".vg-see-all a");
     expect([seeAll.getAttribute("href"), seeAll.textContent]).toEqual(["/screenshots/", "See all screenshots"]);
     expect(root.dataset.vgTheme).toBe("light");
@@ -130,7 +138,9 @@ describe("examples/site", () => {
       error = e as Error;
     }
     expect(error).toBeDefined();
-    expect(`${error!.stdout}${error!.stderr}`).toContain(`The screenshots gallery couldn't read ${MANIFEST_URL}: HTTP 503`);
+    expect(`${error!.stdout}${error!.stderr}`).toContain(
+      `The screenshots gallery couldn't read ${MANIFEST_URL}: HTTP 503`,
+    );
     expect(existsSync(join(failed, "screenshots/index.html"))).toBe(false);
   }, 60_000);
 });

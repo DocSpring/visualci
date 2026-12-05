@@ -22,7 +22,10 @@ export default defineComponent({
   setup(props, { attrs }) {
     const html = computed(() => {
       const parsed = data.manifests[props.manifest];
-      if (!parsed) throw new Error(`visualci-gallery-vitepress: add ${props.manifest} to the plugin's manifests in the Vite config`);
+      if (!parsed)
+        throw new Error(
+          `visualci-gallery-vitepress: add ${props.manifest} to the plugin's manifests in the Vite config`,
+        );
       const options = Object.fromEntries(Object.entries(attrs).map(([k, v]) => [camel(k), v])) as Options;
       return render(buildModel(parsed, options));
     });

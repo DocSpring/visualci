@@ -41,7 +41,11 @@ const markup = (options: Options) =>
 describe("examples/site", () => {
   it("screenshots.md: the gallery is in the page's HTML, with the stylesheet", () => {
     expect(page("screenshots")).toContain(
-      markup({ title: null, screens: { overview: { title: "Overview", caption: "Everything at a glance." } }, order: ["overview"] }),
+      markup({
+        title: null,
+        screens: { overview: { title: "Overview", caption: "Everything at a glance." } },
+        order: ["overview"],
+      }),
     );
     const css = readdirSync(join(dist, "assets"))
       .filter((f) => f.endsWith(".css"))
@@ -68,10 +72,12 @@ describe("examples/site", () => {
   });
 
   it("index.md: a strip for the homepage, with a link to every screenshot", () => {
-    expect(page("index")).toContain(markup({ layout: "strip", title: null, credit: false, seeAll: { href: "/screenshots" } }));
+    expect(page("index")).toContain(
+      markup({ layout: "strip", title: null, credit: false, seeAll: { href: "/screenshots" } }),
+    );
   });
 
-  it("app.md: with :theme-switch=\"false\" the gallery follows VitePress's toggle", () => {
+  it('app.md: with :theme-switch="false" the gallery follows VitePress\'s toggle', () => {
     expect(page("app")).toContain(markup({ title: null, themeSwitch: false }));
   });
 
@@ -83,7 +89,9 @@ describe("examples/site", () => {
       error = e as Error;
     }
     expect(error).toBeDefined();
-    expect(`${error!.stdout}${error!.stderr}`).toContain(`The screenshots gallery couldn't read ${MANIFEST_URL}: HTTP 503`);
+    expect(`${error!.stdout}${error!.stderr}`).toContain(
+      `The screenshots gallery couldn't read ${MANIFEST_URL}: HTTP 503`,
+    );
     expect(existsSync(join(failed, "screenshots.html"))).toBe(false);
   }, 180_000);
 });

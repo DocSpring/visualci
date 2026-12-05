@@ -12,6 +12,12 @@ pre-commit:
       glob: "*.rs"
       run: for f in {staged_files}; do rustfmt --emit stdout <"$f" >"$f.fmt" && cat "$f.fmt" >"$f"; s=$?; rm -f "$f.fmt"; [ $s = 0 ] || exit 1; done
       stage_fixed: true
+    # The gallery's JS, TS, CSS and JSON (clients/gallery/.oxfmtrc.json; it leaves out contract/, whose golden files
+    # are byte for byte, and the HTML and YAML templates).
+    oxfmt-gallery:
+      glob: "clients/gallery/**/*.{ts,tsx,js,mjs,cjs,css,json,vue}"
+      run: oxfmt -c clients/gallery/.oxfmtrc.json --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
     # The workflows and actions: actionlint (with shellcheck on their scripts) and zizmor (.github/zizmor.yml).
     actionlint:
       glob: ".github/workflows/*.{yml,yaml}"

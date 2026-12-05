@@ -249,7 +249,8 @@ export function parseShot(name: string, dimensions: Dimension[] = DEFAULT_DIMENS
   // `<screen>/<width>` (the last part only a width, under a folder) pairs by its folder, as a theme-less app names its
   // sizes; a width alone after other words (`overview-1440`) stays part of the name.
   const widthOnly = cssWidth !== null && tokens.length === 0 && folder !== "";
-  if ((!named && !widthOnly) || (tokens.length === 0 && folder === "")) return { key: base, values: {}, x2: false, cssWidth: null };
+  if ((!named && !widthOnly) || (tokens.length === 0 && folder === ""))
+    return { key: base, values: {}, x2: false, cssWidth: null };
   const rest = tokens.join("-");
   const key = tokens.length === 0 ? folder : folder ? `${folder}/${rest}` : rest;
   return { key, values, x2, cssWidth };
@@ -257,7 +258,13 @@ export function parseShot(name: string, dimensions: Dimension[] = DEFAULT_DIMENS
 
 /** A shot's size: the one its name gives, else the one its CSS width falls under, else the group's, else by the
  * image's shape. */
-function sizeOf(shot: Shot, sizes: DimensionValue[], width: number, height: number, groupSize: string | undefined): string {
+function sizeOf(
+  shot: Shot,
+  sizes: DimensionValue[],
+  width: number,
+  height: number,
+  groupSize: string | undefined,
+): string {
   if (Object.prototype.hasOwnProperty.call(shot.values, "size")) return shot.values.size;
   const open = sizes.find((v) => v.below === null)!.key;
   const bounded = sizes.filter((v) => v.below !== null).sort((a, b) => a.below! - b.below!);
@@ -277,7 +284,12 @@ export function humanize(segments: string[]): string {
 
 /** A group's name as an id: ASCII lower case, runs of anything else as one hyphen. */
 export function slugify(name: string): string {
-  return name.replace(/[A-Z]/g, (c) => c.toLowerCase()).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "group";
+  return (
+    name
+      .replace(/[A-Z]/g, (c) => c.toLowerCase())
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "group"
+  );
 }
 
 function commonFolder(keys: string[]): string[] {
@@ -313,7 +325,9 @@ function compare(a: string, b: string): number {
 const ABSOLUTE = /^[hH][tT][tT][pP][sS]?:\/\/[^\x00-\x20\x7f]+$/;
 /** A link that's absolute (as above) or relative: no scheme, no spaces or control characters. */
 function safeHref(value: string): boolean {
-  return ABSOLUTE.test(value) || (value !== "" && !/[\x00-\x20\x7f]/.test(value) && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value));
+  return (
+    ABSOLUTE.test(value) || (value !== "" && !/[\x00-\x20\x7f]/.test(value) && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value))
+  );
 }
 const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 
@@ -337,7 +351,8 @@ const isStrings = (v: unknown) => Array.isArray(v) && v.every(isString);
 const isTexts = (keys: string[]) => (v: unknown) =>
   isObject(v) &&
   Object.values(v).every(
-    (entry) => isObject(entry) && Object.entries(entry).every(([k, x]) => keys.includes(k) && (x === null || isString(x))),
+    (entry) =>
+      isObject(entry) && Object.entries(entry).every(([k, x]) => keys.includes(k) && (x === null || isString(x))),
   );
 
 /** The manifest's shape (contract/SPEC.md, "Validation"): anything else is refused. */
@@ -345,14 +360,18 @@ function checkManifest(manifest: unknown): asserts manifest is Manifest {
   if (!isObject(manifest) || !Array.isArray(manifest.groups)) fail("not a gallery manifest: it has no groups");
   manifest.groups.forEach((g: unknown, i: number) => {
     if (!isObject(g) || typeof g.name !== "string" || g.name === "") fail(`gallery manifest group ${i} has no name`);
-    if (g.title !== undefined && g.title !== null && typeof g.title !== "string") fail(`gallery manifest group ${g.name}: its title isn't a string`);
+    if (g.title !== undefined && g.title !== null && typeof g.title !== "string")
+      fail(`gallery manifest group ${g.name}: its title isn't a string`);
     if (!Array.isArray(g.items)) fail(`gallery manifest group ${g.name} has no items`);
     g.items.forEach((item: unknown, j: number) => {
       const where = `gallery manifest group ${g.name}, item ${j}`;
       if (!isObject(item) || typeof item.name !== "string" || item.name === "") fail(`${where} has no name`);
-      if (typeof item.url !== "string" || !ABSOLUTE.test(item.url)) fail(`${where} (${item.name}): its url isn't an http(s) URL`);
-      if (!isSize(item.width) || !isSize(item.height)) fail(`${where} (${item.name}): its width and height aren't whole numbers from 1 to 1000000`);
-      if (item.bytes !== undefined && item.bytes !== null && !isBytes(item.bytes)) fail(`${where} (${item.name}): its bytes isn't a whole number`);
+      if (typeof item.url !== "string" || !ABSOLUTE.test(item.url))
+        fail(`${where} (${item.name}): its url isn't an http(s) URL`);
+      if (!isSize(item.width) || !isSize(item.height))
+        fail(`${where} (${item.name}): its width and height aren't whole numbers from 1 to 1000000`);
+      if (item.bytes !== undefined && item.bytes !== null && !isBytes(item.bytes))
+        fail(`${where} (${item.name}): its bytes isn't a whole number`);
       const t = item.thumb;
       if (t !== undefined && t !== null) {
         if (
@@ -378,7 +397,7 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
   const o = options as Record<string, never>;
   const level = opt<number>(o.headingLevel, (v) => Number.isInteger(v), "headingLevel") ?? 2;
   const headingLevel = Math.min(Math.max(level, 1), 4);
-  const title = o.title === undefined ? DEFAULT_TITLE : opt<string>(o.title, isString, "title") ?? null;
+  const title = o.title === undefined ? DEFAULT_TITLE : (opt<string>(o.title, isString, "title") ?? null);
   const id = opt<string>(o.id, (v) => isString(v) && ID.test(v), "id") ?? "vg";
   const dimensions = resolveDimensions(opt<DimensionOptions[]>(o.dimensions, checkDimensions, "dimensions"));
   const sizeValues = dimensions.find((d) => d.key === "size")!.values;
@@ -407,7 +426,11 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
   const layout = opt<Layout>(o.layout, (v) => v === "grid" || v === "strip", "layout") ?? "grid";
   const seeAllOpt = opt<{ href: string; text?: string | null }>(
     o.seeAll,
-    (v) => isObject(v) && isString(v.href) && safeHref(v.href) && (v.text === undefined || v.text === null || isString(v.text)),
+    (v) =>
+      isObject(v) &&
+      isString(v.href) &&
+      safeHref(v.href) &&
+      (v.text === undefined || v.text === null || isString(v.text)),
     "seeAll",
   );
   const preloadOpt = opt<boolean | PreloadCaps>(
@@ -419,7 +442,10 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
           ([k, x]) =>
             (PRELOAD_KEYS as readonly string[]).includes(k) &&
             (x === null ||
-              (typeof x === "number" && Number.isInteger(x) && x >= (k === "parallel" ? 1 : 0) && x <= (k === "parallel" ? 8 : MAX_CAP))),
+              (typeof x === "number" &&
+                Number.isInteger(x) &&
+                x >= (k === "parallel" ? 1 : 0) &&
+                x <= (k === "parallel" ? 8 : MAX_CAP))),
         )),
     "preload",
   );
@@ -441,7 +467,10 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     const groupSet = Object.prototype.hasOwnProperty.call(groupsOpt, g.name) ? groupsOpt[g.name] : undefined;
     const shots = g.items.map((item) => {
       const shot = parseShot(item.name, dimensions);
-      const values: Record<string, string> = { ...shot.values, size: sizeOf(shot, sizeValues, item.width, item.height, groupSet?.size ?? undefined) };
+      const values: Record<string, string> = {
+        ...shot.values,
+        size: sizeOf(shot, sizeValues, item.width, item.height, groupSet?.size ?? undefined),
+      };
       return { item, shot: { ...shot, values } };
     });
     // The group's values of each dimension: those its items name, else the dimension's first.
@@ -470,7 +499,9 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
           // its height rounded half up in integers (the same in every language).
           const scaled = shot.cssWidth !== null && item.width > shot.cssWidth;
           const width = scaled ? shot.cssWidth! : item.width;
-          const height = scaled ? Math.floor((2 * item.height * shot.cssWidth! + item.width) / (2 * item.width)) : item.height;
+          const height = scaled
+            ? Math.floor((2 * item.height * shot.cssWidth! + item.width) / (2 * item.width))
+            : item.height;
           const t = item.thumb;
           const thumb = t ? { url: t.url, width: t.width, height: t.height, bytes: t.bytes ?? null } : null;
           Object.assign(v, { url: item.url, width, height, bytes: item.bytes ?? null, thumb });
@@ -487,10 +518,18 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
     };
     // The screens that have something to show; titles are made from these keys only.
     const kept = Array.from(screens)
-      .map(([key, variants]) => ({ key, variants: Array.from(variants.values()).filter((v) => v.url !== "").sort(byValues) }))
+      .map(([key, variants]) => ({
+        key,
+        variants: Array.from(variants.values())
+          .filter((v) => v.url !== "")
+          .sort(byValues),
+      }))
       .filter((sc) => sc.variants.length > 0);
     if (kept.length === 0) continue;
-    const values = valuesOf(dimensions, kept.flatMap((sc) => sc.variants));
+    const values = valuesOf(
+      dimensions,
+      kept.flatMap((sc) => sc.variants),
+    );
     // Every combination a screen should have: the group's values of each "error" dimension, the screen's own of the
     // rest. One theme's picture never stands in for another's.
     for (const sc of kept) {
@@ -498,7 +537,8 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
       const have = new Set(sc.variants.map((v) => dimensions.map((d) => v.values[d.key]).join(".")));
       for (const combo of combinations(dimensions, (d) => (d.missing === "error" ? values[d.key] : own[d.key]))) {
         const keys = dimensions.map((d) => combo[d.key]);
-        if (!have.has(keys.join("."))) fail(`gallery screen ${sc.key} in group ${g.name} has no ${keys.join(" ")} screenshot`);
+        if (!have.has(keys.join(".")))
+          fail(`gallery screen ${sc.key} in group ${g.name} has no ${keys.join(" ")} screenshot`);
       }
     }
     const prefix = commonFolder(kept.map((sc) => sc.key)).length;
@@ -558,7 +598,8 @@ function combinations(dimensions: Dimension[], valuesFor: (d: Dimension) => stri
 /** The value keys some of `variants` have, per dimension, in each dimension's order. */
 function valuesOf(dimensions: Dimension[], variants: Variant[]): Record<string, string[]> {
   const out: Record<string, string[]> = {};
-  for (const d of dimensions) out[d.key] = d.values.map((v) => v.key).filter((k) => variants.some((v) => v.values[d.key] === k));
+  for (const d of dimensions)
+    out[d.key] = d.values.map((v) => v.key).filter((k) => variants.some((v) => v.values[d.key] === k));
   return out;
 }
 
@@ -586,7 +627,8 @@ function checkDimensions(list: unknown): boolean {
   const keys = new Set<string>();
   const valueKeys = new Set<string>();
   // Not only digits (a width), and not ending in "2x" (a name's last "2x" marks a high-density copy).
-  const valueKey = (k: unknown) => isString(k) && KEY.test(k as string) && !DIGITS.test(k as string) && !/(^|-)2x$/.test(k as string);
+  const valueKey = (k: unknown) =>
+    isString(k) && KEY.test(k as string) && !DIGITS.test(k as string) && !/(^|-)2x$/.test(k as string);
   for (const d of list) {
     if (!isObject(d) || !Object.keys(d).every((k) => ["key", "label", "missing", "values"].includes(k))) return false;
     if (!isString(d.key) || !KEY.test(d.key as string) || keys.has(d.key as string)) return false;
@@ -606,7 +648,8 @@ function checkDimensions(list: unknown): boolean {
       if (v.label !== undefined && v.label !== null && !isString(v.label)) return false;
       if (v.below !== undefined && v.below !== null && (d.key !== "size" || !isSize(v.below))) return false;
     }
-    if (d.key === "size" && !d.values.some((v) => !isObject(v) || v.below === undefined || v.below === null)) return false;
+    if (d.key === "size" && !d.values.some((v) => !isObject(v) || v.below === undefined || v.below === null))
+      return false;
   }
   // The built-in values a dimension doesn't replace still count.
   for (const d of DEFAULT_DIMENSIONS) {

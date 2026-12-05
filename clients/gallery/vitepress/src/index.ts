@@ -33,7 +33,11 @@ async function read(url: string, options: PluginOptions): Promise<Manifest> {
     attempts: options.attempts,
     fetch: async (input, init) => {
       const res = await get(input, init);
-      if (res.ok) manifest = (await res.clone().json().catch(() => undefined)) as Manifest | undefined;
+      if (res.ok)
+        manifest = (await res
+          .clone()
+          .json()
+          .catch(() => undefined)) as Manifest | undefined;
       return res;
     },
   });
@@ -48,7 +52,9 @@ export function visualciGallery(options: PluginOptions): Plugin {
   // Read once, when the build starts (so a manifest that can't be read fails it at once), and served from then on.
   let loaded: Promise<Record<string, Manifest>> | undefined;
   const all = () =>
-    (loaded ??= Promise.all(manifests.map(async (url) => [url, await read(url, options)] as const)).then(Object.fromEntries));
+    (loaded ??= Promise.all(manifests.map(async (url) => [url, await read(url, options)] as const)).then(
+      Object.fromEntries,
+    ));
   return {
     name: PACKAGE,
     // The component imports the virtual module, so Vite must bundle it for the server build and leave it out of the

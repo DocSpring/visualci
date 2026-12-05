@@ -39,11 +39,15 @@ export async function load(options: LoadOptions): Promise<Model> {
     }
   }
   if (manifest === undefined) {
-    throw new Error(`The screenshots gallery couldn't read ${options.manifest}: ${last instanceof Error ? last.message : String(last)}`);
+    throw new Error(
+      `The screenshots gallery couldn't read ${options.manifest}: ${last instanceof Error ? last.message : String(last)}`,
+    );
   }
   try {
     return buildModel(manifest, options);
   } catch (e) {
-    throw new Error(`The screenshots gallery can't show ${options.manifest}: ${e instanceof Error ? e.message : String(e)}`);
+    throw new Error(
+      `The screenshots gallery can't show ${options.manifest}: ${e instanceof Error ? e.message : String(e)}`,
+    );
   }
 }

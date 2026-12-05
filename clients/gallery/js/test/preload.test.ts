@@ -40,30 +40,75 @@ describe("plan", () => {
     const order = urls(plan({ tabs, current: 0, theme: "light", caps: caps(), mode: "full", hiDpi: true }));
     expect(order).toEqual([
       // 1. the shown tab's fold, 2. its rest
-      "web/1-light", "web/2-light", "web/3-light", "web/4-light",
+      "web/1-light",
+      "web/2-light",
+      "web/3-light",
+      "web/4-light",
       // 3. every other tab's fold, from the next one on
-      "phone/1-light", "mac/1-light",
+      "phone/1-light",
+      "mac/1-light",
       // 4. the rest of each other tab, one at a time
-      "phone/2-light", "phone/3-light", "mac/2-light",
+      "phone/2-light",
+      "phone/3-light",
+      "mac/2-light",
       // 5. the other theme, in the same order
-      "web/1-dark", "web/2-dark", "web/3-dark", "web/4-dark", "phone/1-dark", "mac/1-dark", "phone/2-dark", "phone/3-dark", "mac/2-dark",
+      "web/1-dark",
+      "web/2-dark",
+      "web/3-dark",
+      "web/4-dark",
+      "phone/1-dark",
+      "mac/1-dark",
+      "phone/2-dark",
+      "phone/3-dark",
+      "mac/2-dark",
       // 6. full-size images, in the same order
-      "web/1-light-full", "web/2-light-full", "web/3-light-full", "web/4-light-full", "phone/1-light-full", "mac/1-light-full",
-      "phone/2-light-full", "phone/3-light-full", "mac/2-light-full",
-      "web/1-dark-full", "web/2-dark-full", "web/3-dark-full", "web/4-dark-full", "phone/1-dark-full", "mac/1-dark-full",
-      "phone/2-dark-full", "phone/3-dark-full", "mac/2-dark-full",
+      "web/1-light-full",
+      "web/2-light-full",
+      "web/3-light-full",
+      "web/4-light-full",
+      "phone/1-light-full",
+      "mac/1-light-full",
+      "phone/2-light-full",
+      "phone/3-light-full",
+      "mac/2-light-full",
+      "web/1-dark-full",
+      "web/2-dark-full",
+      "web/3-dark-full",
+      "web/4-dark-full",
+      "phone/1-dark-full",
+      "mac/1-dark-full",
+      "phone/2-dark-full",
+      "phone/3-dark-full",
+      "mac/2-dark-full",
     ]);
   });
 
   it("starts from the shown tab and wraps round for the others", () => {
     const order = urls(plan({ tabs, current: 1, theme: "dark", caps: caps(), mode: "full", hiDpi: false }));
     expect(order.slice(0, 9)).toEqual([
-      "phone/1-dark", "phone/2-dark", "phone/3-dark", "mac/1-dark", "web/1-dark", "web/2-dark", "mac/2-dark", "web/3-dark", "web/4-dark",
+      "phone/1-dark",
+      "phone/2-dark",
+      "phone/3-dark",
+      "mac/1-dark",
+      "web/1-dark",
+      "web/2-dark",
+      "mac/2-dark",
+      "web/3-dark",
+      "web/4-dark",
     ]);
   });
 
   it("queues an image shown in both themes once, and no full-size image where the card's image is the full one", () => {
-    const order = urls(plan({ tabs: [tab("web", 2, 1, { same: true })], current: 0, theme: "light", caps: caps(), mode: "full", hiDpi: false }));
+    const order = urls(
+      plan({
+        tabs: [tab("web", 2, 1, { same: true })],
+        current: 0,
+        theme: "light",
+        caps: caps(),
+        mode: "full",
+        hiDpi: false,
+      }),
+    );
     expect(order).toEqual(["web/1-both", "web/2-both"]);
   });
 
@@ -79,12 +124,26 @@ describe("plan", () => {
 
   it("stops at the bytes cap, by each image's bytes", () => {
     const big = [tab("web", 2, 0, { bytes: 1000 }), tab("phone", 5, 0, { bytes: 3000 })];
-    const items = plan({ tabs: big, current: 0, theme: "light", caps: caps({ bytes: 8000 }), mode: "full", hiDpi: false });
+    const items = plan({
+      tabs: big,
+      current: 0,
+      theme: "light",
+      caps: caps({ bytes: 8000 }),
+      mode: "full",
+      hiDpi: false,
+    });
     expect(urls(items)).toEqual(["web/1-light", "web/2-light", "phone/1-light", "phone/2-light"]);
   });
 
   it("caps the always-loading fold at caps.fold, and the rest of it counts against the other caps", () => {
-    const items = plan({ tabs: [tab("web", 10, 10)], current: 0, theme: "light", caps: caps({ fold: 3, count: 2 }), mode: "full", hiDpi: false });
+    const items = plan({
+      tabs: [tab("web", 10, 10)],
+      current: 0,
+      theme: "light",
+      caps: caps({ fold: 3, count: 2 }),
+      mode: "full",
+      hiDpi: false,
+    });
     expect(urls(items)).toEqual(["web/1-light", "web/2-light", "web/3-light", "web/4-light", "web/5-light"]);
     expect(items.map((i) => i.always)).toEqual([true, true, true, false, false]);
   });
@@ -113,8 +172,18 @@ describe("jumps", () => {
 
   it("the full-size view: next, the one after, previous, the one before, wrapping round", () => {
     const cards = tab("web", 6, 0, { full: true }).cards;
-    expect(urls(neighbours(cards, 0, "light", true))).toEqual(["web/2-light-full", "web/3-light-full", "web/6-light-full", "web/5-light-full"]);
-    expect(urls(neighbours(cards, 3, "dark", true))).toEqual(["web/5-dark-full", "web/6-dark-full", "web/3-dark-full", "web/2-dark-full"]);
+    expect(urls(neighbours(cards, 0, "light", true))).toEqual([
+      "web/2-light-full",
+      "web/3-light-full",
+      "web/6-light-full",
+      "web/5-light-full",
+    ]);
+    expect(urls(neighbours(cards, 3, "dark", true))).toEqual([
+      "web/5-dark-full",
+      "web/6-dark-full",
+      "web/3-dark-full",
+      "web/2-dark-full",
+    ]);
   });
 
   it("the full-size view with few screens: each neighbour once, never the shown one", () => {

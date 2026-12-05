@@ -190,7 +190,9 @@ export function ThemeToggle() {
       type="button"
       onClick={() => {
         const html = document.documentElement;
-        const dark = html.dataset.theme ? html.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+        const dark = html.dataset.theme
+          ? html.dataset.theme === "dark"
+          : matchMedia("(prefers-color-scheme: dark)").matches;
         html.dataset.theme = dark ? "light" : "dark";
       }}
     >
