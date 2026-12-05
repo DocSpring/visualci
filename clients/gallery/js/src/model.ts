@@ -393,10 +393,10 @@ export function buildModel(manifest: Manifest, options: Options = {}): Model {
       }
     }
     // The screens that have something to show; titles are made from these keys only.
-    const kept = [...screens]
+    const kept = Array.from(screens)
       .map(([key, variants]) => ({
         key,
-        variants: [...variants.values()]
+        variants: Array.from(variants.values())
           .filter((v) => v.url !== "")
           .sort((a, b) => SIZES.indexOf(a.size) - SIZES.indexOf(b.size) || THEMES.indexOf(a.theme) - THEMES.indexOf(b.theme)),
       }))

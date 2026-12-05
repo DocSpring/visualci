@@ -260,7 +260,7 @@ export class Preloader {
     const wanted = new Set(this.front.map((f) => f.item.url));
     const waiting = this.front.filter((f) => !this.running.has(f.item.url)).length;
     let free = this.parallel() - this.running.size;
-    const victims = [...this.running.values()]
+    const victims = Array.from(this.running.values())
       .filter((r) => !wanted.has(r.item.url))
       .sort((a, b) => Number(a.front) - Number(b.front));
     const back: Item[] = [];
@@ -271,7 +271,7 @@ export class Preloader {
       if (!r.front) back.push(r.item);
       free++;
     }
-    this.queue.unshift(...back);
+    this.queue = back.concat(this.queue);
     this.pump();
   }
 
@@ -295,7 +295,7 @@ export class Preloader {
 
   /** What's running, for tests. */
   inFlight(): string[] {
-    return [...this.running.keys()];
+    return Array.from(this.running.keys());
   }
 
   stop() {
@@ -368,8 +368,8 @@ export class Preloader {
     this.samples.push({ start: t.start, end: t.end, bytes: t.bytes ?? item.bytes });
     if (this.samples.length > RATE_WINDOW) this.samples.shift();
     if (this.samples.length < Math.min(3, RATE_WINDOW)) return;
-    const start = Math.min(...this.samples.map((s) => s.start));
-    const end = Math.max(...this.samples.map((s) => s.end));
+    const start = this.samples.reduce((min, s) => Math.min(min, s.start), Infinity);
+    const end = this.samples.reduce((max, s) => Math.max(max, s.end), -Infinity);
     const bytes = this.samples.reduce((sum, s) => sum + s.bytes, 0);
     const slow = bytes / ((end - start) / 1000) < SLOW_RATE;
     if (slow !== this.slow) this.flip(slow);
