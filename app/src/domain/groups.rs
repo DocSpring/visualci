@@ -98,7 +98,7 @@ pub fn entry_with(s: &Snapshot, images_by_sha256: bool) -> Entry {
 /// a database error.
 pub async fn check(build: &Build, project: &Project, params: &CheckParams) -> laravel::Result<Result<Checked, String>> {
     if build.state != "receiving" {
-        return Ok(Err("the build isn't receiving snapshots any more".into()));
+        return Ok(Err(super::builds::not_receiving(build, "snapshots")));
     }
     if params.groups.len() > 100_000 {
         return Ok(Err("at most 100000 groups".into()));

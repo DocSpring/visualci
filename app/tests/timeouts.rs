@@ -39,11 +39,11 @@ async fn set_timeout(project: &Project, minutes: i32) -> laravel::Result<Project
 async fn a_ci_build_with_no_uploads_for_the_projects_timeout_times_out(_app: Application) -> laravel::Result<()> {
     let org = fixtures::organization("acme").await?;
     let project = fixtures::project(&org, "docs").await?;
-    assert_eq!(project.receive_timeout_minutes, 30, "30 minutes by default");
+    assert_eq!(project.receive_timeout_minutes, 60, "an hour by default");
     let stale = ci_build(&project, "a1").await?;
     let recent = ci_build(&project, "a2").await?;
-    quiet_for(stale, 31).await?;
-    quiet_for(recent, 29).await?;
+    quiet_for(stale, 61).await?;
+    quiet_for(recent, 59).await?;
 
     assert_eq!(processing::expire_abandoned(Some(project.id)).await?, 1);
     let b = Build::find_or_fail(stale).await?;
@@ -55,17 +55,17 @@ async fn a_ci_build_with_no_uploads_for_the_projects_timeout_times_out(_app: App
     assert_eq!(
         b.error.as_deref(),
         Some(
-            "Timed out: no uploads for 30 minutes, so VisualCI closed this build: the CI job most likely stopped \
+            "Timed out: no uploads for 60 minutes, so VisualCI closed this build: the CI job most likely stopped \
              before `visualci build finalize`. Re-run the job to send a new build."
         )
     );
     assert!(b.completed_at.is_some());
     assert_eq!(
         check_state(&b, &project, None),
-        ("completed".into(), Some("timed_out".into()), "Timed out: no uploads for 30 minutes".into())
+        ("completed".into(), Some("timed_out".into()), "Timed out: no uploads for 60 minutes".into())
     );
     assert_eq!(builds::shown_state(&b), "timed_out");
-    assert_eq!(Build::find_or_fail(recent).await?.state, "receiving", "29 minutes is inside the timeout");
+    assert_eq!(Build::find_or_fail(recent).await?.state, "receiving", "59 minutes is inside the timeout");
     assert_eq!(processing::expire_abandoned(Some(project.id)).await?, 0, "a second run finds nothing");
     Ok(())
 }
@@ -85,7 +85,7 @@ async fn a_project_set_to_ten_minutes_times_out_at_ten(_app: Application) -> lar
     assert_eq!(b.error_code.as_deref(), Some(TIMED_OUT));
     assert_eq!(b.error, Some(timed_out_error(10)));
     assert!(b.error.as_deref().unwrap().starts_with("Timed out: no uploads for 10 minutes, so "));
-    assert_eq!(Build::find_or_fail(default_build).await?.state, "receiving", "its project waits 30 minutes");
+    assert_eq!(Build::find_or_fail(default_build).await?.state, "receiving", "its project waits an hour");
     Ok(())
 }
 
@@ -148,16 +148,30 @@ async fn a_build_with_a_recent_upload_doesnt_time_out(app: Application) -> larav
         .await
         .assert_ok();
     let id = Build::query().filter(Build::project_id.eq(project.id)).first().await?.unwrap().id;
-    quiet_for(id, 45).await?;
+    // Created an hour and a half ago, with an upload a minute ago: the clock counts from the last upload.
+    quiet_for(id, 90).await?;
     db::query!("UPDATE snapshots SET updated_at = now() - interval '1 minute' WHERE build_id = {id}").update().await?;
     assert_eq!(processing::expire_abandoned(Some(project.id)).await?, 0);
     assert_eq!(Build::find_or_fail(id).await?.state, "receiving");
 
-    db::query!("UPDATE snapshots SET updated_at = now() - interval '31 minutes' WHERE build_id = {id}")
+    db::query!("UPDATE snapshots SET updated_at = now() - interval '61 minutes' WHERE build_id = {id}")
         .update()
         .await?;
     assert_eq!(processing::expire_abandoned(Some(project.id)).await?, 1);
     assert_eq!(Build::find_or_fail(id).await?.error_code.as_deref(), Some(TIMED_OUT));
+
+    // A job still sending after that is told plainly, not lost quietly.
+    let late = app
+        .post(format!("/api/v1/builds/{pid}/snapshots"))
+        .header("authorization", &auth)
+        .json(json!({ "snapshots": [{
+            "name": "receipt", "kind": "text", "fingerprint": "c".repeat(64), "sha256": "d".repeat(64), "size": 10,
+            "content_type": "text/plain"
+        }]}))
+        .await;
+    late.assert_status(400);
+    let text = late.text();
+    assert!(text.contains("build 1 timed out") && text.contains("re-run the CI job to send a new build"), "{text}");
     Ok(())
 }
 
@@ -259,7 +273,7 @@ async fn the_receive_timeout_is_10_to_360_minutes(_app: Application) -> laravel:
         let refused = app::domain::projects::change_settings(project.clone(), change).await?;
         assert_eq!(refused.err().as_deref(), Some("receive_timeout_minutes must be 10 to 360 minutes"), "{minutes}");
     }
-    assert_eq!(Project::find_or_fail(project.id).await?.receive_timeout_minutes, 30);
+    assert_eq!(Project::find_or_fail(project.id).await?.receive_timeout_minutes, 60);
     for minutes in [10, 360] {
         assert_eq!(set_timeout(&project, minutes).await?.receive_timeout_minutes, minutes);
         assert_eq!(Project::find_or_fail(project.id).await?.receive_timeout_minutes, minutes);

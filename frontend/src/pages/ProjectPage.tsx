@@ -586,7 +586,7 @@ function Settings({
         <Field
           label="Receive timeout (minutes)"
           htmlFor="s-receive-timeout"
-          hint="10 to 360. A CI build with no uploads for this long is closed as timed out: its job most likely stopped before finalizing."
+          hint="10 to 360. A CI build with no upload for this long (counted from its last one) is closed as timed out: its job most likely stopped before finalizing."
         >
           <input
             id="s-receive-timeout"

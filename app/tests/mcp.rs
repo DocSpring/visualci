@@ -1113,7 +1113,7 @@ async fn list_builds_filters_by_state_and_marks_timed_out_builds(app: Applicatio
     }
     let project_id = f.project_id;
     db::query!(
-        "UPDATE builds SET updated_at = now() - interval '31 minutes', created_at = now() - interval '31 minutes' \
+        "UPDATE builds SET updated_at = now() - interval '61 minutes', created_at = now() - interval '61 minutes' \
          WHERE project_id = {project_id} AND number = 1"
     )
     .update()
@@ -1156,7 +1156,7 @@ async fn the_receive_timeout_is_a_project_setting(app: Application) -> laravel::
     let f = fixture().await?;
     let project = format!("{}/pdfs", f.org);
     let (err, s) = call(&app, TEST, &f.user_token, "get_project", json!({ "project": project })).await;
-    assert!(!err && s["settings"]["receive_timeout_minutes"] == 30, "30 by default: {s}");
+    assert!(!err && s["settings"]["receive_timeout_minutes"] == 60, "60 by default: {s}");
     let (err, s) =
         call(&app, TEST, &f.user_token, "update_project", json!({ "project": project, "receive_timeout_minutes": 45 }))
             .await;

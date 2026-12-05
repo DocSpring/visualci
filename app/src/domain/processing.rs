@@ -1837,7 +1837,7 @@ pub const LOCAL_FINISH_AFTER_MINUTES: i32 = 60;
 pub const TIMED_OUT: &str = "timed_out";
 
 /// The error a timed-out build carries, with its project's timeout. Its first clause, up to ", so ", is the check's
-/// title: "Timed out: no uploads for 30 minutes".
+/// title: "Timed out: no uploads for 60 minutes".
 #[must_use]
 pub fn timed_out_error(minutes: i32) -> String {
     format!(

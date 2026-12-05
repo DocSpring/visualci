@@ -211,10 +211,7 @@ pub async fn add_snapshots(
             let store = BlobStore::current().await?;
             let build = own_build(&project, pid).await?;
             if build.state != "receiving" {
-                return Err(ApiError::bad_request(format!(
-                    "build {} is {}, not receiving snapshots",
-                    build.number, build.state
-                )));
+                return Err(ApiError::bad_request(crate::domain::builds::not_receiving(&build, "snapshots")));
             }
             let settings = BuildSettings::new(&project, &build).map_err(|e| ApiError::bad_request(e.to_string()))?;
             let version = renderer_version();
@@ -275,10 +272,7 @@ pub async fn declare_bundle(
             let store = BlobStore::current().await?;
             let build = own_build(&project, pid).await?;
             if build.state != "receiving" {
-                return Err(ApiError::bad_request(format!(
-                    "build {} is {}, not receiving files",
-                    build.number, build.state
-                )));
+                return Err(ApiError::bad_request(crate::domain::builds::not_receiving(&build, "files")));
             }
             let bundle = crate::domain::bundles::declare(&build, &params.files, params.compressed_size)
                 .await?

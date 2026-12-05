@@ -352,6 +352,24 @@ pub async fn allow_empty_because(mut build: Build, reason: &str) -> Outcome<Buil
     Ok(build)
 }
 
+/// Why a build takes nothing more (`what`: "snapshots", "files"), for a client still sending to it. A build that
+/// timed out or was closed by its CI job says so, and what to do: an upload that came too late isn't lost quietly.
+#[must_use]
+pub fn not_receiving(build: &Build, what: &str) -> String {
+    let n = build.number;
+    match build.error_code.as_deref() {
+        Some(super::processing::TIMED_OUT) => format!(
+            "build {n} timed out (nothing arrived for its project's receive timeout) and was closed, so it takes no \
+             more {what}: re-run the CI job to send a new build"
+        ),
+        Some(super::processing::ABORTED) => format!(
+            "build {n} was closed because its CI job reported a failure, so it takes no more {what}: re-run the CI \
+             job to send a new build"
+        ),
+        _ => format!("build {n} is {}, not receiving {what}", build.state),
+    }
+}
+
 /// Mark a shard finished. Returns the build, now `processing` when every shard has finished.
 ///
 /// # Errors

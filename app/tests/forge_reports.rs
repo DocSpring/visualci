@@ -366,7 +366,7 @@ async fn a_timed_out_build_gets_a_timed_out_check_linking_its_job(_app: Applicat
     db::query!(
         "UPDATE builds SET state = 'receiving', review_state = 'none', \
            environment_info = jsonb_build_object('provider', 'github', 'job_url', {job}::TEXT), \
-           updated_at = now() - interval '31 minutes', created_at = now() - interval '31 minutes' WHERE id = {id}"
+           updated_at = now() - interval '61 minutes', created_at = now() - interval '61 minutes' WHERE id = {id}"
     )
     .update()
     .await?;
@@ -378,10 +378,10 @@ async fn a_timed_out_build_gets_a_timed_out_check_linking_its_job(_app: Applicat
     let check: serde_json::Value = check.json().unwrap();
     assert_eq!(check["status"], "completed");
     assert_eq!(check["conclusion"], "timed_out", "{check}");
-    assert_eq!(check["output"]["title"], "Timed out: no uploads for 30 minutes");
+    assert_eq!(check["output"]["title"], "Timed out: no uploads for 60 minutes");
     let summary = check["output"]["summary"].as_str().unwrap();
     assert!(summary.contains("[The CI job that sent it](https://github.com/acme/web/actions/runs/9)"), "{summary}");
-    assert!(summary.contains("**Error:** Timed out: no uploads for 30 minutes, so VisualCI closed"), "{summary}");
+    assert!(summary.contains("**Error:** Timed out: no uploads for 60 minutes, so VisualCI closed"), "{summary}");
     // GitLab has no timed_out: its nearest status
     let as_check = app::forge::report::Check {
         name: "VisualCI".into(),

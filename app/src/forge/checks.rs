@@ -50,7 +50,7 @@ fn live_check_state(build: &Build, project: &Project, superseded_by: Option<i32>
     let done = |c: &str, t: String| ("completed".to_string(), Some(c.to_string()), t);
     match (build.state.as_str(), build.conclusion.as_deref(), build.review_state.as_str()) {
         // Nothing arrived for the project's receive timeout: GitHub's own `timed_out`, titled "Timed out: no uploads
-        // for 30 minutes" (its error's first clause)
+        // for 60 minutes" (its error's first clause)
         ("failed", _, _) if build.error_code.as_deref() == Some(TIMED_OUT) => {
             let why = build.error.as_deref().and_then(|e| e.split(", so ").next()).unwrap_or("Timed out");
             done("timed_out", why.chars().take(120).collect())
