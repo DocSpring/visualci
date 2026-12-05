@@ -26,7 +26,10 @@ it, so a page never shows one theme's picture in place of the other's.
 
 Theme and size are the gallery's two built-in **dimensions**: ways a screen's shots differ, each with a switch. The
 `dimensions` option adds your own, such as a language or a plan, and changes the built-in ones, such as a third theme
-or a tablet size. Each value's key is a word in the shots' names:
+or a tablet size. Each value's key is a word in the shots' names. These are the options of the gallery contract's
+`dimensions` example:
+
+<!-- example: clients/gallery/contract/fixtures/dimensions/options.json -->
 
 ```json
 {
@@ -34,7 +37,8 @@ or a tablet size. Each value's key is a word in the shots' names:
     { "key": "theme", "values": [{ "key": "light", "label": "Light" }, { "key": "dark", "label": "Dark" }, { "key": "high-contrast", "label": "High contrast" }] },
     { "key": "size", "values": [{ "key": "desktop", "label": "Desktop" }, { "key": "tablet", "label": "Tablet", "below": 1024 }, { "key": "phone", "label": "Phone", "below": 768 }] },
     { "key": "lang", "label": "Language", "values": [{ "key": "en", "label": "English" }, { "key": "fr", "label": "Français" }, { "key": "de", "label": "Deutsch" }, { "key": "ja", "label": "日本語" }] }
-  ]
+  ],
+  "order": ["pricing", "home"]
 }
 ```
 

@@ -1,66 +1,8 @@
 {
   "dimensions": [
-    {
-      "key": "theme",
-      "values": [
-        {
-          "key": "light",
-          "label": "Light"
-        },
-        {
-          "key": "dark",
-          "label": "Dark"
-        },
-        {
-          "key": "high-contrast",
-          "label": "High contrast"
-        }
-      ]
-    },
-    {
-      "key": "size",
-      "values": [
-        {
-          "key": "desktop",
-          "label": "Desktop"
-        },
-        {
-          "key": "tablet",
-          "label": "Tablet",
-          "below": 1024
-        },
-        {
-          "key": "phone",
-          "label": "Phone",
-          "below": 768
-        }
-      ]
-    },
-    {
-      "key": "lang",
-      "label": "Language",
-      "values": [
-        {
-          "key": "en",
-          "label": "English"
-        },
-        {
-          "key": "fr",
-          "label": "Français"
-        },
-        {
-          "key": "de",
-          "label": "Deutsch"
-        },
-        {
-          "key": "ja",
-          "label": "日本語"
-        }
-      ]
-    }
+    { "key": "theme", "values": [{ "key": "light", "label": "Light" }, { "key": "dark", "label": "Dark" }, { "key": "high-contrast", "label": "High contrast" }] },
+    { "key": "size", "values": [{ "key": "desktop", "label": "Desktop" }, { "key": "tablet", "label": "Tablet", "below": 1024 }, { "key": "phone", "label": "Phone", "below": 768 }] },
+    { "key": "lang", "label": "Language", "values": [{ "key": "en", "label": "English" }, { "key": "fr", "label": "Français" }, { "key": "de", "label": "Deutsch" }, { "key": "ja", "label": "日本語" }] }
   ],
-  "order": [
-    "pricing",
-    "home"
-  ]
+  "order": ["pricing", "home"]
 }
