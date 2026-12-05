@@ -685,12 +685,15 @@ jobs:
       # The production site: with the Plausible snippets (analytics.ts) and, required, the WebAssembly.
       - run: pnpm install --frozen-lockfile && VISUALCI_ANALYTICS=1 VISUALCI_REQUIRE_WASM=1 pnpm build
         working-directory: frontend
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # the docs' CLI release (scripts/cli-version.mjs)
       # Unused files and dependencies in the frontend (knip.jsonc; unused exports are reported, not failed). Pinned
-      # here rather than in package.json, so its dependency tree stays out of the frontend's lockfile.
+      # here rather than in package.json, so its dependency tree stays out of the frontend's lockfile. It loads
+      # vite.config.ts, which reads the CLI release too.
       - run: pnpm dlx knip@6.49.0 --no-progress
         working-directory: frontend
         env:
-          GITHUB_TOKEN: ${{ github.token }} # the docs' CLI release (scripts/cli-version.mjs)
+          GITHUB_TOKEN: ${{ github.token }}
       # visualci.com's static site: assembled from the build and checked (every docs page has its Markdown copy, and
       # llms.txt links each one), then deployed by the site job.
       - run: VISUALCI_ANALYTICS=1 node scripts/site.mjs
