@@ -18,7 +18,7 @@ use laravel::queue::{Attempt, Queueable, job};
 use sha2::Digest;
 
 use super::ForgeKind;
-use super::report::{self, RateLimited};
+use super::report::{self, RateLimited, Refused};
 use crate::domain::builds::{Stats, stats};
 use crate::domain::changeset::{self, Target};
 use crate::domain::reviews::{self, Shown};
@@ -439,7 +439,11 @@ pub struct PostPrComment {
 
 #[job(
     name = "forge.pr_comment",
-    tries = 5,
+    // A window, not a count of runs: waiting for another post to the pull request or for the forge's rate limit
+    // releases the job, and on a busy pull request (a build per suite, each posting) five releases came before the
+    // post could run (5 Dec 2026, VISUALCI-PROD-SERVER-4). Errors still end it after five
+    retry_for = 2.hours(),
+    max_errors = 5,
     backoff = [10.seconds(), 1.minutes(), 5.minutes()],
     debounce_for = 5.seconds(),
     max_wait = 1.minutes()
@@ -473,8 +477,17 @@ impl PostPrComment {
                 Ok(())
             }
             // Without permission to comment (403), retrying won't help: it waits for the installation's owner
-            Err(e) if e.to_string().contains("HTTP 403") => {
+            Err(e) if e.downcast_ref::<Refused>().is_some_and(|r| r.status == 403) => {
                 tracing::warn!(build_id, error = %e, "no permission to comment on the pull request");
+                Ok(())
+            }
+            // Nor will it when the pull request can't take the comment: fail once, saying why
+            Err(e) if e.downcast_ref::<Refused>().is_some_and(|r| hopeless(r.status)) => {
+                attempt.fail(e.context(format!(
+                    "build {build_id}'s comment on pull request {pr_number} won't post on a retry: the pull request \
+                     or its repository is gone or out of the app's reach (404), it takes no comments (410), or its \
+                     conversation is locked or the comment was refused (422)"
+                )));
                 Ok(())
             }
             other => other,
@@ -484,6 +497,12 @@ impl PostPrComment {
     fn debounce_id(&self) -> i64 {
         self.build_id
     }
+}
+
+/// Whether the forge's refusal of a comment is one a retry can't change.
+#[must_use]
+pub fn hopeless(status: u16) -> bool {
+    matches!(status, 404 | 410 | 422)
 }
 
 /// Post or update the comment on a project's pull request. Run under the pull request's lock.

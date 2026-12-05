@@ -176,7 +176,10 @@ pub struct ReportCheck {
 
 #[job(
     name = "forge.check",
-    tries = 5,
+    // A window, not a count of runs, as forge.pr_comment's: waiting for another post of the build or for the forge's
+    // rate limit releases the job, and errors still end it after five
+    retry_for = 2.hours(),
+    max_errors = 5,
     backoff = [10.seconds(), 1.minutes(), 5.minutes()],
     debounce_for = 3.seconds(),
     max_wait = 30.seconds()

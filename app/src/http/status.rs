@@ -184,8 +184,8 @@ async fn numbers() -> laravel::Result<Json<Value>> {
              AS empty_groups, \
            (SELECT COUNT(*) FROM gallery_purge_failures WHERE created_at > now() - interval '7 days')::BIGINT \
              AS gallery_purges_failed, \
-           (SELECT COUNT(*) FROM failed_jobs WHERE failed_at > now() - interval '1 hour' \
-             AND (payload LIKE '%forge.check%' OR payload LIKE '%forge.pr_comment%'))::BIGINT AS forge_posts_failed, \
+           (SELECT COUNT(*) FROM failed_jobs \
+             WHERE payload LIKE '%forge.check%' OR payload LIKE '%forge.pr_comment%')::BIGINT AS forge_posts_failed, \
            (SELECT COUNT(*) FROM jobs WHERE attempts >= 3 \
              AND (payload LIKE '%forge.check%' OR payload LIKE '%forge.pr_comment%'))::BIGINT AS forge_posts_retrying, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(synced_at)) FROM memberships \
@@ -223,10 +223,12 @@ async fn numbers() -> laravel::Result<Json<Value>> {
         "empty_groups": get("empty_groups")?,
         // Gallery purges that used up their retries in the last week: Cloudflare may serve stale screenshots.
         "gallery_purges_failed": get("gallery_purges_failed")?,
-        // Checks and pull request comments the forge refused until they used up their retries, in the last hour: a pull
-        // request then waits for a VisualCI check that never comes. Always 0 (3 Dec 2026: GitHub refused every check
-        // waiting for review for hours, and nothing alerted). An hour, not a day, so one failure alerts for an hour and
-        // then clears, rather than hiding the next one for a day (sc-9145).
+        // Checks and pull request comments the forge refused until they used up their retries, still in failed_jobs: a
+        // pull request then waits for a VisualCI check that never comes. Always 0 (3 Dec 2026: GitHub refused every check
+        // waiting for review for hours, and nothing alerted). It clears when the job is retried or forgotten, not after a
+        // time, so the check stays red until someone deals with it and goes green once they have (5 Dec 2026: an hour's
+        // window, sc-9145, kept it red after the failure was handled). A new failure while it's red still alerts through
+        // the metrics (visualci_forge_posts_failed_24h's rise).
         "forge_posts_failed": get("forge_posts_failed")?,
         // Posts on their third try or later, still retrying: a refusal that's about to become a failure.
         "forge_posts_retrying": get("forge_posts_retrying")?,

@@ -346,7 +346,9 @@ fn the_comments_hash_leaves_out_its_images_signatures() {
 }
 
 /// A check or comment the forge kept refusing until it used up its retries shows on /status (and the metrics), so it
-/// alerts instead of leaving a pull request waiting for a check that never comes (3 Dec 2026).
+/// alerts instead of leaving a pull request waiting for a check that never comes (3 Dec 2026). /status counts the
+/// failures still in failed_jobs, however old: retrying or forgetting the job clears it, and nothing else does
+/// (5 Dec 2026: a time window kept the check red for a failure already dealt with).
 #[laravel::test]
 async fn refused_checks_show_on_the_status(app: Application) -> laravel::Result<()> {
     assert_eq!(app.get("/status").await.json()["forge_posts_failed"], 0);
@@ -354,13 +356,16 @@ async fn refused_checks_show_on_the_status(app: Application) -> laravel::Result<
     let payload = r#"{"displayName":"forge.check","data":{"build_id":91}}"#;
     db::query!(
         "INSERT INTO failed_jobs (job_id, connection, queue, payload, error, failed_at) \
-         VALUES ({job}, 'database', 'default', {payload}, 'GitHub check run: HTTP 422', now())"
+         VALUES ({job}, 'database', 'default', {payload}, 'GitHub check run: HTTP 422', now() - interval '3 days')"
     )
     .update()
     .await?;
     let status = app.get("/status").await.json().clone();
-    assert_eq!(status["forge_posts_failed"], 1, "{status}");
+    assert_eq!(status["forge_posts_failed"], 1, "an old failure nobody dealt with still shows: {status}");
     assert_eq!(status["forge_posts_retrying"], 0, "{status}");
+
+    db::query!("DELETE FROM failed_jobs WHERE job_id = {job}").update().await?;
+    assert_eq!(app.get("/status").await.json()["forge_posts_failed"], 0, "retried or forgotten, it clears");
     Ok(())
 }
 
@@ -439,5 +444,42 @@ async fn a_deleted_projects_pull_request_without_a_comment_gets_none(_app: Appli
     let github = github();
     app::forge::pr_comment::PostPrComment { build_id: build.id }.dispatch().await?;
     assert!(!github.sent().iter().any(|r| r.url().contains("/comments")), "no comment");
+    Ok(())
+}
+
+/// Waiting for another post or the forge's rate limit releases the jobs, and a busy pull request (a build per suite,
+/// each posting) used up five runs that way before its comment could post (VISUALCI-PROD-SERVER-4): a time window
+/// bounds the retries instead, and errors still end them after five.
+#[test]
+fn waiting_doesnt_use_up_the_forge_jobs_tries() {
+    use laravel::queue::Job;
+    for options in [app::forge::pr_comment::PostPrComment::options(), app::forge::checks::ReportCheck::options()] {
+        assert!(options.retry_for.is_some(), "a window, not a count of runs");
+        assert_eq!(options.max_errors, Some(5));
+    }
+}
+
+/// A pull request that can't take the comment (gone, or its conversation locked) fails the job at once, saying why,
+/// rather than five times over.
+#[laravel::test(app = github_app)]
+async fn a_comment_the_pull_request_cant_take_fails_once(_app: Application) -> laravel::Result<()> {
+    assert!(app::forge::pr_comment::hopeless(422) && app::forge::pr_comment::hopeless(404));
+    assert!(!app::forge::pr_comment::hopeless(500) && !app::forge::pr_comment::hopeless(502));
+    let build = linked_build(counts(1, 2)).await?;
+    let github = client::fake()
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/repos/acme/web/issues/5/comments?*", json!([]))
+        .with(
+            "api.github.com/repos/acme/web/issues/5/comments",
+            client::response()
+                .status(422)
+                .json(json!({ "message": "Unable to create comment because issue is locked." })),
+        );
+    let posted = app::forge::pr_comment::PostPrComment { build_id: build.id }.dispatch().await;
+
+    let error = format!("{:#}", posted.expect_err("the job fails"));
+    assert!(error.contains("won't post on a retry") && error.contains("issue is locked"), "{error}");
+    let posts = github.sent().iter().filter(|r| r.method() == "POST" && r.url().contains("/comments")).count();
+    assert_eq!(posts, 1, "tried once");
     Ok(())
 }

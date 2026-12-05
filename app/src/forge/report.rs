@@ -73,8 +73,25 @@ fn gitlab_target(project: &Project) -> Option<(Target, Repository)> {
 }
 
 fn err(what: &str, status: u16, body: &str) -> laravel::Error {
-    laravel::Error::msg(format!("{what}: HTTP {status}: {}", body.chars().take(300).collect::<String>()))
+    Refused { what: what.to_string(), status, body: body.chars().take(300).collect() }.into()
 }
+
+/// The forge answered a post with an error status (other than its rate limit: [`RateLimited`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    pub what: String,
+    pub status: u16,
+    /// The start of the forge's answer.
+    pub body: String,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: HTTP {}: {}", self.what, self.status, self.body)
+    }
+}
+
+impl std::error::Error for Refused {}
 
 /// The forge's rate limit was reached: try again after `retry_in` (the jobs release themselves for that long, rather
 /// than taking it for missing permission).

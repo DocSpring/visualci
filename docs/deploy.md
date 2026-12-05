@@ -132,10 +132,13 @@ Gatus (talira-ai/infra `k3s/resources/gatus/internal.yaml`, applied by talira in
 - `oldest_deleted_project_unpurged_seconds < 691200`, every 5 minutes, twice in a row: a deleted project past 8 days
   and not purged, so its data outlives the promise. The queued purge and the daily 02:00 sweep both stopped: check
   `queue:failed` and the scheduler, then purge it.
-- `forge_posts_failed == 0`: a check or pull request comment GitHub refused until its retries ran out, in the last
-  hour; a pull request then waits for a check that never comes. Read the job's error in `failed_jobs`: a 422 or 403
-  is usually the GitHub App's permissions or a check GitHub won't accept; retry with `queue:retry <id>` once fixed.
-  It clears an hour after the last failure.
+- `forge_posts_failed == 0`: checks and pull request comments GitHub refused until their retries ran out, still in
+  `failed_jobs`; a pull request then waits for a check or comment that never comes. Read the job's error with
+  `queue:failed`: a 404, 410 or 422 on a comment is a pull request that can't take one (gone, locked), and a 403 or
+  422 on a check is usually the GitHub App's permissions or a check GitHub won't accept. Once fixed, `queue:retry <id>`
+  posts it again; when a newer post has already brought the pull request up to date, or it can never post,
+  `queue:forget <id>`. Either clears the check, and it doesn't clear by itself. The metric
+  `visualci_forge_posts_failed_24h` still counts the last 24 hours' failures, for infra's alert on new ones.
 - `oldest_access_recheck_seconds < 5400`: someone a webhook queued for an access recheck has waited 90 minutes. The
   debounced recheck takes them in about 2 minutes and the hourly forge sync anyway, so both stopped: check the
   worker and the forge sync heartbeat.

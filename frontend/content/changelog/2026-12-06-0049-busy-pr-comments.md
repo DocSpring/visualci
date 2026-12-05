@@ -1,0 +1,1 @@
+A pull request comment no longer goes missing on a busy pull request. When several builds post to the same comment, the later ones wait their turn for up to two hours, where they used to give up after five waits. A comment GitHub won't take (a locked conversation, a deleted pull request) is reported once, with the reason.
