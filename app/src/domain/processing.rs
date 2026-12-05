@@ -2017,16 +2017,16 @@ pub async fn close_for_ended_run(
     Ok(ids.len())
 }
 
+/// Files [`compare_now`] downloads at a time to fingerprint them: it runs in the web process, where each file in flight
+/// is held whole.
+const WEB_FINGERPRINT_CONCURRENCY: usize = 2;
+
 /// Compare some of a build's snapshots now, before it's finalized: a local run checks each test's snapshots as the test
 /// makes them. Snapshots whose files haven't arrived or whose PDFs are still rendering come back `pending`; ask again.
 /// Finalizing compares everything again, so these results are never the final word.
 ///
 /// # Errors
 /// `Ok(Err(message))` when the organization is out of credits; `Err` on a database or storage error.
-/// Files [`compare_now`] downloads at a time to fingerprint them: it runs in the web process, where each file in flight
-/// is held whole.
-const WEB_FINGERPRINT_CONCURRENCY: usize = 2;
-
 pub async fn compare_now(
     build: &Build,
     store: &BlobStore,

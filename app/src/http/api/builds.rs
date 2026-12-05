@@ -467,16 +467,16 @@ struct CompareTarget {
 }
 
 /// How long an early comparison waits for another one of the same build (a local run's parallel tests) or its
-/// processing, before it answers 409 to be asked again.
+/// processing, before it answers 429 to be asked again.
 const COMPARE_WAIT_SECONDS: i64 = 20;
 
-/// How many compare requests one web process runs at once (`VISUALCI_COMPARE_CONCURRENCY`, 2 by default). Each
-/// downloads and diffs files in the request (a few files of up to 64 MiB in flight, a diff holding both sides): with
-/// no bound across builds, a handful of local runs comparing at once could pass a web pod's memory (sc-10076).
+/// How many compare requests one web process runs at once (`VISUALCI_COMPARE_CONCURRENCY`). Each downloads and diffs
+/// files in the request (a few files of up to 64 MiB in flight, a diff holding both sides): with no bound across
+/// builds, a handful of local runs comparing at once could pass a web pod's memory (sc-10076).
 fn compare_slots() -> &'static tokio::sync::Semaphore {
     static SLOTS: std::sync::LazyLock<tokio::sync::Semaphore> = std::sync::LazyLock::new(|| {
-        let n = std::env::var("VISUALCI_COMPARE_CONCURRENCY").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0);
-        tokio::sync::Semaphore::new(n.unwrap_or(2))
+        let n = laravel::config().section::<crate::config::Processing>().compare_concurrency;
+        tokio::sync::Semaphore::new(n.max(1))
     });
     &SLOTS
 }
@@ -484,8 +484,8 @@ fn compare_slots() -> &'static tokio::sync::Semaphore {
 /// How long a compare request waits for a slot before it's answered 429: queued briefly rather than refused, inside the
 /// request's 30 seconds with the build's own lock wait ([`COMPARE_WAIT_SECONDS`]) and the comparison after it.
 const COMPARE_SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
-/// How long the 429 asks the client to wait (`Retry-After`). The CLI tries ten times, so a run rides out about three
-/// minutes of a full server (10 × (8 s queued + 10 s waiting)) before it fails.
+/// How long the 429 asks the client to wait (`Retry-After`). The CLI tries ten times (nine waits), so a run rides out
+/// about three minutes of a full server (8 s queued each try, 10 s or more between tries, with jitter) before it fails.
 const COMPARE_RETRY_SECS: u64 = 10;
 
 /// A slot in `slots`, waiting at most `wait`; `None` when none came free.
@@ -535,28 +535,29 @@ pub async fn compare(
             }
             let wanted: Vec<(String, String)> = params.snapshots.into_iter().map(|t| (t.name, t.platform)).collect();
             let version = renderer_version();
-            // A few comparisons at a time per web process, whatever builds they're for: each holds files and diffs in
-            // memory. Past that the client is told to ask again (the CLI retries a 429 by itself).
-            let Some(_slot) = compare_slot(compare_slots(), COMPARE_SLOT_WAIT).await else {
-                return Err(ApiError::too_many_requests(format!(
-                    "the server is busy comparing other snapshots; ask again in {COMPARE_RETRY_SECS} seconds"
-                ))
-                .retry_after(COMPARE_RETRY_SECS));
+            let busy = |message: &str| {
+                ApiError::too_many_requests(format!("{message}; ask again in {COMPARE_RETRY_SECS} seconds"))
+                    .retry_after(COMPARE_RETRY_SECS)
             };
             // Under the build's processing lock and outside any transaction: the comparisons' downloads and diffs hold
-            // no database connection or row locks (uploads register the same blobs meanwhile).
+            // no database connection or row locks (uploads register the same blobs meanwhile). Then a few comparisons
+            // at a time per web process, whatever builds they're for: each holds files and diffs in memory. The slot
+            // is taken inside the lock, so a request waiting for its build holds none. Either wait running out is a
+            // 429, which the CLI asks again after by itself: a busy server never fails a run.
             let compared = crate::domain::processing::exclusive(build.id, COMPARE_WAIT_SECONDS, || async {
+                let Some(_slot) = compare_slot(compare_slots(), COMPARE_SLOT_WAIT).await else { return Ok(None) };
                 let build = Build::find_or_fail(build.id).await?;
-                crate::domain::processing::compare_now(&build, &store, &version, &wanted).await
+                crate::domain::processing::compare_now(&build, &store, &version, &wanted).await.map(Some)
             })
             .await
             .map_err(|e| {
                 if e.is::<laravel::cache::LockTimeout>() {
-                    ApiError::conflict("the build is busy comparing other snapshots; ask again in a few seconds")
+                    busy("the build is busy comparing other snapshots")
                 } else {
                     e.into()
                 }
             })?
+            .ok_or_else(|| busy("the server is busy comparing other snapshots"))?
             .map_err(ApiError::bad_request)?;
             let missing: Vec<&str> = wanted
                 .iter()
