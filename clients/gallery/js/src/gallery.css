@@ -242,6 +242,7 @@
 .vg-seg button:focus-visible,
 .vg-icon:focus-visible,
 .vg-thumb:focus-visible,
+.vg-new:focus-visible,
 .vg-tabs [role="tab"]:focus-visible,
 .vg-credit a:focus-visible,
 .vg-see-all a:focus-visible {
@@ -380,6 +381,14 @@
   background: var(--vg-accent);
   border-radius: 999px;
   pointer-events: none;
+}
+/* A badge that links to the change in VisualCI (an item's `snapshot`): clickable, over the card's own link. */
+.vg[data-vg] a.vg-new {
+  pointer-events: auto;
+  text-decoration: none;
+}
+.vg[data-vg] a.vg-new:hover {
+  text-decoration: underline;
 }
 /* Before the script runs: the page's <html data-theme> when it's set, else the reader's setting. */
 :root[data-theme="light"]

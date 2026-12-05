@@ -24,8 +24,8 @@ mod askama_template;
 mod axum_app;
 
 const CSS: &str =
-    r#"<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.5.0/dist/gallery.css">"#;
-const JS: &str = r#"<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.5.0/dist/gallery.iife.js"></script>"#;
+    r#"<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.6.0/dist/gallery.css">"#;
+const JS: &str = r#"<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.6.0/dist/gallery.iife.js"></script>"#;
 const HYDRATE: &str = r#"<script>document.querySelectorAll("[data-vg]").forEach(function (el) { VisualCIGallery.hydrate(el); });</script>"#;
 
 fn manifest_path() -> PathBuf {

@@ -24,7 +24,8 @@
     "and": " and ",
     "search": "Search screens",
     "empty": "No screens match",
-    "new": "New"
+    "new": "New",
+    "change": "New in {title}: see what changed"
   },
   "search": false,
   "zoom": true,
@@ -91,6 +92,7 @@
           "title": "Signing",
           "caption": "Not shown in a strip",
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -125,6 +127,7 @@
           "title": "Data requests",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -159,6 +162,7 @@
           "title": "Html editor",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -193,6 +197,7 @@
           "title": "Pdf editor",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -227,6 +232,7 @@
           "title": "Settings",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -261,6 +267,7 @@
           "title": "Submissions",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -295,6 +302,7 @@
           "title": "Templates",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -346,6 +354,7 @@
           "title": "Home",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {

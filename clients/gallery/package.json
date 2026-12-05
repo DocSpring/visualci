@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "pnpm -r build",
-    "test": "pnpm -r test"
+    "test": "node scripts/check-versions.mjs && pnpm -r test"
   },
   "packageManager": "pnpm@10.12.4"
 }

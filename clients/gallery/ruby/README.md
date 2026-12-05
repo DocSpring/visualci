@@ -46,7 +46,7 @@ Keyword arguments, the contract's options in Ruby spelling: `title` (default `te
 `theme_switch`, `see_all`, `preload` (`false` turns predictive preloading off; `{ count: 100, bytes: 20_000_000 }`
 sets its caps, any of `fold`, `count`, `bytes` and `parallel`, the rest keeping their defaults), `deep_links` (`true`
 puts the shown tab, open screen and chosen values in the URL's hash), `text` (the gallery's own words, any of `label`,
-`open`, `previous`, `next`, `close`, `back`, `forward`, `credit`, `and`, `search`, `empty` and `new`:
+`open`, `previous`, `next`, `close`, `back`, `forward`, `credit`, `and`, `search`, `empty`, `new` and `change`:
 `{ label: 'Captures', close: 'Fermer' }`), `search` (the grid's search box, filtering cards by title and caption: a
 number, default `40`, shows it once the gallery has that many screens; `true` always, `false` never), `zoom` (`false`
 turns off zooming in the full-size view) and `new_badges` (`true` marks screens whose picture changed in the last 30

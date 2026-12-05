@@ -21,7 +21,8 @@
     "and": " and ",
     "search": "Search screens",
     "empty": "No screens match",
-    "new": "New"
+    "new": "New",
+    "change": "New in {title}: see what changed"
   },
   "search": false,
   "zoom": true,
@@ -88,6 +89,7 @@
           "title": "Overview",
           "caption": "What needs you, every machine with its sessions, and the newest events.",
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -148,6 +150,7 @@
           "title": "Access",
           "caption": "Requests waiting for your approval.",
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -182,6 +185,7 @@
           "title": "Logo",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -216,6 +220,7 @@
           "title": "The preview",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -250,6 +255,7 @@
           "title": "Status",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -301,6 +307,7 @@
           "title": "Sessions",
           "caption": "Every session on every machine.",
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -335,6 +342,7 @@
           "title": "Approval",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -386,6 +394,7 @@
           "title": "Approval",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {
@@ -420,6 +429,7 @@
           "title": "Proposal",
           "caption": null,
           "since": "2026-12-01T09:00:00+00:00",
+          "change": null,
           "variants": [
             {
               "values": {

@@ -136,7 +136,9 @@ function card(
     imgs.map((i) => image(model, g, sc.title, i, shown(i))).join("") +
     "</a>" +
     (model.newBadges !== null && sc.since !== null
-      ? `<span class="vg-new" hidden>${escapeHtml(model.text.new)}</span>`
+      ? sc.change !== null
+        ? `<a class="vg-new" href="${escapeHtml(sc.change)}" aria-label="${fill(model.text.change, "{title}", escapeHtml(sc.title))}" hidden>${escapeHtml(model.text.new)}</a>`
+        : `<span class="vg-new" hidden>${escapeHtml(model.text.new)}</span>`
       : "") +
     `<${heading} class="vg-card-title">${escapeHtml(sc.title)}</${heading}>` +
     (caption && sc.caption !== null ? `<p class="vg-caption">${escapeHtml(sc.caption)}</p>` : "") +
