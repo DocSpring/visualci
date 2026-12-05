@@ -188,6 +188,50 @@ export function Landing() {
           </div>
         </section>
 
+        <section className="lp-section" id="screenshots">
+          <div className="lp-wrap">
+            <div className="lp-stack">
+              <h2>Browser screenshots, compared on every pull request</h2>
+              <p>
+                Upload the screenshots your <a href={siteUrl('/docs/screenshots/playwright/')}>Playwright</a>,{' '}
+                <a href={siteUrl('/docs/screenshots/cypress/')}>Cypress</a> or Capybara tests already take, or any PNG,
+                JPEG or WebP. VisualCI compares each one with its approved baseline and boxes every region that changed.
+                Look at it side by side, as a diff image or with a slider, then approve it or fix the code.
+              </p>
+              <p>
+                Each browser and device keeps its own baseline, and a threshold absorbs anti-aliasing. The pull
+                request’s check waits until every change is reviewed, and its comment shows each change close up.{' '}
+                <a href={siteUrl('/docs/screenshots/')}>Screenshots docs</a>
+              </p>
+              <pre className="lp-quote lp-code mono">{'visualci upload --platform chrome-linux tmp/screenshots'}</pre>
+            </div>
+            <figure className="lp-shot">
+              <div className="lp-shot-img lp-shot-crop lp-shot-crop-wide">
+                <GalleryImage
+                  className="lp-shot-light"
+                  name="screenshots/app/snapshot/image/1440-light"
+                  width={1440}
+                  height={900}
+                  sizes="(max-width: 1200px) calc(100vw - 32px), 1112px"
+                  alt="VisualCI's review of a changed dashboard screenshot: the button that turned from blue to green is boxed in the baseline and in this build"
+                />
+                <GalleryImage
+                  className="lp-shot-dark"
+                  name="screenshots/app/snapshot/image/1440-dark"
+                  width={1440}
+                  height={900}
+                  sizes="(max-width: 1200px) calc(100vw - 32px), 1112px"
+                  alt="The same review in dark mode"
+                />
+              </div>
+              <figcaption>
+                A dashboard’s button changed colour, and VisualCI boxed it in both versions. This screenshot comes from
+                VisualCI’s own <a href={siteUrl('/screenshots/')}>public gallery</a>.
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+
         <section className="lp-section" id="snapshots">
           <div className="lp-wrap lp-split">
             <div className="lp-stack">
@@ -244,8 +288,9 @@ export function Landing() {
         <section className="lp-section" id="pages">
           <div className="lp-wrap">
             <div className="lp-stack">
-              <h2>Diffs that understand PDF pages</h2>
+              <h2>PDFs, page by page</h2>
               <p>
+                A PDF gets the same review, one page at a time: the changed regions boxed, a diff image and a slider.
                 Each page is fingerprinted, so pages are matched by content instead of by position. A document that
                 gains a page shows one inserted page, not every later page changed.
               </p>
@@ -300,10 +345,10 @@ export function Landing() {
                 </div>
               </div>
               <div className="lp-feature">
-                <h3>Changed regions, highlighted</h3>
+                <h3>The same pixels everywhere</h3>
                 <p>
-                  Side by side, the diff image, or a slider between base and head. Every changed area is boxed, down to
-                  a single ticked checkbox.
+                  A Mac and a Linux CI machine rasterize the same PDF differently, so VisualCI renders PDFs itself, with
+                  one pinned renderer and its fonts. A run on your laptop and a run in CI get the same baseline.
                 </p>
               </div>
             </div>
@@ -313,16 +358,12 @@ export function Landing() {
         <section className="lp-section">
           <div className="lp-wrap lp-split">
             <div className="lp-stack">
-              <h2>PDFs, screenshots and snapshots</h2>
+              <h2>One upload for everything your tests produce</h2>
               <p>
-                Send PDFs, browser screenshots, <a href={siteUrl('/docs/screenshots/mobile/')}>mobile app screenshots</a>{' '}
-                from iOS, Android, React Native and Flutter tests, or plain images. The CLI fingerprints each file first,
-                so anything VisualCI has already seen is never uploaded again.
-              </p>
-              <p>
-                PDFs get one extra step. A Mac and a Linux CI machine rasterize the same PDF differently, so VisualCI
-                renders PDFs itself, with one pinned renderer and its fonts. A run on your laptop and a run in CI get the
-                same pixels and the same baseline.
+                Browser screenshots, <a href={siteUrl('/docs/screenshots/mobile/')}>mobile app screenshots</a> from iOS,
+                Android, React Native and Flutter tests, PDFs, plain images, and JSON, HTML or text snapshots go into
+                the same build. The CLI fingerprints each file first, so anything VisualCI has already seen is never
+                uploaded again.
               </p>
             </div>
             <dl className="lp-specs">

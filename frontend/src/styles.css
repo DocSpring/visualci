@@ -3930,6 +3930,11 @@ svg.regions-dim {
   }
 }
 
+/* A screenshot whose content is wider than it is tall: shown from the top, cut below the review panel. */
+.lp-shot-crop-wide {
+  aspect-ratio: 1440 / 700;
+}
+
 /* A gallery screenshot that couldn't load: its description, in the space it would have taken. */
 .gallery-missing {
   display: grid;
