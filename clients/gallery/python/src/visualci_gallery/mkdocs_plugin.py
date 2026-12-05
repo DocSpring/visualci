@@ -1,4 +1,5 @@
-"""The MkDocs plugin: a ```visualci-gallery fenced block in any page becomes the gallery, rendered when the site builds.
+"""The MkDocs plugin: a ```visualci-gallery fenced block in any page becomes the gallery, rendered when the site builds,
+and a ```visualci-screenshot block one screenshot.
 
     # mkdocs.yml
     plugins:
@@ -19,6 +20,9 @@ invalid options, fail the build, naming the page. The plugin adds the library's 
 the gallery's sizes scaled to Material's text, and a small script that hydrates each gallery, again after Material's
 instant navigation. With theme_switch: false a gallery follows Material's palette toggle.
 
+A ```visualci-screenshot block is YAML too: `manifest`, then screenshot()'s options (screen, group, theme, size, alt,
+link, thumb, loading, dimensions, groups): an <img>, or a <picture> that shows the dark shot to dark readers.
+
 Plugin options: `timeout` (seconds for each try, default 20) and `attempts` (default 3).
 """
 
@@ -35,7 +39,7 @@ from mkdocs.exceptions import PluginError
 from mkdocs.plugins import BasePlugin
 from mkdocs.structure.files import File, Files
 
-from . import GalleryError, fetch, render, static_dir
+from . import GalleryError, fetch, render, screenshot, static_dir
 
 ASSETS = "assets/visualci_gallery"
 FENCE = re.compile(r"^([ \t]*)(`{3,}|~{3,})\s*([^\s`]*)[^`]*$")
@@ -93,9 +97,14 @@ class GalleryConfig(Config):
     attempts = config_options.Type(int, default=3)
 
 
-def gallery_blocks(markdown: str):
-    """Each ```visualci-gallery block outside other code blocks, at any indent (inside an admonition, a content tab or
-    a list item): (start line, end line after it, its indent, its YAML text without that indent)."""
+# A block's info string, and what turns its options into HTML.
+KINDS = {"visualci-gallery": render, "visualci-screenshot": screenshot}
+
+
+def fenced_blocks(markdown: str):
+    """Each ```visualci-gallery or ```visualci-screenshot block outside other code blocks, at any indent (inside an
+    admonition, a content tab or a list item): (start line, end line after it, its indent, its YAML text without that
+    indent, its kind)."""
     lines = markdown.split("\n")
     i = 0
     while i < len(lines):
@@ -108,9 +117,9 @@ def gallery_blocks(markdown: str):
         end = i + 1
         while end < len(lines) and not closing.match(lines[end]):
             end += 1
-        if info == "visualci-gallery":
+        if info in KINDS:
             body = [line[len(indent) :] if line.startswith(indent) else line.lstrip() for line in lines[i + 1 : end]]
-            yield i, min(end + 1, len(lines)), indent, "\n".join(body)
+            yield i, min(end + 1, len(lines)), indent, "\n".join(body), info
         i = end + 1
 
 
@@ -146,23 +155,23 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
         return self._manifests[url]
 
     def on_page_markdown(self, markdown: str, page, **kwargs):
-        blocks = list(gallery_blocks(markdown))
+        blocks = list(fenced_blocks(markdown))
         if not blocks:
             return markdown
         lines = markdown.split("\n")
         where = page.file.src_uri
         tokens = self._pages.setdefault(where, [])
-        for start, end, indent, text in reversed(blocks):
+        for start, end, indent, text, kind in reversed(blocks):
             try:
                 options = yaml.safe_load(text) or {}
                 if not isinstance(options, dict) or not isinstance(options.get("manifest"), str):
                     raise GalleryError("the block needs manifest: <the gallery manifest's URL>")
                 url = options.pop("manifest")
-                html = render(self._manifest(url), **options)
+                html = KINDS[kind](self._manifest(url), **options)
             except yaml.YAMLError as e:
-                raise PluginError(f"visualci-gallery in {where}: the block isn't valid YAML: {e}") from e
+                raise PluginError(f"{kind} in {where}: the block isn't valid YAML: {e}") from e
             except (GalleryError, TypeError) as e:
-                raise PluginError(f"visualci-gallery in {where}: {e}") from e
+                raise PluginError(f"{kind} in {where}: {e}") from e
             # A token Markdown leaves alone, swapped for the HTML once the page is HTML (on_page_content).
             token = f"VISUALCIGALLERY{secrets.token_hex(8)}"
             self._html[token] = html

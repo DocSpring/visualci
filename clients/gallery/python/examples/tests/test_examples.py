@@ -307,6 +307,10 @@ class MkDocsExample(unittest.TestCase):
                 self.assertLess(html.index(css), html.index(material))
                 lib = html.index(f'<script src="{prefix}assets/visualci_gallery/visualci_gallery.js"></script>')
                 self.assertLess(lib, html.index(f'<script src="{prefix}assets/visualci_gallery/init.js"></script>'))
+        # The screenshot block: one screenshot's HTML in place of the fence.
+        shot = visualci_gallery.screenshot(MANIFEST, screen="overview", link=True).rstrip("\n")
+        self.assertIn(shot, self.page(out, "overview"))
+        self.assertNotIn("visualci-screenshot\nmanifest", self.page(out, "overview"))
         for name in ("visualci_gallery.js", "visualci_gallery.css"):
             self.assertEqual((STATIC / name).read_bytes(), (out / "assets/visualci_gallery" / name).read_bytes())
         material = (out / "assets/visualci_gallery/material.css").read_text(encoding="utf-8")
@@ -335,21 +339,39 @@ class MkDocsExample(unittest.TestCase):
             ("manifest: [", "the block isn't valid YAML"),
             ("manifest: https://app.visualci.com/g/acme/web.json\nlayout: carousel", "gallery option layout is invalid"),
             ("manifest: https://app.visualci.com/g/acme/web.json\nheadingLevel: 3", "unexpected keyword argument 'headingLevel'"),
-        ]:
+                ]:
             with self.subTest(text=text):
                 tmp = tempfile.TemporaryDirectory()
                 self.addCleanup(tmp.cleanup)
                 docs = Path(tmp.name)
-                for name in ("index.md", "screenshots.md", "tour.md", "app.md"):
+                for name in ("index.md", "screenshots.md", "tour.md", "app.md", "overview.md"):
                     (docs / name).write_text("# Page\n", encoding="utf-8")
                 (docs / "tour.md").write_text(f"# Tour\n\n```visualci-gallery\n{text}\n```\n", encoding="utf-8")
                 self.assert_build_fails(f"visualci-gallery in tour.md: .*{re.escape(message)}", docs=docs)
 
-    def test_blocks_inside_other_code_blocks_stay_code(self):
-        from visualci_gallery.mkdocs_plugin import gallery_blocks
+    def test_refuses_a_bad_screenshot_block(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        docs = Path(tmp.name)
+        for name in ("index.md", "screenshots.md", "app.md", "overview.md"):
+            (docs / name).write_text("# Page\n", encoding="utf-8")
+        (docs / "tour.md").write_text(
+            "# Tour\n\n```visualci-screenshot\nmanifest: https://app.visualci.com/g/acme/web.json\nscreen: pricing\n```\n",
+            encoding="utf-8",
+        )
+        self.assert_build_fails("visualci-screenshot in tour.md: .*the gallery manifest has no screen pricing", docs=docs)
 
-        text = "````md\n```visualci-gallery\nmanifest: x\n```\n````\n\n~~~visualci-gallery\nmanifest: y\n~~~\n"
-        self.assertEqual([(6, 9, "", "manifest: y")], list(gallery_blocks(text)))
+    def test_blocks_inside_other_code_blocks_stay_code(self):
+        from visualci_gallery.mkdocs_plugin import fenced_blocks
+
+        text = (
+            "````md\n```visualci-gallery\nmanifest: x\n```\n````\n\n~~~visualci-gallery\nmanifest: y\n~~~\n\n"
+            "```visualci-screenshot\nmanifest: z\n```\n"
+        )
+        self.assertEqual(
+            [(6, 9, "", "manifest: y", "visualci-gallery"), (10, 13, "", "manifest: z", "visualci-screenshot")],
+            list(fenced_blocks(text)),
+        )
 
     def test_indented_blocks_and_raw_html(self):
         """A block in an admonition, in a list item, and inside raw HTML: each becomes the gallery, and no
@@ -357,7 +379,7 @@ class MkDocsExample(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         docs = Path(tmp.name)
-        for name in ("index.md", "screenshots.md", "app.md"):
+        for name in ("index.md", "screenshots.md", "app.md", "overview.md"):
             (docs / name).write_text("# Page\n", encoding="utf-8")
         block = lambda gid, pad: "\n".join(
             pad + line for line in ["```visualci-gallery", "manifest: https://app.visualci.com/g/acme/web.json", f"id: {gid}", "title: null", "```"]
