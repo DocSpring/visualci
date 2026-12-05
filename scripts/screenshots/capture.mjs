@@ -167,12 +167,14 @@ async function main() {
 
   let count = 0
   // The app's pages first: the site's figures show this run's screenshots of them (the gallery route above).
-  const ordered = pages().sort(([a], [b]) => Number(!a.startsWith('app/')) - Number(!b.startsWith('app/')))
+  // Then the site's published pages (site/), which the landing page shows too.
+  const rank = (name) => (name.startsWith('app/') ? 0 : name.startsWith('site/') ? 1 : 2)
+  const ordered = pages().sort(([a], [b]) => rank(a) - rank(b))
   for (const [name, target, signedIn, variants] of ordered) {
     if (opts.only && !name.includes(opts.only)) continue
     // Each screenshot at 1x (the baseline VisualCI compares). The app's, which the public gallery publishes, again at 2x
     // (`<variant>-2x`) for high-density screens: visualci.com's own pages use it in their srcset.
-    const scales = name.startsWith('app/') ? [1, 2] : [1]
+    const scales = name.startsWith('app/') || name.startsWith('site/') ? [1, 2] : [1]
     for (const [variant, scale] of variants.flatMap((v) => scales.map((x) => [v, x]))) {
       const ctx = await context(variant, signedIn, scale)
       const page = await ctx.newPage()

@@ -3795,6 +3795,11 @@ svg.regions-dim {
   display: block;
 }
 
+/* A screenshot beside a section's text (a split section's second column), not under it. */
+.lp-shot-side {
+  margin: 0;
+}
+
 /* A tall screenshot shown from the top: the frame keeps its shape before the image loads. */
 .lp-shot-crop {
   aspect-ratio: 1440 / 1100;
