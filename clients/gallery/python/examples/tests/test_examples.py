@@ -361,6 +361,32 @@ class MkDocsExample(unittest.TestCase):
         )
         self.assert_build_fails("visualci-screenshot in tour.md: .*the gallery manifest has no screen pricing", docs=docs)
 
+    def test_pins_a_version(self):
+        """A block's ref reads that version's manifest (`…/web@v2-0-0.json`); ref: null, the main one. A ref no version
+        can have fails the build before anything is fetched."""
+        from visualci_gallery import mkdocs_plugin
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        docs = Path(tmp.name)
+        for name in ("index.md", "screenshots.md", "app.md", "overview.md"):
+            (docs / name).write_text("# Page\n", encoding="utf-8")
+        block = lambda gid, ref: f"```visualci-gallery\nmanifest: https://app.visualci.com/g/acme/web.json\nid: {gid}\n{ref}\n```"
+        (docs / "tour.md").write_text(f"# Tour\n\n{block('a', 'ref: v2.0.0')}\n\n{block('b', 'ref: null')}\n", encoding="utf-8")
+        urls: list[str] = []
+
+        def record(u: str, **kwargs):
+            urls.append(u)
+            return MANIFEST
+
+        with mock.patch.object(mkdocs_plugin, "fetch", record):
+            self.build(docs=docs)
+            self.assertEqual(["https://app.visualci.com/g/acme/web@v2-0-0.json", url("/g/acme/web.json")], sorted(urls, reverse=True))
+            (docs / "tour.md").write_text(f"# Tour\n\n{block('a', 'ref: latest')}\n", encoding="utf-8")
+            urls.clear()
+            self.assert_build_fails("visualci-gallery in tour.md: .*gallery option ref is invalid", docs=docs)
+            self.assertEqual([], urls)
+
     def test_blocks_inside_other_code_blocks_stay_code(self):
         from visualci_gallery.mkdocs_plugin import fenced_blocks
 

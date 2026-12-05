@@ -12,11 +12,13 @@ import { render } from "./render.js";
 import { hydrate, hydratedGallery, type Gallery } from "./hydrate.js";
 import { load, type LoadOptions } from "./load.js";
 
-export { buildModel, parseShot, humanize, slugify, TEXT_DEFAULTS } from "./model.js";
+export { buildModel, optionsJson, parseShot, humanize, slugify, TEXT_DEFAULTS } from "./model.js";
 export type {
   Manifest,
   ManifestGroup,
   ManifestItem,
+  ManifestVersion,
+  Versions,
   Model,
   Group,
   Screen,
@@ -31,7 +33,7 @@ export type {
 export { render, escapeHtml } from "./render.js";
 export { screenshot, screenshotMarkdown, type ScreenshotOptions } from "./screenshot.js";
 export { hydrate, type Gallery, type HydrateOptions } from "./hydrate.js";
-export { load, loadManifest, type LoadOptions, type ManifestSource } from "./load.js";
+export { load, loadManifest, manifestUrl, type LoadOptions, type ManifestSource } from "./load.js";
 
 /** Renders the gallery into an empty element and hydrates it. When the manifest can't be read, the element says so
  * and the promise rejects. */

@@ -1,0 +1,21 @@
+{{- /* The manifest to read (contract/SPEC.md, "Pinning a version"): .manifest, the main one's URL, or with .ref (a
+version's label or key) that version's, the URL with @{key} before its final .json. The key is the server's: ASCII
+letters lower-cased (only those: lower would turn the Kelvin sign into k), each run of anything else but a-z and 0-9
+one hyphen, none at either end. {url} or {error}. */ -}}
+{{- $ref := .ref -}}
+{{- $url := .manifest -}}
+{{- $out := dict "url" $url -}}
+{{- if ne $ref nil -}}
+  {{- $key := "" -}}
+  {{- if eq (printf "%T" $ref) "string" -}}
+    {{- $key = $ref -}}
+    {{- range split "ABCDEFGHIJKLMNOPQRSTUVWXYZ" "" }}{{ $key = replace $key . (lower .) }}{{ end -}}
+    {{- $key = trim (replaceRE `[^a-z0-9]+` "-" $key) "-" -}}
+  {{- end -}}
+  {{- if or (eq $key "") (eq $key "latest") (not (strings.HasSuffix $url ".json")) -}}
+    {{- $out = dict "error" "gallery option ref is invalid" -}}
+  {{- else -}}
+    {{- $out = dict "url" (printf "%s@%s.json" (strings.TrimSuffix ".json" $url) $key) -}}
+  {{- end -}}
+{{- end -}}
+{{- return $out -}}

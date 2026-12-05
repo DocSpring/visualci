@@ -1,0 +1,24 @@
+{{- /* . as canonical JSON (contract/SPEC.md, "The model", versions.options): no white space, every object's keys sorted
+by code point (a template's range over a map sorts its keys by their UTF-8 bytes, the same order), strings with only
+" \ and U+0000 to U+001F escaped, numbers as integers. Hugo's jsonify escapes U+2028 and U+2029 too, so it's written
+here. */ -}}
+{{- $kind := partial "visualci-gallery/kind.html" . -}}
+{{- $out := "" -}}
+{{- if eq $kind "string" -}}
+  {{- $out = partial "visualci-gallery/json-string.html" . -}}
+{{- else if eq $kind "number" -}}
+  {{- $out = printf "%d" (int .) -}}
+{{- else if eq $kind "bool" -}}
+  {{- $out = cond . "true" "false" -}}
+{{- else if eq $kind "list" -}}
+  {{- $items := slice -}}
+  {{- range . }}{{ $items = $items | append (partial "visualci-gallery/canonical-json.html" .) }}{{ end -}}
+  {{- $out = printf "[%s]" (delimit $items ",") -}}
+{{- else if eq $kind "map" -}}
+  {{- $items := slice -}}
+  {{- range $k, $v := . }}{{ $items = $items | append (printf "%s:%s" (partial "visualci-gallery/json-string.html" $k) (partial "visualci-gallery/canonical-json.html" $v)) }}{{ end -}}
+  {{- $out = printf "{%s}" (delimit $items ",") -}}
+{{- else -}}
+  {{- $out = "null" -}}
+{{- end -}}
+{{- return $out -}}

@@ -12,6 +12,23 @@ export interface ManifestSource {
   attempts?: number;
   /** A fetch to use in place of the global one. */
   fetch?: typeof fetch;
+  /** A version's label or key (`v2.0.0`): reads that version's manifest, for a page that always shows that release. */
+  ref?: string | null;
+}
+
+/** The manifest to read: the main one, or with `ref`, that version's (`…/<project>@<key>.json`). The key is the
+ * server's: ASCII lower case, each run of anything else one hyphen, none at either end. */
+export function manifestUrl(manifest: string, ref?: string | null): string {
+  if (ref === undefined || ref === null) return manifest;
+  const key =
+    typeof ref === "string"
+      ? ref
+          .replace(/[A-Z]/g, (c) => c.toLowerCase())
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+      : "";
+  if (key === "" || key === "latest" || !manifest.endsWith(".json")) throw new Error("gallery option ref is invalid");
+  return `${manifest.slice(0, -".json".length)}@${key}.json`;
 }
 
 export interface LoadOptions extends Options, ManifestSource {}
@@ -26,13 +43,14 @@ function timeout(ms: number): AbortSignal {
 
 /** Fetches the manifest, parsed. Throws, naming the URL, when it can't be read. */
 export async function loadManifest(options: ManifestSource): Promise<Manifest> {
+  const url = manifestUrl(options.manifest, options.ref);
   const get = options.fetch ?? fetch;
   const attempts = Math.max(1, options.attempts ?? 3);
   let last: unknown;
   let manifest: Manifest | undefined;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const res = await get(options.manifest, { signal: timeout(options.timeout ?? 20000) });
+      const res = await get(url, { signal: timeout(options.timeout ?? 20000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       manifest = (await res.json()) as Manifest;
       break;
@@ -43,20 +61,29 @@ export async function loadManifest(options: ManifestSource): Promise<Manifest> {
   }
   if (manifest === undefined) {
     throw new Error(
-      `The screenshots gallery couldn't read ${options.manifest}: ${last instanceof Error ? last.message : String(last)}`,
+      `The screenshots gallery couldn't read ${url}: ${last instanceof Error ? last.message : String(last)}`,
     );
   }
   return manifest;
+}
+
+/** The gallery's own options, without where and how the manifest is read. */
+function galleryOptions(options: LoadOptions): Options {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(options)) {
+    if (k !== "manifest" && k !== "timeout" && k !== "attempts" && k !== "fetch" && k !== "ref") out[k] = v;
+  }
+  return out as Options;
 }
 
 /** Fetches the manifest and builds its model. Throws, naming the URL, when it can't be read or shows nothing. */
 export async function load(options: LoadOptions): Promise<Model> {
   const manifest = await loadManifest(options);
   try {
-    return buildModel(manifest, options);
+    return buildModel(manifest, galleryOptions(options));
   } catch (e) {
     throw new Error(
-      `The screenshots gallery can't show ${options.manifest}: ${e instanceof Error ? e.message : String(e)}`,
+      `The screenshots gallery can't show ${manifestUrl(options.manifest, options.ref)}: ${e instanceof Error ? e.message : String(e)}`,
     );
   }
 }

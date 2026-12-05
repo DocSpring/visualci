@@ -50,6 +50,9 @@ has (the strip). */ -}}
 {{- $out := slice (printf "%s>" $section) -}}
 {{- with $model.title }}{{ $out = $out | append (printf `<%s class="vg-title">%s</%s>` $h0 (partial "visualci-gallery/escape.html" .) $h0) }}{{ end -}}
 {{- if eq $model.title "" }}{{ $out = $out | append (printf `<%s class="vg-title"></%s>` $h0 $h0) }}{{ end -}}
+{{- with $model.versions -}}
+  {{- $out = $out | append (printf `<div class="vg-versions" data-vg-options="%s">%s</div>` (partial "visualci-gallery/escape.html" .options) (partial "visualci-gallery/version-switch.html" (dict "model" $model "gid" $gid))) -}}
+{{- end -}}
 {{- if $model.search -}}
   {{- $words := partial "visualci-gallery/escape.html" $model.text.search -}}
   {{- $out = $out | append (printf `<div class="vg-search"><input type="search" class="vg-search-input" id="%s-search" aria-label="%s" placeholder="%s" autocomplete="off"></div>` $gid $words $words) -}}

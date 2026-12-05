@@ -11,7 +11,7 @@ For one screenshot, in the reader's light or dark mode, `{{< visualci-screenshot
 `visualci-screenshot.html` partial ([One screenshot](https://visualci.com/docs/gallery/screenshot/)).
 
 ```sh
-hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.6.0
+hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.7.0
 ```
 
 ```toml
@@ -23,6 +23,15 @@ hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.6.0
 
 ```md
 {{< visualci-gallery manifest="https://app.visualci.com/g/acme/web.json" />}}
+```
+
+Options take the contract's spelling (`headingLevel`, `groupOrder`, `themeSwitch`, `seeAll`, `deepLinks`,
+`newBadges`, `versions`, ...). With `versions=true` the gallery has a Version switch when the project reports releases
+([Versions](https://visualci.com/docs/gallery/versions/)), and `ref` (a version's label or key) shows one release's
+gallery, for a page that always shows it, such as versioned docs:
+
+```md
+{{< visualci-gallery manifest="https://app.visualci.com/g/acme/web.json" ref="v2.0.0" />}}
 ```
 
 The guide: https://visualci.com/docs/gallery/hugo/. The example site is [`examples/site`](examples/site).

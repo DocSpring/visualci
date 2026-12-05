@@ -23,7 +23,11 @@ instant navigation. With theme_switch: false a gallery follows Material's palett
 A ```visualci-screenshot block is YAML too: `manifest`, then screenshot()'s options (screen, group, theme, size, alt,
 link, thumb, loading, dimensions, groups): an <img>, or a <picture> that shows the dark shot to dark readers.
 
-Plugin options: `timeout` (seconds for each try, default 20) and `attempts` (default 3).
+A block's `ref` (a version's label or key, such as v2.0.0) reads that version's manifest in place of the main one, for
+a page that always shows that release; the plugin option `ref` does it for every block (versioned docs), and a block's
+`ref: null` reads the main manifest again.
+
+Plugin options: `timeout` (seconds for each try, default 20), `attempts` (default 3) and `ref` (default none).
 """
 
 from __future__ import annotations
@@ -39,7 +43,7 @@ from mkdocs.exceptions import PluginError
 from mkdocs.plugins import BasePlugin
 from mkdocs.structure.files import File, Files
 
-from . import GalleryError, fetch, render, screenshot, static_dir
+from . import GalleryError, fetch, manifest_url, render, screenshot, static_dir
 
 ASSETS = "assets/visualci_gallery"
 FENCE = re.compile(r"^([ \t]*)(`{3,}|~{3,})\s*([^\s`]*)[^`]*$")
@@ -95,6 +99,7 @@ INIT_JS = """(function () {
 class GalleryConfig(Config):
     timeout = config_options.Type((int, float), default=20)
     attempts = config_options.Type(int, default=3)
+    ref = config_options.Optional(config_options.Type(str))
 
 
 # A block's info string, and what turns its options into HTML.
@@ -149,7 +154,8 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
         files.append(File.generated(config, f"{ASSETS}/init.js", content=INIT_JS))
         return files
 
-    def _manifest(self, url: str) -> Any:
+    def _manifest(self, url: str, ref: Any) -> Any:
+        url = manifest_url(url, ref)
         if url not in self._manifests:
             self._manifests[url] = fetch(url, timeout=self.config.timeout, attempts=self.config.attempts)
         return self._manifests[url]
@@ -167,7 +173,8 @@ class GalleryPlugin(BasePlugin[GalleryConfig]):
                 if not isinstance(options, dict) or not isinstance(options.get("manifest"), str):
                     raise GalleryError("the block needs manifest: <the gallery manifest's URL>")
                 url = options.pop("manifest")
-                html = KINDS[kind](self._manifest(url), **options)
+                ref = options.pop("ref") if "ref" in options else self.config.ref
+                html = KINDS[kind](self._manifest(url, ref), **options)
             except yaml.YAMLError as e:
                 raise PluginError(f"{kind} in {where}: the block isn't valid YAML: {e}") from e
             except (GalleryError, TypeError) as e:

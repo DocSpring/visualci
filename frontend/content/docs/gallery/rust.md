@@ -14,7 +14,7 @@ Add the crate with the features you need:
 <!-- example: clients/gallery/rust/examples/loco/Cargo.toml#dependencies -->
 
 ```toml
-visualci-gallery = { version = "=0.6.0", features = ["askama", "fetch"] }
+visualci-gallery = { version = "=0.7.0", features = ["askama", "fetch"] }
 askama = "0.16"
 ```
 
@@ -26,8 +26,8 @@ Without features you get `Gallery::new` (a parsed manifest) and `Gallery::from_j
 The crate doesn't ship the stylesheet and the script. Your page links them from the `visualci-gallery` npm package, at the same version:
 
 ```text
-https://cdn.jsdelivr.net/npm/visualci-gallery@0.6.0/dist/gallery.css
-https://cdn.jsdelivr.net/npm/visualci-gallery@0.6.0/dist/gallery.iife.js
+https://cdn.jsdelivr.net/npm/visualci-gallery@0.7.0/dist/gallery.css
+https://cdn.jsdelivr.net/npm/visualci-gallery@0.7.0/dist/gallery.iife.js
 ```
 
 After the script, call `VisualCIGallery.hydrate` on each gallery. Every example below does.
@@ -55,10 +55,10 @@ pub fn page(manifest_url: &str) -> Result<String, Error> {
 <head>
 <meta charset="utf-8">
 <title>Screenshots</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.6.0/dist/gallery.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.7.0/dist/gallery.css">
 </head>
 <body>
-{gallery}<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.6.0/dist/gallery.iife.js"></script>
+{gallery}<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.7.0/dist/gallery.iife.js"></script>
 <script>document.querySelectorAll("[data-vg]").forEach(function (el) {{ VisualCIGallery.hydrate(el); }});</script>
 </body>
 </html>
@@ -95,7 +95,7 @@ With the `askama` feature, a `Gallery` is safe HTML to Askama, so the template w
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Screenshots</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.6.0/dist/gallery.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.7.0/dist/gallery.css">
 <style>
   .vg {
     --vg-accent: #2563eb;
@@ -110,7 +110,7 @@ With the `askama` feature, a `Gallery` is safe HTML to Askama, so the template w
 <main>
 {{ gallery }}
 </main>
-<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.6.0/dist/gallery.iife.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.7.0/dist/gallery.iife.js"></script>
 <script>document.querySelectorAll("[data-vg]").forEach(function (el) { VisualCIGallery.hydrate(el); });</script>
 </body>
 </html>
@@ -373,7 +373,7 @@ pub fn band_options() -> Options {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.6.0/dist/gallery.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.7.0/dist/gallery.css">
 </head>
 <body>
 <main>
@@ -381,7 +381,7 @@ pub fn band_options() -> Options {
 <p>Everything your team needs, in one place.</p>
 {{ band }}
 </main>
-<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.6.0/dist/gallery.iife.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.7.0/dist/gallery.iife.js"></script>
 <script>document.querySelectorAll("[data-vg]").forEach(function (el) { VisualCIGallery.hydrate(el); });</script>
 </body>
 </html>
@@ -395,9 +395,9 @@ To show the band and the full gallery on the same page, give one of them its own
 
 ## Versions
 
-The script hydrates the HTML the crate renders, so use the same version of both: the crate at `=0.6.0` and the stylesheet and script at `visualci-gallery@0.6.0`. Upgrade them in the same change. To serve the files yourself instead of from jsDelivr, copy them from the npm package:
+The script hydrates the HTML the crate renders, so use the same version of both: the crate at `=0.7.0` and the stylesheet and script at `visualci-gallery@0.7.0`. Upgrade them in the same change. To serve the files yourself instead of from jsDelivr, copy them from the npm package:
 
 ```sh
-npm pack visualci-gallery@0.6.0
-tar -xzf visualci-gallery-0.6.0.tgz package/dist/gallery.css package/dist/gallery.iife.js
+npm pack visualci-gallery@0.7.0
+tar -xzf visualci-gallery-0.7.0.tgz package/dist/gallery.css package/dist/gallery.iife.js
 ```

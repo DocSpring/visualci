@@ -1,0 +1,57 @@
+[
+  {
+    "manifest": "https://app.visualci.com/g/acme/web.json",
+    "ref": "v2.0.0",
+    "url": "https://app.visualci.com/g/acme/web@v2-0-0.json"
+  },
+  {
+    "manifest": "https://app.visualci.com/g/acme/web.json",
+    "ref": "v1.0.0+build.5",
+    "url": "https://app.visualci.com/g/acme/web@v1-0-0-build-5.json"
+  },
+  {
+    "manifest": "https://app.visualci.com/g/acme/web.json",
+    "ref": "--Release_2--",
+    "url": "https://app.visualci.com/g/acme/web@release-2.json"
+  },
+  {
+    "manifest": "https://app.visualci.com/g/acme/web.json",
+    "ref": "V2-0-0",
+    "url": "https://app.visualci.com/g/acme/web@v2-0-0.json"
+  },
+  {
+    "manifest": "https://app.visualci.com/g/acme/web.json",
+    "ref": "Été 2",
+    "url": "https://app.visualci.com/g/acme/web@t-2.json"
+  },
+  {
+    "manifest": "https://app.visualci.com/g/acme/web.json",
+    "ref": null,
+    "url": "https://app.visualci.com/g/acme/web.json"
+  },
+  {
+    "manifest": "https://app.visualci.com/g/acme/web.json",
+    "ref": "...",
+    "error": "gallery option ref is invalid"
+  },
+  {
+    "manifest": "https://app.visualci.com/g/acme/web.json",
+    "ref": "Latest",
+    "error": "gallery option ref is invalid"
+  },
+  {
+    "manifest": "https://app.visualci.com/g/acme/web.json",
+    "ref": "",
+    "error": "gallery option ref is invalid"
+  },
+  {
+    "manifest": "https://app.visualci.com/g/acme/web.json",
+    "ref": 2,
+    "error": "gallery option ref is invalid"
+  },
+  {
+    "manifest": "https://app.visualci.com/g/acme/web",
+    "ref": "v2.0.0",
+    "error": "gallery option ref is invalid"
+  }
+]

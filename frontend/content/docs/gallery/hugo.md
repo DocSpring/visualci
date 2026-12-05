@@ -8,7 +8,7 @@ The `visualci-gallery` Hugo module puts a [public gallery](/docs/gallery/) in a 
 It needs Hugo 0.146 or later, and Go for Hugo Modules. Add the module to your site (`hugo mod init` first if your site isn't a Hugo module yet):
 
 ```sh
-hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.6.0
+hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.7.0
 ```
 
 A gallery needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/hugo/examples/site), which VisualCI's tests build with `hugo` and check in a browser.
@@ -131,6 +131,13 @@ themeSwitch: false
 {{< /visualci-gallery >}}
 ```
 
+## One release's screenshots
+
+`ref: v1.0.0` beside `manifest` shows the gallery as it was at that release, when your project
+[reports versions](/docs/gallery/versions/), for a page that documents that release: the module reads
+`…/web@v1-0-0.json` in place of the main manifest. `versions: true` adds a Version switch over the grid, so readers
+can move between Latest and every release ([Versions](/docs/gallery/options/#versions)).
+
 ## When the manifest can't be read
 
 When VisualCI answers with a temporary error (a 5xx, 408 or 429), Hugo tries again until the site's `timeout`. Then the build fails with an error that names the page and the URL. It also fails when the manifest has nothing to show, an option is invalid or misspelled, or the YAML inside the shortcode doesn't parse. The site you have keeps serving its last build until VisualCI answers again.
@@ -142,5 +149,5 @@ Hugo keeps what it downloads in its cache, so the module reads each manifest und
 `hugo mod get` writes the version to your site's `go.mod`, so an update is a change you make:
 
 ```sh
-hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.6.0
+hugo mod get github.com/DocSpring/visualci/clients/gallery/hugo@v0.7.0
 ```

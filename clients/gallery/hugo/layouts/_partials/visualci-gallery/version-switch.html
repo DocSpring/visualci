@@ -1,0 +1,21 @@
+{{- /* The Version switch (contract/SPEC.md, "The markup", VERSION SWITCH): Latest, then each reported version, the one
+shown chosen in the markup; segmented buttons for two or three values, a select-only combobox for more. .model, .gid
+(escaped). */ -}}
+{{- $v := .model.versions -}}
+{{- $all := slice (dict "key" "latest" "label" .model.text.latest "manifest" $v.latest) -}}
+{{- range $v.list }}{{ $all = $all | append . }}{{ end -}}
+{{- $name := partial "visualci-gallery/escape.html" .model.text.version -}}
+{{- $out := "" -}}
+{{- if le (len $all) 3 -}}
+  {{- $out = printf `<div class="vg-seg" role="group" aria-label="%s" data-vg-dim="@version">` $name -}}
+  {{- range $all }}{{ $out = printf `%s<button type="button" data-vg-set="%s" data-vg-manifest="%s" aria-pressed="%t">%s</button>` $out .key (partial "visualci-gallery/escape.html" .manifest) (eq .key $v.current) (partial "visualci-gallery/escape.html" .label) }}{{ end -}}
+  {{- $out = printf "%s</div>" $out -}}
+{{- else -}}
+  {{- $list := printf "%s-version" .gid -}}
+  {{- $label := "" -}}
+  {{- range $all }}{{ if eq .key $v.current }}{{ $label = partial "visualci-gallery/escape.html" .label }}{{ end }}{{ end -}}
+  {{- $out = printf `<div class="vg-combo" data-vg-dim="@version"><button type="button" class="vg-combo-button" role="combobox" aria-label="%s" aria-haspopup="listbox" aria-expanded="false" aria-controls="%s">%s</button><ul class="vg-combo-list" role="listbox" id="%s" aria-label="%s" hidden>` $name $list $label $list $name -}}
+  {{- range $all }}{{ $out = printf `%s<li role="option" id="%s--%s" data-vg-set="%s" data-vg-manifest="%s" aria-selected="%t">%s</li>` $out $list .key .key (partial "visualci-gallery/escape.html" .manifest) (eq .key $v.current) (partial "visualci-gallery/escape.html" .label) }}{{ end -}}
+  {{- $out = printf "%s</ul></div>" $out -}}
+{{- end -}}
+{{- return $out -}}

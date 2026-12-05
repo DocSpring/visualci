@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import time
 import urllib.error
 import urllib.request
 from importlib.resources import files
 from typing import Any
 
-from ._model import TEXT_DEFAULTS, GalleryError, build_model, humanize, parse_shot, slugify
+from ._model import TEXT_DEFAULTS, GalleryError, build_model, humanize, options_json, parse_shot, slugify
 from ._render import escape, render_model
 from ._screenshot import screenshot, screenshot_markdown
 
@@ -30,6 +31,8 @@ __all__ = [
     "escape",
     "fetch",
     "humanize",
+    "manifest_url",
+    "options_json",
     "parse_shot",
     "render",
     "render_model",
@@ -40,9 +43,28 @@ __all__ = [
 ]
 
 
-def fetch(url: str, *, timeout: float = 20, attempts: int = 3) -> Any:
-    """The manifest at `url`, parsed. Raises GalleryError, naming the URL, when it can't be read (a network error, a
-    timeout, a status other than 200, JSON that doesn't parse) after `attempts` tries."""
+_NOT_KEY = re.compile(r"[^a-z0-9]+")
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def manifest_url(url: str, ref: Any = None) -> str:
+    """The manifest to read: `url`, or with `ref` (a version's label or key, such as "v2.0.0"), that version's
+    (`…/<project>@<key>.json`). The key is the server's: ASCII lower case, each run of anything else one hyphen, none at
+    either end. Raises GalleryError('gallery option ref is invalid') for a ref that isn't a string, whose key is empty
+    or "latest", or a URL that doesn't end in .json."""
+    if ref is None:
+        return url
+    key = _NOT_KEY.sub("-", ref.translate(_ASCII_LOWER)).strip("-") if isinstance(ref, str) else ""
+    if key in ("", "latest") or not url.endswith(".json"):
+        raise GalleryError("gallery option ref is invalid")
+    return f"{url[: -len('.json')]}@{key}.json"
+
+
+def fetch(url: str, *, ref: Any = None, timeout: float = 20, attempts: int = 3) -> Any:
+    """The manifest at `url`, parsed, or with `ref` (a version's label or key) that version's manifest (manifest_url).
+    Raises GalleryError, naming the URL, when it can't be read (a network error, a timeout, a status other than 200,
+    JSON that doesn't parse) after `attempts` tries, and before fetching anything when `ref` is invalid."""
+    url = manifest_url(url, ref)
     attempts = max(int(attempts), 1)
     last: Exception | None = None
     for i in range(attempts):
@@ -65,7 +87,7 @@ def fetch(url: str, *, timeout: float = 20, attempts: int = 3) -> Any:
 def render(manifest: Any, **options: Any) -> str:
     """The gallery's HTML for a parsed manifest. Options are the contract's, in Python spelling: title (None for no
     heading), heading_level, id, dimensions, screens, order, groups, group_order, credit, layout, theme_switch, see_all, preload,
-    deep_links, text, search, zoom, new_badges.
+    deep_links, text, search, zoom, new_badges, versions.
     Raises GalleryError when the manifest or the options are invalid or nothing in the manifest can be shown."""
     return render_model(build_model(manifest, **options))
 

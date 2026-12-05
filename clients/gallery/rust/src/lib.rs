@@ -27,8 +27,8 @@ use std::fmt;
 
 pub use model::{
     Dimension, DimensionValue, Group, Missing, Model, NEW_DAYS, Options, Preload, PreloadCaps, SEARCH_FROM,
-    SEE_ALL_TEXT, Screen, SeeAll, Shape, Shot, TEXT_DEFAULTS, Text, Thumb, Values, Variant, build_model,
-    default_dimensions, humanize, parse_shot, slugify,
+    SEE_ALL_TEXT, Screen, SeeAll, Shape, Shot, TEXT_DEFAULTS, Text, Thumb, Values, Variant, Version, Versions,
+    build_model, default_dimensions, humanize, options_json, parse_shot, slugify,
 };
 pub use render::{escape, render_model};
 pub use screenshot::{ScreenshotOptions, screenshot, screenshot_markdown};
@@ -89,6 +89,32 @@ impl askama::filters::HtmlSafe for Gallery {}
 /// The gallery's HTML for a parsed manifest.
 pub fn render(manifest: &serde_json::Value, options: &Options) -> Result<String, Error> {
     Ok(render_model(&build_model(manifest, options)?))
+}
+
+/// The manifest to read for `url`: the main one, or with `reference` (a version's label or key, `v2.0.0`), that
+/// version's, `…/<project>@<key>.json` (contract/SPEC.md, "Pinning a version"). The key is the server's: ASCII lower
+/// case, each run of anything else one hyphen, none at either end. Fails when that key is empty or `latest`, or `url`
+/// doesn't end in `.json`.
+pub fn manifest_url(url: &str, reference: Option<&str>) -> Result<String, Error> {
+    let Some(reference) = reference else { return Ok(url.to_string()) };
+    let mut key = String::new();
+    let mut dash = false;
+    for c in reference.chars() {
+        let c = c.to_ascii_lowercase();
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            if dash && !key.is_empty() {
+                key.push('-');
+            }
+            dash = false;
+            key.push(c);
+        } else {
+            dash = true;
+        }
+    }
+    match url.strip_suffix(".json") {
+        Some(base) if !key.is_empty() && key != "latest" => Ok(format!("{base}@{key}.json")),
+        _ => Err(Error::Invalid("gallery option ref is invalid".into())),
+    }
 }
 
 /// The manifest at `url`, parsed: tried `attempts` times, each within `timeout`. Fails, naming the URL, when it can't

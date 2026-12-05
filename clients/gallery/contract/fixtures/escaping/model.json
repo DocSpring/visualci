@@ -22,7 +22,9 @@
     "search": "Search screens",
     "empty": "No screens match",
     "new": "New",
-    "change": "New in {title}: see what changed"
+    "change": "New in {title}: see what changed",
+    "version": "Version",
+    "latest": "Latest"
   },
   "search": false,
   "zoom": true,
@@ -224,5 +226,6 @@
         }
       ]
     }
-  ]
+  ],
+  "versions": null
 }

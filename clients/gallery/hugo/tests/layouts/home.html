@@ -104,5 +104,19 @@ its message (contract/screenshots). */ -}}
   {{- $want := strings.TrimSuffix "\n" (resources.Get (replace .Name ".json" ".message")).Content -}}
   {{- if ne $r.error $want }}{{ $fails = $fails | append (printf "%s: want %q, got %q" .Name $want (string $r.error)) }}{{ end -}}
 {{- end -}}
+{{- /* A pinned version's manifest URL: every case in contract/refs.json gives its url or is refused with its error. */ -}}
+{{- range transform.Unmarshal (resources.Get "contract/refs.json") -}}
+  {{- $count = add $count 1 -}}
+  {{- $r := partial "visualci-gallery/manifest-url.html" (dict "manifest" .manifest "ref" .ref) -}}
+  {{- $want := cond (isset . "error") (dict "error" .error) (dict "url" .url) -}}
+  {{- if ne (jsonify $r) (jsonify $want) }}{{ $fails = $fails | append (printf "ref %v: want %s, got %s" .ref (jsonify $want) (jsonify $r)) }}{{ end -}}
+{{- end -}}
+{{- /* The Version switch's options JSON escapes what the contract escapes and nothing else, unlike jsonify (U+2028,
+U+2029, <, >, &). */ -}}
+{{- $count = add $count 1 -}}
+{{- $tricky := dict "b" (slice (printf "%c%c%c%c%c%c" 8 12 31 0 0x2028 0x2029) `<a href="/x">&</a> \\u2028` 1440.0 true nil) "a" (dict "z" 1 "Z" 2 "é" 3) -}}
+{{- $got := partial "visualci-gallery/canonical-json.html" $tricky -}}
+{{- $want := printf `{"a":{"Z":2,"z":1,"é":3},"b":["\b\f\u001f\u0000%c%c","<a href=\"/x\">&</a> \\\\u2028",1440,true,null]}` 0x2028 0x2029 -}}
+{{- if ne $got $want }}{{ $fails = $fails | append (printf "canonical JSON: want %s, got %s" $want $got) }}{{ end -}}
 {{- range $fails }}{{ errorf "%s" . }}{{ end -}}
 {{- printf "%d checked, %d failed\n" $count (len $fails) -}}

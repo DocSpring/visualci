@@ -1,0 +1,44 @@
+{
+  "versions": true,
+  "title": "Screens \"at\" a glance, été",
+  "headingLevel": 3,
+  "deepLinks": true,
+  "zoom": false,
+  "newBadges": null,
+  "order": [
+    "inbox",
+    "home"
+  ],
+  "screens": {
+    "zeta": {
+      "title": "Z"
+    },
+    "ﬀ": {
+      "title": "ff"
+    },
+    "😀": {
+      "title": "smile"
+    },
+    "billing": {
+      "title": null,
+      "caption": "Plans\tand <invoices>\u0001"
+    }
+  },
+  "groups": {
+    "phone": {
+      "title": "Phones",
+      "fit": "contain"
+    },
+    "app": {
+      "size": "desktop"
+    }
+  },
+  "text": {
+    "version": "Release",
+    "latest": "Now \\ today"
+  },
+  "preload": {
+    "count": 10,
+    "fold": 2
+  }
+}

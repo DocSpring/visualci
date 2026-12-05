@@ -1,0 +1,96 @@
+{
+  "project": "acme/web",
+  "groups": [
+    {
+      "name": "app",
+      "title": "The app",
+      "items": [
+        {
+          "name": "home-light-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home-light-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "e1",
+          "since": "2026-11-01T09:00:00+00:00"
+        },
+        {
+          "name": "home-dark-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/home-dark-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "e2",
+          "since": "2026-12-03T10:30:00+00:00"
+        },
+        {
+          "name": "billing-light-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/billing-light-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "e3"
+        },
+        {
+          "name": "billing-dark-1440",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/billing-dark-1440.png",
+          "width": 1440,
+          "height": 900,
+          "sha256": "e4",
+          "since": ""
+        }
+      ]
+    },
+    {
+      "name": "phone",
+      "title": "On a phone",
+      "items": [
+        {
+          "name": "inbox-light-390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/inbox-light-390.png",
+          "width": 390,
+          "height": 844,
+          "sha256": "e5",
+          "since": "2026-10-01T09:00:00+00:00"
+        },
+        {
+          "name": "inbox-dark-390",
+          "platform": "",
+          "url": "https://app.visualci.com/g/acme/web/inbox-dark-390.png",
+          "width": 390,
+          "height": 844,
+          "sha256": "e6",
+          "since": "2026-10-02T09:00:00+00:00"
+        }
+      ]
+    }
+  ],
+  "versions": [
+    {
+      "key": "v2-1-0",
+      "label": "v2.1.0",
+      "released_at": "2026-12-04T09:00:00+00:00",
+      "manifest": "https://app.visualci.com/g/acme/web@v2-1-0.json"
+    },
+    {
+      "key": "v2-0-0",
+      "label": "v2.0.0",
+      "released_at": "2026-11-20T09:00:00+00:00",
+      "manifest": "https://app.visualci.com/g/acme/web@v2-0-0.json"
+    },
+    {
+      "key": "v1-0-0-build-5",
+      "label": "v1.0.0+build.5",
+      "released_at": "2026-10-02T09:00:00+00:00",
+      "manifest": "https://app.visualci.com/g/acme/web@v1-0-0-build-5.json"
+    },
+    {
+      "key": "v0-9",
+      "label": "v0.9 <beta> & \"rc\"",
+      "released_at": "2026-09-01T09:00:00+00:00",
+      "manifest": "https://app.visualci.com/g/acme/web@v0-9.json"
+    }
+  ]
+}

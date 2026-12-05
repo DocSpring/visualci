@@ -661,3 +661,94 @@ describe("search, zoom and New badges", () => {
     expect(view.hasAttribute("data-vg-zoomed")).toBe(true);
   });
 });
+
+describe("versions", () => {
+  // Each version's manifest: the main one's groups with the version's own image URLs.
+  const main = JSON.parse(manifest("versions"));
+  const versionManifest = (key: string) => {
+    const m = JSON.parse(manifest("versions").split("/g/acme/web/").join(`/g/acme/web@${key}/`));
+    m.version = { key, label: key, released_at: "2026-11-20T09:00:00+00:00" };
+    if (key === "v0-9") m.groups = m.groups.filter((g: { name: string }) => g.name === "app");
+    return m;
+  };
+  let fetched: string[] = [];
+  const fetcher = (async (url: string) => {
+    fetched.push(url);
+    const m = url.endsWith("/web.json") ? main : url.match(/@([a-z0-9-]+)\.json$/)?.[1];
+    if (m === "v2-0-0-broken") return new Response("nope", { status: 500 });
+    return new Response(JSON.stringify(typeof m === "string" ? versionManifest(m) : m), { status: 200 });
+  }) as unknown as typeof fetch;
+  beforeEach(() => {
+    fetched = [];
+    history.replaceState(null, "", "/page");
+  });
+  afterEach(() => history.replaceState(null, "", "/page"));
+  const shown = () => qa(".vg-versions [aria-selected=true]").map((o) => o.getAttribute("data-vg-set"));
+  const versionPage = (fetchImpl = fetcher) => {
+    document.body.innerHTML = `<main>${golden("versions")}</main>`;
+    return hydrate(document.querySelector("main")!, { fetch: fetchImpl, preload: false });
+  };
+
+  it("shows another version in place, keeping the tab and the values, and writes it in the link", async () => {
+    const g = versionPage();
+    const root = g.root;
+    click(q('[role="tab"]#vg-tab-phone'));
+    click(q("#vg-panel-phone [data-vg-dim=theme] [data-vg-set=dark]"));
+    click(q(".vg-versions .vg-combo-button"));
+    click(q("#vg-version--v2-1-0"));
+    await vi.waitFor(() => expect(shown()).toEqual(["v2-1-0"]));
+    expect(document.querySelector("[data-vg]")).toBe(root);
+    expect(root.hasAttribute("data-vg-loading")).toBe(false);
+    expect(fetched).toEqual(["https://app.visualci.com/g/acme/web@v2-1-0.json"]);
+    expect(q("#vg-tab-phone").getAttribute("aria-selected")).toBe("true");
+    expect(q('#vg-panel-phone [data-vg-screen="inbox"] a').getAttribute("href")).toBe(
+      "https://app.visualci.com/g/acme/web@v2-1-0/inbox-dark-390.png",
+    );
+    // The options came along: the phone group's own title.
+    expect(q("#vg-panel-phone .vg-group-title").textContent).toBe("Phones");
+    expect(location.hash).toBe("#vg@v2-1-0/phone?theme=dark&size=desktop");
+
+    // Back to Latest: read before, so no new request; the link drops the version.
+    click(q(".vg-versions .vg-combo-button"));
+    click(q("#vg-version--latest"));
+    await vi.waitFor(() => expect(shown()).toEqual(["latest"]));
+    expect(location.hash).toBe("#vg/phone?theme=dark&size=desktop");
+    click(q(".vg-versions .vg-combo-button"));
+    click(q("#vg-version--v2-1-0"));
+    await vi.waitFor(() => expect(shown()).toEqual(["v2-1-0"]));
+    expect(fetched.length).toBe(2); // Latest once, v2.1.0 once
+  });
+
+  it("keeps the gallery as it was when a version can't be read", async () => {
+    const failing = (async () => new Response("nope", { status: 500 })) as unknown as typeof fetch;
+    const g = versionPage(failing);
+    click(q(".vg-versions .vg-combo-button"));
+    click(q("#vg-version--v2-0-0"));
+    await vi.waitFor(() => expect(g.root.hasAttribute("data-vg-version-error")).toBe(true), { timeout: 8000 });
+    expect(g.root.hasAttribute("data-vg-loading")).toBe(false);
+    expect(shown()).toEqual(["latest"]);
+    expect(q('[data-vg-screen="home"] a').getAttribute("href")).toBe(
+      "https://app.visualci.com/g/acme/web/home-light-1440.png",
+    );
+  }, 10000);
+
+  it("opens the version a link names, then its tab", async () => {
+    history.replaceState(null, "", "/page#vg@v0-9/app");
+    versionPage();
+    await vi.waitFor(() => expect(shown()).toEqual(["v0-9"]));
+    // v0.9 had no phone group: no tabs, and the link keeps the version.
+    expect(qa('[role="tab"]').length).toBe(0);
+    expect(q('[data-vg-screen="home"] a').getAttribute("href")).toBe(
+      "https://app.visualci.com/g/acme/web@v0-9/home-light-1440.png",
+    );
+  });
+
+  it("goes back to the markup's version when the link names none", async () => {
+    history.replaceState(null, "", "/page#vg@v2-0-0");
+    versionPage();
+    await vi.waitFor(() => expect(shown()).toEqual(["v2-0-0"]));
+    history.replaceState(null, "", "/page#vg");
+    dispatchEvent(new HashChangeEvent("hashchange"));
+    await vi.waitFor(() => expect(shown()).toEqual(["latest"]));
+  });
+});

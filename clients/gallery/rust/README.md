@@ -40,7 +40,7 @@ which sets `window.VisualCIGallery`), then
 
 `Options::default()` and its setters (`title`, `heading_level`, `id`, `dimension`, `screen`, `order`, `group`,
 `group_order`, `credit`, `layout`, `theme_switch`, `see_all`, `preload`, `preload_caps`, `deep_links`, `text`, `search`,
-`search_from`, `zoom`, `new_badges`, `new_badges_days`), or
+`search_from`, `zoom`, `new_badges`, `new_badges_days`, `versions`), or
 `Options::from_json` with the contract's JSON names.
 
 Shots differ by theme (light, dark) and size (desktop, phone) out of the box. `.dimension(key, label, missing, values)`
@@ -64,8 +64,8 @@ let options = Options::default().preload_caps(None, Some(100), Some(20_000_000),
 
 `.deep_links(true)` makes the page's URL name the open tab, screen and values, so a link opens them. `.text(key,
 value)` changes one of the gallery's own words, for another language: `label`, `open` (`{title}` is the screen's title),
-`previous`, `next`, `close`, `back`, `forward`, `credit` (`{link}` is the link to VisualCI), `and`, `search`, `empty`, `new`
-or `change` (`{title}` is the screen's title). An unknown key is an error when the gallery renders.
+`previous`, `next`, `close`, `back`, `forward`, `credit` (`{link}` is the link to VisualCI), `and`, `search`, `empty`, `new`,
+`change` (`{title}` is the screen's title), `version` or `latest`. An unknown key is an error when the gallery renders.
 
 ```rust
 use visualci_gallery::Options;
@@ -83,6 +83,21 @@ last 30 days, decided in the reader's browser; `.new_badges_days(days)` sets the
 use visualci_gallery::Options;
 
 let options = Options::default().search_from(10).zoom(false).new_badges_days(14);
+```
+
+When the project reports releases ([Versions](https://visualci.com/docs/gallery/versions/)), `.versions(true)` adds a
+Version switch to the grid: Latest and each release, read in the reader's browser. For a page that always shows one
+release (versioned docs), `manifest_url(url, Some(reference))` gives that version's manifest from the main one's URL and
+a version's label or key (`v2.0.0` reads `…/<project>@v2-0-0.json`); fetch and render that one. A reference whose key
+is empty or `latest`, or a URL that doesn't end in `.json`, is an error.
+
+```rust
+use visualci_gallery::{Options, manifest_url};
+
+let url = manifest_url("https://app.visualci.com/g/acme/web.json", Some("v2.0.0"))?;
+assert_eq!(url, "https://app.visualci.com/g/acme/web@v2-0-0.json");
+let options = Options::default().versions(true);
+# Ok::<(), visualci_gallery::Error>(())
 ```
 
 ## One screenshot

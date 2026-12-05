@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use crate::Error;
 
 /// The gallery's own words by key, with their defaults (contract/SPEC.md, "Text"), in the model's order.
-pub const TEXT_DEFAULTS: [(&str, &str); 13] = [
+pub const TEXT_DEFAULTS: [(&str, &str); 15] = [
     ("label", "Screenshots"),
     ("open", "{title}: view full size"),
     ("previous", "Previous screen"),
@@ -25,6 +25,8 @@ pub const TEXT_DEFAULTS: [(&str, &str); 13] = [
     ("empty", "No screens match"),
     ("new", "New"),
     ("change", "New in {title}: see what changed"),
+    ("version", "Version"),
+    ("latest", "Latest"),
 ];
 pub const SEE_ALL_TEXT: &str = "See all screenshots";
 /// The search box's default threshold: shown once the gallery has this many screens.
@@ -234,6 +236,10 @@ pub struct Text {
     pub empty: String,
     pub new: String,
     pub change: String,
+    /// The Version switch's accessible name.
+    pub version: String,
+    /// The Version switch's value for the gallery as it is now (the main manifest).
+    pub latest: String,
 }
 
 impl Text {
@@ -254,6 +260,8 @@ impl Text {
             empty: w("empty"),
             new: w("new"),
             change: w("change"),
+            version: w("version"),
+            latest: w("latest"),
         }
     }
 }
@@ -287,6 +295,30 @@ pub struct Model {
     pub new_badges: Option<u64>,
     pub dimensions: Vec<Dimension>,
     pub groups: Vec<Group>,
+    /// The Version switch; None: none.
+    pub versions: Option<Versions>,
+}
+
+/// The Version switch (contract/SPEC.md, "The model"): the listed versions, the one shown and Latest's manifest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Versions {
+    /// The key of the version shown: a listed version's, or "latest".
+    pub current: String,
+    /// The main manifest's URL, Latest's.
+    pub latest: String,
+    /// The options as canonical JSON ([`options_json`]), for the browser to build another version's gallery the same
+    /// way.
+    pub options: String,
+    pub list: Vec<Version>,
+}
+
+/// A version the manifest lists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Version {
+    pub key: String,
+    pub label: String,
+    /// The version's own manifest: `…/<project>@<key>.json`.
+    pub manifest: String,
 }
 
 /// How a manifest name pairs (contract/SPEC.md, "A shot's name").
@@ -559,7 +591,142 @@ pub(crate) fn check_manifest(manifest: &Value) -> Result<(), Error> {
             }
         }
     }
+    if !versions_valid(manifest) {
+        return fail("the gallery manifest's versions are invalid");
+    }
     Ok(())
+}
+
+/// The manifest's `versions` (each with a unique key that isn't `latest`, a label and its own manifest's URL) and
+/// `version` (an object whose key is absent, null or a string).
+fn versions_valid(manifest: &Value) -> bool {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let listed = match manifest.get("versions") {
+        None | Some(Value::Null) => true,
+        Some(Value::Array(list)) => list.iter().all(|v| {
+            let Some(key) = v.get("key").and_then(Value::as_str).filter(|k| v.is_object() && KEY.is_match(k)) else {
+                return false;
+            };
+            key != "latest"
+                && seen.insert(key)
+                && v.get("label").and_then(Value::as_str).is_some_and(|l| !l.is_empty())
+                && v.get("manifest")
+                    .and_then(Value::as_str)
+                    .is_some_and(|m| ABSOLUTE.is_match(m) && m.ends_with(&format!("@{key}.json")))
+        }),
+        Some(_) => false,
+    };
+    listed
+        && match manifest.get("version") {
+            None | Some(Value::Null) => true,
+            Some(v @ Value::Object(_)) => text_or_null(v.get("key")),
+            Some(_) => false,
+        }
+}
+
+/// The options' names, in the contract's order: what the Version switch carries to the browser.
+const OPTION_KEYS: [&str; 19] = [
+    "title",
+    "headingLevel",
+    "id",
+    "dimensions",
+    "screens",
+    "order",
+    "groups",
+    "groupOrder",
+    "credit",
+    "layout",
+    "themeSwitch",
+    "seeAll",
+    "preload",
+    "deepLinks",
+    "text",
+    "search",
+    "zoom",
+    "newBadges",
+    "versions",
+];
+
+/// A JSON string as the contract writes it: `"`, `\` and U+0000 to U+001F escaped, nothing else.
+fn canonical_string(s: &str, out: &mut String) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\u{c}' => out.push_str("\\f"),
+            '\r' => out.push_str("\\r"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+/// JSON with every object's keys sorted by code point and no white space: the same bytes in every language.
+fn canonical(value: &Value, out: &mut String) {
+    match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
+            (Some(i), _, _) => out.push_str(&i.to_string()),
+            (_, Some(u), _) => out.push_str(&u.to_string()),
+            // Every number an option takes is whole: 3.0 is 3, as in JavaScript.
+            // -0.0 matches too: JSON.stringify(-0) is "0".
+            (_, _, Some(0.0)) => out.push('0'),
+            (_, _, Some(f)) => out.push_str(&f.to_string()),
+            _ => out.push_str(&n.to_string()),
+        },
+        Value::String(s) => canonical_string(s, out),
+        Value::Array(a) => {
+            out.push('[');
+            for (i, v) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                canonical(v, out);
+            }
+            out.push(']');
+        }
+        Value::Object(m) => {
+            // Rust compares strings by their UTF-8 bytes, which is code point order.
+            let mut keys: Vec<&String> = m.keys().collect();
+            keys.sort();
+            out.push('{');
+            for (i, k) in keys.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                canonical_string(k, out);
+                out.push(':');
+                canonical(&m[k], out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+/// The options as the Version switch carries them (the model's `versions.options`): those of the contract's table
+/// that are set and not null (a null title too), as canonical JSON (contract/SPEC.md, "The model").
+pub fn options_json(options: &Options) -> String {
+    let set: Map<String, Value> = OPTION_KEYS
+        .iter()
+        .filter_map(|k| {
+            options.raw.get(*k).filter(|v| !v.is_null() || *k == "title").map(|v| (k.to_string(), v.clone()))
+        })
+        .collect();
+    let mut out = String::new();
+    canonical(&Value::Object(set), &mut out);
+    out
+}
+
+/// A JSON object of the pairs whose value isn't null: a setter's `None` leaves its field out, as a site writing the
+/// options as JSON would.
+fn object(pairs: Vec<(&str, Value)>) -> Value {
+    Value::Object(pairs.into_iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.to_string(), v)).collect())
 }
 
 /// The options a site can set (contract/SPEC.md, "Input"), as JSON-shaped values so every renderer takes the same
@@ -596,7 +763,7 @@ impl Options {
     pub fn screen(mut self, key: &str, title: Option<&str>, caption: Option<&str>) -> Self {
         let screens = self.raw.entry("screens").or_insert_with(|| Value::Object(Map::new()));
         if let Value::Object(m) = screens {
-            m.insert(key.into(), serde_json::json!({ "title": title, "caption": caption }));
+            m.insert(key.into(), object(vec![("title", title.into()), ("caption", caption.into())]));
         }
         self
     }
@@ -608,7 +775,7 @@ impl Options {
     pub fn group(mut self, name: &str, title: Option<&str>, size: Option<&str>, fit: Option<&str>) -> Self {
         let groups = self.raw.entry("groups").or_insert_with(|| Value::Object(Map::new()));
         if let Value::Object(m) = groups {
-            m.insert(name.into(), serde_json::json!({ "title": title, "size": size, "fit": fit }));
+            m.insert(name.into(), object(vec![("title", title.into()), ("size", size.into()), ("fit", fit.into())]));
         }
         self
     }
@@ -623,11 +790,13 @@ impl Options {
         missing: Option<&str>,
         values: &[(&str, Option<&str>, Option<u64>)],
     ) -> Self {
-        let mut entry = serde_json::json!({ "key": key, "label": label, "missing": missing });
+        let mut entry = object(vec![("key", key.into()), ("label", label.into()), ("missing", missing.into())]);
         if !values.is_empty() {
             entry["values"] = values
                 .iter()
-                .map(|(k, label, below)| serde_json::json!({ "key": k, "label": label, "below": below }))
+                .map(|(k, label, below)| {
+                    object(vec![("key", (*k).into()), ("label", (*label).into()), ("below", (*below).into())])
+                })
                 .collect();
         }
         let list = self.raw.entry("dimensions").or_insert_with(|| Value::Array(Vec::new()));
@@ -650,7 +819,7 @@ impl Options {
         self.set("themeSwitch", on.into())
     }
     pub fn see_all(self, href: &str, text: Option<&str>) -> Self {
-        self.set("seeAll", serde_json::json!({ "href": href, "text": text }))
+        self.set("seeAll", object(vec![("href", href.into()), ("text", text.into())]))
     }
     /// Predictive preloading of the images a reader is likely to look at next: on by default, `false` turns it off.
     pub fn preload(self, on: bool) -> Self {
@@ -666,7 +835,15 @@ impl Options {
         bytes: Option<u64>,
         parallel: Option<u64>,
     ) -> Self {
-        self.set("preload", serde_json::json!({ "fold": fold, "count": count, "bytes": bytes, "parallel": parallel }))
+        self.set(
+            "preload",
+            object(vec![
+                ("fold", fold.into()),
+                ("count", count.into()),
+                ("bytes", bytes.into()),
+                ("parallel", parallel.into()),
+            ]),
+        )
     }
     /// The URL's hash names the shown tab, the open screen and the chosen values, so a link opens them. Off by
     /// default: the gallery leaves the page's URL alone.
@@ -694,9 +871,15 @@ impl Options {
     pub fn new_badges_days(self, days: u64) -> Self {
         self.set("newBadges", days.into())
     }
+    /// The Version switch, when the manifest lists versions: Latest and each release the project reported, the grid
+    /// only. Off by default.
+    pub fn versions(self, on: bool) -> Self {
+        self.set("versions", on.into())
+    }
     /// One of the gallery's own words, by key (contract/SPEC.md, "Text"): `label`, `open` (`{title}` is the screen's
     /// title), `previous`, `next`, `close`, `back`, `forward`, `credit` (`{link}` is the link to VisualCI), `and`,
-    /// `search`, `empty`, `new` or `change` (`{title}` is the screen's title). An unknown key makes the options invalid.
+    /// `search`, `empty`, `new`, `change` (`{title}` is the screen's title), `version` or `latest`. An unknown key makes
+    /// the options invalid.
     pub fn text(mut self, key: &str, value: &str) -> Self {
         let text = self.raw.entry("text").or_insert_with(|| Value::Object(Map::new()));
         if let Value::Object(m) = text {
@@ -986,6 +1169,7 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
         Some(Value::Bool(true)) => Some(NEW_DAYS),
         Some(v) => integral(v).map(|n| n as u64),
     };
+    let versions_on = options.get("versions", Value::is_boolean)?.and_then(Value::as_bool).unwrap_or(false);
     let rank_of = |v: &Variant| -> Vec<usize> {
         dimensions.iter().map(|d| d.values.iter().position(|x| x.key == v.values[&d.key]).unwrap()).collect()
     };
@@ -1179,8 +1363,6 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
         };
 
     Ok(Model {
-        theme_switch: layout == "grid" && switch,
-        layout,
         see_all: see_all.map(|v| SeeAll {
             href: v["href"].as_str().unwrap().into(),
             text: v.get("text").and_then(Value::as_str).unwrap_or(SEE_ALL_TEXT).into(),
@@ -1196,9 +1378,32 @@ pub fn build_model(manifest: &Value, options: &Options) -> Result<Model, Error> 
         search,
         zoom,
         new_badges,
+        versions: if versions_on && layout == "grid" { versions_of(manifest, options) } else { None },
+        theme_switch: layout == "grid" && switch,
+        layout,
         dimensions: with_shapes(dimensions, &groups),
         groups,
     })
+}
+
+/// The Version switch's model (already checked): the listed versions, the one shown and Latest's manifest; None when
+/// the manifest lists none.
+fn versions_of(manifest: &Value, options: &Options) -> Option<Versions> {
+    let list: Vec<Version> = manifest
+        .get("versions")
+        .and_then(Value::as_array)?
+        .iter()
+        .map(|v| Version {
+            key: v["key"].as_str().unwrap().into(),
+            label: v["label"].as_str().unwrap().into(),
+            manifest: v["manifest"].as_str().unwrap().into(),
+        })
+        .collect();
+    let first = list.first()?;
+    let latest = format!("{}.json", &first.manifest[..first.manifest.len() - format!("@{}.json", first.key).len()]);
+    let key = manifest.get("version").and_then(|v| v.get("key")).and_then(Value::as_str);
+    let current = key.filter(|k| list.iter().any(|v| v.key == *k)).unwrap_or("latest").to_string();
+    Some(Versions { current, latest, options: options_json(options), list })
 }
 
 #[cfg(test)]
