@@ -1,6 +1,10 @@
 //! The answers recorded from the Loco server's request tests, as the port's contract: the same request must answer the
 //! same JSON once run-to-run noise (ids, slugs, tokens, times, signatures) is replaced by numbered placeholders. CI's
 //! visual job sends these files to VisualCI as its `json/` snapshots.
+//!
+//! Times are numbered by distinct value, so two rows a test creates in separate statements (two memberships, say) can
+//! share a placeholder in one run and not the next, when a second ticks over between them. Pin such rows to one fixed
+//! time (`UPDATE ... SET created_at = '...'`) before the call whose answer shows them.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
