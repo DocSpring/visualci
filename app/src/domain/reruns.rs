@@ -369,10 +369,10 @@ pub async fn wake_waiting(build_id: i64) -> laravel::Result<usize> {
     .await?;
     let mut woken = 0;
     for waiting in waiting {
-        // A run holding it now (the one that finalized this build) goes on to process it.
-        if processing::is_running(waiting).await?
-            || laravel::cache::get::<bool>(&adopting_key(waiting)).await?.is_some()
-        {
+        // The build that finalized this one ([`start`]) processes itself next: running it from within this build's
+        // conclusion (a synchronous queue) would nest one run in the other. A build a run holds now is queued anyway:
+        // that run leaves a note to run it again (`processing::exclusive`), so the wake isn't lost.
+        if laravel::cache::get::<bool>(&adopting_key(waiting)).await?.is_some() {
             continue;
         }
         Box::pin(crate::jobs::process_build::ProcessBuild { build_id: waiting }.dispatch().into_future()).await?;

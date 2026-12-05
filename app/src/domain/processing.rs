@@ -132,14 +132,6 @@ fn processing_lock_name(build_id: i64) -> String {
     format!("builds.process:{build_id}")
 }
 
-/// Whether a run holds the build now ([`exclusive`]).
-///
-/// # Errors
-/// On a cache error.
-pub async fn is_running(build_id: i64) -> laravel::Result<bool> {
-    processing_lock(build_id)?.is_locked().await
-}
-
 /// A build's processing lock, to see whether a run holds it.
 fn processing_lock(build_id: i64) -> laravel::Result<laravel::cache::Lock> {
     use laravel::time::ToSpan;

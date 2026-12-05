@@ -1065,3 +1065,37 @@ async fn partial_subset_removal(app: Application) -> laravel::Result<()> {
     assert_eq!(partial["review_state"], "rejected", "{partial}");
     Ok(())
 }
+
+/// A build concluding wakes the later subset builds of its branch that wait for it, except the one finalizing it right
+/// now: that one processes itself next, rather than inside the other's conclusion.
+#[laravel::test]
+async fn a_concluded_build_wakes_the_builds_waiting_for_it_but_not_the_one_adopting_it(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(waking(app)).await
+}
+
+async fn waking(app: Application) -> laravel::Result<()> {
+    use app::domain::reruns::{ready, started, wake_waiting};
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let on = |commit, nonce| Run { name: "pdf", commit, branch: "feature", nonce };
+    main_baseline(&app, &token).await;
+
+    // #2 concluded, pending. #3, a subset build, is finalized and waits (its job hasn't run).
+    run(&app, &token, &on("f1", "w2"), &[("invoice.png", BLUE)]).await;
+    send_with(&app, &token, &on("f2", "w3"), &[("invoice.png", BLUE)], json!({ "subset": true })).await;
+    let (second, third) = (build(2).await?.id, build(3).await?.id);
+    db::query!("UPDATE builds SET state = 'processing', finalized_at = now() WHERE id = {third}").update().await?;
+
+    // While #3 is finalizing #2 (`ready`, before `started`), #2's conclusion doesn't run #3.
+    assert!(!ready(third, second).await?, "#2 has concluded: nothing to queue");
+    assert_eq!(wake_waiting(second).await?, 0);
+    assert_eq!(build(3).await?.state, "processing");
+
+    // Afterwards it does, and #3 is processed.
+    started(third).await?;
+    assert_eq!(wake_waiting(second).await?, 1);
+    assert_eq!(build(3).await?.state, "completed");
+    Ok(())
+}
