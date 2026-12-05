@@ -334,8 +334,8 @@ pub async fn accept(
         document_fingerprint: document_fingerprint.map(str::to_string),
         warning: warning_of(warnings),
     };
-    let report = serde_json::to_value(report)
-        .map_err(|e| laravel::Error::msg(format!("the report couldn't be stored: {e}")))?;
+    let report =
+        serde_json::to_value(report).map_err(|e| laravel::Error::msg(format!("the report couldn't be stored: {e}")))?;
     let (id, hash) = (render.id, render.claim_token_hash.clone());
     let accepted: Option<Render> = db::query!(
         "UPDATE renders SET state = 'verifying', report = {report}, reported_at = now(), verify_checked_at = NULL, \
