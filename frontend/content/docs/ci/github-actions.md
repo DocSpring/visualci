@@ -213,7 +213,8 @@ instead, with a warning naming it, and turns green when that build is approved: 
 baseline while the branch has a change nobody approved. A subset build that sent some snapshots carries the branch's
 last unapproved version of each snapshot it wasn't sent, for review in this build (a rejected one stays rejected),
 waiting up to 30 minutes for that build to finish comparing. A last build superseded by a pull request's review goes by
-that review: only an approval lets the skipped build pass.
+that review: only an approval lets the skipped build pass. A last build that was sent its snapshots but never
+finalized is finalized by the skipped build (once it's been quiet for 5 minutes), which then stands on its review.
 
 ## Blacksmith, Depot and other runners
 

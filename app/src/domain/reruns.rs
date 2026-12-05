@@ -219,10 +219,10 @@ async fn previous_on_branch(build: &Build, states: &[&str]) -> laravel::Result<O
     }
 }
 
-/// The branch's previous build of the build's suite: its newest earlier CI build of the same project, suite, environment
-/// and branch, whatever its commit, that was finalized (processing, completed or failed) or, still receiving or failed
-/// before it was finalized, was sent snapshots (one sent nothing has nothing to review); the build it follows, when it
-/// follows one.
+/// The branch's previous build of the build's suite: its newest earlier CI build of the same project, suite,
+/// environment and branch, whatever its commit, that was finalized (processing, completed or failed) or, still
+/// receiving or failed before it was finalized, was sent snapshots (one sent nothing has nothing to review); the build
+/// it follows, when it follows one.
 async fn branch_previous(build: &Build) -> laravel::Result<Option<Build>> {
     let (id, project_id, name, environment, branch) =
         (build.id, build.project_id, build.name.as_str(), build.environment.as_str(), build.branch.as_str());
@@ -304,9 +304,9 @@ pub const WAIT_FOR_PREVIOUS_MINUTES: i32 = 30;
 #[must_use]
 pub fn unfinished_previous_warning(number: i32) -> String {
     format!(
-        "Build #{number}, this branch's last build of the suite, was still being compared after \
-         {WAIT_FOR_PREVIOUS_MINUTES} minutes (or never finalized), so VisualCI couldn't tell whether the snapshots this run didn't send \
-         have unreviewed changes there: this build waits for a review instead of passing on the old baseline."
+        "Build #{number}, this branch's last build of the suite, was still being compared (or was never finalized) \
+         after {WAIT_FOR_PREVIOUS_MINUTES} minutes, so VisualCI couldn't tell whether the snapshots this run didn't \
+         send have unreviewed changes there: this build waits for a review instead of passing on the old baseline."
     )
 }
 
@@ -396,9 +396,9 @@ pub struct UnreviewedCarry {
 /// For a CI subset build, the snapshots it didn't send (nor carries as a matched group, whose contents are its
 /// baseline's) that the branch's previous build of the suite and environment (its newest earlier completed build, or
 /// the build that one follows) changed, added or removed without an approval, rejected ones included: that build's
-/// rows, to carry (or remove) instead of carrying the baseline. A previous build superseded by an approval has none. When the newest previous build is still processing (the build stopped waiting for
-/// it, [`waits_for_previous`]), the rows are the newest completed one's, and `unfinished` names it. `None` when there
-/// are none and nothing is unfinished.
+/// rows, to carry (or remove) instead of carrying the baseline. A previous build superseded by an approval has none.
+/// When the newest previous build hasn't concluded (the build stopped waiting for it, [`waits_for_previous`]), the rows
+/// are the newest completed one's, and `unfinished` names it. `None` when there are none and nothing is unfinished.
 ///
 /// # Errors
 /// On a database error.
@@ -722,8 +722,9 @@ fn with_warning(build: &Build, earlier: &Build, empty: bool) -> serde_json::Valu
 
 /// Give the build the earlier build's result: completed, with its conclusion, review state and superseding build (a
 /// failed earlier build fails it). A superseded earlier build gives the result of the build that superseded it
-/// ([`superseder`]), which the build follows from then on. Under the build's advisory lock; only a build still processing, or one that already
-/// follows `earlier`. Returns whether anything changed.
+/// ([`superseder`]), which the build follows from then on. Under the build's advisory lock; only a build still
+/// processing, or one that already follows `earlier` (or the build that superseded it). Returns whether anything
+/// changed.
 ///
 /// # Errors
 /// On a database error.
