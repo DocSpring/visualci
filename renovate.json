@@ -1,0 +1,69 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Updates for DocSpring/visualci (.github/workflows/renovate.yml; AGENTS.md, \"Dependency updates\"). Every merge to main deploys, and merges go through the main-merge lease with a VisualCI review, so nothing automerges: each PR waits for a person or agent to merge it like any other.",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    "helpers:pinGitHubActionDigestsToSemver"
+  ],
+  "timezone": "Pacific/Auckland",
+  "schedule": [
+    "* 0-8 * * 2"
+  ],
+  "minimumReleaseAge": "7 days",
+  "semanticCommits": "disabled",
+  "prConcurrentLimit": 10,
+  "labels": [
+    "dependencies"
+  ],
+  "ignorePaths": [
+    "**/node_modules/**"
+  ],
+  "packageRules": [
+    {
+      "description": "Base images: CI builds from the digest-pinned linux/amd64 copies in .github/mirror.txt (build-contexts), not from the FROM tags, so a tag bump alone changes nothing CI builds. Bump an image in mirror.txt by hand (its header says how).",
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The Rust toolchain and the renderer's own dependencies are in the renderer's inputs hash: a change rebuilds the renderer, which can move pixels in every customer's diffs. Listed on the dependency dashboard, a PR only when someone ticks it there, and the PR's VisualCI build is reviewed before it merges.",
+      "matchFileNames": [
+        "rust-toolchain.toml",
+        "crates/visualci-renderer/Cargo.toml"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A change under crates/visualci-cli or crates/visualci-core needs a CLI version bump (scripts/ci/cli_version.sh), which the PR's author adds.",
+      "matchFileNames": [
+        "crates/visualci-cli/Cargo.toml",
+        "crates/visualci-core/Cargo.toml"
+      ],
+      "prBodyNotes": [
+        "This changes the CLI: bump the workspace version in `Cargo.toml` (and Cargo.lock's `visualci-*` entries) before merging, or CI's `cli-version` job fails."
+      ]
+    },
+    {
+      "description": "The published gallery clients (npm, gem, PyPI, crate) release from their own workflows; a dependency change ships to users only with their next release.",
+      "groupName": "gallery clients",
+      "matchFileNames": [
+        "clients/gallery/**"
+      ]
+    },
+    {
+      "groupName": "GitHub Actions",
+      "matchManagers": [
+        "github-actions"
+      ]
+    },
+    {
+      "groupName": "mise tools",
+      "matchManagers": [
+        "mise"
+      ]
+    }
+  ]
+}
