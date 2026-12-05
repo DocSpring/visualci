@@ -1,0 +1,27 @@
+# A Loco app with a screenshots page, for the guide (https://visualci.com/docs/gallery/rust/#loco). Its own project,
+# so loco-rs never slows the crate's own tests: `cargo test --locked` here.
+[package]
+name = "loco-screenshots"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+loco-rs = { version = "1.4", default-features = false }
+async-trait = "0.1"
+axum = "0.8"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+# region: dependencies
+visualci-gallery = { version = "=0.1.0", features = ["askama", "fetch"] }
+askama = "0.16"
+# endregion: dependencies
+
+# The crate in this repository, in place of the published one.
+[patch.crates-io]
+visualci-gallery = { path = "../.." }
+
+[dev-dependencies]
+serde_json = "1"

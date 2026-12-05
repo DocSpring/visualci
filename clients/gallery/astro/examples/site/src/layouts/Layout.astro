@@ -1,0 +1,23 @@
+---
+import "../styles/site.css";
+
+const { title } = Astro.props;
+---
+
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <title>{title}</title>
+  </head>
+  <body>
+    <button id="theme-toggle" type="button">Light or dark</button>
+    <slot />
+    <script>
+      // The site's own toggle sets <html data-theme>. A gallery with themeSwitch={false} follows it.
+      document.getElementById("theme-toggle")!.addEventListener("click", () => {
+        const html = document.documentElement;
+        html.dataset.theme = html.dataset.theme === "dark" ? "light" : "dark";
+      });
+    </script>
+  </body>
+</html>

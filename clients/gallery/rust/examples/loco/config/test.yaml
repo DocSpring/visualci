@@ -1,0 +1,15 @@
+logger:
+  enable: false
+  level: error
+  format: compact
+
+workers:
+  mode: ForegroundBlocking
+
+server:
+  port: 5150
+  host: http://localhost
+
+# The tests point this at their own server.
+settings:
+  gallery_manifest: http://127.0.0.1:9/g/acme/web.json

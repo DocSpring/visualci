@@ -1,0 +1,16 @@
+logger:
+  enable: true
+  level: info
+  format: compact
+
+workers:
+  mode: ForegroundBlocking
+
+server:
+  port: 5150
+  host: http://localhost
+
+# region: settings
+settings:
+  gallery_manifest: https://app.visualci.com/g/acme/web.json
+# endregion: settings

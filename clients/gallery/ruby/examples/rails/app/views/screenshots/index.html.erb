@@ -1,0 +1,12 @@
+<main>
+  <h1>Screenshots</h1>
+  <%= visualci_gallery(@manifest,
+                       title: nil,
+                       order: %w[overview access ios/sessions],
+                       group_order: ['Web', 'iPhone'],
+                       screens: {
+                         'overview' => { title: 'Overview', caption: 'Everything that needs you, on one page.' },
+                         'ios/sessions' => { title: 'Sessions' }
+                       },
+                       groups: { 'Mac approver' => { size: 'desktop', fit: 'contain' } }) %>
+</main>

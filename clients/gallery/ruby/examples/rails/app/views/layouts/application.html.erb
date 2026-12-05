@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Acme</title>
+  <%= csp_meta_tag %>
+  <%= stylesheet_link_tag 'visualci_gallery', 'application' %>
+</head>
+<body>
+  <%= yield %>
+  <%= javascript_include_tag 'visualci_gallery' %>
+  <script nonce="<%= content_security_policy_nonce %>">
+    document.querySelectorAll('[data-vg]').forEach(function (el) { VisualCIGallery.hydrate(el); });
+  </script>
+</body>
+</html>

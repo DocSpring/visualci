@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <title>Screenshots</title>
+  <link rel="stylesheet" href="visualci_gallery/visualci_gallery.css">
+</head>
+<body>
+  <h1>Screenshots</h1>
+  {# region: toggle #}
+  <button type="button" id="theme">Dark mode</button>
+  {{ gallery }}
+  <script src="visualci_gallery/visualci_gallery.js"></script>
+  <script>
+    document.querySelectorAll("[data-vg]").forEach(function (el) { VisualCIGallery.hydrate(el); });
+    // The site's own switch: the gallery follows <html data-theme> as it changes.
+    document.getElementById("theme").addEventListener("click", function () {
+      var html = document.documentElement;
+      html.setAttribute("data-theme", html.getAttribute("data-theme") === "dark" ? "light" : "dark");
+    });
+  </script>
+  {# endregion: toggle #}
+</body>
+</html>

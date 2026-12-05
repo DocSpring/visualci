@@ -1,0 +1,4 @@
+# Written by `bin/rails screenshots:fetch` when the app is deployed.
+/config/screenshots.json
+/log/
+/tmp/

@@ -4,6 +4,8 @@ A screenshots page from a VisualCI [public gallery](https://visualci.com/docs/ga
 dependencies. The markup is the [gallery contract](../contract/SPEC.md), so a page a server rendered (the Astro
 component, the Ruby gem, the Python package) hydrates the same way.
 
+The guide, with a script tag, a bundler and rendering at build time: https://visualci.com/docs/gallery/js/
+
 ## In the browser
 
 ```html
@@ -45,8 +47,9 @@ page), `screens` (`{key: {title, caption}}`), `order` (screen keys), `groups` (`
 ## Styling
 
 `gallery.css` is the default look. Set the `--vg-*` variables (`--vg-ink`, `--vg-muted`, `--vg-paper`,
-`--vg-paper-2`, `--vg-rule`, `--vg-accent`, the radii, `--vg-shadow`, sizes and type) on `.vg` or an ancestor to match
-your site.
+`--vg-paper-2`, `--vg-rule`, `--vg-accent`, the radii, `--vg-shadow`, sizes and type) on `.vg` to match your site, in
+a rule that outranks `gallery.css`'s own `.vg` (`:root .vg`, or `.vg` in a stylesheet that loads after it). On an
+ancestor they're overridden by the defaults on `.vg`.
 
 ## Development
 

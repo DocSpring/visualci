@@ -1,0 +1,14 @@
+# frozen_string_literal: true
+
+source 'https://rubygems.org'
+
+gem 'rack', '~> 3.1'
+gem 'rackup', '~> 2.2'
+gem 'webrick', '~> 1.9'
+
+# The gem from this repository rather than RubyGems, so the tests run the code it ships.
+path '../..' do
+  gem 'visualci-gallery', '~> 0.1.0'
+end
+
+gem 'minitest', group: :test

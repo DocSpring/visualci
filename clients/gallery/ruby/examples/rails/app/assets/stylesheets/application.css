@@ -1,0 +1,49 @@
+/* The site's design tokens. */
+:root {
+  --ink: #16181d;
+  --muted: #5b6070;
+  --paper: #ffffff;
+  --paper-sunken: #f4f5f7;
+  --line: #e2e4e9;
+  --brand: #4c4ddc;
+  --radius: 10px;
+  --font: system-ui, sans-serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #eceef2;
+    --muted: #9da2b0;
+    --paper: #121318;
+    --paper-sunken: #1b1d24;
+    --line: #2c2f38;
+    --brand: #8e8ffa;
+  }
+}
+body {
+  margin: 0 auto;
+  max-width: 72rem;
+  padding: 2rem;
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--paper);
+}
+
+/* region: theme */
+/* The gallery in the site's colours, radii and type. */
+.vg {
+  --vg-ink: var(--ink);
+  --vg-ink-2: var(--ink);
+  --vg-muted: var(--muted);
+  --vg-paper: var(--paper);
+  --vg-paper-2: var(--paper-sunken);
+  --vg-rule: var(--line);
+  --vg-accent: var(--brand);
+  --vg-radius-sm: calc(var(--radius) / 2);
+  --vg-radius-md: var(--radius);
+  --vg-radius-lg: calc(var(--radius) * 1.5);
+  --vg-group-title-size: 1.25rem;
+  --vg-card-title-size: 1rem;
+  font-family: var(--font);
+}
+/* endregion: theme */
