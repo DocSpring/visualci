@@ -414,7 +414,7 @@ impl VisualCiAdmin {
         let hours = a.hours.unwrap_or(24).clamp(1, 720);
         let rows = db::query!(
             "SELECT json_build_object('project', o.slug || '/' || p.slug, 'build', b.number, 'suite', b.name, \
-               'state', b.state, 'conclusion', b.conclusion, 'error', b.error, \
+               'state', b.state, 'conclusion', b.conclusion, 'error', b.error, 'error_code', b.error_code, \
                'failed_snapshots', (SELECT COUNT(*) FROM snapshots s WHERE s.build_id = b.id AND s.state = 'failed'), \
                'branch', json_build_object('untrusted_customer_data', b.branch), \
                'created_at', to_char(b.created_at AT TIME ZONE 'UTC', {TIME}), \

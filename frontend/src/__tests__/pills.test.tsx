@@ -53,6 +53,7 @@ describe('BuildResult', () => {
   it.each([
     ['processing', build({ state: 'processing', conclusion: null })],
     ['failed', build({ state: 'failed', conclusion: null })],
+    ['timed out', build({ state: 'failed', conclusion: 'failed', error_code: 'timed_out' })],
     ['unchanged', build({ review_state: 'auto_approved' })],
     ['changes waiting', build({ conclusion: 'changes', review_state: 'pending' })],
     ['changes approved', build({ conclusion: 'changes', review_state: 'approved' })],

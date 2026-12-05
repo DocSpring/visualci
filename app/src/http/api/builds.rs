@@ -19,6 +19,7 @@ pub fn routes(route: &mut Router) {
     route.get("/v1/builds/{pid}", show);
     route.post("/v1/builds/{pid}/snapshots", add_snapshots);
     route.post("/v1/builds/{pid}/finalize", finalize);
+    route.post("/v1/builds/{pid}/abort", abort);
     route.post("/v1/builds/{pid}/groups", check_groups);
     route.post("/v1/builds/{pid}/bundles", declare_bundle);
     route.post("/v1/builds/{pid}/bundles/{bundle}/complete", complete_bundle);
@@ -53,6 +54,9 @@ pub struct BuildResponse {
     pub passed: Option<bool>,
     pub stats: Stats,
     pub error: Option<String>,
+    /// What kind of failure, for a client to act on: `timed_out` (nothing arrived for the project's receive timeout),
+    /// `aborted` (its CI job closed it), `out_of_credits`, `config_invalid`, `bundle_refused`; null otherwise.
+    pub error_code: Option<String>,
     pub url: String,
     /// Things to point out about the build's settings: a ci_mode visualci.yml can't loosen, ignore rules that
     /// matched nothing.
@@ -78,6 +82,7 @@ impl BuildResponse {
             passed: domain::passed(build, settings.ci_mode()),
             stats: domain::stats(build),
             error: build.error.clone(),
+            error_code: build.error_code.clone(),
             url: format!("{}/{}/{}/builds/{}", app_url(), organization.slug, project.slug, build.number),
             warnings: crate::domain::build_settings::warnings_of(project, build),
             reviewable: domain::reviewable(build),
@@ -378,6 +383,36 @@ pub async fn finalize(
             }
             // The job may have run already (a synchronous queue): answer with the build as it is now.
             let build = Build::find(build.id).await?.unwrap_or(build);
+            Ok(BuildResponse::new(&build, &project, &organization)
+                .with_blocked(&build, &project, &organization)
+                .await?)
+        }
+        .await,
+    )
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AbortParams {
+    /// Why the CI job stopped ("uploading snapshots failed: 409 Conflict"), shown with the build.
+    #[serde(default)]
+    message: Option<String>,
+}
+
+/// `POST /api/v1/builds/{pid}/abort`: the CI job sending the build failed, so it won't finalize. A build still
+/// receiving fails at once (`processing::abort`), saying so with the job's message; one already processing, completed
+/// or failed is left as it is, so calling it again is safe. An empty body is allowed. The response is the build.
+pub async fn abort(auth: Result<ApiProject, ApiError>, Params(pid): Params<Uuid>, body: axum::body::Bytes) -> Response {
+    respond(
+        async {
+            let ApiProject { project, organization, .. } = auth?;
+            let build = own_build(&project, pid).await?;
+            let params: AbortParams = if body.iter().all(u8::is_ascii_whitespace) {
+                AbortParams::default()
+            } else {
+                serde_json::from_slice(&body).map_err(|e| ApiError::unreadable(&e))?
+            };
+            let build = boxed(|| crate::domain::processing::abort(build.id, params.message.as_deref())).await?;
             Ok(BuildResponse::new(&build, &project, &organization)
                 .with_blocked(&build, &project, &organization)
                 .await?)

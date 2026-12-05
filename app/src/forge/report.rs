@@ -24,7 +24,7 @@ pub struct Check {
     pub head_sha: String,
     /// `queued`, `in_progress` or `completed`.
     pub status: String,
-    /// With `completed`: `success`, `failure`, `neutral` or `action_required`.
+    /// With `completed`: `success`, `failure`, `neutral`, `timed_out` or `action_required`.
     pub conclusion: Option<String>,
     pub details_url: String,
     pub title: String,
@@ -145,7 +145,8 @@ fn gitlab_project(path: &str) -> String {
 }
 
 /// A check as a GitLab commit status: `pending`, `running`, `success`, `failed` (or `canceled`). A neutral result
-/// (local, superseded) passes: it shouldn't block a merge.
+/// (local, superseded) passes: it shouldn't block a merge. GitLab has no `timed_out`: a build that timed out is
+/// `failed`, its title saying it timed out.
 #[must_use]
 pub fn status_state(check: &Check) -> &'static str {
     match (check.status.as_str(), check.conclusion.as_deref()) {

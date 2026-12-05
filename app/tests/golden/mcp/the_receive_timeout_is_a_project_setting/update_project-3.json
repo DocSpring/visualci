@@ -1,0 +1,15 @@
+{
+  "arguments": {
+    "project": "<org:1>/pdfs",
+    "receive_timeout_minutes": 361
+  },
+  "result": {
+    "content": [
+      {
+        "text": "receive_timeout_minutes must be 10 to 360 minutes",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

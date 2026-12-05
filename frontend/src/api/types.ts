@@ -277,6 +277,9 @@ export type BuildSummary = {
   state: BuildState
   review_state: ReviewState
   conclusion: Conclusion
+  /** Why a failed build failed, as a code: `timed_out` (nothing arrived for the project's receive timeout), `aborted`
+   * (its CI job closed it), `out_of_credits`, `config_invalid` or `bundle_refused`. */
+  error_code?: string | null
   stats: Stats
   created_at: string
 }
@@ -353,6 +356,8 @@ export type ProjectSettings = {
   tokens_can_approve: boolean
   /** Whether VisualCI comments on pull requests when nothing changed (off: only the check). */
   comment_when_unchanged: boolean
+  /** Minutes a CI build may go without an upload before VisualCI closes it as timed out (10 to 360). */
+  receive_timeout_minutes: number
   /** Anyone, signed in or not, can read its builds and diffs. */
   public: boolean
   /** GitHub says its repository is public (checked on linking and once a day). Only then can it be public. */

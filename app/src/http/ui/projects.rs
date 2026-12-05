@@ -36,6 +36,7 @@ pub(super) fn build_summary(b: &crate::models::Build, member: bool) -> Value {
         "state": b.state,
         "review_state": b.review_state,
         "conclusion": b.conclusion,
+        "error_code": b.error_code,
         "stats": crate::domain::builds::stats(b),
         "created_at": rfc3339(b.created_at),
     })

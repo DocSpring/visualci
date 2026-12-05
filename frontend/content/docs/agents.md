@@ -218,7 +218,7 @@ failing in the repository instead of sending them.
 
 **Builds**
 
-- `list_builds`: a project's builds, newest first, optionally for one branch or only those waiting for a review.
+- `list_builds`: a project's builds, newest first, optionally for one branch, only those waiting for a review, or only those in one `state` (`receiving`, `processing`, `completed`, `failed` or `timed_out`). A build that timed out (nothing arrived for the project's `receive_timeout_minutes`, so its CI job most likely stopped before finalizing) has `timed_out: true` here and in `get_build`; other failures have their `error_code`.
 - `get_build`: a build's status and the snapshots that need attention, each with its link, 30 at a time (`offset` and `limit`); a longer list also comes grouped by state and name prefix.
 - `get_snapshot`: one snapshot's comparison, page by page, with images scaled to 1200 pixels wide (`max_width`), or cropped to what changed (`crop: changed`). The platform can be left out when the name is on one platform only.
 - `contact_sheet`: many snapshots at a glance, as one grid of thumbnails with the list of what's in it, for checking a build with many new snapshots in a few calls.

@@ -1828,34 +1828,109 @@ pub async fn drop_unneeded_renders(build_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// How long a build may wait for its next upload or shard before it's given up on.
-pub const ABANDON_AFTER_MINUTES: i32 = 60;
+/// How long a local build may wait for its next upload before it's finished as a subset ([`LOCAL_FINISHED`]). CI
+/// builds wait their project's `receive_timeout_minutes` instead ([`expire_abandoned`]).
+pub const LOCAL_FINISH_AFTER_MINUTES: i32 = 60;
 
-/// The error an abandoned build carries.
-pub const ABANDONED: &str = "Nothing arrived for this build for an hour, so VisualCI gave up on it: the CI job most \
-likely stopped (or failed) before `visualci build finalize`. Re-run the job to send a new build.";
+/// `error_code` of a CI build that timed out: nothing arrived for its project's `receive_timeout_minutes`, so it was
+/// closed ([`timed_out_error`]). Its check completes as `timed_out`, and people and agents see "Timed out".
+pub const TIMED_OUT: &str = "timed_out";
 
-/// Builds nothing arrived for in [`ABANDON_AFTER_MINUTES`] (in one project, or everywhere): CI builds fail with
-/// [`ABANDONED`]; local runs (which often end without finalizing) are finished as subsets and processed. Their checks
-/// and pages follow (`BuildChanged`). Returns how many it expired.
+/// The error a timed-out build carries, with its project's timeout. Its first clause, up to ", so ", is the check's
+/// title: "Timed out: no uploads for 30 minutes".
+#[must_use]
+pub fn timed_out_error(minutes: i32) -> String {
+    format!(
+        "Timed out: no uploads for {minutes} minutes, so VisualCI closed this build: the CI job most likely stopped \
+         before `visualci build finalize`. Re-run the job to send a new build."
+    )
+}
+
+/// `error_code` of a build its CI job closed itself, saying it failed (`POST /api/v1/builds/{id}/abort`, [`abort`]).
+pub const ABORTED: &str = "aborted";
+
+/// The longest message an aborted build keeps from its CI job, in characters.
+pub const ABORT_MESSAGE_MAX: usize = 1000;
+
+/// The error an aborted build carries: the CI job's message, trimmed and cut to [`ABORT_MESSAGE_MAX`] characters, or
+/// a general one without it.
+#[must_use]
+pub fn aborted_error(message: Option<&str>) -> String {
+    let message = message.map(str::trim).filter(|m| !m.is_empty());
+    let why = message.map_or_else(
+        || "the CI job stopped before `visualci build finalize`".to_string(),
+        |m| m.chars().take(ABORT_MESSAGE_MAX).collect(),
+    );
+    format!("The CI job sending this build failed, so VisualCI closed it: {why}")
+}
+
+/// Close a build its CI job gave up on (an upload refused, a crash before `visualci build finalize`): one still
+/// receiving fails at once with [`ABORTED`] and [`aborted_error`], and its check and pages follow (`BuildChanged`),
+/// as [`expire_abandoned`]'s do. Its queued renders stay, as theirs do: a later empty rerun may finalize the build
+/// and compare it (`reruns::unfinished`). A build already processing, completed or failed is left as it is, so the
+/// CLI may call this more than once. Returns the build as it is now.
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn abort(build_id: i64, message: Option<&str>) -> laravel::Result<Build> {
+    let error = aborted_error(message);
+    let closed: Option<i64> = db::query!(
+        "UPDATE builds SET state = 'failed', conclusion = 'failed', review_state = 'none', error = {error}, \
+           error_code = {ABORTED}, completed_at = now(), updated_at = now() \
+         WHERE id = {build_id} AND state = 'receiving' RETURNING id"
+    )
+    .scalar()
+    .await?;
+    if closed.is_some() {
+        crate::events::BuildChanged { build_id }.dispatch().await?;
+    }
+    Build::find_or_fail(build_id).await
+}
+
+/// Builds nothing arrived for in their time (in one project, or everywhere): CI builds time out after their project's
+/// `receive_timeout_minutes`, failing with [`TIMED_OUT`] and [`timed_out_error`]; local runs (which often end without
+/// finalizing) are finished as subsets after [`LOCAL_FINISH_AFTER_MINUTES`] and processed. Their checks and pages
+/// follow (`BuildChanged`). Returns how many it expired.
 ///
 /// # Errors
 /// On a database or queue error.
 pub async fn expire_abandoned(project_id: Option<i64>) -> laravel::Result<usize> {
-    let minutes = ABANDON_AFTER_MINUTES;
     let ids =
         |rows: Vec<laravel::db::AnyRow>| -> Vec<i64> { rows.iter().filter_map(|r| r.try_get("id").ok()).collect() };
-    let failed = ids(db::query!(
-        "UPDATE builds b SET state = 'failed', conclusion = 'failed', review_state = 'none', error = {ABANDONED}, \
-           completed_at = now(), updated_at = now() \
-         WHERE b.mode <> 'local' AND b.state = 'receiving' AND ({project_id}::BIGINT IS NULL OR b.project_id = {project_id}) \
+    // CI builds quiet for longer than their project's timeout. A build's last arrival counts its bundles too: a big
+    // bundle can take minutes to send.
+    let quiet = db::query!(
+        "SELECT b.id, p.receive_timeout_minutes AS minutes FROM builds b JOIN projects p ON p.id = b.project_id \
+         WHERE b.mode <> 'local' AND b.state = 'receiving' \
+           AND ({project_id}::BIGINT IS NULL OR b.project_id = {project_id}) \
            AND GREATEST(b.updated_at, \
-             COALESCE((SELECT MAX(s.updated_at) FROM snapshots s WHERE s.build_id = b.id), b.created_at)) \
-             < now() - make_interval(mins => {minutes}) \
-         RETURNING b.id"
+             COALESCE((SELECT MAX(s.updated_at) FROM snapshots s WHERE s.build_id = b.id), b.created_at), \
+             COALESCE((SELECT MAX(u.updated_at) FROM bundle_uploads u WHERE u.build_id = b.id), b.created_at)) \
+             < now() - make_interval(mins => p.receive_timeout_minutes) \
+         ORDER BY b.id"
     )
     .select()
-    .await?);
+    .await?;
+    let mut failed = Vec::new();
+    for row in &quiet {
+        let (id, minutes): (i64, i32) = (row.try_get("id")?, row.try_get("minutes")?);
+        let error = timed_out_error(minutes);
+        // Still receiving and still quiet: an upload or a finalize that came meanwhile keeps it.
+        let closed: Option<i64> = db::query!(
+            "UPDATE builds b SET state = 'failed', conclusion = 'failed', review_state = 'none', error = {error}, \
+               error_code = {TIMED_OUT}, completed_at = now(), updated_at = now() \
+             WHERE b.id = {id} AND b.state = 'receiving' \
+               AND GREATEST(b.updated_at, \
+                 COALESCE((SELECT MAX(s.updated_at) FROM snapshots s WHERE s.build_id = b.id), b.created_at), \
+                 COALESCE((SELECT MAX(u.updated_at) FROM bundle_uploads u WHERE u.build_id = b.id), b.created_at)) \
+                 < now() - make_interval(mins => {minutes}) \
+             RETURNING b.id"
+        )
+        .scalar()
+        .await?;
+        failed.extend(closed);
+    }
+    let minutes = LOCAL_FINISH_AFTER_MINUTES;
     let finished = ids(db::query!(
         "UPDATE builds b SET state = 'processing', subset = true, allow_empty = true, \
            warnings = b.warnings || jsonb_build_array({LOCAL_FINISHED}::TEXT), finalized_at = now(), updated_at = now() \

@@ -423,7 +423,41 @@ pub async fn find_by_ref(project_id: i64, reference: &str) -> laravel::Result<Op
 /// # Errors
 /// On a database error.
 pub async fn recent(project_id: i64, branch: Option<&str>, waiting: bool, limit: u64) -> laravel::Result<Vec<Build>> {
+    recent_in_state(project_id, branch, waiting, None, limit).await
+}
+
+/// What a build is, as lists filter and label it: its state, except that a failed build that timed out
+/// (`processing::TIMED_OUT`) is `timed_out`, not `failed`.
+#[must_use]
+pub fn shown_state(build: &Build) -> &str {
+    if build.state == "failed" && build.error_code.as_deref() == Some(super::processing::TIMED_OUT) {
+        "timed_out"
+    } else {
+        build.state.as_str()
+    }
+}
+
+/// [`recent`], only builds in `state` ([`shown_state`]'s names: `failed` leaves out the builds that timed out).
+///
+/// # Errors
+/// On a database error.
+pub async fn recent_in_state(
+    project_id: i64,
+    branch: Option<&str>,
+    waiting: bool,
+    state: Option<&str>,
+    limit: u64,
+) -> laravel::Result<Vec<Build>> {
+    use super::processing::TIMED_OUT;
     let mut q = Build::query().filter(Build::project_id.eq(project_id));
+    match state {
+        None => {}
+        Some("timed_out") => q = q.filter(Build::state.eq("failed") & Build::error_code.eq(TIMED_OUT)),
+        Some("failed") => {
+            q = q.filter(Build::state.eq("failed") & (Build::error_code.is_null() | Build::error_code.ne(TIMED_OUT)));
+        }
+        Some(other) => q = q.filter(Build::state.eq(other)),
+    }
     if let Some(branch) = branch {
         q = q.filter(Build::branch.eq(branch));
     }

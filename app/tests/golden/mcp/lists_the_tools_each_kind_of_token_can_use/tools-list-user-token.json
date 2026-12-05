@@ -497,7 +497,7 @@
         "readOnlyHint": true,
         "title": "Get build"
       },
-      "description": "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved in another build, on another branch or earlier on this one (a hint: it approves nothing; on its own branch a CI build carries an earlier approval of the same added content, or of the same change over the same base, by itself). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content flipped back and forth over the branch's recent builds: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`.",
+      "description": "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved in another build, on another branch or earlier on this one (a hint: it approves nothing; on its own branch a CI build carries an earlier approval of the same added content, or of the same change over the same base, by itself). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content flipped back and forth over the branch's recent builds: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`. A build that failed as a whole has `error` and `error_code`; `timed_out: true` marks one closed because nothing arrived for the project's `receive_timeout_minutes` (its CI job most likely stopped before finalizing: re-run the job).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -806,7 +806,7 @@
         "readOnlyHint": true,
         "title": "List builds"
       },
-      "description": "List a project's builds, newest first, one short line each: number, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, whether it waits for your review, its changes in a few words (`2 changed, 1 added`) and as numbers (`stats`), `blocked` when it's out of credits, and URL. get_build has the details (its snapshots, environment, reviews, groups, CI mode and warnings). waiting_for_review: only builds whose changes wait for a review.",
+      "description": "List a project's builds, newest first, one short line each: number, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, whether it waits for your review, its changes in a few words (`2 changed, 1 added`) and as numbers (`stats`), `blocked` when it's out of credits, `error_code` when it failed as a whole (`timed_out: true` when nothing arrived for the project's receive timeout, so its CI job most likely stopped before finalizing), and URL. get_build has the details (its snapshots, environment, reviews, groups, CI mode and warnings). waiting_for_review: only builds whose changes wait for a review. state: only builds that are receiving, processing, completed, failed (as a whole, not counting timed out) or timed_out.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -829,6 +829,21 @@
           },
           "project": {
             "description": "`org/project`. Optional with a project token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "Only builds in this state. `timed_out`: failed because nothing arrived for the project's\n`receive_timeout_minutes` (its CI job most likely stopped before finalizing); `failed` leaves those out.",
+            "enum": [
+              "receiving",
+              "processing",
+              "completed",
+              "failed",
+              "timed_out",
+              null
+            ],
             "type": [
               "string",
               "null"
@@ -1628,6 +1643,14 @@
             "description": "`true` lets anyone, signed in or not, read the project's builds and diffs (for open source projects);\nsettings, tokens and reviewing stay with its members. Only a project linked to a public repository can be\npublic. `false` makes it private again.",
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "receive_timeout_minutes": {
+            "description": "How many minutes a CI build may go without an upload before VisualCI closes it as timed out, 10 to 360 (30 by\ndefault). Raise it for a suite whose jobs go quiet for longer between uploads.",
+            "format": "int32",
+            "type": [
+              "integer",
               "null"
             ]
           },

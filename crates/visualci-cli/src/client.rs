@@ -365,6 +365,14 @@ impl Client {
         Ok(serde_json::from_value(self.post(&format!("/api/v1/builds/{id}/finalize"), &body)?)?)
     }
 
+    /// Close a receiving build as failed, with why (sc-8896): the CLI calls it when a command fails after creating or
+    /// while sending a build, so the build and its check say what went wrong at once instead of waiting for the
+    /// timeout. A build already finalized is left as it is.
+    pub fn abort(&self, id: &str, message: &str) -> Result<()> {
+        self.post(&format!("/api/v1/builds/{id}/abort"), &json!({ "message": message }))?;
+        Ok(())
+    }
+
     /// Compare some of a receiving build's snapshots now. Each comes back with its state (`pending` until its file
     /// and render are ready).
     pub fn compare(&self, id: &str, snapshots: &[(String, String)]) -> Result<Vec<serde_json::Value>> {

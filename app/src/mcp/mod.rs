@@ -767,6 +767,14 @@ impl VisualCi {
         if b.mode != "ci" {
             v["mode"] = json!(b.mode);
         }
+        // Why it failed, as a code (`timed_out`, `aborted`, `out_of_credits`, ...), and `timed_out: true` for a build
+        // closed because nothing arrived for its project's receive timeout, so it isn't taken for another failure.
+        if b.error_code.is_some() {
+            v["error_code"] = json!(b.error_code);
+        }
+        if domain::builds::shown_state(b) == "timed_out" {
+            v["timed_out"] = json!(true);
+        }
         Ok(v)
     }
 
@@ -834,6 +842,10 @@ impl VisualCi {
         // A large suite's groups (sc-8868): which matched their baselines and were carried forward unchanged.
         if let Some(groups) = domain::groups::summary(build).await.map_err(internal)? {
             v["groups"] = groups;
+        }
+        // Closed because nothing arrived for the project's receive timeout (`error_code` says so too).
+        if domain::builds::shown_state(build) == "timed_out" {
+            v["timed_out"] = json!(true);
         }
         Ok(v)
     }
@@ -1415,7 +1427,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "List a project's builds, newest first, one short line each: number, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, whether it waits for your review, its changes in a few words (`2 changed, 1 added`) and as numbers (`stats`), `blocked` when it's out of credits, and URL. get_build has the details (its snapshots, environment, reviews, groups, CI mode and warnings). waiting_for_review: only builds whose changes wait for a review.",
+        description = "List a project's builds, newest first, one short line each: number, branch, commit, PR, state, conclusion (unchanged, changes or failed), review state, whether it waits for your review, its changes in a few words (`2 changed, 1 added`) and as numbers (`stats`), `blocked` when it's out of credits, `error_code` when it failed as a whole (`timed_out: true` when nothing arrived for the project's receive timeout, so its CI job most likely stopped before finalizing), and URL. get_build has the details (its snapshots, environment, reviews, groups, CI mode and warnings). waiting_for_review: only builds whose changes wait for a review. state: only builds that are receiving, processing, completed, failed (as a whole, not counting timed out) or timed_out.",
         annotations(title = "List builds", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn list_builds(
@@ -1431,7 +1443,11 @@ impl VisualCi {
         // Waiting builds include local ones that wait only for their own person: read a few more than asked for.
         let scan = if waiting { 1000 } else { limit as u64 };
         let mut list = Vec::new();
-        for b in domain::builds::recent(project.id, args.branch.as_deref(), waiting, scan).await.map_err(internal)? {
+        let state = args.state.map(ListState::as_str);
+        let builds = domain::builds::recent_in_state(project.id, args.branch.as_deref(), waiting, state, scan)
+            .await
+            .map_err(internal)?;
+        for b in builds {
             let waits = domain::builds::waits_for(&b, user);
             if waiting && !waits {
                 continue;
@@ -1445,7 +1461,7 @@ impl VisualCi {
     }
 
     #[tool(
-        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved in another build, on another branch or earlier on this one (a hint: it approves nothing; on its own branch a CI build carries an earlier approval of the same added content, or of the same change over the same base, by itself). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content flipped back and forth over the branch's recent builds: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`.",
+        description = "A build's status and its snapshots that need attention, 30 at a time (offset and limit page through; longer lists also come grouped by state and name prefix) (changed, added, removed, failed), with how many pages changed in each, the largest change first (order: name to sort by name), and approved_elsewhere when the same new version was already approved in another build, on another branch or earlier on this one (a hint: it approves nothing; on its own branch a CI build carries an earlier approval of the same added content, or of the same change over the same base, by itself). Unchanged snapshots are only counted unless include_unchanged is set. `config` is the visualci.yml the build was sent (null when it had none: the project's settings applied). `flaky: true` marks a change whose content flipped back and forth over the branch's recent builds: often something that differs between runs (the time, an animation, a late font) rather than a real change, so check it before approving, and make the test deterministic. On a pull request's build, `on_main_unreviewed: true` marks a change that's the default branch's own unreviewed change (its newest build, still waiting for review, has it too), and `inherited` counts them: review those on main's build. `matches` marks a change made only of changes a merged pull request approved (two PRs that changed the same screen and merged separately): approve those with `review` and `only: \"matching\"`. A build that failed as a whole has `error` and `error_code`; `timed_out: true` marks one closed because nothing arrived for the project's `receive_timeout_minutes` (its CI job most likely stopped before finalizing: re-run the job).",
         annotations(title = "Get build", read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn get_build(

@@ -81,6 +81,9 @@ pub struct Settings {
     /// Whether VisualCI comments on a pull request whose builds are all unchanged. Off by default: the VisualCI check
     /// still passes, and a comment already there (an earlier build had changes) keeps being updated.
     pub comment_when_unchanged: bool,
+    /// How many minutes a CI build may go without an upload before VisualCI closes it as timed out (its CI job most
+    /// likely died before `visualci build finalize`).
+    pub receive_timeout_minutes: i32,
     /// Whether anyone, signed in or not, can read the project's builds and diffs (open source). Settings, tokens and
     /// reviewing stay with its members.
     pub public: bool,
@@ -117,6 +120,7 @@ impl From<&Project> for Settings {
             gallery_enabled: p.gallery_enabled,
             tokens_can_approve: p.tokens_can_approve,
             comment_when_unchanged: p.comment_when_unchanged,
+            receive_timeout_minutes: p.receive_timeout_minutes,
             public: p.public,
             repository_public: p.repository_public,
             open_source: p.open_source,
@@ -134,6 +138,9 @@ impl From<&Project> for Settings {
         }
     }
 }
+
+/// The receive timeouts a project may have, in minutes (`projects.receive_timeout_minutes`'s check).
+pub const RECEIVE_TIMEOUT_MINUTES: std::ops::RangeInclusive<i32> = 10..=360;
 
 /// Changes to a project's settings; fields left out stay as they are.
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -163,6 +170,9 @@ pub struct SettingsChange {
     /// `true`: comment on pull requests even when nothing changed. `false` (the default): a pull request whose builds
     /// are all unchanged gets no comment, only the passing check; a comment already there keeps being updated.
     pub comment_when_unchanged: Option<bool>,
+    /// How many minutes a CI build may go without an upload before VisualCI closes it as timed out, 10 to 360 (30 by
+    /// default). Raise it for a suite whose jobs go quiet for longer between uploads.
+    pub receive_timeout_minutes: Option<i32>,
     /// `true` lets anyone, signed in or not, read the project's builds and diffs (for open source projects);
     /// settings, tokens and reviewing stay with its members. Only a project linked to a public repository can be
     /// public. `false` makes it private again.
@@ -305,6 +315,13 @@ pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Re
     if p.threshold.is_some_and(|t| !(0.0..=1.0).contains(&t)) {
         return Ok(Err("threshold must be between 0 and 1".into()));
     }
+    if p.receive_timeout_minutes.is_some_and(|m| !RECEIVE_TIMEOUT_MINUTES.contains(&m)) {
+        return Ok(Err(format!(
+            "receive_timeout_minutes must be {} to {} minutes",
+            RECEIVE_TIMEOUT_MINUTES.start(),
+            RECEIVE_TIMEOUT_MINUTES.end()
+        )));
+    }
     let ignore_rules = match p.ignore_rules {
         Some(rules) => {
             let clean = |v: Vec<String>| -> Vec<String> {
@@ -337,6 +354,7 @@ pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Re
     let name = p.name.unwrap_or_else(|| project.name.clone());
     let tokens_can_approve = p.tokens_can_approve.unwrap_or(project.tokens_can_approve);
     let comment_when_unchanged = p.comment_when_unchanged.unwrap_or(project.comment_when_unchanged);
+    let receive_timeout_minutes = p.receive_timeout_minutes.unwrap_or(project.receive_timeout_minutes);
     let gallery_enabled = p.gallery_enabled.unwrap_or(project.gallery_enabled);
     let public = p.public.unwrap_or(project.public);
     let visibility_changed = public != project.public;
@@ -353,6 +371,7 @@ pub async fn change_settings(project: Project, p: SettingsChange) -> laravel::Re
         name,
         tokens_can_approve,
         comment_when_unchanged,
+        receive_timeout_minutes,
         gallery_enabled,
         public,
         notice,

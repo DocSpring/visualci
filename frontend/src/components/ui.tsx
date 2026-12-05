@@ -58,6 +58,15 @@ export function BuildResult({ build }: { build: BuildSummary }) {
       </span>
     )
   }
+  if (build.state === 'failed' && build.error_code === 'timed_out') {
+    return (
+      <span className="result">
+        <Pill tone="removed" title="No uploads for the project's receive timeout: its CI job most likely stopped before finalizing">
+          timed out
+        </Pill>
+      </span>
+    )
+  }
   if (build.state === 'failed') {
     return (
       <span className="result">

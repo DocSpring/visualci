@@ -381,7 +381,7 @@ async fn reopening(app: Application) -> laravel::Result<()> {
     let token = project_token().await?;
     let pdf = |commit, nonce| Run { name: "pdf", commit, branch: "main", nonce };
 
-    // #1 was given up on at the hour, and #3 closed when its GitHub Actions run failed: their empty reruns, #2 and #4,
+    // #1 timed out, and #3 closed when its GitHub Actions run failed: their empty reruns, #2 and #4,
     // reopen them, finalize them and follow them.
     send(&app, &token, &pdf("c3", "workflow-1-pdf"), &[("invoice.png", RED)]).await;
     let id = build(1).await?.id;
@@ -973,7 +973,7 @@ async fn behind_unfinished(app: Application) -> laravel::Result<()> {
     assert_eq!(pending(&skipped), waiting, "{skipped}");
     assert_eq!(build(5).await?.covered_by_build_id, Some(build(4).await?.id));
 
-    // Given up on at the hour: #7 reopens #6 and follows it, rather than failing with "Nothing arrived".
+    // Timed out: #7 reopens #6 and follows it, rather than failing with "Timed out".
     send(&app, &token, &on("gone", "g1", "w6"), &[("invoice.png", BLUE)]).await;
     let id = build(6).await?.id;
     db::query!(

@@ -273,6 +273,7 @@ const toDraft = (s: ProjectSettings): Draft => ({
   gallery_enabled: s.gallery_enabled,
   tokens_can_approve: s.tokens_can_approve,
   comment_when_unchanged: s.comment_when_unchanged,
+  receive_timeout_minutes: s.receive_timeout_minutes,
   public: s.public,
   rules: s.ignore_rules.map((r) => ({
     snapshots: r.snapshots,
@@ -582,6 +583,22 @@ function Settings({
             <strong>Comment on pull requests when nothing changed</strong>
           </span>
         </label>
+        <Field
+          label="Receive timeout (minutes)"
+          htmlFor="s-receive-timeout"
+          hint="10 to 360. A CI build with no uploads for this long is closed as timed out: its job most likely stopped before finalizing."
+        >
+          <input
+            id="s-receive-timeout"
+            className="input mono"
+            type="number"
+            min={10}
+            max={360}
+            required
+            value={draft.receive_timeout_minutes}
+            onChange={(e) => set('receive_timeout_minutes', Number(e.target.value))}
+          />
+        </Field>
       </fieldset>
 
       <fieldset className="settings-group" disabled={!canEdit}>

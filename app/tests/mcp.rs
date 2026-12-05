@@ -1101,6 +1101,83 @@ async fn list_builds_answers_one_short_line_per_build(app: Application) -> larav
     Ok(())
 }
 
+/// `list_builds` filters by state, `timed_out` for a build closed because nothing arrived for the project's receive
+/// timeout (sc-8896), and its line says so; `failed` leaves timed-out builds out.
+#[laravel::test]
+async fn list_builds_filters_by_state_and_marks_timed_out_builds(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "list_builds_filters_by_state_and_marks_timed_out_builds";
+    let f = fixture().await?;
+    let t = &f.project_token;
+    for commit in ["a1b2c3", "b2c3d4", "c3d4e5"] {
+        call(&app, TEST, t, "create_build", json!({ "commit": commit, "branch": "main" })).await;
+    }
+    let project_id = f.project_id;
+    db::query!(
+        "UPDATE builds SET updated_at = now() - interval '31 minutes', created_at = now() - interval '31 minutes' \
+         WHERE project_id = {project_id} AND number = 1"
+    )
+    .update()
+    .await?;
+    db::query!(
+        "UPDATE builds SET state = 'failed', conclusion = 'failed', error = 'out of credits', \
+           error_code = 'out_of_credits' WHERE project_id = {project_id} AND number = 2"
+    )
+    .update()
+    .await?;
+    app::domain::processing::expire_abandoned(Some(project_id)).await?;
+    let numbers = |list: &Value| -> Vec<i64> {
+        list["builds"].as_array().unwrap().iter().map(|b| b["number"].as_i64().unwrap()).collect()
+    };
+    let (err, timed_out) = call(&app, TEST, t, "list_builds", json!({ "state": "timed_out" })).await;
+    assert!(!err, "{timed_out}");
+    assert_eq!(numbers(&timed_out), [1]);
+    assert_eq!(timed_out["builds"][0]["timed_out"], true);
+    assert_eq!(timed_out["builds"][0]["error_code"], "timed_out");
+    let (_, failed) = call(&app, TEST, t, "list_builds", json!({ "state": "failed" })).await;
+    assert_eq!(numbers(&failed), [2], "timed out isn't counted as failed: {failed}");
+    assert!(failed["builds"][0].get("timed_out").is_none(), "{failed}");
+    assert_eq!(failed["builds"][0]["error_code"], "out_of_credits");
+    let (_, receiving) = call(&app, TEST, t, "list_builds", json!({ "state": "receiving" })).await;
+    assert_eq!(numbers(&receiving), [3]);
+    let (_, all) = call(&app, TEST, t, "list_builds", json!({})).await;
+    assert_eq!(numbers(&all), [3, 2, 1]);
+    let (err, bad) = call(&app, TEST, t, "list_builds", json!({ "state": "stuck" })).await;
+    assert!(err, "an unknown state is refused: {bad}");
+    let (err, build) = call(&app, TEST, t, "get_build", json!({ "build": 1 })).await;
+    assert!(!err, "{build}");
+    assert_eq!((build["timed_out"].as_bool(), build["error_code"].as_str()), (Some(true), Some("timed_out")));
+    Ok(())
+}
+
+/// The receive timeout is a project setting, 10 to 360 minutes (sc-8896).
+#[laravel::test]
+async fn the_receive_timeout_is_a_project_setting(app: Application) -> laravel::Result<()> {
+    const TEST: &str = "the_receive_timeout_is_a_project_setting";
+    let f = fixture().await?;
+    let project = format!("{}/pdfs", f.org);
+    let (err, s) = call(&app, TEST, &f.user_token, "get_project", json!({ "project": project })).await;
+    assert!(!err && s["settings"]["receive_timeout_minutes"] == 30, "30 by default: {s}");
+    let (err, s) =
+        call(&app, TEST, &f.user_token, "update_project", json!({ "project": project, "receive_timeout_minutes": 45 }))
+            .await;
+    assert!(!err && s["settings"]["receive_timeout_minutes"] == 45, "{s}");
+    for minutes in [9, 361] {
+        let (err, s) = call(
+            &app,
+            TEST,
+            &f.user_token,
+            "update_project",
+            json!({ "project": project, "receive_timeout_minutes": minutes }),
+        )
+        .await;
+        assert!(err, "{minutes}: {s}");
+        assert!(s.as_str().unwrap_or_default().contains("receive_timeout_minutes must be 10 to 360 minutes"), "{s}");
+    }
+    let (_, s) = call(&app, TEST, &f.user_token, "get_project", json!({ "project": project })).await;
+    assert_eq!(s["settings"]["receive_timeout_minutes"], 45, "a refused change changes nothing");
+    Ok(())
+}
+
 /// A pull request where nothing changed gets no comment by default; `comment_when_unchanged` turns that on.
 #[laravel::test]
 async fn comments_when_nothing_changed_are_off_until_turned_on(app: Application) -> laravel::Result<()> {
