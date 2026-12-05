@@ -346,7 +346,9 @@ fn the_comments_hash_leaves_out_its_images_signatures() {
 }
 
 /// A check or comment the forge kept refusing until it used up its retries shows on /status (and the metrics), so it
-/// alerts instead of leaving a pull request waiting for a check that never comes (3 Dec 2026).
+/// alerts instead of leaving a pull request waiting for a check that never comes (3 Dec 2026). /status counts the
+/// failures still in failed_jobs, however old: retrying or forgetting the job clears it, and nothing else does
+/// (5 Dec 2026: a time window kept the check red for a failure already dealt with).
 #[laravel::test]
 async fn refused_checks_show_on_the_status(app: Application) -> laravel::Result<()> {
     assert_eq!(app.get("/status").await.json()["forge_posts_failed"], 0);
@@ -354,13 +356,16 @@ async fn refused_checks_show_on_the_status(app: Application) -> laravel::Result<
     let payload = r#"{"displayName":"forge.check","data":{"build_id":91}}"#;
     db::query!(
         "INSERT INTO failed_jobs (job_id, connection, queue, payload, error, failed_at) \
-         VALUES ({job}, 'database', 'default', {payload}, 'GitHub check run: HTTP 422', now())"
+         VALUES ({job}, 'database', 'default', {payload}, 'GitHub check run: HTTP 422', now() - interval '3 days')"
     )
     .update()
     .await?;
     let status = app.get("/status").await.json().clone();
-    assert_eq!(status["forge_posts_failed"], 1, "{status}");
+    assert_eq!(status["forge_posts_failed"], 1, "an old failure nobody dealt with still shows: {status}");
     assert_eq!(status["forge_posts_retrying"], 0, "{status}");
+
+    db::query!("DELETE FROM failed_jobs WHERE job_id = {job}").update().await?;
+    assert_eq!(app.get("/status").await.json()["forge_posts_failed"], 0, "retried or forgotten, it clears");
     Ok(())
 }
 
