@@ -46,17 +46,22 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   - Never hold it across a second run. (5 Dec 2026: a lock held for two hours while a PR stayed red stopped every
     other merge.)
 
+  Take it only with `fleetlayer lease run`, around a script that does the rest, which releases it on every exit
+  (merged, red, conflict, killed), never with a bare `lease acquire`: a lock that expires unreleased pages Fleetlayer
+  for 30 minutes (4 and 5 Dec 2026, one a day). There is no shared merge script: each session keeps its own, in this
+  shape:
+
   ```sh
-  id=$(fleetlayer lease acquire main-merge --payload '{"repo":"DocSpring/visualci"}' --reason "merge PR #N" \
-    --pid $$ --wait --json | jq -r .id | tail -1)
-  trap 'fleetlayer lease release "$id"' EXIT
-  # rebase onto origin/main, push, wait for the checks (with a timeout), then until
-  # `gh pr view N --json mergeStateStatus -q .mergeStateStatus` is CLEAN, then gh pr merge N --squash --delete-branch
+  fleetlayer lease run main-merge --payload '{"repo":"DocSpring/visualci"}' --reason "merge PR #N" --ttl 40m -- \
+    ./my-merge.sh N
+  # my-merge.sh: rebase onto origin/main and push if behind; wait for that CI run (with a timeout); merge with
+  # gh pr merge N --squash --delete-branch once `gh pr view N --json mergeStateStatus -q .mergeStateStatus` is CLEAN,
+  # or exit at once on a red check or a conflict (git rebase --abort)
   ```
 
-  `--pid $$` ties the lock to the script, so it outlives an idle session and is freed when the script ends. (3 Dec
-  2026: two agents' merges kept making each other's green PRs out of date.) Wait for CLEAN, not for the CI jobs: the
-  VisualCI check posts a few seconds after the `visual` job ends, and a merge in that gap is refused (4 Dec 2026).
+  (3 Dec 2026: two agents' merges kept making each other's green PRs out of date.) Wait for CLEAN, not for the CI
+  jobs: the VisualCI check posts a few seconds after the `visual` job ends, and a merge in that gap is refused (4 Dec
+  2026).
 - **Wait on CI without polling GitHub hard.** Every agent's `gh` shares Nathan's one GitHub account and its 5,000 API
   calls an hour; on 4 Dec 2026 polling used them up and blocked a merge. Fleetlayer receives this repository's CI
   results, so wait on those, at no API cost: after a push, `fleetlayer subscribe ci --commit` in the checkout (each
