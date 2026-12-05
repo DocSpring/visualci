@@ -5,6 +5,7 @@ import { Logo } from '../components/Logo'
 import { docsMarkdownPath, docsPath } from '../docs/nav'
 import { SignInButton } from './Landing'
 import { SiteFooter } from '../components/SiteFooter'
+import { SiteMenu } from '../components/SiteMenu'
 
 export type DocsNavSection = { title: string; pages: { slug: string; title: string }[] }
 
@@ -64,6 +65,20 @@ function CopyPage({ href }: { href: string }) {
   )
 }
 
+/** The docs header's links, in the header on wide screens and in the menu on phones. */
+function DocsLinks({ current }: { current: string }) {
+  return (
+    <>
+      <a href="/docs/" aria-current={current === 'index' ? 'page' : undefined}>
+        Docs
+      </a>
+      <a href="/docs/agents/">Agents</a>
+      <a href="/#pricing">Pricing</a>
+      <a href="/llms.txt">llms.txt</a>
+    </>
+  )
+}
+
 export function DocsPage({ page }: { page: DocsPageData }) {
   const current = page.nav.flatMap((s) => s.pages).find((p) => p.slug === page.slug)
   const markdown = page.markdown ?? docsMarkdownPath(page.slug)
@@ -82,16 +97,14 @@ export function DocsPage({ page }: { page: DocsPageData }) {
         <div className="lp-wrap lp-nav-inner">
           <Logo plain />
           <nav className="lp-links" aria-label="Site">
-            <a href="/docs/" aria-current={page.slug === 'index' ? 'page' : undefined}>
-              Docs
-            </a>
-            <a href="/docs/agents/">Agents</a>
-            <a href="/#pricing">Pricing</a>
-            <a href="/llms.txt">llms.txt</a>
+            <DocsLinks current={page.slug} />
           </nav>
           <div className="lp-nav-end">
             <ThemeToggle />
             <SignInButton fallback="/#start" />
+            <SiteMenu>
+              <DocsLinks current={page.slug} />
+            </SiteMenu>
           </div>
         </div>
       </header>
