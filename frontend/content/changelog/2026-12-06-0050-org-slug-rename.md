@@ -1,0 +1,1 @@
+**Change an organization's slug** in its settings (admins). The old slug keeps working: its pages and gallery URLs redirect to the new ones for good, and the CLI, API and MCP accept project names with either, so nothing that names the old one breaks. No other organization can take it.
