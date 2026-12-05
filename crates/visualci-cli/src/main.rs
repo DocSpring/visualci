@@ -409,6 +409,34 @@ enum BuildCommand {
         #[command(flatten)]
         connection: Connection,
     },
+    /// Download a build's images as one archive and unpack it: `<name>/{base,head,diff}.png` (per page for documents)
+    /// and a manifest.json listing each snapshot's state, changed fraction and regions. For a build with many changes,
+    /// to look closely or run your own checks over the folder.
+    Download {
+        /// The build's number or id.
+        build: String,
+        /// Which snapshots.
+        #[arg(long, default_value = "changed", value_parser = ["changed", "added", "removed", "unchanged", "all"])]
+        state: String,
+        /// Which images of each page: base, head, diff and regions (the head cropped to its changes). Default: base,
+        /// head and diff.
+        #[arg(long, value_delimiter = ',', value_parser = ["base", "head", "diff", "regions"])]
+        sides: Vec<String>,
+        /// Only snapshots whose name matches this glob, like 'v2/pdfjs/**'.
+        #[arg(long)]
+        glob: Option<String>,
+        /// The directory to unpack into (created if needed). Default: visualci-build-<build>.
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
+        /// Seconds to wait for the server to build the archive.
+        #[arg(long, default_value_t = 600)]
+        timeout: u64,
+        /// Print the download as JSON (with the files written) instead of a summary.
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        connection: Connection,
+    },
     /// Approve or reject a build's changes (the MCP server's `review`). Approved snapshots become the baseline.
     Review {
         /// The build's number or id.
@@ -445,6 +473,24 @@ fn without_nulls(mut value: serde_json::Value) -> serde_json::Value {
         map.retain(|_, v| !v.is_null());
     }
     value
+}
+
+/// What `build download` unpacked: "12 snapshots (10 changed, 2 added), 37 files, 4.2 MB into visualci-build-7/".
+fn download_summary(download: &serde_json::Value, dir: &Path, files: usize) -> String {
+    let summary = &download["summary"];
+    let snapshots = summary["snapshots"].as_u64().unwrap_or(0);
+    let by_state: Vec<String> = summary["by_state"]
+        .as_object()
+        .map(|m| m.iter().map(|(state, n)| format!("{n} {state}")).collect())
+        .unwrap_or_default();
+    let states = if by_state.is_empty() { String::new() } else { format!(" ({})", by_state.join(", ")) };
+    #[allow(clippy::cast_precision_loss)]
+    let mb = download["bytes"].as_u64().unwrap_or(0) as f64 / 1_000_000.0;
+    let plural = if snapshots == 1 { "" } else { "s" };
+    format!(
+        "{snapshots} snapshot{plural}{states}, {files} files, {mb:.1} MB compressed, into {}/ (manifest.json lists them)",
+        dir.display()
+    )
 }
 
 /// Print an MCP tool's result: each text as it is, and each image saved in `save_images` (or a note that it can be),
@@ -663,6 +709,26 @@ fn run() -> Result<()> {
                 "images": images, "crop": crop, "max_width": max_width, "against": against,
             });
             print_tool_result(&client.tool("get_snapshot", without_nulls(args))?, json, save_images.as_deref())?;
+        }
+        Command::Build(BuildCommand::Download { build, state, sides, glob, out, timeout, json, connection }) => {
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
+            let filter = json!({
+                "state": state,
+                "sides": if sides.is_empty() { None } else { Some(sides) },
+                "glob": glob,
+            });
+            let download = client.download(&build, &without_nulls(filter), Duration::from_secs(timeout))?;
+            let url = download["url"].as_str().context("the ready download has no URL")?;
+            let dir = out.unwrap_or_else(|| PathBuf::from(format!("visualci-build-{}", build.trim_start_matches('#'))));
+            let files = client.unpack_download(url, &dir)?;
+            if json {
+                let mut shown = download.clone();
+                shown["dir"] = json!(dir);
+                shown["written"] = json!(files);
+                println!("{}", serde_json::to_string_pretty(&shown)?);
+            } else {
+                println!("{}", download_summary(&download, &dir, files.len()));
+            }
         }
         Command::Build(BuildCommand::Review { build, action, snapshots, only, comment, json, connection }) => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
@@ -1518,6 +1584,16 @@ fn truncate_bytes(text: &str, max: usize) -> &str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_download_summary_counts_snapshots_by_state() {
+        let download =
+            json!({"bytes": 4_200_000, "summary": {"snapshots": 12, "by_state": {"added": 2, "changed": 10}}});
+        assert_eq!(
+            download_summary(&download, Path::new("visualci-build-7"), 37),
+            "12 snapshots (2 added, 10 changed), 37 files, 4.2 MB compressed, into visualci-build-7/ (manifest.json \
+             lists them)"
+        );
+    }
 
     #[test]
     fn publish_sends_to_the_gallerys_environment_else_ci() {

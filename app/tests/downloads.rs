@@ -2,9 +2,10 @@
 //! hour, deleted by retention after a day, and only for the build's own project.
 
 use app::domain::downloads;
-use app::models::Download;
+use app::models::{Download, User};
 use app::testing::fixtures;
 use laravel::db;
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -27,7 +28,12 @@ const BLUE: [u8; 3] = [0, 0, 255];
 
 async fn project_token() -> laravel::Result<String> {
     let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
-    let project = fixtures::project(&org, "web").await?;
+    project_token_in(&org).await
+}
+
+/// A token for a new project `web` in this organization.
+async fn project_token_in(org: &app::models::Organization) -> laravel::Result<String> {
+    let project = fixtures::project(org, "web").await?;
     let token = format!("vci_{}", laravel::str::uuid7().simple());
     let (hash, project_id) = (app::models::token_hash(&token), project.id);
     db::query!(
@@ -231,5 +237,40 @@ async fn limited_and_once(app: Application) -> laravel::Result<()> {
         .await;
     r.assert_status(429);
     assert!(r.text().contains("at most 3 at once"), "{}", r.text());
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_member_downloads_from_the_build_page(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let org = fixtures::organization("page-dl").await?;
+    let token = project_token_in(&org).await?;
+    build(&app, &token, "A", &[], &[("web/a", RED)]).await;
+    let b = build(&app, &token, "B", &["A"], &[("web/a", GREEN)]).await;
+    let reader =
+        create!(User { pid: laravel::str::uuid7(), name: "Rea", email: "rea@example.com", staff: false }).await?;
+    fixtures::member(&org, &reader, "read").await?;
+    let path = format!("/api/ui/orgs/page-dl/projects/web/builds/{}/downloads", b["number"]);
+
+    // A read-only member may: it's a read of what they can already see.
+    let r = app.post(&path).acting_as(&reader).header("sec-fetch-site", "same-origin").json(json!({})).await;
+    r.assert_ok();
+    let first = r.json().clone();
+    assert_eq!((first["state"].clone(), first["summary"]["snapshots"].clone()), (json!("ready"), json!(1)), "{first}");
+    assert!(first["url"].as_str().is_some(), "{first}");
+    let shown = app
+        .get(format!("/api/ui/orgs/page-dl/projects/web/downloads/{}", first["id"].as_str().unwrap()))
+        .acting_as(&reader)
+        .await;
+    shown.assert_ok();
+    assert_eq!(shown.json()["id"], first["id"]);
+
+    // Someone outside the organization may not, and nobody signed out.
+    let stranger =
+        create!(User { pid: laravel::str::uuid7(), name: "Sam", email: "sam@example.com", staff: false }).await?;
+    let refused = app.post(&path).acting_as(&stranger).header("sec-fetch-site", "same-origin").json(json!({})).await;
+    assert!(refused.status().as_u16() >= 400, "a stranger got {}", refused.status());
+    let signed_out = app.post(&path).header("sec-fetch-site", "same-origin").json(json!({})).await;
+    assert!(signed_out.status().as_u16() >= 400, "signed out got {}", signed_out.status());
     Ok(())
 }
