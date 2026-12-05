@@ -53,7 +53,7 @@ gallery:
 
 The `gallery` section needs VisualCI's CLI 0.2.4 or later (and the GitHub Action at `v0.2.4` or later): an older CLI refuses a `visualci.yml` with fields it doesn't know.
 
-Each group has a `name`, an optional `title`, and `include`: snapshot globs, where `*` stays within one segment of the name and `**` crosses them. A screenshot belongs to the first group that includes it. Only screenshots (images) are published, and only from CI, never from a laptop.
+Each group has a `name`, an optional `title`, and `include`: snapshot globs, where `*` stays within one segment of the name and `**` crosses them. A screenshot belongs to the first group that includes it. Only screenshots (images) are published, and only from one environment: `ci`, what CI runs send, unless `environment` names another. A laptop's `visualci check` runs are never published. To feed the gallery from your own machine instead of CI, see [Publish from your laptop](https://visualci.com/docs/gallery/without-ci.md).
 
 The newest CI build on the default branch decides the groups, so a change to them goes live when it merges.
 

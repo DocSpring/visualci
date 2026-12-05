@@ -150,6 +150,8 @@ pub async fn published(project: &Project) -> laravel::Result<Published> {
 async fn compute(project: &Project) -> laravel::Result<Published> {
     let mut out = Published::default();
     let mut found = Vec::new();
+    // A screenshot two suites both publish (CI's and `visualci publish`'s) comes from the newest build's suite.
+    let mut taken: HashSet<(String, String)> = HashSet::new();
     for newest in newest_builds(project).await? {
         let Some(gallery) = gallery_of(&newest) else { continue };
         for g in &gallery.groups {
@@ -162,13 +164,18 @@ async fn compute(project: &Project) -> laravel::Result<Published> {
         next.id = i64::MAX;
         next.parent_commits =
             Json(std::iter::once(newest.commit_sha.clone()).chain(newest.parent_commits.iter().cloned()).collect());
-        next.environment = "ci".to_string();
+        // The gallery's environment (`ci` unless visualci.yml names another, such as a laptop's): only its own
+        // screenshots, never another environment's a lookup falls back to.
+        let environment = gallery.environment().to_string();
+        next.environment.clone_from(&environment);
         let (resolved, _) = super::baselines::resolve(&next, project).await?;
         for ((name, _), r) in resolved {
-            if r.snapshot.kind != "image" || r.snapshot.environment != "ci" {
+            if r.snapshot.kind != "image" || r.snapshot.environment != environment {
                 continue;
             }
-            if let Some(group) = gallery.group_of(&name) {
+            if let Some(group) = gallery.group_of(&name)
+                && taken.insert((r.snapshot.name.clone(), r.snapshot.platform.clone()))
+            {
                 found.push((group.name.clone(), r.snapshot));
             }
         }

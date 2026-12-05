@@ -1,0 +1,5 @@
+gallery:
+  environment: laptop
+  groups:
+    - name: App
+      include: ["billing/**", "settings/**"]

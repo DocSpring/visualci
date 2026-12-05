@@ -69,6 +69,10 @@ pub const MAX_GALLERY_GROUPS: usize = 50;
 pub struct Gallery {
     /// The groups, shown as tabs in this order.
     pub groups: Vec<GalleryGroup>,
+    /// The environment whose screenshots it publishes: `ci` (the default), or the one a laptop or other machine pushes
+    /// with `visualci publish --environment <name>`. Lowercase letters, digits and dashes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
 }
 
 /// One group of the gallery: the screenshots whose names match its globs.
@@ -84,7 +88,16 @@ pub struct GalleryGroup {
     pub include: Vec<String>,
 }
 
+/// The environment a gallery publishes when it names none.
+pub const GALLERY_ENVIRONMENT: &str = "ci";
+
 impl Gallery {
+    /// The environment whose screenshots it publishes.
+    #[must_use]
+    pub fn environment(&self) -> &str {
+        self.environment.as_deref().unwrap_or(GALLERY_ENVIRONMENT)
+    }
+
     /// The first group whose globs match the snapshot's name. A glob that doesn't parse matches nothing (the file is
     /// validated when it's sent).
     pub fn group_of(&self, name: &str) -> Option<&GalleryGroup> {
@@ -99,6 +112,15 @@ impl Gallery {
         }
         if self.groups.len() > MAX_GALLERY_GROUPS {
             return Err(format!("gallery.groups: at most {MAX_GALLERY_GROUPS}"));
+        }
+        if let Some(env) = &self.environment {
+            let ok = !env.is_empty()
+                && env.len() <= 40
+                && !env.starts_with('-')
+                && env.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+            if !ok {
+                return Err("gallery.environment: lowercase letters, digits and dashes, at most 40 (ci, laptop)".into());
+            }
         }
         let mut names = std::collections::HashSet::new();
         for (i, g) in self.groups.iter().enumerate() {
@@ -556,6 +578,25 @@ impl Config {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_gallery_publishes_ci_unless_it_names_another_environment() {
+        let config =
+            Config::from_json(&json!({ "gallery": { "groups": [{ "name": "Web", "include": ["web/**"] }] } })).unwrap();
+        assert_eq!(config.gallery.unwrap().environment(), "ci");
+        let config = Config::from_json(&json!({ "gallery": {
+            "environment": "laptop", "groups": [{ "name": "Web", "include": ["web/**"] }],
+        } }))
+        .unwrap();
+        assert_eq!(config.gallery.unwrap().environment(), "laptop");
+        for bad in ["", "Laptop", "-x", "my laptop", &"a".repeat(41)] {
+            let e = Config::from_json(&json!({ "gallery": {
+                "environment": bad, "groups": [{ "name": "Web", "include": ["web/**"] }],
+            } }))
+            .unwrap_err();
+            assert!(e.to_string().contains("gallery.environment"), "{bad}: {e}");
+        }
+    }
 
     #[test]
     fn gallery_groups_match_by_glob_and_are_checked() {

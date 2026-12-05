@@ -168,12 +168,14 @@ pub async fn create(project: &Project, params: &CreateParams, creator: Option<i6
         .clone()
         .filter(|e| !e.is_empty())
         .unwrap_or_else(|| if params.mode == "ci" { "ci".into() } else { "local".into() });
-    // A CI build's environment is ci and a local build's isn't, so a laptop's screenshots never land in CI's set.
+    // A local build's environment is `local` or `local-*`, and a CI build's never is, so a laptop's check runs never
+    // land in a set CI builds (or `visualci publish`, a CI-mode build in an environment it names) feed, such as a
+    // gallery's.
     let local_env = environment == "local" || environment.starts_with("local-");
-    if (params.mode == "local" && environment == "ci") || (params.mode == "ci" && local_env) {
+    if (params.mode == "local" && !local_env) || (params.mode == "ci" && local_env) {
         return invalid(format!(
-            "a {} build can't have environment {environment:?}: local builds can't use ci, and CI builds can't use a \
-             local environment",
+            "a {} build can't have environment {environment:?}: local builds use local or local-<name>, and CI \
+             builds can't",
             params.mode
         ));
     }

@@ -51,6 +51,13 @@
       "additionalProperties": false,
       "description": "The public gallery: named groups of screenshots.",
       "properties": {
+        "environment": {
+          "description": "The environment whose screenshots it publishes: `ci` (the default), or the one a laptop or other machine pushes\nwith `visualci publish --environment <name>`. Lowercase letters, digits and dashes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "groups": {
           "description": "The groups, shown as tabs in this order.",
           "items": {

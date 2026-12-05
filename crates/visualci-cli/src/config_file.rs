@@ -82,6 +82,15 @@ pub fn discover() -> Result<Option<Found>> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_laptop_gallery_example_in_the_docs_is_valid() {
+        // Shown in frontend/content/docs/gallery/without-ci.md.
+        let config = parse(include_str!("../examples/gallery-laptop/visualci.yml")).unwrap();
+        let gallery = config.gallery.unwrap();
+        assert_eq!(gallery.environment(), "laptop");
+        assert_eq!(gallery.group_of("billing/1440-light").map(|g| g.name.as_str()), Some("App"));
+    }
     use super::*;
 
     #[test]
