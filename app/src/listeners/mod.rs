@@ -30,6 +30,8 @@ pub async fn tell_the_live_streams(event: Event<crate::events::BuildChanged>) ->
 #[listener]
 pub async fn update_the_builds_that_follow_it(event: Event<crate::events::BuildChanged>) -> laravel::Result<()> {
     crate::domain::reruns::update_followers(event.build_id).await?;
+    // And the later subset builds of its branch waiting for it to conclude (sc-9763).
+    crate::domain::reruns::wake_waiting(event.build_id).await?;
     Ok(())
 }
 

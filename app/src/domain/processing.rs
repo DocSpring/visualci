@@ -549,6 +549,11 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     if let Some(done) = Box::pin(super::reruns::follow(&build)).await? {
         return Ok(done);
     }
+    // A subset build waits for the branch's previous build of its suite to conclude: its rows say which snapshots this
+    // build didn't send still carry an unreviewed change (sc-9763).
+    if super::reruns::waits_for_previous(&build).await? {
+        return Ok(false);
+    }
     let mut snapshots: Vec<Snapshot> = Snapshot::query()
         .filter(Snapshot::build_id.eq(id))
         .order_by(Snapshot::name.asc())
@@ -752,9 +757,13 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     // The file's settings: a loosening ci_mode it can't use, ignore rules that matched nothing, and whether they hide
     // more than the base build's (then the build gets a "visualci.yml" item to review).
     let mut warnings = settings.config_warnings();
-    if let Some(u) = &unreviewed {
+    if let Some(u) = unreviewed.as_ref().filter(|u| !u.rows.is_empty()) {
         warnings.push(super::reruns::unreviewed_carry_warning(u.rows.len(), u.number));
     }
+    if let Some(number) = unreviewed.as_ref().and_then(|u| u.unfinished) {
+        warnings.push(super::reruns::unfinished_previous_warning(number));
+    }
+    let hold = unreviewed.as_ref().is_some_and(|u| u.unfinished.is_some());
     let names: Vec<String> = super::snapshots::of_build(id).await?.into_iter().map(|s| s.name).collect();
     if settings.scoped_rules().0 == Source::File {
         for rule in settings.unmatched_rules(names.iter().map(String::as_str)) {
@@ -835,7 +844,7 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
 
         let warnings = warnings.clone();
         update!(build { warnings }).await?;
-        let build = conclude(build, &project.default_branch, base_build_id, has_base, sent).await?;
+        let build = conclude(build, &project.default_branch, base_build_id, has_base, sent, hold).await?;
         if build.review_state == "auto_approved" {
             // Nothing to review (or the default branch's first build): its changes are the baselines now.
             let all = super::snapshots::of_build(build.id).await?;
@@ -936,19 +945,22 @@ pub fn stats_of(snapshots: &[Snapshot]) -> Stats {
 
 /// Count snapshot states, set the conclusion and review state, and mark the build completed. `sent` is how many
 /// snapshots the build was sent itself: none means the upload found nothing, which mustn't pass as "unchanged".
+/// `hold`: the build can't be known to be clean (the branch's previous build was still processing,
+/// `reruns::unfinished_previous_warning`), so it waits for a review rather than passing or being approved on its own.
 async fn conclude(
     mut build: Build,
     default_branch: &str,
     base_build_id: Option<i64>,
     has_base: bool,
     sent: i64,
+    hold: bool,
 ) -> laravel::Result<Build> {
     let all = super::snapshots::of_build(build.id).await?;
     let stats = stats_of(&all);
     let empty = sent == 0 && !build.allow_empty;
     let conclusion = if stats.failed > 0 || empty {
         "failed"
-    } else if stats.changes() > 0 {
+    } else if stats.changes() > 0 || hold {
         "changes"
     } else {
         "unchanged"
@@ -963,6 +975,7 @@ async fn conclude(
     let review_state = match conclusion {
         "failed" => "none",
         _ if rejected => "rejected",
+        _ if hold => "pending",
         "unchanged" => "auto_approved",
         _ if first_on_default => "auto_approved",
         _ => "pending",

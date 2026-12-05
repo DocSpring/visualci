@@ -85,7 +85,7 @@ A bundle is a tar archive compressed with zstd (`.tar.zst`). It holds one regula
 
 ## Finalize
 
-`POST /api/v1/builds/{id}/finalize`, with an empty body or `{"shard": 0}`. VisualCI compares the build once every shard has finalized. The response is the build. A build that was sent no snapshots fails; send `"allow_empty": true` when it's empty on purpose, or `"empty_reason": "inputs unchanged"`, which implies it and puts the reason in the build's summary with the build its baseline came from. A CI `subset` build finalized empty this way passes on its baseline only when the branch's last build of the suite is approved or had nothing to approve; while that build is being compared, waiting for review, rejected or failed, the empty build shows its result, with a warning naming it, and follows it.
+`POST /api/v1/builds/{id}/finalize`, with an empty body or `{"shard": 0}`. VisualCI compares the build once every shard has finalized. The response is the build. A build that was sent no snapshots fails; send `"allow_empty": true` when it's empty on purpose, or `"empty_reason": "inputs unchanged"`, which implies it and puts the reason in the build's summary with the build its baseline came from. A CI `subset` build finalized empty this way passes on its baseline only when the branch's last build of the suite is approved or had nothing to approve; while that build is being compared, waiting for review, rejected or failed (or superseded by a review that wasn't an approval), the empty build shows its result, with a warning naming it, and follows it.
 
 ## Read a build
 

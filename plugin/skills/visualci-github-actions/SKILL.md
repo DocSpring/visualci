@@ -218,7 +218,9 @@ The skipped build passes only when the branch's last build of the suite is appro
 that build is still being compared, waiting for review, rejected or failed, the skipped build shows its result
 instead, with a warning naming it, and turns green when that build is approved: a skipped push can't pass on the old
 baseline while the branch has a change nobody approved. A subset build that sent some snapshots carries the branch's
-last unapproved version of each snapshot it wasn't sent, for review in this build (a rejected one stays rejected).
+last unapproved version of each snapshot it wasn't sent, for review in this build (a rejected one stays rejected),
+waiting up to 30 minutes for that build to finish comparing. A last build superseded by a pull request's review goes by
+that review: only an approval lets the skipped build pass.
 
 ## Blacksmith, Depot and other runners
 

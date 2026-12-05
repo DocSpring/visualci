@@ -29,11 +29,12 @@
 //! build empty on purpose (`--allow-empty`, or an `empty_reason`), and such a build would carry the approved baseline
 //! forward and pass. When no build of its commit covers it (above), it follows the branch's newest earlier build of
 //! the suite and environment, whatever its commit, if that build's result isn't settled-good ([`behind`]): still
-//! processing, waiting for review, rejected or failed. It waits, is rejected or fails with it, and turns green when
-//! that build is approved. A subset build that sent some groups and skipped others carries, for each skipped snapshot
+//! processing, waiting for review, rejected or failed; a superseded build stands for the review that superseded it
+//! ([`superseder`]). It waits, is rejected or fails with it, and turns green when that build is approved. A subset build that sent some groups and skipped others carries, for each skipped snapshot
 //! the branch's previous build changed or added without an approval, that build's version instead of the baseline
 //! ([`unreviewed_carry`]): it's compared with the baseline and waits for a review here, and a rejected one stays
-//! rejected.
+//! rejected. While that build is still processing, the subset build waits for it ([`waits_for_previous`]), and past
+//! [`WAIT_FOR_PREVIOUS_MINUTES`] it carries what's known and waits for a review rather than passing.
 
 use std::collections::{HashMap, HashSet};
 
@@ -60,8 +61,8 @@ pub fn covered_warning(number: i32) -> String {
 #[must_use]
 pub fn behind_warning(number: i32) -> String {
     format!(
-        "No snapshots were sent in this run on purpose (its inputs unchanged?), but build #{number}, this branch's \
-         last build of the suite, isn't approved (waiting for review, rejected or failed), so this build shows its \
+        "No snapshots were sent in this run on purpose (its inputs unchanged?), but build #{number} (this branch's \
+         last build of the suite, or the build whose review superseded it) isn't approved (waiting for review, rejected or failed), so this build shows its \
          result rather than passing on the old baseline. Review build #{number}, or send this suite's snapshots again."
     )
 }
@@ -220,10 +221,11 @@ async fn previous_on_branch(build: &Build, states: &[&str]) -> laravel::Result<O
 /// build with `allow_empty` (or an `empty_reason`) that was sent no snapshots and matched no groups (a matched group's
 /// contents are its baseline's, so carrying the baseline is right). It follows the branch's newest earlier finalized
 /// build of the suite and environment ([`previous_on_branch`], whatever its commit, the default branch's included),
-/// unless that build's result is settled-good: completed and unchanged, approved or auto-approved, or superseded or
-/// closed (a later review covered its changes, or its pull request was closed). Anything else (still processing,
-/// waiting for review, rejected or failed) and carrying the approved baseline forward would pass a change nobody
-/// approved.
+/// unless that build's result is settled-good: completed and unchanged, approved or auto-approved, or closed (its pull
+/// request was closed). A superseded build stands for the build whose review superseded it ([`superseder`]): only a
+/// superseding approval is settled-good; a rejection, or a superseding build still waiting, is followed. Anything else
+/// (still processing, waiting for review, rejected or failed) and carrying the approved baseline forward would pass a
+/// change nobody approved.
 ///
 /// # Errors
 /// On a database error.
@@ -237,6 +239,7 @@ pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
     let Some(earlier) = previous_on_branch(build, &["processing", "completed", "failed"]).await? else {
         return Ok(None);
     };
+    let earlier = superseder(earlier).await?;
     let unsettled = match earlier.state.as_str() {
         "completed" => {
             earlier.conclusion.as_deref() == Some("failed")
@@ -247,18 +250,114 @@ pub async fn behind(build: &Build) -> laravel::Result<Option<Build>> {
     Ok(unsettled.then_some(earlier))
 }
 
+/// The build whose review stands for this one: a superseded build's superseding build (or the build that one follows),
+/// as far as the chain goes; any other build itself.
+async fn superseder(mut build: Build) -> laravel::Result<Build> {
+    // A chain is short: each link is a later build's review. The bound only guards against a cycle in bad data.
+    for _ in 0..16 {
+        if build.review_state != "superseded" {
+            break;
+        }
+        let Some(by) = build.superseded_by_build_id else { break };
+        let Some(next) = Build::find(by).await? else { break };
+        build = match next.covered_by_build_id {
+            Some(root) => match Build::find(root).await? {
+                Some(root) => root,
+                None => next,
+            },
+            None => next,
+        };
+    }
+    Ok(build)
+}
+
+/// How long a CI subset build waits for the branch's previous build of its suite to finish processing, so it knows
+/// which of that build's changes are unreviewed ([`waits_for_previous`]). After that, it carries what's known and waits
+/// for a review ([`UnreviewedCarry::unfinished`]).
+pub const WAIT_FOR_PREVIOUS_MINUTES: i32 = 30;
+
+/// The warning on a subset build that stopped waiting for the branch's previous build of its suite.
+#[must_use]
+pub fn unfinished_previous_warning(number: i32) -> String {
+    format!(
+        "Build #{number}, this branch's last build of the suite, was still being compared after \
+         {WAIT_FOR_PREVIOUS_MINUTES} minutes, so VisualCI couldn't tell whether the snapshots this run didn't send have \
+         unreviewed changes there: this build waits for a review instead of passing on the old baseline."
+    )
+}
+
+/// Whether a CI subset build should wait, processing, for the branch's previous build of its suite (or the build that
+/// one follows), which is still processing: its rows say which skipped snapshots carry an unreviewed change. Only for
+/// [`WAIT_FOR_PREVIOUS_MINUTES`] after the build was finalized. The previous build's conclusion wakes it
+/// ([`wake_waiting`]); the sweep restarts it too.
+///
+/// # Errors
+/// On a database error.
+pub async fn waits_for_previous(build: &Build) -> laravel::Result<bool> {
+    let Some(previous) = unfinished_previous(build).await? else { return Ok(false) };
+    let (id, minutes) = (build.id, WAIT_FOR_PREVIOUS_MINUTES);
+    let recent: Option<bool> = db::query!(
+        "SELECT COALESCE(finalized_at, created_at) > now() - make_interval(mins => {minutes}) FROM builds \
+         WHERE id = {id}"
+    )
+    .scalar()
+    .await?;
+    if recent == Some(true) {
+        tracing::info!(build_id = id, previous = previous.id, "waiting for the branch's previous build of the suite");
+    }
+    Ok(recent == Some(true))
+}
+
+/// The branch's previous build of a CI subset build's suite (or the build it follows), when it's still processing.
+async fn unfinished_previous(build: &Build) -> laravel::Result<Option<Build>> {
+    if build.mode != "ci" || !build.subset {
+        return Ok(None);
+    }
+    let previous = previous_on_branch(build, &["processing", "completed"]).await?;
+    Ok(previous.filter(|p| p.state == "processing"))
+}
+
+/// A build concluded: the later CI subset builds of its suite, environment and branch that are still processing
+/// (waiting for it, [`waits_for_previous`]) are processed again.
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn wake_waiting(build_id: i64) -> laravel::Result<usize> {
+    let Some(build) = Build::find(build_id).await? else { return Ok(0) };
+    if build.mode != "ci" || build.state != "completed" {
+        return Ok(0);
+    }
+    let (id, project_id, name, environment, branch) =
+        (build.id, build.project_id, build.name.as_str(), build.environment.as_str(), build.branch.as_str());
+    let waiting: Vec<i64> = db::query!(
+        "SELECT id FROM builds WHERE project_id = {project_id} AND name = {name} AND environment = {environment} \
+           AND branch = {branch} AND mode = 'ci' AND subset AND state = 'processing' AND id > {id} ORDER BY id"
+    )
+    .select_as()
+    .await?;
+    for waiting in &waiting {
+        crate::jobs::process_build::ProcessBuild { build_id: *waiting }.dispatch().await?;
+    }
+    Ok(waiting.len())
+}
+
 /// What a CI subset build carries instead of the baseline for the snapshots it didn't send (sc-9763).
 pub struct UnreviewedCarry {
     /// The branch's previous build those versions are from.
     pub number: i32,
     /// By (name, platform): the previous build's row, to carry and compare with the baseline.
     pub rows: HashMap<(String, String), Snapshot>,
+    /// The branch's newer previous build, still processing after [`WAIT_FOR_PREVIOUS_MINUTES`]: what it changed isn't
+    /// known, so the build waits for a review ([`unfinished_previous_warning`]), never approved on its own.
+    pub unfinished: Option<i32>,
 }
 
 /// For a CI subset build, the snapshots it didn't send (nor carries as a matched group, whose contents are its
 /// baseline's) that the branch's previous build of the suite and environment (its newest earlier completed build, or
 /// the build that one follows) changed or added without an approval, rejected ones included: that build's rows, to
-/// carry instead of the baseline. `None` when there are none.
+/// carry instead of the baseline. When the newest previous build is still processing (the build stopped waiting for
+/// it, [`waits_for_previous`]), the rows are the newest completed one's, and `unfinished` names it. `None` when there
+/// are none and nothing is unfinished.
 ///
 /// # Errors
 /// On a database error.
@@ -270,7 +369,10 @@ pub async fn unreviewed_carry(
     if build.mode != "ci" || !build.subset {
         return Ok(None);
     }
-    let Some(previous) = previous_on_branch(build, &["completed"]).await? else { return Ok(None) };
+    let unfinished = unfinished_previous(build).await?.map(|p| p.number);
+    let Some(previous) = previous_on_branch(build, &["completed"]).await? else {
+        return Ok(unfinished.map(|_| UnreviewedCarry { number: 0, rows: HashMap::new(), unfinished }));
+    };
     let rows: HashMap<(String, String), Snapshot> = super::snapshots::of_build(previous.id)
         .await?
         .into_iter()
@@ -280,7 +382,8 @@ pub async fn unreviewed_carry(
         .map(|s| ((s.name.clone(), s.platform.clone()), s))
         .filter(|(key, _)| !seen.contains(key))
         .collect();
-    Ok((!rows.is_empty()).then_some(UnreviewedCarry { number: previous.number, rows }))
+    let carried = !rows.is_empty() || unfinished.is_some();
+    Ok(carried.then_some(UnreviewedCarry { number: previous.number, rows, unfinished }))
 }
 
 /// The carried rows whose previous version was rejected stay rejected while they're still a change.

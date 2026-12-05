@@ -772,3 +772,134 @@ async fn partial_subset(app: Application) -> laravel::Result<()> {
     );
     Ok(())
 }
+
+/// Main's last build was superseded by another branch's review: a skipped main build stands on that review. A
+/// rejection keeps it rejected and a superseding build still waiting keeps it waiting; only an approval lets it carry
+/// the baseline.
+#[laravel::test]
+async fn a_skipped_build_behind_a_superseded_build_follows_what_superseded_it(app: Application) -> laravel::Result<()> {
+    Box::pin(skipped_behind_superseded(app)).await
+}
+
+/// Build #number (a PR build whose history has `parent`) was reviewed: the older pending builds it covers are
+/// superseded, as the review routes do, and what follows them hears it.
+async fn supersede(number: i64, parent: &str) -> laravel::Result<()> {
+    let id = build(number).await?.id;
+    let parents = json!([parent]);
+    db::query!("UPDATE builds SET parent_commits = {parents} WHERE id = {id}").update().await?;
+    for superseded in app::domain::reviews::supersede_older(&build(number).await?).await? {
+        app::events::BuildChanged { build_id: superseded }.dispatch().await?;
+    }
+    Ok(())
+}
+
+async fn skipped_behind_superseded(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let on = |branch, commit, nonce| Run { name: "pdf", commit, branch, nonce };
+    main_baseline(&app, &token).await;
+
+    // #2: main changes the invoice, pending. #3, a PR build on top of it, is rejected and supersedes #2.
+    run(&app, &token, &on("main", "c2", "w2"), &[("invoice.png", BLUE)]).await;
+    run(&app, &token, &on("feature", "f1", "w3"), &[("invoice.png", BLUE)]).await;
+    review(3, "reject").await?;
+    supersede(3, "c2").await?;
+    assert_eq!(build(2).await?.review_state, "superseded");
+    // #4: main skips. It follows #3, rejected.
+    let skipped = skip(&app, &token, &on("main", "c3", "w4")).await;
+    assert_eq!((&skipped["review_state"], &skipped["passed"]), (&json!("rejected"), &json!(false)), "{skipped}");
+    assert!(warnings(&skipped).contains(&behind_warning(3)), "{skipped}");
+    assert_eq!(build(4).await?.covered_by_build_id, Some(build(3).await?.id));
+    let (_, conclusion, title) = check(4).await?;
+    assert_eq!(conclusion.as_deref(), Some("failure"), "{title}");
+
+    // The browser suite: #5 is main's first build, #6 changes it on main (pending) and is superseded by #7, a PR build
+    // that's pending again (its review undone). The skipped #8 waits for #7, and #7's approval turns it green.
+    let browser = |branch, commit, nonce| Run { name: "browser", commit, branch, nonce };
+    run(&app, &token, &browser("main", "c1", "w5a"), &[("home.png", RED)]).await;
+    run(&app, &token, &browser("main", "c2", "w5"), &[("home.png", BLUE)]).await;
+    run(&app, &token, &browser("feature", "f1", "w6"), &[("home.png", BLUE)]).await;
+    review(7, "reject").await?;
+    supersede(7, "c2").await?;
+    let id = build(7).await?.id;
+    db::query!("UPDATE builds SET review_state = 'pending' WHERE id = {id}").update().await?;
+    db::query!("UPDATE snapshots SET review = NULL WHERE build_id = {id}").update().await?;
+    assert_eq!(build(6).await?.review_state, "superseded");
+    let skipped = skip(&app, &token, &browser("main", "c3", "w7")).await;
+    assert_eq!(skipped["review_state"], "pending", "{skipped}");
+    assert_eq!(build(8).await?.covered_by_build_id, Some(id));
+    let (status, conclusion, title) = check(8).await?;
+    assert_eq!((status.as_str(), conclusion), ("in_progress", None), "{title}");
+    review(7, "approve").await?;
+    let skipped = fetch(&app, &token, &skipped["id"]).await;
+    assert_eq!((&skipped["review_state"], &skipped["passed"]), (&json!("approved"), &json!(true)), "{skipped}");
+
+    // A superseding approval settles it: main's next skip carries the baseline and passes on its own.
+    let next = skip(&app, &token, &browser("main", "c4", "w9")).await;
+    assert_eq!((&next["conclusion"], &next["passed"]), (&json!("unchanged"), &json!(true)), "{next}");
+    assert_eq!(build(9).await?.covered_by_build_id, None);
+    Ok(())
+}
+
+/// A partial subset build whose branch's previous build is still being compared waits for it, then carries its
+/// unreviewed changes. If it's still being compared after the wait, the build carries what's known and waits for a
+/// review, never passing on its own.
+#[laravel::test]
+async fn a_partial_subset_build_waits_for_the_branchs_previous_build(app: Application) -> laravel::Result<()> {
+    Box::pin(partial_subset_waits(app)).await
+}
+
+async fn partial_subset_waits(app: Application) -> laravel::Result<()> {
+    use app::domain::reruns::{WAIT_FOR_PREVIOUS_MINUTES, unfinished_previous_warning, unreviewed_carry_warning};
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let (invoice, receipt) = ("invoices/a/invoice.png", "receipts/a/receipt.png");
+    let on = |branch, commit, nonce| Run { name: "pdf", commit, branch, nonce };
+    let store = app::storage::BlobStore::current().await?;
+    let renderer = app::http::api::builds::renderer_version();
+    run(&app, &token, &on("main", "c1", "w1"), &[(invoice, RED), (receipt, RED)]).await;
+
+    // #2 changes the invoice, finalized, its processing not run yet. #3 sends only the receipts group: it waits.
+    send(&app, &token, &on("feature", "f1", "w2"), &[(invoice, BLUE), (receipt, RED)]).await;
+    let second = build(2).await?.id;
+    db::query!("UPDATE builds SET state = 'processing', finalized_at = now() WHERE id = {second}").update().await?;
+    let waiting = subset(&app, &token, &on("feature", "f2", "w3"), &[(receipt, RED)]).await;
+    assert_eq!(waiting["state"], "processing", "{waiting}");
+    // #2 concludes, and #3 with it, carrying #2's unreviewed invoice.
+    app::domain::processing::run(second, &store, &renderer).await?;
+    let done = fetch(&app, &token, &waiting["id"]).await;
+    assert_eq!(
+        (&done["state"], &done["conclusion"], &done["review_state"]),
+        (&json!("completed"), &json!("changes"), &json!("pending")),
+        "{done}"
+    );
+    assert!(warnings(&done).contains(&unreviewed_carry_warning(1, 2)), "{done}");
+
+    // #4 on another branch, unchanged and settled; #5 still processing. #6 waits, and after the wait carries what's
+    // known (nothing unreviewed) and still waits for a review, its check not a success.
+    run(&app, &token, &on("other", "g1", "w4"), &[(invoice, RED), (receipt, RED)]).await;
+    send(&app, &token, &on("other", "g2", "w5"), &[(invoice, BLUE), (receipt, RED)]).await;
+    let fifth = build(5).await?.id;
+    db::query!("UPDATE builds SET state = 'processing', finalized_at = now() WHERE id = {fifth}").update().await?;
+    let waiting = subset(&app, &token, &on("other", "g3", "w6"), &[(receipt, RED)]).await;
+    assert_eq!(waiting["state"], "processing", "{waiting}");
+    let sixth = build(6).await?.id;
+    let minutes = WAIT_FOR_PREVIOUS_MINUTES + 1;
+    db::query!(
+        "UPDATE builds SET finalized_at = now() - make_interval(mins => {minutes}), \
+           created_at = now() - make_interval(mins => {minutes}) WHERE id = {sixth}"
+    )
+    .update()
+    .await?;
+    app::domain::processing::run(sixth, &store, &renderer).await?;
+    let held = fetch(&app, &token, &waiting["id"]).await;
+    assert_eq!(
+        (&held["state"], &held["conclusion"], &held["review_state"]),
+        (&json!("completed"), &json!("changes"), &json!("pending")),
+        "{held}"
+    );
+    assert!(warnings(&held).contains(&unfinished_previous_warning(5)), "{held}");
+    let (status, conclusion, title) = check(6).await?;
+    assert_eq!((status.as_str(), conclusion), ("in_progress", None), "{title}");
+    Ok(())
+}
