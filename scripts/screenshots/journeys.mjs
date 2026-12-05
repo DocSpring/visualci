@@ -550,6 +550,19 @@ await journey('sign-in-redirects-at-once-and-lists-after', async ({ page, shot }
   const inCallback = timed.filter((c) => c.started >= asked && c.finished !== null && c.finished <= answered).map((c) => c.call)
   expect(inCallback.length <= 3, `the sign-in callback made ${inCallback.length} GitHub calls: ${inCallback.join(', ')}`)
 
+  // An installation set up meanwhile waits on the listing: the page that loads itself again every second, served once
+  // without its refresh so the shot can't catch a reload (aborting the reload shows Chrome's error page instead)
+  const setup = `${APP}/github/setup?installation_id=9999999&refreshed=1`
+  await page.route(setup, async (route) => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace(/<meta http-equiv="refresh"[^>]*>/, '')
+    await route.fulfill({ response, body })
+  })
+  await page.goto(setup)
+  await page.getByText('Finding your GitHub repositories…').waitFor()
+  await shot('finding-repositories', { syncing: true })
+  await page.unroute(setup)
+
   // The picker meanwhile: the last sign-in's repositories, while the new listing loads
   await page.goto(`${APP}/${org}/repositories`)
   await page.getByText('1–50 of 120').waitFor()
@@ -561,6 +574,9 @@ await journey('sign-in-redirects-at-once-and-lists-after', async ({ page, shot }
   await stub(page, '/_stub/listing', { fail: true })
   await signOut()
   await signInFromSite(page, shot)
+  await page.goto(setup)
+  await page.getByText("Couldn't read your GitHub repositories").waitFor({ timeout: 15000 })
+  await shot('setup-listing-failed')
   await page.goto(`${APP}/${org}/repositories`)
   await page.getByText('Couldn’t load your repositories from GitHub.').waitFor({ timeout: 15000 })
   expect(await page.getByText('1–50 of 120').isVisible(), 'a failed listing kept the last one')
@@ -569,6 +585,11 @@ await journey('sign-in-redirects-at-once-and-lists-after', async ({ page, shot }
   await page.getByRole('button', { name: 'Try again' }).click()
   await page.getByText('Couldn’t load your repositories from GitHub.').waitFor({ state: 'detached', timeout: 15000 })
   await page.getByText('1–50 of 120').waitFor()
+
+  // Another host's unknown path: the 404 page
+  const missing = await page.goto(`${APP.replace('app.', 'api.')}/nothing-here`)
+  expect(missing.status() === 404, `an unknown API host path answered ${missing.status()}`)
+  await shot('not-found')
 })
 
 // 11. The App is public: an installation on an account with no VisualCI user stays unclaimed, and its deliveries
