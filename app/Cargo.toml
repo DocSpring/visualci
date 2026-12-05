@@ -94,6 +94,7 @@ envschema = { path = "../crates/envschema" }
 visualci-core = { path = "../crates/visualci-core", features = ["bundle"] }
 tempfile.workspace = true
 snapshot-diff = { path = "../crates/snapshot-diff" }
+spdx = { version = "0.13", features = ["detection-inline-cache", "text"] }
 
 [dev-dependencies]
 # Hand-made bundles in tests/bundle_uploads.rs: links, bad paths, a zstd bomb

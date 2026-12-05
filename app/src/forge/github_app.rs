@@ -349,6 +349,21 @@ pub async fn repository(token: &str, repo: &str) -> laravel::Result<Option<Value
     get(token, &format!("/repos/{repo}")).await
 }
 
+/// A repository's licence file as GitHub finds it (`GET /repos/{repo}/license`): its path and text. `None` when it
+/// has none GitHub found. GitHub returns the file even when it can't name the licence (`NOASSERTION`).
+///
+/// # Errors
+/// When GitHub can't be reached or refuses.
+pub async fn licence_file(token: &str, repo: &str) -> laravel::Result<Option<(String, String)>> {
+    use base64::Engine;
+    let Some(answer) = get(token, &format!("/repos/{repo}/license")).await? else { return Ok(None) };
+    let (Some(path), Some(content)) = (answer["path"].as_str(), answer["content"].as_str()) else { return Ok(None) };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(content.split_whitespace().collect::<String>())
+        .map_err(|e| err(format!("GET /repos/{repo}/license: {e}")))?;
+    Ok(Some((path.to_string(), String::from_utf8_lossy(&bytes).into_owned())))
+}
+
 /// Whether a branch exists in a repository (`None` when the installation can't see the repository).
 ///
 /// # Errors
