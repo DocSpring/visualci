@@ -35,6 +35,9 @@ pub struct Item {
     pub bytes: i64,
     /// When this version was approved (its snapshot was made): changes only when the image does.
     pub since: String,
+    /// Whether its thumbnail's path is its own: no other published item has that path, or the same thumbnail path.
+    #[serde(skip)]
+    pub thumb_path_free: bool,
 }
 
 /// A project's published gallery: its groups in order (name, title) and their items.
@@ -202,9 +205,21 @@ async fn compute(project: &Project) -> laravel::Result<Published> {
             height: blob.height,
             bytes: blob.size,
             since: rfc3339(s.created_at),
+            thumb_path_free: false,
         });
     }
     out.items.sort_by(|a, b| a.path.cmp(&b.path));
+    // A thumbnail path that's another item's own path (a screenshot named `home.thumb`, stored as WebP), or that two
+    // items share (`home.png` and `home.jpg`), would serve the wrong image: neither gets a thumbnail.
+    let paths: HashSet<String> = out.items.iter().map(|i| i.path.clone()).collect();
+    let mut thumb_paths: HashMap<String, usize> = HashMap::new();
+    for i in &out.items {
+        *thumb_paths.entry(i.thumb_path()).or_default() += 1;
+    }
+    for i in &mut out.items {
+        let t = i.thumb_path();
+        i.thumb_path_free = !paths.contains(&t) && thumb_paths.get(&t) == Some(&1);
+    }
     Ok(out)
 }
 
@@ -251,11 +266,11 @@ fn is_2x(name: &str) -> bool {
 }
 
 impl Item {
-    /// Whether this screenshot gets a thumbnail: not a 2x copy, and wider than [`THUMB_WIDTH`] (or of a width not known
-    /// yet: making it finds out).
+    /// Whether this screenshot gets a thumbnail: not a 2x copy, wider than [`THUMB_WIDTH`] (or of a width not known
+    /// yet: making it finds out), and with a thumbnail path of its own.
     #[must_use]
     pub fn wants_thumb(&self) -> bool {
-        !is_2x(&self.name) && self.width.is_none_or(|w| i64::from(w) > i64::from(THUMB_WIDTH))
+        self.thumb_path_free && !is_2x(&self.name) && self.width.is_none_or(|w| i64::from(w) > i64::from(THUMB_WIDTH))
     }
 
     /// Its thumbnail's path under the gallery: the screenshot's path with `.thumb.webp` for its extension
@@ -276,12 +291,13 @@ pub struct Thumb {
     pub bytes: i64,
 }
 
-/// The thumbnails a project has, by the screenshot's SHA-256. Read fresh on each request (one indexed read), never
-/// cached with [`published`], so a thumbnail made since shows at once.
+/// The thumbnails a project has, by the screenshot's SHA-256: `None` for a screenshot none can be made of (too tall for
+/// WebP, or not an image). Read fresh on each request (one indexed read), never cached with [`published`], so a
+/// thumbnail made since shows at once.
 ///
 /// # Errors
 /// On a database error.
-pub async fn thumbs(project_id: i64) -> laravel::Result<HashMap<String, Thumb>> {
+pub async fn thumbs(project_id: i64) -> laravel::Result<HashMap<String, Option<Thumb>>> {
     let rows = db::query!(
         "SELECT source_sha256, thumb_sha256, width, height, bytes FROM gallery_thumbnails WHERE project_id = {project_id}"
     )
@@ -289,15 +305,16 @@ pub async fn thumbs(project_id: i64) -> laravel::Result<HashMap<String, Thumb>> 
     .await?;
     let mut out = HashMap::with_capacity(rows.len());
     for r in rows {
-        out.insert(
-            r.try_get::<String>("source_sha256")?,
-            Thumb {
-                sha256: r.try_get("thumb_sha256")?,
-                width: r.try_get("width")?,
-                height: r.try_get("height")?,
-                bytes: r.try_get("bytes")?,
-            },
-        );
+        let thumb = match r.try_get::<Option<String>>("thumb_sha256")? {
+            Some(sha256) => Some(Thumb {
+                sha256,
+                width: r.try_get::<Option<i32>>("width")?.unwrap_or_default(),
+                height: r.try_get::<Option<i32>>("height")?.unwrap_or_default(),
+                bytes: r.try_get::<Option<i64>>("bytes")?.unwrap_or_default(),
+            }),
+            None => None,
+        };
+        out.insert(r.try_get::<String>("source_sha256")?, thumb);
     }
     Ok(out)
 }
@@ -311,7 +328,7 @@ impl Published {
         app_url: &str,
         org: &str,
         project: &str,
-        thumbs: &HashMap<String, Thumb>,
+        thumbs: &HashMap<String, Option<Thumb>>,
     ) -> serde_json::Value {
         let groups: Vec<serde_json::Value> = self
             .groups
@@ -327,7 +344,7 @@ impl Published {
                             "width": i.width, "height": i.height, "bytes": i.bytes, "sha256": i.sha256,
                             "since": i.since,
                         });
-                        if let Some(t) = thumbs.get(&i.sha256).filter(|_| i.wants_thumb()) {
+                        if let Some(t) = thumbs.get(&i.sha256).and_then(Option::as_ref).filter(|_| i.wants_thumb()) {
                             item["thumb"] = serde_json::json!({
                                 "url": item_url(app_url, org, project, &i.thumb_path()),
                                 "width": t.width, "height": t.height, "bytes": t.bytes,
@@ -488,6 +505,7 @@ mod tests {
             height: None,
             bytes: 0,
             since: String::new(),
+            thumb_path_free: true,
         }
     }
 

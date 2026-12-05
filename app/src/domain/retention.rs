@@ -146,7 +146,7 @@ async fn keep_sets(days: i32) -> laravel::Result<()> {
         "INSERT INTO keep_blobs \
          SELECT sha256 FROM blobs WHERE created_at > now() - make_interval(days => {days}) \
          UNION SELECT image FROM variants \
-         UNION SELECT thumb_sha256 FROM gallery_thumbnails \
+         UNION SELECT thumb_sha256 FROM gallery_thumbnails WHERE thumb_sha256 IS NOT NULL \
          UNION SELECT s.source_blob FROM snapshots s JOIN keep_snapshots k ON k.id = s.id \
            WHERE s.source_blob IS NOT NULL \
          UNION SELECT p.head_image FROM snapshot_pages p JOIN keep_snapshots k ON k.id = p.snapshot_id \

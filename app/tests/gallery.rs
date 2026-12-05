@@ -333,6 +333,7 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
             ("web/wide", png_sized(1440, 999, wide)),
             ("web/wide-2x", png_sized(2880, 1998, wide)),
             ("web/narrow", png_sized(390, 844, GREEN)),
+            ("web/tall", png_sized(700, 18_000, GREEN)),
             ("private/big", png_sized(1440, 999, BLUE)),
         ]
     };
@@ -340,7 +341,11 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
 
     // Made when the default-branch build finished (the queue runs at once in tests), for the wide 1x shot only.
     let thumbs = gallery::thumbs(w.project.id).await?;
-    assert_eq!(thumbs.len(), 1, "not the 2x copy, the narrow shot or the unpublished one: {thumbs:?}");
+    let made: Vec<_> = thumbs.values().flatten().collect();
+    assert_eq!(made.len(), 1, "not the 2x copy, the narrow shot or the unpublished one: {thumbs:?}");
+    // The shot too tall for WebP: a row saying none can be made, so no request tries again.
+    assert_eq!(thumbs.len(), 2, "{thumbs:?}");
+    assert_eq!(thumbs.values().filter(|t| t.is_none()).count(), 1);
     let manifest: Value = app.get(format!("{base}.json")).await.json().clone();
     let items = manifest["groups"][0]["items"].as_array().unwrap();
     let item = |name: &str| items.iter().find(|i| i["name"] == name).unwrap().clone();
@@ -348,6 +353,7 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
     assert_eq!(wide["bytes"], png_sized(1440, 999, RED).len(), "{wide}");
     assert_eq!(narrow["bytes"], png_sized(390, 844, GREEN).len());
     assert!(narrow.get("thumb").is_none() && item("web/wide-2x").get("thumb").is_none(), "{manifest}");
+    assert!(item("web/tall").get("thumb").is_none(), "{manifest}");
     let thumb = &wide["thumb"];
     assert_eq!(thumb["url"], format!("{}{base}/web/wide.thumb.webp", app::http::api::builds::app_url()), "{thumb}");
     assert_eq!((thumb["width"].as_i64(), thumb["height"].as_i64()), (Some(640), Some(444)));
@@ -365,7 +371,13 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
     let decoded = image::load_from_memory(&stored).unwrap();
     assert_eq!((decoded.width(), decoded.height()), (640, 444));
     // None for a shot that doesn't get one, nor for an unpublished one.
-    for path in ["web/narrow.thumb.webp", "web/wide-2x.thumb.webp", "private/big.thumb.webp", "web/wide.thumb.png"] {
+    for path in [
+        "web/narrow.thumb.webp",
+        "web/wide-2x.thumb.webp",
+        "web/tall.thumb.webp",
+        "private/big.thumb.webp",
+        "web/wide.thumb.png",
+    ] {
         app.get(format!("{base}/{path}")).await.assert_status(404);
     }
 
@@ -392,11 +404,19 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
     app::domain::retention::prune(None, 90, false).await?;
     assert!(app::models::Blob::find(kept.clone()).await?.is_some(), "retention leaves a thumbnail alone");
 
+    // A screenshot that leaves the gallery (removed, and the removal approved) takes its thumbnail with it.
+    let without: Vec<(&str, Vec<u8>)> = files(PURPLE).into_iter().filter(|(n, _)| *n != "web/wide").collect();
+    let d = w.build_files(&app, "D", "main", &["B", "A"], &without).await;
+    let d = w.review(d, "approve").await;
+    app::events::BuildChanged { build_id: d.id }.dispatch().await?;
+    assert!(gallery::thumbs(w.project.id).await?.values().flatten().next().is_none(), "the wide shot's is gone");
+    assert!(app::models::Blob::find(kept.clone()).await?.is_none(), "its blob is deleted");
+    app.get(format!("{base}/web/wide.thumb.webp")).await.assert_status(404);
+
     // Turned off, the gallery's thumbnails go with it.
     let project = Project::find_or_fail(w.project.id).await?;
     let change = serde_json::from_value(json!({ "gallery_enabled": false })).expect("a settings change");
     app::domain::projects::change_settings(project, change).await?.expect("a valid change");
-    assert!(gallery::thumbs(w.project.id).await?.is_empty());
-    assert!(app::models::Blob::find(kept).await?.is_none(), "its blob is deleted");
+    assert!(gallery::thumbs(w.project.id).await?.is_empty(), "the none-row goes too");
     Ok(())
 }

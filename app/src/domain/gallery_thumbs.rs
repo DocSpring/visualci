@@ -19,14 +19,19 @@ use crate::storage::BlobStore;
 /// WebP quality for thumbnails: small, and still sharp for a card.
 const QUALITY: f32 = 80.0;
 
-/// A thumbnail's bytes and size, or `None` when the image isn't wider than [`THUMB_WIDTH`].
+/// WebP's largest height: a thumbnail taller than this (a full-page shot over about 25 times as tall as it's wide) can't
+/// be made.
+const MAX_HEIGHT: u32 = 16_383;
+
+/// A thumbnail's bytes and size, or `None` when there's none to make: the image is [`THUMB_WIDTH`] wide or narrower
+/// (the original is small enough), or its thumbnail would be taller than WebP allows.
 type Made = Option<(Vec<u8>, u32, u32)>;
 
 /// Resize an image to [`THUMB_WIDTH`] wide, keeping its aspect ratio, and encode it as lossy WebP. CPU-bound: call it
 /// on the blocking pool.
 ///
 /// # Errors
-/// When the bytes aren't an image.
+/// When the bytes aren't an image (or one the decoder's limits refuse), or the encoder fails.
 pub fn make(bytes: &[u8]) -> Result<Made, String> {
     let image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
     if image.width() <= THUMB_WIDTH {
@@ -37,12 +42,19 @@ pub fn make(bytes: &[u8]) -> Result<Made, String> {
     )
     .unwrap_or(u32::MAX)
     .max(1);
+    if height > MAX_HEIGHT {
+        return Ok(None);
+    }
     let small = image.resize_exact(THUMB_WIDTH, height, image::imageops::FilterType::Triangle).to_rgba8();
-    let webp = webp::Encoder::from_rgba(small.as_raw(), THUMB_WIDTH, height).encode(QUALITY);
+    let webp = webp::Encoder::from_rgba(small.as_raw(), THUMB_WIDTH, height)
+        .encode_simple(false, QUALITY)
+        .map_err(|e| format!("WebP encoding: {e:?}"))?;
     Ok(Some((webp.to_vec(), THUMB_WIDTH, height)))
 }
 
-/// What a [`sync`] changed: the URLs whose answer changed (thumbnails made or deleted, and the manifest when any was).
+/// What a [`sync`] changed: the URLs whose answer changed (thumbnails made, and the manifest when any was made or
+/// deleted). A deleted thumbnail's URL is purged with its screenshot's, which left the gallery (the purge job compares
+/// what the project published at its last purge with what it publishes now).
 #[derive(Debug, Default)]
 pub struct Synced {
     pub made: usize,
@@ -51,9 +63,12 @@ pub struct Synced {
 }
 
 /// Make the thumbnails a project's published screenshots are missing, and delete those it no longer publishes.
+/// Deletions come first, and one screenshot that fails doesn't stop the others: a screenshot none can be made of (too
+/// tall for WebP, or not an image) gets a row saying so, so it isn't tried again, and one that failed for a passing
+/// reason (the store) is tried by the next sync.
 ///
 /// # Errors
-/// On a database or storage error. A screenshot that isn't a readable image is skipped and logged.
+/// On a database error, or after the others are done, the first passing failure (so the job tries again).
 pub async fn sync(project: &Project) -> laravel::Result<Synced> {
     let published = gallery::published(project).await?;
     let have = gallery::thumbs(project.id).await?;
@@ -61,71 +76,88 @@ pub async fn sync(project: &Project) -> laravel::Result<Synced> {
         published.items.iter().filter(|i| i.wants_thumb()).map(|i| (i.sha256.as_str(), i)).collect();
     let mut changed: Vec<String> = Vec::new();
     let mut out = Synced::default();
-
-    let missing: Vec<&gallery::Item> = wanted.values().filter(|i| !have.contains_key(&i.sha256)).copied().collect();
-    if !missing.is_empty() {
-        let store = BlobStore::current().await?;
-        for item in missing {
-            let bytes = store.get(&item.sha256).await?;
-            let sha = item.sha256.clone();
-            let made = tokio::task::spawn_blocking(move || make(&bytes))
-                .await
-                .map_err(|e| laravel::Error::msg(format!("making a thumbnail stopped: {e}")))?;
-            let (webp, width, height) = match made {
-                Ok(Some(m)) => m,
-                Ok(None) => continue,
-                Err(e) => {
-                    tracing::warn!(sha256 = sha, error = %e, "gallery thumbnail: not an image");
-                    continue;
-                }
-            };
-            let (width, height) = (i32::try_from(width).unwrap_or(i32::MAX), i32::try_from(height).unwrap_or(i32::MAX));
-            let blob = super::blobs::put(&store, webp, "image/webp").await?;
-            let (project_id, thumb, bytes) = (project.id, blob.sha256.clone(), blob.size);
-            db::query!(
-                "INSERT INTO gallery_thumbnails (project_id, source_sha256, thumb_sha256, width, height, bytes) \
-                 VALUES ({project_id}, {sha}, {thumb}, {width}, {height}, {bytes}) ON CONFLICT DO NOTHING"
-            )
-            .insert()
-            .await?;
-            out.made += 1;
-            changed.push(item.thumb_path());
-        }
-    }
+    let project_id = project.id;
 
     let gone: Vec<String> = have.keys().filter(|sha| !wanted.contains_key(sha.as_str())).cloned().collect();
     if !gone.is_empty() {
-        let project_id = project.id;
         let rows = db::query!(
             "DELETE FROM gallery_thumbnails WHERE project_id = {project_id} AND source_sha256 IN ({...gone}) \
              RETURNING thumb_sha256"
         )
         .select()
         .await?;
-        let thumbs: HashSet<String> = rows.iter().filter_map(|r| r.try_get::<String>("thumb_sha256").ok()).collect();
-        out.deleted = rows.len();
+        let thumbs: HashSet<String> =
+            rows.iter().filter_map(|r| r.try_get::<Option<String>>("thumb_sha256").ok().flatten()).collect();
+        out.deleted = thumbs.len();
         delete_blobs(thumbs.into_iter().collect()).await?;
-        // A thumbnail URL that answered before: the screenshot may still be published (a new version, whose thumbnail
-        // was made above) or gone.
-        let old: HashSet<&str> = gone.iter().map(String::as_str).collect();
-        changed.extend(
-            published
-                .items
-                .iter()
-                .filter(|i| i.wants_thumb() && old.contains(i.sha256.as_str()))
-                .map(|i| i.thumb_path()),
-        );
+    }
+
+    let missing: Vec<&gallery::Item> = wanted.values().filter(|i| !have.contains_key(&i.sha256)).copied().collect();
+    let mut failed: Option<laravel::Error> = None;
+    if !missing.is_empty() {
+        let store = BlobStore::current().await?;
+        for item in missing {
+            match make_one(&store, project_id, item).await {
+                Ok(true) => {
+                    out.made += 1;
+                    changed.push(item.thumb_path());
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    tracing::warn!(project_id, sha256 = item.sha256, error = %e, "gallery thumbnail failed; tried again later");
+                    failed.get_or_insert(e);
+                }
+            }
+        }
     }
 
     if out.made + out.deleted > 0 {
         let org = crate::models::Organization::find_or_fail(project.organization_id).await?;
         let app_url = crate::http::api::builds::app_url();
         out.urls.push(gallery::manifest_url(&app_url, &org.slug, &project.slug));
-        changed.sort();
-        changed.dedup();
         out.urls.extend(changed.iter().map(|p| gallery::item_url(&app_url, &org.slug, &project.slug, p)));
     }
-    Ok(out)
+    match failed {
+        Some(e) if out.urls.is_empty() => Err(e),
+        // What was made still gets purged; the next sync (the next build, or a request) tries the rest.
+        _ => Ok(out),
+    }
+}
+
+/// Make one screenshot's thumbnail and record it: `true` when one was made, `false` when none can be (recorded, so
+/// it isn't tried again).
+async fn make_one(store: &BlobStore, project_id: i64, item: &gallery::Item) -> laravel::Result<bool> {
+    let bytes = store.get(&item.sha256).await?;
+    let sha = item.sha256.clone();
+    let made = tokio::task::spawn_blocking(move || make(&bytes))
+        .await
+        .map_err(|e| laravel::Error::msg(format!("making a thumbnail stopped: {e}")))?;
+    let made = match made {
+        Ok(made) => made,
+        Err(e) => {
+            tracing::warn!(project_id, sha256 = sha, error = %e, "gallery thumbnail: none can be made");
+            None
+        }
+    };
+    let Some((webp, width, height)) = made else {
+        db::query!(
+            "INSERT INTO gallery_thumbnails (project_id, source_sha256) VALUES ({project_id}, {sha}) \
+             ON CONFLICT DO NOTHING"
+        )
+        .insert()
+        .await?;
+        return Ok(false);
+    };
+    let (width, height) = (i32::try_from(width).unwrap_or(i32::MAX), i32::try_from(height).unwrap_or(i32::MAX));
+    let blob = super::blobs::put(store, webp, "image/webp").await?;
+    let (thumb, bytes) = (blob.sha256.clone(), blob.size);
+    db::query!(
+        "INSERT INTO gallery_thumbnails (project_id, source_sha256, thumb_sha256, width, height, bytes) \
+         VALUES ({project_id}, {sha}, {thumb}, {width}, {height}, {bytes}) ON CONFLICT DO NOTHING"
+    )
+    .insert()
+    .await?;
+    Ok(true)
 }
 
 /// Delete thumbnail blobs no row names any more, as retention deletes a blob: marked, then its object and row deleted
@@ -154,26 +186,25 @@ async fn delete_blobs(shas: Vec<String>) -> laravel::Result<()> {
 }
 
 /// Queue a [`sync`] for a project, at most once every few minutes per web process: a manifest or thumbnail request
-/// that found a thumbnail missing calls it.
-///
-/// # Errors
-/// When the job can't be queued.
-pub async fn request(project_id: i64) -> laravel::Result<()> {
+/// that found a thumbnail missing calls it. A queue that refuses is logged, never an error: the public page keeps
+/// working without the thumbnail.
+pub async fn request(project_id: i64) {
     static LAST: std::sync::OnceLock<std::sync::Mutex<HashMap<i64, std::time::Instant>>> = std::sync::OnceLock::new();
     const EVERY: std::time::Duration = std::time::Duration::from_secs(300);
     {
         let mut last = LAST.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
         let now = std::time::Instant::now();
         if last.get(&project_id).is_some_and(|at| now.duration_since(*at) < EVERY) {
-            return Ok(());
+            return;
         }
         if last.len() > 10_000 {
             last.retain(|_, at| now.duration_since(*at) < EVERY);
         }
         last.insert(project_id, now);
     }
-    crate::jobs::gallery_thumbs::SyncGalleryThumbs { project_id }.dispatch().await?;
-    Ok(())
+    if let Err(e) = (crate::jobs::gallery_thumbs::SyncGalleryThumbs { project_id }).dispatch().await {
+        tracing::error!(project_id, error = %e, "couldn't queue the gallery thumbnails");
+    }
 }
 
 #[cfg(test)]
@@ -201,5 +232,13 @@ mod tests {
         assert!(make(&png(640, 2000)).unwrap().is_none());
         assert!(make(&png(390, 844)).unwrap().is_none());
         assert!(make(b"not an image").is_err());
+    }
+
+    #[test]
+    fn a_shot_too_tall_for_webp_has_none_instead_of_panicking() {
+        // 700 x 18,000: its thumbnail would be 640 x 16,457, past WebP's 16,383.
+        assert!(make(&png(700, 18_000)).unwrap().is_none());
+        let (_, w, h) = make(&png(700, 17_900)).unwrap().unwrap();
+        assert_eq!((w, h), (640, 16_366));
     }
 }

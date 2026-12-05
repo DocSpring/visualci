@@ -94,7 +94,7 @@ pub async fn manifest(Params((org, file)): Params<(String, String)>, request: Re
         let thumbs = gallery::thumbs(project.id).await?;
         // One that should have a thumbnail and doesn't yet (made in the background; purged into the manifest after).
         if published.items.iter().any(|i| i.wants_thumb() && !thumbs.contains_key(&i.sha256)) {
-            crate::domain::gallery_thumbs::request(project.id).await?;
+            crate::domain::gallery_thumbs::request(project.id).await;
         }
         Ok::<_, laravel::Error>(Some((published, thumbs)))
     }
@@ -132,9 +132,11 @@ async fn serve(org: &str, slug: &str, path: &str, if_none_match: Option<&str>) -
     } else if let Some(item) = published.find_thumb(path) {
         // A thumbnail: served once made. Until then a 404 (never cached), and the request asks for it.
         match gallery::thumbs(project.id).await?.remove(&item.sha256) {
-            Some(thumb) => thumb.sha256,
+            Some(Some(thumb)) => thumb.sha256,
+            // None can be made of this screenshot.
+            Some(None) => return Ok(status(StatusCode::NOT_FOUND, "not found")),
             None => {
-                crate::domain::gallery_thumbs::request(project.id).await?;
+                crate::domain::gallery_thumbs::request(project.id).await;
                 return Ok(status(StatusCode::NOT_FOUND, "not found"));
             }
         }
