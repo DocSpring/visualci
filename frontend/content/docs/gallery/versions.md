@@ -92,6 +92,21 @@ gallery-version:
 
 Other CI providers: run `visualci release` in the job your tags start, after installing the CLI as in [your provider's guide](/docs/ci/other/), with `VISUALCI_TOKEN` set.
 
+## Show versions in your gallery
+
+The [gallery libraries](/docs/gallery/) show versions two ways, both opt-in:
+
+- **A Version switch:** with the `versions` option on (`"versions": true`, `versions=True` in Python, `versions: true`
+  in Ruby, `.versions(true)` in Rust), the grid gets a switch over its tabs: Latest, then each version, newest first.
+  Choosing one shows that release's screenshots in place, keeping the reader's tab and values. See
+  [Versions](/docs/gallery/options/#versions) in the options.
+- **One version, for good:** give `ref` with the manifest's URL to render a release instead of Latest, for a page
+  that documents that release: `load({manifest, ref: "v1.0.0"})` in JavaScript, `ref="v1.0.0"` in the Astro
+  component and Hugo's shortcode, the version's own manifest URL (`…/web@v1-0-0.json`) in the Docusaurus and
+  VitePress plugins' `manifests` and their components, `VisualCI::Gallery.fetch(url, ref: "v1.0.0")` in Ruby,
+  `visualci_gallery.fetch(url, ref="v1.0.0")` in Python, and `visualci_gallery::manifest_url(url, Some("v1.0.0"))` in
+  Rust, which gives the URL to fetch. A label or its key both work.
+
 ## What's served
 
 Each version has a key: its label lowercased, with each run of other characters one hyphen (`v1.0.0+build.5` is `v1-0-0-build-5`).
