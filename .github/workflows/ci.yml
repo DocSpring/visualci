@@ -136,15 +136,31 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: scripts/ci/cli_version.sh
+
+  # The migrations a change adds, against its base (a required check: main's ruleset makes a pull request up to date
+  # with main first, so two branches' migrations are always checked against each other).
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       # Migrations run before the rollout, so the release still serving must work with the new schema: a new migration
       # mustn't drop, rename or retype what main's code reads (4 Dec 2026: a dropped column failed requests for ~20 s).
       - run: python3 -m unittest scripts/ci/test_migration_safety.py
+      # Migrations run in file-name order and are recorded by name, so one already on main is never renamed or edited,
+      # and a new one sorts after all of main's (two branches that each add one: the second to merge takes a later
+      # timestamp). With no base it can reach (a new branch, a force-push), only the names are checked.
       - env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
-            echo "No earlier commit to compare with."
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "::warning::No earlier commit to compare the migrations with (${BASE:-none}): only their names are checked."
+            scripts/ci/check_migrations.sh ""
           else
+            scripts/ci/check_migrations.sh "$BASE"
             python3 scripts/ci/migration_safety.py "$BASE"
           fi
 
