@@ -178,15 +178,23 @@ run 1 in all; changed groups' snapshots are charged as usual. A group can be sen
 - A render's life: `queued` → `rendering` (claimed, with its own token) → `verifying` (reported) → `done` or `failed`.
   The report (`POST …/renders/:id/complete`) answers at once whatever the page count: the server checks the pages'
   shape, stores their texts and keeps the pages in `renders.report`, and the `renders.finish` job checks every page
-  image in the blob store (16 at a time), records the pages and wakes the builds waiting on it. A report sent again
-  after it went through (its answer lost) changes nothing. The renderer sends its uploads and report again on a
-  connection error or a 5xx, with a doubling wait for up to 4 minutes, and touches its liveness heartbeat while a
-  render is in hand. The scheduler's sweep (every minute) queues a render again when its claim is 10 minutes old (the
-  renderer went away), fails it once its 3 attempts are used, checks again a report whose job was lost, and fails a
-  deleted project's renders ("its project was deleted"; never claimed). `/internal/renderer/metrics` reports
-  `visualci_renders_overdue` and `visualci_builds_processing_overdue`, which stay at 0 while the sweeps run.
-  (5 Dec 2026: a 144-page report checked every image in the request, ran past the web server's 30 s limit, and the
-  render stayed `rendering`.)
+  image in the blob store (16 at a time), records the pages and wakes the builds waiting on it. A run holds the render
+  while it works (`finishing_until`), proofs are deleted only once the outcome is written, and every final write holds
+  only while the render is still in the state it expects (`verifying`, or `rendering` under the same claim), so a late
+  write never overwrites a render the sweep or a new claim took. A report sent again after it went through (its answer
+  lost) changes nothing. The renderer sends its uploads, page images and report again on a connection error, a 5xx or
+  a 429, with a doubling wait, until 540 s after its claim (each try's timeout cut to the time left; 320 s after
+  SIGTERM, within the pod's 330 s grace period), and touches its liveness heartbeat while a render is in hand. The
+  scheduler's sweep (every minute, 500 renders a statement, each waiting build woken once) queues a render again when
+  its claim is 10 minutes old (the renderer went away), fails it once its 3 attempts are used, queues a check again
+  for a `verifying` render no run is working on (at most every 2 minutes, `verify_checked_at`: a lost job, or one an
+  old worker refused as unknown during a deploy), fails one still `verifying` an hour after its report, and fails a
+  deleted project's renders ("its project was deleted"; claims skip them). A project restored within its 7 days finds
+  those renders failed: its next build queues them again (`find_or_queue` takes a failed render back while it has
+  attempts left, and a deleted project's failure used none), while its builds that were waiting concluded failed.
+  `/internal/renderer/metrics` reports `visualci_renders_overdue` and `visualci_builds_processing_overdue`, which stay
+  at 0 while the sweeps run; deleted projects are left out of them and of `/status`. (5 Dec 2026: a 144-page report
+  checked every image in the request, ran past the web server's 30 s limit, and the render stayed `rendering`.)
 
 ### Diffing
 

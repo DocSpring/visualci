@@ -173,7 +173,8 @@ async fn numbers() -> laravel::Result<Json<Value>> {
              WHERE r.state IN ('queued', 'rendering', 'verifying') \
                AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL)), 0)::BIGINT \
              AS oldest_render_seconds, \
-           (SELECT COUNT(*) FROM builds WHERE state = 'processing')::BIGINT AS builds_processing, \
+           (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
+             WHERE b.state = 'processing' AND p.deleted_at IS NULL)::BIGINT AS builds_processing, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(b.finalized_at)) FROM builds b JOIN projects p ON p.id = b.project_id \
              WHERE b.state = 'processing' AND p.deleted_at IS NULL), 0)::BIGINT AS oldest_processing_seconds, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MAX(updated_at)) FROM renders WHERE state = 'done'), -1)::BIGINT \

@@ -240,37 +240,49 @@ pub async fn complete(Params(id): Params<i64>, headers: HeaderMap, body: axum::b
         Ok(p) => p,
         Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, "invalid body", e.to_string()),
     };
+    // Every write below holds only while this claim does: a report racing a new claim (the sweep requeued the render
+    // and another renderer took it) changes nothing.
+    let hash = render.claim_token_hash.clone().unwrap_or_default();
+    let guard = renders::Guard::Claim(&hash);
     let result = async {
         if params.error.is_none()
             && let Err(m) = renders::validate_pages(&render, &params.pages)
         {
             // A renderer that sends this has been taken over by its PDF, or is broken: the render fails.
-            let failed = renders::fail(render, &m).await?;
+            let Some(failed) = renders::fail(&render, guard, &m).await? else { return Ok(Lost) };
             renders::wake_waiting(&failed).await?;
-            return Ok(Err(m));
+            return Ok(Refused(m));
         }
-        let state = if let Some(error) = params.error {
-            let failed = renders::fail(render, &error).await?;
-            renders::wake_waiting(&failed).await?;
-            failed.state
-        } else if params.pages.is_empty() {
-            let failed = renders::fail(render, "the renderer produced no pages").await?;
+        let state = if params.error.is_some() || params.pages.is_empty() {
+            let error = params.error.as_deref().unwrap_or("the renderer produced no pages");
+            let Some(failed) = renders::fail(&render, guard, error).await? else { return Ok(Lost) };
             renders::wake_waiting(&failed).await?;
             failed.state
         } else {
-            renders::accept(&render, &params.pages, params.document_fingerprint.as_deref()).await?;
+            if renders::accept(&render, &params.pages, params.document_fingerprint.as_deref()).await?.is_none() {
+                return Ok(Lost);
+            }
             // `verifying` while the job checks the images; already finished where jobs run inline (tests).
             Render::find(id).await?.map_or_else(|| "failed".to_string(), |r| r.state)
         };
-        Ok::<_, laravel::Error>(Ok(json!({ "state": state })))
+        Ok::<_, laravel::Error>(Answered(json!({ "state": state })))
     }
     .await;
     match result {
-        Ok(Ok(body)) => axum::Json(body).into_response(),
-        Ok(Err(m)) => error(StatusCode::BAD_REQUEST, "Bad Request", m),
+        Ok(Answered(body)) => axum::Json(body).into_response(),
+        Ok(Refused(m)) => error(StatusCode::BAD_REQUEST, "Bad Request", m),
+        Ok(Lost) => unauthorized("not this render's claim"),
         Err(e) => server(&e),
     }
 }
+
+/// How a report went: answered with the render's state, refused (the render fails), or lost to a new claim.
+enum Completed {
+    Answered(serde_json::Value),
+    Refused(String),
+    Lost,
+}
+use Completed::{Answered, Lost, Refused};
 
 /// `GET /internal/renderer/metrics`: Prometheus metrics for the renderers, from the last 24 hours of renders: seconds
 /// per page and queue wait (quantiles), renders finished by state, pages drawn, and what's queued or rendering now.
@@ -288,7 +300,7 @@ pub async fn metrics(headers: HeaderMap) -> Response {
 }
 
 async fn metrics_text() -> laravel::Result<String> {
-    let (claim_timeout, verify_timeout) = (renders::CLAIM_TIMEOUT_SECONDS, renders::VERIFY_TIMEOUT_SECONDS);
+    let (claim_timeout, verify_overdue) = (renders::CLAIM_TIMEOUT_SECONDS, renders::VERIFY_OVERDUE_SECONDS);
     let give_up_hours = crate::domain::processing::GIVE_UP_AFTER_HOURS;
     let project_deleted = renders::PROJECT_DELETED;
     let row = db::query!(
@@ -317,7 +329,8 @@ async fn metrics_text() -> laravel::Result<String> {
              AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL) \
            )::BIGINT AS rendering_overdue, \
            (SELECT COUNT(*) FROM renders r WHERE r.state = 'verifying' \
-             AND r.updated_at < now() - make_interval(secs => {verify_timeout}) \
+             AND COALESCE(r.verify_checked_at, r.reported_at, r.updated_at) < now() - make_interval(secs => {verify_overdue}) \
+             AND (r.finishing_until IS NULL OR r.finishing_until < now()) \
              AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL) \
            )::BIGINT AS verifying_overdue, \
            (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
@@ -404,8 +417,8 @@ async fn metrics_text() -> laravel::Result<String> {
     gauge(
         &mut out,
         "visualci_renders_overdue",
-        "Renders past their budget: claimed longer than the claim timeout (rendering), or with their page images \
-         unchecked longer than the verify timeout (verifying).",
+        "Renders past their budget: claimed longer than the claim timeout (rendering), or verifying with no check \
+         working on them or queued for 10 minutes (verifying).",
         &[("{state=\"rendering\"}", n("rendering_overdue")), ("{state=\"verifying\"}", n("verifying_overdue"))],
     );
     // The builds sweep fails builds processing this long (`processing::GIVE_UP_AFTER_HOURS`): any left means it isn't
