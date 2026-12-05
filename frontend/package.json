@@ -22,7 +22,7 @@
     "react-dom": "^19",
     "react-markdown": "10.1.0",
     "simple-icons": "^16.39.0",
-    "visualci-gallery": "link:../clients/gallery/js"
+    "visualci-gallery": "0.1.0"
   },
   "devDependencies": {
     "@fontsource/geist": "^5.3.0",
