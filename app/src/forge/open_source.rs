@@ -103,9 +103,10 @@ pub fn detect(text: &str) -> Option<Detected> {
     use spdx::detection::{LicenseType, TextData};
     let store = STORE.as_ref()?;
     let found = store.analyze(&TextData::new(text));
-    // Struck-out text (Markdown `~~`, HTML `<del>`, `<s>`, `<strike>`) reads as a licence's words but takes them back.
+    // Struck-out or hidden text (Markdown `~`, HTML `<del>`, `<s>`, `<strike>`, a comment) reads as a licence's words
+    // but takes them back. No licence text has these.
     let lower = text.to_lowercase();
-    if ["~~", "<del", "<s>", "<strike"].iter().any(|m| lower.contains(m)) {
+    if ["~", "<del", "<s>", "<strike", "<!--"].iter().any(|m| lower.contains(m)) {
         return Some(Detected { id: found.name, score: found.score, exact: false });
     }
     if found.license_type == LicenseType::Original
@@ -207,6 +208,41 @@ const TERMS: &[&str] = &[
     "terms",
     "condition",
     "conditions",
+    "exclusively",
+    "exclusive",
+    "excluded",
+    "exclude",
+    "excluding",
+    "individuals",
+    "individual",
+    "personal",
+    "private",
+    "companies",
+    "company",
+    "corporations",
+    "corporate",
+    "businesses",
+    "business",
+    "government",
+    "governments",
+    "ethical",
+    "evil",
+    "weapons",
+    "weapon",
+    "pay",
+    "fee",
+    "fees",
+    "ai",
+    "training",
+    "hobbyists",
+    "hobby",
+    "nonprofit",
+    "educational",
+    "academic",
+    "research",
+    "except",
+    "unless",
+    "solely",
 ];
 
 /// A licence text without the notices above it: blank lines, a title made only of the licence's own name (`MIT
@@ -237,9 +273,15 @@ pub fn without_notices(text: &str, id: spdx::LicenseId) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
-/// A copyright notice's shape, and nothing more: `Copyright`, `(c)` or `©`, years, and a name of at most eight words
-/// (letters, digits, spaces, `,&'-`, an email address or link, "Inc." and the like, "All rights reserved."), with
-/// none of the [`TERMS`] words. A sentence after the name (`Acme. Commercial use is prohibited.`) isn't a notice.
+/// A copyright notice's shape, and nothing more: `Copyright`, `(c)` or `©`, years, and a name of at most twelve words
+/// (letters, digits, spaces, `,&'-`, an initial's dot, a dot inside a word, a short part in brackets, an email address
+/// or link, "Inc." and the like, "All rights reserved."), with none of the [`TERMS`] words. A sentence after the name
+/// (`Acme. Commercial use is prohibited.`) isn't a notice.
+///
+/// What's left (a decision, 5 Dec 2026): a few words of terms that are none of the [`TERMS`] words, written into a
+/// copyright line as if a name, still read as a notice. A name can't be told from such words by its shape. GitHub's
+/// own licence detection sets aside every line that starts with "copyright", so this is stricter than GitHub; a
+/// project counted wrongly is corrected by support.
 #[must_use]
 pub fn copyright_notice(line: &str) -> bool {
     static NOTICE: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -251,7 +293,7 @@ pub fn copyright_notice(line: &str) -> bool {
     let Some(name) = NOTICE.captures(&tidy(line)).and_then(|c| c.name("name")).map(|m| m.as_str().to_string()) else {
         return false;
     };
-    plain_name(&name, 8)
+    plain_name(&name, 12)
 }
 
 /// A line of years and a name under a copyright notice (`2016-2026 liborm85`): years first, then at most three words
@@ -267,20 +309,28 @@ pub fn continuation(line: &str) -> bool {
     !name.contains(',') && plain_name(&name, 3)
 }
 
-/// A notice line with what a name may carry set aside: email addresses, links, the dot of "Inc." and the like, and a
-/// closing "All rights reserved." or full stop.
+/// A notice line with what a name may carry set aside: email addresses, links, a short part in brackets, the dot of
+/// "Inc." or an initial, a dot inside a word (`three.js`), and a closing "All rights reserved." or full stop.
 fn tidy(line: &str) -> String {
-    static EXTRAS: LazyLock<[regex::Regex; 4]> = LazyLock::new(|| {
+    static EXTRAS: LazyLock<[regex::Regex; 5]> = LazyLock::new(|| {
         [
-            regex::Regex::new(r"<[^<>\s]+@[^<>\s]+>|\S+@\S+\.\S+|\(?https?://\S+\)?").expect("a valid pattern"),
-            regex::Regex::new(r"(?i)\b(inc|ltd|llc|co|corp|jr|sr|gmbh|bv|ag|pty|plc)\.").expect("a valid pattern"),
+            regex::Regex::new(r"<[^<>\s]+@[^<>\s]+>|\S+@\S+\.\S+|\(?https?://\S+\)?|\((?:\p{L}+\s?){1,2}\)")
+                .expect("a valid pattern"),
+            regex::Regex::new(r"(?i)\b(inc|ltd|llc|co|corp|jr|sr|gmbh|bv|ag|pty|plc|\p{L})\.")
+                .expect("a valid pattern"),
+            regex::Regex::new(r"(\w)\.(\w)").expect("a valid pattern"),
             regex::Regex::new(r"(?i)[.,]?\s*all rights reserved\.?\s*$").expect("a valid pattern"),
             regex::Regex::new(r"\.\s*$").expect("a valid pattern"),
         ]
     });
     let mut line = line.trim().to_string();
     for (i, pattern) in EXTRAS.iter().enumerate() {
-        line = pattern.replace_all(&line, if i == 1 { "$1" } else { "" }).trim().to_string();
+        let with = match i {
+            1 => "$1",
+            2 => "$1$2",
+            _ => "",
+        };
+        line = pattern.replace_all(&line, with).trim().to_string();
     }
     line
 }
@@ -632,6 +682,13 @@ mod tests {
             MIT.replacen("MIT License", "The MIT License (MIT)", 1),
             MIT.replace("Jane Doe", "Acme, Inc. <legal@acme.example> (https://acme.example). All rights reserved."),
             MIT.replace("Copyright (c) 2021 Jane Doe", "Copyright © 2014–present, Jane Doe and contributors"),
+            MIT.replace("Copyright (c) 2021 Jane Doe", "Copyright © 2010-2026 three.js authors"),
+            MIT.replace("Copyright (c) 2021 Jane Doe", "Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors"),
+            MIT.replace("Copyright (c) 2021 Jane Doe", "Copyright (c) Isaac Z. Schlueter and Contributors"),
+            MIT.replace(
+                "Copyright (c) 2021 Jane Doe",
+                "Copyright (c) 2008-2011, AQR Capital Management, LLC, Lambda Foundry, Inc. and PyData Development Team",
+            ),
             MIT.split("\n\n").collect::<Vec<_>>().join("\n\n\n"),
         ] {
             let found = read("LICENSE", &text).found;
@@ -670,6 +727,14 @@ mod tests {
                     "~~merge, publish, distribute, sublicense, and/or sell~~",
                 ),
             ),
+            (
+                "words of terms in the name",
+                MIT.replace("Jane Doe", "Acme, individuals exclusively, corporations excluded"),
+            ),
+            ("terms after Co.", MIT.replace("Jane Doe", "Acme Co. Individuals exclusively.")),
+            ("terms as a years line", MIT.replace("Jane Doe", "Jane Doe\n2030 corporations excluded")),
+            ("a single-tilde strike", MIT.replace("and/or sell", "~and/or sell~")),
+            ("a hidden right", MIT.replace("and/or sell", "<!-- and/or sell -->")),
             ("(not) as a list marker", MIT.replace("to deal in the Software", "\n(not) to deal in the Software")),
             (
                 "a long copyright line",
