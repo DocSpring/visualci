@@ -25,6 +25,9 @@ app/src/domain/retention.rs #[allow(clippy::cast_precision_loss) -- a byte total
 app/src/mcp/admin.rs #![allow(clippy::doc_markdown) -- doc comments here are the tools' descriptions agents read, as prose, not rustdoc
 app/src/mcp/args.rs #![allow(clippy::doc_markdown) -- doc comments here become the JSON schemas' descriptions agents read, as prose
 app/tests/oauth_client/mod.rs #![allow(dead_code) -- the OAuth test client's helpers; not every one has a test using it yet
+app/tests/baselines.rs #[allow(clippy::too_many_arguments) -- the baseline test harness builds a build from every input a test varies (branch, commit, PR, snapshots, options); a struct for each would only move the arguments
+app/tests/baselines.rs #[allow(clippy::too_many_arguments) -- the baseline test harness builds a build from every input a test varies (branch, commit, PR, snapshots, options); a struct for each would only move the arguments
+app/tests/baselines.rs #[allow(clippy::too_many_arguments) -- the baseline test harness builds a build from every input a test varies (branch, commit, PR, snapshots, options); a struct for each would only move the arguments
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
@@ -35,4 +38,7 @@ crates/visualci-wasm/src/lib.rs #[allow(clippy::too_many_arguments) -- a wasm ex
 # Others
 clients/gallery/js/test/hydrate.test.ts @ts-expect-error -- deletes a DOM method to test the fallback for Safari before 15.4
 clients/gallery/ruby/lib/visualci/gallery/engine.rb rubocop:disable Rails/OutputSafety -- the gallery renderer escapes everything it outputs
+scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- the single-quoted bash -c and jq programs expand their $1/$2 in the child shell or jq, not here
+scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- the single-quoted bash -c and jq programs expand their $1/$2 in the child shell or jq, not here
+scripts/agents/merge-pr.sh shellcheck disable=SC2016 -- the single-quoted bash -c and jq programs expand their $1/$2 in the child shell or jq, not here
 scripts/ci/test_migration_safety.py noqa: E402 -- the import has to follow the sys.path change that finds the module
