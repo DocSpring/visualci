@@ -32,6 +32,10 @@
       "types": "./dist/Gallery.d.ts",
       "default": "./dist/Gallery.js"
     },
+    "./Screenshot": {
+      "types": "./dist/Screenshot.d.ts",
+      "default": "./dist/Screenshot.js"
+    },
     "./theme": {
       "types": "./dist/theme.d.ts",
       "default": "./dist/theme.js"

@@ -1,5 +1,5 @@
 // The plugin on its own: it serves each manifest as the virtual module, refuses a config without manifests, and fails
-// (so the build does) when a manifest can't be read or has nothing to show.
+// (so the build does) when a manifest can't be read.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -46,8 +46,8 @@ describe("visualci-gallery-vitepress", () => {
     await expect(call(p, "buildStart")).rejects.toThrow(`The screenshots gallery couldn't read ${MANIFEST}: HTTP 503`);
   });
 
-  it("fails the build when a manifest has nothing to show", async () => {
+  it("keeps a manifest as it was read: the components check what they show", async () => {
     const p = visualciGallery({ manifests: [MANIFEST], fetch: serve('{"groups":[]}') });
-    await expect(call(p, "buildStart")).rejects.toThrow(/can't show/);
+    await expect(call(p, "buildStart")).resolves.toBeUndefined();
   });
 });

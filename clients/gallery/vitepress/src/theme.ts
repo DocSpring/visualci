@@ -1,12 +1,13 @@
-// visualci-gallery-vitepress/theme: for the site's .vitepress/theme/index.ts. enhanceApp() registers <Gallery> for
-// every page's Markdown and, in the browser, keeps <html data-theme> in step with VitePress's dark mode (it marks dark
-// with <html class="dark">), so a gallery with themeSwitch false follows the site's toggle.
+// visualci-gallery-vitepress/theme: for the site's .vitepress/theme/index.ts. enhanceApp() registers <Gallery> and
+// <Screenshot> for every page's Markdown and, in the browser, keeps <html data-theme> in step with VitePress's dark
+// mode (it marks dark with <html class="dark">), so a gallery with themeSwitch false follows the site's toggle.
 //
 //   import DefaultTheme from "vitepress/theme";
 //   import { enhanceApp } from "visualci-gallery-vitepress/theme";
 //   export default { extends: DefaultTheme, enhanceApp };
 import type { App } from "vue";
 import Gallery from "./Gallery.js";
+import Screenshot from "./Screenshot.js";
 
 let following = false;
 
@@ -25,5 +26,6 @@ export function followDarkClass(): void {
 
 export function enhanceApp({ app }: { app: App }): void {
   app.component("Gallery", Gallery);
+  app.component("Screenshot", Screenshot);
   followDarkClass();
 }

@@ -1,5 +1,5 @@
 // The plugin on its own: it reads each manifest into its global data, refuses a config without manifests, and fails
-// (so the build does) when a manifest can't be read or has nothing to show.
+// (so the build does) when a manifest can't be read.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LoadContext } from "@docusaurus/types";
@@ -45,7 +45,9 @@ describe("visualci-gallery-docusaurus", () => {
     );
   });
 
-  it("fails when a manifest has nothing to show", async () => {
-    await expect(content({ manifests: [MANIFEST], fetch: serve('{"groups":[]}') })).rejects.toThrow(/can't show/);
+  it("keeps a manifest as it was read: the components check what they show", async () => {
+    await expect(content({ manifests: [MANIFEST], fetch: serve('{"groups":[]}') })).resolves.toEqual({
+      manifests: { [MANIFEST]: { groups: [] } },
+    });
   });
 });
