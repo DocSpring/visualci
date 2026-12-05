@@ -131,6 +131,7 @@ function stub() {
   const cancelled: string[] = [];
   const timings = new Map<string, Timing>();
   let idle: (() => void)[] = [];
+  const timers: { fn: () => void; ms: number }[] = [];
   const env: Env = {
     load(url, high) {
       started.push(url);
@@ -150,9 +151,13 @@ function stub() {
       idle.push(fn);
     },
     timing: (url) => timings.get(url) ?? null,
+    later(fn, ms) {
+      timers.push({ fn, ms });
+    },
   };
   return {
     env,
+    timers,
     started,
     cancelled,
     timings,
@@ -195,11 +200,11 @@ describe("Preloader", () => {
     expect(s.cancelled).toEqual(["a", "b"]);
     expect(s.started).toEqual(["a", "b", "x", "y"]);
     expect(s.pending.get("x")!.high).toBe(true);
-    // The dropped ones come back from the queue later: they weren't finished.
+    // The dropped ones go back to the head of the queue: they come next.
     await s.finish("x");
     await s.finish("y");
     s.runIdle();
-    expect(s.started.slice(4)).toEqual(["c"]);
+    expect(s.started.slice(4)).toEqual(["a", "b"]);
   });
 
   it("a new jump replaces the old one: its requests that are no longer wanted are dropped", () => {
@@ -296,5 +301,67 @@ describe("Preloader", () => {
     p.jump(items("x"), true);
     s.runIdle();
     expect(s.started).toEqual(["a", "b"]);
+  });
+
+  it("a hint (a tab the pointer is over) queues after the current jump and drops nothing", () => {
+    const s = stub();
+    const p = new Preloader(s.env, caps({ parallel: 2 }));
+    p.jump(items("t1", "t2", "t3"), true);
+    p.hint(items("h1", "t3"));
+    expect(s.cancelled).toEqual([]);
+    expect(s.started).toEqual(["t1", "t2"]);
+    return s.finish("t1").then(() => {
+      expect(s.started).toEqual(["t1", "t2", "t3"]);
+    });
+  });
+
+  it("counts what the background loaded against the caps for the whole page view", async () => {
+    const s = stub();
+    const p = new Preloader(s.env, caps({ parallel: 1 }));
+    p.setPlan([{ url: "f", bytes: 10, always: true }, ...items("a", "b")]);
+    s.runIdle();
+    await s.finish("f");
+    s.runIdle();
+    await s.finish("a");
+    expect(p.spent).toEqual({ count: 1, bytes: 50_000 });
+    // The next plan leaves out what's loaded and has one image left under a count cap of 2.
+    const next = plan({
+      tabs: [tab("web", 5, 0)],
+      current: 0,
+      theme: "light",
+      caps: caps({ count: 2 }),
+      mode: "full",
+      hiDpi: false,
+      done: new Set(["web/1-light"]),
+      spent: p.spent,
+    });
+    expect(urls(next)).toEqual(["web/2-light"]);
+  });
+
+  it("slow with nothing left to load: tries the full plan again later, waiting longer each time it's still slow", async () => {
+    const s = stub();
+    const changes: boolean[] = [];
+    const p = new Preloader(s.env, caps({ parallel: 3 }), (slow) => changes.push(slow));
+    p.setPlan(items("a", "b", "c"));
+    s.runIdle();
+    for (const u of ["a", "b", "c"]) s.timings.set(u, { start: 0, end: 4000, bytes: 50_000 });
+    await s.finish("a");
+    await s.finish("b");
+    await s.finish("c");
+    expect(changes).toEqual([true]);
+    p.setPlan([]); // the owner plans again in light mode: nothing left
+    expect(s.timers.map((t) => t.ms)).toEqual([15_000]);
+    s.timers.shift()!.fn();
+    expect(changes).toEqual([true, false]); // the owner plans the full queue again; its samples decide
+    expect(p.slow).toBe(false);
+    p.setPlan(items("d", "e", "f"));
+    s.runIdle();
+    for (const u of ["d", "e", "f"]) s.timings.set(u, { start: 5000, end: 9000, bytes: 50_000 });
+    await s.finish("d");
+    await s.finish("e");
+    await s.finish("f");
+    expect(changes).toEqual([true, false, true]);
+    p.setPlan([]);
+    expect(s.timers.map((t) => t.ms)).toEqual([30_000]);
   });
 });

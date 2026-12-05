@@ -45,7 +45,7 @@ const hydrated = new WeakMap<HTMLElement, Gallery>();
 /** The caps from the options, else the markup (none: the defaults; "off": null). */
 function preloadCaps(root: HTMLElement, option: boolean | PreloadCaps | undefined): Caps | null {
   if (option === false) return null;
-  if (typeof option === "object" && option !== null) return { ...DEFAULT_CAPS, ...definedOnly(option) };
+  if (typeof option === "object" && option !== null) return sane({ ...DEFAULT_CAPS, ...definedOnly(option) });
   if (option === true) return { ...DEFAULT_CAPS };
   const attr = root.getAttribute("data-vg-preload");
   if (attr === null) return { ...DEFAULT_CAPS };
@@ -55,7 +55,13 @@ function preloadCaps(root: HTMLElement, option: boolean | PreloadCaps | undefine
     const [k, v] = pair.split("=");
     if (k in caps && /^\d+$/.test(v ?? "")) caps[k as keyof Caps] = Number(v);
   }
-  return caps;
+  return sane(caps);
+}
+
+/** At least one request at once and at most 8, as buildModel enforces, so nothing can stall the reader's own
+ * requests. */
+function sane(caps: Caps): Caps {
+  return { ...caps, parallel: Math.min(Math.max(Math.floor(caps.parallel) || 1, 1), 8) };
 }
 
 function definedOnly(o: PreloadCaps): Partial<Caps> {
@@ -74,6 +80,8 @@ function lowData(): boolean {
 
 /** The browser side of the preloader: an Image per request at low or high fetch priority, idle callbacks, and each
  * request's timing (Resource Timing for its bytes where the server allows, else the request's own clock). */
+const REQUEST_TIMEOUT_MS = 30_000;
+
 function browserEnv(): Env {
   const clock = new Map<string, { start: number; end: number }>();
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -91,15 +99,18 @@ function browserEnv(): Env {
       };
       img.onerror = () => settle(false);
       img.src = url;
-      return {
-        done,
-        cancel() {
-          img.onload = img.onerror = null;
-          img.removeAttribute("src");
-          settle(false);
-        },
+      const cancel = () => {
+        clearTimeout(timer);
+        img.onload = img.onerror = null;
+        img.removeAttribute("src");
+        settle(false);
       };
+      // A server that never answers doesn't hold a slot for good.
+      const timer = setTimeout(cancel, REQUEST_TIMEOUT_MS);
+      done.then(() => clearTimeout(timer));
+      return { done, cancel };
     },
+    later: (fn, ms) => void setTimeout(fn, ms),
     idle(fn) {
       if (typeof requestIdleCallback === "function") requestIdleCallback(() => fn(), { timeout: 2000 });
       else setTimeout(fn, 50);
@@ -109,7 +120,9 @@ function browserEnv(): Env {
       clock.delete(url);
       const entries = typeof performance !== "undefined" && performance.getEntriesByName ? performance.getEntriesByName(url) : [];
       const e = entries[entries.length - 1] as PerformanceResourceTiming | undefined;
-      if (e && e.responseEnd > 0) return { start: e.startTime, end: e.responseEnd, bytes: e.encodedBodySize > 0 ? e.encodedBodySize : null };
+      // Only this request's own entry: a memory-cache hit records none, and the page's earlier entry for the same
+      // URL would date the request back to page load.
+      if (e && e.responseEnd > 0 && (!own || e.startTime >= own.start - 1)) return { start: e.startTime, end: e.responseEnd, bytes: e.encodedBodySize > 0 ? e.encodedBodySize : null };
       return own ? { ...own, bytes: null } : null;
     },
   };
@@ -286,10 +299,10 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     }
     view.scrollTop = 0;
     // The screens either side, in the order the reader is likely to step.
-    if (preloader) {
+    if (preloader && !light()) {
       const list = cards();
       const i = list.indexOf(card);
-      if (i !== -1) preloader.jump(neighbours(list.map(planCard), i, theme() as Theme, hiDpi()), false);
+      if (i !== -1) preloader.jump(neighbours(list.map(planCard), i, theme() as Theme, hiDpi()).filter((n) => n.url !== ""), false);
     }
   }
 
@@ -390,13 +403,15 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     const tabsOut = panels.map((p, i) => {
       const sz = i === current ? shownSize : sizeOf(p);
       const els = p ? toArray(p.querySelectorAll<HTMLElement>(".vg-card")).filter((c) => sizesOf(c).indexOf(sz as Size) !== -1) : [];
+      // Cards whose image failed (replaced by its description) have nothing to load.
+      const pairs = els.map((el) => ({ el, card: planCardAt(el, sz) })).filter((x): x is { el: HTMLElement; card: PlanCard } => x.card !== null);
       if (i === current) {
-        fold = els.filter((c) => {
-          const r = c.getBoundingClientRect();
+        fold = pairs.filter(({ el }) => {
+          const r = el.getBoundingClientRect();
           return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
         }).length;
       }
-      return { sz, cards: els.map((c) => planCardAt(c, sz)).filter((c): c is PlanCard => c !== null) };
+      return { sz, cards: pairs.map((x) => x.card) };
     });
     const out = tabsOut.map((t, i) => {
       const f = i === current ? fold : t.sz === shownSize ? fold : t.sz === "phone" ? fold * 2 : Math.ceil(fold / 2);
@@ -404,18 +419,30 @@ export function hydrate(el: HTMLElement, options: HydrateOptions = {}): Gallery 
     });
     return { tabs: out, current };
   }
+  /** Save-Data, 2G, reduced data or a slow measured rate: the shown tab's thumbnails, and nothing else predicted. */
+  const light = () => lowData() || !!preloader?.slow;
   function replan() {
     if (!preloader || !caps) return;
     const t = planTabs();
-    const mode = lowData() || preloader.slow ? "light" : "full";
-    preloader.setPlan(plan({ tabs: t.tabs, current: t.current, theme: theme() as Theme, caps, mode, hiDpi: hiDpi() }));
+    preloader.setPlan(
+      plan({
+        tabs: t.tabs,
+        current: t.current,
+        theme: theme() as Theme,
+        caps,
+        mode: light() ? "light" : "full",
+        hiDpi: hiDpi(),
+        done: preloader.loaded(),
+        spent: preloader.spent,
+      }),
+    );
   }
   const onIntent = (e: Event) => {
     const tab = (e.target as Element).closest?.<HTMLButtonElement>('[role="tab"]');
-    if (!preloader || !tab || !root.contains(tab) || tab.getAttribute("aria-selected") === "true") return;
+    if (!preloader || light() || !tab || !root.contains(tab) || tab.getAttribute("aria-selected") === "true") return;
     const t = planTabs();
     const i = tabs.indexOf(tab);
-    if (i !== -1 && t.tabs[i]) preloader.jump(tabItems(t.tabs[i], theme() as Theme, true), false);
+    if (i !== -1 && t.tabs[i]) preloader.hint(tabItems(t.tabs[i], theme() as Theme, true));
   };
   let destroyed = false;
   const env = options.env ?? browserEnv();

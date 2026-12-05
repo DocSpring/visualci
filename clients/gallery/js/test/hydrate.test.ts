@@ -316,6 +316,7 @@ function recorder() {
     },
     idle: (fn) => fn(),
     timing: () => null,
+    later: () => {},
   };
   const short = (u: string) => u.replace("https://app.visualci.com/g/acme/web/screenshots/app/", "");
   return { env, asked, urls: () => asked.map((a) => short(a.url)) };
@@ -390,5 +391,27 @@ describe("preloading", () => {
     expect(urls()).toContain("billing/1440-light.png");
     g.open("screenshots/app/billing");
     expect(q<HTMLImageElement>(".vg-box-view img").getAttribute("src")).toMatch(/billing\/1440-light\.png$/);
+  });
+
+  it("with Save-Data, the full-size view and hovering a tab preload nothing more", () => {
+    vi.stubGlobal("navigator", { ...navigator, connection: { saveData: true } });
+    const { g, asked } = preloadPage("visualci");
+    asked.length = 0;
+    q("#vg-tab-phone").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    g.open("screenshots/app/billing/free");
+    expect(asked).toEqual([]);
+  });
+
+  it("hovering a tab doesn't cancel the tab the reader just opened", () => {
+    const { asked } = preloadPage("visualci", { parallel: 100, count: 0, fold: 0 });
+    click(q("#vg-tab-phone"));
+    const opened = asked.length;
+    q("#vg-tab-app").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    expect(asked.length).toBeGreaterThanOrEqual(opened);
+  });
+
+  it("a parallel cap of 0 is raised to 1, so the reader's own requests still run", () => {
+    const { asked } = preloadPage("visualci", { parallel: 0 });
+    expect(asked).toHaveLength(1);
   });
 });

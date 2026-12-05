@@ -67,6 +67,11 @@ export interface PlanInput {
   mode: Mode;
   /** Whether the full-size view uses the 2x copies (a high-density screen). */
   hiDpi: boolean;
+  /** Already loaded: left out, so they cost nothing against the caps. */
+  done?: Set<string>;
+  /** Images and bytes the background has already loaded past the fold: the caps hold for the whole page view, not
+   * for each plan. */
+  spent?: { count: number; bytes: number };
 }
 
 const other = (t: Theme): Theme => (t === "light" ? "dark" : "light");
@@ -121,7 +126,10 @@ export function plan(input: PlanInput): Item[] {
     for (const s of seq) candidates.push(thumb(s.card[other(theme)], false));
     for (const t of [theme, other(theme)]) for (const s of seq) candidates.push(fullOf(s.card[t], hiDpi));
   }
-  return capped(candidates, caps);
+  const spent = input.spent ?? { count: 0, bytes: 0 };
+  const left = { ...caps, count: caps.count - spent.count, bytes: caps.bytes - spent.bytes };
+  const done = input.done;
+  return capped(done ? candidates.filter((c) => !done.has(c.url)) : candidates, left);
 }
 
 /** Drops repeats, keeps up to caps.fold of the always items and stops at the first other item past the count or
@@ -192,7 +200,13 @@ export interface Env {
   idle(fn: () => void): void;
   /** The finished request's timing, if the browser recorded it. */
   timing(url: string): Timing | null;
+  /** Runs `fn` after `ms` milliseconds. */
+  later(fn: () => void, ms: number): void;
 }
+
+/** After a slow verdict with nothing left to load, the preloader tries the full plan again after this long, doubling
+ * each time the rate is still slow. */
+export const RECHECK_MS = 15_000;
 
 /** Bytes a second below which the connection counts as slow: 125 KB/s, 1 Mbit/s. */
 export const SLOW_RATE = 125_000;
@@ -216,6 +230,10 @@ export class Preloader {
   private samples: { start: number; end: number; bytes: number }[] = [];
   private stopped = false;
   private pumping = false;
+  private recheck = RECHECK_MS;
+  private rechecking = false;
+  /** Background images loaded past the fold, against the caps. */
+  readonly spent = { count: 0, bytes: 0 };
   /** Set by a slow measured rate, cleared by a fast one. */
   slow = false;
 
@@ -232,6 +250,7 @@ export class Preloader {
     const wanted = new Set(items.map((i) => i.url));
     for (const r of this.running.values()) if (!r.front && !wanted.has(r.item.url)) this.drop(r);
     this.schedule();
+    this.maybeRecheck();
   }
 
   /** Puts what the reader did (or is about to do) ahead of everything, replacing the last jump. To make room, the
@@ -244,12 +263,30 @@ export class Preloader {
     const victims = [...this.running.values()]
       .filter((r) => !wanted.has(r.item.url))
       .sort((a, b) => Number(a.front) - Number(b.front));
+    const back: Item[] = [];
     for (const r of victims) {
       if (free >= waiting) break;
       this.drop(r);
+      // Dropped only to make room: a background image goes back to the head of the queue, in its order.
+      if (!r.front) back.push(r.item);
       free++;
     }
+    this.queue.unshift(...back);
     this.pump();
+  }
+
+  /** Adds a likely next step (a tab the pointer is over) after the current jump, without dropping anything. */
+  hint(items: Item[]) {
+    const queued = new Set(this.front.map((f) => f.item.url));
+    for (const item of items) {
+      if (!this.finished.has(item.url) && !queued.has(item.url)) this.front.push({ item, high: false });
+    }
+    this.pump();
+  }
+
+  /** Every URL loaded so far. */
+  loaded(): Set<string> {
+    return new Set(this.finished);
   }
 
   has(url: string): boolean {
@@ -311,9 +348,14 @@ export class Preloader {
         if (this.running.get(n.item.url) !== r) return; // dropped
         this.running.delete(n.item.url);
         this.finished.add(n.item.url);
+        if (!n.front && !n.item.always) {
+          this.spent.count++;
+          this.spent.bytes += n.item.bytes;
+        }
         if (ok) this.measure(n.item);
         if (this.front.length) this.pump();
         else this.schedule();
+        this.maybeRecheck();
       });
     }
   }
@@ -330,9 +372,28 @@ export class Preloader {
     const end = Math.max(...this.samples.map((s) => s.end));
     const bytes = this.samples.reduce((sum, s) => sum + s.bytes, 0);
     const slow = bytes / ((end - start) / 1000) < SLOW_RATE;
-    if (slow !== this.slow) {
-      this.slow = slow;
-      this.onSpeed(slow);
-    }
+    if (slow !== this.slow) this.flip(slow);
+    else if (!slow) this.recheck = RECHECK_MS;
+  }
+
+  /** A new verdict starts a new window, so old samples never decide the next one. */
+  private flip(slow: boolean) {
+    this.slow = slow;
+    this.samples = [];
+    this.onSpeed(slow);
+  }
+
+  /** Slow, with nothing left to load: nothing new gets measured, so after a while try the full plan again. If the
+   * rate is still slow the next samples say so, and the wait doubles. */
+  private maybeRecheck() {
+    if (!this.slow || this.rechecking || this.stopped || this.running.size || this.front.length || this.queue.length) return;
+    this.rechecking = true;
+    const wait = this.recheck;
+    this.recheck *= 2;
+    this.env.later(() => {
+      this.rechecking = false;
+      if (this.stopped || !this.slow) return;
+      this.flip(false);
+    }, wait);
   }
 }
