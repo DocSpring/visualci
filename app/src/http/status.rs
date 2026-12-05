@@ -169,11 +169,14 @@ async fn numbers() -> laravel::Result<Json<Value>> {
     let row = db::query!(
         "SELECT \
            (SELECT COUNT(*) FROM renders WHERE state = 'queued')::BIGINT AS renders_queued, \
-           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(created_at)) FROM renders \
-             WHERE state IN ('queued', 'rendering')), 0)::BIGINT AS oldest_render_seconds, \
-           (SELECT COUNT(*) FROM builds WHERE state = 'processing')::BIGINT AS builds_processing, \
-           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(finalized_at)) FROM builds WHERE state = 'processing'), 0)::BIGINT \
-             AS oldest_processing_seconds, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(r.created_at)) FROM renders r \
+             WHERE r.state IN ('queued', 'rendering', 'verifying') \
+               AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.deleted_at IS NOT NULL)), 0)::BIGINT \
+             AS oldest_render_seconds, \
+           (SELECT COUNT(*) FROM builds b JOIN projects p ON p.id = b.project_id \
+             WHERE b.state = 'processing' AND p.deleted_at IS NULL)::BIGINT AS builds_processing, \
+           COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(b.finalized_at)) FROM builds b JOIN projects p ON p.id = b.project_id \
+             WHERE b.state = 'processing' AND p.deleted_at IS NULL), 0)::BIGINT AS oldest_processing_seconds, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MAX(updated_at)) FROM renders WHERE state = 'done'), -1)::BIGINT \
              AS last_render_seconds_ago, \
            COALESCE((SELECT EXTRACT(EPOCH FROM now() - MIN(GREATEST(b.updated_at, COALESCE((SELECT MAX(s.updated_at) \

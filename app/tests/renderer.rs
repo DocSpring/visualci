@@ -453,3 +453,528 @@ async fn completion_checked(app: Application) -> laravel::Result<()> {
     refused(&r, "5,001 uploads");
     Ok(())
 }
+
+/// Counts the queries the app runs while switched on.
+#[derive(Clone)]
+struct Queries {
+    on: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Queries {
+    fn listen() -> Self {
+        let q = Self { on: Default::default(), count: Default::default() };
+        let listening = q.clone();
+        db::listen(move |_| {
+            if listening.on.load(std::sync::atomic::Ordering::SeqCst) {
+                listening.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        });
+        q
+    }
+
+    fn start(&self) {
+        self.count.store(0, std::sync::atomic::Ordering::SeqCst);
+        self.on.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn stop(&self) -> usize {
+        self.on.store(false, std::sync::atomic::Ordering::SeqCst);
+        self.count.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// `n` different PNGs, `seed` telling one set from another.
+fn pngs(n: usize, seed: u8) -> Vec<Vec<u8>> {
+    (0..n).map(|i| png_of([seed, (i / 256) as u8, (i % 256) as u8, 255])).collect()
+}
+
+/// Upload a render's page images, 16 at a time, and return its pages as the renderer reports them.
+async fn upload_pages(app: &Application, render_id: i64, claim: &str, pngs: &[Vec<u8>]) -> Value {
+    use futures_util::stream::{self, StreamExt};
+    let refs: Vec<&[u8]> = pngs.iter().map(Vec::as_slice).collect();
+    let urls = uploads(app, render_id, claim, &refs).await;
+    stream::iter(pngs.iter().cloned())
+        .map(|png| {
+            let url = urls[visualci_core::sha256_hex(&png)].as_str().unwrap().to_string();
+            async move { put(&url, png, "image/png").await }
+        })
+        .buffer_unordered(16)
+        .collect::<Vec<()>>()
+        .await;
+    Value::Array(pngs.iter().enumerate().map(|(i, p)| page(p, &format!("Page {}", i + 1))).collect())
+}
+
+/// 5 Dec 2026: render 798's 144-page report ran past the web server's 30 s limit, because `complete` downloaded and
+/// hashed every page image and updated each page's blob in the request. The request now stores the report in a few
+/// statements whatever the page count, and a job checks the images.
+#[laravel::test]
+async fn a_report_of_many_pages_answers_at_once_and_a_job_checks_it_in_a_few_queries(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(many_pages(app)).await
+}
+
+async fn many_pages(app: Application) -> laravel::Result<()> {
+    use app::jobs::finish_render::FinishRender;
+    use app::jobs::process_build::ProcessBuild;
+    let store = fixtures::blob_store().await?;
+    let queries = Queries::listen();
+    let mut in_request = Vec::new();
+    let mut in_job = Vec::new();
+    for (commit, n, seed) in [("c1", 3usize, 1u8), ("c2", 300, 2)] {
+        // A project each, so each render wakes one build.
+        let token = project_token().await?;
+        waiting_build(&app, &token, commit).await;
+        let (render_id, claim) = claim(&app).await;
+        let pages = upload_pages(&app, render_id, &claim, &pngs(n, seed)).await;
+        let jobs = laravel::queue::fake().only::<FinishRender>().only::<ProcessBuild>();
+
+        queries.start();
+        let started = std::time::Instant::now();
+        let r = complete(&app, render_id, &claim, pages).await;
+        let took = started.elapsed();
+        in_request.push(queries.stop());
+        r.assert_ok();
+        assert_eq!(r.json()["state"], "verifying", "{}", r.text());
+        eprintln!("complete, {n} pages: answered in {took:?}, {} queries", in_request.last().unwrap());
+        assert!(took < std::time::Duration::from_secs(5), "{n} pages took {took:?}");
+        jobs.assert_pushed_where::<FinishRender>(|j| j.job().render_id == render_id);
+        jobs.assert_pushed_times::<ProcessBuild>(0);
+
+        queries.start();
+        let started = std::time::Instant::now();
+        let finished = app::domain::renders::finish(render_id, &store).await?.expect("the render was verifying");
+        let took = started.elapsed();
+        in_job.push(queries.stop());
+        eprintln!("finish_render, {n} pages: {took:?}, {} queries", in_job.last().unwrap());
+        assert_eq!(finished.state, "done", "{:?}", finished.error);
+        jobs.assert_pushed::<ProcessBuild>();
+
+        let render = Render::find_or_fail(render_id).await?;
+        assert_eq!(render.pages.as_array().map(Vec::len), Some(n));
+        assert_eq!(render.pages[n - 1]["text_sha"], visualci_core::sha256_hex(format!("Page {n}").as_bytes()));
+        assert!(render.report.is_none(), "the report goes once the pages are recorded");
+        let shas: Vec<String> =
+            render.pages.as_array().unwrap().iter().map(|p| p["image"].as_str().unwrap().to_string()).collect();
+        let unchecked = db::query!(
+            "SELECT COUNT(*) FROM blobs WHERE sha256 IN ({...shas}) \
+               AND (uploaded_at IS NULL OR width IS NULL OR height IS NULL)"
+        )
+        .scalar::<i64>()
+        .await?;
+        assert_eq!(unchecked, Some(0), "every page image confirmed, with its size");
+    }
+    assert_eq!(in_request[0], in_request[1], "the request's queries don't grow with the pages: {in_request:?}");
+    assert_eq!(in_job[0], in_job[1], "the job's queries don't grow with the pages: {in_job:?}");
+    assert!(in_request[1] <= 10, "{in_request:?}");
+    Ok(())
+}
+
+/// A renderer whose report went through but whose answer was lost (a 503 from the proxy) sends it again: it's told the
+/// render's state, and nothing changes.
+#[laravel::test]
+async fn a_report_sent_again_after_it_went_through_changes_nothing(app: Application) -> laravel::Result<()> {
+    Box::pin(report_again(app)).await
+}
+
+async fn report_again(app: Application) -> laravel::Result<()> {
+    use app::jobs::finish_render::FinishRender;
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+
+    // Sent again while its images are checked: one check.
+    waiting_build(&app, &token, "c1").await;
+    let (render_id, claim_token) = claim(&app).await;
+    let pages = upload_pages(&app, render_id, &claim_token, &pngs(2, 7)).await;
+    {
+        let jobs = laravel::queue::fake().only::<FinishRender>();
+        let first = complete(&app, render_id, &claim_token, pages.clone()).await;
+        assert_eq!(first.json()["state"], "verifying");
+        let again = complete(&app, render_id, &claim_token, pages.clone()).await;
+        again.assert_ok();
+        assert_eq!(again.json()["state"], "verifying");
+        jobs.assert_pushed_times::<FinishRender>(1);
+    }
+    app::domain::renders::finish(render_id, &fixtures::blob_store().await?).await?;
+
+    // Sent again once it's done, even with another body: the state, and the render as it was.
+    let before = Render::find_or_fail(render_id).await?;
+    assert_eq!(before.state, "done");
+    for body in [pages.clone(), json!([])] {
+        let again = complete(&app, render_id, &claim_token, body).await;
+        again.assert_ok();
+        assert_eq!(again.json()["state"], "done");
+    }
+    let after = Render::find_or_fail(render_id).await?;
+    assert_eq!(
+        (after.updated_at, after.completed_at, after.pages),
+        (before.updated_at, before.completed_at, before.pages)
+    );
+    // Another claim's token still can't.
+    complete(&app, render_id, "not-the-claim", pages).await.assert_status(401);
+    Ok(())
+}
+
+/// A render whose renderer went away mid-render (restarted while reporting, render 798) is queued again by the
+/// scheduler's sweep once its claim expires, whether or not a renderer is claiming, and fails once its attempts are
+/// used up. A report whose check was lost is checked again, and fails after an hour. The metrics show what's overdue.
+#[laravel::test]
+async fn the_sweep_queues_abandoned_renders_again_and_fails_them_when_out_of_attempts(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(sweep_recovers(app)).await
+}
+
+async fn metrics(app: &Application) -> String {
+    let r = app.get("/internal/renderer/metrics").header("authorization", "Bearer metrics-test-token").await;
+    r.assert_ok();
+    r.text()
+}
+
+async fn sweep_recovers(app: Application) -> laravel::Result<()> {
+    use app::domain::renders;
+    use app::jobs::finish_render::FinishRender;
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let build_id = waiting_build(&app, &token, "c1").await;
+    let (render_id, old_claim) = claim(&app).await;
+    assert_eq!(renders::sweep().await?.requeued, 0, "a live claim is left alone");
+    db::query!("UPDATE renders SET claimed_at = now() - interval '11 minutes' WHERE id = {render_id}").update().await?;
+    assert!(metrics(&app).await.contains("visualci_renders_overdue{state=\"rendering\"} 1"), "{}", metrics(&app).await);
+
+    let swept = renders::sweep().await?;
+    assert_eq!(swept.requeued, 1, "{swept:?}");
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!((render.state.as_str(), render.claim_token_hash.as_deref()), ("queued", None));
+    assert!(metrics(&app).await.contains("visualci_renders_overdue{state=\"rendering\"} 0"));
+    // The renderer that went away can't report on it any more; the next claim takes it.
+    complete(&app, render_id, &old_claim, json!([])).await.assert_status(401);
+    let (again, _) = claim(&app).await;
+    assert_eq!(again, render_id);
+    assert_eq!(Render::find_or_fail(render_id).await?.attempts, 2);
+
+    // Its last attempt abandoned too: it fails, and its build stops waiting.
+    db::query!("UPDATE renders SET attempts = 3, claimed_at = now() - interval '11 minutes' WHERE id = {render_id}")
+        .update()
+        .await?;
+    let swept = renders::sweep().await?;
+    assert_eq!((swept.requeued, swept.out_of_attempts), (0, 1), "{swept:?}");
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!((render.state.as_str(), render.error.as_deref()), ("failed", Some(renders::CLAIMS_RAN_OUT)));
+    let pid: laravel::str::Uuid = build_id.parse().unwrap();
+    assert_ne!(Build::query().filter(Build::pid.eq(pid)).first().await?.unwrap().state, "processing");
+
+    // A report whose check was lost: checked again once no run holds it for 2 minutes, failed an hour after the report.
+    waiting_build(&app, &token, "c2").await;
+    let (render_id, claim_token) = claim(&app).await;
+    let pages = upload_pages(&app, render_id, &claim_token, &pngs(1, 9)).await;
+    let jobs = laravel::queue::fake().only::<FinishRender>();
+    complete(&app, render_id, &claim_token, pages).await.assert_ok();
+    db::query!("UPDATE renders SET reported_at = now() - interval '11 minutes' WHERE id = {render_id}")
+        .update()
+        .await?;
+    assert!(metrics(&app).await.contains("visualci_renders_overdue{state=\"verifying\"} 1"));
+    assert_eq!(renders::sweep().await?.rechecked, 1);
+    jobs.assert_pushed_times::<FinishRender>(2);
+    assert!(
+        metrics(&app).await.contains("visualci_renders_overdue{state=\"verifying\"} 0"),
+        "queued again: not overdue"
+    );
+    db::query!("UPDATE renders SET reported_at = now() - interval '2 hours' WHERE id = {render_id}").update().await?;
+    let swept = renders::sweep().await?;
+    assert_eq!((swept.unverified, swept.rechecked), (1, 0), "{swept:?}");
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!(render.state, "failed");
+    assert!(render.error.as_deref().unwrap_or_default().contains("couldn't be checked"), "{:?}", render.error);
+    assert_eq!(renders::sweep().await?.rechecked, 0);
+    Ok(())
+}
+
+/// A deleted project's render is never drawn: claims skip it and the sweep fails it saying why, its builds stop
+/// waiting, and it isn't counted as a renderer failure. `/status` and the overdue gauges leave deleted projects out
+/// (5 Dec 2026: render 798's project was deleted while it was being drawn, and its build tripped
+/// `oldest_processing_seconds`).
+#[laravel::test]
+async fn a_deleted_projects_renders_fail_and_are_left_out_of_the_alerts(app: Application) -> laravel::Result<()> {
+    Box::pin(deleted_project(app)).await
+}
+
+async fn deleted_project(app: Application) -> laravel::Result<()> {
+    use app::domain::renders;
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let build_id = waiting_build(&app, &token, "c1").await;
+    let pid: laravel::str::Uuid = build_id.parse().unwrap();
+    let build = Build::query().filter(Build::pid.eq(pid)).first().await?.unwrap();
+    let project_id = build.project_id;
+    db::query!(
+        "UPDATE builds SET finalized_at = now() - interval '7 hours', created_at = now() - interval '7 hours' \
+         WHERE project_id = {project_id}"
+    )
+    .update()
+    .await?;
+    db::query!("UPDATE renders SET created_at = now() - interval '7 hours' WHERE project_id = {project_id}")
+        .update()
+        .await?;
+    // Live, the stuck build counts.
+    assert!(metrics(&app).await.contains("visualci_builds_processing_overdue 1"), "{}", metrics(&app).await);
+    db::query!("UPDATE projects SET deleted_at = now() WHERE id = {project_id}").update().await?;
+    let status = app.get("/status").await.json().clone();
+    assert!(status["oldest_processing_seconds"].as_i64().unwrap() < 3600, "{status}");
+    assert!(status["oldest_render_seconds"].as_i64().unwrap() < 3600, "{status}");
+    assert!(metrics(&app).await.contains("visualci_builds_processing_overdue 0"), "{}", metrics(&app).await);
+
+    // The next claim hands out nothing, and the sweep fails it.
+    let next = app
+        .post("/internal/renderer/claim")
+        .header("authorization", RENDERER)
+        .json(json!({ "renderer_version": "1" }))
+        .await;
+    assert_eq!(next.json()["job"], Value::Null, "a deleted project's render isn't drawn");
+    assert_eq!(renders::sweep().await?.project_deleted, 1);
+    let render = Render::query().filter(Render::project_id.eq(project_id)).first().await?.unwrap();
+    assert_eq!((render.state.as_str(), render.error.as_deref()), ("failed", Some(renders::PROJECT_DELETED)));
+    assert_ne!(Build::find_or_fail(build.id).await?.state, "processing", "its build stopped waiting");
+    let text = metrics(&app).await;
+    assert!(text.contains("visualci_renders_finished_24h{state=\"failed\"} 0"), "not a renderer failure: {text}");
+
+    // Render 798's case: deleted while being drawn, its claim abandoned. The sweep fails it.
+    let token = project_token().await?;
+    waiting_build(&app, &token, "c2").await;
+    let (render_id, _) = claim(&app).await;
+    let deleted = Render::find_or_fail(render_id).await?.project_id;
+    db::query!("UPDATE projects SET deleted_at = now() WHERE id = {deleted}").update().await?;
+    db::query!("UPDATE renders SET claimed_at = now() - interval '11 minutes' WHERE id = {render_id}").update().await?;
+    assert!(metrics(&app).await.contains("visualci_renders_overdue{state=\"rendering\"} 0"), "deleted: left out");
+    let swept = renders::sweep().await?;
+    assert_eq!((swept.project_deleted, swept.requeued), (1, 0), "{swept:?}");
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!((render.state.as_str(), render.error.as_deref()), ("failed", Some(renders::PROJECT_DELETED)));
+    Ok(())
+}
+
+/// A render whose report is being checked: its id, after `complete` (with `renders.finish` held back by `jobs`).
+async fn verifying_render(app: &Application, token: &str, commit: &str, pngs: &[Vec<u8>]) -> (i64, String) {
+    waiting_build(app, token, commit).await;
+    let (render_id, claim_token) = claim(app).await;
+    let pages = upload_pages(app, render_id, &claim_token, pngs).await;
+    let r = complete(app, render_id, &claim_token, pages).await;
+    assert_eq!(r.json()["state"], "verifying", "{}", r.text());
+    (render_id, claim_token)
+}
+
+/// The check reads the proofs without deleting them, so a run that stopped part-way (a 5xx, a deploy, its timeout) and
+/// is tried again still finds them; they go once the render is done.
+#[laravel::test]
+async fn a_check_tried_again_after_stopping_part_way_still_finds_the_proofs(app: Application) -> laravel::Result<()> {
+    Box::pin(proofs_kept(app)).await
+}
+
+async fn proofs_kept(app: Application) -> laravel::Result<()> {
+    use app::domain::renders;
+    use app::jobs::finish_render::FinishRender;
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    // Already stored (another tenant's), so the render uploads it to a proof key.
+    let theirs = png_of([90, 1, 1, 255]);
+    let sha = store.put(theirs.clone(), "image/png").await?;
+    app::domain::blobs::register(&sha, i64::try_from(theirs.len()).unwrap(), "image/png").await?;
+    db::query!("UPDATE blobs SET uploaded_at = now() WHERE sha256 = {sha}").update().await?;
+    let jobs = laravel::queue::fake().only::<FinishRender>();
+    let (render_id, _) = verifying_render(&app, &token, "c1", &[theirs]).await;
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!(render.uploads[&sha], "proof");
+    let pages: Vec<renders::RenderPage> = serde_json::from_value(render.report.clone().unwrap()["pages"].clone())?;
+
+    // A run read the proofs and stopped before writing anything, twice.
+    for _ in 0..2 {
+        assert_eq!(renders::check_images(&store, &render, &pages).await?, None);
+    }
+    let finished = renders::finish(render_id, &store).await?.expect("finished");
+    assert_eq!(finished.state, "done", "{:?}", finished.error);
+    let key = renders::proof_key(render_id, &sha);
+    assert_eq!(store.verify_object(&key, &sha).await?, None, "the proof goes once the render is done");
+    drop(jobs);
+    Ok(())
+}
+
+/// Two runs at once (the sweep's and a retry): one checks the render, the other finds it held and does nothing.
+#[laravel::test]
+async fn two_checks_at_once_finish_a_render_once(app: Application) -> laravel::Result<()> {
+    Box::pin(two_at_once(app)).await
+}
+
+async fn two_at_once(app: Application) -> laravel::Result<()> {
+    use app::domain::renders;
+    use app::jobs::finish_render::FinishRender;
+    use app::jobs::process_build::ProcessBuild;
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let finish_jobs = laravel::queue::fake().only::<FinishRender>();
+    let (render_id, _) = verifying_render(&app, &token, "c1", &pngs(3, 11)).await;
+    drop(finish_jobs);
+    let wakes = laravel::queue::fake().only::<FinishRender>().only::<ProcessBuild>();
+    let (one, two) = tokio::join!(renders::finish(render_id, &store), renders::finish(render_id, &store));
+    let finished: Vec<Render> = [one?, two?].into_iter().flatten().collect();
+    assert_eq!(finished.len(), 1, "one run finished it");
+    assert_eq!(finished[0].state, "done");
+    assert!(!wakes.pushed::<ProcessBuild>().is_empty(), "its build was woken");
+    // A held render isn't taken by another run either.
+    db::query!(
+        "UPDATE renders SET state = 'verifying', finishing_until = now() + interval '1 minute' WHERE id = {render_id}"
+    )
+    .update()
+    .await?;
+    assert!(renders::finish(render_id, &store).await?.is_none(), "held by a run");
+    Ok(())
+}
+
+/// The sweep queues a lost check again at most once per `VERIFY_RECHECK_SECONDS`, and never while a run holds it.
+#[laravel::test]
+async fn the_sweep_queues_a_lost_check_again_once_per_interval(app: Application) -> laravel::Result<()> {
+    Box::pin(recheck_once(app)).await
+}
+
+async fn recheck_once(app: Application) -> laravel::Result<()> {
+    use app::domain::renders;
+    use app::jobs::finish_render::FinishRender;
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let jobs = laravel::queue::fake().only::<FinishRender>();
+    let (render_id, _) = verifying_render(&app, &token, "c1", &pngs(1, 12)).await;
+    assert_eq!(renders::sweep().await?.rechecked, 0, "just reported");
+    db::query!("UPDATE renders SET reported_at = now() - interval '3 minutes' WHERE id = {render_id}").update().await?;
+    // Minute after minute: queued again once.
+    for _ in 0..3 {
+        renders::sweep().await?;
+    }
+    jobs.assert_pushed_times::<FinishRender>(2);
+    // Two minutes on, again.
+    db::query!("UPDATE renders SET verify_checked_at = now() - interval '3 minutes' WHERE id = {render_id}")
+        .update()
+        .await?;
+    assert_eq!(renders::sweep().await?.rechecked, 1);
+    jobs.assert_pushed_times::<FinishRender>(3);
+    // Not while a run holds it.
+    db::query!(
+        "UPDATE renders SET verify_checked_at = now() - interval '3 minutes', \
+           finishing_until = now() + interval '1 minute' WHERE id = {render_id}"
+    )
+    .update()
+    .await?;
+    assert_eq!(renders::sweep().await?.rechecked, 0, "a run holds it");
+    jobs.assert_pushed_times::<FinishRender>(3);
+    // Nor given up on while a run holds it, even an hour on.
+    db::query!("UPDATE renders SET reported_at = now() - interval '2 hours' WHERE id = {render_id}").update().await?;
+    assert_eq!(renders::sweep().await?.unverified, 0, "a run holds it");
+    assert_eq!(Render::find_or_fail(render_id).await?.state, "verifying");
+    Ok(())
+}
+
+/// A check that keeps failing (the blob store down) is tried again, and its last try fails the render saying why.
+#[laravel::test]
+async fn a_check_failing_on_its_last_try_fails_the_render(app: Application) -> laravel::Result<()> {
+    Box::pin(last_try(app)).await
+}
+
+async fn last_try(app: Application) -> laravel::Result<()> {
+    use app::jobs::finish_render::{self, FinishRender};
+    fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let jobs = laravel::queue::fake().only::<FinishRender>();
+    let (render_id, _) = verifying_render(&app, &token, "c1", &pngs(2, 13)).await;
+    let mut settings = laravel::config().section::<app::config::Storage>().clone();
+    settings.endpoint = "http://127.0.0.1:1".to_string();
+    settings.public_endpoint = None;
+    let down = app::storage::BlobStore::new(&settings)?;
+
+    assert!(finish_render::run(render_id, &down, false).await.is_err(), "tried again");
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!((render.state.as_str(), render.finishing_until), ("verifying", None), "let go for the retry");
+    finish_render::run(render_id, &down, true).await?;
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!(render.state, "failed");
+    assert!(render.error.as_deref().unwrap_or_default().contains("couldn't be checked"), "{:?}", render.error);
+    drop(jobs);
+    Ok(())
+}
+
+/// A render failed by someone else meanwhile (its project deleted while its report was checked, or a new claim taking
+/// it) is never overwritten by a late write: a check finishing, or an error report from the claim before.
+#[laravel::test]
+async fn late_writes_never_overwrite_a_render_that_moved_on(app: Application) -> laravel::Result<()> {
+    Box::pin(late_writes(app)).await
+}
+
+async fn late_writes(app: Application) -> laravel::Result<()> {
+    use app::domain::renders::{self, Guard};
+    use app::jobs::finish_render::FinishRender;
+    let store = fixtures::blob_store().await?;
+
+    // Deleted while verifying: the sweep fails it, and the check that was running finds it moved on.
+    let token = project_token().await?;
+    let jobs = laravel::queue::fake().only::<FinishRender>();
+    let (render_id, _) = verifying_render(&app, &token, "c1", &pngs(1, 14)).await;
+    let seen = Render::find_or_fail(render_id).await?;
+    let project_id = seen.project_id;
+    db::query!("UPDATE projects SET deleted_at = now() WHERE id = {project_id}").update().await?;
+    assert_eq!(renders::sweep().await?.project_deleted, 1);
+    assert!(renders::fail(&seen, Guard::Verifying, "a late check").await?.is_none());
+    assert!(renders::finish(render_id, &store).await?.is_none());
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!((render.state.as_str(), render.error.as_deref()), ("failed", Some(renders::PROJECT_DELETED)));
+    drop(jobs);
+
+    // An error report from a claim the sweep dropped, after another renderer claimed the render.
+    let token = project_token().await?;
+    waiting_build(&app, &token, "c2").await;
+    let (render_id, old_claim) = claim(&app).await;
+    let as_seen_then = Render::find_or_fail(render_id).await?;
+    let old_hash = as_seen_then.claim_token_hash.clone().unwrap();
+    db::query!("UPDATE renders SET claimed_at = now() - interval '11 minutes' WHERE id = {render_id}").update().await?;
+    renders::sweep().await?;
+    let (again, _) = claim(&app).await;
+    assert_eq!(again, render_id);
+    assert!(renders::fail(&as_seen_then, Guard::Claim(&old_hash), "late error").await?.is_none());
+    let r = app
+        .post(format!("/internal/renderer/renders/{render_id}/complete"))
+        .header("authorization", RENDERER)
+        .header("x-render-token", &old_claim)
+        .json(json!({ "error": "late error" }))
+        .await;
+    r.assert_status(401);
+    let render = Render::find_or_fail(render_id).await?;
+    assert_eq!((render.state.as_str(), render.error.as_deref()), ("rendering", None), "the new claim keeps it");
+    Ok(())
+}
+
+/// A run that wrote the render's outcome and then failed to wake its builds (the queue down) is tried again: the retry
+/// finds the render finished and wakes them.
+#[laravel::test]
+async fn a_retry_after_the_outcome_was_written_still_wakes_the_builds(app: Application) -> laravel::Result<()> {
+    Box::pin(wake_on_retry(app)).await
+}
+
+async fn wake_on_retry(app: Application) -> laravel::Result<()> {
+    use app::domain::renders;
+    use app::jobs::finish_render::FinishRender;
+    use app::jobs::process_build::ProcessBuild;
+    let store = fixtures::blob_store().await?;
+    let token = project_token().await?;
+    let finish_jobs = laravel::queue::fake().only::<FinishRender>();
+    let (render_id, _) = verifying_render(&app, &token, "c1", &pngs(1, 15)).await;
+    drop(finish_jobs);
+    // The outcome written, the builds never woken.
+    db::query!(
+        "UPDATE renders SET state = 'done', pages = report->'pages', report = NULL, completed_at = now() \
+         WHERE id = {render_id}"
+    )
+    .update()
+    .await?;
+    let wakes = laravel::queue::fake().only::<FinishRender>().only::<ProcessBuild>();
+    assert!(renders::finish(render_id, &store).await?.is_none(), "nothing left to check");
+    let build_id = db::query!("SELECT build_id FROM snapshots WHERE render_id = {render_id}").scalar::<i64>().await?;
+    wakes.assert_pushed_where::<ProcessBuild>(|j| Some(j.job().build_id) == build_id);
+    Ok(())
+}

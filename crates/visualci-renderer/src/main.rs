@@ -8,7 +8,8 @@
 //! - `VISUALCI_RENDERER_TOKEN`: the shared renderer token.
 //! - `VISUALCI_RENDERER_VERSION`: this image's version (part of every render cache key).
 //! - `PDFBOX_CMD`: how to run PDFBox's CLI (default `pdfbox`, a wrapper script in the image).
-//! - `VISUALCI_HEARTBEAT_FILE`: touched after every poll, for the container's liveness probe.
+//! - `VISUALCI_HEARTBEAT_FILE`: touched after every poll, and every few seconds while a render is in hand (bounded by
+//!   its timeouts), for the container's liveness probe.
 //! - `VISUALCI_ONCE`: process at most one render, then exit (tests).
 
 mod budget;
@@ -24,6 +25,55 @@ const ERROR_BACKOFF: Duration = Duration::from_secs(10);
 /// A render taking longer than this is killed and reported as failed.
 const RENDER_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_PDF_BYTES: usize = 200 * 1024 * 1024;
+/// How often the heartbeat file is touched while a render is in hand. The liveness probe restarts a renderer whose
+/// heartbeat is a minute old: touched only between polls, a render and its report taking over ~100 s had the pod
+/// restarted mid-report (5 Dec 2026, render 798: 144 pages, SIGTERM while reporting, "stopped", exit 0).
+const WORKING_HEARTBEAT: Duration = Duration::from_secs(10);
+/// A render's uploads, page images and report are sent again on a connection error, a timeout or a 5xx (or 429), with a
+/// doubling wait, until this long after the claim at most: the server's claim timeout is 600 s, after which the render
+/// goes to another renderer and this claim's token stops working. Each try's own timeout is cut to the time left.
+const CLAIM_BUDGET: Duration = Duration::from_secs(540);
+/// After SIGTERM, a render's calls stop being tried again this long on: the pod's termination grace period is 330 s.
+const SHUTDOWN_BUDGET: Duration = Duration::from_secs(320);
+/// The most one try of an API call (a render's uploads, its report) may take: the server answers in well under a second.
+const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(35);
+/// The most one page image's upload to the blob store may take.
+const PUT_TIMEOUT: Duration = Duration::from_secs(120);
+const RETRY_FIRST_WAIT: Duration = Duration::from_secs(1);
+const RETRY_MAX_WAIT: Duration = Duration::from_secs(30);
+
+/// When SIGTERM arrived, if it has: a render's calls stop being tried again [`SHUTDOWN_BUDGET`] after.
+static STOPPING_AT: std::sync::OnceLock<tokio::time::Instant> = std::sync::OnceLock::new();
+
+/// `deadline`, or sooner once the renderer is stopping.
+fn effective(deadline: tokio::time::Instant) -> tokio::time::Instant {
+    STOPPING_AT.get().map_or(deadline, |at| deadline.min(*at + SHUTDOWN_BUDGET))
+}
+
+/// Try `attempt` until it succeeds, fails for good, or `deadline` ([`effective`]) comes, waiting longer each time. Each
+/// try gets its own timeout: the time left, at most `cap`.
+async fn retrying<T, F, Fut>(what: &str, deadline: tokio::time::Instant, cap: Duration, mut attempt: F) -> Result<T>
+where
+    F: FnMut(Duration) -> Fut,
+    Fut: std::future::Future<Output = Result<T, Failed>>,
+{
+    let mut wait = RETRY_FIRST_WAIT;
+    loop {
+        let left = effective(deadline).saturating_duration_since(tokio::time::Instant::now());
+        if left.is_zero() {
+            bail!("{what}: out of time for this claim");
+        }
+        match attempt(left.min(cap)).await {
+            Ok(v) => return Ok(v),
+            Err(Failed { error, transient: true }) if tokio::time::Instant::now() + wait < effective(deadline) => {
+                eprintln!("{error:#}; trying again in {}s", wait.as_secs_f32());
+                tokio::time::sleep(wait).await;
+                wait = (wait * 2).min(RETRY_MAX_WAIT);
+            }
+            Err(f) => return Err(f.error),
+        }
+    }
+}
 
 #[derive(Clone)]
 struct Config {
@@ -77,31 +127,113 @@ struct Page {
 struct Api {
     config: Config,
     http: reqwest::Client,
+    /// How long after its claim a render's calls are tried again ([`CLAIM_BUDGET`]; shorter in tests).
+    claim_budget: Duration,
+    /// How often the heartbeat is touched while a render is in hand ([`WORKING_HEARTBEAT`]; shorter in tests).
+    heartbeat_every: Duration,
+}
+
+/// Why a request didn't succeed, and whether it's worth sending again.
+#[derive(Debug)]
+struct Failed {
+    error: anyhow::Error,
+    /// A connection error, a timeout, a 5xx or a 429: the server may take it next time. A 4xx says it never will.
+    transient: bool,
 }
 
 impl Api {
-    async fn post<T: serde::de::DeserializeOwned>(&self, path: &str, body: &serde_json::Value) -> Result<T> {
-        self.post_as(path, body, None).await
+    fn new(config: Config) -> Result<Self> {
+        Ok(Self {
+            http: reqwest::Client::builder().timeout(Duration::from_secs(120)).build()?,
+            config,
+            claim_budget: CLAIM_BUDGET,
+            heartbeat_every: WORKING_HEARTBEAT,
+        })
     }
 
-    /// POST with a render's claim token (`X-Render-Token`) as well as the renderer token.
+    /// POST once, without a render's token: the claim. A failed claim is tried again by the main loop.
+    async fn post<T: serde::de::DeserializeOwned>(&self, path: &str, body: &serde_json::Value) -> Result<T> {
+        self.post_once(path, body, None, ATTEMPT_TIMEOUT).await.map_err(|f| f.error)
+    }
+
+    /// POST for a claimed render, with its claim token (`X-Render-Token`) as well as the renderer token, sent again on a
+    /// transient failure ([`Failed::transient`]) until `deadline` ([`retrying`]). The server takes a report sent again
+    /// after one that went through (its answer lost) and changes nothing.
     async fn post_as<T: serde::de::DeserializeOwned>(
         &self,
         path: &str,
         body: &serde_json::Value,
-        render_token: Option<&str>,
+        render_token: &str,
+        deadline: tokio::time::Instant,
     ) -> Result<T> {
-        let mut request =
-            self.http.post(format!("{}{path}", self.config.api_url)).bearer_auth(&self.config.token).json(body);
+        retrying(&format!("POST {path}"), deadline, ATTEMPT_TIMEOUT, |timeout| {
+            self.post_once(path, body, Some(render_token), timeout)
+        })
+        .await
+    }
+
+    async fn post_once<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+        render_token: Option<&str>,
+        timeout: Duration,
+    ) -> Result<T, Failed> {
+        let mut request = self
+            .http
+            .post(format!("{}{path}", self.config.api_url))
+            .timeout(timeout)
+            .bearer_auth(&self.config.token)
+            .json(body);
         if let Some(t) = render_token {
             request = request.header("x-render-token", t);
         }
-        let response = request.send().await?;
+        let response = request
+            .send()
+            .await
+            .map_err(|e| Failed { error: anyhow!(e).context(format!("POST {path}")), transient: true })?;
         let status = response.status();
         if !status.is_success() {
-            bail!("POST {path}: HTTP {status}: {}", response.text().await.unwrap_or_default());
+            let text = response.text().await.unwrap_or_default();
+            return Err(Failed { error: anyhow!("POST {path}: HTTP {status}: {text}"), transient: transient(status) });
         }
-        Ok(response.json().await?)
+        // A body cut off mid-way is a connection error too.
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|e| Failed { error: anyhow!(e).context(format!("POST {path}")), transient: true })?;
+        serde_json::from_slice(&bytes).map_err(|e| Failed {
+            error: anyhow!(e).context(format!("POST {path}: reading the answer")),
+            transient: false,
+        })
+    }
+
+    /// Upload a page image to its presigned URL, sent again on a transient failure until `deadline` ([`retrying`]).
+    async fn put_page(&self, sha: &str, url: &str, png: &[u8], deadline: tokio::time::Instant) -> Result<()> {
+        retrying(&format!("uploading page image {sha}"), deadline, PUT_TIMEOUT, |timeout| async move {
+            let response = self
+                .http
+                .put(url)
+                .timeout(timeout)
+                .header("content-type", "image/png")
+                .body(png.to_vec())
+                .send()
+                .await
+                .map_err(|e| Failed {
+                    error: anyhow!(e).context(format!("uploading page image {sha}")),
+                    transient: true,
+                })?;
+            let status = response.status();
+            if status.is_success() {
+                Ok(())
+            } else {
+                Err(Failed {
+                    error: anyhow!("uploading page image {sha}: HTTP {status}"),
+                    transient: transient(status),
+                })
+            }
+        })
+        .await
     }
 
     async fn claim(&self) -> Result<Option<Job>> {
@@ -115,22 +247,71 @@ impl Api {
         Ok(claimed.job)
     }
 
-    async fn complete(&self, job: &Job, body: serde_json::Value) -> Result<()> {
+    async fn complete(&self, job: &Job, body: serde_json::Value, deadline: tokio::time::Instant) -> Result<()> {
         let path = format!("/internal/renderer/renders/{}/complete", job.id);
-        let _: serde_json::Value = self.post_as(&path, &body, Some(&job.token)).await?;
+        let _: serde_json::Value = self.post_as(&path, &body, &job.token, deadline).await?;
         Ok(())
     }
+}
+
+/// Whether a refusal may pass: a 5xx or a 429. Any other 4xx says the server never will take it.
+fn transient(status: reqwest::StatusCode) -> bool {
+    status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+}
+
+/// Touch the heartbeat file.
+async fn beat(config: &Config) {
+    if let Some(path) = &config.heartbeat_file {
+        let _ = tokio::fs::write(path, chrono_now()).await;
+    }
+}
+
+/// Draw a claimed job and report it, touching the heartbeat every [`WORKING_HEARTBEAT`] meanwhile: the render is bounded
+/// by [`RENDER_TIMEOUT`] and every call by the claim's deadline ([`CLAIM_BUDGET`]), so a renderer stuck past them still
+/// stops beating, and it never acts on a render after the server could have handed it to another renderer. A report
+/// that fails after its retries is logged, and the renderer goes on to the next claim: the server's sweep queues the
+/// render again once its claim expires.
+async fn process(api: &Api, job: &Job) {
+    let deadline = tokio::time::Instant::now() + api.claim_budget;
+    let work = async {
+        let id = job.id;
+        eprintln!("render {id}: {} at {} dpi", job.engine, job.dpi);
+        let result = tokio::time::timeout(RENDER_TIMEOUT, render(api, job, deadline)).await;
+        let body = match result {
+            Ok(Ok((pages, document_fingerprint))) => {
+                eprintln!("render {id}: {} pages", pages.len());
+                serde_json::json!({ "pages": pages, "document_fingerprint": document_fingerprint })
+            }
+            Ok(Err(e)) => {
+                eprintln!("render {id} failed: {e:#}");
+                serde_json::json!({ "error": format!("{e:#}") })
+            }
+            Err(_) => serde_json::json!({ "error": format!("timed out after {}s", RENDER_TIMEOUT.as_secs()) }),
+        };
+        match api.complete(job, body, deadline).await {
+            Ok(()) => eprintln!("render {id}: reported"),
+            Err(e) => eprintln!("render {id}: reporting failed: {e:#}"),
+        }
+    };
+    let beating = async {
+        loop {
+            beat(&api.config).await;
+            tokio::time::sleep(api.heartbeat_every).await;
+        }
+    };
+    tokio::select! { () = work => {}, () = beating => {} }
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let config = Config::from_env()?;
-    let api =
-        Api { http: reqwest::Client::builder().timeout(Duration::from_secs(120)).build()?, config: config.clone() };
+    let api = Api::new(config.clone())?;
     eprintln!("visualci-renderer {} polling {}", config.version, config.api_url);
 
-    // On SIGTERM (a rollout) or SIGINT, finish the render in hand, report it, and exit; an idle renderer exits at
-    // once. The pod's termination grace period must cover RENDER_TIMEOUT.
+    // On SIGTERM (a rollout) or SIGINT, finish the render in hand, report it, and exit 0; an idle renderer exits at
+    // once. The pod's termination grace period (330 s) covers RENDER_TIMEOUT, and retries stop SHUTDOWN_BUDGET after the
+    // signal. Nothing else stops the loop: a failed claim
+    // or report is logged and the renderer carries on.
     let stop = std::sync::Arc::new(tokio::sync::Notify::new());
     let stopping = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     {
@@ -142,6 +323,7 @@ async fn main() -> Result<()> {
             };
             tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
             eprintln!("stopping: finishing the current render, if any");
+            let _ = STOPPING_AT.set(tokio::time::Instant::now());
             stopping.store(true, std::sync::atomic::Ordering::SeqCst);
             stop.notify_waiters();
         });
@@ -158,28 +340,10 @@ async fn main() -> Result<()> {
             eprintln!("stopped");
             return Ok(());
         }
-        if let Some(path) = &config.heartbeat_file {
-            let _ = tokio::fs::write(path, chrono_now()).await;
-        }
+        beat(&config).await;
         match api.claim().await {
             Ok(Some(job)) => {
-                let id = job.id;
-                eprintln!("render {id}: {} at {} dpi", job.engine, job.dpi);
-                let result = tokio::time::timeout(RENDER_TIMEOUT, render(&api, &job)).await;
-                let body = match result {
-                    Ok(Ok((pages, document_fingerprint))) => {
-                        eprintln!("render {id}: {} pages", pages.len());
-                        serde_json::json!({ "pages": pages, "document_fingerprint": document_fingerprint })
-                    }
-                    Ok(Err(e)) => {
-                        eprintln!("render {id} failed: {e:#}");
-                        serde_json::json!({ "error": format!("{e:#}") })
-                    }
-                    Err(_) => serde_json::json!({ "error": format!("timed out after {}s", RENDER_TIMEOUT.as_secs()) }),
-                };
-                if let Err(e) = api.complete(&job, body).await {
-                    eprintln!("render {id}: reporting failed: {e:#}");
-                }
+                process(&api, &job).await;
                 if config.once {
                     return Ok(());
                 }
@@ -204,7 +368,7 @@ fn chrono_now() -> String {
 
 /// Draw the job's PDF: its pages, and the document's fingerprint as the CLI computes it (the server keeps it on the
 /// PDF's blob, so a later run can send the file's hash alone).
-async fn render(api: &Api, job: &Job) -> Result<(Vec<Page>, String)> {
+async fn render(api: &Api, job: &Job, deadline: tokio::time::Instant) -> Result<(Vec<Page>, String)> {
     let dir = tempfile::tempdir()?;
     let pdf_path = dir.path().join("source.pdf");
     // Read in chunks and stop at the limit, rather than take whatever the bucket sends into memory first.
@@ -264,19 +428,13 @@ async fn render(api: &Api, job: &Job) -> Result<(Vec<Page>, String)> {
         .post_as(
             &format!("/internal/renderer/renders/{}/uploads", job.id),
             &serde_json::json!({ "files": manifest }),
-            Some(&job.token),
+            &job.token,
+            deadline,
         )
         .await?;
     for (sha, png) in files {
         if let Some(url) = uploads.upload_urls.get(&sha) {
-            api.http
-                .put(url)
-                .header("content-type", "image/png")
-                .body(png)
-                .send()
-                .await?
-                .error_for_status()
-                .with_context(|| format!("uploading page image {sha}"))?;
+            api.put_page(&sha, url, &png, deadline).await?;
         }
     }
     Ok((pages, fingerprint.document))
@@ -377,4 +535,180 @@ async fn extract_text(pdf: &Path, dir: &Path, pages: usize) -> Vec<String> {
     (1..=pages)
         .map(|n| std::fs::read_to_string(out.join(format!("page-{n}.txt"))).unwrap_or_default().trim_end().to_string())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// A server answering each request with the next status in `statuses` (the last one again after that), counting
+    /// the requests.
+    async fn server(statuses: Vec<u16>) -> (String, Arc<AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let count = Arc::new(AtomicUsize::new(0));
+        let seen = count.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else { return };
+                let n = seen.fetch_add(1, Ordering::SeqCst);
+                let status = statuses[n.min(statuses.len() - 1)];
+                let mut buf = vec![0u8; 65536];
+                let _ = socket.read(&mut buf).await;
+                let body = if status == 200 { r#"{"state":"verifying"}"# } else { r#"{"error":"no"}"# };
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        (url, count)
+    }
+
+    fn api(url: &str) -> Api {
+        let config = Config {
+            api_url: url.to_string(),
+            token: "t".to_string(),
+            version: "1".to_string(),
+            pdfbox_cmd: vec![],
+            heartbeat_file: None,
+            once: true,
+        };
+        Api::new(config).unwrap()
+    }
+
+    fn within(d: Duration) -> tokio::time::Instant {
+        tokio::time::Instant::now() + d
+    }
+
+    fn job() -> Job {
+        Job {
+            id: 798,
+            engine: "pdfbox".to_string(),
+            dpi: 140,
+            source_url: String::new(),
+            source_sha256: String::new(),
+            token: "claim".to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_report_answered_with_503s_is_sent_again_until_the_server_takes_it() {
+        let (url, count) = server(vec![503, 502, 200]).await;
+        api(&url).complete(&job(), serde_json::json!({ "pages": [] }), within(Duration::from_secs(30))).await.unwrap();
+        assert_eq!(count.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn a_report_the_server_refuses_is_not_sent_again() {
+        let (url, count) = server(vec![401]).await;
+        let e = api(&url).complete(&job(), serde_json::json!({}), within(Duration::from_secs(30))).await.unwrap_err();
+        assert!(format!("{e:#}").contains("401"), "{e:#}");
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_report_gives_up_after_its_retry_budget() {
+        let (url, count) = server(vec![503]).await;
+        let started = std::time::Instant::now();
+        let e = api(&url).complete(&job(), serde_json::json!({}), within(Duration::from_secs(3))).await.unwrap_err();
+        assert!(format!("{e:#}").contains("503"), "{e:#}");
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        assert!(count.load(Ordering::SeqCst) >= 2, "tried more than once");
+    }
+
+    #[tokio::test]
+    async fn a_report_never_outlasts_its_claim_even_when_the_server_hangs() {
+        // The server takes the connection and never answers: each try's timeout is cut to the time left, so the report
+        // gives up by the claim's deadline (the server would hand the render to another renderer after it).
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket);
+            }
+        });
+        let started = std::time::Instant::now();
+        let e = api(&url).complete(&job(), serde_json::json!({}), within(Duration::from_secs(2))).await.unwrap_err();
+        assert!(started.elapsed() < Duration::from_millis(2500), "{:?}: {e:#}", started.elapsed());
+    }
+
+    #[tokio::test]
+    async fn a_whole_render_ends_within_its_claim() {
+        // A server answering everything with 503s (the PDF's download, then the report): the render and its retried
+        // report all end by the claim's deadline.
+        let (url, _) = server(vec![503]).await;
+        let mut api = api(&url);
+        api.claim_budget = Duration::from_secs(3);
+        let mut job = job();
+        job.source_url = format!("{url}/source.pdf");
+        let started = std::time::Instant::now();
+        process(&api, &job).await;
+        assert!(started.elapsed() < Duration::from_millis(3500), "{:?}", started.elapsed());
+    }
+
+    #[tokio::test]
+    async fn a_page_image_upload_is_sent_again_on_a_5xx() {
+        let (url, count) = server(vec![503, 200]).await;
+        api(&url).put_page("abc", &format!("{url}/blobs/abc"), b"png", within(Duration::from_secs(30))).await.unwrap();
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+        let (url, count) = server(vec![403]).await;
+        api(&url)
+            .put_page("abc", &format!("{url}/blobs/abc"), b"png", within(Duration::from_secs(30)))
+            .await
+            .unwrap_err();
+        assert_eq!(count.load(Ordering::SeqCst), 1, "a refused upload isn't sent again");
+    }
+
+    #[tokio::test]
+    async fn a_report_is_sent_again_after_a_connection_error() {
+        // Nothing listens on the port at first: the report waits and tries again once the server is up.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        let url = format!("http://{addr}");
+        let api = api(&url);
+        let up = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 65536];
+            let _ = socket.read(&mut buf).await;
+            let body = r#"{"state":"done"}"#;
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(reply.as_bytes()).await.unwrap();
+        });
+        api.complete(&job(), serde_json::json!({}), within(Duration::from_secs(30))).await.unwrap();
+        up.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_heartbeat_is_touched_while_a_render_is_in_hand() {
+        // A report the server keeps refusing with 503s holds the renderer for its retry budget: the heartbeat keeps
+        // being touched meanwhile, so the liveness probe doesn't restart it mid-report.
+        let (url, _) = server(vec![503]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let heartbeat = dir.path().join("heartbeat");
+        let mut api = api(&url);
+        api.claim_budget = Duration::from_secs(3);
+        api.config.heartbeat_file = Some(heartbeat.clone());
+        api.heartbeat_every = Duration::from_millis(100);
+        let mut job = job();
+        job.source_url = format!("{url}/source.pdf");
+        let processing = tokio::spawn(async move { process(&api, &job).await });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let first = std::fs::read_to_string(&heartbeat).unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let later = std::fs::read_to_string(&heartbeat).unwrap();
+        assert_ne!(first, later, "touched again while the report was being retried");
+        processing.await.unwrap();
+    }
 }
