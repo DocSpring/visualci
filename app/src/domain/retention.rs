@@ -147,6 +147,8 @@ async fn keep_sets(days: i32) -> laravel::Result<()> {
          SELECT sha256 FROM blobs WHERE created_at > now() - make_interval(days => {days}) \
          UNION SELECT image FROM variants \
          UNION SELECT thumb_sha256 FROM gallery_thumbnails WHERE thumb_sha256 IS NOT NULL \
+         UNION SELECT sha256 FROM gallery_version_items \
+         UNION SELECT thumb_sha256 FROM gallery_version_items WHERE thumb_sha256 IS NOT NULL \
          UNION SELECT s.source_blob FROM snapshots s JOIN keep_snapshots k ON k.id = s.id \
            WHERE s.source_blob IS NOT NULL \
          UNION SELECT p.head_image FROM snapshot_pages p JOIN keep_snapshots k ON k.id = p.snapshot_id \
@@ -325,6 +327,7 @@ pub async fn prune(store: Option<&BlobStore>, days: i32, dry_run: bool) -> larav
                      AND NOT EXISTS (SELECT 1 FROM diffs d WHERE d.overlay_blob = b.sha256) \
                      AND NOT EXISTS (SELECT 1 FROM renders r WHERE r.source_blob = b.sha256) \
                      AND NOT EXISTS (SELECT 1 FROM gallery_thumbnails t WHERE t.thumb_sha256 = b.sha256) \
+                     AND NOT EXISTS (SELECT 1 FROM gallery_version_items v WHERE v.sha256 = b.sha256 OR v.thumb_sha256 = b.sha256) \
                      AND NOT EXISTS (SELECT 1 FROM renders r, jsonb_array_elements(r.pages) pg \
                        WHERE r.used_at >= now() - make_interval(hours => {grace}) AND pg->>'image' = b.sha256) \
                    FOR UPDATE SKIP LOCKED) \
@@ -387,6 +390,7 @@ pub(crate) async fn delete_marked(store: Option<&BlobStore>, sha256: &str) -> la
                OR EXISTS (SELECT 1 FROM diffs WHERE overlay_blob = {sha256}) \
                OR EXISTS (SELECT 1 FROM variants WHERE image = {sha256}) \
                OR EXISTS (SELECT 1 FROM gallery_thumbnails WHERE thumb_sha256 = {sha256}) \
+               OR EXISTS (SELECT 1 FROM gallery_version_items WHERE sha256 = {sha256} OR thumb_sha256 = {sha256}) \
                OR EXISTS (SELECT 1 FROM renders r, jsonb_array_elements(r.pages) pg \
                  WHERE r.used_at >= now() - interval '24 hours' AND pg->>'image' = {sha256})"
         )

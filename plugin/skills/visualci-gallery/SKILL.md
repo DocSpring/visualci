@@ -100,6 +100,8 @@ Always the approved version on the default branch: what the next build there wou
 }
 ```
 
+Once the project [reports versions](https://visualci.com/docs/gallery/versions.md), the manifest also lists them, each with a manifest of its own that keeps the gallery as it was at that release.
+
 The manifest changes only when an image does, so a site can build its own gallery from it. Light and dark, or phone and desktop, are separate screenshots with their own URLs; pairing them is up to your page.
 
 Every gallery URL works from any site (`Access-Control-Allow-Origin: *`), including one that turns on cross-origin isolation (`Cross-Origin-Resource-Policy: cross-origin`). They take no query parameters: anything else is a 404.

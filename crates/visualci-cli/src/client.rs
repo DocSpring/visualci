@@ -279,6 +279,11 @@ impl Client {
         Ok(serde_json::from_value(self.post("/api/v1/builds", params)?)?)
     }
 
+    /// Record a gallery version at a commit (`POST /api/v1/versions`): its key, label, commit and manifest URL.
+    pub fn record_version(&self, params: &serde_json::Value) -> Result<serde_json::Value> {
+        self.post("/api/v1/versions", params)
+    }
+
     pub fn build(&self, id: &str) -> Result<Build> {
         Ok(serde_json::from_value(self.get(&format!("/api/v1/builds/{id}"))?)?)
     }

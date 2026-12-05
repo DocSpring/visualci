@@ -101,11 +101,18 @@ pub async fn sync(project: &Project, budget: std::time::Duration) -> laravel::Re
     let have = gallery::thumbs(project.id).await?;
     let wanted: HashMap<&str, &gallery::Item> =
         published.items.iter().filter(|i| i.wants_thumb()).map(|i| (i.sha256.as_str(), i)).collect();
+    // Screenshots a version recorded before their thumbnail was made (`gallery_versions`), whether the gallery still
+    // publishes them or not.
+    let for_versions: HashSet<String> = super::gallery_versions::thumbs_wanted(project.id).await?.into_iter().collect();
     let mut changed: Vec<String> = Vec::new();
     let mut out = Synced::default();
     let project_id = project.id;
 
-    let gone: Vec<String> = have.keys().filter(|sha| !wanted.contains_key(sha.as_str())).cloned().collect();
+    let gone: Vec<String> = have
+        .keys()
+        .filter(|sha| !wanted.contains_key(sha.as_str()) && !for_versions.contains(sha.as_str()))
+        .cloned()
+        .collect();
     if !gone.is_empty() {
         let rows = db::query!(
             "DELETE FROM gallery_thumbnails WHERE project_id = {project_id} AND source_sha256 IN ({...gone}) \
@@ -122,38 +129,51 @@ pub async fn sync(project: &Project, budget: std::time::Duration) -> laravel::Re
     let mut missing: Vec<&gallery::Item> = wanted.values().filter(|i| !have.contains_key(&i.sha256)).copied().collect();
     // In the gallery's order, so the cards a visitor sees first get theirs first.
     missing.sort_by(|a, b| a.path.cmp(&b.path));
+    let versions_missing: Vec<&String> =
+        for_versions.iter().filter(|sha| !have.contains_key(*sha) && !wanted.contains_key(sha.as_str())).collect();
     let mut failed: Option<laravel::Error> = None;
-    if !missing.is_empty() {
+    if !missing.is_empty() || !versions_missing.is_empty() {
         let store = BlobStore::current().await?;
         let store = &store;
-        let total = missing.len();
-        let mut queue = missing.into_iter().cloned();
+        let total = missing.len() + versions_missing.len();
+        // The published screenshots first, then the ones only a version keeps.
+        let mut queue = missing
+            .into_iter()
+            .map(|i| (i.sha256.clone(), Some(i.clone())))
+            .chain(versions_missing.into_iter().map(|sha| (sha.clone(), None)));
         let mut running = futures_util::stream::FuturesUnordered::new();
         let (mut started, mut recorded) = (0, 0);
         loop {
             while running.len() < CONCURRENCY && (started == 0 || std::time::Instant::now() < deadline) {
-                let Some(item) = queue.next() else { break };
+                let Some((sha, item)) = queue.next() else { break };
                 started += 1;
                 running.push(async move {
-                    let result = make_one(store, project_id, &item).await;
-                    (item, result)
+                    let result = make_one(store, project_id, &sha).await;
+                    (sha, item, result)
                 });
             }
-            let Some((item, result)) = running.next().await else { break };
+            let Some((sha, item, result)) = running.next().await else { break };
             match result {
                 Ok(true) => {
                     recorded += 1;
                     out.made += 1;
-                    changed.push(item.thumb_path());
+                    // A published screenshot's thumbnail URL changed; a version's manifest is cached briefly until its
+                    // thumbnails are all in.
+                    if let Some(item) = item {
+                        changed.push(item.thumb_path());
+                    }
                 }
                 Ok(false) => recorded += 1,
                 Err(e) => {
-                    tracing::warn!(project_id, sha256 = item.sha256, error = %e, "gallery thumbnail failed; tried again later");
+                    tracing::warn!(project_id, sha256 = sha.as_str(), error = %e, "gallery thumbnail failed; tried again later");
                     failed.get_or_insert(e);
                 }
             }
         }
         out.more = started < total && recorded > 0;
+    }
+    if !for_versions.is_empty() {
+        super::gallery_versions::fill_thumbs(project_id).await?;
     }
 
     if out.made + out.deleted > 0 {
@@ -171,9 +191,9 @@ pub async fn sync(project: &Project, budget: std::time::Duration) -> laravel::Re
 
 /// Make one screenshot's thumbnail and record it: `true` when one was made, `false` when none can be (recorded, so
 /// it isn't tried again).
-async fn make_one(store: &BlobStore, project_id: i64, item: &gallery::Item) -> laravel::Result<bool> {
-    let bytes = store.get(&item.sha256).await?;
-    let sha = item.sha256.clone();
+async fn make_one(store: &BlobStore, project_id: i64, sha: &str) -> laravel::Result<bool> {
+    let bytes = store.get(sha).await?;
+    let sha = sha.to_string();
     let permit =
         DECODES.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to make a thumbnail: {e}")))?;
     let made = tokio::task::spawn_blocking(move || {
@@ -219,6 +239,7 @@ async fn delete_blobs(shas: Vec<String>) -> laravel::Result<()> {
     let marked: Vec<String> = db::query!(
         "UPDATE blobs SET deleting = true, updated_at = now() WHERE sha256 IN ({...shas}) AND NOT deleting \
            AND NOT EXISTS (SELECT 1 FROM gallery_thumbnails t WHERE t.thumb_sha256 = blobs.sha256) \
+           AND NOT EXISTS (SELECT 1 FROM gallery_version_items v WHERE v.thumb_sha256 = blobs.sha256) \
          RETURNING sha256"
     )
     .select()

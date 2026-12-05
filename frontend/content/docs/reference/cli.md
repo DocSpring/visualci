@@ -102,6 +102,10 @@ Prints a build's status as JSON. `--build <id>`, default `$VISUALCI_BUILD_ID`.
 
 `visualci check <paths>` is a one-shot local check: it creates a local build, uploads, waits and prints what changed, with a link. The server renders the PDFs, so a laptop gets the same pixels as CI. It takes `upload`'s options, plus `--name` and `--timeout` (default 600). It exits 0 when nothing changed and 1 when something did, or when the paths hold nothing to check.
 
+## visualci release
+
+`visualci release [version]` records a [gallery version](/docs/gallery/versions/): what the project's gallery published at the current commit, kept for good at its own URLs. Without a version, it takes the tag the CI run builds, else the commit's own tag (`git describe --exact-match --tags`). It exits 0 when the version is recorded (or was, at this commit), and 1 when it's refused: taken by another commit, or nothing published at this one.
+
 ## visualci publish
 
 `visualci publish <paths>` sends a full set of screenshots from any machine for a project's [gallery](/docs/gallery/without-ci/): one CI-mode build of everything in the paths (a screenshot it doesn't send shows as removed), on the current branch and commit, in the gallery's environment (`gallery.environment` in visualci.yml, else `ci`). It takes `upload`'s options, plus:

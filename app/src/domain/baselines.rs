@@ -273,7 +273,28 @@ pub async fn resolve(
     build: &Build,
     project: &Project,
 ) -> laravel::Result<(HashMap<(String, String), Resolved>, Option<Build>)> {
-    let anchor = anchor(build, project).await?;
+    resolve_inner(build, project, false).await
+}
+
+/// [`resolve`] as at the build's commit, for a gallery version (`domain::gallery_versions`): only what was approved at
+/// that commit or its ancestors counts. No anchor beyond its history, and no approval just for being on the same
+/// branch (a later commit's).
+///
+/// # Errors
+/// On a database error.
+pub async fn resolve_at_commit(
+    build: &Build,
+    project: &Project,
+) -> laravel::Result<(HashMap<(String, String), Resolved>, Option<Build>)> {
+    resolve_inner(build, project, true).await
+}
+
+async fn resolve_inner(
+    build: &Build,
+    project: &Project,
+    at_commit: bool,
+) -> laravel::Result<(HashMap<(String, String), Resolved>, Option<Build>)> {
+    let anchor = if at_commit { nearest_approved(build).await? } else { anchor(build, project).await? };
     let from_anchor = match &anchor {
         Some(a) => effective(a, build, project).await?,
         None => HashMap::new(),
@@ -295,14 +316,17 @@ pub async fn resolve(
     // own branch; on the base branch (and the default branch when the anchor came from it) only CI approvals count for
     // other branches.
     let trusted = trusted_branches(build, project, anchor.as_ref());
-    let (project_id, build_name, id, branch) = (build.project_id, build.name.as_str(), build.id, build.branch.as_str());
+    let (project_id, build_name, id) = (build.project_id, build.name.as_str(), build.id);
+    // As at a commit, no row counts for its branch alone.
+    let branch = build.branch.as_str();
     let rows: Vec<Baseline> = db::query!(
         "SELECT * FROM baselines WHERE project_id = {project_id} AND build_name = {build_name} AND build_id <> {id} \
            AND ( \
              (approval <> 'merged' AND (build_id > {after} OR commit_sha IN ({...nearer_or_none})) \
-               AND ((mode = 'ci' AND commit_sha IN ({...history})) OR branch = {branch})) \
+               AND ((mode = 'ci' AND commit_sha IN ({...history})) OR (branch = {branch} AND NOT {at_commit}))) \
              OR (approval = 'merged' AND commit_sha IN ({...history})) \
-             OR (environment NOT IN ('', 'ci') AND (branch = {branch} OR (branch IN ({...trusted}) AND mode = 'ci'))) \
+             OR (environment NOT IN ('', 'ci') AND ((branch = {branch} AND NOT {at_commit}) OR (branch IN ({...trusted}) AND mode = 'ci')) \
+               AND (NOT {at_commit} OR commit_sha IN ({...history}))) \
            ) ORDER BY id"
     )
     .select_as()
@@ -318,7 +342,7 @@ pub async fn resolve(
     // default-branch ones.
     let mut latest: HashMap<(String, String, String), Baseline> = HashMap::new();
     let newer = |r: &Baseline| r.build_id > after || nearer_set.contains(&r.commit_sha);
-    let rank = |r: &Baseline| (newer(r) || r.branch == build.branch || merged_and_new(r), r.id);
+    let rank = |r: &Baseline| (newer(r) || (!at_commit && r.branch == build.branch) || merged_and_new(r), r.id);
     // Between two merged pull requests' approvals, the nearer merge in this build's history wins (it was merged later
     // on this line), whatever order the webhooks arrived in.
     let nearness = |r: &Baseline| history.iter().position(|c| c == &r.commit_sha).unwrap_or(usize::MAX);

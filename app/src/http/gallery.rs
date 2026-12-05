@@ -22,6 +22,10 @@ use crate::storage::BlobStore;
 
 /// Cloudflare keeps a copy for a day; browsers check again after five minutes, since a purge doesn't reach them.
 const CACHE: &str = "public, max-age=300, s-maxage=86400";
+/// A version's images never change: cached for a year.
+const FOREVER: &str = "public, max-age=31536000, immutable";
+/// A version's manifest while a thumbnail is still being made: a minute.
+const BRIEFLY: &str = "public, max-age=60, s-maxage=60";
 /// Requests per address per minute, per web process.
 const PER_MINUTE: u32 = 120;
 
@@ -104,6 +108,12 @@ pub async fn manifest(Params((org, file)): Params<(String, String)>, request: Re
         return r;
     }
     let Some(slug) = file.strip_suffix(".json") else { return status(StatusCode::NOT_FOUND, "not found") };
+    if let Some((slug, key)) = slug.split_once('@') {
+        return match version_manifest(&org, slug, key).await {
+            Ok(r) => r,
+            Err(e) => server(&e),
+        };
+    }
     let published = async {
         let Some((_, project)) = gallery::project_by_slugs(&org, slug).await? else { return Ok(None) };
         let published = gallery::published(&project).await?;
@@ -112,12 +122,18 @@ pub async fn manifest(Params((org, file)): Params<(String, String)>, request: Re
         if published.items.iter().any(|i| i.wants_thumb() && !thumbs.contains_key(&i.sha256)) {
             crate::domain::gallery_thumbs::request(project.id).await;
         }
-        Ok::<_, laravel::Error>(Some((published, thumbs)))
+        let versions = crate::domain::gallery_versions::list(project.id).await?;
+        Ok::<_, laravel::Error>(Some((published, thumbs, versions)))
     }
     .await;
     match published {
-        Ok(Some((p, thumbs))) if !p.items.is_empty() => {
-            let body = p.manifest(&crate::http::api::builds::app_url(), &org, slug, &thumbs);
+        Ok(Some((p, thumbs, versions))) if !p.items.is_empty() => {
+            let app_url = crate::http::api::builds::app_url();
+            let mut body = p.manifest(&app_url, &org, slug, &thumbs);
+            // Only once the project has reported one (sc-9563).
+            if !versions.is_empty() {
+                body["versions"] = crate::domain::gallery_versions::listed(&app_url, &org, slug, &versions);
+            }
             let mut r = axum::Json(body).into_response();
             r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
             public(r)
@@ -129,6 +145,30 @@ pub async fn manifest(Params((org, file)): Params<(String, String)>, request: Re
         },
         Err(e) => server(&e),
     }
+}
+
+/// `/g/<org>/<project>@<key>.json`: a version's manifest, as it was recorded.
+async fn version_manifest(org: &str, slug: &str, key: &str) -> laravel::Result<Response> {
+    use crate::domain::gallery_versions as versions;
+    let Some((_, project)) = gallery::project_by_slugs(org, slug).await? else {
+        return Ok(status(StatusCode::NOT_FOUND, "not found"));
+    };
+    let Some(version) = versions::find(project.id, key).await? else {
+        return Ok(status(StatusCode::NOT_FOUND, "no such version"));
+    };
+    let frozen = versions::frozen(&version).await?;
+    // A thumbnail still to make: the background sync is asked again (it may have been missed).
+    if !frozen.complete {
+        crate::domain::gallery_thumbs::request(project.id).await;
+    }
+    let all = versions::list(project.id).await?;
+    let body = versions::manifest(&crate::http::api::builds::app_url(), org, slug, &version, &frozen, &all);
+    let mut r = axum::Json(body).into_response();
+    // The versions list it carries changes when a newer version is recorded; the screenshots never do. A day at
+    // Cloudflare, and the browser keeps it for five minutes, like the main manifest, once its thumbnails are in.
+    let cache = if frozen.complete { CACHE } else { BRIEFLY };
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    Ok(public(r))
 }
 
 /// `/g/<org>/<project>/<path>`: one published screenshot.
@@ -143,12 +183,33 @@ pub async fn image(Params((org, slug, path)): Params<(String, String, String)>, 
 }
 
 async fn serve(org: &str, slug: &str, path: &str, if_none_match: Option<&str>) -> laravel::Result<Response> {
+    let (slug, key) = match slug.split_once('@') {
+        Some((slug, key)) => (slug, Some(key)),
+        None => (slug, None),
+    };
     let Some((_, project)) = gallery::project_by_slugs(org, slug).await? else {
         if let Some(r) = moved(org, slug, |app, org| gallery::item_url(app, org, slug, path)).await? {
             return Ok(r);
         }
         return Ok(status(StatusCode::NOT_FOUND, "not found"));
     };
+    // A version's image: its own, frozen, so cached for good.
+    if let Some(key) = key {
+        let Some(version) = crate::domain::gallery_versions::find(project.id, key).await? else {
+            return Ok(status(StatusCode::NOT_FOUND, "not found"));
+        };
+        let frozen = crate::domain::gallery_versions::frozen(&version).await?;
+        let sha256 = if let Some(item) = frozen.published.find(path) {
+            item.sha256.clone()
+        } else if let Some(Some(thumb)) =
+            frozen.published.find_thumb(path).and_then(|item| frozen.thumbs.get(&item.sha256).cloned())
+        {
+            thumb.sha256
+        } else {
+            return Ok(status(StatusCode::NOT_FOUND, "not found"));
+        };
+        return send(&project, &sha256, if_none_match, FOREVER).await;
+    }
     let published = gallery::published(&project).await?;
     let sha256 = if let Some(item) = published.find(path) {
         item.sha256.clone()
@@ -166,13 +227,23 @@ async fn serve(org: &str, slug: &str, path: &str, if_none_match: Option<&str>) -
     } else {
         return Ok(status(StatusCode::NOT_FOUND, "not found"));
     };
+    send(&project, &sha256, if_none_match, CACHE).await
+}
+
+/// Serve one blob of a project's gallery: its bytes as the image they are, an ETag, and a credit.
+async fn send(
+    project: &crate::models::Project,
+    sha256: &str,
+    if_none_match: Option<&str>,
+    cache: &'static str,
+) -> laravel::Result<Response> {
     let etag = format!("\"{sha256}\"");
     if if_none_match == Some(etag.as_str()) {
         let mut r = StatusCode::NOT_MODIFIED.into_response();
-        r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
+        r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
         return Ok(public(r));
     }
-    let bytes = BlobStore::current().await?.get(&sha256).await?;
+    let bytes = BlobStore::current().await?.get(sha256).await?;
     // The type the bytes are, never the one a client declared: this is the app's own origin, where HTML would run.
     let content_type = match image::guess_format(&bytes) {
         Ok(image::ImageFormat::Png) => "image/png",
@@ -183,13 +254,13 @@ async fn serve(org: &str, slug: &str, path: &str, if_none_match: Option<&str>) -
     // Served from VisualCI's own servers: a credit, kept even when the organization is out of them, up to the day's
     // cap per project (past it, images are served free).
     let cap = laravel::config().section::<crate::config::Gallery>().daily_credits;
-    crate::domain::credits::spend_gallery(&project, 1, cap).await?;
+    crate::domain::credits::spend_gallery(project, 1, cap).await?;
     let mut r = bytes.into_response();
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHE));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     if let Ok(v) = HeaderValue::from_str(&etag) {
         h.insert(header::ETAG, v);
     }

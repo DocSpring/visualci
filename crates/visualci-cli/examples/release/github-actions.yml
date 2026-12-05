@@ -1,0 +1,21 @@
+# .github/workflows/release.yml
+name: Release
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  gallery-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # VisualCI finds what the gallery published through the commit's ancestors
+      - name: Install VisualCI
+        run: |
+          curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/v{{cli_version}}/visualci-x86_64-unknown-linux-musl.tar.gz
+          echo "{{cli_sha256}}  visualci.tar.gz" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP" && tar xzf visualci.tar.gz --strip-components=1 -C "$RUNNER_TEMP" visualci-x86_64-unknown-linux-musl/visualci
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: visualci release
+        env:
+          VISUALCI_TOKEN: ${{ secrets.VISUALCI_TOKEN }}

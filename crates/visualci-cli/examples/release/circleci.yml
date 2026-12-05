@@ -1,0 +1,22 @@
+# .circleci/config.yml: a job, and a workflow that runs it for tags only
+jobs:
+  gallery-version:
+    docker:
+      - image: cimg/base:current
+    steps:
+      - checkout
+      - run: |
+          curl -fsSLo visualci.tar.gz https://github.com/DocSpring/visualci/releases/download/v{{cli_version}}/visualci-x86_64-unknown-linux-musl.tar.gz
+          echo "{{cli_sha256}}  visualci.tar.gz" | sha256sum -c
+          sudo tar xzf visualci.tar.gz --strip-components=1 -C /usr/local/bin visualci-x86_64-unknown-linux-musl/visualci
+      - run: visualci release
+workflows:
+  release:
+    jobs:
+      - gallery-version:
+          context: visualci # holds VISUALCI_TOKEN
+          filters:
+            tags:
+              only: /^v.*/
+            branches:
+              ignore: /.*/

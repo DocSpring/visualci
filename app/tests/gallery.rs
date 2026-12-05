@@ -590,3 +590,121 @@ async fn renamed_gallery(app: Application) -> laravel::Result<()> {
     app.get(format!("/g/{old}/nothing/web/home.png")).await.assert_status(404);
     Ok(())
 }
+
+#[laravel::test]
+async fn a_reported_version_keeps_what_the_gallery_published_at_its_commit(app: Application) -> laravel::Result<()> {
+    Box::pin(versions(app)).await
+}
+
+/// sc-9563: `POST /api/v1/versions` freezes what the gallery published at a commit; the version is served at its own
+/// URLs as it was, whatever the gallery publishes later, and every manifest lists the versions.
+async fn versions(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let auth = format!("Bearer {}", w.token);
+    let base = format!("/g/{}/web", w.org.slug);
+    let wide = |rgb| png_sized(1000, 500, rgb);
+    w.build_files(&app, "A", "main", &[], &[("web/home", wide(RED)), ("web/about", png(GREEN))]).await;
+    let release = |version: &str, commit: &str, parents: &[&str]| {
+        let body = json!({ "version": version, "commit": commit, "parent_commits": parents });
+        let auth = auth.clone();
+        let app = &app;
+        async move { app.post("/api/v1/versions").header("authorization", &auth).json(body).await }
+    };
+
+    // No version yet: the manifest has no versions list.
+    assert!(app.get(format!("{base}.json")).await.json().get("versions").is_none());
+
+    // v1.0.0 at A.
+    let v1 = release("v1.0.0", "A", &[]).await;
+    v1.assert_status(201);
+    assert_eq!(v1.json()["key"], "v1-0-0");
+    let at = format!("{}/g/{}/web", app::http::api::builds::app_url(), w.org.slug);
+    assert_eq!(v1.json()["manifest"], format!("{at}@v1-0-0.json"));
+    release("v1.0.0", "A", &[]).await.assert_status(200);
+    let taken = release("v1.0.0", "B", &["A"]).await;
+    taken.assert_status(409);
+    assert!(taken.text().contains("already recorded at commit A"), "{}", taken.text());
+    release("latest", "A", &[]).await.assert_status(400);
+    release("v 2", "A", &[]).await.assert_status(400);
+    release("v0.1", "Z", &[]).await.assert_status(422);
+
+    // The gallery moves on: B changes home, approved.
+    let b = w.build_files(&app, "B", "main", &["A"], &[("web/home", wide(BLUE)), ("web/about", png(GREEN))]).await;
+    w.review(b, "approve").await;
+    assert_eq!(header(&app.get(format!("{base}/web/home.png")).await, "etag"), etag_of(&wide(BLUE)));
+
+    // v1.0.0 still serves what it froze, cached for good, and its thumbnail once made.
+    let m = app.get(format!("{base}@v1-0-0.json")).await;
+    m.assert_ok();
+    let manifest: Value = m.json().clone();
+    assert_eq!(manifest["project"], format!("{}/web", w.org.slug));
+    assert_eq!(manifest["version"]["label"], "v1.0.0");
+    let home = manifest["groups"][0]["items"].as_array().unwrap().iter().find(|i| i["name"] == "web/home").unwrap();
+    assert_eq!(home["url"], format!("{at}@v1-0-0/web/home.png"));
+    let old = app.get(format!("{base}@v1-0-0/web/home.png")).await;
+    old.assert_ok();
+    assert_eq!(header(&old, "etag"), etag_of(&wide(RED)));
+    assert_eq!(header(&old, "cache-control"), "public, max-age=31536000, immutable");
+    app.get(format!("{base}@v9/web/home.png")).await.assert_status(404);
+    app.get(format!("{base}@v1-0-0/web/nope.png")).await.assert_status(404);
+    // Thumbnails are made in the background (the sync queue runs at once in tests): the version's is filled in.
+    app::domain::gallery_thumbs::sync(&w.project).await?;
+    let manifest: Value = app.get(format!("{base}@v1-0-0.json")).await.json().clone();
+    let home = manifest["groups"][0]["items"].as_array().unwrap().iter().find(|i| i["name"] == "web/home").unwrap();
+    assert_eq!(home["thumb"]["width"], 640, "{manifest}");
+    let thumb = app.get(format!("{base}@v1-0-0/web/home.thumb.webp")).await;
+    thumb.assert_ok();
+    assert_eq!(header(&thumb, "content-type"), "image/webp");
+
+    // v2.0.0 at B: newest first in every manifest.
+    release("v2.0.0", "B", &["A"]).await.assert_status(201);
+    for path in [format!("{base}.json"), format!("{base}@v1-0-0.json")] {
+        let m: Value = app.get(&path).await.json().clone();
+        let keys: Vec<&str> = m["versions"].as_array().unwrap().iter().map(|v| v["key"].as_str().unwrap()).collect();
+        assert_eq!(keys, ["v2-0-0", "v1-0-0"], "{path}: {m}");
+    }
+    let listed: Value = app.get("/api/v1/versions").header("authorization", &auth).await.json().clone();
+    assert_eq!(listed["versions"][0]["label"], "v2.0.0");
+
+    // A version recorded after main moved on keeps what was approved at its commit. C changes home and waits for
+    // review; D, after it, is approved (approving home's change). v3.0.0, recorded at C afterwards, still has B's home.
+    w.build_files(&app, "C", "main", &["B"], &[("web/home", wide(PURPLE)), ("web/about", png(GREEN))]).await;
+    let d = w.build_files(&app, "D", "main", &["C"], &[("web/home", wide(PURPLE)), ("web/about", png(GREEN))]).await;
+    w.review(d, "approve").await;
+    assert_eq!(header(&app.get(format!("{base}/web/home.png")).await, "etag"), etag_of(&wide(PURPLE)));
+    release("v3.0.0", "C", &["B", "A"]).await.assert_status(201);
+    let at_c = app.get(format!("{base}@v3-0-0/web/home.png")).await;
+    at_c.assert_ok();
+    assert_eq!(header(&at_c, "etag"), etag_of(&wide(BLUE)));
+
+    // At most 500 versions a project: the next is refused, naming the limit; one already recorded still answers.
+    let project_id = w.project.id;
+    db::query!(
+        "INSERT INTO gallery_versions (project_id, key, label, commit_sha, released_at, groups) \
+         SELECT {project_id}, 'filler-' || n, 'filler-' || n, 'A', now() - interval '1 year', '[]' \
+         FROM generate_series(1, 497) AS n"
+    )
+    .update()
+    .await?;
+    let full = release("v4.0.0", "D", &["C", "B", "A"]).await;
+    full.assert_status(422);
+    assert!(
+        full.text().contains("the most a project keeps (500)") && full.text().contains("support"),
+        "{}",
+        full.text()
+    );
+    release("v1.0.0", "A", &[]).await.assert_status(200);
+
+    // Retention keeps a version's screenshots, however old: v1's red home is in no kept build's baselines now.
+    let red = visualci_core::sha256_hex(&wide(RED));
+    db::query!("UPDATE blobs SET created_at = now() - interval '400 days', updated_at = now() - interval '400 days' WHERE sha256 = {red}")
+        .update()
+        .await?;
+    app::domain::retention::prune(None, 30, false).await?;
+    app.get(format!("{base}@v1-0-0/web/home.png")).await.assert_ok();
+    Ok(())
+}
+
+fn etag_of(bytes: &[u8]) -> String {
+    format!("\"{}\"", visualci_core::sha256_hex(bytes))
+}

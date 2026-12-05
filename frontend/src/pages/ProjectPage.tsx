@@ -105,6 +105,19 @@ function PublicList({ gallery }: { gallery: PublicGallery }) {
           {gallery.manifest_url.replace(/^https?:\/\//, '')}
         </a>
       </p>
+      {gallery.versions.length > 0 && (
+        <p className="hint">
+          Versions:{' '}
+          {gallery.versions.map((v, i) => (
+            <span key={v.key}>
+              {i > 0 && ', '}
+              <a className="mono" href={v.manifest} target="_blank" rel="noreferrer" title={`${v.commit.slice(0, 12)}, ${v.released_at.slice(0, 10)}`}>
+                {v.label}
+              </a>
+            </span>
+          ))}
+        </p>
+      )}
       <div className="table-wrap">
         <table className="tbl">
           <thead>

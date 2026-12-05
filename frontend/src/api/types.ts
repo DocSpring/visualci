@@ -594,6 +594,8 @@ export type PublicGallery = {
   enabled: boolean
   manifest_url: string | null
   items: { group: string; name: string; platform: string; url: string }[]
+  /** Versions reported with `visualci release`, newest first: each kept as it was, with its own manifest. */
+  versions: { key: string; label: string; commit: string; released_at: string; manifest: string }[]
 }
 
 /** One snapshot a pull request adds, changes or removes against its fork point. */

@@ -128,6 +128,10 @@ return the same download. An archive over 2 GB stops with an error that suggests
 The archive holds `<name>[@platform][/page-N]/{base,head,diff,regions}.png` and `manifest.json`, which lists each
 snapshot's name, platform, state, path and pages (changed fraction, regions and files).
 
+## Gallery versions
+
+`POST /api/v1/versions` with `{"version": "v2.0.0", "commit": "<sha>", "parent_commits": ["<sha>", …]}` records what the project's [gallery](/docs/gallery/versions/) published at that commit as a version: the answer is `{"key", "label", "commit", "released_at", "manifest"}`, 201 when it's recorded, 200 when the same version was recorded at that commit before. A version that isn't up to 64 letters, digits and `._+-` (or is `latest`) is a 400, the same version recorded at another commit a 409, and a commit the gallery published nothing at a 422, as is a new version once the project has 500. `GET /api/v1/versions` lists the project's versions, newest first, as `{"versions": [...]}`.
+
 ## Feedback
 
 `POST /api/v1/support/feedback`: see [Support](/docs/support/).
