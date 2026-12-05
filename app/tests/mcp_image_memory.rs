@@ -90,3 +90,19 @@ fn scaling_tall_screenshots_stays_bounded() {
     assert!(w < 1440 && h > 40_000 * w / 1440, "proportions kept: {w}x{h}");
     assert!(peak < 360 * MIB, "peak {} MiB", peak / MIB);
 }
+
+#[test]
+fn a_contact_sheet_of_tall_screenshots_holds_one_decode_at_a_time() {
+    // 24 thumbnails of 1440 x 12000 screenshots, made one at a time as contact_sheet does: the peak is one decode
+    // (about 52 MB) and the small thumbnails, not 24 files and decodes.
+    let file = page(1440, 12_000);
+    let cell_w = app::mcp::images::cell_width(4, 1200);
+    let before = LIVE.load(Ordering::SeqCst);
+    PEAK.store(before, Ordering::SeqCst);
+    let thumbs: Vec<_> = (0..24).map(|_| app::mcp::images::thumbnail(&file.clone(), cell_w)).collect();
+    let (sheet, _) = app::mcp::images::contact_sheet(&thumbs, 4, 1200);
+    let peak = PEAK.load(Ordering::SeqCst) - before;
+    eprintln!("contact sheet of 24 x 1440x12000: peak {} MiB", peak / MIB);
+    assert!(!sheet.is_empty());
+    assert!(peak < 120 * MIB, "peak {} MiB", peak / MIB);
+}

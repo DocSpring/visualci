@@ -1653,23 +1653,29 @@ impl VisualCi {
         let org = Self::organization_of(&project).await?.slug;
         let build_url = format!("{}/{org}/{}/builds/{}", app_url(), project.slug, build.number);
         let pages = domain::pages::of_many(None, &page).await.map_err(internal)?;
+        let columns = args.columns.unwrap_or(4).clamp(1, 8);
+        let cell_w = images::cell_width(columns, 1200);
+        // One file at a time, made into its small thumbnail straight away: never all the files, or their decodes, at
+        // once (sc-10076).
         let mut images = Vec::with_capacity(page.len());
         let mut list = Vec::with_capacity(page.len());
         for (i, s) in page.iter().enumerate() {
             let first = pages.get(&s.id).and_then(|p| p.iter().min_by_key(|p| p.position));
             let sha = first.and_then(|p| p.head_image.clone().or_else(|| p.base_image.clone()));
-            let bytes = match sha {
-                Some(sha) => store.get(&sha).await.ok(),
+            let thumb = match sha {
+                Some(sha) => match store.get(&sha).await {
+                    Ok(bytes) => images::thumbnail_off_thread(bytes, cell_w).await.map_err(internal)?,
+                    Err(_) => None,
+                },
                 None => None,
             };
-            images.push(bytes);
+            images.push(thumb);
             list.push(json!({
                 "n": offset + i + 1, "name": s.name, "platform": s.platform, "state": s.state, "review": s.review,
                 "change": sizes.get(&s.id),
                 "url": format!("{build_url}/snapshots/{}", s.pid),
             }));
         }
-        let columns = args.columns.unwrap_or(4).clamp(1, 8);
         let header = json!({
             "build": build.number,
             "total": all.len(),

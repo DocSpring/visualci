@@ -1,7 +1,7 @@
 //! Images for MCP answers, sized for an agent to read: scaled to a width, optionally cropped to what changed, and
 //! re-encoded as JPEG when a PNG would be large. And contact sheets: many snapshots' thumbnails in one image.
 
-use image::{DynamicImage, GenericImageView, ImageFormat, Rgba, RgbaImage, imageops::FilterType};
+use image::{DynamicImage, GenericImageView, ImageFormat, Rgba, RgbaImage};
 use visualci_core::diff::Region;
 
 /// The default width of images in answers.
@@ -135,23 +135,49 @@ pub(crate) fn encode(img: &DynamicImage) -> (Vec<u8>, &'static str) {
     (png.into_inner(), "image/png")
 }
 
-/// Thumbnails laid out in a grid, left to right and top to bottom, `columns` wide, in a `width`-pixel image. Each
-/// cell has a thin border so neighbouring white pages stay apart. Missing images leave their cell grey.
-pub fn contact_sheet(images: &[Option<Vec<u8>>], columns: u32, width: u32) -> (Vec<u8>, &'static str) {
+/// The width of each cell in a contact sheet `width` pixels wide with `columns` columns (1 to 8).
+#[must_use]
+pub fn cell_width(columns: u32, width: u32) -> u32 {
     let columns = columns.clamp(1, 8);
-    let gap = 8u32;
-    let cell_w = (width.saturating_sub(gap * (columns + 1)) / columns).max(32);
+    (width.saturating_sub(SHEET_GAP * (columns + 1)) / columns).max(32)
+}
+
+const SHEET_GAP: u32 = 8;
+
+/// One snapshot's thumbnail for a contact sheet: `cell_w` wide, at most twice as tall. `None` when the bytes don't
+/// decode. Blocking and memory-heavy (a whole decode): call it through [`thumbnail_off_thread`].
+#[must_use]
+pub fn thumbnail(bytes: &[u8], cell_w: u32) -> Option<DynamicImage> {
+    let img = visualci_core::image_hash::decode(bytes).ok()?;
+    let h = (u64::from(img.height()) * u64::from(cell_w) / u64::from(img.width().max(1))).max(1);
+    let h = u32::try_from(h).unwrap_or(u32::MAX).min(cell_w * 2);
+    Some(img.thumbnail(cell_w, h))
+}
+
+/// [`thumbnail`] on a blocking thread, one image at a time per process ([`IMAGE_WORK`]): a contact sheet keeps each
+/// small thumbnail, never the files or their decodes, so its memory is one decode plus 48 thumbnails (sc-10076).
+///
+/// # Errors
+/// When the blocking thread stops (a panic decoding a malformed image).
+pub async fn thumbnail_off_thread(bytes: Vec<u8>, cell_w: u32) -> laravel::Result<Option<DynamicImage>> {
+    let permit =
+        IMAGE_WORK.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to make a thumbnail: {e}")))?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        thumbnail(&bytes, cell_w)
+    })
+    .await
+    .map_err(|e| laravel::Error::msg(format!("making a thumbnail stopped: {e}")))
+}
+
+/// Thumbnails ([`thumbnail`], made at [`cell_width`]) laid out in a grid, left to right and top to bottom, `columns`
+/// wide, in a `width`-pixel image. Each cell has a thin border so neighbouring white pages stay apart. Missing images
+/// leave their cell grey.
+pub fn contact_sheet(thumbs: &[Option<DynamicImage>], columns: u32, width: u32) -> (Vec<u8>, &'static str) {
+    let columns = columns.clamp(1, 8);
+    let gap = SHEET_GAP;
+    let cell_w = cell_width(columns, width);
     // Cells are as tall as the tallest thumbnail in their row, capped at twice their width.
-    let thumbs: Vec<Option<DynamicImage>> = images
-        .iter()
-        .map(|b| {
-            b.as_ref().and_then(|b| visualci_core::image_hash::decode(b).ok()).map(|img| {
-                let h = (u64::from(img.height()) * u64::from(cell_w) / u64::from(img.width().max(1))).max(1);
-                let h = u32::try_from(h).unwrap_or(u32::MAX).min(cell_w * 2);
-                img.resize(cell_w, h, FilterType::Triangle)
-            })
-        })
-        .collect();
     let rows = (u32::try_from(thumbs.len()).unwrap_or(0)).div_ceil(columns).max(1);
     let row_heights: Vec<u32> = (0..rows)
         .map(|r| {
@@ -234,8 +260,10 @@ mod tests {
 
     #[test]
     fn a_contact_sheet_fits_its_width() {
-        let images = vec![Some(png(800, 600)), None, Some(png(400, 1600)), Some(png(1440, 900)), Some(png(10, 10))];
-        let (bytes, _) = contact_sheet(&images, 4, 1200);
+        let images = [Some(png(800, 600)), None, Some(png(400, 1600)), Some(png(1440, 900)), Some(png(10, 10))];
+        let thumbs: Vec<_> =
+            images.iter().map(|b| b.as_ref().and_then(|b| thumbnail(b, cell_width(4, 1200)))).collect();
+        let (bytes, _) = contact_sheet(&thumbs, 4, 1200);
         let img = image::load_from_memory(&bytes).unwrap();
         assert_eq!(img.width(), 1200);
         assert!(img.height() > 200 && img.height() < 2000, "{}", img.height());
