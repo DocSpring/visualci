@@ -100,6 +100,24 @@ async fn only_staff_can_grant_admin_access(app: Application) -> laravel::Result<
     let mcp = token_of(connect(&app, &grace, &mcp_resource(), "admin").await);
     assert_eq!(scopes(&mcp, &mcp_resource()).await, ["mcp"]);
     rpc(&app, "/mcp/admin", &mcp, "tools/list", json!({})).await.assert_status(401);
+    // Even staff can't widen /mcp's grant by editing the form: admin is granted only on the admin endpoint.
+    let staff_tampered = app
+        .post("/oauth/authorize")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("sec-fetch-site", "same-origin")
+        .body(form(&[
+            ("response_type", "code"),
+            ("client_id", sly.as_str()),
+            ("redirect_uri", REDIRECT),
+            ("code_challenge", CHALLENGE),
+            ("code_challenge_method", "S256"),
+            ("resource", mcp_resource().as_str()),
+            ("scope", "admin"),
+            ("decision", "approve"),
+        ]))
+        .acting_as(&grace)
+        .await;
+    staff_tampered.assert_status(403);
     Ok(())
 }
 
