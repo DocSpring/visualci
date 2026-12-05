@@ -223,10 +223,16 @@ const gallery = galleryBuildModel(galleryManifest, {
 })
 const galleryShots = galleryManifest.groups.reduce((n, g) => n + g.items.length, 0)
 
+/** Desktop before phone, then light before dark, as the gallery's switches list them. */
+const variantsBySize = (variants) => {
+  const rank = (v) => ['desktop', 'phone'].indexOf(v.values.size) * 2 + ['light', 'dark'].indexOf(v.values.theme)
+  return [...variants].sort((a, b) => rank(a) - rank(b))
+}
+
 function galleryMarkdown() {
   const head = `VisualCI's own screenshots of its web app, light and dark, on a desktop and on a phone, as approved on main, from its public gallery (${SITE}/docs/gallery.md). Each has a 2x copy for high-density screens (the same URL ending in -2x.png). The manifest: ${GALLERY_MANIFEST}`
   const sections = gallery.groups.map(
-    (g) => `## ${g.title}\n\n` + g.screens.map((sc) => `- ${sc.title}: ${sc.variants.map((v) => `[${v.size}, ${v.theme}](${v.url})`).join(', ')}`).join('\n'),
+    (g) => `## ${g.title}\n\n` + g.screens.map((sc) => `- ${sc.title}: ${variantsBySize(sc.variants).map((v) => `[${v.values.size}, ${v.values.theme}](${v.url})`).join(', ')}`).join('\n'),
   )
   return [head, ...sections].join('\n\n')
 }
