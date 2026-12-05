@@ -127,8 +127,8 @@ async fn the_admin_consent_page_warns_and_names_the_redirect_host(app: Applicati
     let page = app.get(format!("/oauth/authorize?{}", query(&admin_resource()))).acting_as(&grace).await;
     page.assert_ok();
     let html = page.text();
-    assert!(html.contains("<strong>Admin access.</strong>") && html.contains("read every"), "{html}");
-    assert!(html.contains("<code>127.0.0.1:9999</code>"), "the redirect host: {html}");
+    assert!(html.contains("Admin access.") && html.contains("read every"), "{html}");
+    assert!(html.contains("sent to 127.0.0.1:9999."), "the redirect host: {html}");
     let public = app.get(format!("/oauth/authorize?{}", query(&mcp_resource()))).acting_as(&grace).await;
     public.assert_ok();
     assert!(!public.text().contains("Admin access."), "only on the admin resource");

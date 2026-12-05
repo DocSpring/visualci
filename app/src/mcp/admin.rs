@@ -2,7 +2,8 @@
 //! feature agents. Ported from the Loco server's admin module, with the same tools, arguments and answers.
 //!
 //! - Only OAuth access tokens bound to `<mcp url>/mcp/admin` with the `admin` scope, for a staff user (`users.staff`),
-//!   get in ([`handle`]). Only staff can grant that scope at all ([`crate::auth::oauth::granted_scopes`]). Personal
+//!   get in ([`handle`]). Only staff can grant that scope at all ([`crate::auth::oauth::granted_scopes`], the OAuth
+//!   server's `grant_scopes` hook, with `admin` restricted to it). Personal
 //!   and project tokens don't work here, and `/mcp` never lists these tools.
 //! - Read-only tools first: feedback, users and organizations, billing state, recent failures, emails, the sign-up
 //!   waitlist, and the regular server's build and snapshot tools for any organization (staff act as an admin of every
