@@ -41,6 +41,13 @@ pub fn renderer_key(engine: &str, dpi: i32, renderer_version: &str) -> String {
     format!("{engine}/{dpi}dpi/{renderer_version}")
 }
 
+/// Whether two renderer keys ([`renderer_key`]) differ only in VisualCI's renderer version: the same engine and DPI.
+#[must_use]
+pub fn only_version_differs(a: &str, b: &str) -> bool {
+    let settings = |k: &str| k.rsplit_once('/').map(|(s, _)| s.to_string());
+    a != b && settings(a).is_some() && settings(a) == settings(b)
+}
+
 /// The organization's own pages under `app.visualci.com/<org>/`, which a project's slug can't take.
 pub const RESERVED_SLUGS: &[&str] = &["billing", "repositories", "settings"];
 

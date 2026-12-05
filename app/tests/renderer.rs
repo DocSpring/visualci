@@ -1103,3 +1103,91 @@ async fn drawn_with_warnings(app: Application) -> laravel::Result<()> {
     assert_eq!(snapshot["warning"].as_str(), render.warning.as_deref(), "{snapshot}");
     Ok(())
 }
+
+/// Draw the next claimed render with `pages` pages (each its own PNG) and complete it: its id.
+async fn draw_next(app: &Application, pages: usize, seed: u8) -> i64 {
+    let (render_id, claim_token) = claim(app).await;
+    let pngs: Vec<Vec<u8>> = (0..pages).map(|i| png_of([seed, u8::try_from(i).unwrap(), 30, 255])).collect();
+    let refs: Vec<&[u8]> = pngs.iter().map(Vec::as_slice).collect();
+    let urls = uploads(app, render_id, &claim_token, &refs).await;
+    for png in &pngs {
+        if let Some(url) = urls[visualci_core::sha256_hex(png)].as_str() {
+            put(url, png.clone(), "image/png").await;
+        }
+    }
+    let listed: Vec<Value> = pngs.iter().map(|p| page(p, "")).collect();
+    complete(app, render_id, &claim_token, json!(listed)).await.assert_ok();
+    render_id
+}
+
+/// What build `commit` was charged, and the references of its credit transactions.
+async fn charged(commit: &str) -> laravel::Result<(Value, String)> {
+    let build = Build::query().filter(Build::commit_sha.eq(commit)).first().await?.unwrap();
+    assert_eq!(build.state, "completed", "build {commit}");
+    let id = build.id;
+    let references: Vec<String> = db::query!("SELECT reference FROM credit_transactions WHERE build_id = {id}")
+        .select()
+        .await?
+        .iter()
+        .map(|r| r.try_get::<Option<String>>("reference").unwrap().unwrap_or_default())
+        .collect();
+    Ok((build.charged, references.join("; ")))
+}
+
+/// A base drawn again only because VisualCI's renderer version changed (the same engine and DPI) costs the build
+/// nothing, and its credit history says so; the head's own pages are charged as usual. A base drawn again because the
+/// project's own settings changed (here its DPI) is charged like any page (sc-10019).
+#[laravel::test]
+async fn a_base_redrawn_for_a_renderer_update_is_free_but_a_settings_change_is_charged(
+    app: Application,
+) -> laravel::Result<()> {
+    Box::pin(renderer_update_free(app)).await
+}
+
+async fn renderer_update_free(app: Application) -> laravel::Result<()> {
+    fixtures::blob_store().await?;
+    // Each case in a project of its own: a baseline drawn on main, then a build whose head changed.
+    for (case, old_key, free) in [("u", "pdfbox/140dpi/0", true), ("s", "pdfbox/72dpi/1", false)] {
+        let token = project_token().await?;
+        let (first, commit) = (format!("{case}1"), format!("{case}2"));
+        waiting_build_of(&app, &token, &first, Some(&format!("{case} base"))).await;
+        draw_next(&app, 2, 1).await;
+        assert_eq!(
+            Build::query().filter(Build::commit_sha.eq(first.as_str())).first().await?.unwrap().state,
+            "completed"
+        );
+        // The baseline was drawn by an older renderer (version 0), or with other settings (72 dpi): the base is drawn
+        // again the way the head is.
+        db::query!("UPDATE renders SET renderer = {old_key} WHERE state = 'done' AND renderer = 'pdfbox/140dpi/1'")
+            .update()
+            .await?;
+        let commit = commit.as_str();
+        waiting_build_of(&app, &token, commit, Some(&format!("{case} head"))).await;
+        // The head's render is queued first (1 page), then the base's (2 pages).
+        let head = draw_next(&app, 1, 10).await;
+        let base = draw_next(&app, 2, 20).await;
+        assert_eq!(Render::find_or_fail(head).await?.renderer, "pdfbox/140dpi/1");
+        assert!(!Render::find_or_fail(head).await?.renderer_update, "the head's own render is never free");
+        assert_eq!(Render::find_or_fail(base).await?.renderer_update, free, "{case}");
+        let (charged, references) = charged(commit).await?;
+        let build_id = Build::query().filter(Build::commit_sha.eq(commit)).first().await?.unwrap().id;
+        let spent: i64 =
+            db::query!("SELECT COALESCE(-SUM(amount), 0)::BIGINT FROM credit_transactions WHERE build_id = {build_id}")
+                .scalar()
+                .await?
+                .unwrap_or(0);
+        let charged_pages = if free { 1 } else { 3 };
+        let expected =
+            app::domain::processing::Usage { snapshot_checks: 1, rendered_pages: charged_pages, ..Default::default() };
+        assert_eq!(spent, expected.credits(), "{commit}: {references}");
+        assert_eq!(charged["rendered_pages"], charged_pages, "{charged}");
+        if free {
+            assert_eq!(charged["renderer_update_pages"], 2, "{charged}");
+            assert!(references.contains("2 pages redrawn (renderer update, not charged)"), "{references}");
+        } else {
+            assert_eq!(charged["renderer_update_pages"], 0, "{charged}");
+            assert!(!references.contains("renderer update"), "{references}");
+        }
+    }
+    Ok(())
+}

@@ -40,4 +40,7 @@ pub struct Render {
     /// What the renderer drew differently from the PDF as written, one warning a line (a form field drawn with a
     /// fallback appearance); `None` for a render without any.
     pub warning: Option<String>,
+    /// A base's PDF drawn again only because VisualCI's renderer version changed: its pages aren't charged.
+    #[default]
+    pub renderer_update: bool,
 }

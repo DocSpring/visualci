@@ -78,9 +78,26 @@ pub async fn find_or_queue(
     source_blob: &str,
     made_by: Option<i64>,
 ) -> laravel::Result<Render> {
+    find_or_queue_as(project_id, fingerprint, renderer, source_blob, made_by, false).await
+}
+
+/// [`find_or_queue`], saying whether the render it queues (or queues again) is a renderer update: a base's PDF drawn
+/// again only because VisualCI's renderer version changed, whose pages `made_by` isn't charged for. A render that
+/// already exists keeps what it was.
+///
+/// # Errors
+/// On a database error.
+pub async fn find_or_queue_as(
+    project_id: i64,
+    fingerprint: &str,
+    renderer: &str,
+    source_blob: &str,
+    made_by: Option<i64>,
+    renderer_update: bool,
+) -> laravel::Result<Render> {
     db::query!(
-        "INSERT INTO renders (project_id, source_fingerprint, renderer, source_blob, made_by_build_id) \
-         VALUES ({project_id}, {fingerprint}, {renderer}, {source_blob}, {made_by}) \
+        "INSERT INTO renders (project_id, source_fingerprint, renderer, source_blob, made_by_build_id, renderer_update) \
+         VALUES ({project_id}, {fingerprint}, {renderer}, {source_blob}, {made_by}, {renderer_update}) \
          ON CONFLICT (project_id, source_fingerprint, renderer) DO UPDATE SET used_at = now() \
          WHERE renders.used_at IS NULL OR renders.used_at < now() - interval '1 hour'"
     )
@@ -100,7 +117,12 @@ pub async fn find_or_queue(
         update!(render { state: "queued", source_blob }).await?;
         // The build that queues it again pays for its pages: the one whose attempt failed was charged without them.
         let id = render.id;
-        db::query!("UPDATE renders SET made_by_build_id = {made_by} WHERE id = {id}").update().await?;
+        db::query!(
+            "UPDATE renders SET made_by_build_id = {made_by}, renderer_update = {renderer_update} WHERE id = {id}"
+        )
+        .update()
+        .await?;
+        render.renderer_update = renderer_update;
     }
     Ok(render)
 }
