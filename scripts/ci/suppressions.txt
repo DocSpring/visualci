@@ -11,22 +11,28 @@
 .github/zizmor.yml zizmor: ignore[audit] -- not a suppression: the file's comment showing the syntax
 clients/github-action/action.yml zizmor: ignore[github-env] -- GITHUB_PATH gets a directory under RUNNER_TEMP named from the workflow author's own inputs
 
+# docker/renderer.Dockerfile's two hadolint warnings wait for the renderer's next rebuild (sc-9674): any edit to that file rebuilds the renderer image.
+.github/workflows/ci.yml --ignore DL3003 -- the renderer's PDFBox step cds; fixed in its rebuild (sc-9674)
+.github/workflows/ci.yml --ignore DL4006 -- the renderer's PDFBox step pipes without pipefail; fixed in its rebuild (sc-9674)
+lefthook.yml --ignore DL3003 -- the same two renderer warnings in the hook (sc-9674)
+lefthook.yml --ignore DL4006 -- the same two renderer warnings in the hook (sc-9674)
+
 # Rust
-app/src/domain/compare.rs #[allow(clippy::too_many_arguments) -- page_state takes the snapshot, both pages and the diff settings; a struct would only be built to be taken apart
+app/src/domain/compare.rs #[allow(clippy::too_many_arguments) -- page_state takes the snapshot, store, project, both pages, the diff options and the mask; a struct would only be built to be taken apart
 app/src/domain/detail.rs #[allow(clippy::cast_precision_loss) -- changed and total line counts as f64 for a fraction; counts never come near 2^52
 app/src/domain/processing.rs #[allow(clippy::too_many_lines) -- process() is the build pipeline, kept in one function so its steps (and what holds no transaction) read in order
 app/src/domain/retention.rs #[allow(clippy::cast_precision_loss) -- a byte total shown in MB with one decimal; precision past 2^52 doesn't matter there
 app/src/mcp/admin.rs #![allow(clippy::doc_markdown) -- doc comments here are the tools' descriptions agents read, as prose, not rustdoc
 app/src/mcp/args.rs #![allow(clippy::doc_markdown) -- doc comments here become the JSON schemas' descriptions agents read, as prose
-app/tests/oauth_client/mod.rs #![allow(dead_code) -- a helper module each test binary includes; each uses only part of it
+app/tests/oauth_client/mod.rs #![allow(dead_code) -- the OAuth test client's helpers; not every one has a test using it yet
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
 clients/gallery/rust/tests/examples.rs #[allow(dead_code) -- the examples are compiled as modules to test them, so their main() is unused
-crates/visualci-cli/src/client.rs #[allow(clippy::type_complexity) -- a test helper's return type, used in two tests
+crates/visualci-cli/src/client.rs #[allow(clippy::type_complexity) -- a test helper's return type (the server's URL and request count, and the last bundle); a type alias for it would be used twice
 crates/visualci-wasm/src/lib.rs #![allow(unsafe_code) -- the wasm exports hand the page raw pointers into linear memory; there is no safe form
 crates/visualci-wasm/src/lib.rs #[allow(clippy::too_many_arguments) -- a wasm export takes plain numbers and pointers, never a struct
 
 # Others
 clients/gallery/js/test/hydrate.test.ts @ts-expect-error -- deletes a DOM method to test the fallback for Safari before 15.4
 clients/gallery/ruby/lib/visualci/gallery/engine.rb rubocop:disable Rails/OutputSafety -- the gallery renderer escapes everything it outputs
-scripts/ci/test_migration_safety.py # noqa: E402 -- the import has to follow the sys.path change that finds the module
+scripts/ci/test_migration_safety.py noqa: E402 -- the import has to follow the sys.path change that finds the module
