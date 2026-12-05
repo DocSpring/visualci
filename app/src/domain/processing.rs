@@ -788,6 +788,8 @@ pub async fn process(build: Build, store: &BlobStore, renderer_version: &str) ->
     if earlier.iter().any(|w| w == LOCAL_FINISHED) {
         warnings.push(LOCAL_FINISHED.to_string());
     }
+    // So does a build an empty rerun finalized.
+    warnings.extend(earlier.iter().filter(|w| w.starts_with(super::reruns::ADOPTED_PREFIX)).cloned());
     let has_base = !base_snapshots.is_empty();
 
     let warnings = serde_json::json!(warnings);

@@ -53,7 +53,7 @@ Parallel jobs can share one build:
 
 Add `--subset` when some jobs may not run. Snapshots that weren't sent are then carried forward instead of counted as removed.
 
-A rerun of only the failed jobs, under a new nonce, can leave a suite whose jobs passed with a new build that is sent nothing. When an earlier build of the same suite already compared the commit on the same branch, the empty build gets that build's result (and follows its review) rather than failing. Its warning names the earlier build.
+A rerun of only the failed jobs, under a new nonce, can leave a suite whose jobs passed with a new build that is sent nothing. When an earlier build of the same suite already compared the commit on the same branch, the empty build gets that build's result (and follows its review) rather than failing. Its warning names the earlier build. An earlier build that was sent snapshots but never finalized (its finalizing job didn't run) is finalized by the empty build and followed, once nothing has arrived for it for 5 minutes, even after VisualCI gave up on it at the hour.
 
 ## Several suites in one project
 

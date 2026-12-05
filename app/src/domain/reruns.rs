@@ -9,6 +9,14 @@
 //! of the same project, suite (`name`), environment, commit and branch has been finalized and wasn't itself empty. While
 //! that build is still processing, the empty one waits, processing, and concludes when it does.
 //!
+//! When no earlier build was finalized, the first workflow may have stopped before finalizing it: its suite's jobs sent
+//! their snapshots, then another job failed, and the job that finalizes never ran. The rerun carries the suite's jobs
+//! over without running them, so its build is empty, and the earlier build is still `receiving`, or already failed:
+//! given up on after the hour, or closed when its GitHub Actions run failed. The empty build then finalizes that build
+//! (reopening a failed one) and follows it, on being finalized itself ([`unfinished`], [`adopt`]): only one of the same
+//! project, suite, environment, commit and branch that was sent snapshots and, while receiving, has had nothing arrive
+//! for [`ADOPT_AFTER_MINUTES`], so a workflow still uploading is never cut short.
+//!
 //! A build that was sent exactly what such an earlier build was sent follows it too (case studies, 9b): a workflow run
 //! for both `push` and `pull_request` sends the same snapshots of the same commit twice, and comparing them again would
 //! only charge for the same result. Exactly: the same snapshots (name, platform, environment, kind, contents, settings
@@ -20,6 +28,7 @@ use laravel::db;
 use laravel::model::update;
 
 use super::builds::EMPTY_BUILD;
+use super::processing;
 use crate::models::Build;
 
 /// The warning on a build that was sent no snapshots and follows an earlier one.
@@ -28,6 +37,21 @@ pub fn covered_warning(number: i32) -> String {
     format!(
         "No snapshots were sent in this run; build #{number} already covers this commit (a rerun of failed jobs?), so \
          this build shows its result."
+    )
+}
+
+/// How long nothing must have arrived for an unfinished earlier build before an empty rerun finalizes it.
+pub const ADOPT_AFTER_MINUTES: i32 = 5;
+
+/// How [`adopted_warning`] starts: processing keeps it.
+pub const ADOPTED_PREFIX: &str = "Finalized by build #";
+
+/// The warning on an unfinished build that an empty rerun finalized.
+#[must_use]
+pub fn adopted_warning(number: i32) -> String {
+    format!(
+        "{ADOPTED_PREFIX}{number}: this run's jobs sent their snapshots but the job that finalizes never ran (a \
+         failed job before it?), and build #{number}, a rerun of the failed jobs, sent this suite nothing."
     )
 }
 
@@ -82,6 +106,105 @@ pub async fn covering(build: &Build) -> laravel::Result<Option<Build>> {
     .select_as()
     .await?;
     Ok(found.into_iter().next())
+}
+
+/// The unfinished build an empty CI build would finalize and follow, when no finalized build covers it: the newest
+/// earlier CI build of the same project, suite, environment, commit and branch that follows no build, was sent at least
+/// one snapshot, and either is still receiving, with nothing arriving for [`ADOPT_AFTER_MINUTES`] (no snapshot or bundle
+/// upload, and no bundle still being sent or unpacked), or failed only because it was never finalized: given up on
+/// after the hour ([`processing::ABANDONED`]) or closed when its GitHub Actions run failed
+/// ([`processing::run_ended_error`]).
+///
+/// # Errors
+/// On a database error.
+pub async fn unfinished(build: &Build) -> laravel::Result<Option<Build>> {
+    if build.mode != "ci" {
+        return Ok(None);
+    }
+    let (id, project_id, name, environment, sha, branch) = (
+        build.id,
+        build.project_id,
+        build.name.as_str(),
+        build.environment.as_str(),
+        build.commit_sha.as_str(),
+        build.branch.as_str(),
+    );
+    let (minutes, abandoned, run_ended) = (ADOPT_AFTER_MINUTES, processing::ABANDONED, run_ended_pattern());
+    let found: Vec<Build> = db::query!(
+        "SELECT b.* FROM builds b WHERE b.project_id = {project_id} AND b.name = {name} \
+           AND b.environment = {environment} AND b.commit_sha = {sha} AND b.branch = {branch} AND b.mode = 'ci' \
+           AND b.id < {id} AND b.covered_by_build_id IS NULL \
+           AND EXISTS (SELECT 1 FROM snapshots s WHERE s.build_id = b.id AND NOT s.carried_forward \
+             AND s.state <> 'removed' AND s.platform <> 'visualci') \
+           AND ((b.state = 'receiving' \
+               AND NOT EXISTS (SELECT 1 FROM bundle_uploads u WHERE u.build_id = b.id \
+                 AND u.state IN ('pending', 'uploaded', 'unpacking')) \
+               AND GREATEST(b.updated_at, \
+                 COALESCE((SELECT MAX(s.updated_at) FROM snapshots s WHERE s.build_id = b.id), b.created_at), \
+                 COALESCE((SELECT MAX(u.updated_at) FROM bundle_uploads u WHERE u.build_id = b.id), b.created_at)) \
+                 < now() - make_interval(mins => {minutes})) \
+             OR (b.state = 'failed' AND b.finalized_at IS NULL \
+               AND (b.error = {abandoned} OR b.error LIKE {run_ended}))) \
+         ORDER BY b.id DESC LIMIT 1"
+    )
+    .select_as()
+    .await?;
+    Ok(found.into_iter().next())
+}
+
+/// A `LIKE` pattern for every [`processing::run_ended_error`].
+fn run_ended_pattern() -> String {
+    let error = processing::run_ended_error("failed", "%");
+    let start = error.split(" failed, ").next().unwrap_or_default();
+    format!("{start} %")
+}
+
+/// When an empty CI build is finalized and no finalized build covers its commit, but an [`unfinished`] one does: it
+/// follows that build, which is finalized with [`adopted_warning`] and queued. Called on finalizing, before the empty
+/// build is processed, so [`follow`] finds it following and the two are processed one after the other.
+///
+/// # Errors
+/// On a database or queue error.
+pub async fn adopt(build: &Build) -> laravel::Result<()> {
+    if build.mode != "ci" || build.state != "processing" || build.covered_by_build_id.is_some() {
+        return Ok(());
+    }
+    if sent(build.id).await? > 0 || covering(build).await?.is_some() {
+        return Ok(());
+    }
+    let Some(earlier) = unfinished(build).await? else { return Ok(()) };
+    // A failed build is reopened: its error, conclusion and review state are processing's to set again.
+    let (id, state, warning) = (earlier.id, earlier.state.as_str(), adopted_warning(build.number));
+    let finalized = db::query!(
+        "UPDATE builds SET state = 'processing', finalized_at = now(), updated_at = now(), \
+           error = NULL, error_code = NULL, conclusion = NULL, review_state = 'none', completed_at = NULL, \
+           shards_finalized = COALESCE((SELECT jsonb_agg(n) FROM generate_series(0, shard_total - 1) AS n), '[]'), \
+           warnings = warnings || jsonb_build_array({warning}::TEXT) \
+         WHERE id = {id} AND state = {state} AND covered_by_build_id IS NULL AND finalized_at IS NULL RETURNING id"
+    )
+    .select()
+    .await?;
+    if finalized.is_empty() {
+        // Finalized, expired or adopted meanwhile: processing decides what the empty build does.
+        return Ok(());
+    }
+    let mut me = build.clone();
+    let warnings = with_warning(&me, earlier.number, true);
+    update!(me { covered_by_build_id: Some(earlier.id), warnings }).await?;
+    tracing::info!(
+        build_id = id,
+        by = build.id,
+        from = state,
+        "an empty rerun finalized the unfinished build of its commit"
+    );
+    // Within a request (finalizing through the API or MCP): never wait on Stripe for an automatic reload (sc-9146).
+    let earlier = processing::stop_if_out_of_credits_without_reloading(Build::find_or_fail(id).await?).await?;
+    if earlier.state == "processing" {
+        crate::jobs::process_build::ProcessBuild { build_id: id }.dispatch().await?;
+    } else {
+        crate::events::BuildChanged { build_id: id }.dispatch().await?;
+    }
+    Ok(())
 }
 
 /// The earlier build this CI build is the other half of, when a workflow runs on both `push` and `pull_request`: the
