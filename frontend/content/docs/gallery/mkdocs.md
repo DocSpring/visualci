@@ -8,7 +8,7 @@ The `visualci-gallery` Python package comes with an MkDocs plugin. A `visualci-g
 It needs MkDocs 1.6 or later and Python 3.10 or later (tested with Material for MkDocs 9.8):
 
 ```sh
-pip install "visualci-gallery[mkdocs]==0.6.0"
+pip install "visualci-gallery[mkdocs]==0.7.0"
 ```
 
 A block needs your project's manifest URL, `https://app.visualci.com/g/<org>/<project>.json`, which works once the project's gallery is on. The examples use `acme/web`. Every snippet below is a file from the [example site](https://github.com/DocSpring/visualci/tree/main/clients/gallery/python/examples/mkdocs), which VisualCI's tests build and check in a browser.
@@ -129,6 +129,13 @@ theme_switch: false
 ```
 ````
 
+## One release's screenshots
+
+`ref: v1.0.0` in a block (or in the plugin's settings, for every block) shows the gallery as it was at that release,
+when your project [reports versions](/docs/gallery/versions/): the plugin reads `…/web@v1-0-0.json` in place of the
+main manifest, and a block's `ref: null` goes back to it. `versions: true` adds a Version switch over the grid, so
+readers can move between Latest and every release ([Versions](/docs/gallery/options/#versions)).
+
 ## When the manifest can't be read
 
 The plugin tries three times, then fails the build with an error that names the page and the URL. It also fails the build when the manifest has nothing to show, the block isn't valid YAML, or an option is invalid. The site you have keeps serving its last build until VisualCI answers again.
@@ -138,7 +145,7 @@ The plugin tries three times, then fails the build with an error that names the 
 Pin the package in your requirements, so an update is a change you make:
 
 ```sh
-pip install "visualci-gallery[mkdocs]==0.6.0"
+pip install "visualci-gallery[mkdocs]==0.7.0"
 ```
 
 ## A band on the homepage

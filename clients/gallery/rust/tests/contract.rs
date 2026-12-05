@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use visualci_gallery::{
-    Error, Gallery, Options, ScreenshotOptions, build_model, render, screenshot, screenshot_markdown,
+    Error, Gallery, Options, ScreenshotOptions, build_model, manifest_url, options_json, render, screenshot,
+    screenshot_markdown,
 };
 
 fn contract() -> PathBuf {
@@ -199,6 +200,56 @@ fn search_zoom_and_new_badges_builders_match_json_options() {
     );
     let invalid = Options::default().search_from(1_000_001);
     assert!(matches!(render(&manifest, &invalid), Err(Error::Invalid(m)) if m == "gallery option search is invalid"));
+}
+
+#[test]
+fn versions_builder_matches_json_options() {
+    let dir = contract().join("fixtures/versions-pinned");
+    let manifest = read(&dir.join("manifest.json"));
+    let from_json = Options::from_json(&read(&dir.join("options.json"))).unwrap();
+    let built = Options::default().versions(true).title(None);
+    assert_eq!(render(&manifest, &from_json).unwrap(), render(&manifest, &built).unwrap());
+    // The setters write only what's set, as a site writing the options as JSON would; a None title is kept.
+    let built = Options::default()
+        .screen("billing", None, Some("Plans"))
+        .group("app", None, Some("desktop"), None)
+        .preload_caps(Some(2), None, None, None)
+        .see_all("/shots", None)
+        .dimension("lang", None, None, &[("en", Some("English"), None)])
+        .versions(true);
+    assert_eq!(
+        options_json(&built),
+        r#"{"dimensions":[{"key":"lang","values":[{"key":"en","label":"English"}]}],"groups":{"app":{"size":"desktop"}},"preload":{"fold":2},"screens":{"billing":{"caption":"Plans"}},"seeAll":{"href":"/shots"},"versions":true}"#
+    );
+    // Options other than the contract's, and null ones but the title, aren't carried; 3.0 is 3.
+    let json = serde_json::json!({"title": null, "zoom": null, "headingLevel": 3.0, "ref": "v1", "versions": true});
+    assert_eq!(options_json(&Options::from_json(&json).unwrap()), r#"{"headingLevel":3,"title":null,"versions":true}"#);
+    // The strip has no Version switch.
+    let model = build_model(&manifest, &Options::default().versions(true).layout("strip")).unwrap();
+    assert_eq!(model.versions, None);
+}
+
+/// contract/refs.json: each manifest URL and ref gives exactly its URL, or is refused with its message.
+#[test]
+fn refs() {
+    let cases = read(&contract().join("refs.json"));
+    let mut checked = 0;
+    for case in cases.as_array().unwrap() {
+        let url = case["manifest"].as_str().unwrap();
+        let reference = match &case["ref"] {
+            Value::Null => None,
+            Value::String(s) => Some(s.as_str()),
+            // A ref that isn't a string (2) can't be passed in Rust: manifest_url takes an Option<&str>.
+            _ => continue,
+        };
+        match (manifest_url(url, reference), case.get("url"), case.get("error")) {
+            (Ok(got), Some(want), None) => assert_eq!(want.as_str().unwrap(), got, "{case}"),
+            (Err(Error::Invalid(got)), None, Some(want)) => assert_eq!(want.as_str().unwrap(), got, "{case}"),
+            (result, ..) => panic!("{case}: {result:?}"),
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, cases.as_array().unwrap().len() - 1);
 }
 
 #[test]

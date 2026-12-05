@@ -37,5 +37,32 @@
       {{- end -}}
     {{- end -}}
   {{- end -}}
+  {{- /* The versions the project reported, after the groups: each with a key (not "latest", not another's), a label
+  and its own manifest's URL, ending in @{key}.json; and in a version's manifest, which version it is. */ -}}
+  {{- if not $err -}}
+    {{- $ok := true -}}
+    {{- $versions := index . "versions" -}}
+    {{- if ne $versions nil -}}
+      {{- if eq (partial "visualci-gallery/kind.html" $versions) "list" -}}
+        {{- $seen := slice -}}
+        {{- range $v := $versions -}}
+          {{- if ne (partial "visualci-gallery/kind.html" $v) "map" }}{{ $ok = false }}{{ break }}{{ end -}}
+          {{- $key := index $v "key" -}}
+          {{- $label := index $v "label" -}}
+          {{- $manifest := index $v "manifest" -}}
+          {{- if not (and (eq (printf "%T" $key) "string") (findRE `\A[a-z0-9]+(-[a-z0-9]+)*\z` $key 1) (ne $key "latest") (not (in $seen $key))) }}{{ $ok = false }}{{ break }}{{ end -}}
+          {{- $seen = $seen | append $key -}}
+          {{- if not (and (eq (printf "%T" $label) "string") (ne $label "") (partial "visualci-gallery/absolute.html" $manifest) (strings.HasSuffix $manifest (printf "@%s.json" $key))) }}{{ $ok = false }}{{ break }}{{ end -}}
+        {{- end -}}
+      {{- else -}}
+        {{- $ok = false -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $version := index . "version" -}}
+    {{- if and $ok (ne $version nil) -}}
+      {{- $ok = and (eq (partial "visualci-gallery/kind.html" $version) "map") (in (slice "null" "string") (partial "visualci-gallery/kind.html" (index $version "key"))) -}}
+    {{- end -}}
+    {{- if not $ok }}{{ $err = "the gallery manifest's versions are invalid" }}{{ end -}}
+  {{- end -}}
 {{- end -}}
 {{- return $err -}}

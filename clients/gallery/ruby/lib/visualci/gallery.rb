@@ -30,7 +30,7 @@ module VisualCI
       'label' => 'Screenshots', 'open' => '{title}: view full size', 'previous' => 'Previous screen',
       'next' => 'Next screen', 'close' => 'Close', 'back' => 'Scroll back', 'forward' => 'Scroll forward',
       'credit' => 'Screenshots by {link}', 'and' => ' and ', 'search' => 'Search screens', 'empty' => 'No screens match',
-      'new' => 'New', 'change' => 'New in {title}: see what changed'
+      'new' => 'New', 'change' => 'New in {title}: see what changed', 'version' => 'Version', 'latest' => 'Latest'
     }.freeze
     SEE_ALL_TEXT = 'See all screenshots'
     # The search box's default threshold: shown once the gallery has this many screens (SPEC.md, "Options").
@@ -64,12 +64,23 @@ module VisualCI
     ID = /\A[A-Za-z][A-Za-z0-9_-]*\z/
     UNSET = Object.new.freeze
     private_constant :UNSET
+    # The options' names in the contract's spelling (SPEC.md, "Options"), by their Ruby keyword: what the Version
+    # switch carries to the browser.
+    OPTION_NAMES = {
+      title: 'title', heading_level: 'headingLevel', id: 'id', dimensions: 'dimensions', screens: 'screens',
+      order: 'order', groups: 'groups', group_order: 'groupOrder', credit: 'credit', layout: 'layout',
+      theme_switch: 'themeSwitch', see_all: 'seeAll', preload: 'preload', deep_links: 'deepLinks', text: 'text',
+      search: 'search', zoom: 'zoom', new_badges: 'newBadges', versions: 'versions'
+    }.freeze
+    private_constant :OPTION_NAMES
 
     module_function
 
     # The manifest at `url`, parsed. Raises Error, naming the URL, when it can't be read (a network error, a timeout,
-    # a status other than 200, JSON that doesn't parse) after `attempts` tries.
-    def fetch(url, timeout: 20, attempts: 3)
+    # a status other than 200, JSON that doesn't parse) after `attempts` tries. With `ref` (a version's label or key,
+    # `'v2.0.0'`), that version's manifest, for a page that always shows that release (SPEC.md, "Pinning a version").
+    def fetch(url, ref: nil, timeout: 20, attempts: 3)
+      url = manifest_url(url, ref)
       last = nil
       attempts = [attempts.to_i, 1].max
       attempts.times do |i|
@@ -84,6 +95,18 @@ module VisualCI
         end
       end
       raise Error, "The screenshots gallery couldn't read #{url}: #{last.message}"
+    end
+
+    # The manifest to read: `url`, or with `ref`, that version's (`…/<project>@<key>.json`). The key is the server's:
+    # ASCII lower case, each run of anything else one hyphen, none at either end. Raises Error when `ref` isn't a
+    # string, its key is empty or `latest`, or `url` doesn't end in `.json`.
+    def manifest_url(url, ref = nil)
+      return url if ref.nil?
+
+      key = ref.is_a?(String) ? ref.gsub(/[A-Z]/, &:downcase).gsub(/[^a-z0-9]+/, '-').gsub(/\A-+|-+\z/, '') : ''
+      raise Error, 'gallery option ref is invalid' if key.empty? || key == 'latest' || !url.is_a?(String) || !url.end_with?('.json')
+
+      "#{url.delete_suffix('.json')}@#{key}.json"
     end
 
     # A GET that follows up to 5 redirects, as browsers' fetch does.
@@ -106,8 +129,13 @@ module VisualCI
     # The model (SPEC.md, "The model") as a Hash with the same keys as the fixtures' model.json.
     def model(manifest, title: UNSET, heading_level: nil, id: nil, dimensions: nil, screens: nil, order: nil,
               groups: nil, group_order: nil, credit: nil, layout: nil, theme_switch: nil, see_all: nil, preload: nil,
-              deep_links: nil, text: nil, search: nil, zoom: nil, new_badges: nil)
+              deep_links: nil, text: nil, search: nil, zoom: nil, new_badges: nil, versions: nil)
       check_manifest(manifest)
+      # The options as given, for the Version switch: those set, and a nil title.
+      given_options = OPTION_NAMES.filter_map do |name, contract|
+        value = binding.local_variable_get(name)
+        [contract, value] unless value.equal?(UNSET) || (value.nil? && name != :title)
+      end.to_h
       # Options in the contract's order (SPEC.md, "Validation"): the first problem is the error.
       level = opt(heading_level, 'headingLevel') { |v| integral?(v) }
       title = opt(title, 'title') { |v| v.is_a?(String) } unless title.equal?(UNSET)
@@ -130,6 +158,7 @@ module VisualCI
       search = SEARCH_FROM if search.nil?
       zoom = opt(zoom, 'zoom') { |v| boolean?(v) }
       new_badges = opt(new_badges, 'newBadges') { |v| boolean?(v) || (integral?(v) && v >= 1 && v <= 3650) }
+      versions = opt(versions, 'versions') { |v| boolean?(v) }
       title = text['label'] if title.equal?(UNSET)
       built = build_groups(manifest, dims, screens_opt, groups_opt, order, group_order)
       raise Error, 'the gallery manifest has no screenshots to show' if built.empty?
@@ -155,8 +184,48 @@ module VisualCI
                        else new_badges.to_i
                        end,
         'dimensions' => with_shapes(dims, built),
-        'groups' => built
+        'groups' => built,
+        'versions' => versions_model(manifest, given_options, versions == true && layout == 'grid')
       }
+    end
+
+    # The Version switch's model (SPEC.md, "The model"): the listed versions, the one shown and Latest's manifest.
+    def versions_model(manifest, given_options, on)
+      listed = manifest['versions'] || []
+      return nil if !on || listed.empty?
+
+      list = listed.map { |v| { 'key' => v['key'], 'label' => v['label'], 'manifest' => v['manifest'] } }
+      key = manifest['version'].is_a?(Hash) ? manifest['version']['key'] : nil
+      first = list[0]
+      {
+        'current' => key.is_a?(String) && list.any? { |v| v['key'] == key } ? key : 'latest',
+        'latest' => "#{first['manifest'].delete_suffix("@#{first['key']}.json")}.json",
+        'options' => canonical_json(given_options),
+        'list' => list
+      }
+    end
+
+    # JSON with every object's keys sorted by code point and no white space, strings escaping only `"`, `\` and
+    # U+0000 to U+001F, numbers as integers: the same bytes in every language (SPEC.md, "The model").
+    def canonical_json(value)
+      case value
+      when Hash
+        pairs = value.map { |k, v| [k.to_s, v] }.sort_by(&:first) # UTF-8 bytes sort as code points
+        "{#{pairs.map { |k, v| "#{json_string(k)}:#{canonical_json(v)}" }.join(',')}}"
+      when Array then "[#{value.map { |v| canonical_json(v) }.join(',')}]"
+      when String, Symbol then json_string(value.to_s)
+      when Float then value.finite? && value == value.floor ? value.to_i.to_s : value.to_s
+      when nil then 'null'
+      else value.to_s
+      end
+    end
+
+    JSON_ESCAPES = { '"' => '\\"', '\\' => '\\\\', "\b" => '\\b', "\t" => '\\t', "\n" => '\\n', "\f" => '\\f',
+                     "\r" => '\\r' }.freeze
+    private_constant :JSON_ESCAPES
+
+    def json_string(text)
+      %("#{text.gsub(/["\\\x00-\x1f]/) { |c| JSON_ESCAPES[c] || format('\\u%04x', c.ord) }}")
     end
 
     # How a manifest name pairs (SPEC.md, "A shot's name"): trailing `-`-separated tokens that are value keys, a CSS
@@ -490,6 +559,21 @@ module VisualCI
           end
         end
       end
+      raise Error, "the gallery manifest's versions are invalid" unless versions?(manifest['versions'], manifest['version'])
+    end
+
+    # The manifest's `versions` and `version` (SPEC.md, "Validation"): each listed version with a key no other has
+    # (not `latest`), a label and its own manifest's URL; `version` with a key that's nil or a string.
+    def versions?(versions, version)
+      seen = {}
+      (versions.nil? || (versions.is_a?(Array) && versions.all? do |v|
+        next false unless v.is_a?(Hash) && v['key'].is_a?(String) && KEY.match?(v['key']) && v['key'] != 'latest'
+        next false if seen[v['key']]
+
+        seen[v['key']] = true
+        v['label'].is_a?(String) && v['label'] != '' && v['manifest'].is_a?(String) &&
+          ABSOLUTE.match?(v['manifest']) && v['manifest'].end_with?("@#{v['key']}.json")
+      end)) && (version.nil? || (version.is_a?(Hash) && (version['key'].nil? || version['key'].is_a?(String))))
     end
 
     # An integer, or a float with no fraction (JSON can't tell 1440 from 1440.0 in JavaScript).
@@ -597,7 +681,8 @@ module VisualCI
 
     private_class_method :build_groups, :get, :size_of, :combinations, :values_of, :with_shapes, :dimension_entry,
                          :dimensions?, :resolve_dimensions, :common_folder, :rank, :check_manifest, :integral?,
-                         :positive_integral?, :bytes?, :thumb?, :preload?, :preload_model, :text?, :text_model, :boolean?, :opt, :strings, :texts, :fetch_key, :see_all?, :safe_href?
+                         :positive_integral?, :bytes?, :thumb?, :preload?, :preload_model, :text?, :text_model, :boolean?, :opt, :strings, :texts, :fetch_key, :see_all?, :safe_href?, :versions?, :versions_model,
+                         :canonical_json, :json_string
   end
 end
 

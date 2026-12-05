@@ -48,6 +48,20 @@ class GalleryContractTest < Minitest::Test
     end
   end
 
+  # refs.json: the URL a ref reads, or the refusal's message.
+  def test_refs
+    cases = read(File.join(CONTRACT, 'refs.json'))
+    refute_empty cases
+    cases.each do |c|
+      if c.key?('error')
+        error = assert_raises(VisualCI::Gallery::Error, c.inspect) { VisualCI::Gallery.manifest_url(c['manifest'], c['ref']) }
+        assert_equal c['error'], error.message
+      else
+        assert_equal c['url'], VisualCI::Gallery.manifest_url(c['manifest'], c['ref']), c.inspect
+      end
+    end
+  end
+
   def test_has_fixtures
     refute_empty Dir[File.join(CONTRACT, 'fixtures', '*')]
   end
@@ -137,6 +151,18 @@ class GalleryOptionsTest < Minitest::Test
     assert_includes html, '<p class="vg-empty" role="status" hidden>No screens match</p>'
   end
 
+  # The Version switch carries the options in the contract's spelling, whatever keys and values Ruby gave them.
+  def test_versions_options_in_contract_spelling
+    manifest = JSON.parse(File.read(File.expand_path('../../contract/fixtures/versions/manifest.json', __dir__), encoding: 'UTF-8'))
+    model = VisualCI::Gallery.model(manifest, versions: true, title: nil, heading_level: 3.0, theme_switch: false,
+                                              groups: { app: { fit: :contain } }, preload: { count: nil }, search: nil)
+    assert_equal '{"groups":{"app":{"fit":"contain"}},"headingLevel":3,"preload":{"count":null},"themeSwitch":false,' \
+                 '"title":null,"versions":true}', model['versions']['options']
+    assert_nil VisualCI::Gallery.model(manifest)['versions']
+    assert_nil VisualCI::Gallery.model(manifest, versions: true, layout: :strip)['versions']
+    assert_nil VisualCI::Gallery.model(MANIFEST, versions: true)['versions']
+  end
+
   def test_parse_shot_and_titles
     assert_equal({ key: 'shots/app/billing', values: { 'theme' => 'dark' }, x2: true, css_width: 1440 },
                  VisualCI::Gallery.parse_shot('shots/app/billing/1440-dark-2x'))
@@ -224,6 +250,21 @@ class GalleryFetchTest < Minitest::Test
       error = assert_raises(VisualCI::Gallery::Error) { VisualCI::Gallery.fetch(url, attempts: 1) }
       assert_equal "The screenshots gallery couldn't read #{url}: HTTP 503", error.message
     end
+  end
+
+  def test_fetches_a_version
+    serve('200 OK', '{"groups":[]}') do |url|
+      assert_equal({ 'groups' => [] }, VisualCI::Gallery.fetch(url, ref: 'v2.0.0', attempts: 1))
+    end
+    serve('404 Not Found', 'missing') do |url|
+      error = assert_raises(VisualCI::Gallery::Error) { VisualCI::Gallery.fetch(url, ref: 'v2.0.0', attempts: 1) }
+      assert_equal "The screenshots gallery couldn't read #{url.delete_suffix('.json')}@v2-0-0.json: HTTP 404", error.message
+    end
+  end
+
+  def test_refuses_a_bad_ref_before_fetching
+    error = assert_raises(VisualCI::Gallery::Error) { VisualCI::Gallery.fetch('http://127.0.0.1:1/g/acme/web.json', ref: 'Latest') }
+    assert_equal 'gallery option ref is invalid', error.message
   end
 
   def test_raises_on_bad_json

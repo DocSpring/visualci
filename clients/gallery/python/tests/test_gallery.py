@@ -14,6 +14,8 @@ from visualci_gallery import (
     build_model,
     fetch,
     humanize,
+    manifest_url,
+    options_json,
     parse_shot,
     render,
     screenshot,
@@ -68,6 +70,18 @@ class Contract(unittest.TestCase):
             with self.subTest(error=path.name):
                 self.assert_refused(path, lambda: render(manifest, **options(read(path))))
 
+    def test_refs(self):
+        """refs.json: the manifest a pinned version reads, or the refusal's message."""
+        cases = read(CONTRACT / "refs.json")
+        self.assertTrue(cases)
+        for c in cases:
+            with self.subTest(ref=c["ref"], manifest=c["manifest"]):
+                if "error" in c:
+                    with self.assertRaises(GalleryError) as e:
+                        manifest_url(c["manifest"], c["ref"])
+                    self.assertEqual(c["error"], str(e.exception))
+                else:
+                    self.assertEqual(c["url"], manifest_url(c["manifest"], c["ref"]))
 
 
 class Screenshots(unittest.TestCase):
@@ -205,10 +219,44 @@ class Helpers(unittest.TestCase):
             build_model(manifest, search=1.5)
 
 
+class Versions(unittest.TestCase):
+    def test_options_json_is_canonical(self):
+        # Whole floats (json.loads of 2.0) as integers; keys by code point, not UTF-16; only " \\ and controls escaped.
+        self.assertEqual(
+            '{"headingLevel":2,"screens":{"a":{"caption":"\\"/<>&\\\\\\b\\u001f\u00e9"},"\uff00":{},"\U0001f600":{}},'
+            '"title":null,"versions":true}',
+            options_json(
+                {
+                    "versions": True,
+                    "title": None,
+                    "zoom": None,
+                    "unknown": 1,
+                    "headingLevel": 2.0,
+                    "screens": {"\U0001f600": {}, "\uff00": {}, "a": {"caption": '"/<>&\\\b\x1f\u00e9'}},
+                }
+            ),
+        )
+
+    def test_versions_only_in_the_grid_with_listed_versions(self):
+        item = {"name": "a", "url": "https://x/a.png", "width": 10, "height": 10}
+        listed = [{"key": "v1", "label": "v1", "manifest": "https://x/g/a/w@v1.json"}]
+        manifest = {"groups": [{"name": "G", "items": [item]}], "versions": listed}
+        self.assertIsNone(build_model(manifest)["versions"])
+        self.assertIsNone(build_model(manifest, versions=True, layout="strip")["versions"])
+        self.assertIsNone(build_model({**manifest, "versions": []}, versions=True)["versions"])
+        model = build_model(manifest, versions=True, heading_level=3.0)["versions"]
+        self.assertEqual("https://x/g/a/w.json", model["latest"])
+        self.assertEqual('{"headingLevel":3,"versions":true}', model["options"])
+
+
 class Fetch(unittest.TestCase):
     def serve(self, status: int, body: bytes):
+        self.paths: list[str] = []
+        paths = self.paths
+
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                paths.append(self.path)
                 self.send_response(status)
                 self.end_headers()
                 self.wfile.write(body)
@@ -231,6 +279,18 @@ class Fetch(unittest.TestCase):
         with self.assertRaises(GalleryError) as e:
             fetch(url, attempts=1)
         self.assertEqual(f"The screenshots gallery couldn't read {url}: HTTP 503", str(e.exception))
+
+    def test_reads_a_pinned_version(self):
+        url = self.serve(200, b'{"groups": [1]}')
+        self.assertEqual({"groups": [1]}, fetch(url, ref="v2.0.0", attempts=1))
+        self.assertEqual(self.paths, ["/g/acme/web@v2-0-0.json"])
+
+    def test_refuses_a_bad_ref_before_fetching(self):
+        url = self.serve(200, b"{}")
+        with self.assertRaises(GalleryError) as e:
+            fetch(url, ref="latest", attempts=1)
+        self.assertEqual("gallery option ref is invalid", str(e.exception))
+        self.assertEqual(self.paths, [])
 
     def test_raises_on_bad_json(self):
         url = self.serve(200, b"<html>")

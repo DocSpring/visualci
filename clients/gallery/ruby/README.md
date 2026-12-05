@@ -16,6 +16,10 @@ html = VisualCI::Gallery.render(manifest, title: nil, layout: 'strip', theme_swi
                                           see_all: { href: '/screenshots' })
 ```
 
+`fetch(url, ref: 'v2.0.0')` reads that version's manifest in place of the main one, for a page that always shows
+that release (versioned docs): `ref` is a version's label or key, and `VisualCI::Gallery.manifest_url(url, ref)` gives
+the URL it reads (raising `VisualCI::Gallery::Error` for a ref it can't be).
+
 `fetch` raises when the manifest can't be read, and `render` raises when it has nothing to show or the options are
 invalid. A site that mustn't fail at request time fetches the manifest when it builds (a Docker build step that
 writes it to a file, failing the build if it can't) and renders from that file.
@@ -46,11 +50,13 @@ Keyword arguments, the contract's options in Ruby spelling: `title` (default `te
 `theme_switch`, `see_all`, `preload` (`false` turns predictive preloading off; `{ count: 100, bytes: 20_000_000 }`
 sets its caps, any of `fold`, `count`, `bytes` and `parallel`, the rest keeping their defaults), `deep_links` (`true`
 puts the shown tab, open screen and chosen values in the URL's hash), `text` (the gallery's own words, any of `label`,
-`open`, `previous`, `next`, `close`, `back`, `forward`, `credit`, `and`, `search`, `empty`, `new` and `change`:
+`open`, `previous`, `next`, `close`, `back`, `forward`, `credit`, `and`, `search`, `empty`, `new`, `change`, `version`
+and `latest`:
 `{ label: 'Captures', close: 'Fermer' }`), `search` (the grid's search box, filtering cards by title and caption: a
 number, default `40`, shows it once the gallery has that many screens; `true` always, `false` never), `zoom` (`false`
-turns off zooming in the full-size view) and `new_badges` (`true` marks screens whose picture changed in the last 30
-days New, or a number of days from 1 to 3650; default off).
+turns off zooming in the full-size view), `new_badges` (`true` marks screens whose picture changed in the last 30
+days New, or a number of days from 1 to 3650; default off) and `versions` (`true` shows a Version switch, Latest and
+each release the manifest lists, when it lists any; the grid only, default off).
 Hash keys may be strings or symbols.
 
 ## One screenshot

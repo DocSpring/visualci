@@ -1,0 +1,10 @@
+{{- /* . as a JSON string, the contract's way: " and \ escaped, \b \t \n \f \r, the other characters from U+0000 to
+U+001F as \u00 and two lower-case hex digits, and nothing else. */ -}}
+{{- $s := replace (replace (string .) `\` `\\`) `"` `\"` -}}
+{{- if findRE `[\x00-\x1f]` $s 1 -}}
+  {{- $named := dict "8" `\b` "9" `\t` "10" `\n` "12" `\f` "13" `\r` -}}
+  {{- range $c := seq 0 31 -}}
+    {{- $s = replace $s (printf "%c" $c) (index $named (string $c) | default (printf `\u%04x` $c)) -}}
+  {{- end -}}
+{{- end -}}
+{{- return printf `"%s"` $s -}}

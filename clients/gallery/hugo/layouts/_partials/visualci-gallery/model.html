@@ -292,6 +292,35 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
     {{- end -}}
     {{- $newBadges := index $o "newBadges" -}}
     {{- if or (eq $newBadges nil) (eq $newBadges false) }}{{ $newBadges = index dict "none" }}{{ else if eq $newBadges true }}{{ $newBadges = 30 }}{{ else }}{{ $newBadges = int $newBadges }}{{ end -}}
+    {{- /* The Version switch: with the option, in the grid, when the manifest lists versions. */ -}}
+    {{- $versions := index dict "none" -}}
+    {{- $listed := index $m "versions" | default slice -}}
+    {{- if and (eq (index $o "versions") true) (eq $layout "grid") (gt (len $listed) 0) -}}
+      {{- $list := slice -}}
+      {{- $keys := slice -}}
+      {{- range $listed -}}
+        {{- $list = $list | append (dict "key" .key "label" .label "manifest" .manifest) -}}
+        {{- $keys = $keys | append .key -}}
+      {{- end -}}
+      {{- $current := "latest" -}}
+      {{- with index $m "version" -}}
+        {{- $key := index . "key" -}}
+        {{- if and (eq (printf "%T" $key) "string") (in $keys $key) }}{{ $current = $key }}{{ end -}}
+      {{- end -}}
+      {{- $first := index $list 0 -}}
+      {{- /* The options the browser builds another version's gallery with: the contract's that are set (a null title
+      too), in a scratch map, as merge matches keys case-insensitively. */ -}}
+      {{- $given := newScratch -}}
+      {{- $given.Set "o" dict -}}
+      {{- range $k := slice "title" "headingLevel" "id" "dimensions" "screens" "order" "groups" "groupOrder" "credit" "layout" "themeSwitch" "seeAll" "preload" "deepLinks" "text" "search" "zoom" "newBadges" "versions" -}}
+        {{- if and (isset $o $k) (or (ne (index $o $k) nil) (eq $k "title")) }}{{ $given.SetInMap "o" $k (index $o $k) }}{{ end -}}
+      {{- end -}}
+      {{- $versions = dict
+        "current" $current
+        "latest" (printf "%s.json" (strings.TrimSuffix (printf "@%s.json" $first.key) $first.manifest))
+        "options" (partial "visualci-gallery/canonical-json.html" ($given.Get "o"))
+        "list" $list -}}
+    {{- end -}}
     {{- $out = dict "model" (dict
       "layout" $layout
       "themeSwitch" (and (eq $layout "grid") (ne $switch false))
@@ -308,7 +337,8 @@ contract's spelling). A line-for-line port of the Python package's _model.py. */
       "zoom" (ne (index $o "zoom") false)
       "newBadges" $newBadges
       "dimensions" $shaped
-      "groups" $built) -}}
+      "groups" $built
+      "versions" $versions) -}}
   {{- end -}}
 {{- end -}}
 {{- if $err }}{{ $out = dict "error" $err }}{{ end -}}

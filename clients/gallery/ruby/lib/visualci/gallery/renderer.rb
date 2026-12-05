@@ -23,6 +23,9 @@ module VisualCI
                (@m['zoom'] ? '' : ' data-vg-zoom="off"') +
                (@m['newBadges'].nil? ? '' : %( data-vg-new="#{@m['newBadges']}")) + '>'
         out << "<#{h(0)} class=\"vg-title\">#{esc(@m['title'])}</#{h(0)}>" unless @m['title'].nil?
+        if (versions = @m['versions'])
+          out << %(<div class="vg-versions" data-vg-options="#{esc(versions['options'])}">#{version_switch(versions)}</div>)
+        end
         if @m['search']
           words = esc(text('search'))
           out << %(<div class="vg-search"><input type="search" class="vg-search-input" id="#{@id}-search" aria-label="#{words}" placeholder="#{words}" autocomplete="off"></div>)
@@ -80,6 +83,25 @@ module VisualCI
           %(<button type="button" class="vg-combo-button" role="combobox" aria-label="#{name}" aria-haspopup="listbox" aria-expanded="false" aria-controls="#{list}">#{label.call(current)}</button>) +
           %(<ul class="vg-combo-list" role="listbox" id="#{list}" aria-label="#{name}" hidden>) +
           keys.map { |k| %(<li role="option" id="#{list}--#{k}" data-vg-set="#{k}" aria-selected="false">#{label.call(k)}</li>) }.join +
+          '</ul></div>'
+      end
+
+      # The Version switch: Latest, then each reported version, the one shown chosen in the markup.
+      def version_switch(versions)
+        all = [{ 'key' => 'latest', 'label' => text('latest'), 'manifest' => versions['latest'] }] + versions['list']
+        name = esc(text('version'))
+        attrs = ->(x) { %(data-vg-set="#{x['key']}" data-vg-manifest="#{esc(x['manifest'])}") }
+        current = ->(x) { x['key'] == versions['current'] }
+        if all.length <= 3
+          return %(<div class="vg-seg" role="group" aria-label="#{name}" data-vg-dim="@version">) +
+                 all.map { |x| %(<button type="button" #{attrs.call(x)} aria-pressed="#{current.call(x)}">#{esc(x['label'])}</button>) }.join +
+                 '</div>'
+        end
+        list = "#{@id}-version"
+        %(<div class="vg-combo" data-vg-dim="@version">) +
+          %(<button type="button" class="vg-combo-button" role="combobox" aria-label="#{name}" aria-haspopup="listbox" aria-expanded="false" aria-controls="#{list}">#{esc(all.find(&current)['label'])}</button>) +
+          %(<ul class="vg-combo-list" role="listbox" id="#{list}" aria-label="#{name}" hidden>) +
+          all.map { |x| %(<li role="option" id="#{list}--#{x['key']}" #{attrs.call(x)} aria-selected="#{current.call(x)}">#{esc(x['label'])}</li>) }.join +
           '</ul></div>'
       end
 

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::model::{Dimension, Group, Missing, Model, Preload, Screen, Shape, Variant};
+use crate::model::{Dimension, Group, Missing, Model, Preload, Screen, Shape, Variant, Version, Versions};
 
 /// & < > " ' as entities: the only escaping the contract allows, so every language's output is the same.
 pub fn escape(s: &str) -> String {
@@ -52,6 +52,48 @@ fn dim_switch(d: &Dimension, keys: &[String], place: &str, current: &str, id: &s
     format!(
         r#"<div class="vg-combo" data-vg-dim="{key}"><button type="button" class="vg-combo-button" role="combobox" aria-label="{name}" aria-haspopup="listbox" aria-expanded="false" aria-controls="{list}">{}</button><ul class="vg-combo-list" role="listbox" id="{list}" aria-label="{name}" hidden>{options}</ul></div>"#,
         label(current)
+    )
+}
+
+/// The Version switch: Latest, then each reported version, the one shown chosen in the markup.
+fn version_switch(model: &Model, versions: &Versions, id: &str) -> String {
+    let latest = Version { key: "latest".into(), label: model.text.latest.clone(), manifest: versions.latest.clone() };
+    let all: Vec<&Version> = std::iter::once(&latest).chain(&versions.list).collect();
+    let name = escape(&model.text.version);
+    let attrs = |x: &Version| format!(r#"data-vg-set="{}" data-vg-manifest="{}""#, x.key, escape(&x.manifest));
+    if all.len() <= 3 {
+        let buttons: String = all
+            .iter()
+            .map(|x| {
+                format!(
+                    r#"<button type="button" {} aria-pressed="{}">{}</button>"#,
+                    attrs(x),
+                    x.key == versions.current,
+                    escape(&x.label)
+                )
+            })
+            .collect();
+        return format!(
+            r#"<div class="vg-seg" role="group" aria-label="{name}" data-vg-dim="@version">{buttons}</div>"#
+        );
+    }
+    let list = format!("{id}-version");
+    let current = all.iter().find(|x| x.key == versions.current).unwrap_or(&all[0]);
+    let options: String = all
+        .iter()
+        .map(|x| {
+            format!(
+                r#"<li role="option" id="{list}--{}" {} aria-selected="{}">{}</li>"#,
+                x.key,
+                attrs(x),
+                x.key == versions.current,
+                escape(&x.label)
+            )
+        })
+        .collect();
+    format!(
+        r#"<div class="vg-combo" data-vg-dim="@version"><button type="button" class="vg-combo-button" role="combobox" aria-label="{name}" aria-haspopup="listbox" aria-expanded="false" aria-controls="{list}">{}</button><ul class="vg-combo-list" role="listbox" id="{list}" aria-label="{name}" hidden>{options}</ul></div>"#,
+        escape(&current.label)
     )
 }
 
@@ -394,6 +436,13 @@ pub fn render_model(model: &Model) -> String {
     ));
     if let Some(title) = &model.title {
         out.push(format!(r#"<{h} class="vg-title">{}</{h}>"#, escape(title), h = h(0)));
+    }
+    if let Some(versions) = &model.versions {
+        out.push(format!(
+            r#"<div class="vg-versions" data-vg-options="{}">{}</div>"#,
+            escape(&versions.options),
+            version_switch(model, versions, &id)
+        ));
     }
     if model.search {
         let words = escape(&model.text.search);

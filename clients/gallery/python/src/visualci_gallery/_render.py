@@ -46,6 +46,42 @@ def _dim_switch(d: dict[str, Any], keys: list[str], place: str, current: str, gi
     )
 
 
+def _version_switch(model: dict[str, Any], gid: str) -> str:
+    """The Version switch: Latest, then each reported version, the one shown chosen in the markup."""
+    v = model["versions"]
+    every = [{"key": "latest", "label": model["text"]["latest"], "manifest": v["latest"]}, *v["list"]]
+    name = escape(model["text"]["version"])
+
+    def attrs(x: dict[str, Any]) -> str:
+        return f'data-vg-set="{x["key"]}" data-vg-manifest="{escape(x["manifest"])}"'
+
+    def chosen(x: dict[str, Any]) -> str:
+        return "true" if x["key"] == v["current"] else "false"
+
+    if len(every) <= 3:
+        return (
+            f'<div class="vg-seg" role="group" aria-label="{name}" data-vg-dim="@version">'
+            + "".join(
+                f'<button type="button" {attrs(x)} aria-pressed="{chosen(x)}">{escape(x["label"])}</button>'
+                for x in every
+            )
+            + "</div>"
+        )
+    lst = f"{gid}-version"
+    current = next(x for x in every if x["key"] == v["current"])
+    return (
+        '<div class="vg-combo" data-vg-dim="@version">'
+        f'<button type="button" class="vg-combo-button" role="combobox" aria-label="{name}" aria-haspopup="listbox"'
+        f' aria-expanded="false" aria-controls="{lst}">{escape(current["label"])}</button>'
+        f'<ul class="vg-combo-list" role="listbox" id="{lst}" aria-label="{name}" hidden>'
+        + "".join(
+            f'<li role="option" id="{lst}--{x["key"]}" {attrs(x)} aria-selected="{chosen(x)}">{escape(x["label"])}</li>'
+            for x in every
+        )
+        + "</ul></div>"
+    )
+
+
 def _switches(model: dict[str, Any], values: dict[str, list[str]], place: str, current: Choice, gid: str) -> str:
     """A switch for each dimension with two or more of `values` (not the theme's without its switch)."""
     return "".join(
@@ -322,6 +358,11 @@ def render_model(model: dict[str, Any]) -> str:
     )
     if model["title"] is not None:
         out.append(f'<{h(0)} class="vg-title">{escape(model["title"])}</{h(0)}>')
+    if model["versions"]:
+        out.append(
+            f'<div class="vg-versions" data-vg-options="{escape(model["versions"]["options"])}">'
+            f"{_version_switch(model, gid)}</div>"
+        )
     if model["search"]:
         words = escape(model["text"]["search"])
         out.append(

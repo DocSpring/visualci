@@ -25,6 +25,8 @@ TEXT_DEFAULTS: dict[str, str] = {
     "empty": "No screens match",
     "new": "New",
     "change": "New in {title}: see what changed",
+    "version": "Version",
+    "latest": "Latest",
 }
 # The search box's default threshold: shown once the gallery has this many screens.
 SEARCH_FROM = 40
@@ -325,6 +327,106 @@ def _check_manifest(manifest: Any) -> None:
                 _fail(f"{where} ({item['name']}): its thumb needs an http(s) url, a width and a height")
 
 
+    versions = manifest.get("versions")
+    version = manifest.get("version")
+    seen: set[str] = set()
+
+    def listed(v: Any) -> bool:
+        if not isinstance(v, dict) or not isinstance(v.get("key"), str) or not _KEY.fullmatch(v["key"]):
+            return False
+        if v["key"] == "latest" or v["key"] in seen:
+            return False
+        seen.add(v["key"])
+        return (
+            isinstance(v.get("label"), str)
+            and v["label"] != ""
+            and isinstance(v.get("manifest"), str)
+            and bool(_ABSOLUTE.fullmatch(v["manifest"]))
+            and v["manifest"].endswith(f"@{v['key']}.json")
+        )
+
+    valid = (versions is None or (isinstance(versions, list) and all(listed(v) for v in versions))) and (
+        version is None or (isinstance(version, dict) and (version.get("key") is None or isinstance(version["key"], str)))
+    )
+    if not valid:
+        _fail("the gallery manifest's versions are invalid")
+
+
+# The options of the contract's table, by their contract names, in its order: what the Version switch carries.
+OPTION_KEYS = (
+    "title",
+    "headingLevel",
+    "id",
+    "dimensions",
+    "screens",
+    "order",
+    "groups",
+    "groupOrder",
+    "credit",
+    "layout",
+    "themeSwitch",
+    "seeAll",
+    "preload",
+    "deepLinks",
+    "text",
+    "search",
+    "zoom",
+    "newBadges",
+    "versions",
+)
+_JSON_ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r"}
+_JSON_SPECIAL = re.compile(r'["\\\x00-\x1f]')
+
+
+def _json_string(s: str) -> str:
+    """A JSON string with only `"`, `\\` and U+0000 to U+001F escaped, the same bytes in every language."""
+    return '"' + _JSON_SPECIAL.sub(lambda m: _JSON_ESCAPES.get(m[0], f"\\u{ord(m[0]):04x}"), s) + '"'
+
+
+def canonical_json(value: Any) -> str:
+    """JSON with every object's keys sorted by code point, no white space and whole numbers as integers
+    (contract/SPEC.md, "The model": `versions.options`)."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return str(int(value)) if value.is_integer() else repr(value)
+    if isinstance(value, str):
+        return _json_string(value)
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(canonical_json(v) for v in value) + "]"
+    if isinstance(value, dict):
+        return "{" + ",".join(f"{_json_string(k)}:{canonical_json(value[k])}" for k in sorted(value)) + "}"
+    raise TypeError(f"not JSON: {value!r}")
+
+
+def options_json(options: dict[str, Any]) -> str:
+    """The options as the Version switch carries them, by their contract names: those of the contract's table that
+    are set (a None title too)."""
+    return canonical_json(
+        {k: options[k] for k in OPTION_KEYS if k in options and (options[k] is not None or k == "title")}
+    )
+
+
+def _versions_of(manifest: dict[str, Any], options: dict[str, Any], on: bool) -> dict[str, Any] | None:
+    """The Version switch's model: the listed versions, the one shown and Latest's manifest."""
+    listed = manifest.get("versions") or []
+    if not on or not listed:
+        return None
+    versions = [{"key": v["key"], "label": v["label"], "manifest": v["manifest"]} for v in listed]
+    key = (manifest.get("version") or {}).get("key")
+    first = versions[0]
+    return {
+        "current": key if isinstance(key, str) and any(v["key"] == key for v in versions) else "latest",
+        "latest": first["manifest"][: -len(f"@{first['key']}.json")] + ".json",
+        "options": options_json(options),
+        "list": versions,
+    }
+
+
 def _is_value_key(k: Any) -> bool:
     """Not only digits (a width), and not ending in "2x" (a name's last "2x" marks a high-density copy)."""
     return isinstance(k, str) and bool(_KEY.fullmatch(k)) and not _DIGITS.fullmatch(k) and not _ENDS_2X.search(k)
@@ -469,10 +571,34 @@ def build_model(
     search: Any = None,
     zoom: Any = None,
     new_badges: Any = None,
+    versions: Any = None,
 ) -> dict[str, Any]:
     """The manifest as the gallery shows it (contract/SPEC.md), as a dict with the keys of the fixtures' model.json.
     Raises GalleryError when it or the options are invalid, or nothing in it can be shown."""
     _check_manifest(manifest)
+    options_given = {
+        "title": title,
+        "headingLevel": heading_level,
+        "id": id,
+        "dimensions": dimensions,
+        "screens": screens,
+        "order": order,
+        "groups": groups,
+        "groupOrder": group_order,
+        "credit": credit,
+        "layout": layout,
+        "themeSwitch": theme_switch,
+        "seeAll": see_all,
+        "preload": preload,
+        "deepLinks": deep_links,
+        "text": text,
+        "search": search,
+        "zoom": zoom,
+        "newBadges": new_badges,
+        "versions": versions,
+    }
+    if title is _UNSET:
+        del options_given["title"]
     level = _opt(heading_level, _integral, "headingLevel")
     heading = min(max(int(level) if level is not None else 2, 1), 4)
     title = _UNSET if title is _UNSET else _opt(title, lambda v: isinstance(v, str), "title")
@@ -518,6 +644,7 @@ def build_model(
     zoom = True if zoom is None else zoom
     new_badges = _opt(new_badges, lambda v: isinstance(v, bool) or (_integral(v) and 1 <= v <= 3650), "newBadges")
     new_badges = False if new_badges is None else new_badges
+    versions = _opt(versions, lambda v: isinstance(v, bool), "versions") or False
     slugs: set[str] = set()
 
     def rank_of(v: dict[str, Any]) -> list[int]:
@@ -675,4 +802,5 @@ def build_model(
         "newBadges": None if new_badges is False else NEW_DAYS if new_badges is True else int(new_badges),
         "dimensions": _with_shapes(dims, built),
         "groups": built,
+        "versions": _versions_of(manifest, options_given, versions and layout == "grid"),
     }
