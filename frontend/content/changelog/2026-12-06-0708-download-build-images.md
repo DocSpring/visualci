@@ -1,0 +1,1 @@
+**Download a build's images from the CLI and the build page:** `visualci build download <build>` fetches the changed snapshots' base, head and diff images (or any `--state`, `--sides` and `--glob`) and unpacks them into a folder with a `manifest.json`, and the build page has a **Download images** button for the same archive.
