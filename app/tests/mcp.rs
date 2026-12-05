@@ -1231,6 +1231,12 @@ async fn admins_update_the_organization(app: Application) -> laravel::Result<()>
     let email = format!("{}@example.com", laravel::str::uuid7());
     let bob = create!(User { pid: laravel::str::uuid7(), name: "bob", email: email, staff: false }).await?;
     app::testing::fixtures::member(&org, &bob, "member").await?;
+    // Both memberships at one fixed time, so the goldens never depend on a second ticking over between them (`since`
+    // has seconds: main's CI failed on it at e0437f4).
+    let org_id = org.id;
+    db::query!("UPDATE memberships SET created_at = '2026-11-20 15:00:00+00' WHERE organization_id = {org_id}")
+        .update()
+        .await?;
     let bob_token = token("user_tokens", bob.id, "bob", "vcu").await?;
     let (t, new) = (&f.user_token, format!("{}-hq", f.org));
 
