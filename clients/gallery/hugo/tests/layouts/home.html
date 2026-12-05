@@ -71,5 +71,17 @@
     {{- if ne $got (jsonify .want) }}{{ $fails = $fails | append (printf "accepted: want %s, got %s" (jsonify .want) $got) }}{{ end -}}
   {{- end -}}
 {{- end -}}
+{{- /* Screen keys that parse as numbers sort by code point too. */ -}}
+{{- $count = add $count 1 -}}
+{{- $r := partial "visualci-gallery/model.html" (dict "manifest" $units.screenOrder.manifest "options" dict) -}}
+{{- $keys := slice -}}
+{{- range (index $r.model.groups 0).screens }}{{ $keys = $keys | append .key }}{{ end -}}
+{{- if ne (jsonify $keys) (jsonify $units.screenOrder.want) }}{{ $fails = $fails | append (printf "screen order: want %s, got %s" (jsonify $units.screenOrder.want) (jsonify $keys)) }}{{ end -}}
+{{- /* The shortcode and partial refuse an option name the gallery doesn't have. */ -}}
+{{- range $units.names -}}
+  {{- $count = add $count 1 -}}
+  {{- $got := partial "visualci-gallery/check-names.html" .options -}}
+  {{- if ne $got .want }}{{ $fails = $fails | append (printf "names %v: want %q, got %q" .options .want $got) }}{{ end -}}
+{{- end -}}
 {{- range $fails }}{{ errorf "%s" . }}{{ end -}}
 {{- printf "%d checked, %d failed\n" $count (len $fails) -}}

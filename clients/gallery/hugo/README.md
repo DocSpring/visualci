@@ -29,8 +29,9 @@ The guide: https://visualci.com/docs/gallery/hugo/. The example site is [`exampl
 Hugo can't run code of its own, so the renderer is Go templates: `layouts/_partials/visualci-gallery/model.html` and
 `render.html` are line-for-line ports of the Python package's `_model.py` and `_render.py`, with helpers beside them.
 Go templates have no exceptions, so each step returns an error message and the next runs only when there's none.
-Hugo's `sort` compares strings by locale and `merge` matches keys case-insensitively, so the templates sort with
-their own comparison (`ordered.html`, by code point) and keep maps keyed by screen or group names in scratch maps.
+Hugo's `sort` compares strings by locale, `lt` compares strings that parse as numbers as numbers before Hugo 0.156,
+and `merge` matches keys case-insensitively, so the templates sort with their own comparison (`ordered.html`, by code
+point) and keep maps keyed by screen or group names in scratch maps.
 
 `tests/run.sh` builds `tests/`, a site whose page checks every fixture in `../contract` (the model as data, the HTML
 byte for byte), every manifest in `errors/` and option in `option-errors/`, and the helpers; a mismatch fails the

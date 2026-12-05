@@ -464,5 +464,134 @@
     "headingLevel": 4
    }
   }
+ ],
+ "screenOrder": {
+  "manifest": {
+   "groups": [
+    {
+     "name": "G",
+     "items": [
+      {
+       "name": "about-light-1440",
+       "url": "https://x/about-light.png",
+       "width": 1440,
+       "height": 900
+      },
+      {
+       "name": "about-dark-1440",
+       "url": "https://x/about-dark.png",
+       "width": 1440,
+       "height": 900
+      },
+      {
+       "name": "10-light-1440",
+       "url": "https://x/10-light.png",
+       "width": 1440,
+       "height": 900
+      },
+      {
+       "name": "10-dark-1440",
+       "url": "https://x/10-dark.png",
+       "width": 1440,
+       "height": 900
+      },
+      {
+       "name": "2-light-1440",
+       "url": "https://x/2-light.png",
+       "width": 1440,
+       "height": 900
+      },
+      {
+       "name": "2-dark-1440",
+       "url": "https://x/2-dark.png",
+       "width": 1440,
+       "height": 900
+      },
+      {
+       "name": "1-light-1440",
+       "url": "https://x/1-light.png",
+       "width": 1440,
+       "height": 900
+      },
+      {
+       "name": "1-dark-1440",
+       "url": "https://x/1-dark.png",
+       "width": 1440,
+       "height": 900
+      },
+      {
+       "name": "1e3-light-1440",
+       "url": "https://x/1e3-light.png",
+       "width": 1440,
+       "height": 900
+      },
+      {
+       "name": "1e3-dark-1440",
+       "url": "https://x/1e3-dark.png",
+       "width": 1440,
+       "height": 900
+      },
+      {
+       "name": "inf-light-1440",
+       "url": "https://x/inf-light.png",
+       "width": 1440,
+       "height": 900
+      },
+      {
+       "name": "inf-dark-1440",
+       "url": "https://x/inf-dark.png",
+       "width": 1440,
+       "height": 900
+      },
+      {
+       "name": "Zeta-light-1440",
+       "url": "https://x/Zeta-light.png",
+       "width": 1440,
+       "height": 900
+      },
+      {
+       "name": "Zeta-dark-1440",
+       "url": "https://x/Zeta-dark.png",
+       "width": 1440,
+       "height": 900
+      }
+     ]
+    }
+   ]
+  },
+  "want": [
+   "1",
+   "10",
+   "1e3",
+   "2",
+   "Zeta",
+   "about",
+   "inf"
+  ]
+ },
+ "names": [
+  {
+   "options": {
+    "themeswitch": false
+   },
+   "want": "unknown option themeswitch (options use the gallery's spelling: headingLevel, groupOrder, themeSwitch, seeAll)"
+  },
+  {
+   "options": {
+    "heading_level": 3,
+    "title": null
+   },
+   "want": "unknown option heading_level (options use the gallery's spelling: headingLevel, groupOrder, themeSwitch, seeAll)"
+  },
+  {
+   "options": {
+    "headingLevel": 3,
+    "title": null,
+    "seeAll": {
+     "href": "/"
+    }
+   },
+   "want": ""
+  }
  ]
 }

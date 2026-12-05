@@ -129,7 +129,7 @@ themeSwitch: false
 
 ## When the manifest can't be read
 
-When VisualCI answers with a temporary error (a 5xx, 408 or 429), Hugo tries again until the site's `timeout`. Then the build fails with an error that names the page and the URL. It also fails when the manifest has nothing to show, an option is invalid, or the YAML inside the shortcode doesn't parse. The site you have keeps serving its last build until VisualCI answers again.
+When VisualCI answers with a temporary error (a 5xx, 408 or 429), Hugo tries again until the site's `timeout`. Then the build fails with an error that names the page and the URL. It also fails when the manifest has nothing to show, an option is invalid or misspelled, or the YAML inside the shortcode doesn't parse. The site you have keeps serving its last build until VisualCI answers again.
 
 Hugo keeps what it downloads in its cache, so the module reads each manifest under a new key every build, and an old copy is never shown. Build with `hugo --gc` now and then to clear the old copies. `hugo server` reads the manifest when it starts.
 

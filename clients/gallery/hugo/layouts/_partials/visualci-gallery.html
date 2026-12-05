@@ -14,8 +14,9 @@ manifest that can't be read, or has nothing to show, and invalid options fail th
   {{- if not (in (slice "page" "manifest" "where") $k) }}{{ $options = merge $options (dict $k $v) }}{{ end -}}
 {{- end -}}
 {{- $manifest := .manifest -}}
-{{- $err := "" -}}
-{{- if eq (printf "%T" $manifest) "string" -}}
+{{- $err := partial "visualci-gallery/check-names.html" $options -}}
+{{- if $err -}}
+{{- else if eq (printf "%T" $manifest) "string" -}}
   {{- $read := partial "visualci-gallery/fetch.html" $manifest -}}
   {{- $err = $read.error -}}
   {{- $manifest = $read.manifest -}}
