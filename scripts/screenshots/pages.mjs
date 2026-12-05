@@ -24,6 +24,9 @@ export function pages() {
     return `/acme/${project}/builds/${number}/snapshots/${row.id}`
   }
   return bothThemes([
+    // The screenshots page, published (visualci.yml's Site group) for the homepage's figure: taken before the landing
+    // page, at desktop only.
+    ['site/screenshots', '/screenshots/', false, ['1440-light', '1440-dark']],
     ['landing', '/', false, ALL],
     ['docs/index', '/docs/', false, ALL],
     ['docs/page', '/docs/quick-start/', false, ALL],
