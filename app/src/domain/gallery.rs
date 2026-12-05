@@ -162,10 +162,13 @@ async fn compute(project: &Project) -> laravel::Result<Published> {
         next.id = i64::MAX;
         next.parent_commits =
             Json(std::iter::once(newest.commit_sha.clone()).chain(newest.parent_commits.iter().cloned()).collect());
-        next.environment = "ci".to_string();
+        // The gallery's environment (`ci` unless visualci.yml names another, such as a laptop's): only its own
+        // screenshots, never another environment's a lookup falls back to.
+        let environment = gallery.environment().to_string();
+        next.environment.clone_from(&environment);
         let (resolved, _) = super::baselines::resolve(&next, project).await?;
         for ((name, _), r) in resolved {
-            if r.snapshot.kind != "image" || r.snapshot.environment != "ci" {
+            if r.snapshot.kind != "image" || r.snapshot.environment != environment {
                 continue;
             }
             if let Some(group) = gallery.group_of(&name) {

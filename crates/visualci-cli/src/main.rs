@@ -60,6 +60,10 @@ struct BuildOptions {
     /// Shards that each run `build create` with the same nonce (e.g. `$CIRCLE_WORKFLOW_ID-rspec`) share one build.
     #[arg(long)]
     nonce: Option<String>,
+    /// Where the screenshots were taken, overriding the detected `ci`, `local-mac` or `local-linux` (and
+    /// $VISUALCI_ENVIRONMENT). Screenshots keep a baseline set per environment.
+    #[arg(long)]
+    environment: Option<String>,
 }
 
 #[derive(Args, Clone)]
@@ -237,6 +241,30 @@ enum Command {
         options: BuildOptions,
         #[command(flatten)]
         snapshot: SnapshotOptions,
+        #[command(flatten)]
+        connection: Connection,
+    },
+    /// Publish a full set of screenshots from any machine, for a project's gallery: a CI-mode build of everything in the
+    /// paths (what it doesn't send is removed), on the current branch and commit, in the gallery's environment
+    /// (visualci.yml's `gallery.environment`, else `ci`). It lands in the builds list like any build: once it's approved
+    /// on the default branch, the gallery serves it. Exits 0 when the build completed (changed or not), 1 when it
+    /// failed, 3 when the result didn't come in time and 4 when out of credits.
+    ///
+    ///   visualci publish screenshots
+    ///   visualci publish --environment laptop screenshots
+    Publish {
+        paths: Vec<PathBuf>,
+        /// The environment to publish in. Default: visualci.yml's `gallery.environment`, else `ci`.
+        #[arg(long)]
+        environment: Option<String>,
+        #[command(flatten)]
+        snapshot: SnapshotOptions,
+        /// The suite's name: its own (`gallery`) by default, so a push from a laptop never mixes with the CI builds'
+        /// suites, whose baselines each come from that suite's newest CI build.
+        #[arg(long, default_value = "gallery")]
+        name: String,
+        #[arg(long, default_value_t = 600)]
+        timeout: u64,
         #[command(flatten)]
         connection: Connection,
     },
@@ -775,9 +803,53 @@ fn run() -> Result<()> {
             print_build(&client, &build)?;
             std::process::exit(test_exit_code(status, &build, no_wait));
         }
+        Command::Publish { paths, environment, snapshot, name, timeout, connection } => {
+            let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
+            let environment = match environment {
+                Some(e) => e,
+                None => publish_environment(config_file::discover()?.as_ref().map(|f| &f.config)),
+            };
+            let snapshots = snapshots_for(&paths, &snapshot)?;
+            client::check_unique(&snapshots)?;
+            if snapshots.is_empty() {
+                bail!("nothing to publish: no images or snapshot files in {}", describe_paths(&paths));
+            }
+            let options = BuildOptions {
+                mode: Some("ci".to_string()),
+                name,
+                shards: 1,
+                subset: false,
+                nonce: None,
+                environment: Some(environment.clone()),
+            };
+            let build = create_build(&client, &options)?;
+            eprintln!("Build #{} for {} ({environment}): {}", build.number, build.project, build.url);
+            send_snapshots(&client, &build.id, &snapshots)?;
+            client.finalize(&build.id, None, false, None)?;
+            let build = client.wait(&build.id, Duration::from_secs(timeout))?;
+            print_build(&client, &build)?;
+            if build.blocked_message().is_some() {
+                std::process::exit(BLOCKED);
+            }
+            if build.review_state == "pending" {
+                eprintln!("Review and approve it to publish: {}", build.url);
+            }
+            std::process::exit(match (build.state.as_str(), build.conclusion.as_deref()) {
+                ("failed", _) => 1,
+                (_, None) => 3,
+                _ => 0,
+            });
+        }
         Command::Check { paths, snapshot, name, timeout, connection } => {
             let client = Client::from_env(connection.api_url, connection.token, connection.project)?;
-            let options = BuildOptions { mode: Some("local".to_string()), name, shards: 1, subset: true, nonce: None };
+            let options = BuildOptions {
+                mode: Some("local".to_string()),
+                name,
+                shards: 1,
+                subset: true,
+                nonce: None,
+                environment: None,
+            };
             let build = create_build(&client, &options)?;
             let snapshots = snapshots_for(&paths, &snapshot)?;
             client::check_unique(&snapshots)?;
@@ -1010,7 +1082,7 @@ fn open_browser(link: &str) {
 }
 
 fn create_build(client: &Client, options: &BuildOptions) -> Result<client::Build> {
-    let mut params = client::git_context();
+    let mut params = client::git_context(options.environment.as_deref());
     let in_ci = client::running_in_ci();
     if options.mode.is_none() && !in_ci {
         eprintln!("visualci: local build (no CI detected; set VISUALCI_ENVIRONMENT=ci in CI)");
@@ -1249,6 +1321,14 @@ fn read_manifest(path: &Path) -> Result<Vec<Snapshot>> {
         .collect()
 }
 
+/// The environment `publish` sends to when none is given: the gallery's in visualci.yml, else `ci`.
+fn publish_environment(config: Option<&visualci_core::config::Config>) -> String {
+    config
+        .and_then(|c| c.gallery.as_ref())
+        .map_or(visualci_core::config::GALLERY_ENVIRONMENT, visualci_core::config::Gallery::environment)
+        .to_string()
+}
+
 fn print_build(client: &Client, build: &client::Build) -> Result<()> {
     eprintln!(
         "Build #{} ({}): {} {}{}",
@@ -1391,6 +1471,19 @@ fn truncate_bytes(text: &str, max: usize) -> &str {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn publish_sends_to_the_gallerys_environment_else_ci() {
+        use visualci_core::config::Config;
+        assert_eq!(publish_environment(None), "ci");
+        let plain = Config::from_json(&serde_json::json!({ "project": "acme/web" })).unwrap();
+        assert_eq!(publish_environment(Some(&plain)), "ci");
+        let laptop = Config::from_json(&serde_json::json!({ "gallery": {
+            "environment": "laptop", "groups": [{ "name": "Web", "include": ["web/**"] }],
+        } }))
+        .unwrap();
+        assert_eq!(publish_environment(Some(&laptop)), "laptop");
+    }
     use super::*;
 
     #[test]

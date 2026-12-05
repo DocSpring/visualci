@@ -867,7 +867,9 @@ pub fn running_in_ci() -> bool {
 }
 
 /// Commit, branch, pull request number and ancestor commits, from CI variables or git.
-pub fn git_context() -> serde_json::Value {
+/// The commit, branch, pull request and environment of this run, from the CI provider or git. `environment` overrides
+/// the detected one (`publish --environment`); a run outside CI still records its user and machine.
+pub fn git_context(environment: Option<&str>) -> serde_json::Value {
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let git = |args: &[&str]| -> Option<String> {
         let out = Command::new("git").args(args).output().ok()?;
@@ -879,8 +881,10 @@ pub fn git_context() -> serde_json::Value {
         ci.branch.or_else(|| git(&["rev-parse", "--abbrev-ref", "HEAD"])).unwrap_or_else(|| "unknown".to_string());
     let pr_number = ci.pr_number;
     let base_branch = ci.base_branch;
-    let environment = crate::ci::environment(&env, ci.provider, std::env::consts::OS);
-    let environment_info = if environment == "ci" {
+    let detected = crate::ci::environment(&env, ci.provider, std::env::consts::OS);
+    let in_ci = detected == "ci";
+    let environment = environment.map_or(detected, str::to_string);
+    let environment_info = if in_ci {
         json!({
             "provider": ci.provider,
             "job_url": crate::ci::job_url(&env, ci.provider),

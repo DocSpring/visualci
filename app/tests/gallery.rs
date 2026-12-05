@@ -25,6 +25,17 @@ const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 const PURPLE: [u8; 3] = [128, 0, 128];
 
+/// Where a test build ran: its commit, branch and parents, its environment, and the gallery environment its
+/// visualci.yml names (none: `ci`).
+struct Built<'a> {
+    name: &'a str,
+    commit: &'a str,
+    branch: &'a str,
+    parents: &'a [&'a str],
+    environment: &'a str,
+    gallery: Option<&'a str>,
+}
+
 struct World {
     org: Organization,
     project: Project,
@@ -70,24 +81,26 @@ impl World {
         files: &[(&str, Vec<u8>)],
     ) -> Build {
         // Boxed: the test's own future would otherwise outgrow a test thread's stack.
-        Box::pin(self.build_inner(app, commit, branch, parents, files)).await
+        Box::pin(self.build_inner(
+            app,
+            Built { name: "default", commit, branch, parents, environment: "ci", gallery: None },
+            files,
+        ))
+        .await
     }
 
-    async fn build_inner(
-        &self,
-        app: &Application,
-        commit: &str,
-        branch: &str,
-        parents: &[&str],
-        files: &[(&str, Vec<u8>)],
-    ) -> Build {
+    async fn build_inner(&self, app: &Application, at: Built<'_>, files: &[(&str, Vec<u8>)]) -> Build {
         let auth = format!("Bearer {}", self.token);
+        let mut gallery = json!({ "groups": [{ "name": "Web", "include": ["web/**"] }] });
+        if let Some(env) = at.gallery {
+            gallery["environment"] = json!(env);
+        }
         let created = app
             .post("/api/v1/builds")
             .header("authorization", &auth)
             .json(json!({
-                "commit": commit, "branch": branch, "parent_commits": parents,
-                "config": { "gallery": { "groups": [{ "name": "Web", "include": ["web/**"] }] } },
+                "name": at.name, "commit": at.commit, "branch": at.branch, "parent_commits": at.parents, "mode": "ci",
+                "environment": at.environment, "config": { "gallery": gallery },
             }))
             .await;
         created.assert_ok();
@@ -418,5 +431,70 @@ async fn thumbnails(app: Application) -> laravel::Result<()> {
     let change = serde_json::from_value(json!({ "gallery_enabled": false })).expect("a settings change");
     app::domain::projects::change_settings(project, change).await?.expect("a valid change");
     assert!(gallery::thumbs(w.project.id).await?.is_empty(), "the none-row goes too");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_gallery_can_publish_screenshots_pushed_from_a_laptop(app: Application) -> laravel::Result<()> {
+    Box::pin(laptop_gallery(app)).await
+}
+
+/// sc-9568: a project whose screenshots come from a laptop (`visualci publish --environment laptop`) names that
+/// environment in visualci.yml; its gallery publishes only that environment's approved default-branch screenshots.
+async fn laptop_gallery(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let base = format!("/g/{}/web", w.org.slug);
+    // `visualci publish` sends a suite of its own, `gallery`.
+    let laptop = |commit: &'static str, parents: &'static [&'static str]| Built {
+        name: "gallery",
+        commit,
+        branch: "main",
+        parents,
+        environment: "laptop",
+        gallery: Some("laptop"),
+    };
+    let files = |rgb: [u8; 3]| vec![("web/home", png(rgb))];
+
+    // CI's screenshots aren't the laptop gallery's: nothing published from them.
+    let ci = Built {
+        name: "default",
+        commit: "A",
+        branch: "main",
+        parents: &[],
+        environment: "ci",
+        gallery: Some("laptop"),
+    };
+    Box::pin(w.build_inner(&app, ci, &files(RED))).await;
+    app.get(format!("{base}/web/home.png")).await.assert_status(404);
+
+    // The laptop's first push on the default branch: its own environment's first build.
+    let b = Box::pin(w.build_inner(&app, laptop("B", &["A"]), &files(GREEN))).await;
+    if b.review_state == "pending" {
+        w.review(b, "approve").await;
+    }
+    let home = app.get(format!("{base}/web/home.png")).await;
+    home.assert_ok();
+    assert_eq!(header(&home, "etag"), etag(GREEN));
+
+    // A later push waits for review like any build; approved, the gallery serves it.
+    let c = Box::pin(w.build_inner(&app, laptop("C", &["B", "A"]), &files(BLUE))).await;
+    assert_eq!(c.review_state, "pending", "a change waits for review");
+    assert_eq!(header(&app.get(format!("{base}/web/home.png")).await, "etag"), etag(GREEN));
+    w.review(c, "approve").await;
+    assert_eq!(header(&app.get(format!("{base}/web/home.png")).await, "etag"), etag(BLUE));
+
+    // CI's suite keeps its own baselines, and a CI build whose visualci.yml names no gallery environment publishes
+    // `ci`'s approved screenshot (the first build's) again, not the laptop's.
+    let d = Built {
+        name: "default",
+        commit: "D",
+        branch: "main",
+        parents: &["C", "B", "A"],
+        environment: "ci",
+        gallery: None,
+    };
+    let d = Box::pin(w.build_inner(&app, d, &files(PURPLE))).await;
+    assert_eq!(d.review_state, "pending", "CI's own suite still compares with CI's approved screenshot");
+    assert_eq!(header(&app.get(format!("{base}/web/home.png")).await, "etag"), etag(RED));
     Ok(())
 }
