@@ -10,9 +10,12 @@
 # While it holds the lock it subscribes this session to the branch's check_run and workflow_run events (Fleetlayer
 # delivers them as messages) and waits on a local fifo, making no GitHub calls. Run --go when the new commit's last
 # check finishes: the "VisualCI" check_run or the CI workflow_run completing, whichever comes last (a --go while
-# another check still runs only says it's still holding). When it needed no rebase, CI has already run on the commit,
+# another check still runs only says it's still holding). After a review, wait for that VisualCI check_run event rather
+# than sending --go straight away: GitHub takes a few seconds to mark the check passed (--go looks twice, 10 s apart,
+# before it calls a build still waiting for review). When it needed no rebase, CI has already run on the commit,
 # so it makes --go's check itself straight away, and merges or exits (you're woken as it ends); it holds only while a
-# check is still running. --go makes two GitHub calls (the commit's VisualCI checks and one gh pr view) and then:
+# check is still running. --go makes two or three GitHub calls (the commit's VisualCI checks, once more if one looks
+# unreviewed, and one gh pr view) and then:
 #   - merges if the VisualCI checks passed and GitHub says CLEAN (squash; GitHub deletes the branch itself);
 #   - releases if a check failed or a VisualCI build is waiting for review (review it, then run this again);
 #   - keeps holding if a check is still running (run --go again when it finishes).
@@ -102,13 +105,20 @@ else
   echo "holding the lock for $sha, which needed no rebase"
 fi
 
+# The commit's VisualCI check runs, one per line: name, status, conclusion, title
+visualci_runs() {
+  gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" -q '.check_runs[]
+    | select(.name | startswith("VisualCI")) | [.name, .status, (.conclusion // ""), (.output.title // "")] | @tsv'
+}
+
 # Answers --go: prints one line and sets $verdict to an exit code when the lock should go
 check() {
   verdict=
   local runs mstate
-  runs=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" -q '.check_runs[]
-    | select(.name | startswith("VisualCI")) | [.name, .status, (.conclusion // ""), (.output.title // "")] | @tsv')
+  runs=$(visualci_runs)
   if [ -z "$runs" ]; then echo "no VisualCI check on $sha yet: still holding"; return; fi
+  # Right after a review, GitHub can still show the check waiting for a few seconds: look once more before giving up
+  if grep -qi 'waiting for review' <<<"$runs"; then sleep "${MERGE_PR_RECHECK:-10}"; runs=$(visualci_runs); fi
   if grep -qP '\tcompleted\t(failure|cancelled|timed_out|action_required)\t' <<<"$runs"; then
     echo "a VisualCI check failed on $sha, so not merging:"
     echo "  ${runs//$'\n'/$'\n'  }"; verdict=1; return
