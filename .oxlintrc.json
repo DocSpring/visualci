@@ -1,0 +1,18 @@
+// oxlint (JS/TS lint), run by the pre-commit hook and CI's security job with --deny-warnings. Turn a rule off for a
+// file here only with the reason beside it.
+{
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
+  "ignorePatterns": ["**/node_modules/**", "**/dist/**", "**/dist-ssr/**", "**/dist-site/**", "target/**", "tmp/**"],
+  "overrides": [
+    {
+      // The URL checks reject control characters (\x00-\x20, \x7f) on purpose.
+      "files": ["clients/gallery/js/src/model.ts"],
+      "rules": { "no-control-regex": "off" }
+    },
+    {
+      // Sprockets needs its manifest to exist; this example's has only a comment.
+      "files": ["clients/gallery/ruby/examples/rails/app/assets/config/manifest.js"],
+      "rules": { "unicorn/no-empty-file": "off" }
+    }
+  ]
+}

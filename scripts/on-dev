@@ -85,7 +85,7 @@ sync() {
   # app/build.rs lists the migrations when database/migrations changes, but rsync keeps a new file's old mtime, so cargo
   # would build the old list in: touch the folder when a migration was added or removed (not on every sync, which
   # would rebuild the app each time).
-  if printf '%s\n' "$changes" | grep -qE '^([<>]f\+{9}|\*deleting) +app/database/migrations/'; then
+  if grep -qE '^([<>]f\+{9}|\*deleting) +app/database/migrations/' <<<"$changes"; then
     ssh "$host" "touch '$remote/app/database/migrations'"
   fi
 }

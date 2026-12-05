@@ -18,8 +18,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   live in the clone's shared `.git/hooks`, so its worktrees all get them; `lefthook.yml` lists them). The pre-commit
   hook runs the formatters on the staged files and stages what they change. CI has no format check (Nathan, 5 Dec
   2026, sc-9611), so a commit made without the hooks lands unformatted: never commit with `--no-verify`.
-- **Workflows and secrets are checked** by CI's `security` job and the pre-commit hook: actionlint, zizmor and
-  Betterleaks (mise.toml pins them). Pin every action by commit SHA with its version in a comment (`pinact run` does
+- **Workflows, secrets, spelling, JS/TS and shell scripts are checked** by CI's `security` job and the pre-commit
+  hook: actionlint, zizmor, Betterleaks, typos (`_typos.toml`), oxlint (`.oxlintrc.json`) and ShellCheck
+  (`scripts/ci/shellcheck.sh`); mise.toml pins them. Allow a word or turn a lint rule off for a file only in those
+  files, with the reason beside it. Pin every action by commit SHA with its version in a comment (`pinact run` does
   it). Ignore a zizmor finding only inline (`# zizmor: ignore[audit]`) with the reason beside it; allow a made-up
   value in `.betterleaks.toml` only with a description of what it is. A real secret that reached a commit is revoked,
   not allowlisted.
