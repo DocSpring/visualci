@@ -15,7 +15,7 @@ axum = "0.8"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 # region: dependencies
-visualci-gallery = { version = "=0.2.2", features = ["askama", "fetch"] }
+visualci-gallery = { version = "=0.3.0", features = ["askama", "fetch"] }
 askama = "0.16"
 # endregion: dependencies
 

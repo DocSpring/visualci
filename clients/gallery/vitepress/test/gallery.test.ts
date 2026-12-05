@@ -64,10 +64,10 @@ describe("Gallery", () => {
 
     const section = container.querySelector<HTMLElement>("section.vg")!;
     expect(section.dataset.vgTheme).toBe("light");
-    section.querySelector<HTMLButtonElement>('[data-vg-set-theme="dark"]')!.click();
+    section.querySelector<HTMLButtonElement>('[data-vg-dim=theme] [data-vg-set=dark]')!.click();
     expect(section.dataset.vgTheme).toBe("dark");
     client.unmount();
-    section.querySelector<HTMLButtonElement>('[data-vg-set-theme="light"]')!.click();
+    section.querySelector<HTMLButtonElement>('[data-vg-dim=theme] [data-vg-set=light]')!.click();
     expect(section.dataset.vgTheme).toBe("dark");
   });
 });
