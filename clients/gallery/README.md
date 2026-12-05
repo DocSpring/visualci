@@ -8,20 +8,27 @@ variables.
   fixtures every renderer's tests check.
 - [`js/`](js/README.md): `visualci-gallery`, the browser library and reference renderer.
 - [`astro/`](astro/README.md): `visualci-astro-gallery`, rendered when the site builds and hydrated by the library.
+- [`react/`](react/README.md): `visualci-gallery-react`, a server component for Next.js's app router and a client
+  component that hydrates HTML rendered anywhere.
+- [`docusaurus/`](docusaurus/README.md): `visualci-gallery-docusaurus`, a plugin that reads the manifests when the
+  site builds and an MDX component.
+- [`vitepress/`](vitepress/README.md): `visualci-gallery-vitepress`, a Vite plugin and a Vue component.
 - [`ruby/`](ruby/README.md): the `visualci-gallery` gem, with a Rails helper and the library's files for the asset
   pipeline.
 - [`python/`](python/README.md): the `visualci-gallery` package, standard library only, with the library's files for
-  Django's static files.
+  Django's static files and an MkDocs plugin.
 - [`rust/`](rust/README.md): the `visualci-gallery` crate, from plain Rust or an Askama template.
 
-The JS packages are a pnpm workspace: `pnpm install && pnpm build && pnpm test` here.
+The JS packages and their example sites are a pnpm workspace: `pnpm install && pnpm build && pnpm test` here. Each
+integration's example site is also built and checked in a browser by `scripts/screenshots/gallery-frameworks.mjs`.
 
 ## Releasing
 
 Every package ships the same version, because the server renderers' HTML must match the script that hydrates it.
 
 1. In one pull request:
-   - bump the version in `js/package.json`, `astro/package.json`, `ruby/lib/visualci/gallery/version.rb`,
+   - bump the version in `js/package.json`, `astro/package.json`, `react/package.json`,
+     `docusaurus/package.json`, `vitepress/package.json`, `ruby/lib/visualci/gallery/version.rb`,
      `python/pyproject.toml` and `rust/Cargo.toml` (with the `visualci-gallery` entries in `rust/Cargo.lock` and
      `rust/examples/loco/Cargo.lock`, and the path gem's line in the Ruby examples' `Gemfile*.lock`);
    - change the pinned versions in the examples, their tests and `frontend/content/docs/gallery/` (`grep -rn` the old

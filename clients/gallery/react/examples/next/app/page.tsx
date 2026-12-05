@@ -1,0 +1,16 @@
+import { Gallery } from "visualci-gallery-react";
+
+export default function Home() {
+  return (
+    <main>
+      <h1>Acme</h1>
+      <Gallery
+        manifest="https://app.visualci.com/g/acme/web.json"
+        layout="strip"
+        title={null}
+        credit={false}
+        seeAll={{ href: "/screenshots" }}
+      />
+    </main>
+  );
+}

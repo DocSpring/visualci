@@ -1,0 +1,9 @@
+/* The gallery's --vg-* variables set to the site's Infima tokens, which change with Docusaurus's light and dark
+   toggle. */
+.vg {
+  --vg-ink: var(--ifm-font-color-base);
+  --vg-muted: var(--ifm-color-emphasis-700);
+  --vg-paper: var(--ifm-background-color);
+  --vg-rule: var(--ifm-color-emphasis-300);
+  --vg-accent: var(--ifm-color-primary);
+}

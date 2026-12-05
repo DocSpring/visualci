@@ -1,0 +1,3 @@
+.vitepress/dist/
+.vitepress/dist-failed/
+.vitepress/cache/

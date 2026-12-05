@@ -3,11 +3,12 @@ fixture is the manifest, served by a local HTTP server. Each page must hold exac
 the package's stylesheet and script, and the hydrate call; and a manifest that can't be read must fail the deploy
 or the build.
 
-They need Django, Flask and Jinja2 and the package's static files (bin/assets), so they aren't in tests/:
+They need Django, Flask, Jinja2 and MkDocs, the package's static files (bin/assets), and the package installed (MkDocs
+finds its plugin by the package's entry point), so they aren't in tests/:
 
     bin/assets   # after `pnpm build` in clients/gallery
     python3 -m venv /tmp/gallery-examples
-    /tmp/gallery-examples/bin/pip install -r examples/requirements.txt
+    /tmp/gallery-examples/bin/pip install -r examples/requirements.txt -e .
     PYTHONPATH=src /tmp/gallery-examples/bin/python -W error -m unittest discover -s examples/tests
 """
 
@@ -17,6 +18,7 @@ import http.server
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -243,6 +245,136 @@ class JinjaExample(Page, unittest.TestCase):
                 self.assertEqual(1, run.returncode)
                 self.assertRegex(run.stderr, f"^build failed: .*{message}")
                 self.assertFalse(out.exists())
+
+
+class MkDocsExample(unittest.TestCase):
+    """examples/mkdocs, built with MkDocs and Material as `mkdocs build` builds it, the manifest URL in each page sent
+    to the local server."""
+
+    SITE = EXAMPLES / "mkdocs"
+
+    def build(self, manifest: str = "/g/acme/web.json", docs: Path | None = None) -> Path:
+        from mkdocs.commands.build import build
+        from mkdocs.config import load_config
+
+        from visualci_gallery import mkdocs_plugin
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out = Path(tmp.name) / "site"
+        real = mkdocs_plugin.fetch
+        local = lambda u, **kw: real(u.replace("https://app.visualci.com/g/acme/web.json", url(manifest)), **kw)
+        overrides = {"site_dir": str(out)}
+        if docs is not None:
+            overrides["docs_dir"] = str(docs)
+        with mock.patch.object(mkdocs_plugin, "fetch", local), mock.patch("visualci_gallery.time.sleep"):
+            build(load_config(str(self.SITE / "mkdocs.yml"), **overrides))
+        return out
+
+    def page(self, out: Path, path: str) -> str:
+        return (out / path / "index.html").read_text(encoding="utf-8")
+
+    def test_builds_the_site(self):
+        out = self.build()
+        # Each block, rendered with its options in place of the fence, as it is (no <p> or escaping around it).
+        pages = {
+            "screenshots": {"title": None, "screens": {"overview": {"title": "Overview", "caption": "Everything at a glance."}}, "order": ["overview"]},
+            "tour": {
+                "title": "See it in action",
+                "heading_level": 2,
+                "screens": {
+                    "overview": {"title": "Overview", "caption": "What needs you, at a glance."},
+                    "ios/sessions": {"title": "Sessions", "caption": "Every session on every machine."},
+                },
+                "order": ["overview", "access"],
+                "groups": {"Mac approver": {"title": "On the Mac", "fit": "contain"}},
+                "group_order": ["iPhone", "Web"],
+            },
+            "app": {"title": None, "theme_switch": False},
+            "": {"layout": "strip", "title": None, "credit": False, "see_all": {"href": "screenshots/"}},
+        }
+        for path, options in pages.items():
+            with self.subTest(page=path or "index"):
+                html = self.page(out, path)
+                gallery = visualci_gallery.render(MANIFEST, **options).rstrip("\n")
+                self.assertIn(gallery, html)
+                self.assertNotIn("visualci-gallery\nmanifest", html)
+                prefix = "../" if path else ""
+                css = f'<link rel="stylesheet" href="{prefix}assets/visualci_gallery/visualci_gallery.css">'
+                self.assertLess(html.index(css), html.index(gallery))
+                # Material's sizes come after the library's stylesheet, so they win.
+                material = f'<link rel="stylesheet" href="{prefix}assets/visualci_gallery/material.css">'
+                self.assertLess(html.index(css), html.index(material))
+                lib = html.index(f'<script src="{prefix}assets/visualci_gallery/visualci_gallery.js"></script>')
+                self.assertLess(lib, html.index(f'<script src="{prefix}assets/visualci_gallery/init.js"></script>'))
+        for name in ("visualci_gallery.js", "visualci_gallery.css"):
+            self.assertEqual((STATIC / name).read_bytes(), (out / "assets/visualci_gallery" / name).read_bytes())
+        material = (out / "assets/visualci_gallery/material.css").read_text(encoding="utf-8")
+        self.assertIn(".md-typeset .vg {", material)
+        self.assertIn("--vg-phone-card-min: 7.6rem;", material)
+        init = (out / "assets/visualci_gallery/init.js").read_text(encoding="utf-8")
+        self.assertIn("VisualCIGallery.hydrate(el)", init)
+        self.assertIn("document$.subscribe", init)
+
+    def assert_build_fails(self, message: str, **kwargs):
+        """MkDocs logs the plugin's error and aborts the build."""
+        from mkdocs.exceptions import Abort
+
+        with self.assertLogs("mkdocs", level="ERROR") as logs, self.assertRaises(Abort):
+            self.build(**kwargs)
+        self.assertRegex("\n".join(logs.output), message)
+
+    def test_fails_the_build(self):
+        for manifest, message in [("/down.json", "couldn't read .*/down.json: HTTP 503"), ("/empty.json", "no screenshots")]:
+            with self.subTest(manifest=manifest):
+                self.assert_build_fails(f"visualci-gallery in index.md: .*{message}", manifest=manifest)
+
+    def test_refuses_a_bad_block(self):
+        for text, message in [
+            ("title: x", "the block needs manifest: <the gallery manifest's URL>"),
+            ("manifest: [", "the block isn't valid YAML"),
+            ("manifest: https://app.visualci.com/g/acme/web.json\nlayout: carousel", "gallery option layout is invalid"),
+            ("manifest: https://app.visualci.com/g/acme/web.json\nheadingLevel: 3", "unexpected keyword argument 'headingLevel'"),
+        ]:
+            with self.subTest(text=text):
+                tmp = tempfile.TemporaryDirectory()
+                self.addCleanup(tmp.cleanup)
+                docs = Path(tmp.name)
+                for name in ("index.md", "screenshots.md", "tour.md", "app.md"):
+                    (docs / name).write_text("# Page\n", encoding="utf-8")
+                (docs / "tour.md").write_text(f"# Tour\n\n```visualci-gallery\n{text}\n```\n", encoding="utf-8")
+                self.assert_build_fails(f"visualci-gallery in tour.md: .*{re.escape(message)}", docs=docs)
+
+    def test_blocks_inside_other_code_blocks_stay_code(self):
+        from visualci_gallery.mkdocs_plugin import gallery_blocks
+
+        text = "````md\n```visualci-gallery\nmanifest: x\n```\n````\n\n~~~visualci-gallery\nmanifest: y\n~~~\n"
+        self.assertEqual([(6, 9, "", "manifest: y")], list(gallery_blocks(text)))
+
+    def test_indented_blocks_and_raw_html(self):
+        """A block in an admonition, in a list item, and inside raw HTML: each becomes the gallery, and no
+        token is left in the page."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        docs = Path(tmp.name)
+        for name in ("index.md", "screenshots.md", "app.md"):
+            (docs / name).write_text("# Page\n", encoding="utf-8")
+        block = lambda gid, pad: "\n".join(
+            pad + line for line in ["```visualci-gallery", "manifest: https://app.visualci.com/g/acme/web.json", f"id: {gid}", "title: null", "```"]
+        )
+        (docs / "tour.md").write_text(
+            f"# Tour\n\n!!! note\n\n{block('a', '    ')}\n\n- one\n\n{block('b', '  ')}\n\n- two\n\n"
+            f'<div class="x">\n\n{block("c", "")}\n\n</div>\n',
+            encoding="utf-8",
+        )
+        html = self.page(self.build(docs=docs), "tour")
+        self.assertNotIn("VISUALCIGALLERY", html)
+        self.assertNotIn("language-visualci-gallery", html)
+        self.assertNotIn("<pre", html)
+        self.assertIn('<div class="admonition note">', html)
+        for gid in ("a", "b", "c"):
+            with self.subTest(id=gid):
+                self.assertIn(visualci_gallery.render(MANIFEST, id=gid, title=None).rstrip("\n"), html)
 
 
 if __name__ == "__main__":

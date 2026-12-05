@@ -1,0 +1,8 @@
+/* The gallery's --vg-* variables set to Material's tokens, which change with its palette toggle. */
+.vg {
+  --vg-ink: var(--md-default-fg-color);
+  --vg-muted: var(--md-default-fg-color--light);
+  --vg-paper: var(--md-default-bg-color);
+  --vg-rule: var(--md-default-fg-color--lightest);
+  --vg-accent: var(--md-accent-fg-color);
+}

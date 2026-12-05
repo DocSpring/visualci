@@ -36,6 +36,24 @@ Django's `INSTALLED_APPS`:
 Elsewhere, `visualci_gallery.static_dir()` is that folder, so you can copy it into your static files. In Jinja, mark
 the HTML safe with `markupsafe.Markup(html)`. The stylesheet is styled through `--vg-*` CSS variables.
 
+## MkDocs
+
+With `pip install "visualci-gallery[mkdocs]"`, add `visualci-gallery` to `plugins` in `mkdocs.yml`, and a fenced
+block becomes the gallery when the site builds:
+
+````md
+```visualci-gallery
+manifest: https://app.visualci.com/g/acme/web.json
+title: null
+screens:
+  overview: {title: Overview, caption: Everything at a glance.}
+```
+````
+
+The block is YAML: `manifest`, then the options below. The plugin adds the stylesheet and script to the site and
+hydrates each gallery, after Material's instant navigation too. A manifest that can't be read fails the build. [The
+MkDocs guide](https://visualci.com/docs/gallery/mkdocs/) has the rest.
+
 ## Options
 
 Keyword arguments, the contract's options in Python spelling: `title` (default "Screenshots"; `None` for no heading),
@@ -49,5 +67,5 @@ for an app's windows), `group_order`, `credit`, `layout` (`"grid"` or `"strip"`)
 `PYTHONPATH=src python -m unittest discover -s tests` checks the contract's golden fixtures. `bin/assets` copies the JS
 library's build into the package before `python -m build`.
 
-The guide's example apps (`examples/`) run with Django, Flask and Jinja2 installed, after `bin/assets`:
-`pip install -r examples/requirements.txt`, then `PYTHONPATH=src python -W error -m unittest discover -s examples/tests`.
+The guides' example apps (`examples/`) run with Django, Flask, Jinja2 and MkDocs installed, after `bin/assets`:
+`pip install -r examples/requirements.txt -e .`, then `PYTHONPATH=src python -W error -m unittest discover -s examples/tests`.

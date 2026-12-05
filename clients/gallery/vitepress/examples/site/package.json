@@ -1,0 +1,10 @@
+{
+  "name": "visualci-gallery-vitepress-example",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "vitepress": "^1.6.4",
+    "vue": "^3.5.47",
+    "visualci-gallery-vitepress": "workspace:^"
+  }
+}

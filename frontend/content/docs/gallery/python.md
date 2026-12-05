@@ -8,7 +8,7 @@ The `visualci-gallery` package renders a [public gallery](/docs/gallery/) on you
 It needs Python 3.10 or later and nothing beyond the standard library:
 
 ```sh
-pip install visualci-gallery==0.2.1
+pip install visualci-gallery==0.2.2
 ```
 
 It has two functions. `fetch(url)` reads a manifest and returns it parsed. `render(manifest, **options)` returns the gallery's HTML. Both raise `visualci_gallery.GalleryError` when something is wrong, and there's no fallback: fetch the manifest when you deploy or build, so a VisualCI outage fails the deploy instead of a page, then render from the copy you saved. Image URLs always serve the approved version, so a changed screenshot shows on your site without a deploy. A new screenshot, or one whose size changed, shows after the next one.
@@ -433,7 +433,7 @@ Don't call `fetch` in a view: a slow or unreachable VisualCI would hold the requ
 Pin the package in your requirements:
 
 ```text
-visualci-gallery==0.2.1
+visualci-gallery==0.2.2
 ```
 
 The script and stylesheet ship inside the package, so they're pinned with it: the script that hydrates the page is always the one made for the HTML the package rendered. Serve them from the package, as above, rather than from a CDN at another version. To upgrade, change the pin and redeploy.

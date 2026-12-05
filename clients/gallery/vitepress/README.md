@@ -1,0 +1,33 @@
+# visualci-gallery-vitepress
+
+A VitePress (Vite and Vue) plugin and component for a screenshots page from a VisualCI
+[public gallery](https://visualci.com/docs/gallery/) manifest. The plugin reads each manifest when the site builds; the
+component renders the [gallery contract](../contract/SPEC.md)'s markup into the page, and `visualci-gallery` hydrates
+it in the browser.
+
+The guide: https://visualci.com/docs/gallery/vitepress/
+
+```ts
+// .vitepress/config.ts
+import { visualciGallery } from "visualci-gallery-vitepress";
+export default defineConfig({ vite: { plugins: [visualciGallery({ manifests: ["https://app.visualci.com/g/acme/web.json"] })] } });
+
+// .vitepress/theme/index.ts
+import DefaultTheme from "vitepress/theme";
+import { enhanceApp } from "visualci-gallery-vitepress/theme";
+export default { extends: DefaultTheme, enhanceApp };
+```
+
+```md
+<Gallery manifest="https://app.visualci.com/g/acme/web.json" :title="null" />
+```
+
+Every attribute but `manifest` is a gallery option, passed through as it is (`heading-level` or `headingLevel`).
+`enhanceApp` registers `<Gallery>` and keeps `<html data-theme>` in step with VitePress's dark mode. The component
+(`visualci-gallery-vitepress/Gallery`) brings the stylesheet. A manifest that can't be read, or has nothing to show,
+fails the build.
+
+## Development
+
+`pnpm build && pnpm test` (after `pnpm install` in `clients/gallery`). The tests check the contract's golden fixtures,
+Vue's hydration of them, and build `examples/site` with `vitepress build`.

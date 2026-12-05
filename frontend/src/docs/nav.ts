@@ -29,7 +29,7 @@ export const docsSections: DocsSection[] = [
   },
   {
     title: 'Public gallery',
-    slugs: ['gallery', 'gallery/js', 'gallery/astro', 'gallery/ruby', 'gallery/python', 'gallery/rust', 'gallery/options', 'gallery/without-ci'],
+    slugs: ['gallery', 'gallery/js', 'gallery/astro', 'gallery/react', 'gallery/docusaurus', 'gallery/vitepress', 'gallery/mkdocs', 'gallery/ruby', 'gallery/python', 'gallery/rust', 'gallery/options', 'gallery/without-ci'],
   },
   { title: 'Reference', slugs: ['reference/cli', 'reference/config', 'reference/api', 'reference/access', 'reference/credits', 'self-hosting', 'self-hosting/environment-variables', 'support'] },
 ]

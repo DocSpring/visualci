@@ -74,10 +74,10 @@ async fn serves_the_screenshots_page() {
     let gallery = render(&manifest, &Options::default().heading_level(1)).unwrap();
     let at = html.find(&gallery).unwrap_or_else(|| panic!("the gallery isn't in the page:\n{html}"));
     assert!(html[..at].contains(
-        r#"<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.1/dist/gallery.css">"#
+        r#"<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.2/dist/gallery.css">"#
     ));
     assert!(html[at..].contains(concat!(
-        r#"<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.1/dist/gallery.iife.js"></script>"#,
+        r#"<script src="https://cdn.jsdelivr.net/npm/visualci-gallery@0.2.2/dist/gallery.iife.js"></script>"#,
         "\n",
         r#"<script>document.querySelectorAll("[data-vg]").forEach(function (el) { VisualCIGallery.hydrate(el); });</script>"#,
     )));

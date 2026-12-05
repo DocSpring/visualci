@@ -256,8 +256,15 @@ jobs:
         working-directory: frontend
         env:
           GITHUB_TOKEN: ${{ github.token }} # the docs' CLI release (scripts/cli-version.mjs)
-      - run: pnpm install --frozen-lockfile && pnpm --filter visualci-gallery build
+      # The gallery's packages, and the Python package with MkDocs, for the framework examples' browser check
+      # (scripts/screenshots/gallery-frameworks.mjs).
+      - run: pnpm install --frozen-lockfile && pnpm build
         working-directory: clients/gallery
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: bin/assets && python -m venv "$RUNNER_TEMP/gallery-python" && "$RUNNER_TEMP/gallery-python/bin/pip" install --quiet -r examples/requirements.txt -e . && echo "GALLERY_PYTHON=$RUNNER_TEMP/gallery-python/bin/python" >> "$GITHUB_ENV"
+        working-directory: clients/gallery/python
       - uses: ./.github/actions/playwright
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
@@ -479,10 +486,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      # The gallery (clients/gallery, a pnpm workspace): the library's type check and build (the ES5 file's test reads
-      # it), then every package's tests, which check the contract's golden fixtures (the Astro component's include a
-      # real astro build).
-      - run: pnpm install --frozen-lockfile && pnpm --filter visualci-gallery typecheck && pnpm build && pnpm test
+      # The gallery (clients/gallery, a pnpm workspace): every package's build (the ES5 file's test reads it, and the
+      # integrations type-check against the library's built types), type check, then tests, which check the contract's
+      # golden fixtures and build each integration's example site for real (astro, next, docusaurus and vitepress).
+      - run: pnpm install --frozen-lockfile && pnpm build && pnpm -r typecheck && pnpm test
         working-directory: clients/gallery
       # Every package carries the licence's text.
       - run: for p in js astro; do (cd "$p" && npm pack --dry-run 2>&1 | grep -qE ' LICENSE$') || { echo "$p's package has no LICENSE"; exit 1; }; done
@@ -511,8 +518,9 @@ jobs:
       # Its wheel carries the library's built script and stylesheet.
       - run: bin/assets && python3.14 -m pip install --quiet build && python3.14 -m build --wheel && unzip -l dist/*.whl | grep -q visualci_gallery/static/visualci_gallery/visualci_gallery.js && unzip -l dist/*.whl | grep -qE 'dist-info/.*LICENSE$'
         working-directory: clients/gallery/python
-      # The Python guide's example apps (Django, Flask, a Jinja build script), with the frameworks installed.
-      - run: python3.14 -m venv "$RUNNER_TEMP/gallery-examples" && "$RUNNER_TEMP/gallery-examples/bin/pip" install --quiet -r examples/requirements.txt && "$RUNNER_TEMP/gallery-examples/bin/python" -W error -m unittest discover -s examples/tests -v
+      # The Python guide's example apps (Django, Flask, a Jinja build script, an MkDocs site), with the frameworks
+      # and the package installed (MkDocs finds the plugin by the package's entry point).
+      - run: python3.14 -m venv "$RUNNER_TEMP/gallery-examples" && "$RUNNER_TEMP/gallery-examples/bin/pip" install --quiet -r examples/requirements.txt -e . && "$RUNNER_TEMP/gallery-examples/bin/python" -W error -m unittest discover -s examples/tests -v
         working-directory: clients/gallery/python
         env:
           PYTHONPATH: src
