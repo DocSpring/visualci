@@ -3,12 +3,15 @@
 # sc-9611). Migrations run in name order and a database records each one by name, so:
 # - each is named YYYY_MM_DD_HHMMSS_snake_case.rs;
 # - against a base commit (CI gives the push's or the pull request's base; default origin/main): every migration the
-#   base has is still there under the same name (deployed databases have applied it), and every new one sorts after
+#   base has is still there under the same name and unchanged (deployed databases have applied it, and never run it
+#   again: a fix is a new migration), and every new one sorts after
 #   all of them. Two sessions that each add a migration on their own branch: whoever rebases second renames theirs to
 #   a later timestamp, or it would run before one production already applied.
 #
 #   scripts/ci/check_migrations.sh [<base commit>]
 set -euo pipefail
+# Byte order, as the migrations macro sorts them (a locale's collation can order `_ab` and `_a_c` the other way).
+export LC_ALL=C
 cd "$(git rev-parse --show-toplevel)"
 dir=app/database/migrations
 base=${1-origin/main}
@@ -33,6 +36,11 @@ while IFS= read -r f; do
     exit 1
   fi
 done <<<"$before"
+changed=$(git diff --name-only --diff-filter=M "$base" -- "$dir/" | xargs -rn1 basename)
+if [ -n "$changed" ]; then
+  echo "check_migrations: changed since $base, which deployed databases already ran and won't run again: $changed. Put the change in a new migration." >&2
+  exit 1
+fi
 last=$(tail -n1 <<<"$before")
 new=0
 while IFS= read -r f; do
