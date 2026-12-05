@@ -486,10 +486,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      # The gallery (clients/gallery, a pnpm workspace): every package's type check and build (the ES5 file's test
-      # reads it), then every package's tests, which check the contract's golden fixtures and build each integration's
-      # example site for real (astro, next, docusaurus and vitepress build).
-      - run: pnpm install --frozen-lockfile && pnpm -r typecheck && pnpm build && pnpm test
+      # The gallery (clients/gallery, a pnpm workspace): every package's build (the ES5 file's test reads it, and the
+      # integrations type-check against the library's built types), type check, then tests, which check the contract's
+      # golden fixtures and build each integration's example site for real (astro, next, docusaurus and vitepress).
+      - run: pnpm install --frozen-lockfile && pnpm build && pnpm -r typecheck && pnpm test
         working-directory: clients/gallery
       # Every package carries the licence's text.
       - run: for p in js astro; do (cd "$p" && npm pack --dry-run 2>&1 | grep -qE ' LICENSE$') || { echo "$p's package has no LICENSE"; exit 1; }; done
