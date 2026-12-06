@@ -37,7 +37,9 @@ REPO=DocSpring/visualci
 session_address() {
   local a
   a=$(fleetlayer me --json 2>/dev/null | sed -n 's/^ *"address": *"\([^"]*\)".*/\1/p' | head -1)
-  [ -n "$a" ] && echo "$a"
+  # Outside a session it still answers, with the caller "-" (`-@<node>`), which subscribe can't take as a target
+  case $a in "" | -@*) return 1 ;; esac
+  echo "$a"
 }
 pr=${1:?usage: merge-pr.sh <pr> [--go|--release]}
 mode=${2:-}

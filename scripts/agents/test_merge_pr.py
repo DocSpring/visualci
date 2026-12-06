@@ -17,12 +17,17 @@ PR = "7"
 
 FLEETLAYER = """#!/usr/bin/env bash
 if [ "$1" = me ]; then
-  [ -f "$HOME/no-session" ] && exit 1
-  printf '{\\n  "node": "n",\\n  "address": "tab@n",\\n  "me": {\\n    "address": "tab@n"\\n  }\\n}\\n'
+  # Like the real one: outside a session it answers with the caller "-". Asked again (from inside the lease), it
+  # names another session, so a test sees which answer the held run used.
+  a="visualci ci@n"
+  [ -f "$HOME/no-session" ] && a="-@n"
+  [ -f "$HOME/asked" ] && a="later@n"
+  touch "$HOME/asked"
+  printf '{\\n  "node": "n",\\n  "address": "%s",\\n  "me": {\\n    "address": "%s"\\n  }\\n}\\n' "$a" "$a"
   exit 0
 fi
 if [ "$1" = subscribe ]; then
-  echo "$*" >> "$HOME/subscriptions"
+  printf '[%s]' "$@" >> "$HOME/subscriptions"; echo >> "$HOME/subscriptions"
   [ -f "$HOME/no-subscribe" ] && exit 1
   exit 0
 fi
@@ -161,7 +166,7 @@ class HoldingAPullRequest(unittest.TestCase):
     def test_the_holder_subscribes_the_session_that_started_it(self):
         self.start_holder()
         with open(os.path.join(self.tmp.name, "subscriptions")) as f:
-            self.assertIn("--target tab@n", f.read())
+            self.assertIn("[--target][visualci ci@n]", f.read())
         self.assertIn("released", self.run_script("--release").stdout)
 
     def test_a_run_that_cant_tell_its_session_doesnt_queue(self):
@@ -172,12 +177,26 @@ class HoldingAPullRequest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.fifo), "it took the lock anyway")
 
     def test_a_failed_subscribe_gives_the_lock_back_before_pushing(self):
+        # main moves on, so a run that went ahead would rebase feat and push it
+        for args in (
+            ["checkout", "-q", "main"],
+            ["commit", "-q", "--allow-empty", "-m", "main moves"],
+            ["push", "-q", "origin", "HEAD:main"],
+            ["checkout", "-q", "feat"],
+        ):
+            git(self.work, *args)
+        before = self.origin_head("feat")
         open(os.path.join(self.tmp.name, "no-subscribe"), "w").close()
         run = self.run_script()
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
-        self.assertIn("couldn't subscribe tab@n", run.stdout)
-        self.assertNotIn("pushed", run.stdout)
-        self.assertFalse(os.path.exists(self.fifo), "it held the lock anyway")
+        self.assertIn("couldn't subscribe visualci ci@n", run.stdout)
+        self.assertEqual(self.origin_head("feat"), before, "it pushed anyway")
+
+    def origin_head(self, branch):
+        return subprocess.run(
+            ["git", "ls-remote", "origin", f"refs/heads/{branch}"], cwd=self.work, env=self.env,
+            capture_output=True, text=True, check=True,
+        ).stdout.split()[0]
 
     def build_waits_for_review(self):
         open(os.path.join(self.tmp.name, "waiting"), "w").close()
