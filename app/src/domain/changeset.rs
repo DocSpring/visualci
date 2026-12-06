@@ -59,7 +59,10 @@ const MAX_HOPS: usize = 50;
 /// the threshold, which a build doesn't count as a change). Only a comparison that found every page unchanged counts:
 /// a page accepted as a variant or ignored, by a reviewer or by an ignore rule, is a change the pull request makes, and
 /// so is a chain that reaches a version some build found changed, approved or not. Like the builds themselves, a chain
-/// of steps each within the threshold counts as the same, however far its ends drift apart.
+/// of steps each within the threshold counts as the same, however far its ends drift apart. A page matched as a
+/// variant counts as the same when its image is one of the base's own versions of that page ([`base_versions`]):
+/// main's flaky page coming out as it did in an earlier build there (6 Dec 2026, a fork's pull request said 4 changed
+/// for its build's 2). Another page's image doesn't: pages swapped are a change.
 async fn same_as_base(
     base: &HashMap<(String, String), Snapshot>,
     head: &HashMap<(String, String), Snapshot>,
@@ -73,39 +76,112 @@ async fn same_as_base(
         })
         .map(|(k, h)| (k.clone(), h.id))
         .collect();
+    let mut versions = HashMap::new();
     for hop in 0..=MAX_HOPS {
         if next.is_empty() {
             break;
         }
-        let ids: Vec<i64> = next.iter().map(|(_, id)| *id).collect();
-        let mut rows: HashMap<i64, (String, Option<i64>, bool)> = HashMap::new();
-        for chunk in ids.chunks(10_000) {
-            let found = db::query!(
-                "SELECT s.id, s.source_fingerprint, s.base_snapshot_id, s.state = 'unchanged' AND NOT EXISTS \
-                   (SELECT 1 FROM snapshot_pages p WHERE p.snapshot_id = s.id AND p.state NOT IN ('unchanged', 'within_threshold', 'masked')) AS same \
-                 FROM snapshots s WHERE s.id IN ({...chunk})"
-            )
-            .select()
-            .await?;
-            for r in found {
-                rows.insert(
-                    r.try_get("id")?,
-                    (r.try_get("source_fingerprint")?, r.try_get("base_snapshot_id")?, r.try_get("same")?),
-                );
-            }
-        }
+        let rows = steps(&next.iter().map(|(_, id)| *id).collect::<Vec<_>>()).await?;
+        // The base's versions, read only for the chains that reach a page matched as a variant
+        let unread: Vec<&(String, String)> = next
+            .iter()
+            .filter(|(k, id)| rows.get(id).is_some_and(|s| !s.variants.is_empty()) && !versions.contains_key(k))
+            .map(|(k, _)| k)
+            .collect();
+        versions.extend(base_versions(base, unread.into_iter()).await?);
         let mut further = Vec::new();
         for (key, id) in next {
-            let (Some(b), Some((fingerprint, up, unchanged))) = (base.get(&key), rows.get(&id)) else { continue };
-            if hop > 0 && (id == b.id || *fingerprint == b.source_fingerprint) {
+            let (Some(b), Some(step)) = (base.get(&key), rows.get(&id)) else { continue };
+            let known: Option<&HashSet<(i32, String)>> = versions.get(&key);
+            let unchanged = step.unchanged && step.variants.iter().all(|page| known.is_some_and(|k| k.contains(page)));
+            if hop > 0 && (id == b.id || step.fingerprint == b.source_fingerprint) {
                 same.insert(key);
-            } else if *unchanged && let Some(up) = up {
+            } else if unchanged && let Some(up) = &step.up {
                 further.push((key, *up));
             }
         }
         next = further;
     }
     Ok(same)
+}
+
+/// A snapshot as a step of a chain: its fingerprint, its baseline, whether it compared the same as that baseline but
+/// for pages matched as variants, and those pages (their position in the file and image).
+struct Step {
+    fingerprint: String,
+    up: Option<i64>,
+    unchanged: bool,
+    variants: Vec<(i32, String)>,
+}
+
+async fn steps(ids: &[i64]) -> laravel::Result<HashMap<i64, Step>> {
+    let mut rows = HashMap::new();
+    for chunk in ids.chunks(10_000) {
+        let found = db::query!(
+            "SELECT s.id, s.source_fingerprint, s.base_snapshot_id, s.state = 'unchanged' AND NOT EXISTS \
+               (SELECT 1 FROM snapshot_pages p WHERE p.snapshot_id = s.id \
+                 AND p.state NOT IN ('unchanged', 'within_threshold', 'masked', 'variant')) AS same, \
+               (SELECT COALESCE(jsonb_agg(jsonb_build_array(COALESCE(p.head_index, -1), COALESCE(p.head_image, ''))), \
+                 '[]'::jsonb) FROM snapshot_pages p \
+                 WHERE p.snapshot_id = s.id AND p.state = 'variant') AS variants \
+             FROM snapshots s WHERE s.id IN ({...chunk})"
+        )
+        .select()
+        .await?;
+        for r in found {
+            let step = Step {
+                fingerprint: r.try_get("source_fingerprint")?,
+                up: r.try_get("base_snapshot_id")?,
+                unchanged: r.try_get("same")?,
+                variants: serde_json::from_value(r.try_get("variants")?)?,
+            };
+            rows.insert(r.try_get("id")?, step);
+        }
+    }
+    Ok(rows)
+}
+
+/// For each of `keys`, the pages (position and image) the base counts as its own version: its own, and back through
+/// each baseline it found the same as (within the threshold, nothing accepted as a variant), at most [`MAX_HOPS`] back.
+async fn base_versions<'a>(
+    base: &HashMap<(String, String), Snapshot>,
+    keys: impl Iterator<Item = &'a (String, String)>,
+) -> laravel::Result<HashMap<(String, String), HashSet<(i32, String)>>> {
+    let mut versions: HashMap<(String, String), HashSet<(i32, String)>> = HashMap::new();
+    let mut next: Vec<((String, String), i64)> = keys.filter_map(|k| base.get(k).map(|b| (k.clone(), b.id))).collect();
+    for _ in 0..=MAX_HOPS {
+        if next.is_empty() {
+            break;
+        }
+        let ids: Vec<i64> = next.iter().map(|(_, id)| *id).collect();
+        let rows = steps(&ids).await?;
+        let mut images: HashMap<i64, Vec<(i32, String)>> = HashMap::new();
+        for chunk in ids.chunks(10_000) {
+            let found = db::query!(
+                "SELECT snapshot_id, head_index, head_image FROM snapshot_pages \
+                 WHERE snapshot_id IN ({...chunk}) AND head_image IS NOT NULL AND head_index IS NOT NULL"
+            )
+            .select()
+            .await?;
+            for r in found {
+                let page = (r.try_get("head_index")?, r.try_get("head_image")?);
+                images.entry(r.try_get("snapshot_id")?).or_default().push(page);
+            }
+        }
+        let mut further = Vec::new();
+        for (key, id) in next {
+            versions.entry(key.clone()).or_default().extend(images.remove(&id).unwrap_or_default());
+            if let Some(step) = rows.get(&id)
+                && step.unchanged
+                && step.variants.is_empty()
+                && let Some(up) = step.up
+            {
+                further.push((key, up));
+            }
+        }
+        next = further;
+    }
+    Ok(versions)
 }
 
 /// The changeset of a pull request or branch, one entry per suite (build name), suites by name. Empty when it has
