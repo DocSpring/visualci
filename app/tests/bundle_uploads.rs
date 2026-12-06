@@ -661,7 +661,7 @@ async fn status_reports_the_oldest_unpack_waiting_for_a_worker(app: Application)
         .await?;
     db::query!(
         "INSERT INTO jobs (queue, payload, attempts, available_at, created_at) \
-         VALUES ('bundles', '{}', 0, now() - interval '11 minutes', now() - interval '11 minutes')"
+         VALUES ('bundles', '{{}}', 0, now() - interval '11 minutes', now() - interval '11 minutes')"
     )
     .insert()
     .await?;
