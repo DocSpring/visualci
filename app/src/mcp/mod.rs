@@ -1654,22 +1654,11 @@ impl VisualCi {
         let build_url = format!("{}/{org}/{}/builds/{}", app_url(), project.slug, build.number);
         let pages = domain::pages::of_many(None, &page).await.map_err(internal)?;
         let columns = args.columns.unwrap_or(4).clamp(1, 8);
-        let cell_w = images::cell_width(columns, 1200);
-        // One file at a time, made into its small thumbnail straight away: never all the files, or their decodes, at
-        // once (sc-10076).
-        let mut images = Vec::with_capacity(page.len());
+        let mut sources = Vec::with_capacity(page.len());
         let mut list = Vec::with_capacity(page.len());
         for (i, s) in page.iter().enumerate() {
             let first = pages.get(&s.id).and_then(|p| p.iter().min_by_key(|p| p.position));
-            let sha = first.and_then(|p| p.head_image.clone().or_else(|| p.base_image.clone()));
-            let thumb = match sha {
-                Some(sha) => match store.get(&sha).await {
-                    Ok(bytes) => images::thumbnail_off_thread(bytes, cell_w).await.map_err(internal)?,
-                    Err(_) => None,
-                },
-                None => None,
-            };
-            images.push(thumb);
+            sources.push(first.and_then(|p| p.head_image.clone().or_else(|| p.base_image.clone())));
             list.push(json!({
                 "n": offset + i + 1, "name": s.name, "platform": s.platform, "state": s.state, "review": s.review,
                 "change": sizes.get(&s.id),
@@ -1685,8 +1674,12 @@ impl VisualCi {
             "snapshots": list,
         });
         let mut content = vec![Content::text(serde_json::to_string_pretty(&sorted(header)).map_err(internal)?)];
-        if !images.is_empty() {
-            let (bytes, media_type) = images::contact_sheet(&images, columns, 1200);
+        if !sources.is_empty() {
+            // One file at a time, made into its small thumbnail straight away: never all the files, or their decodes,
+            // at once (sc-10076).
+            let store = &store;
+            let fetch = |sha: String| async move { store.get(&sha).await.ok() };
+            let (bytes, media_type) = images::sheet_of(sources, fetch, columns, 1200).await.map_err(internal)?;
             content.push(Content::image(base64::engine::general_purpose::STANDARD.encode(bytes), media_type));
         }
         Ok(CallToolResult::success(content))

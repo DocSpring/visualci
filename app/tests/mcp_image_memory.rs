@@ -95,19 +95,40 @@ fn scaling_tall_screenshots_stays_bounded() {
     assert!(peak < 360 * MIB, "peak {} MiB", peak / MIB);
 }
 
+/// A screenshot that doesn't compress (noise): its file is about as big as its pixels, as a busy real page's is.
+fn noisy(width: u32, height: u32) -> Vec<u8> {
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let img = RgbImage::from_fn(width, height, |_, _| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let [r, g, b, ..] = state.to_le_bytes();
+        Rgb([r, g, b])
+    });
+    let mut out = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+    out
+}
+
 #[test]
-fn a_contact_sheet_of_tall_screenshots_holds_one_decode_at_a_time() {
+fn a_contact_sheet_holds_one_file_and_one_decode_at_a_time() {
     let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    // 24 thumbnails of 1440 x 12000 screenshots, made one at a time as contact_sheet does: the peak is one decode
-    // (about 52 MB) and the small thumbnails, not 24 files and decodes.
-    let file = page(1440, 12_000);
-    let cell_w = app::mcp::images::cell_width(4, 1200);
+    // 48 files of about 13 MB each, through the tool's own loop (`sheet_of`), in one column: holding every file would
+    // be about 620 MB, every decode more. One at a time it's one file, one decode, the thumbnails and the sheet.
+    let file = noisy(1440, 3000);
+    let size = file.len();
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let before = LIVE.load(Ordering::SeqCst);
     PEAK.store(before, Ordering::SeqCst);
-    let thumbs: Vec<_> = (0..24).map(|_| app::mcp::images::thumbnail(&file.clone(), cell_w)).collect();
-    let (sheet, _) = app::mcp::images::contact_sheet(&thumbs, 4, 1200);
+    let sources = (0..48).map(|i| Some(format!("{i}"))).collect();
+    let fetch = |_: String| {
+        let bytes = file.clone();
+        async move { Some(bytes) }
+    };
+    let (sheet, _) = runtime.block_on(app::mcp::images::sheet_of(sources, fetch, 1, 1200)).unwrap();
     let peak = PEAK.load(Ordering::SeqCst) - before;
-    eprintln!("contact sheet of 24 x 1440x12000: peak {} MiB", peak / MIB);
+    eprintln!("contact sheet of 48 x {} MB files: peak {} MiB", size / 1_000_000, peak / MIB);
+    assert!(size > 10_000_000, "the file doesn't compress: {size} bytes");
     assert!(!sheet.is_empty());
-    assert!(peak < 120 * MIB, "peak {} MiB", peak / MIB);
+    assert!(peak < 200 * MIB, "peak {} MiB", peak / MIB);
 }

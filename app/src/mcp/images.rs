@@ -144,14 +144,30 @@ pub fn cell_width(columns: u32, width: u32) -> u32 {
 
 const SHEET_GAP: u32 = 8;
 
-/// One snapshot's thumbnail for a contact sheet: `cell_w` wide, at most twice as tall. `None` when the bytes don't
-/// decode. Blocking and memory-heavy (a whole decode): call it through [`thumbnail_off_thread`].
+/// The most pixels a contact sheet has. Without it, one column of 48 tall pages made a 1200 x 114,056 sheet: 547 MB
+/// as RGBA, another 410 MB as RGB for its JPEG, and the thumbnails besides, about 1.1 GB (sc-10076).
+pub const MAX_SHEET_PIXELS: u64 = 12_000_000;
+
+/// How tall a contact sheet's cells may be for `count` snapshots: twice their width, or less when the sheet would
+/// pass [`MAX_SHEET_PIXELS`].
 #[must_use]
-pub fn thumbnail(bytes: &[u8], cell_w: u32) -> Option<DynamicImage> {
+pub fn cell_height(count: usize, columns: u32, width: u32) -> u32 {
+    let columns = columns.clamp(1, 8);
+    let rows = u64::from(u32::try_from(count).unwrap_or(u32::MAX).div_ceil(columns).max(1));
+    let tall = MAX_SHEET_PIXELS / u64::from(width.max(1));
+    let room = tall.saturating_sub(u64::from(SHEET_GAP) * (rows + 1)) / rows;
+    u32::try_from(room).unwrap_or(u32::MAX).clamp(16, cell_width(columns, width) * 2)
+}
+
+/// One snapshot's thumbnail for a contact sheet: within `cell_w` x `cell_h` ([`cell_height`]), keeping its
+/// proportions, in 8-bit RGBA. `None` when the bytes don't decode. Blocking and memory-heavy (a whole decode): call it
+/// through [`thumbnail_off_thread`].
+#[must_use]
+pub fn thumbnail(bytes: &[u8], cell_w: u32, cell_h: u32) -> Option<DynamicImage> {
     let img = visualci_core::image_hash::decode(bytes).ok()?;
     let h = (u64::from(img.height()) * u64::from(cell_w) / u64::from(img.width().max(1))).max(1);
-    let h = u32::try_from(h).unwrap_or(u32::MAX).min(cell_w * 2);
-    Some(img.thumbnail(cell_w, h))
+    let h = u32::try_from(h).unwrap_or(u32::MAX).min(cell_h);
+    Some(DynamicImage::ImageRgba8(img.thumbnail(cell_w, h).to_rgba8()))
 }
 
 /// [`thumbnail`] on a blocking thread, one image at a time per process ([`IMAGE_WORK`]): a contact sheet keeps each
@@ -159,15 +175,53 @@ pub fn thumbnail(bytes: &[u8], cell_w: u32) -> Option<DynamicImage> {
 ///
 /// # Errors
 /// When the blocking thread stops (a panic decoding a malformed image).
-pub async fn thumbnail_off_thread(bytes: Vec<u8>, cell_w: u32) -> laravel::Result<Option<DynamicImage>> {
+pub async fn thumbnail_off_thread(bytes: Vec<u8>, cell_w: u32, cell_h: u32) -> laravel::Result<Option<DynamicImage>> {
     let permit =
         IMAGE_WORK.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to make a thumbnail: {e}")))?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        thumbnail(&bytes, cell_w)
+        thumbnail(&bytes, cell_w, cell_h)
     })
     .await
     .map_err(|e| laravel::Error::msg(format!("making a thumbnail stopped: {e}")))
+}
+
+/// A contact sheet of these images (each a blob's hash, `None` for a snapshot with none), fetched one at a time with
+/// `fetch` and each made into its thumbnail straight away, so it never holds more than one file and one decode
+/// ([`contact_sheet`] lays them out, also on a blocking thread). A file `fetch` can't get leaves its cell grey.
+///
+/// # Errors
+/// When a blocking thread stops.
+pub async fn sheet_of<F, Fut>(
+    sources: Vec<Option<String>>,
+    mut fetch: F,
+    columns: u32,
+    width: u32,
+) -> laravel::Result<(Vec<u8>, &'static str)>
+where
+    F: FnMut(String) -> Fut,
+    Fut: std::future::Future<Output = Option<Vec<u8>>>,
+{
+    let (cell_w, cell_h) = (cell_width(columns, width), cell_height(sources.len(), columns, width));
+    let mut thumbs = Vec::with_capacity(sources.len());
+    for sha in sources {
+        let bytes = match sha {
+            Some(sha) => fetch(sha).await,
+            None => None,
+        };
+        thumbs.push(match bytes {
+            Some(bytes) => thumbnail_off_thread(bytes, cell_w, cell_h).await?,
+            None => None,
+        });
+    }
+    let permit =
+        IMAGE_WORK.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to make a contact sheet: {e}")))?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        contact_sheet(&thumbs, columns, width)
+    })
+    .await
+    .map_err(|e| laravel::Error::msg(format!("making a contact sheet stopped: {e}")))
 }
 
 /// Thumbnails ([`thumbnail`], made at [`cell_width`]) laid out in a grid, left to right and top to bottom, `columns`
@@ -177,15 +231,16 @@ pub fn contact_sheet(thumbs: &[Option<DynamicImage>], columns: u32, width: u32) 
     let columns = columns.clamp(1, 8);
     let gap = SHEET_GAP;
     let cell_w = cell_width(columns, width);
-    // Cells are as tall as the tallest thumbnail in their row, capped at twice their width.
+    let empty_h = (cell_w / 2).min(cell_height(thumbs.len(), columns, width));
+    // Cells are as tall as the tallest thumbnail in their row, capped by [`cell_height`].
     let rows = (u32::try_from(thumbs.len()).unwrap_or(0)).div_ceil(columns).max(1);
     let row_heights: Vec<u32> = (0..rows)
         .map(|r| {
             (0..columns)
                 .filter_map(|c| thumbs.get((r * columns + c) as usize))
-                .map(|t| t.as_ref().map_or(cell_w / 2, |t| t.height()))
+                .map(|t| t.as_ref().map_or(empty_h, |t| t.height()))
                 .max()
-                .unwrap_or(cell_w / 2)
+                .unwrap_or(empty_h)
         })
         .collect();
     let height = row_heights.iter().sum::<u32>() + gap * (rows + 1);
@@ -198,7 +253,7 @@ pub fn contact_sheet(thumbs: &[Option<DynamicImage>], columns: u32, width: u32) 
                 break;
             }
             let x = gap + c * (cell_w + gap);
-            let (w, h) = thumbs[i].as_ref().map_or((cell_w, cell_w / 2), |t| t.dimensions());
+            let (w, h) = thumbs[i].as_ref().map_or((cell_w, empty_h), |t| t.dimensions());
             // Border, then the thumbnail (or grey when there's none).
             for bx in x.saturating_sub(1)..(x + w + 1).min(width) {
                 for by in y.saturating_sub(1)..(y + h + 1).min(height) {
@@ -206,7 +261,7 @@ pub fn contact_sheet(thumbs: &[Option<DynamicImage>], columns: u32, width: u32) 
                 }
             }
             match &thumbs[i] {
-                Some(t) => image::imageops::overlay(&mut sheet, &t.to_rgba8(), i64::from(x), i64::from(y)),
+                Some(t) => image::imageops::overlay(&mut sheet, t, i64::from(x), i64::from(y)),
                 None => {
                     for bx in x..(x + w).min(width) {
                         for by in y..(y + h).min(height) {
@@ -262,10 +317,29 @@ mod tests {
     fn a_contact_sheet_fits_its_width() {
         let images = [Some(png(800, 600)), None, Some(png(400, 1600)), Some(png(1440, 900)), Some(png(10, 10))];
         let thumbs: Vec<_> =
-            images.iter().map(|b| b.as_ref().and_then(|b| thumbnail(b, cell_width(4, 1200)))).collect();
+            images.iter().map(|b| b.as_ref().and_then(|b| thumbnail(b, cell_width(4, 1200), 2400))).collect();
         let (bytes, _) = contact_sheet(&thumbs, 4, 1200);
         let img = image::load_from_memory(&bytes).unwrap();
         assert_eq!(img.width(), 1200);
         assert!(img.height() > 200 && img.height() < 2000, "{}", img.height());
+    }
+
+    #[test]
+    fn one_column_of_many_tall_pages_stays_within_the_sheet_limit() {
+        // 48 pages, each 8 times taller than wide, in one column: cells shrink so the sheet stays within the limit.
+        let (cell_w, cell_h) = (cell_width(1, 1200), cell_height(48, 1, 1200));
+        assert!(cell_h < cell_w * 2, "{cell_h}");
+        let thumb = thumbnail(&png(300, 2400), cell_w, cell_h).unwrap();
+        assert!(thumb.height() <= cell_h);
+        let (bytes, _) = contact_sheet(&vec![Some(thumb); 48], 1, 1200);
+        let img = image::load_from_memory(&bytes).unwrap();
+        assert!(
+            u64::from(img.width()) * u64::from(img.height()) <= MAX_SHEET_PIXELS,
+            "{}x{}",
+            img.width(),
+            img.height()
+        );
+        // A few pages keep the full cell: twice its width.
+        assert_eq!(cell_height(4, 4, 1200), cell_width(4, 1200) * 2);
     }
 }
