@@ -191,13 +191,14 @@ class HoldingAPullRequest(unittest.TestCase):
     def git(self, *args):
         subprocess.run(["git", *args], cwd=self.work, check=True, env=self.env, capture_output=True)
 
-    def cargo_pr(self, lock_too):
-        """main has a crate with its Cargo.lock; feat bumps the crate's version (and the lockfile when lock_too);
-        then main moves on, so the run rebases feat"""
+    def cargo_pr(self, lock_too=False, extra=""):
+        """main has a crate with its Cargo.lock; feat bumps the crate's version (and the lockfile when lock_too) and adds
+        `extra` to its manifest; then main moves on, so the run rebases feat"""
         # The real cargo, from the real home (the stubs' HOME has no toolchain)
         home = os.path.expanduser("~")
         self.env.setdefault("RUSTUP_HOME", os.path.join(home, ".rustup"))
         self.env.setdefault("CARGO_HOME", os.path.join(home, ".cargo"))
+        self.env["CARGO_NET_OFFLINE"] = "true"
         manifest = os.path.join(self.work, "Cargo.toml")
         os.makedirs(os.path.join(self.work, "src"))
         open(os.path.join(self.work, "src", "lib.rs"), "w").close()
@@ -211,7 +212,7 @@ class HoldingAPullRequest(unittest.TestCase):
         self.git("push", "-q", "origin", "HEAD:main")
         self.git("checkout", "-q", "-B", "feat")
         with open(manifest, "w") as f:
-            f.write('[package]\nname = "a"\nversion = "0.2.0"\nedition = "2021"\n')
+            f.write('[package]\nname = "a"\nversion = "0.2.0"\nedition = "2021"\n' + extra)
         if lock_too:
             subprocess.run(cargo, check=True, env=self.env, capture_output=True)
         self.git("commit", "-q", "-am", "0.2.0")
@@ -226,7 +227,7 @@ class HoldingAPullRequest(unittest.TestCase):
         before = self.origin_head("feat")
         run = self.run_script()
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
-        self.assertIn("./Cargo.lock no longer matches its manifests", run.stdout)
+        self.assertIn("main, Cargo.lock no longer matches its manifests", run.stdout)
         self.assertEqual(self.origin_head("feat"), before, "it pushed anyway")
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.work, env=self.env, capture_output=True, text=True)
         self.assertEqual(head.stdout.strip(), before, "it left the checkout rebased")
@@ -237,6 +238,13 @@ class HoldingAPullRequest(unittest.TestCase):
         self.start_holder()
         self.assertIn("rebased onto main and pushed", self.output)
         self.assertNotEqual(self.origin_head("feat"), before)
+
+    def test_a_lockfile_cargo_cant_check_isnt_called_stale(self):
+        # Offline, cargo can't resolve the new dependency: that's no reason to hold the PR back (CI still checks it)
+        self.cargo_pr(extra='[dependencies]\nnot-a-crate-in-the-cache = "1"\n')
+        self.start_holder()
+        self.assertIn("couldn't check Cargo.lock (not counted as stale)", self.output)
+        self.assertIn("rebased onto main and pushed", self.output)
 
     def origin_head(self, branch):
         return subprocess.run(

@@ -21,8 +21,8 @@
 #   - releases if a check failed or a VisualCI build is waiting for review (review it, then run this again);
 #   - keeps holding if a check is still running (run --go again when it finishes).
 # Before pushing a rebase it compares the PR's own diff with what it was: if resolving onto main changed it, it stops
-# and releases without pushing, so a person or agent looks first. It does the same when a lockfile the PR touches
-# (Cargo.lock, pnpm-lock.yaml) no longer matches its manifests after the rebase.
+# and releases without pushing, so a person or agent looks first. It does the same when a Cargo.lock or pnpm-lock.yaml
+# no longer matches its manifests after the rebase (checked when the PR touches a manifest or lockfile of that kind).
 #
 # It doesn't queue for the lock while the PR's head commit has a VisualCI build waiting for review: it stops with the
 # build's address (exit 4) instead. Review it, then run this again. (6 Dec 2026: #354 held main-merge for its whole 90
@@ -150,28 +150,36 @@ head_ref=$(gh pr view "$pr" --repo "$REPO" --json headRefName -q .headRefName)
 [ "$branch" = "$head_ref" ] || { echo "this checkout is on '$branch', but #$pr is '$head_ref'"; exit 1; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "the checkout has uncommitted changes"; exit 1; }
 
-# The lockfiles (Cargo.lock, pnpm-lock.yaml) that the PR's own diff touches, itself or through a manifest under it, and
-# that no longer match their manifests after the rebase. Git merges a lockfile line by line, so one that both the PR and
-# main changed can rebase cleanly and still be stale; CI runs cargo with --locked and pnpm with --frozen-lockfile, so
-# every job would fail on it (6 Dec 2026: #378, rebased onto #379, failed eight jobs that way). Neither check installs
-# anything. A tool that isn't installed here is skipped with a line saying so.
+# The lockfiles that no longer match their manifests after the rebase. Git merges a lockfile line by line, so one that
+# both the PR and main changed can rebase cleanly and still be stale; CI runs cargo with --locked and pnpm with
+# --frozen-lockfile, so every job would fail on it (6 Dec 2026: #378, rebased onto #379, failed eight jobs that way).
+# When the PR's diff touches any Cargo manifest or lockfile, every tracked Cargo.lock is checked (a path dependency
+# reaches across them: loco's example uses the gallery crate), and the same for pnpm. Neither check installs anything.
+# Only cargo's or pnpm's own "the lockfile needs updating" counts as stale: any other failure (no network for the
+# registry, no toolchain here) is printed and skipped, and CI still runs.
 stale_lockfiles() {
-  local f d lock checked=" " stale=
-  while IFS= read -r f; do
-    case $f in */Cargo.toml | Cargo.toml | */Cargo.lock | Cargo.lock) lock=Cargo.lock ;; *) lock=pnpm-lock.yaml ;; esac
-    d=$(dirname "$f")
-    while [ ! -f "$d/$lock" ] && [ "$d" != . ]; do d=$(dirname "$d"); done
-    [ -f "$d/$lock" ] || continue
-    case $checked in *" $d/$lock "*) continue ;; esac
-    checked="$checked$d/$lock "
-    if [ $lock = Cargo.lock ]; then
-      command -v cargo >/dev/null || { echo "no cargo here: not checking $d/$lock" >&2; continue; }
-      cargo metadata --locked --format-version 1 --manifest-path "$d/Cargo.toml" >/dev/null 2>&1 || stale="$stale $d/$lock"
-    else
-      command -v pnpm >/dev/null || { echo "no pnpm here: not checking $d/$lock" >&2; continue; }
-      (cd "$d" && pnpm install --lockfile-only --frozen-lockfile >/dev/null 2>&1) || stale="$stale $d/$lock"
-    fi
-  done < <(git diff --name-only origin/main HEAD | grep -E '(^|/)(Cargo\.(toml|lock)|package\.json|pnpm-(lock|workspace)\.yaml)$')
+  local changed l d out stale=
+  changed=$(git diff --name-only --no-renames origin/main HEAD)
+  if grep -qE '(^|/)Cargo\.(toml|lock)$' <<<"$changed"; then
+    while IFS= read -r l; do
+      d=$(dirname "$l")
+      if ! command -v cargo >/dev/null; then echo "no cargo here: not checking $l" >&2; continue; fi
+      if ! out=$(cargo metadata --locked --format-version 1 --manifest-path "$d/Cargo.toml" 2>&1 >/dev/null); then
+        if grep -q -- '--locked was passed' <<<"$out"; then stale="$stale $l"
+        else echo "couldn't check $l (not counted as stale): $(tail -1 <<<"$out")" >&2; fi
+      fi
+    done < <(git ls-files '*Cargo.lock')
+  fi
+  if grep -qE '(^|/)(package\.json|pnpm-(lock|workspace)\.yaml)$' <<<"$changed"; then
+    while IFS= read -r l; do
+      d=$(dirname "$l")
+      if ! command -v pnpm >/dev/null; then echo "no pnpm here: not checking $l" >&2; continue; fi
+      if ! out=$(cd "$d" && pnpm install --lockfile-only --frozen-lockfile 2>&1); then
+        if grep -q ERR_PNPM_OUTDATED_LOCKFILE <<<"$out"; then stale="$stale $l"
+        else echo "couldn't check $l (not counted as stale): $(grep -m1 ERR_PNPM <<<"$out" || tail -1 <<<"$out")" >&2; fi
+      fi
+    done < <(git ls-files '*pnpm-lock.yaml')
+  fi
   echo "${stale# }"
 }
 
