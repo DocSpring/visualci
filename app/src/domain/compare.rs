@@ -181,6 +181,10 @@ pub async fn compare(
         };
         rows.push(row);
     }
+    // Neither side has pages: PDFs the renderer couldn't open (encrypted, sc-10424). Their files tell them apart.
+    if head_pages.is_empty() && base_pages.is_empty() && snapshot.source_fingerprint != base.source_fingerprint {
+        changed = true;
+    }
     if pages::plain_unchanged(&rows) {
         pages::store(snapshot.id, Vec::new()).await?;
     } else {

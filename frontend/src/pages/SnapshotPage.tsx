@@ -23,6 +23,7 @@ import { approvedElsewhereLabel, compareForReview, reviewable, useReviewOrder, t
 import { TextSnapshot, textHunks } from '../components/TextSnapshot'
 import { SliderStage } from '../components/SliderStage'
 import { MaskedAreas } from '../components/MaskedAreas'
+import { RenderWarning } from '../components/RenderWarning'
 import { SNAPSHOT_MODES, type SnapshotMode } from '../lib/snapshotModes'
 import { ZOOMS, ZoomContext, captureScale, shotWidth, useZoomClick, zoomLabel, type Zoom } from '../lib/zoom'
 
@@ -500,17 +501,10 @@ export function SnapshotPage() {
               <strong>Couldn’t process this snapshot:</strong> {snapshot.error}
             </p>
           )}
-          {snapshot.warning && (
-            <p className="notice">
-              {/* One warning a line (a form's fallback, each blank page). */}
-              <span className="render-warning">
-                <strong>Drawn with a warning:</strong> {snapshot.warning}
-              </span>
-            </p>
-          )}
+          {snapshot.warning && <RenderWarning warning={snapshot.warning} />}
           {moved_lines.length > 0 && <MovedLines lines={moved_lines} />}
           <PageThreads page={null} />
-          {pages.length === 0 && !snapshot.error && (
+          {pages.length === 0 && !snapshot.error && !snapshot.warning && (
             <div className="empty">
               <h3>Rendering</h3>
             </div>

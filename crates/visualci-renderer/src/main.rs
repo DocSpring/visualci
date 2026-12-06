@@ -24,12 +24,16 @@
 //! transient, and the next build that needs the PDF draws it again (sc-10019).
 
 mod budget;
+mod encrypted;
+mod text;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
+
+use crate::encrypted::{ENCRYPTED_WARNING, Encrypted, failure_is_encrypted};
 
 const IDLE_POLL: Duration = Duration::from_secs(2);
 const ERROR_BACKOFF: Duration = Duration::from_secs(10);
@@ -117,11 +121,13 @@ fn failure_body(e: &anyhow::Error) -> serde_json::Value {
 }
 
 /// A drawn PDF: its pages, the PNGs to upload (by SHA-256), the document's fingerprint and the engine's warnings.
+/// `encrypted` when the engine couldn't open it without a password: no pages, and [`ENCRYPTED_WARNING`] (sc-10424).
 struct Drawn {
     pages: Vec<Page>,
     files: Vec<(String, Vec<u8>)>,
     document_fingerprint: String,
     warnings: Vec<String>,
+    encrypted: bool,
 }
 
 #[derive(Clone)]
@@ -334,6 +340,9 @@ async fn process(api: &Api, job: &Job) {
                 if !drawn.warnings.is_empty() {
                     body["warnings"] = serde_json::json!(drawn.warnings);
                 }
+                if drawn.encrypted {
+                    body["encrypted"] = serde_json::json!(true);
+                }
                 body
             }
             Ok(Err(e)) => {
@@ -460,8 +469,22 @@ async fn draw(config: &Config, engine: &str, dpi: u32, bytes: &[u8], dir: &Path)
         budget::check(&sizes, dpi).map_err(permanent)?;
     }
     let fingerprint = visualci_core::pdf::fingerprint_bytes(bytes);
-    let (images, warnings) = rasterize(config, engine, dpi, &pdf_path, dir).await?;
-    let texts = extract_text(&pdf_path, dir, images.len()).await;
+    let (images, mut warnings) = match rasterize(config, engine, dpi, &pdf_path, dir).await {
+        Ok(drawn) => drawn,
+        Err(e) if e.chain().any(|c| c.is::<Encrypted>()) => {
+            eprintln!("{e:#}");
+            return Ok(Drawn {
+                pages: Vec::new(),
+                files: Vec::new(),
+                document_fingerprint: fingerprint.document,
+                warnings: vec![ENCRYPTED_WARNING.to_string()],
+                encrypted: true,
+            });
+        }
+        Err(e) => return Err(e),
+    };
+    let (texts, text_warning) = text::extract(&pdf_path, dir, images.len()).await;
+    warnings.extend(text_warning);
 
     let mut pages = Vec::with_capacity(images.len());
     let mut files = Vec::new();
@@ -480,7 +503,7 @@ async fn draw(config: &Config, engine: &str, dpi: u32, bytes: &[u8], dir: &Path)
         });
         files.push((sha256, png));
     }
-    Ok(Drawn { pages, files, document_fingerprint: fingerprint.document, warnings })
+    Ok(Drawn { pages, files, document_fingerprint: fingerprint.document, warnings, encrypted: false })
 }
 
 /// Upload a render's page images to the URLs the API gives.
@@ -510,7 +533,8 @@ async fn upload(api: &Api, job: &Job, files: &[(String, Vec<u8>)], deadline: tok
 }
 
 /// `visualci-renderer draw <pdf> [--engine E] [--dpi N]`: draw a local PDF as a render would and print the outcome as
-/// JSON: `{"pages": [{"width", "height"}...], "warnings": [...]}`, or `{"error", "permanent"}` (and exit 1).
+/// JSON: `{"pages": [{"width", "height"}...], "warnings": [...]}` (with `"encrypted": true` and no pages for an encrypted
+/// PDF it can't open), or `{"error", "permanent"}` (and exit 1).
 async fn draw_local(args: &[String]) -> Result<()> {
     let (mut pdf, mut engine, mut dpi) = (None, "pdfbox".to_string(), 72u32);
     let mut it = args.iter();
@@ -543,7 +567,11 @@ async fn draw_local(args: &[String]) -> Result<()> {
         Ok(Ok(drawn)) => {
             let pages: Vec<_> =
                 drawn.pages.iter().map(|p| serde_json::json!({ "width": p.width, "height": p.height })).collect();
-            (serde_json::json!({ "pages": pages, "warnings": drawn.warnings, "seconds": seconds }), true)
+            let mut body = serde_json::json!({ "pages": pages, "warnings": drawn.warnings, "seconds": seconds });
+            if drawn.encrypted {
+                body["encrypted"] = serde_json::json!(true);
+            }
+            (body, true)
         }
         Ok(Err(e)) => {
             let mut body = failure_body(&e);
@@ -649,6 +677,9 @@ async fn rasterize(
             .find_map(|l| l.strip_prefix("visualci-error: "))
             .map_or_else(|| stderr.chars().take(2000).collect::<String>(), str::to_string);
         let message = format!("{program} failed ({}): {detail}", output.status);
+        if failure_is_encrypted(engine_name, output.status.code(), &stderr) {
+            return Err(anyhow::Error::new(Encrypted(message)));
+        }
         return Err(if failure_is_permanent(engine_name, output.status.code(), &stderr) {
             permanent(message)
         } else {
@@ -682,7 +713,7 @@ async fn rasterize(
 
 /// A PDF engine's command, with only the environment it needs to run: never the renderer token, which code a malicious
 /// PDF ran inside the engine could otherwise read and use.
-fn engine(program: &str) -> Command {
+pub(crate) fn engine(program: &str) -> Command {
     let mut command = Command::new(program);
     command.env_clear();
     for name in ["PATH", "HOME", "LANG", "TMPDIR", "JAVA_HOME", "JAVA_TOOL_OPTIONS"] {
@@ -691,27 +722,6 @@ fn engine(program: &str) -> Command {
         }
     }
     command
-}
-
-/// Each page's text, via mutool. Text is a help for reviewers and page alignment, so a failure gives empty text.
-async fn extract_text(pdf: &Path, dir: &Path, pages: usize) -> Vec<String> {
-    let out = dir.join("text");
-    if tokio::fs::create_dir_all(&out).await.is_err() {
-        return vec![String::new(); pages];
-    }
-    let status = engine("mutool")
-        .args(["draw", "-q", "-F", "txt", "-o"])
-        .arg(out.join("page-%d.txt"))
-        .arg(pdf)
-        .kill_on_drop(true)
-        .status()
-        .await;
-    if !matches!(status, Ok(s) if s.success()) {
-        return vec![String::new(); pages];
-    }
-    (1..=pages)
-        .map(|n| std::fs::read_to_string(out.join(format!("page-{n}.txt"))).unwrap_or_default().trim_end().to_string())
-        .collect()
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
-const RENDERER: &str = "Bearer renderer-test-token";
+pub(crate) const RENDERER: &str = "Bearer renderer-test-token";
 
 pub(crate) async fn project_token() -> laravel::Result<String> {
     let org = fixtures::organization(&format!("org-{}", &laravel::str::uuid7().simple().to_string()[24..])).await?;
@@ -23,7 +23,7 @@ pub(crate) async fn project_token() -> laravel::Result<String> {
     Ok(token)
 }
 
-fn png() -> Vec<u8> {
+pub(crate) fn png() -> Vec<u8> {
     png_of([10, 20, 30, 255])
 }
 
@@ -638,7 +638,7 @@ async fn the_sweep_queues_abandoned_renders_again_and_fails_them_when_out_of_att
     Box::pin(sweep_recovers(app)).await
 }
 
-async fn metrics(app: &Application) -> String {
+pub(crate) async fn metrics(app: &Application) -> String {
     let r = app.get("/internal/renderer/metrics").header("authorization", "Bearer metrics-test-token").await;
     r.assert_ok();
     r.text()
@@ -992,7 +992,7 @@ async fn wake_on_retry(app: Application) -> laravel::Result<()> {
 }
 
 /// Call an MCP tool with a project token: its answer's first text block, parsed as JSON.
-async fn mcp(app: &Application, token: &str, tool: &str, args: Value) -> Value {
+pub(crate) async fn mcp(app: &Application, token: &str, tool: &str, args: Value) -> Value {
     let response = app
         .post("/mcp")
         .header("authorization", format!("Bearer {token}"))
