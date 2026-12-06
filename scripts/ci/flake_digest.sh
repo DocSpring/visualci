@@ -14,8 +14,9 @@ days=${1:-7}
 budget=2 # the most runs a job may pass only on a re-run in, per week
 
 since=$(date -u -v-"${days}"d +%F 2>/dev/null || date -u -d "${days} days ago" +%F)
-# The budget counts runs from the day it started, so it started green: the week before it had five journeys re-runs,
-# four of them port collisions on the shared runner. Once that day is more than a week ago, this line does nothing.
+# The budget counts runs from the day it started, so it started green. The week before it had 38 runs that passed only
+# on a re-run (visual 14, mostly after app or visual-capture failed; journeys 7; app 6; clients 6), nearly all of them
+# fixed by then. Once that day is more than a week ago, this line does nothing.
 started=2026-12-07
 [[ $since > $started ]] || since=$started
 work=$(mktemp -d)
@@ -23,17 +24,28 @@ trap 'rm -rf "$work"' EXIT
 
 out() { printf '%s\n' "$*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
 
-# Runs that ended green after more than one attempt: "<run id>\t<attempts>\t<workflow>\t<branch>\t<url>".
-gh api --paginate "repos/$repo/actions/runs?status=success&created=%3E%3D$since&per_page=100" \
-  --jq '.workflow_runs[] | select(.run_attempt > 1) | [.id, .run_attempt, .name, .head_branch, .html_url] | @tsv' \
-  >"$work/reruns.tsv"
+# Runs that ended green after more than one attempt: "<run id>\t<attempts>\t<workflow>\t<branch>\t<url>". One day at a
+# time: a filtered run list stops at 1,000 runs without saying so, and the repository has some 2,000 green runs a week.
+: >"$work/reruns.tsv"
+today=$(date -u +%F)
+day=$since
+while [[ ! $day > $today ]]; do
+  total=$(gh api "repos/$repo/actions/runs?status=success&created=$day&per_page=1" --jq .total_count)
+  if [ "$total" -gt 1000 ]; then
+    out "${GITHUB_ACTIONS:+::warning::}$day had $total green runs: only the newest 1,000 are counted."
+  fi
+  gh api --paginate "repos/$repo/actions/runs?status=success&created=$day&per_page=100" \
+    --jq '.workflow_runs[] | select(.run_attempt > 1)
+      | [.id, .run_attempt, .name, (.head_branch // "-"), .html_url] | @tsv' >>"$work/reruns.tsv"
+  day=$(date -u -d "$day + 1 day" +%F 2>/dev/null || date -u -j -v+1d -f %F "$day" +%F)
+done
 
 # One line per job that failed in an earlier attempt of a run that ended green: "<run>\t<workflow / job>\t<branch>\t<url>".
 : >"$work/flaky.tsv"
 while IFS=$'\t' read -r run attempts workflow branch url; do
   for ((attempt = 1; attempt < attempts; attempt++)); do
     gh api --paginate "repos/$repo/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
-      --jq '.jobs[] | select(.conclusion == "failure") | .name' |
+      --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name' |
       while IFS= read -r job; do
         [ -n "$job" ] && printf '%s\t%s / %s\t%s\t%s\n' "$run" "$workflow" "$job" "$branch" "$url"
       done >>"$work/flaky.tsv"
