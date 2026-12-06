@@ -122,6 +122,69 @@ async fn a_licence_github_cant_name_is_read_from_the_file(_app: Application) -> 
     Ok(())
 }
 
+/// OpenPDF's LICENSE.md names `MPL-2.0 OR LGPL-2.1+` and GitHub says NOASSERTION: linking finds the licences' texts by
+/// name in the repository's tree (a module's resources, not the root) and reads them, and the project is open source.
+#[laravel::test(app = forges)]
+async fn an_spdx_summary_counts_with_its_licences_texts_in_the_tree(_app: Application) -> laravel::Result<()> {
+    use base64::Engine;
+    let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+    let (ada, web) = ada_and_web().await?;
+    let noassertion = json!({ "key": "other", "spdx_id": "NOASSERTION" });
+    let meta_inf = "openpdf-core/src/main/resources/META-INF";
+    let github = client::fake()
+        .with("api.github.com/repos/acme/web/installation", json!({ "id": 7 }))
+        .with("api.github.com/app/installations/7/access_tokens", json!({ "token": "t" }))
+        .with("api.github.com/user/1001", json!({ "id": 1001, "login": "ada" }))
+        .with("api.github.com/repos/acme/web/collaborators/ada", client::response().status(204))
+        .with("api.github.com/repos/acme/web/collaborators/ada/permission", json!({ "role_name": "admin" }))
+        .with(
+            "api.github.com/repositories/42/license",
+            json!({
+                "path": "LICENSE.md",
+                "content": b64(include_str!("../src/forge/licences/openpdf-LICENSE.md")),
+                "license": noassertion
+            }),
+        )
+        .with(
+            "api.github.com/repositories/42/git/trees/master?recursive=1",
+            json!({ "truncated": false, "tree": [
+                { "path": "LICENSE.md", "type": "blob", "size": 632 },
+                { "path": format!("{meta_inf}/APACHE-LICENSE-2.0.txt"), "type": "blob", "size": 11358 },
+                { "path": format!("{meta_inf}/LGPL-2.1.md"), "type": "blob", "size": 26203 },
+                { "path": format!("{meta_inf}/MPL-2.0.txt"), "type": "blob", "size": 16201 },
+                { "path": "openpdf-core/src/main/java/org/openpdf/text/pdf/MPL20Thing.java", "type": "blob", "size": 900_000 },
+            ] }),
+        )
+        .with(
+            &format!("api.github.com/repositories/42/contents/{meta_inf}/LGPL-2.1.md"),
+            json!({ "content": b64(include_str!("../src/forge/licences/openpdf-LGPL-2.1.md")) }),
+        )
+        .with(
+            &format!("api.github.com/repositories/42/contents/{meta_inf}/MPL-2.0.txt"),
+            json!({ "content": b64(include_str!("../src/forge/licences/openpdf-MPL-2.0.txt")) }),
+        )
+        .with(
+            "api.github.com/repositories/42",
+            json!({
+                "id": 42, "full_name": "acme/web", "private": false, "default_branch": "master", "license": noassertion
+            }),
+        )
+        .with("api.github.com/repos/acme/web", json!({ "id": 42, "private": true, "license": null }));
+    let linked = link_repository(web, &ada, "https://github.com/acme/web", None, false).await?;
+    assert!(linked.open_source, "{:?}", linked.open_source_note);
+    assert_eq!(
+        linked.open_source_note.as_deref(),
+        Some(
+            "Public, LGPL-2.1-or-later, read from the SPDX expression MPL-2.0 OR LGPL-2.1+ in LICENSE.md, with texts \
+             in openpdf-core/src/main/resources/META-INF/LGPL-2.1.md."
+        )
+    );
+    // Only files named after the expression's licences are read, and none too large.
+    let urls: Vec<String> = github.sent().iter().map(|r| r.url().to_string()).collect();
+    assert!(!urls.iter().any(|u| u.contains("APACHE") || u.contains("MPL20Thing")), "{urls:?}");
+    Ok(())
+}
+
 #[laravel::test(app = forges)]
 async fn a_writer_cannot_link_it(_app: Application) -> laravel::Result<()> {
     let (ada, web) = ada_and_web().await?;

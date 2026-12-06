@@ -48,7 +48,14 @@ A project is open source when:
 
 - it's linked to a public repository on github.com with an OSI-approved licence. VisualCI takes the licence GitHub
   names; when GitHub can't name it (it says NOASSERTION), VisualCI reads the licence file, which counts when it's an
-  OSI-approved licence word for word apart from its copyright lines (a licence with changed terms doesn't). It checks when you link the repository, when GitHub says it changed, and once a day;
+  OSI-approved licence word for word apart from its copyright lines (a licence with changed terms doesn't). A file that
+  points to licences instead of being one also counts when the licences' texts are in the repository word for word: a
+  GNU notice in the FSF's own words ("you can redistribute it and/or modify it under the terms of the GNU Lesser General
+  Public License…") with the licence's text beside it, or a short summary naming an SPDX expression of OSI licences
+  (`SPDX-License-Identifier: MPL-2.0 OR LGPL-2.1-or-later`) with at least the texts that satisfy it, anywhere in the
+  repository under a name that says which licence it is (`MPL-2.0.txt`, `LICENSE-LGPL-2.1.txt`). A summary that adds
+  a condition of its own doesn't count. It checks when you link the repository, when GitHub says it changed, and once a
+  day;
 - it's public on VisualCI (Public project, in its settings): anyone can see its builds.
 
 Nobody applies. The billing page shows the open source credits used this month, and the Usage tab shows each

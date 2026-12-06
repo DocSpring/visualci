@@ -72,7 +72,7 @@ pub const OSI_LICENCES: &[&str] = &[
 ];
 
 /// Whether a licence (an SPDX id) is OSI-approved: the ids GitHub reports, or the SPDX list's own flag.
-fn osi(id: &str) -> bool {
+pub(crate) fn osi(id: &str) -> bool {
     OSI_LICENCES.contains(&id) || spdx::license_id(id).is_some_and(|l| l.is_osi_approved())
 }
 
@@ -350,8 +350,8 @@ pub struct LicenceFile {
     pub text: String,
 }
 
-/// A licence file, read: its path and what its text is, and for a GNU notice the file beside it that is its licence's
-/// text ([`super::gnu_notice`]).
+/// A licence file, read: its path and what its text is, and for a notice that isn't a licence's text (a GNU notice,
+/// [`super::gnu_notice`], or an SPDX summary, [`super::spdx_notice`]) what it was read from, for the note.
 #[derive(Debug, Clone)]
 pub struct Read {
     pub path: String,
@@ -366,22 +366,33 @@ impl LicenceFile {
         self.read_with(&[])
     }
 
-    /// Read it, and when it isn't a licence word for word but a GNU notice, find its licence's text among the
-    /// repository's other licence files (`beside`, [`super::gnu_notice::resolve`]).
+    /// Read it, and when it isn't a licence word for word but a GNU notice or an SPDX summary, find its licences' texts
+    /// among the repository's other files (`beside`, [`super::gnu_notice::resolve`], [`super::spdx_notice::resolve`]).
     #[must_use]
     pub fn read_with(&self, beside: &[LicenceFile]) -> Option<Read> {
         let found = detect(&self.text)?;
+        let path = &self.path;
+        let gnu = || {
+            let (grant, via) = super::gnu_notice::resolve(self, beside)?;
+            Some((spdx::license_id(&grant.id)?.name, format!("the GNU notice in {path}, with its text in {via}")))
+        };
+        let summary = || {
+            let r = super::spdx_notice::resolve(self, beside)?;
+            Some((
+                r.licence,
+                format!("the SPDX expression {} in {path}, with texts in {}", r.expression, r.texts.join(", ")),
+            ))
+        };
         if !found.exact
-            && let Some((grant, via)) = super::gnu_notice::resolve(self, beside)
-            && let Some(id) = spdx::license_id(&grant.id)
+            && let Some((id, via)) = gnu().or_else(summary)
         {
             return Some(Read {
-                path: self.path.clone(),
-                found: Detected { id: id.name, score: found.score, exact: true },
+                path: path.clone(),
+                found: Detected { id, score: found.score, exact: true },
                 via: Some(via),
             });
         }
-        Some(Read { path: self.path.clone(), found, via: None })
+        Some(Read { path: path.clone(), found, via: None })
     }
 }
 
@@ -440,10 +451,7 @@ impl Status {
         let (path, Detected { id, score, exact }) = (&file.path, file.found);
         match (exact, osi(id)) {
             (true, true) => {
-                let from = match &file.via {
-                    Some(via) => format!("the GNU notice in {path}, with its text in {via}"),
-                    None => path.clone(),
-                };
+                let from = file.via.as_ref().unwrap_or(path);
                 Self { repository_public: true, open_source: true, note: format!("Public, {id}, read from {from}.") }
             }
             (true, false) => Self::no(true, format!("Its {path} is the {id} licence, which isn't OSI-approved.")),
@@ -515,11 +523,12 @@ async fn check(app: &GithubApp, p: &Project) -> Option<Status> {
         } else {
             None
         };
-        // A GNU notice's licence text is in another file beside it.
+        // A GNU notice's licence text is in another file beside it; an SPDX summary's anywhere in the repository.
         let beside = match &file {
             Some(f) if super::gnu_notice::grant(&f.text).is_some() => {
                 github_app::root_licence_files(&token, &repo_api, &f.path).await?
             }
+            Some(f) => super::spdx_notice::texts_in_repo(&token, &repo_api, &repo, &f.text).await?,
             _ => Vec::new(),
         };
         Ok::<_, laravel::Error>(Some((repo, file, beside)))
