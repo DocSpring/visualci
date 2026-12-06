@@ -24,14 +24,15 @@ use crate::storage::BlobStore;
 /// the job's 1-minute timeout three times).
 pub const BUDGET: std::time::Duration = std::time::Duration::from_secs(40);
 
-/// How many thumbnails one [`sync`] works on at a time: their downloads and uploads overlap, while [`DECODES`] keeps
-/// the decoding to one at a time.
+/// How many thumbnails one [`sync`] works on at a time: their uploads and records overlap, while [`DECODES`] keeps
+/// the downloads and decodes to one at a time.
 const CONCURRENCY: usize = 4;
 
-/// One decode and resize at a time in the whole process, whichever job or sync asks: a 1440x6000 screenshot takes
-/// about 110 MB to decode and resize (a 1440x12000 one twice that), so four at once could pass the worker's memory
-/// limit, and every retry would start the same four again. A decode abandoned by a job's timeout holds its permit
-/// until it finishes, so the next job's decodes don't pile on top of it.
+/// One screenshot downloaded and scaled at a time in the whole process, whichever job or sync asks: the permit is
+/// taken before the download and dropped once the thumbnail is encoded, so a sync holds one source file and one
+/// thumbnail's pixels however many it makes (VISUALCI-PROD-SERVER-9: four downloads waiting on the decode, and a
+/// floating-point resize of each, took a worker past 512 MiB). A decode abandoned by a job's timeout holds its permit
+/// until it finishes, so the next job's don't pile on top of it.
 static DECODES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
 /// WebP quality for thumbnails: small, and still sharp for a card.
@@ -53,59 +54,151 @@ pub const RULE: i16 = 2;
 /// be made.
 const MAX_HEIGHT: u32 = 16_383;
 
+/// The most pixels a screenshot the decoder can't stream a row at a time (a JPEG, a WebP, an interlaced or 16-bit PNG)
+/// may have: it's decoded whole, about 4 bytes a pixel and a copy, so this keeps one under about 130 MB. A browser's
+/// PNG screenshot is streamed and needs no cap. A bigger one gets no thumbnail, as one too tall for WebP doesn't.
+pub const MAX_WHOLE_PIXELS: u64 = 16_000_000;
+
 /// A thumbnail's bytes and size, or `None` when there's none to make: the image is [`THUMB_WIDTH`] wide or narrower
-/// and isn't a PNG worth a WebP copy ([`MIN_BYTES`], [`WORTH`]), or its thumbnail would be taller than WebP allows.
+/// and isn't a PNG worth a WebP copy ([`MIN_BYTES`], [`WORTH`]), its thumbnail would be taller than WebP allows, or
+/// it's too big to decode whole ([`MAX_WHOLE_PIXELS`]).
 type Made = Option<(Vec<u8>, u32, u32)>;
 
-/// Resize an image to [`THUMB_WIDTH`] wide, keeping its aspect ratio, and encode it as lossy WebP; a narrower image
+/// Scale an image to [`THUMB_WIDTH`] wide, keeping its aspect ratio, and encode it as lossy WebP; a narrower image
 /// keeps its size, and has a thumbnail only when it's a PNG of at least [`MIN_BYTES`] and the WebP is at most
-/// [`WORTH`] of its bytes. CPU-bound: call it on
-/// the blocking pool.
+/// [`WORTH`] of its bytes. CPU-bound: call it on the blocking pool. The pixels are read a row at a time where the file
+/// allows ([`Rows`]) and averaged over the area each thumbnail pixel covers, so it holds one source row and the
+/// thumbnail, never the whole image at full size or a floating-point copy of it.
+///
+/// [`Rows`]: visualci_core::image_hash::Rows
 ///
 /// # Errors
 /// When the bytes aren't an image (or one the decoder's limits refuse), or the encoder fails.
 pub fn make(bytes: &[u8]) -> Result<Made, String> {
+    use visualci_core::image_hash::Rows;
+
     // A small narrow shot is small enough already, and a narrow JPEG or WebP is lossy already: a second lossy copy at
-    // the same size would only look worse. Found out from the header, before decoding the whole image.
+    // the same size would only look worse. Found out from the header, before decoding anything.
     let reader =
         image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
     let png = reader.format() == Some(image::ImageFormat::Png);
-    let narrow = reader.into_dimensions().map_err(|e| e.to_string())?.0 <= THUMB_WIDTH;
+    let streams = Rows::streams(bytes);
+    let (width, height) = if streams {
+        let rows = Rows::open(bytes).map_err(|e| e.to_string())?;
+        (rows.width(), rows.height())
+    } else {
+        reader.into_dimensions().map_err(|e| e.to_string())?
+    };
+    let narrow = width <= THUMB_WIDTH;
     if narrow && (bytes.len() < MIN_BYTES || !png) {
         return Ok(None);
     }
-    let image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
-    let (width, height) = if narrow {
-        (image.width(), image.height())
+    let (out_w, out_h) = if narrow {
+        (width, height)
     } else {
-        let height = u32::try_from(
-            (u64::from(image.height()) * u64::from(THUMB_WIDTH) + u64::from(image.width()) / 2)
-                / u64::from(image.width()),
-        )
-        .unwrap_or(u32::MAX)
-        .max(1);
-        (THUMB_WIDTH, height)
+        let h = u32::try_from((u64::from(height) * u64::from(THUMB_WIDTH) + u64::from(width) / 2) / u64::from(width))
+            .unwrap_or(u32::MAX)
+            .max(1);
+        (THUMB_WIDTH, h)
     };
-    if height > MAX_HEIGHT {
+    if out_h > MAX_HEIGHT || (!streams && u64::from(width) * u64::from(height) > MAX_WHOLE_PIXELS) {
         return Ok(None);
     }
-    let small = if narrow {
-        image.to_rgba8()
-    } else {
-        image.resize_exact(width, height, image::imageops::FilterType::Triangle).to_rgba8()
-    };
-    let webp = webp::Encoder::from_rgba(small.as_raw(), width, height)
+    let mut rows = Rows::open(bytes).map_err(|e| e.to_string())?;
+    let small = area_scale(&mut rows, out_w, out_h)?;
+    drop(rows);
+    let webp = webp::Encoder::from_rgba(&small, out_w, out_h)
         .encode_simple(false, QUALITY)
         .map_err(|e| format!("WebP encoding: {e:?}"))?;
     if narrow && !worth(webp.len(), bytes.len()) {
         return Ok(None);
     }
-    Ok(Some((webp.to_vec(), width, height)))
+    Ok(Some((webp.to_vec(), out_w, out_h)))
 }
 
 /// Whether a same-size WebP of `webp` bytes is worth keeping beside an original of `original` bytes ([`WORTH`]).
 const fn worth(webp: usize, original: usize) -> bool {
     webp * WORTH.1 <= original * WORTH.0
+}
+
+/// Shrink an image read a row at a time to `out_w` x `out_h` RGBA pixels, each the average of the source area it
+/// covers (a box filter with fractional edges). Holds one row of sums per output row being filled, and the output.
+fn area_scale(rows: &mut visualci_core::image_hash::Rows<'_>, out_w: u32, out_h: u32) -> Result<Vec<u8>, String> {
+    let (src_w, src_h) = (rows.width() as usize, rows.height() as usize);
+    let (out_w, out_h) = (out_w as usize, out_h as usize);
+    let sx = src_w as f64 / out_w as f64;
+    let sy = src_h as f64 / out_h as f64;
+    // For each output column, the source columns it covers and how much of each.
+    let columns: Vec<Vec<(usize, f32)>> = (0..out_w)
+        .map(|i| {
+            let (a, b) = (i as f64 * sx, (i + 1) as f64 * sx);
+            (a.floor() as usize..(b.ceil() as usize).min(src_w))
+                .map(|x| (x, ((b.min(x as f64 + 1.0) - a.max(x as f64)) / sx) as f32))
+                .filter(|&(_, w)| w > 0.0)
+                .collect()
+        })
+        .collect();
+    let mut out = vec![0u8; out_w * out_h * 4];
+    let mut line = vec![0f32; out_w * 4];
+    let mut sums = vec![0f32; out_w * 4];
+    let mut next_out = 0usize;
+    for y in 0..src_h {
+        let row = rows.next_row().map_err(|_| "the image ends early".to_string())?;
+        for (i, cols) in columns.iter().enumerate() {
+            let px = &mut line[i * 4..i * 4 + 4];
+            px.fill(0.0);
+            for &(x, w) in cols {
+                for (p, &v) in px.iter_mut().zip(&row[x * 4..x * 4 + 4]) {
+                    *p += f32::from(v) * w;
+                }
+            }
+        }
+        // This source row covers [y, y + 1): add it to each output row it overlaps, writing out each one it completes.
+        let (top, bottom) = (y as f64, (y + 1) as f64);
+        while next_out < out_h {
+            let (a, b) = (next_out as f64 * sy, (next_out + 1) as f64 * sy);
+            let overlap = (b.min(bottom) - a.max(top)).max(0.0);
+            if overlap > 0.0 {
+                let w = (overlap / sy) as f32;
+                for (s, l) in sums.iter_mut().zip(&line) {
+                    *s += l * w;
+                }
+            }
+            if b <= bottom + 1e-9 || y + 1 == src_h {
+                let start = next_out * out_w * 4;
+                for (o, s) in out[start..start + out_w * 4].iter_mut().zip(sums.iter_mut()) {
+                    *o = s.round().clamp(0.0, 255.0) as u8;
+                    *s = 0.0;
+                }
+                next_out += 1;
+            } else {
+                break;
+            }
+        }
+    }
+    rows.finish().map_err(|_| "the image data is damaged".to_string())?;
+    Ok(out)
+}
+
+/// Download a screenshot with `fetch` and make its thumbnail on the blocking pool, holding [`DECODES`] from before the
+/// download until the thumbnail is encoded: one screenshot's bytes and pixels at a time in the process. `Ok(Err(_))`
+/// when the bytes are no image a thumbnail can be made of.
+///
+/// # Errors
+/// When `fetch` fails, or the blocking thread stops.
+pub async fn fetch_and_make<F>(fetch: F) -> laravel::Result<Result<Made, String>>
+where
+    F: std::future::Future<Output = laravel::Result<Vec<u8>>>,
+{
+    let permit =
+        DECODES.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to make a thumbnail: {e}")))?;
+    let bytes = fetch.await?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        make(&bytes)
+    })
+    .await
+    .map_err(|e| laravel::Error::msg(format!("making a thumbnail stopped: {e}")))
 }
 
 /// What a [`sync`] changed: the URLs whose answer changed (thumbnails made, and the manifest when any was made or
@@ -232,16 +325,8 @@ pub async fn sync(project: &Project, budget: std::time::Duration) -> laravel::Re
 /// Make one screenshot's thumbnail and record it: `true` when one was made, `false` when none can be (recorded, so
 /// it isn't tried again).
 async fn make_one(store: &BlobStore, project_id: i64, sha: &str) -> laravel::Result<bool> {
-    let bytes = store.get(sha).await?;
+    let made = fetch_and_make(async { Ok(store.get(sha).await?) }).await?;
     let sha = sha.to_string();
-    let permit =
-        DECODES.acquire().await.map_err(|e| laravel::Error::msg(format!("waiting to make a thumbnail: {e}")))?;
-    let made = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        make(&bytes)
-    })
-    .await
-    .map_err(|e| laravel::Error::msg(format!("making a thumbnail stopped: {e}")))?;
     let made = match made {
         Ok(made) => made,
         Err(e) => {
@@ -381,6 +466,48 @@ mod tests {
         let wide = webp::Encoder::from_rgba(wide.as_raw(), 1440, 900).encode_simple(false, QUALITY).unwrap().to_vec();
         assert_eq!(make(&wide).unwrap().map(|(_, w, h)| (w, h)), Some((640, 400)));
         assert!(make(b"not an image").is_err());
+    }
+
+    #[test]
+    fn each_thumbnail_pixel_is_the_average_of_the_area_it_covers() {
+        // 1280 x 4 to 640 x 2: each thumbnail pixel averages a 2 x 2 block exactly.
+        let img =
+            image::RgbaImage::from_fn(1280, 4, |x, y| image::Rgba([(x % 2 * 100) as u8, (y % 2 * 50) as u8, 7, 255]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let png = png.into_inner();
+        let mut rows = visualci_core::image_hash::Rows::open(&png).unwrap();
+        let out = area_scale(&mut rows, 640, 2).unwrap();
+        assert_eq!(out.len(), 640 * 2 * 4);
+        assert!(out.chunks(4).all(|p| p == [50, 25, 7, 255]), "{:?}", &out[..8]);
+
+        // A fractional scale (1440 to 640) keeps a gradient's values where they were, within a step.
+        let img = image::RgbaImage::from_fn(1440, 900, |x, y| {
+            image::Rgba([(x * 255 / 1439) as u8, (y * 255 / 899) as u8, 0, 255])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let png = png.into_inner();
+        let mut rows = visualci_core::image_hash::Rows::open(&png).unwrap();
+        let out = area_scale(&mut rows, 640, 400).unwrap();
+        let reference = image::imageops::thumbnail(&img, 640, 400);
+        let worst = out.iter().zip(reference.as_raw()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(worst <= 2, "differs from the image crate's area average by {worst}");
+    }
+
+    #[test]
+    fn a_jpeg_is_decoded_whole_and_one_too_big_for_that_has_none() {
+        let img = image::RgbImage::from_pixel(1440, 900, image::Rgb([10, 20, 30]));
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut jpeg, image::ImageFormat::Jpeg).unwrap();
+        let (_, w, h) = make(&jpeg.into_inner()).unwrap().unwrap();
+        assert_eq!((w, h), (640, 400));
+
+        let big = image::RgbImage::new(1600, 10_001);
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        big.write_to(&mut jpeg, image::ImageFormat::Jpeg).unwrap();
+        assert!(u64::from(big.width()) * u64::from(big.height()) > MAX_WHOLE_PIXELS);
+        assert!(make(&jpeg.into_inner()).unwrap().is_none());
     }
 
     #[test]
