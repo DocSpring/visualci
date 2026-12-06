@@ -62,6 +62,7 @@ mod processing;
 mod processing_lock;
 mod project_deletion;
 mod renderer;
+mod renderer_redraws;
 mod reruns;
 mod retention;
 mod rollouts;

@@ -114,8 +114,11 @@ pub async fn find_or_queue_as(
         .first()
         .await?
         .ok_or_else(|| laravel::Error::msg("the queued render wasn't saved"))?;
-    // A render that failed reading a file that was never stored gets fresh attempts once a stored copy turns up.
-    let new_source = render.source_blob != source_blob;
+    // A render that failed reading a file the store doesn't have gets fresh attempts once a stored copy turns up. One
+    // that failed on a stored file keeps its failure: the same document as other bytes would fail the same way.
+    let new_source = render.state == "failed"
+        && render.source_blob != source_blob
+        && !crate::models::Blob::find(render.source_blob.clone()).await?.is_some_and(|b| super::blobs::is_uploaded(&b));
     if render.state == "failed" && (render.attempts < MAX_ATTEMPTS || new_source) {
         let source_blob = source_blob.to_string();
         update!(render { state: "queued", source_blob }).await?;
@@ -790,6 +793,9 @@ pub async fn wake_all(renders: &[Render]) -> laravel::Result<()> {
     let mut builds = std::collections::BTreeSet::new();
     for render in renders {
         let (render_id, project_id, blob) = (render.id, render.project_id, render.source_blob.as_str());
+        let fingerprint = render.source_fingerprint.as_str();
+        // A base redraw's build waits on the snapshots of that name: those holding its file, and those whose PDF was
+        // never uploaded (drawn from a stored copy, [`stored_copy`]), found through their render of the same content.
         let rows = db::query!(
             "SELECT b.id FROM builds b JOIN snapshots s ON s.build_id = b.id \
              WHERE b.state = 'processing' AND s.render_id = {render_id} \
@@ -797,7 +803,9 @@ pub async fn wake_all(renders: &[Render]) -> laravel::Result<()> {
              SELECT b.id FROM builds b JOIN snapshots s ON s.build_id = b.id \
              WHERE b.state = 'processing' AND b.project_id = {project_id} AND s.kind = 'document' \
                AND (s.name, s.platform) IN ( \
-                 SELECT o.name, o.platform FROM snapshots o WHERE o.source_blob = {blob} AND o.kind = 'document')"
+                 SELECT o.name, o.platform FROM snapshots o WHERE o.source_blob = {blob} AND o.kind = 'document' \
+                 UNION SELECT o.name, o.platform FROM snapshots o JOIN renders r ON r.id = o.render_id \
+                 WHERE r.project_id = {project_id} AND r.source_fingerprint = {fingerprint} AND o.kind = 'document')"
         )
         .select()
         .await?;
