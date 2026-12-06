@@ -1,0 +1,9 @@
+// Knip (unused files, dependencies and exports) for the brand assets' scripts, run by CI's clients job. Unused files
+// and dependencies fail it; unused exports are reported only, for now. Ignore something here only with the reason beside
+// it.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // build.mjs reads Geist's font files from node_modules/geist by path, which Knip can't follow.
+  "ignoreDependencies": ["geist"],
+  "rules": { "exports": "warn", "types": "warn" }
+}

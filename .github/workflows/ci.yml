@@ -566,6 +566,14 @@ jobs:
       # golden fixtures and build each integration's example site for real (astro, next, docusaurus and vitepress).
       - run: pnpm install --frozen-lockfile && pnpm build && pnpm -r typecheck && pnpm test
         working-directory: clients/gallery
+      # Unused files and dependencies in the gallery's workspace, the screenshot scripts and the brand scripts (each
+      # one's knip.jsonc; unused exports are reported, not failed), with the frontend's pinned Knip.
+      - run: |
+          (cd scripts/screenshots && pnpm install --frozen-lockfile) && (cd scripts/brand && pnpm install --frozen-lockfile)
+          for d in clients/gallery scripts/screenshots scripts/brand; do
+            echo "== $d"; (cd "$d" && pnpm dlx knip@6.49.0 --no-progress) || failed=1
+          done
+          exit "${failed:-0}"
       # Every package carries the licence's text.
       - run: for p in js astro; do (cd "$p" && npm pack --dry-run 2>&1 | grep -E ' LICENSE$' >/dev/null) || { echo "$p's package has no LICENSE"; exit 1; }; done
         working-directory: clients/gallery

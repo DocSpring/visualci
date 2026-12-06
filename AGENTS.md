@@ -38,8 +38,9 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   reason, added in the change that adds it (`scripts/ci/check_suppressions.py`). Fix what a lint finds before you
   reach for a suppression.
 - **Unused code fails CI:** cargo-shear fails on unused Rust dependencies in the three workspaces (`lint` job; its
-  unlinked-file warnings don't fail), and Knip on unused files and dependencies in `frontend/` (`knip.jsonc`,
-  `clients` job; unused exports are reported only, for now).
+  unlinked-file warnings don't fail), and Knip on unused files and dependencies in `frontend/`, the gallery's
+  workspace (`clients/gallery`), `scripts/screenshots` and `scripts/brand` (each one's `knip.jsonc`, `clients` job;
+  unused exports are reported only, for now).
   Delete what they find; ignore something only in their config, with the reason beside it.
 - **Coverage has a floor.** CI's test and app jobs run the tests under cargo-llvm-cov (`scripts/ci/coverage.sh`), and a
   suite whose share of lines run falls below its floor fails. Floors only go up: raise one with a change that lifts its

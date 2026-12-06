@@ -1,0 +1,48 @@
+// Knip (unused files, dependencies and exports) for the gallery's pnpm workspace, run by CI's clients job after the
+// workspace's build. Unused files and dependencies fail it; unused exports are reported only, for now. Ignore
+// something here only with the reason beside it.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    // Files used by path rather than by import: the Hugo module's script (layouts/_partials/visualci-gallery/
+    // assets.html concatenates it), the Hugo example site's static theme.js (its baseof.html), and the Rails example's
+    // Sprockets manifest.
+    ".": {
+      "entry": [
+        "hugo/assets/visualci-gallery/init.js",
+        "hugo/examples/site/static/theme.js",
+        "ruby/examples/rails/app/assets/config/manifest.js"
+      ]
+    },
+    // vitest.config.ts wraps its config in astro's getViteConfig, which Knip can't read, so its tests are named here;
+    // the tests build test/site and examples/site with `astro build --root`, whose pages and configs Knip can't follow.
+    "astro": {
+      "entry": [
+        "test/**/*.test.ts",
+        "test/site/astro.config.mjs",
+        "test/site/src/pages/**/*.astro",
+        "examples/site/astro.config.mjs",
+        "examples/site/src/pages/**/*.astro"
+      ]
+    },
+    // test/examples.test.ts runs the examples by path (its run("bundler/main.ts")), and gives node a fetch stub with
+    // --import (test/stub-fetch.mjs).
+    "js": {
+      "entry": ["examples/bundler/*.ts", "examples/prerender/*.{mjs,ts}", "test/stub-fetch.mjs"]
+    },
+    // @docusaurus/useGlobalData is one of Docusaurus's own module aliases, provided by @docusaurus/core at build time
+    // (and typed by @docusaurus/module-type-aliases): a peer dependency and a dev dependency, never imported by name.
+    "docusaurus": {
+      "ignoreDependencies": ["@docusaurus/core", "@docusaurus/useGlobalData"]
+    },
+    "vitepress": {},
+    "react": {},
+    "react/examples/next": {},
+    "docusaurus/examples/site": {},
+    "vitepress/examples/site": {}
+  },
+  // The VitePress plugin's default export is the named visualciGallery too, so both `import visualciGallery` and
+  // `import { visualciGallery }` work (the docs show the first).
+  "ignoreIssues": { "vitepress/src/index.ts": ["duplicates"] },
+  "rules": { "exports": "warn", "types": "warn" }
+}
