@@ -237,6 +237,14 @@ pub async fn texts_in_repo(
     Ok(files)
 }
 
+/// Read a summary as its expression ([`resolve`]): the licence, and the note's "read from".
+#[must_use]
+pub fn read(summary: &LicenceFile, files: &[LicenceFile]) -> Option<(&'static str, String)> {
+    let r = resolve(summary, files)?;
+    let via = format!("the SPDX expression {} in {}, with texts in {}", r.expression, summary.path, r.texts.join(", "));
+    Some((r.licence, via))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

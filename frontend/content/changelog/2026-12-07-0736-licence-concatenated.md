@@ -1,0 +1,1 @@
+Open source credits: a licence file that is several OSI licences one after another (MIT, then a BSD licence for one of its files, as @napi-rs/canvas's is) now counts. Before, VisualCI only knew licence files that are one licence, and GitHub can't name such a file either. A BSD licence that names its own copyright holder in its clauses counts too.

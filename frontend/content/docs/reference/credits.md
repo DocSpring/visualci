@@ -54,7 +54,10 @@ A project is open source when:
   Public License…") with the licence's text beside it, or a short summary naming an SPDX expression of OSI licences
   (`SPDX-License-Identifier: MPL-2.0 OR LGPL-2.1-or-later`) with at least the texts that satisfy it, anywhere in the
   repository under a name that says which licence it is (`MPL-2.0.txt`, `LICENSE-LGPL-2.1.txt`). A summary that adds
-  a condition of its own doesn't count. It checks when you link the repository, when GitHub says it changed, and once a
+  a condition of its own doesn't count. So does a file that is several OSI licences' texts one after another (MIT,
+  then a BSD licence for one of its files), with nothing between them but separator lines and a heading that says what
+  each covers ("… used under the Chromium license:"); a BSD licence may name its own copyright holder where it says
+  "the copyright holder". It checks when you link the repository, when GitHub says it changed, and once a
   day;
 - it's public on VisualCI (Public project, in its settings): anyone can see its builds.
 
