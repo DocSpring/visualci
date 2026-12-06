@@ -16,6 +16,7 @@ pub mod link;
 pub mod open_source;
 pub mod outbound;
 pub mod pr_comment;
+pub mod reach;
 pub mod report;
 pub mod sign_in_sync;
 pub mod spdx_notice;

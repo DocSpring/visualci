@@ -22,9 +22,9 @@ use laravel::schedule::{self, Schedule};
 use serde_json::{Value, json};
 use sha2::Sha256;
 
+use super::Repository;
 use super::events::{BranchClosed, BranchReopened, PullRequestMerged, RepositoryVisibilityChanged};
 use super::github_app;
-use super::{ForgeKind, Permission, Repository};
 use crate::config::{GithubApp, Limits};
 
 /// One delivery, as VisualCI acts on it.
@@ -53,8 +53,11 @@ pub enum ForgeEvent {
         previous: Option<String>,
         repositories: Vec<Repository>,
     },
-    /// These people's access may have changed (GitHub user IDs).
+    /// These people's access may have changed (GitHub user IDs): on one repository (its GitHub ID) when the delivery
+    /// names one, otherwise on any the installation covers.
     Access {
+        installation: Option<String>,
+        repository_id: Option<String>,
         people: Vec<String>,
     },
     /// Anyone's access through this installation may have changed (a team's repositories changed).
@@ -224,10 +227,17 @@ pub fn read_event(kind: &str, event: &Value) -> Result<ForgeEvent, String> {
             }
         }
         // A collaborator added, removed or changed; someone joined or left a team
-        ("member" | "membership", _) => ForgeEvent::Access { people: person(&event["member"]) },
+        ("member" | "membership", _) => ForgeEvent::Access {
+            installation,
+            repository_id: (kind == "member")
+                .then(|| event["repository"]["id"].as_i64())
+                .flatten()
+                .map(|i| i.to_string()),
+            people: person(&event["member"]),
+        },
         // Someone joined or left the organization
         ("organization", "member_added" | "member_removed") => {
-            ForgeEvent::Access { people: person(&event["membership"]["user"]) }
+            ForgeEvent::Access { installation, repository_id: None, people: person(&event["membership"]["user"]) }
         }
         // A team's repositories or permission changed, or it was deleted
         ("team", "added_to_repository" | "removed_from_repository" | "edited" | "deleted") => match installation {
@@ -933,6 +943,14 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
             for p in &projects {
                 RepositoryVisibilityChanged { project_id: p.id, private }.dispatch().await?;
             }
+            // Who can reach it is asked about again straight away, before anyone's access is applied from it
+            if let Some(id) = &repository.id {
+                super::reach::mark_stale(None, Some(id)).await?;
+            }
+            recheck_organizations(
+                projects.iter().map(|p| p.organization_id).collect::<HashSet<_>>().into_iter().collect(),
+            )
+            .await?;
             json!({ "dispatched": projects.len() })
         }
         ForgeEvent::Moved { repository, installation } => {
@@ -986,7 +1004,10 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
             if installation.is_some() { json!({ "linked": changed }) } else { json!({ "unlinked": changed }) }
         }
         ForgeEvent::Access { .. } if !claimed => json!({ "ignored": "unclaimed installation" }),
-        ForgeEvent::Access { people } => {
+        ForgeEvent::Access { installation, repository_id, people } => {
+            if let Some(installation) = &installation {
+                super::reach::mark_stale(Some(installation), repository_id.as_deref()).await?;
+            }
             let mut users = Vec::new();
             for person in people {
                 let found: Option<i64> = db::query!(
@@ -1001,6 +1022,7 @@ pub async fn handle(app: &GithubApp, event: ForgeEvent, claimed: bool) -> larave
             json!({ "rechecking": n })
         }
         ForgeEvent::AccessAll { installation } => {
+            super::reach::mark_stale(Some(&installation), None).await?;
             let orgs: Vec<i64> = db::query!(
                 "SELECT DISTINCT organization_id FROM projects \
                  WHERE forge = 'github' AND forge_installation = {installation} AND deleted_at IS NULL"
@@ -1129,8 +1151,8 @@ async fn wait_for_recheck(user_ids: &[i64]) -> laravel::Result<()> {
 
 /// Recheck people's memberships from GitHub through the App ([`recheck`]): everyone waiting in `access_rechecks`, and
 /// `user_ids`. Debounced: deliveries in a burst (a team's repositories changed, members added one by one) make one run
-/// that lists every linked repository's collaborators once, 30 seconds after the last of them and at most 2 minutes
-/// after the first. When GitHub can't answer, the people go back to wait for the retry or the hourly sync, which
+/// that asks GitHub about the repositories the deliveries marked stale ([`super::reach::recheck`]), 30 seconds after the
+/// last of them and at most 2 minutes after the first; with more than its time allows, it queues another to carry on. When GitHub can't answer, the people go back to wait for the retry or the hourly sync, which
 /// rechecks everyone.
 #[derive(Queueable, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RecheckAccess {
@@ -1147,152 +1169,16 @@ impl RecheckAccess {
                 users.insert(r.try_get::<i64>("user_id")?);
             }
             let users: Vec<i64> = users.into_iter().collect();
-            if let Err(e) = recheck(&app, &users).await {
-                wait_for_recheck(&users).await?;
-                return Err(e);
+            match super::reach::recheck(&app, &users).await {
+                // Out of time with repositories left to ask about: another run carries on
+                Ok((_, true)) => queue_recheck(users).await,
+                Ok(_) => Ok(()),
+                Err(e) => {
+                    wait_for_recheck(&users).await?;
+                    Err(e)
+                }
             }
-            Ok(())
         })
         .await
     }
-}
-
-/// Who can reach each linked GitHub repository, from one listing of its collaborators.
-#[derive(Debug, Default)]
-pub struct Reach {
-    /// GitHub user ID -> the repositories they're a collaborator on, with their permission.
-    pub people: HashMap<String, Vec<(Repository, Permission)>>,
-    /// GitHub repository ID -> GitHub user ID -> permission. A repository the App can't see any more has no entry.
-    pub repositories: HashMap<String, HashMap<String, Permission>>,
-    /// (GitHub repository ID, installation) -> its `owner/name` now, which the hourly sync gives that installation's
-    /// links whose URL went stale. Only repositories whose collaborators the installation could list.
-    pub paths: HashMap<(String, String), String>,
-    /// Every linked project as it was read before GitHub was asked.
-    pub links: Vec<Link>,
-}
-
-/// A linked project's repository, installation and URL when [`reach`] read them.
-#[derive(Debug)]
-pub struct Link {
-    pub project_id: i64,
-    pub repository_id: String,
-    pub installation: String,
-    pub url: Option<String>,
-}
-
-/// List every linked repository's collaborators once: one installation token per installation, each repository's
-/// path looked up by GitHub's ID so a rename can't mislead it, [`REACH_CALLS`] repositories at a time (one after another,
-/// 148 calls took the hourly sync past its minute: VISUALCI-PROD-SERVER-B). A repository the installation can't see
-/// any more, or whose collaborators it can't list (403 or 404), gives nobody anything.
-///
-/// # Errors
-/// When GitHub can't answer for some repository (a partial answer would drop people), when its rate limit is low, or
-/// on a database error.
-pub async fn reach(app: &GithubApp) -> laravel::Result<Reach> {
-    use futures_util::{StreamExt, TryStreamExt};
-    // Each link's URL as it is before GitHub is asked, so the sync only replaces a URL nothing changed meanwhile
-    let rows = db::query!(
-        "SELECT id, repository_id, forge_installation, repository_url FROM projects \
-         WHERE forge = 'github' AND repository_id IS NOT NULL AND forge_installation IS NOT NULL AND deleted_at IS NULL \
-         ORDER BY repository_id, forge_installation, id"
-    )
-    .select()
-    .await?;
-    let mut tokens: HashMap<String, String> = HashMap::new();
-    let mut reach = Reach::default();
-    let mut asks = Vec::new();
-    for r in rows {
-        let (repository_id, installation): (String, String) =
-            (r.try_get("repository_id")?, r.try_get("forge_installation")?);
-        let url = r.try_get("repository_url")?;
-        reach.links.push(Link {
-            project_id: r.try_get("id")?,
-            repository_id: repository_id.clone(),
-            installation: installation.clone(),
-            url,
-        });
-        if asks.iter().any(|(r, i, _)| *r == repository_id && *i == installation) {
-            continue;
-        }
-        if !tokens.contains_key(&installation) {
-            tokens.insert(installation.clone(), github_app::installation_token(app, &installation).await?);
-        }
-        asks.push((repository_id, installation.clone(), tokens[&installation].clone()));
-    }
-    // Each repository's path and collaborators, in the order asked
-    let answers: Vec<_> =
-        futures_util::stream::iter(asks.into_iter().map(|(repository_id, installation, token)| async move {
-            let Some(path) = github_app::repository_path(&token, &repository_id).await? else { return Ok(None) };
-            let Some(repository) = Repository::parse(&path) else { return Ok(None) };
-            let repository = repository.with_id(Some(repository_id.clone()));
-            let collaborators = github_app::collaborators(&token, &repository.github_api_path()).await?;
-            Ok::<_, laravel::Error>(Some((repository_id, installation, path, repository, collaborators)))
-        }))
-        .buffered(REACH_CALLS)
-        .try_collect()
-        .await?;
-    for (repository_id, installation, path, repository, collaborators) in answers.into_iter().flatten() {
-        // A repository this installation can read the name of but not the collaborators (a public one transferred to
-        // an account it doesn't cover) is unseen: its links are unlinked, and its new path isn't followed, so no
-        // project is pointed at an owner its installation doesn't cover
-        let Some(collaborators) = collaborators else {
-            tracing::info!(repository_id, installation, "the installation can't list its collaborators: unseen");
-            continue;
-        };
-        reach.paths.insert((repository_id.clone(), installation), path);
-        let people = reach.repositories.entry(repository_id).or_default();
-        for (person, permission) in collaborators {
-            people.insert(person.clone(), permission);
-            reach.people.entry(person).or_default().push((repository.clone(), permission));
-        }
-    }
-    Ok(reach)
-}
-
-/// How many repositories [`reach`] asks GitHub about at once: well inside its secondary rate limit on concurrent
-/// requests.
-const REACH_CALLS: usize = 6;
-
-/// GitHub user IDs of these people, where they have one.
-async fn github_ids(user_ids: &[i64]) -> laravel::Result<HashMap<i64, String>> {
-    let mut ids = HashMap::new();
-    for &user_id in user_ids {
-        if let Some(id) = db::query!(
-            "SELECT forge_user_id FROM identities WHERE user_id = {user_id} AND forge = 'github' AND site = '' \
-             ORDER BY id LIMIT 1"
-        )
-        .scalar::<String>()
-        .await?
-        {
-            ids.insert(user_id, id);
-        }
-    }
-    Ok(ids)
-}
-
-/// Apply what `reach` found to these people's memberships, as a sign-in does (`auth::memberships::apply`). Returns
-/// how many changed.
-///
-/// # Errors
-/// On a database error.
-pub async fn apply_reach(reach: &Reach, user_ids: &[i64]) -> laravel::Result<usize> {
-    let mut changed = 0;
-    for (user_id, github_id) in github_ids(user_ids).await? {
-        let list = reach.people.get(&github_id).cloned().unwrap_or_default();
-        changed += crate::auth::memberships::apply(user_id, ForgeKind::Github, "", &list).await?;
-    }
-    Ok(changed)
-}
-
-/// Recheck people's memberships from GitHub through the App: [`reach`], then [`apply_reach`]. Nobody's memberships
-/// change unless every repository was read. Returns how many changed.
-///
-/// # Errors
-/// When GitHub can't answer for some repository (or its rate limit is low), or on a database error.
-pub async fn recheck(app: &GithubApp, user_ids: &[i64]) -> laravel::Result<usize> {
-    if github_ids(user_ids).await?.is_empty() {
-        return Ok(0);
-    }
-    let reach = reach(app).await?;
-    apply_reach(&reach, user_ids).await
 }
