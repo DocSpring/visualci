@@ -1111,7 +1111,7 @@ async fn confirm(cx: &Steps<'_>) -> laravel::Result<Option<Confirmed>> {
     let missing = super::blobs::confirm_uploads(cx.store, &needed).await?;
     let concurrency = laravel::config().section::<crate::config::Processing>().fingerprint_concurrency;
     fill_image_fingerprints(&mut snapshots, &missing, cx.store, concurrency).await?;
-    let fingerprints_ms = started.elapsed().as_millis();
+    let mut fingerprints_ms = started.elapsed().as_millis();
 
     let mut waiting = false;
     for snapshot in &mut snapshots {
@@ -1142,6 +1142,12 @@ async fn confirm(cx: &Steps<'_>) -> laravel::Result<Option<Confirmed>> {
         } else if blob_missing {
             mark_failed(snapshot, "the file was never uploaded").await?;
         }
+    }
+    if !waiting {
+        // Only on the run that compares, not each wait for a render (a file that won't decode would be read each time).
+        let reading = std::time::Instant::now();
+        super::blobs::fill_infos(&snapshots, &missing, cx.store, concurrency).await?;
+        fingerprints_ms += reading.elapsed().as_millis();
     }
     Ok((!waiting).then_some(Confirmed { snapshots, started, fingerprints_ms }))
 }
