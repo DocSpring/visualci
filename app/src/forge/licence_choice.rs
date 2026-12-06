@@ -11,8 +11,10 @@
 //!   names the licence in its link, and adds no restriction of its own ([`plain_item`]);
 //! - nothing in the file takes a grant back ([`RETRACTING`]: "all rights reserved", "notwithstanding", "may not" …).
 //!
-//! What's left: the file's other prose isn't read beyond [`RETRACTING`], so a restriction there in other words isn't
-//! seen; a project counted wrongly is corrected by support.
+//! What's left, accepted (6 Dec 2026: the pool is free credits, not a legal judgment, and staff correct a project by
+//! hand): the file's other prose isn't read beyond [`RETRACTING`], so a restriction in other words ("meant for
+//! hobbyists"), the choice offered for part of the project in words the scope check doesn't know, or prose calling
+//! the project proprietary isn't seen. The OSI option's text must still be in the repository word for word.
 
 use std::sync::LazyLock;
 
