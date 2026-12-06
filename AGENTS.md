@@ -19,10 +19,10 @@ design is in `docs/design.md`; read it before changing the architecture, and upd
   hook runs the formatters on the staged files and stages what they change. CI has no format check (Nathan, 5 Dec
   2026, sc-9611), so a commit made without the hooks lands unformatted: never commit with `--no-verify`.
 - **Run CI's checks before you push** with mise: `mise run ci:quick` (security, migrations, orb, cli-version: seconds,
-  anywhere), and the Rust ones on a build machine (`scripts/on-dev run scripts/ci/lint.sh`, `scripts/on-dev test`);
-  `mise run ci` runs all six where Rust builds. Each task calls the script its CI job calls (`scripts/ci/security.sh`,
-  `lint.sh`, `migrations.sh`), against where your branch left origin/main, so change a check in that script, not in
-  ci.yml alone.
+  anywhere) or `mise run ci` (those and lint and test, which compile Rust: they go to the build machine through
+  scripts/on-dev, holding a build slot, never on the box you're on). Each task calls the script its CI job calls
+  (`scripts/ci/security.sh`, `lint.sh`, `migrations.sh`), against where your branch left origin/main, so change a check
+  in that script, not in ci.yml alone.
 - **Workflows, secrets, spelling, JS/TS and shell scripts are checked** by CI's `security` job and the pre-commit
   hook: actionlint, zizmor, Betterleaks, typos (`_typos.toml`), oxlint (`.oxlintrc.json`) and ShellCheck
   (`scripts/ci/shellcheck.sh`); mise.toml pins them. The typos hook only checks (it never rewrites what you
