@@ -191,3 +191,32 @@ fn a_gnu_notice_with_its_licence_beside_it_is_open_source() {
     let s = Status::of(&noassertion, Some(&notice.read().expect("the licence texts load")));
     assert!(!s.open_source, "{s:?}");
 }
+
+/// OpenPDF's LICENSE.md is a summary naming `MPL-2.0 OR LGPL-2.1+`, with the licences' texts in a module's resources:
+/// open source, by the LGPL's text (its MPL-2.0.txt leaves out section 10.4 and Exhibit B).
+#[test]
+fn an_spdx_summary_with_its_licences_texts_in_the_repository_is_open_source() {
+    let noassertion = json!({ "private": false, "license": { "key": "other", "spdx_id": "NOASSERTION" } });
+    let summary = LicenceFile { path: "LICENSE.md".into(), text: include_str!("licences/openpdf-LICENSE.md").into() };
+    let texts = [
+        LicenceFile {
+            path: "openpdf-core/src/main/resources/META-INF/MPL-2.0.txt".into(),
+            text: include_str!("licences/openpdf-MPL-2.0.txt").into(),
+        },
+        LicenceFile {
+            path: "openpdf-core/src/main/resources/META-INF/LGPL-2.1.md".into(),
+            text: include_str!("licences/openpdf-LGPL-2.1.md").into(),
+        },
+    ];
+    let read = summary.read_with(&texts).expect("the licence texts load");
+    let s = Status::of(&noassertion, Some(&read));
+    assert!(s.open_source, "{s:?}");
+    assert_eq!(
+        s.note,
+        "Public, LGPL-2.1-or-later, read from the SPDX expression MPL-2.0 OR LGPL-2.1+ in LICENSE.md, with texts in \
+         openpdf-core/src/main/resources/META-INF/LGPL-2.1.md."
+    );
+    // The summary alone isn't a licence: VisualCI's note before this change.
+    let s = Status::of(&noassertion, Some(&summary.read().expect("the licence texts load")));
+    assert!(!s.open_source, "{s:?}");
+}

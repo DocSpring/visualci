@@ -42,7 +42,7 @@ fn app_jwt(app: &GithubApp) -> laravel::Result<String> {
 
 /// GET a GitHub API path as JSON; `None` on 404. A 401 forgets the installation token it was sent with, if it was one
 /// ([`token_refused`]).
-async fn get(token: &str, path: &str) -> laravel::Result<Option<Value>> {
+pub(crate) async fn get(token: &str, path: &str) -> laravel::Result<Option<Value>> {
     let response = client::get(format!("{}{path}", api()))
         .token(token)
         .header("accept", "application/vnd.github+json")
