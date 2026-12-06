@@ -512,7 +512,7 @@ impl RefreshGithubHookAddresses {
 
 #[schedule::tasks]
 fn hook_addresses(schedule: &mut Schedule) {
-    schedule.job(RefreshGithubHookAddresses).every_five_minutes().without_overlapping();
+    schedule.job(RefreshGithubHookAddresses).every_five_minutes().without_overlapping().blocking();
 }
 
 /// Whether a signature header has the shape GitHub sends (`sha256=` and 64 hex digits): anything else is refused

@@ -488,9 +488,8 @@ const FRAMEWORK: &[Variable] = &[
     Variable::new("DB_CONNECTION", "`pgsql`.").default("pgsql"),
     Variable::new(
         "DB_MAX_CONNECTIONS",
-        "The most database connections each process holds. Keep the sum across processes within Postgres's limit. The \
-         scheduler (`schedule:work`, `schedule:run`) holds at least 13: one for each task due in the same minute, and \
-         two more.",
+        "The most database connections each process holds. Keep the sum across processes within Postgres's limit. Each \
+         minute's `schedule:run` raises it to 6 when lower: its tasks run one after another, beside one daily task.",
     )
     .kind("integer")
     .default("10"),
@@ -599,7 +598,7 @@ pub fn install(config: &mut laravel::config::Config, env: &laravel::config::Env)
     }
 
     tune_database(&mut config.database, &settings.network);
-    crate::console::scheduler_pool::raise(&mut config.database, std::env::args());
+    crate::console::scheduler_pool::raise(&mut config.database, std::env::args_os());
     config
         .set(Problems(problems))
         .set(settings.storage.clone())

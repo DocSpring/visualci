@@ -188,7 +188,7 @@ impl RefreshPlatformAddresses {
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
-    schedule.job(RefreshPlatformAddresses).hourly().without_overlapping();
+    schedule.job(RefreshPlatformAddresses).hourly().without_overlapping().blocking();
 }
 
 #[cfg(test)]

@@ -1,1 +1,1 @@
-The scheduler holds at least 13 database connections, one for each task due in the same minute and two more, so a scheduled task no longer fails waiting for a connection when many fall due together.
+Scheduled tasks no longer fail waiting for a database connection when several fall due in the same minute: the scheduler runs them one after another, with room for 6 connections.

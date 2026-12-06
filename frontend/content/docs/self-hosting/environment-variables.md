@@ -230,7 +230,7 @@ The framework reads these itself, under its own names.
 | `LOG_CHANNEL` | string |  | Where logs go. The image sets `stderr`. |
 | `DATABASE_URL` | string |  | Secret. The Postgres URL, with its credentials. Example: `postgres://visualci:secret@db:5432/visualci`. |
 | `DB_CONNECTION` | string | `pgsql` | `pgsql`. |
-| `DB_MAX_CONNECTIONS` | integer | `10` | The most database connections each process holds. Keep the sum across processes within Postgres's limit. The scheduler (`schedule:work`, `schedule:run`) holds at least 13: one for each task due in the same minute, and two more. |
+| `DB_MAX_CONNECTIONS` | integer | `10` | The most database connections each process holds. Keep the sum across processes within Postgres's limit. Each minute's `schedule:run` raises it to 6 when lower: its tasks run one after another, beside one daily task. |
 | `CACHE_STORE` | string |  | `database`: the cache in Postgres, shared by every process. |
 | `SESSION_DRIVER` | string |  | `database`: sign-in sessions in Postgres, shared by every process. |
 | `QUEUE_CONNECTION` | string |  | `database`: the job queue in Postgres, worked by `queue:work`. |
