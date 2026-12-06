@@ -22,8 +22,6 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use futures_util::StreamExt;
-
 use laravel::db;
 use laravel::model::create;
 use serde::Deserialize;
@@ -36,17 +34,12 @@ use crate::storage::blobs::{MAX_BLOB_BYTES, valid_sha256};
 /// The most files one bundle may hold: one registration request's worth.
 pub const MAX_FILES: usize = 1000;
 /// The most one bundle may unpack to: the job copies the compressed bundle (about this size, as screenshots and PDFs
-/// barely compress) to the worker's local disk, and holds up to [`PUT_BYTES_AT_ONCE`] of its files being stored plus
-/// three more (one being read, one waiting, one next) in memory, so this and [`MAX_BLOB_BYTES`] are sized to a worker's disk and memory. The CLI sends
+/// barely compress) to the worker's local disk, checks its files one at a time, and holds at most
+/// `bundle_store::BUDGET_BYTES` of them in memory while storing (or one file larger than that), so this and [`MAX_BLOB_BYTES`] are sized to a worker's disk and memory. The CLI sends
 /// at most this much in one bundle.
 pub const MAX_UNPACKED_BYTES: u64 = 1024 * 1024 * 1024;
 /// How many times a bundle is unpacked when the store keeps failing part-way, before it fails.
 pub const MAX_ATTEMPTS: i32 = 3;
-/// How many of a bundle's files are sent to the store at once: one at a time, an unpack spent minutes waiting on the
-/// store (6 Dec 2026).
-const PUTS_AT_ONCE: usize = 8;
-/// The most bytes of a bundle's files being sent at once. A file larger than this is still sent, alone.
-const PUT_BYTES_AT_ONCE: u64 = MAX_BLOB_BYTES;
 /// How many times one file is sent to the store before unpacking stops ([`MAX_ATTEMPTS`] then counts it).
 const PUT_TRIES: u32 = 3;
 /// An uploaded bundle no job has taken after this long is dispatched again (a lost dispatch, or a store that failed
@@ -451,7 +444,7 @@ async fn check_and_store(
     took.check = phase.elapsed();
     let phase = Instant::now();
 
-    // The storing: read it again, sending the files the bucket lacks to the store, several at once.
+    // The storing: read it again, sending the files the bucket lacks to the store (`domain::bundle_store`).
     let shas: Vec<String> = declared.keys().cloned().collect();
     let mut needed: HashMap<String, String> = HashMap::new();
     for chunk in shas.chunks(1000) {
@@ -466,70 +459,14 @@ async fn check_and_store(
             }
         }
     }
-    // One file waiting at a time, and at most PUT_BYTES_AT_ONCE being sent: files are up to MAX_BLOB_BYTES each, and a
-    // worker has little memory. Files the bucket already has are skipped as they're read.
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<(String, Vec<u8>)>(1);
     let path = temp.path().to_path_buf();
-    let wanted: HashSet<String> = needed.keys().cloned().collect();
-    let reader = tokio::task::spawn_blocking(move || -> Result<(), String> {
-        let input = std::io::BufReader::new(std::fs::File::open(&path).map_err(|e| e.to_string())?);
-        bundle::for_each_file(input, limits, |name, bytes| {
-            if !wanted.contains(name) {
-                return Ok(());
-            }
-            tx.blocking_send((name.to_string(), bytes)).map_err(|_| "storing stopped".to_string())
+    let stored_by =
+        super::bundle_store::store_files(path, limits, &needed, stored, |sha256, bytes, content_type| async move {
+            put(store, &sha256, bytes, &content_type).await
         })
-        .map_err(|e| match e {
-            Ok(stopped) => stopped,
-            Err(bad) => bad.to_string(),
-        })
-    });
-    let mut sending = futures_util::stream::FuturesUnordered::new();
-    let (mut sending_bytes, mut next, mut read_all, mut failed) = (0u64, None::<(String, Vec<u8>)>, false, None);
-    loop {
-        // The next file starts when there's room for it, and always when nothing else is being sent.
-        if let Some((sha256, bytes)) = next.take() {
-            let size = bytes.len() as u64;
-            if sending.is_empty() || (sending.len() < PUTS_AT_ONCE && sending_bytes + size <= PUT_BYTES_AT_ONCE) {
-                sending_bytes += size;
-                let content_type = needed.get(&sha256).map_or("application/octet-stream", String::as_str);
-                sending.push(async move {
-                    let sent = put(store, &sha256, bytes.into(), content_type).await;
-                    (sha256, size, sent)
-                });
-            } else {
-                next = Some((sha256, bytes));
-            }
-        }
-        tokio::select! {
-            Some((sha256, size, sent)) = sending.next(), if !sending.is_empty() => {
-                sending_bytes -= size;
-                match sent {
-                    Ok(()) => stored.push((sha256, size)),
-                    Err(e) => {
-                        failed = Some(format!("storing {sha256} failed: {e}"));
-                        break;
-                    }
-                }
-            }
-            file = rx.recv(), if next.is_none() && !read_all => match file {
-                Some(file) => next = Some(file),
-                None => read_all = true,
-            },
-            else => break,
-        }
-    }
-    // Files still being sent when one failed are dropped unfinished: none counts as stored, and the next attempt sends
-    // them again.
-    drop(sending);
-    drop(rx);
-    let read = reader.await.map_err(|e| Failure::Transient(format!("reading the bundle stopped: {e}")))?;
+        .await;
     took.store = phase.elapsed();
-    if let Some(e) = failed {
-        return Err(Failure::Transient(e));
-    }
-    // The file was read whole once already, so a second read that fails is the worker's disk, not the bundle.
-    read.map_err(Failure::Transient)
+    stored_by.map_err(Failure::Transient)
 }
 
 /// Send one file to the store, trying [`PUT_TRIES`] times with a pause between.
