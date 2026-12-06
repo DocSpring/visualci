@@ -5,6 +5,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use serde::{Deserialize, Serialize};
 
+use super::compare_slots::{COMPARE_RETRY_SECS, COMPARE_SLOT_WAIT, compare_slot, compare_slots};
 use super::{ApiError, ApiProject, Body};
 use crate::auth::{Principal, Via};
 use crate::domain::boxed;
@@ -467,9 +468,8 @@ struct CompareTarget {
 }
 
 /// How long an early comparison waits for another one of the same build (a local run's parallel tests) or its
-/// processing, before it answers 409 to be asked again.
-const COMPARE_WAIT_SECONDS: i64 = 20;
-
+/// processing, before it answers 429 to be asked again.
+pub(super) const COMPARE_WAIT_SECONDS: i64 = 20;
 /// `POST /api/v1/builds/{pid}/compare`: compare some snapshots of a build that's still receiving, for a local run that
 /// checks each test as it goes. Each comes back with its state: `pending` while its file is missing or its PDF is
 /// rendering (ask again), `unchanged`, `changed`, `added`, `ignored` or `failed`.
@@ -488,20 +488,29 @@ pub async fn compare(
             }
             let wanted: Vec<(String, String)> = params.snapshots.into_iter().map(|t| (t.name, t.platform)).collect();
             let version = renderer_version();
+            let busy = |message: &str| {
+                ApiError::too_many_requests(format!("{message}; ask again in {COMPARE_RETRY_SECS} seconds"))
+                    .retry_after(COMPARE_RETRY_SECS)
+            };
             // Under the build's processing lock and outside any transaction: the comparisons' downloads and diffs hold
-            // no database connection or row locks (uploads register the same blobs meanwhile).
+            // no database connection or row locks (uploads register the same blobs meanwhile). Then a few comparisons
+            // at a time per web process, whatever builds they're for: each holds files and diffs in memory. The slot
+            // is taken inside the lock, so a request waiting for its build holds none. Either wait running out is a
+            // 429, which the CLI asks again after by itself: a busy server never fails a run.
             let compared = crate::domain::processing::exclusive(build.id, COMPARE_WAIT_SECONDS, || async {
+                let Some(_slot) = compare_slot(compare_slots(), COMPARE_SLOT_WAIT).await else { return Ok(None) };
                 let build = Build::find_or_fail(build.id).await?;
-                crate::domain::processing::compare_now(&build, &store, &version, &wanted).await
+                crate::domain::processing::compare_now(&build, &store, &version, &wanted).await.map(Some)
             })
             .await
             .map_err(|e| {
                 if e.is::<laravel::cache::LockTimeout>() {
-                    ApiError::conflict("the build is busy comparing other snapshots; ask again in a few seconds")
+                    busy("the build is busy comparing other snapshots")
                 } else {
                     e.into()
                 }
             })?
+            .ok_or_else(|| busy("the server is busy comparing other snapshots"))?
             .map_err(ApiError::bad_request)?;
             let missing: Vec<&str> = wanted
                 .iter()

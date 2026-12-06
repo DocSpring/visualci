@@ -207,11 +207,12 @@ Each scheduled job pushes its result to a [Gatus](https://gatus.io) external end
 
 ## Build processing
 
-Processing builds (the worker).
+Processing builds (the worker), and a local run's early comparisons (web).
 
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
 | `VISUALCI_FINGERPRINT_CONCURRENCY` | integer | `8` | How many new image files one build's processing downloads and fingerprints at once. Each is decoded on a thread of its own, off the threads that serve requests and keep locks alive. |
+| `VISUALCI_COMPARE_CONCURRENCY` | integer | `2` | How many early comparisons (`POST /api/v1/builds/{pid}/compare`, a local run checking each test) one web process runs at once, whatever builds they're for. Each downloads and diffs files in the request. One that finds no free slot within 8 seconds is answered 429 with `Retry-After: 10`, and the CLI asks again. |
 
 ## Laravel Rust
 

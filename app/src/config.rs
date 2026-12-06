@@ -365,7 +365,7 @@ pub struct Limits {
     pub oauth_unused_clients_ceiling: i64,
 }
 
-/// Processing builds (the worker).
+/// Processing builds (the worker), and a local run's early comparisons (web).
 #[derive(Clone, Settings)]
 #[settings(title = "Build processing")]
 pub struct Processing {
@@ -373,6 +373,11 @@ pub struct Processing {
     /// thread of its own, off the threads that serve requests and keep locks alive.
     #[env("VISUALCI_FINGERPRINT_CONCURRENCY", default = 8)]
     pub fingerprint_concurrency: usize,
+    /// How many early comparisons (`POST /api/v1/builds/{pid}/compare`, a local run checking each test) one web
+    /// process runs at once, whatever builds they're for. Each downloads and diffs files in the request. One that finds
+    /// no free slot within 8 seconds is answered 429 with `Retry-After: 10`, and the CLI asks again.
+    #[env("VISUALCI_COMPARE_CONCURRENCY", default = 2)]
+    pub compare_concurrency: usize,
 }
 
 /// Each scheduled job pushes its result to a [Gatus](https://gatus.io) external endpoint, so a run that failed, or no

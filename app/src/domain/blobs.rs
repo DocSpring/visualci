@@ -231,6 +231,20 @@ pub async fn image_infos(
     blobs: Vec<Blob>,
     store: &BlobStore,
 ) -> laravel::Result<HashMap<String, Result<ImageInfo, String>>> {
+    let concurrency = laravel::config().section::<crate::config::Processing>().fingerprint_concurrency;
+    image_infos_at(blobs, store, concurrency).await
+}
+
+/// [`image_infos`], downloading at most `concurrency` files at a time: fewer in the web process (a compare request)
+/// than on a worker, since each file in flight is held whole (up to 64 MiB).
+///
+/// # Errors
+/// On a database error.
+pub async fn image_infos_at(
+    blobs: Vec<Blob>,
+    store: &BlobStore,
+    concurrency: usize,
+) -> laravel::Result<HashMap<String, Result<ImageInfo, String>>> {
     let mut infos = HashMap::new();
     let mut known: HashMap<String, Option<String>> = HashMap::new();
     for blob in blobs {
@@ -246,7 +260,6 @@ pub async fn image_infos(
     if known.is_empty() {
         return Ok(infos);
     }
-    let concurrency = laravel::config().section::<crate::config::Processing>().fingerprint_concurrency;
     let shas: Vec<String> = known.keys().cloned().collect();
     let computed = fingerprint_files(shas, concurrency, |sha| async move { store.get(&sha).await }).await;
     let mut rows: Vec<(String, String, i32, i32)> = Vec::new();
