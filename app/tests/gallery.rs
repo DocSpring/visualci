@@ -507,6 +507,33 @@ async fn thumbnails_in_runs(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// A row saying none could be made, written under an older rule (one that made no thumbnail for a narrow shot, as the
+/// release still serving does during a rollout), counts as not tried: the next sync tries again under the current one.
+#[laravel::test]
+async fn a_screenshot_an_older_rule_made_no_thumbnail_of_is_tried_again(app: Application) -> laravel::Result<()> {
+    let w = world().await?;
+    let (phone, small) = (busy_png(390, 1500), png_sized(390, 844, GREEN));
+    w.build_files(&app, "A", "main", &[], &[("web/phone", phone.clone()), ("web/small", small.clone())]).await;
+    let project_id = w.project.id;
+    db::query!("DELETE FROM gallery_thumbnails WHERE project_id = {project_id}").delete().await?;
+    for sha in [visualci_core::sha256_hex(&phone), visualci_core::sha256_hex(&small)] {
+        db::query!("INSERT INTO gallery_thumbnails (project_id, source_sha256, rule) VALUES ({project_id}, {sha}, 1)")
+            .insert()
+            .await?;
+    }
+    assert!(gallery::thumbs(project_id).await?.is_empty(), "both count as not tried");
+
+    use app::domain::gallery_thumbs;
+    let project = Project::find_or_fail(project_id).await?;
+    assert_eq!(gallery_thumbs::sync(&project, gallery_thumbs::BUDGET).await?.made, 1);
+    let thumbs = gallery::thumbs(project_id).await?;
+    assert_eq!(thumbs.len(), 2, "the small shot is recorded again, under this rule: {thumbs:?}");
+    let made = thumbs[&visualci_core::sha256_hex(&phone)].as_ref().expect("the phone shot has one now");
+    assert_eq!((made.width, made.height), (390, 1500));
+    assert_eq!(gallery_thumbs::sync(&project, gallery_thumbs::BUDGET).await?.made, 0, "nothing left to try");
+    Ok(())
+}
+
 #[laravel::test]
 async fn a_gallery_can_publish_screenshots_pushed_from_a_laptop(app: Application) -> laravel::Result<()> {
     Box::pin(laptop_gallery(app)).await

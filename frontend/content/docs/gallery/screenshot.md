@@ -139,7 +139,7 @@ A Markdown image shows at the file's own size, so a README that wants a smaller 
 - `size`: the size to show, such as `phone`. Default: the screen's first that has the theme.
 - `alt`: the image's alt text. Default: the screen's title, made from its key.
 - `link`: link the image to its full-size original. Default false.
-- `thumb`: show the manifest's small copy, where every image shown has one. Default false.
+- `thumb`: show the manifest's small copy, where every image shown has one. Default false. A phone shot's small copy is a WebP at its own size, with no 2x copy, so leave `thumb` off for phone shots on high-density screens.
 - `loading`: `lazy` (the default) or `eager`, for a screenshot near the top of the page.
 - `dimensions` and `groups`: as the gallery's [options](/docs/gallery/options/) of the same names, so the screen's shots pair the same way they do in your gallery.
 

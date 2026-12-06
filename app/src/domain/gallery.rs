@@ -408,14 +408,17 @@ pub struct Thumb {
 }
 
 /// The thumbnails a project has, by the screenshot's SHA-256: `None` for a screenshot none can be made of (too tall for
-/// WebP, or not an image). Read fresh on each request (one indexed read), never cached with [`published`], so a
+/// WebP, or not an image) under the current rule; a row without one from an older rule is left out, as not tried yet
+/// ([`super::gallery_thumbs::RULE`]). Read fresh on each request (one indexed read), never cached with [`published`], so a
 /// thumbnail made since shows at once.
 ///
 /// # Errors
 /// On a database error.
 pub async fn thumbs(project_id: i64) -> laravel::Result<HashMap<String, Option<Thumb>>> {
+    let rule = super::gallery_thumbs::RULE;
     let rows = db::query!(
-        "SELECT source_sha256, thumb_sha256, width, height, bytes FROM gallery_thumbnails WHERE project_id = {project_id}"
+        "SELECT source_sha256, thumb_sha256, width, height, bytes FROM gallery_thumbnails \
+         WHERE project_id = {project_id} AND (thumb_sha256 IS NOT NULL OR rule >= {rule})"
     )
     .select()
     .await?;

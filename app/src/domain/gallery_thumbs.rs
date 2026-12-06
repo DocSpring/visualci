@@ -44,6 +44,11 @@ const MIN_BYTES: usize = 16 * 1024;
 /// bigger one isn't worth a second copy (the original is already small).
 const WORTH: (usize, usize) = (3, 4);
 
+/// The rule thumbnails are made under, recorded on each row. A row without a thumbnail from an older rule counts as
+/// not tried ([`gallery::thumbs`]), so a screenshot an older rule made none of is tried again. Rule 2: narrow
+/// screenshots get one too.
+pub const RULE: i16 = 2;
+
 /// WebP's largest height: a thumbnail taller than this (a full-page shot over about 25 times as tall as it's wide) can't
 /// be made.
 const MAX_HEIGHT: u32 = 16_383;
@@ -60,13 +65,16 @@ type Made = Option<(Vec<u8>, u32, u32)>;
 /// # Errors
 /// When the bytes aren't an image (or one the decoder's limits refuse), or the encoder fails.
 pub fn make(bytes: &[u8]) -> Result<Made, String> {
-    let image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
-    let narrow = image.width() <= THUMB_WIDTH;
     // A small narrow shot is small enough already, and a narrow JPEG or WebP is lossy already: a second lossy copy at
-    // the same size would only look worse.
-    if narrow && (bytes.len() < MIN_BYTES || image::guess_format(bytes).ok() != Some(image::ImageFormat::Png)) {
+    // the same size would only look worse. Found out from the header, before decoding the whole image.
+    let reader =
+        image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
+    let png = reader.format() == Some(image::ImageFormat::Png);
+    let narrow = reader.into_dimensions().map_err(|e| e.to_string())?.0 <= THUMB_WIDTH;
+    if narrow && (bytes.len() < MIN_BYTES || !png) {
         return Ok(None);
     }
+    let image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
     let (width, height) = if narrow {
         (image.width(), image.height())
     } else {
@@ -241,10 +249,12 @@ async fn make_one(store: &BlobStore, project_id: i64, sha: &str) -> laravel::Res
             None
         }
     };
+    let rule = RULE;
     let Some((webp, width, height)) = made else {
         db::query!(
-            "INSERT INTO gallery_thumbnails (project_id, source_sha256) VALUES ({project_id}, {sha}) \
-             ON CONFLICT DO NOTHING"
+            "INSERT INTO gallery_thumbnails (project_id, source_sha256, rule) VALUES ({project_id}, {sha}, {rule}) \
+             ON CONFLICT (project_id, source_sha256) DO UPDATE SET rule = EXCLUDED.rule \
+             WHERE gallery_thumbnails.thumb_sha256 IS NULL"
         )
         .insert()
         .await?;
@@ -254,8 +264,11 @@ async fn make_one(store: &BlobStore, project_id: i64, sha: &str) -> laravel::Res
     let blob = super::blobs::put(store, webp, "image/webp").await?;
     let (thumb, bytes) = (blob.sha256.clone(), blob.size);
     db::query!(
-        "INSERT INTO gallery_thumbnails (project_id, source_sha256, thumb_sha256, width, height, bytes) \
-         VALUES ({project_id}, {sha}, {thumb}, {width}, {height}, {bytes}) ON CONFLICT DO NOTHING"
+        "INSERT INTO gallery_thumbnails (project_id, source_sha256, thumb_sha256, width, height, bytes, rule) \
+         VALUES ({project_id}, {sha}, {thumb}, {width}, {height}, {bytes}, {rule}) \
+         ON CONFLICT (project_id, source_sha256) DO UPDATE SET thumb_sha256 = EXCLUDED.thumb_sha256, \
+           width = EXCLUDED.width, height = EXCLUDED.height, bytes = EXCLUDED.bytes, rule = EXCLUDED.rule \
+         WHERE gallery_thumbnails.thumb_sha256 IS NULL"
     )
     .insert()
     .await?;
